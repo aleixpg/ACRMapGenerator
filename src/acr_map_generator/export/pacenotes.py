@@ -8,13 +8,21 @@ Method:
 - **Smoothing**: the LiDAR centreline is smoothed with a Gaussian of SMOOTH_M first. Its ±0.2 m lateral jitter otherwise
   shows up as extra "corners" (SS8 section: 155 corners raw, 97 at 8 m, 84 at 12 m, where short S-bends start to merge).
   The calibration below was made on a smooth driving spline, so this brings the input closer to it.
-- **Corners**: on a 2 m resampling of the centreline, runs whose radius over a ±5 m window is below 140 m, with the
-  same turn direction, merged across gaps under 10 m, and kept when they turn at least 20°. Direction comes from the
-  heading change in plan (counter-clockwise from above = left).
-- **Severity**: score = sqrt(turn in degrees) / minimum radius in m. Cut points calibrated against the stock calls
-  of one Assetto Corsa Rally tarmac stage (50 corners: 46 % exact, 85 % within one step, mean bias −0.07 step).
-  A radius-only rule called corners about one step too open. Hairpin: radius < 8 m and turn > 120°.
-  Square: radius < 15 m and turn 60–120° (junctions).
+- **Corners**: on a 2 m resampling of the centreline, runs whose radius over a ±5 m window is below MAX_RADIUS, with
+  the same turn direction, merged across gaps under 10 m, and kept when they turn at least MIN_TURN. Direction comes
+  from the heading change in plan (counter-clockwise from above = left).
+- **Calibration**: against the stock calls of the four Assetto Corsa Rally tarmac stages (Bollène, Sisteron, Munster,
+  Saverne), both directions: 966 graded corners and 58 hairpins on each stage's driving spline, with the same
+  smoothing and window as here (`scripts/pacenote_calibration.py`).
+- **Severity**: score = sqrt(turn in degrees) / minimum radius in m, cut at SCORE_CUTS (fitted on the stock call
+  spans: 58 % exact, 95 % within one step; leave-one-stage-out 53 % / 95 %). Hairpin: turn ≥ 125° and radius < 20 m;
+  the smoothing widens hairpins to 10–15 m, so a tighter radius test misses them. No automatic "square": stock tables
+  have 2 in 1000 corners and a radius/angle rule only produced false ones.
+- **End to end** (this detector and severity on the stock splines, against the calls): 84 % of the called corners
+  found at 96 % precision; grade 46 % exact, 89 % within one step, bias −0.25 step (a detected run can span two
+  called corners and takes the tighter radius); 56 of 58 hairpins. The previous rule (radius 140 m, 20°, cuts from one
+  stage, hairpin < 8 m): 67 % found, 32 % / 75 %, bias −0.62, 3 of 58 hairpins. Missed corners are mostly 5s and 6s
+  turning under 12°. SS8: about 11 corners/km (Monte Carlo stock stages: 11-13/km).
 - **Calls**: corners less than LINK m apart form one call (the builder says "into" / "and"), with at most MAX_LINKED
   corners and none starting more than CALL_REACH m past the read point: the builder walks a call's corners along the
   road, so long chains drift onto the wrong bends. A straight of 40 m or
@@ -31,10 +39,12 @@ import numpy as np
 STEP_M = 2.0  # resampling
 SMOOTH_M = 8.0  # Gaussian sigma (m along the road) applied to the centreline before measuring curvature
 WINDOW_M = 5.0  # curvature window (± m)
-MAX_RADIUS = 140.0  # corners: radius below this
-MIN_TURN = 20.0  # degrees: smaller turns on the smoothed line are mostly residue, not corners
+MAX_RADIUS = 200.0  # corners: radius below this (140 m left no room for 5s and 6s)
+MIN_TURN = 12.0  # degrees: the stock tables call bends down to ~10°; smaller turns are mostly residue
 MERGE_GAP = 10.0  # m between same-direction runs to merge
-SCORE_CUTS = [(0.33, "1"), (0.189, "2"), (0.107, "3"), (0.066, "4"), (0.052, "5")]  # else "6"
+SCORE_CUTS = [(0.716, "1"), (0.208, "2"), (0.091, "3"), (0.036, "4"), (0.017, "5")]  # else "6"
+HAIRPIN_TURN = 125.0  # degrees
+HAIRPIN_RADIUS = 20.0  # m, on the smoothed line
 LEAD = 90.0  # m: read point before a call's first corner
 LINK = 40.0  # m: corners closer than this form one call
 MAX_LINKED = 4  # corners per call at most
@@ -56,10 +66,8 @@ def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
 
 def severity(turn_deg: float, min_radius: float) -> str:
     turn = abs(turn_deg)
-    if min_radius < 8 and turn > 120:
+    if turn >= HAIRPIN_TURN and min_radius < HAIRPIN_RADIUS:
         return "hairpin"
-    if min_radius < 15 and 60 <= turn <= 120:
-        return "square"
     score = math.sqrt(turn) / max(min_radius, 1.0)
     return next((v for cut, v in SCORE_CUTS if score >= cut), "6")
 

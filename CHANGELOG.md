@@ -9,7 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Pace notes in the Stage IR (`pacenotes.tokens`), generated from the smoothed LiDAR centreline.
+- Pace notes in the Stage IR (`pacenotes.tokens`), generated from the smoothed LiDAR centreline. Calibrated against
+  the stock calls of the four ACR tarmac stages, both directions (`scripts/pacenote_calibration.py`): hairpins are
+  called (56 of 58, was 3), fast bends from 12° and radii up to 200 m are found (84 % of stock calls, was 66 %), grades
+  within one step 89 % (was 75 %); no automatic "square".
 - Docs: menu image format and layout (`docs/menu-images.md`), the acr-extrastages producer contract.
 - Tool credit in every export (`sources.credit` / `sources.url` in the Stage IR, `producer.credit` / `producer.url`
   in the package), shown in the ACR location info box; README asks users to keep it.

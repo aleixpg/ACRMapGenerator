@@ -60,7 +60,9 @@
   4. 0.5 m mesh vertices near the road (ditches, rock steps).
 - **Pacenotes** ✅ generated from the smoothed LiDAR centreline into `pacenotes.tokens`, with exact corner spans.
   The builder report has 0 mismatches. 2026-11-15: the SS8 section (fork IR mode, no wrapper) drove start to finish
-  with calls that are mostly right. Next: tune timing and severities from a drive with visual notes on.
+  with calls that are mostly right. 2026-11-16: detection and severities recalibrated on the four stock tarmac stages
+  (`scripts/pacenote_calibration.py`). Next: drive SS8 with the new calls; tune timing (LEAD) from a drive with visual
+  notes on.
 - **Menu images**: location logo and tile and stage art, as specified in [menu-images.md](menu-images.md); stage art
   rendered from the terrain when none is supplied.
 - **Build without wrappers** ✅ the builder (ACR Extra Stages fork with IR mode) is in `builder/` as a git subtree:
