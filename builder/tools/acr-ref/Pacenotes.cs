@@ -152,8 +152,35 @@ internal static class Pacenotes
             }
             return 0;
         }
-        var pkg = new LegacyPackage(HostPaths.Resolve(root, HostPaths.Pacenote));
+        // --table / --cell: another stock stage's pace-note table and the cell holding its CenterSpline (paths under
+        // the legacy root, without extension); default: the host
+        var pkg = new LegacyPackage(HostPaths.Resolve(root, o.Named.GetValueOrDefault("table", HostPaths.Pacenote)));
         var table = Read(pkg);
+        if (o.Named.TryGetValue("dump", out var dumpPrefix))
+        {
+            // raw data for calibration outside this tool: <prefix>_rows.csv (one row per table row) and
+            // <prefix>_spline.csv (CenterSpline control points with their arc length, metres)
+            var dc = new LegacyPackage(HostPaths.Resolve(root, o.Named.GetValueOrDefault("cell", HostPaths.Cell)));
+            var sc = Splines.SplitComponent(dc.GetExportData(dc.FindExport("CenterSpline", "DMSplineComponent"))).Curves;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var rows = new List<string> { "key,s_m,length_m,link,x_m,y_m,z_m,tokens" };
+            foreach (var r in table.Rows)
+                rows.Add(string.Join(',', r.Key, r.SplineDistanceM.ToString("0.###", inv), r.LengthM.ToString("0.###", inv), r.LinkToNext ? 1 : 0,
+                    (r.SavedLocation[0] / 100).ToString("0.##", inv), (r.SavedLocation[1] / 100).ToString("0.##", inv),
+                    (r.SavedLocation[2] / 100).ToString("0.##", inv), string.Join(' ', r.Tokens)));
+            File.WriteAllLines(dumpPrefix + "_rows.csv", rows);
+            var byKey = sc.Reparam.Points.GroupBy(p => (int)Math.Round(p.Out[0])).ToDictionary(g => g.Key, g => g.First().InVal / 100.0);
+            var pts = new List<string> { "i,s_m,x_m,y_m,z_m" };
+            for (int i = 0; i < sc.Position.Points.Count; i++)
+            {
+                var q = sc.Position.Points[i].Out;
+                pts.Add(string.Join(',', i, byKey.TryGetValue(i, out var sv) ? sv.ToString("0.###", inv) : "",
+                    (q[0] / 100).ToString("0.###", inv), (q[1] / 100).ToString("0.###", inv), (q[2] / 100).ToString("0.###", inv)));
+            }
+            File.WriteAllLines(dumpPrefix + "_spline.csv", pts);
+            Console.WriteLine($"{table.Rows.Count} rows, {sc.Position.Points.Count} spline points (looped {sc.Position.Looped}) -> {dumpPrefix}_*.csv");
+            return 0;
+        }
         var rt = Write(table, pkg);
         var orig = pkg.GetExportData(0);
         int diff = Enumerable.Range(0, Math.Min(rt.Length, orig.Length)).FirstOrDefault(i => rt[i] != orig[i], -1);
