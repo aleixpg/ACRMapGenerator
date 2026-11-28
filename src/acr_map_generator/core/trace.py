@@ -336,7 +336,7 @@ SURFACE_WORDS = {s.casefold(): s for s in ("TarmacSmooth", "GravelHard", "Gravel
 SURFACE_HINTS = {
     "tarmac": "TarmacSmooth",
     "asphalt": "TarmacSmooth",
-    "gravel": "GravelHard (hard) or GravelFine (loose)",
+    "gravel": "GravelHard (hard-packed, like Greece) or GravelFine (fine gravel, like Wales)",
     "loose": "GravelFine",
     "gravel_loose": "GravelFine",
 }

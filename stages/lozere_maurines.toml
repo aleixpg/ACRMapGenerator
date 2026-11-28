@@ -7,7 +7,7 @@
 schema = "acrmg/stage"
 version = 1
 notes = """
-Not a real event stage: an example of the format. Mixed surface: loose gravel (Chemin des Espagnols, with a
+Not a real event stage: an example of the format. Mixed surface: fine gravel (Chemin des Espagnols, with a
 hairpin in the run-up) for the first 1.15 km, then tarmac (D 413, D 13) to the finish.
 """
 

@@ -254,7 +254,7 @@
     </Placemark>
     <Placemark>
       <name>SS1 GravelFine</name>
-      <description>Loose gravel from here on (the line start)</description>
+      <description>Fine gravel from here on (the line start)</description>
       <Point>
         <coordinates>3.1020524,44.8677097,0</coordinates>
       </Point>

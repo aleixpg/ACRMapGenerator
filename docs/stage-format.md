@@ -176,11 +176,14 @@ nodes. `import-route` writes exact nodes.
 
 Surfaces:
 
-| Value | ACR physical material | Menu category |
-|---|---|---|
-| `TarmacSmooth` | `PM_SurfaceTarmacSmooth` | Tarmac |
-| `GravelHard` | `PM_SurfaceGravelHard` | Gravel |
-| `GravelFine` | `PM_SurfaceGravelFine` (loose gravel) | Gravel |
+| Value | ACR physical material | Menu category | Like the stock stages of |
+|---|---|---|---|
+| `TarmacSmooth` | `PM_SurfaceTarmacSmooth` | Tarmac | Alsace |
+| `GravelHard` | `PM_SurfaceGravelHard`: hard-packed gravel | Gravel | Greece |
+| `GravelFine` | `PM_SurfaceGravelFine`: fine gravel | Gravel | Wales |
+
+The names are ACR's own. Choose by the real road: hard-packed and rough (Greece) or a layer of fine gravel
+(Wales).
 
 ### `[timing]`
 
