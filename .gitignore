@@ -21,6 +21,9 @@ private/
 # Local-only assets (e.g. menu images with third-party marks): never committed
 local/
 
+# Development notes (to-do lists, follow-ups): never committed
+devnote/
+
 # Tool caches
 .pytest_cache/
 .ruff_cache/
