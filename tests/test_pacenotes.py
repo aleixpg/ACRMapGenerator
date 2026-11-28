@@ -48,10 +48,12 @@ def test_jitter_adds_no_corners():
 
 
 def test_severity_scale():
-    assert severity(90, 200) == "6"
-    assert severity(90, 20) in {"2", "1"}
+    assert severity(10, 200) == "6"
+    assert severity(20, 80) == "4"
+    assert severity(90, 20) == "2"
     assert severity(170, 6) == "hairpin"
-    assert severity(90, 12) == "square"
+    assert severity(170, 14) == "hairpin"  # smoothing widens hairpins
+    assert severity(90, 12) == "1"  # no automatic square
 
 
 def test_long_chains_are_split():
