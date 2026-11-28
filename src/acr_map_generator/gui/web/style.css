@@ -190,3 +190,4 @@ div.measure-label { position: absolute; left: 0; bottom: 10px; transform: transl
 input.rename { font: inherit; font-weight: 600; width: 100%; min-width: 0; padding: 0 4px; border: 1px solid var(--accent);
   border-radius: 3px; background: var(--panel); color: var(--text); }
 .leaflet-container.drawing, .leaflet-container.drawing .leaflet-interactive { cursor: crosshair; }
+#osm-to-marks { margin-top: 6px; font-size: 12px; padding: 3px 10px; }

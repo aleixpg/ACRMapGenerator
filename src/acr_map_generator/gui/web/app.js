@@ -827,6 +827,7 @@ function render(p) {
   };
   $("surface-source").textContent = from[sp.source] || sp.source;
   $("gravel").disabled = sp.source !== "OSM";
+  $("osm-to-marks").hidden = sp.source !== "OSM";
   const items = [{ km: 0, surface: sp.start, note: sp.start_note }, ...sp.changes];
   $("surface-list").replaceChildren(
     ...items.map((c) =>
@@ -1139,6 +1140,21 @@ async function saveAs() {
   } catch (e) {
     reportError(e.message);
   }
+}
+
+// OSM's surfaces as placemarks: the start surface at the line start, a placemark at each change; then edit them
+async function osmToMarks() {
+  const p = state.preview;
+  if (!p || p.surfaces.source !== "OSM") return;
+  const sp = p.surfaces;
+  const start = p.route[0];
+  const add = [
+    { name: markName(sp.start), lon: start[0], lat: start[1] },
+    ...sp.changes.map((c) => ({ name: markName(c.surface), lon: c.lon, lat: c.lat })),
+  ];
+  await editMarks((ms) => ms.push(...add));
+  if (!state.edit) toggleEdit(true);
+  setStatus(`${add.length} surface placemarks from OSM: drag, click or right-click them to adjust (B for the aerial imagery) · Ctrl+Z undo`);
 }
 
 // --- the drawn line: points to drag, faint middle points to drag in a new one, right-click to delete ---
@@ -1593,6 +1609,7 @@ window.addEventListener("pywebviewready", async () => {
   $("save").onclick = saveFile;
   $("save-as").onclick = saveAs;
   $("new-stage").onclick = newStage;
+  $("osm-to-marks").onclick = osmToMarks;
   $("edit").onclick = () => toggleEdit();
   $("revert").onclick = revertStage;
   $("show-toml").onclick = showToml;
