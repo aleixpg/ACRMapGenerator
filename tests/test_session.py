@@ -81,7 +81,8 @@ def test_placemarks_decide_and_osm_differences_are_reported(tmp_path):
     assert p["surfaces"]["source"] == "placemarks" and p["surfaces"]["start"] == "GravelFine"
     assert p["surfaces"]["changes"] == []
     assert p["osm_surfaces"]["start"] == "TarmacSmooth"  # still there to compare
-    assert any("placemarks say GravelFine, OSM says tarmac" in w for w in p["warnings"])
+    (w,) = [w for w in p["warnings"] if "placemarks say GravelFine, OSM says tarmac" in w["text"]]
+    assert w["from_km"] < 0.1 and abs(w["to_km"] - 1.0) < 0.02  # the stretch: the tarmac road, 0-1 km
 
 
 def test_write_stage_file(tmp_path, monkeypatch):

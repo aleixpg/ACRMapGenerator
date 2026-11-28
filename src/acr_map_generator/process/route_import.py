@@ -62,6 +62,20 @@ class RouteImportError(ValueError):
     pass
 
 
+class Note(str):
+    """A warning or error message that may know where along the route it applies (metres from the line start), so
+    a map can show the place. Prints as the plain message."""
+
+    span: tuple[float, float] | None = None
+
+
+def note(text: str, a: float | None = None, b: float | None = None) -> Note:
+    n = Note(text)
+    if a is not None:
+        n.span = (float(a), float(a if b is None else b))
+    return n
+
+
 # --- geometry helpers ---
 
 
@@ -438,34 +452,41 @@ def check_marks(placed: list[PlacedMark], length: float) -> tuple[list[str], lis
     errors, warnings = [], []
     for p in placed:
         if p.off > MAX_OFF_M:
-            errors.append(f"{p.mark.name!r} is {p.off:.0f} m from the route (at most {MAX_OFF_M:.0f})")
+            errors.append(note(f"{p.mark.name!r} is {p.off:.0f} m from the route (at most {MAX_OFF_M:.0f})", p.s))
     timing = [p for p in placed if p.mark.timing]
     by = {r: [p for p in timing if p.mark.timing == r] for r in ("start", "split", "finish", "stop")}
     for r in ("start", "finish", "stop"):
         if len(by[r]) > 1:
-            errors.append(f"{len(by[r])} {r} placemarks: " + ", ".join(repr(p.mark.name) for p in by[r]))
+            text = f"{len(by[r])} {r} placemarks: " + ", ".join(repr(p.mark.name) for p in by[r])
+            errors.append(note(text, by[r][0].s, by[r][-1].s))
     if len(by["split"]) > 2:
-        errors.append(f"{len(by['split'])} split placemarks: give none or two (ACR has three sectors)")
+        text = f"{len(by['split'])} split placemarks: give none or two (ACR has three sectors)"
+        errors.append(note(text, by["split"][0].s, by["split"][-1].s))
     elif len(by["split"]) == 1:
-        warnings.append("one split placemark: ignored, the build puts two at 1/3 and 2/3 (ACR has three sectors)")
+        text = "one split placemark: ignored, the build puts two at 1/3 and 2/3 (ACR has three sectors)"
+        warnings.append(note(text, by["split"][0].s))
     rank = {"start": 0, "split": 1, "finish": 2, "stop": 3}
     seq = [p.mark.timing for p in timing]
     if seq != sorted(seq, key=rank.__getitem__):
-        errors.append("timing placemarks out of order along the route: " + " < ".join(seq))
+        text = "timing placemarks out of order along the route: " + " < ".join(seq)
+        errors.append(note(text, timing[0].s, timing[-1].s))
     if by["start"] and by["start"][0].s < MIN_RUN_UP_M:
-        warnings.append(
+        text = (
             f"only {by['start'][0].s:.0f} m of road before the start (the road ends there):"
             " the build moves the start forward"
         )
+        warnings.append(note(text, 0.0, by["start"][0].s))
     if by["stop"] and length - by["stop"][0].s < MIN_AFTER_STOP_M:
-        warnings.append(f"only {length - by['stop'][0].s:.0f} m of road after the stop (the road ends there)")
+        text = f"only {length - by['stop'][0].s:.0f} m of road after the stop (the road ends there)"
+        warnings.append(note(text, by["stop"][0].s, length))
     if by["finish"] and not by["stop"] and length - by["finish"][0].s < RUN_OUT_M:
-        warnings.append(f"only {length - by['finish'][0].s:.0f} m after the finish and no stop")
+        text = f"only {length - by['finish'][0].s:.0f} m after the finish and no stop"
+        warnings.append(note(text, by["finish"][0].s, length))
     surf = [p for p in placed if p.mark.surface]
     for a, b in zip(surf, [*surf[1:], None]):
         end = b.s if b else length
         if end - a.s < MIN_SURFACE_M:
-            warnings.append(f"{a.mark.name!r}: surface stretch of only {end - a.s:.0f} m")
+            warnings.append(note(f"{a.mark.name!r}: surface stretch of only {end - a.s:.0f} m", a.s, end))
     return errors, warnings
 
 
@@ -753,10 +774,11 @@ def surface_disagreements(plan: SurfacePlan, osm: SurfacePlan, length: float) ->
         while j + 1 < len(s) and diff[j + 1]:
             j += 1
         if s[j] - s[i] + 5.0 >= MIN_SURFACE_M:
-            out.append(
+            text = (
                 f"{s[i] / 1000:.2f}-{(s[j] + 5) / 1000:.2f} km: the placemarks say {mine[i]}, OSM says"
                 f" {'tarmac' if cat[theirs[i]] == 'Tarmac' else 'gravel'}"
             )
+            out.append(note(text, s[i], s[j] + 5.0))
         i = j + 1
     return out
 
@@ -931,9 +953,7 @@ def analyse_route(
     roads = roads_along(plan.path, tags)
     graph = RoadGraph(features, roads)
     warnings: list[str] = []
-    if plan.off_road:
-        where = ", ".join(f"{a / 1000:.2f}-{b / 1000:.2f} km" for a, b in plan.off_road)
-        warnings.append(f"no OSM road at {where} along the line: the route follows the drawn line there")
+    off_road = list(plan.off_road)  # placed below: a run-up extension shifts them
 
     # placemarks on the route; a short run-up / room after the stop is extended along the road
     placed = place_marks(trace.marks, plan.path, t, inv)
@@ -946,16 +966,24 @@ def analyse_route(
         plan.path, plan.free, added = extend_path(graph, plan.path, plan.free, True, RUN_UP_TARGET_M - start)
         lead = added
         if added:
-            warnings.append(f"run-up {start:.0f} m: the route now starts {added:.0f} m earlier along the road")
+            text = f"run-up {start:.0f} m: the route now starts {added:.0f} m earlier along the road"
+            warnings.append(note(text, 0.0, added))
     room, want = (length - stop, AFTER_STOP_TARGET_M) if stop is not None else (None, None)
     if room is None and finish is not None:
         room, want = length - finish, RUN_OUT_M + 10
     if room is not None and room < want:
         plan.path, plan.free, added = extend_path(graph, plan.path, plan.free, False, want - room)
-        if added:
-            warnings.append(f"{room:.0f} m of road at the end: the route now ends {added:.0f} m later along the road")
+        end_added = added
+    else:
+        end_added = 0.0
     placed = place_marks(trace.marks, plan.path, t, inv)
     route_len = float(_cumlen(np.array(plan.path))[-1])
+    for a, b in off_road:
+        text = f"no OSM road at {(a + lead) / 1000:.2f}-{(b + lead) / 1000:.2f} km: the route follows the drawn line"
+        warnings.append(note(text, a + lead, b + lead))
+    if end_added:
+        text = f"{room:.0f} m of road at the end: the route now ends {end_added:.0f} m later along the road"
+        warnings.append(note(text, route_len - end_added, route_len))
     errors, mark_warnings = check_marks(placed, route_len)
     warnings += mark_warnings
     if sum(p.mark.timing == "split" for p in placed) == 1:
@@ -983,17 +1011,17 @@ def analyse_route(
     # surfaces: the placemarks, else --surface for the whole stage, else OSM
     osm = osm_surfaces(plan.path, tags, inv, gravel)
     if any(p.mark.surface for p in placed):
-        start_surface, note, later = split_start_surface(placed, surface, lead)
+        start_surface, start_note, later = split_start_surface(placed, surface, lead)
         changes, current = [], start_surface
         for p in later:
             if p.mark.surface == current:
-                warnings.append(f"{p.mark.name!r} repeats the surface before it ({current})")
+                warnings.append(note(f"{p.mark.name!r} repeats the surface before it ({current})", p.s))
                 continue
             note_p = f"{p.mark.name}, {p.s / 1000:.2f} km"
             changes.append({"surface": p.mark.surface, "lat": p.lat, "lon": p.lon, "note": note_p, "s": p.s})
             current = p.mark.surface
-        surfaces = SurfacePlan("placemarks", start_surface, note, changes)
-        warnings += [f"surface: {d}" for d in surface_disagreements(surfaces, osm, route_len)]
+        surfaces = SurfacePlan("placemarks", start_surface, start_note, changes)
+        warnings += [note(f"surface: {d}", *d.span) for d in surface_disagreements(surfaces, osm, route_len)]
     elif surface:
         surfaces = SurfacePlan("--surface", surface, "--surface", [])
     else:

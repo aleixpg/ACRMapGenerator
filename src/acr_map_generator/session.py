@@ -159,8 +159,8 @@ class Session:
                 {"style": style, "coords": [ll(x, y) for x, y in xy]}
                 for xy, style in route_segments(a.plan.path, a.surfaces, a.placed)
             ],
-            "warnings": a.warnings,
-            "errors": a.errors,
+            "warnings": [_note_json(w) for w in a.warnings],
+            "errors": [_note_json(e) for e in a.errors],
         }
 
     def stage_text(self, key: str, **opts) -> str:
@@ -198,3 +198,12 @@ def _surface_json(sp: SurfacePlan) -> dict:
             for c in sp.changes
         ],
     }
+
+
+def _note_json(n: str) -> dict:
+    """A message with the stretch of the route it is about, when known (km from the line start)."""
+    span = getattr(n, "span", None)
+    out = {"text": str(n)}
+    if span:
+        out["from_km"], out["to_km"] = round(span[0] / 1000, 3), round(span[1] / 1000, 3)
+    return out
