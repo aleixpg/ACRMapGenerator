@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- import-route takes the surfaces from OSM when the route file has no surface placemark: the `surface` tag, else
+  the road type (tracks and paths gravel, other roads tarmac). Tarmac is `TarmacSmooth`, gravel `--gravel`
+  (default `GravelHard`); each change notes its reason. With surface placemarks, stretches where they and OSM
+  disagree on tarmac / gravel are warned about.
+- `session.py`: a route file as a session (stages, per-stage preview data, write), for the CLI and the planned
+  GUI. `process/route_import.py` is split into `analyse_route` (computes, writes nothing) and the report, stage
+  text and check views.
+
 - Road surfaces: every registered ACR surface a road can be made of can be used in a stage file (16, e.g.
   `SnowSweden`, `IceLivigno`, `Concrete`, `Cobblestones`, `Sand`), not just `TarmacSmooth`, `GravelHard`,
   `GravelFine`. One table (`core/surfaces.py`) gives each surface's menu category, co-driver call and IR code;

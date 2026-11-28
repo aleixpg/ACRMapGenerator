@@ -23,7 +23,10 @@ their **source data** and of the **stage definition** they were built from.
 | OpenStreetMap (route finding only) | ODbL 1.0 | attribute "© OpenStreetMap contributors"; OSM-derived *data* must stay ODbL |
 
 OSM is used only to locate the route; shipped geometry is measured from LiDAR, and layers derived from OSM are
-flagged `osm_derived` in the manifest and never exported. So a built stage is a produced work that needs the OSM
+flagged `osm_derived` in the manifest and never exported. A stage file holds a few OSM-derived points: the
+waypoints (OSM road nodes) and, when the route file has no surface placemarks, the points where the surface
+changes (from OSM `surface` / `highway` tags). These are a handful of facts per stage, which we treat as an
+insubstantial extract under ODbL, not an OSM database. So a built stage is a produced work that needs the OSM
 attribution but does not have to be released under ODbL. `data/<stage>/manifest.json` lists the attribution per
 stage.
 

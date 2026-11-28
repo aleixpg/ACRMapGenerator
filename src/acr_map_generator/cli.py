@@ -1,7 +1,7 @@
 """Command line.
 
 acr-map-generator new <id>                   create stages/<id>.toml from the template
-acr-map-generator import-route <id> <file> [--pick CODE | --points] [--reverse] [--surface S] [--dry-run]
+acr-map-generator import-route <id> <file> [--pick CODE | --points] [--reverse] [--surface S] [--gravel G] [--dry-run]
 acr-map-generator import-route --all <file> [--location NAME] [--prefix ID]   every stage (folder) of a file
                                              route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file
 acr-map-generator validate <id>              check a stage file
@@ -50,6 +50,7 @@ def cmd_import_route(args: argparse.Namespace) -> None:
         use_points=args.points,
         reverse=args.reverse,
         surface=args.surface,
+        gravel=args.gravel,
         crs=args.crs,
         roads_file=args.roads,
         dry_run=args.dry_run,
@@ -184,7 +185,13 @@ def main() -> None:
     p.add_argument(
         "--surface",
         choices=SURFACE_NAMES,
-        help="surface at the line start when no surface placemark is there (default GravelHard)",
+        help="one surface for the whole stage when the file has no surface placemark (default: from OSM)",
+    )
+    p.add_argument(
+        "--gravel",
+        choices=[n for n in SURFACE_NAMES if n.startswith("Gravel")],
+        default="GravelHard",
+        help="surface for unpaved roads when the surfaces come from OSM (default GravelHard)",
     )
     p.add_argument("--crs", help="working CRS for a new stage, e.g. EPSG:2154 (default: from the location)")
     p.add_argument("--roads", help="OSM roads GeoJSON in the working CRS instead of fetching (offline)")

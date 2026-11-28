@@ -112,7 +112,7 @@ id = "lozere_maurines"
 | Field | Filled by | From |
 |---|---|---|
 | `[route] roads`, `[[route.waypoints]]` | `import-route` | the line, matched to OSM roads |
-| `[route] surface`, `[[route.surfaces]]` | `import-route` | `<code> TarmacSmooth / GravelHard / GravelFine` placemarks (or `--surface`) |
+| `[route] surface`, `[[route.surfaces]]` | `import-route` | surface placemarks; without any, `--surface`, else OSM (tarmac / `--gravel`) |
 | `[timing]` | `import-route` | `<code> start / split / finish / stop` placemarks |
 | `[source]` | `import-route` | the file and the stage's folder or line name |
 | `[stage] name`, `title`; `[event] code` | `import-route` (new file only) | the stage's folder name (or line name) `<code> <place>` |
