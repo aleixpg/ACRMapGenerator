@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `import-route <id> <file>`: a stage's route, timing points and surface changes from a GPX, KML, KMZ or GeoJSON
+  route file. Each line is a stage (`--pick SS1`); placemarks named `<code> start / split / finish / stop` and
+  `<code> TarmacSmooth / GravelHard / GravelFine` become `[timing]` and surface changes. The line is matched to OSM roads; the road
+  refs and the fewest waypoints (OSM nodes) that make the route step follow it are written to the stage file,
+  checked by routing them again. Check views `route.png` / `route.html` (OSM map). The line itself is never stored
+  (`docs/route-import.md`).
 - Stage IR: the stop zone as a `triggers[]` `VehicleBox` `EndSequenceTriggerBox` (the builder places ACR's
   `BC_EndSequenceTrigger` there), `location.surface` and `surface_mix` (menu category and mix).
 

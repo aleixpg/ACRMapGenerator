@@ -1,6 +1,8 @@
 """Command line.
 
 acr-map-generator new <id>                   create stages/<id>.toml from the template
+acr-map-generator import-route <id> <file> [--pick CODE | --points] [--reverse] [--surface S] [--dry-run]
+                                             route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file
 acr-map-generator validate <id>              check a stage file
 acr-map-generator build <id> [--to STEP] [--only STEP] [--force]
 acr-map-generator status <id> [--json]       per-step state
@@ -36,6 +38,30 @@ def cmd_new(args: argparse.Namespace) -> None:
     p = new_stage(args.stage)
     print(f"created {p}")
     print(f"fill in the TODOs, then: validate {args.stage} / build {args.stage}")
+
+
+def cmd_import_route(args: argparse.Namespace) -> None:
+    from .core.trace import TraceError
+    from .process.route_import import RouteImportError, import_route
+
+    try:
+        res = import_route(
+            args.stage,
+            args.file,
+            pick=args.pick,
+            use_points=args.points,
+            reverse=args.reverse,
+            surface=args.surface,
+            crs=args.crs,
+            roads_file=args.roads,
+            dry_run=args.dry_run,
+        )
+    except (TraceError, RouteImportError, StageError) as e:
+        print(f"import-route: {e}")
+        raise SystemExit(1) from None
+    if args.dry_run:
+        print(f"--- {res.stage_path.name} (not written) ---")
+        print(res.text)
 
 
 def cmd_validate(args: argparse.Namespace) -> None:
@@ -125,6 +151,27 @@ def main() -> None:
     p = sub.add_parser("new", help="create stages/<id>.toml from the template")
     p.add_argument("stage")
     p.set_defaults(func=cmd_new)
+
+    p = sub.add_parser(
+        "import-route", help="a stage's route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file"
+    )
+    p.add_argument("stage", help="stage id (a new stage file is made from the template)")
+    p.add_argument("file", help="trace file: .gpx, .kml, .kmz, .geojson or .json")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument(
+        "--pick", "--line", dest="pick", help="stage line when the file has several: stage code, name or number"
+    )
+    g.add_argument("--points", action="store_true", help="follow the file's points in order instead of a line")
+    p.add_argument("--reverse", action="store_true", help="drive the line the other way")
+    p.add_argument(
+        "--surface",
+        choices=["TarmacSmooth", "GravelHard", "GravelFine"],
+        help="surface at the line start when no surface placemark is there (default GravelHard)",
+    )
+    p.add_argument("--crs", help="working CRS for a new stage, e.g. EPSG:2154 (default: from the location)")
+    p.add_argument("--roads", help="OSM roads GeoJSON in the working CRS instead of fetching (offline)")
+    p.add_argument("--dry-run", action="store_true", help="print the stage file instead of writing it")
+    p.set_defaults(func=cmd_import_route)
 
     p = sub.add_parser("validate", help="check a stage file")
     p.add_argument("stage")

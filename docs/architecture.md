@@ -23,6 +23,7 @@ src/acr_map_generator/
   core/
     area.py        Area: WGS84 bbox -> projected grid
     stage.py       stage file schema (pydantic), load/validate/new
+    trace.py       route files (GPX / KML / KMZ / GeoJSON): stage lines and placemark names (import-route)
     placement.py   timing and surface points on a centreline (metres along it), with checks
     registry.py    data kinds, Provider protocol, provider selection
     manifest.py    data/<stage>/manifest.json: layers, licences, attribution, step fingerprints
@@ -33,6 +34,7 @@ src/acr_map_generator/
     imagery/ign_bdortho.py       IGN BD ORTHO aerial imagery (20 cm) via Géoplateforme WMS-R
   process/
     route.py       OSM route guide through the waypoints (internal only)
+    route_import.py  import-route: route file -> OSM route -> waypoints, timing, surfaces in the stage file
     corridor.py    0.5 m DTM tiles around the route
     vista.py       25 m DTM ~5 km around the route
     imagery.py     aerial imagery tiles around the route (two tiers, projected grid, cached JPEG)
