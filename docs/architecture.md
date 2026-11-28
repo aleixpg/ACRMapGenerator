@@ -34,7 +34,9 @@ src/acr_map_generator/
     imagery/ign_bdortho.py       IGN BD ORTHO aerial imagery (20 cm) via Géoplateforme WMS-R
   process/
     route.py       OSM route guide through the waypoints (internal only)
-    route_import.py  import-route: route file -> OSM route -> waypoints, timing, surfaces in the stage file
+    route_import.py  import-route: route file -> OSM route -> waypoints, timing, surfaces in the stage file;
+                     analyse_route() computes (RouteAnalysis), report() / stage_text() / write_views() print and
+                     write; surfaces from OSM tags when the file has no surface placemark
     corridor.py    0.5 m DTM tiles around the route
     vista.py       25 m DTM ~5 km around the route
     imagery.py     aerial imagery tiles around the route (two tiers, projected grid, cached JPEG)
@@ -46,6 +48,8 @@ src/acr_map_generator/
     ground_bake.py   ground colour tiles for the IR (render/ground_bake, schema ground_bake/1); dds.py BC1 writer
     package.py       stage package; images.py menu images; gltf.py minimal glb writer
   pipeline.py      ordered build steps with fingerprints (the API for the CLI and a future web UI)
+  session.py       a route file being turned into stage files (stages, per-stage preview data, write), shared by
+                   the CLI and the planned GUI; analyses and OSM roads cached per stage
   cli.py           command line
   preview.py       hillshade preview PNG
 scripts/blender_view_package.py   Blender viewer (runs inside Blender)

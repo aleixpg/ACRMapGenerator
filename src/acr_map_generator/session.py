@@ -1,0 +1,156 @@
+"""A route file being turned into stage files: what the CLI's import-route and the GUI share.
+
+    s = Session("lozere.kml")              # the file: one location, one stage per folder
+    s.stages                               # [FileStage(label="SS1 Maurines", stage_id="lozere_ss1", marks=7), ...]
+    s.preview("SS1 Maurines")              # JSON-ready: route, placemarks, surfaces (and OSM's), warnings, errors
+    s.write("SS1 Maurines")                # stages/lozere_ss1.toml
+
+Each stage is analysed once per set of options; the OSM roads are fetched once per stage. Nothing is written until
+`write` (the check views under data/<stage>/import/ included).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+
+from .process.route_import import (
+    DEFAULT_SURFACE,
+    FilePlan,
+    FileStage,
+    ImportResult,
+    RouteAnalysis,
+    SurfacePlan,
+    analyse_route,
+    import_route,
+    plan_file,
+    route_segments,
+)
+
+
+def _quiet(*_args, **_kw) -> None:
+    pass
+
+
+class Session:
+    def __init__(
+        self,
+        trace_file: str | Path,
+        *,
+        location: str | None = None,
+        prefix: str | None = None,
+        country: str | None = None,
+        roads_file: str | Path | None = None,
+    ):
+        self.trace_file = Path(trace_file)
+        self.roads_file = roads_file
+        self.plan: FilePlan = plan_file(self.trace_file, location=location, prefix=prefix, country=country)
+        self._features: dict[str, list[dict]] = {}  # stage id -> OSM roads
+        self._analyses: dict[tuple, RouteAnalysis] = {}
+        self.log: list[str] = []
+
+    @property
+    def stages(self) -> list[FileStage]:
+        return self.plan.stages
+
+    @property
+    def location(self) -> dict[str, str]:
+        return self.plan.location
+
+    def stage(self, key: str) -> FileStage:
+        """A stage by its label ("SS1 Maurines") or stage id ("lozere_ss1")."""
+        for st in self.stages:
+            if key in (st.label, st.stage_id):
+                return st
+        raise KeyError(f"no stage {key!r} in {self.trace_file.name}: {', '.join(s.label for s in self.stages)}")
+
+    def analyse(
+        self, key: str, *, surface: str | None = None, gravel: str = DEFAULT_SURFACE, reverse: bool = False
+    ) -> RouteAnalysis:
+        st = self.stage(key)
+        k = (st.stage_id, surface, gravel, reverse)
+        if k not in self._analyses:
+            a = analyse_route(
+                st.stage_id,
+                self.trace_file,
+                pick=st.label,
+                reverse=reverse,
+                surface=surface,
+                gravel=gravel,
+                roads_file=self.roads_file,
+                features=self._features.get(st.stage_id),
+                log=self.log.append,
+            )
+            self._features[st.stage_id] = a.features
+            self._analyses[k] = a
+        return self._analyses[k]
+
+    def preview(self, key: str, **opts) -> dict:
+        """One stage as plain data for a map view."""
+        st = self.stage(key)
+        a = self.analyse(key, **opts)
+
+        def ll(x: float, y: float) -> list[float]:
+            lon, lat = a.inv.transform(x, y)
+            return [round(lon, 7), round(lat, 7)]
+
+        return {
+            "label": st.label,
+            "stage_id": st.stage_id,
+            "location": self.location,
+            "crs": a.crs,
+            "trace_km": round(a.trace_km, 3),
+            "route_km": round(a.route_km, 3),
+            "roads": a.roads,
+            "road_runs": a.runs,
+            "trace": [[round(lon, 7), round(lat, 7)] for lon, lat in a.trace.coords],
+            "route": [ll(x, y) for x, y in a.plan.path],
+            "waypoints": a.waypoints,
+            "marks": [
+                {
+                    "name": p.mark.name,
+                    "timing": p.mark.timing,
+                    "surface": p.mark.surface,
+                    "km": round(p.s / 1000, 3),
+                    "off_m": round(p.off, 1),
+                    "lon": round(p.lon, 7),
+                    "lat": round(p.lat, 7),
+                }
+                for p in a.placed
+            ],
+            "surfaces": _surface_json(a.surfaces),
+            "osm_surfaces": _surface_json(a.osm),
+            "segments": [
+                {"style": style, "coords": [ll(x, y) for x, y in xy]}
+                for xy, style in route_segments(a.plan.path, a.surfaces, a.placed)
+            ],
+            "warnings": a.warnings,
+            "errors": a.errors,
+        }
+
+    def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:
+        """Write stages/<stage id>.toml from the analysis (and the check views)."""
+        st = self.stage(key)
+        a = self.analyse(key, **opts)
+        return import_route(
+            st.stage_id, self.trace_file, pick=st.label, location=self.location, analysis=a, dry_run=dry_run, log=log
+        )
+
+
+def _surface_json(sp: SurfacePlan) -> dict:
+    return {
+        "source": sp.source,
+        "start": sp.start,
+        "start_note": sp.start_note,
+        "changes": [
+            {
+                "surface": c["surface"],
+                "km": round(float(np.round(c["s"], 1)) / 1000, 3),
+                "lon": round(c["lon"], 7),
+                "lat": round(c["lat"], 7),
+                "note": c["note"],
+            }
+            for c in sp.changes
+        ],
+    }
