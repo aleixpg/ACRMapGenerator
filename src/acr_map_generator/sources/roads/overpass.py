@@ -6,6 +6,7 @@ Licence: ODbL (attribution: © OpenStreetMap contributors).
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -15,7 +16,16 @@ from pyproj import Transformer
 from ...core.area import Area
 from ...core.registry import USER_AGENT, SourceInfo, register
 
-OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+# Public Overpass servers, tried in order: the next one when a server cannot be reached or stays busy.
+# ACRMG_OVERPASS_URL (comma-separated) replaces the list, e.g. with your own server.
+OVERPASS_URLS = [
+    "https://overpass-api.de/api/interpreter",  # the main instance (FOSSGIS)
+    "https://overpass.openstreetmap.fr/api/interpreter",  # OpenStreetMap France, whole planet
+    "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+]
+CONNECT_TIMEOUT_S = 10
+READ_TIMEOUT_S = 180
 
 # Road classes that can plausibly host a rally stage. Paths and bridleways are included because rallies sometimes
 # open one for the stage; the importer and the route step only use them where the drawn line / waypoints go.
@@ -78,20 +88,51 @@ out geom tags;
         return out
 
 
-RETRY_STATUS = {429, 502, 503, 504}  # busy / rate-limited: the public server is often at capacity
-RETRY_WAIT_S = (15, 30, 60)
+RETRY_STATUS = {429, 502, 503, 504}  # busy / rate-limited: the public servers are often at capacity
+RETRY_WAIT_S = (15, 30)  # per server, before moving on to the next
+
+
+_last_good: str | None = None  # the server that answered last, tried first next time (this process)
+
+
+def _servers() -> list[str]:
+    env = os.environ.get("ACRMG_OVERPASS_URL", "").strip()
+    urls = [u.strip() for u in env.split(",") if u.strip()] if env else list(OVERPASS_URLS)
+    if _last_good in urls:
+        urls.remove(_last_good)
+        urls.insert(0, _last_good)
+    return urls
 
 
 def _query(query: str) -> list[dict]:
-    """Run an Overpass query, waiting and retrying while the server is busy."""
-    for wait in (*RETRY_WAIT_S, None):
-        r = requests.post(OVERPASS_URL, data={"data": query}, headers={"User-Agent": USER_AGENT}, timeout=180)
-        if r.status_code not in RETRY_STATUS or wait is None:
-            r.raise_for_status()
-            return r.json()["elements"]
-        print(f"  Overpass busy ({r.status_code}), retrying in {wait} s")
-        time.sleep(wait)
-    raise AssertionError("unreachable")
+    """Run an Overpass query: each server in turn, waiting and retrying while one is busy."""
+    errors = []
+    for url in _servers():
+        host = url.split("/")[2]
+        for wait in (*RETRY_WAIT_S, None):
+            try:
+                r = requests.post(
+                    url,
+                    data={"data": query},
+                    headers={"User-Agent": USER_AGENT},
+                    timeout=(CONNECT_TIMEOUT_S, READ_TIMEOUT_S),
+                )
+            except requests.RequestException as e:
+                errors.append(f"{host}: {type(e).__name__}")
+                print(f"  Overpass {host} not reachable ({type(e).__name__}), trying the next server")
+                break
+            if r.status_code not in RETRY_STATUS:
+                r.raise_for_status()
+                global _last_good
+                _last_good = url
+                return r.json()["elements"]
+            if wait is None:
+                errors.append(f"{host}: busy ({r.status_code})")
+                print(f"  Overpass {host} still busy ({r.status_code}), trying the next server")
+                break
+            print(f"  Overpass {host} busy ({r.status_code}), retrying in {wait} s")
+            time.sleep(wait)
+    raise RuntimeError("no Overpass server answered: " + "; ".join(errors))
 
 
 register(Overpass())
