@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- OSM `path` and `bridleway` ways are fetched too (rallies sometimes open one); the road classes are part of the
+  roads step's fingerprint. Overpass requests are retried while the server is busy.
 - `import-route <id> <file>`: a stage's route, timing points and surface changes from a GPX, KML, KMZ or GeoJSON
   route file. Each line is a stage (`--pick SS1`); placemarks named `<code> start / split / finish / stop` and
   `<code> TarmacSmooth / GravelHard / GravelFine` become `[timing]` and surface changes. The line is matched to OSM roads; the road

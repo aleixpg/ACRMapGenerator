@@ -62,12 +62,16 @@ def _fetch(kind: str) -> Callable[[Stage], Path]:
 def _area_params(kind: str) -> Callable[[Stage], dict]:
     def params(st: Stage) -> dict:
         a = st.area
-        return {
+        provider = registry.select(kind, a)
+        out = {
             "bbox": [round(v, 7) for v in (a.west, a.south, a.east, a.north)],
             "crs": a.crs,
             "res": a.resolution,
-            "provider": registry.select(kind, a).info.id,
+            "provider": provider.info.id,
         }
+        if getattr(provider, "params", None):  # what the provider fetches (e.g. the OSM road classes)
+            out["provider_params"] = provider.params
+        return out
 
     return params
 
