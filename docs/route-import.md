@@ -33,7 +33,9 @@ styles are ignored. Files over 64 MB are refused.
   a part drawn the other way is flipped).
 - **Placemarks** belong to the line whose stage code they start with: `SS1 start`, `SS1 TarmacSmooth`. When the file has
   one line, names without the code count too, and so do names in a **KML folder** that holds a single line (one
-  folder per stage in Google Earth; Google My Maps layers are folders). `--pick` also takes the folder name. Every word after the code must be one of these (case does not
+  folder per stage in Google Earth; Google My Maps layers are folders). Then the **folder** names the stage
+  (`SS1 Maurines`: stage code `SS1`, name `Maurines`) and the line can be called anything, e.g. `route`. `--pick`
+  also takes the folder name. Every word after the code must be one of these (case does not
   matter):
 
   | Words | Meaning |

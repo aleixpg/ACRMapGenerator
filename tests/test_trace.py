@@ -201,6 +201,7 @@ FOLDERS_KML = """<?xml version="1.0"?>
     <Placemark><name>route</name><LineString><coordinates>9.0,42.0 9.0,42.01</coordinates></LineString></Placemark>
     <Placemark><name>start</name><Point><coordinates>9.0,42.001</coordinates></Point></Placemark>
     <Placemark><name>GravelFine</name><Point><coordinates>9.0,42.0</coordinates></Point></Placemark>
+    <Placemark><name>SS1 finish</name><Point><coordinates>9.0,42.009</coordinates></Point></Placemark>
   </Folder>
   <Folder><name>SS2 Col</name>
     <Placemark><name>line</name><LineString><coordinates>9.1,42.0 9.1,42.01</coordinates></LineString></Placemark>
@@ -216,9 +217,11 @@ def test_kml_folders_group_a_stage(tmp_path):
     with pytest.raises(TraceError, match="--pick"):
         pick_trace(tf)
     t = pick_trace(tf, pick="SS1 Maurines")  # by folder name: its placemarks need no stage code
+    assert t.name == "SS1 Maurines"  # the folder names the stage; the line is just "route"
     assert [(m.name, m.timing, m.surface) for m in t.marks] == [
         ("start", "start", None),
         ("GravelFine", None, "GravelFine"),
+        ("SS1 finish", "finish", None),  # with the stage code (from the folder name) too
     ]
     t = pick_trace(tf, pick="ss2 col")
     assert [m.name for m in t.marks] == ["start"] and t.unknown == ["tarmac"]

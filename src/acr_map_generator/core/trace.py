@@ -437,10 +437,12 @@ def pick_trace(tf: TraceFile, pick: str | None = None, use_points: bool = False,
     else:
         raise TraceError(f"{tf.path.name}: {len(stages)} stage lines; choose one with --pick:\n{_describe(stages)}")
     alone = bool(ln.folder) and sum(x.folder == ln.folder for x in stages) == 1
-    marks, skipped, unknown = marks_for(tf, ln, len(stages), alone)
+    # the only line in a KML folder: the folder names the stage ("SS1 Maurines"), the line may be called anything
+    label = ln.folder.rsplit("/", 1)[-1] if alone else ln.name
+    marks, skipped, unknown = marks_for(tf, TraceLine(label, ln.coords, ln.folder), len(stages), alone)
     coords = list(ln.coords)
-    desc = f"line {ln.name!r}"
+    desc = f"folder {label!r}" if alone else f"line {ln.name!r}"
     if reverse:
         coords.reverse()
         desc += ", reversed"
-    return Trace(coords, "line", desc, ln.name, marks, skipped, unknown)
+    return Trace(coords, "line", desc, label, marks, skipped, unknown)
