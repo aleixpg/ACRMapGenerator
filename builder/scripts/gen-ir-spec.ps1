@@ -6,7 +6,8 @@
   - stage name      : `name` (resolved by acr-additive from the IR at registry time, not stored in the spec)
   - location name   : `location.name` up to the first comma ("Corsica, FR" -> "Corsica")
   - country / flag  : `location.country` (ISO 3166 code, or a country name) -> the vanilla DT_Countries row
-  - surface         : the longest surface in `surface_segments` (asphalt / concrete -> Tarmac, snow / ice -> Snow, else Gravel)
+  - surface         : `location.surface` when the IR gives one, else the longest surface in `surface_segments`
+                      (asphalt / tarmac / concrete / cobblestones -> Tarmac, snow / ice -> Snow, else Gravel)
   - length          : `length_m`
   - menu images     : route map, track map and elevation profile drawn from the IR (elevations are absolute, ElevationOffset 0)
 
@@ -107,12 +108,13 @@ elseif ($Country -notin $countryRows) {
     $Country = $row
 }
 
-# --- surface: the longest surface of the route ---
+# --- surface: the IR's location.surface (Gravel / Tarmac / Snow) when it gives one, else the longest surface ---
+if (-not $Surface -and $irJson.location.surface -in @('Gravel', 'Tarmac', 'Snow')) { $Surface = [string]$irJson.location.surface }
 if (-not $Surface) {
     $len = @{}
     foreach ($seg in @($irJson.surface_segments)) {
         if (-not $seg) { continue }
-        $k = switch -Regex ([string]$seg.surface) { 'asphalt|tarmac|concrete|paved' { 'Tarmac' } 'snow|ice' { 'Snow' } default { 'Gravel' } }
+        $k = switch -Regex ([string]$seg.surface) { 'asphalt|tarmac|concrete|cobble|paved' { 'Tarmac' } 'snow|ice' { 'Snow' } default { 'Gravel' } }
         $len[$k] = [double]$len[$k] + ([double]$seg.to - [double]$seg.from)
     }
     $Surface = if ($len.Count) { ($len.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 1).Key } else { 'Gravel' }
