@@ -260,3 +260,11 @@ def test_add_a_new_stage_and_save(tmp_path):
     s.add_stage("SS3 Gone", line)
     s.remove_stage("SS3 Gone")
     assert [st.label for st in s.stages] == ["SS1 Test", "SS2 Return"] and s.edited == []
+
+
+def test_without_a_start_placemark_the_start_surface_is_osms(tmp_path):
+    kml, roads = _files(tmp_path, surface_marks=[("GravelFine", 1500)])  # only a change, on the track
+    p = Session(kml, roads_file=roads).preview("SS1 Test")
+    sp = p["surfaces"]
+    assert sp["source"] == "placemarks" and sp["start"] == "TarmacSmooth" and "OSM" in sp["start_note"]
+    assert [c["surface"] for c in sp["changes"]] == ["GravelFine"]

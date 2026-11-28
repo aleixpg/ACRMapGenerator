@@ -1024,6 +1024,8 @@ def analyse_route(
     osm = osm_surfaces(plan.path, tags, inv, gravel)
     if any(p.mark.surface for p in placed):
         start_surface, start_note, later = split_start_surface(placed, surface, lead)
+        if not surface and start_note.startswith("default"):  # no placemark at the line start: OSM's surface there
+            start_surface, start_note = osm.start, f"{osm.start_note}; no surface placemark at the line start"
         changes, current = [], start_surface
         for p in later:
             if p.mark.surface == current:  # the same surface again: nothing changes there, so it is left out

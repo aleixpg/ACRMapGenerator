@@ -101,7 +101,8 @@ styles are ignored. Files over 64 MB are refused.
    `[timing]`. The stage file stores the points on the OSM route, not where they were drawn.
 6. **Surfaces**, in this order:
    - **Surface placemarks**, if the stage has any: they decide everything. One within 25 m of the line start sets
-     `route.surface` (without one it is `GravelHard`); the others become `[[route.surfaces]]`. Where they say
+     `route.surface` (without one, OSM's surface at the line start, see below; with `--surface`, that one); the
+     others become `[[route.surfaces]]`. Where they say
      tarmac and OSM says gravel (or the other way round) for 50 m or more, the import warns, for a second look.
    - Else **`--surface`**: one surface for the whole stage.
    - Else **OSM**: each road's `surface` tag (asphalt, concrete, sett … → tarmac; gravel, compacted, unpaved,
