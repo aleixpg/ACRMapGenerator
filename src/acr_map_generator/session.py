@@ -11,21 +11,28 @@ Each stage is analysed once per set of options; the OSM roads are fetched once p
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import numpy as np
 
+from .core.stage import STAGES_DIR
+from .core.trace import distance_m, pick_trace, read_trace
 from .process.route_import import (
     DEFAULT_SURFACE,
     FilePlan,
     FileStage,
     ImportResult,
     RouteAnalysis,
+    RouteImportError,
     SurfacePlan,
     analyse_route,
+    check_waypoints,
     import_route,
+    load_stage,
     plan_file,
     route_segments,
+    stage_text,
 )
 
 
@@ -49,6 +56,8 @@ class Session:
         self._features: dict[str, list[dict]] = {}  # stage id -> OSM roads
         self._analyses: dict[tuple, RouteAnalysis] = {}
         self.log: list[str] = []
+        self._file = None  # the parsed route file, for outlines
+        self._lock = threading.Lock()  # the GUI calls from several threads
 
     @property
     def stages(self) -> list[FileStage]:
@@ -70,6 +79,10 @@ class Session:
     ) -> RouteAnalysis:
         st = self.stage(key)
         k = (st.stage_id, surface, gravel, reverse)
+        with self._lock:
+            return self._analyse(st, k, surface, gravel, reverse)
+
+    def _analyse(self, st: FileStage, k: tuple, surface, gravel, reverse) -> RouteAnalysis:
         if k not in self._analyses:
             a = analyse_route(
                 st.stage_id,
@@ -85,6 +98,27 @@ class Session:
             self._features[st.stage_id] = a.features
             self._analyses[k] = a
         return self._analyses[k]
+
+    def outline(self, key: str) -> dict:
+        """The stage as drawn in the file (line and placemarks), with no download: the file tree, the overview map,
+        and what is shown while the roads load."""
+        st = self.stage(key)
+        if self._file is None:
+            self._file = read_trace(self.trace_file)
+        tr = pick_trace(self._file, pick=st.label)
+        length = sum(distance_m(a, b) for a, b in zip(tr.coords, tr.coords[1:]))
+        return {
+            "label": st.label,
+            "stage_id": st.stage_id,
+            "exists": (STAGES_DIR / f"{st.stage_id}.toml").exists(),
+            "line": tr.name or tr.description,
+            "length_km": round(length / 1000, 2),
+            "trace": [[round(lon, 7), round(lat, 7)] for lon, lat in tr.coords],
+            "marks": [
+                {"name": m.name, "timing": m.timing, "surface": m.surface, "lon": m.lon, "lat": m.lat} for m in tr.marks
+            ],
+            "unknown": tr.unknown,  # placemarks with this stage's code but no known name
+        }
 
     def preview(self, key: str, **opts) -> dict:
         """One stage as plain data for a map view."""
@@ -128,6 +162,16 @@ class Session:
             "warnings": a.warnings,
             "errors": a.errors,
         }
+
+    def stage_text(self, key: str, **opts) -> str:
+        """The stage file as it would be written (no check views; raises on the analysis' errors)."""
+        st = self.stage(key)
+        a = self.analyse(key, **opts)
+        if a.errors:
+            raise RouteImportError(f"{a.desc}:\n  " + "\n  ".join(a.errors))
+        check_waypoints(a)
+        path, created, text = load_stage(st.stage_id)
+        return stage_text(a, text, created, self.location, path)
 
     def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:
         """Write stages/<stage id>.toml from the analysis (and the check views)."""
