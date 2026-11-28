@@ -4,7 +4,7 @@ import zipfile
 
 import pytest
 
-from acr_map_generator.core.trace import TraceError, classify, pick_trace, read_trace, surface_hint
+from acr_map_generator.core.trace import TraceError, classify, pick_trace, read_trace, stage_labels, surface_hint
 
 GPX = """<?xml version="1.0"?>
 <gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
@@ -204,7 +204,7 @@ FOLDERS_KML = """<?xml version="1.0"?>
     <Placemark><name>SS1 finish</name><Point><coordinates>9.0,42.009</coordinates></Point></Placemark>
   </Folder>
   <Folder><name>SS2 Col</name>
-    <Placemark><name>line</name><LineString><coordinates>9.1,42.0 9.1,42.01</coordinates></LineString></Placemark>
+    <Placemark><name>route</name><LineString><coordinates>9.1,42.0 9.1,42.01</coordinates></LineString></Placemark>
     <Placemark><name>start</name><Point><coordinates>9.1,42.001</coordinates></Point></Placemark>
     <Placemark><name>tarmac</name><Point><coordinates>9.1,42.005</coordinates></Point></Placemark>
   </Folder>
@@ -213,7 +213,9 @@ FOLDERS_KML = """<?xml version="1.0"?>
 
 def test_kml_folders_group_a_stage(tmp_path):
     tf = read_trace(_write(tmp_path, "f.kml", FOLDERS_KML))
-    assert [(ln.name, ln.folder) for ln in tf.lines] == [("route", "SS1 Maurines"), ("line", "SS2 Col")]
+    # both lines are called "route": one per folder, not two parts of one line
+    assert [(ln.name, ln.folder) for ln in tf.lines] == [("route", "SS1 Maurines"), ("route", "SS2 Col")]
+    assert stage_labels(tf) == ["SS1 Maurines", "SS2 Col"]
     with pytest.raises(TraceError, match="--pick"):
         pick_trace(tf)
     t = pick_trace(tf, pick="SS1 Maurines")  # by folder name: its placemarks need no stage code

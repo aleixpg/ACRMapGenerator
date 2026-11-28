@@ -53,6 +53,7 @@ class TraceFile:
     format: str
     lines: list[TraceLine] = field(default_factory=list)
     points: list[TracePoint] = field(default_factory=list)
+    document: str = ""  # the file's own name (KML Document, GPX metadata): the location when a file is one location
 
 
 @dataclass
@@ -124,7 +125,7 @@ def _gpx_pt(el: ET.Element, source: str) -> LonLat:
     return _lonlat((el.get("lon"), el.get("lat")), f"{source}: <{_local(el.tag)}>")
 
 
-def read_gpx(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint]]:
+def read_gpx(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint], str]:
     root = _xml(data, source)
     lines, points = [], []
     for el in root.iter():
@@ -141,7 +142,8 @@ def read_gpx(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint
         elif tag == "wpt":
             lon, lat = _gpx_pt(el, source)
             points.append(TracePoint(_text(el, "name"), lon, lat))
-    return lines, points
+    meta = _child(root, "metadata")
+    return lines, points, (_text(meta, "name") if meta is not None else "")
 
 
 def _kml_coords(text: str, source: str) -> list[LonLat]:
@@ -161,7 +163,7 @@ def _placemarks(el: ET.Element, folder: str = ""):
             yield from _placemarks(c, folder)
 
 
-def read_kml(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint]]:
+def read_kml(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint], str]:
     root = _xml(data, source)
     lines, points = [], []
     for pm, folder in _placemarks(root) if _local(root.tag) != "Placemark" else [(root, "")]:
@@ -182,10 +184,11 @@ def read_kml(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint
                     points.append(TracePoint(name, lon, lat, folder))
         for i, coords in enumerate(found):
             lines.append(TraceLine(name if len(found) == 1 else f"{name} #{i + 1}", coords, folder))
-    return lines, points
+    doc = root if _local(root.tag) == "Document" else _child(root, "Document")
+    return lines, points, (_text(doc, "name") if doc is not None else "")
 
 
-def read_kmz(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint]]:
+def read_kmz(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint], str]:
     import io
 
     try:
@@ -204,7 +207,7 @@ def read_kmz(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint
     return read_kml(z.read(member), f"{source}:{member.filename}")
 
 
-def read_geojson(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint]]:
+def read_geojson(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint], str]:
     try:
         doc = json.loads(data)
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
@@ -247,7 +250,7 @@ def read_geojson(data: bytes, source: str) -> tuple[list[TraceLine], list[TraceP
         feature(doc)
     else:
         geom(doc, "geometry")
-    return lines, points
+    return lines, points, str(doc.get("name") or "")
 
 
 READERS = {"gpx": read_gpx, "kml": read_kml, "kmz": read_kmz, "geojson": read_geojson}
@@ -260,9 +263,9 @@ def read_trace(path: str | Path) -> TraceFile:
         raise TraceError(f"{path.name}: unknown format; supported: {', '.join(sorted(FORMATS))}")
     if path.stat().st_size > MAX_BYTES:
         raise TraceError(f"{path.name}: larger than {MAX_BYTES // 2**20} MB")
-    lines, points = READERS[fmt](path.read_bytes(), path.name)
+    lines, points, document = READERS[fmt](path.read_bytes(), path.name)
     lines = [TraceLine(ln.name, _dedup(ln.coords), ln.folder) for ln in lines]
-    return TraceFile(path, fmt, [ln for ln in lines if len(ln.coords) >= 2], points)
+    return TraceFile(path, fmt, [ln for ln in lines if len(ln.coords) >= 2], points, document)
 
 
 # --- choosing the stage line ---
@@ -285,11 +288,11 @@ def stage_code(line_name: str) -> str:
 
 def _stages(tf: TraceFile) -> list[TraceLine]:
     """One line per stage: parts of one track / MultiLineString (same name + " #n") joined in order."""
-    groups: dict[str, list[TraceLine]] = {}
+    groups: dict[tuple[str, str], list[TraceLine]] = {}  # parts of one line: same folder and same name
     for ln in tf.lines:
-        groups.setdefault(_base(ln.name), []).append(ln)
+        groups.setdefault((ln.folder, _base(ln.name)), []).append(ln)
     out = []
-    for name, parts in groups.items():
+    for (_, name), parts in groups.items():
         if len(parts) == 1:
             out.append(TraceLine(name, parts[0].coords, parts[0].folder))
             continue
@@ -417,6 +420,17 @@ def marks_for(
         else:
             marks.append(Mark(p.name, p.lon, p.lat, *got))
     return marks, skipped, unknown
+
+
+def stage_labels(tf: TraceFile) -> list[str]:
+    """The stages of a file, as pick_trace names them: the folder name for the only line in a folder, else the
+    line name. In file order."""
+    stages = _stages(tf)
+    out = []
+    for ln in stages:
+        alone = bool(ln.folder) and sum(x.folder == ln.folder for x in stages) == 1
+        out.append(ln.folder.rsplit("/", 1)[-1] if alone else ln.name)
+    return out
 
 
 def pick_trace(tf: TraceFile, pick: str | None = None, use_points: bool = False, reverse: bool = False) -> Trace:
