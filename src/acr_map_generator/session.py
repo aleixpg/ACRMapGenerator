@@ -11,6 +11,7 @@ Each stage is analysed once per set of options; the OSM roads are fetched once p
 
 from __future__ import annotations
 
+import shutil
 import threading
 from pathlib import Path
 
@@ -53,7 +54,8 @@ class Session:
     ):
         self.trace_file = Path(trace_file)
         self.roads_file = roads_file
-        self.plan: FilePlan = plan_file(self.trace_file, location=location, prefix=prefix, country=country)
+        self._plan_args = {"location": location, "prefix": prefix, "country": country}
+        self.plan: FilePlan = plan_file(self.trace_file, **self._plan_args)
         self._features: dict[str, list[dict]] = {}  # stage id -> OSM roads
         self._analyses: dict[tuple, RouteAnalysis] = {}
         self.log: list[str] = []
@@ -178,9 +180,39 @@ class Session:
         return list(dict.fromkeys([*self._edits, *self._lines]))
 
     def save_kml(self, out: str | Path) -> Path:
-        """The route file with the edited placemarks, as KML (see core/kml_edit.py)."""
+        """The route file with the edits written to `out` (.kml, or .kmz for a KMZ; see core/kml_edit.py). The
+        session then works on `out`, with the edits saved."""
         edits = [StageEdit(k, self._edits.get(k), self._lines.get(k)) for k in self.edited]
-        return save_kml(self._parsed(), edits, out)
+        out = save_kml(self._parsed(), edits, out)
+        self._reload(out)
+        return out
+
+    @property
+    def can_save(self) -> bool:
+        """The file can take the edits itself (KML or KMZ); a GPX or GeoJSON is saved as a new KML."""
+        return self._parsed().format in ("kml", "kmz")
+
+    def save(self, backup: bool = True) -> Path:
+        """The edits written into the open file itself. With `backup`, the file as it was is first copied to
+        "<name>.bak" (once: an existing backup is kept)."""
+        if not self.can_save:
+            raise TraceError(
+                f"{self.trace_file.name}: save it as a .kml (a {self._parsed().format} file cannot hold the edits)"
+            )
+        bak = self.trace_file.with_name(self.trace_file.name + ".bak")
+        if backup and not bak.exists():
+            shutil.copy2(self.trace_file, bak)
+        return self.save_kml(self.trace_file)
+
+    def _reload(self, path: Path) -> None:
+        """Work on `path` (just written with the edits): edits cleared, the roads kept."""
+        with self._lock:
+            self.trace_file = Path(path)
+            self.plan = plan_file(self.trace_file, **self._plan_args)
+            self._file = None
+            self._edits.clear()
+            self._lines.clear()
+            self._analyses.clear()
 
     def _parsed(self):
         if self._file is None:

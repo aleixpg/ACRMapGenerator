@@ -8,6 +8,8 @@ its line ("route") and placemarks.
 
 from __future__ import annotations
 
+import io
+import os
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
@@ -112,16 +114,19 @@ def _replace_line(root: ET.Element, parents: dict, entry: StageEntry, coords) ->
         parents[pm].remove(pm)
 
 
+def _main_member(z: zipfile.ZipFile) -> zipfile.ZipInfo:
+    """A KMZ's main document: doc.kml by convention, else the first .kml at the top level (as trace.read_kmz)."""
+    kmls = [i for i in z.infolist() if i.filename.lower().endswith(".kml")]
+    return next((i for i in kmls if i.filename.lower() == "doc.kml"), None) or min(
+        kmls, key=lambda i: (i.filename.count("/"), i.filename)
+    )
+
+
 def _kml_bytes(tf: TraceFile) -> bytes:
-    data = tf.path.read_bytes()
     if tf.format == "kmz":
-        z = zipfile.ZipFile(tf.path)
-        kmls = [i for i in z.infolist() if i.filename.lower().endswith(".kml")]
-        member = next((i for i in kmls if i.filename.lower() == "doc.kml"), None) or min(
-            kmls, key=lambda i: (i.filename.count("/"), i.filename)
-        )
-        data = z.read(member)
-    return data
+        with zipfile.ZipFile(tf.path) as z:
+            return z.read(_main_member(z))
+    return tf.path.read_bytes()
 
 
 def _edited_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
@@ -176,16 +181,36 @@ def _new_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
     return ET.ElementTree(root)
 
 
-def save_kml(tf: TraceFile, edits: list[StageEdit], out: str | Path) -> Path:
-    """Write the route file with the edited stages' placemarks to `out` (.kml)."""
-    out = Path(out)
-    if out.suffix.lower() != ".kml":
-        raise TraceError(f"{out.name}: the edited route file is written as .kml")
+def _document(tf: TraceFile, edits: list[StageEdit]) -> bytes:
     known = {e.label for e in stage_entries(tf)}
     for ed in edits:
         if ed.label not in known:
             raise TraceError(f"no stage {ed.label!r} in {tf.path.name}")
     tree = _edited_document(tf, edits) if tf.format in ("kml", "kmz") else _new_document(tf, edits)
     ET.indent(tree, space="  ")
-    tree.write(out, encoding="utf-8", xml_declaration=True)
+    buf = io.BytesIO()
+    tree.write(buf, encoding="utf-8", xml_declaration=True)
+    return buf.getvalue()
+
+
+def save_kml(tf: TraceFile, edits: list[StageEdit], out: str | Path) -> Path:
+    """Write the route file with the edited stages to `out`: a .kml, or a .kmz when the file is one (its other
+    members, e.g. icons, are kept). Written to a temporary file first, then moved in place, so `out` may be the
+    file itself."""
+    out = Path(out)
+    suffix = out.suffix.lower()
+    if suffix not in (".kml", ".kmz") or (suffix == ".kmz" and tf.format != "kmz"):
+        raise TraceError(
+            f"{out.name}: the edited route file is written as .kml" + (" or .kmz" if tf.format == "kmz" else "")
+        )
+    doc = _document(tf, edits)
+    tmp = out.with_name(out.name + ".tmp")
+    if suffix == ".kml":
+        tmp.write_bytes(doc)
+    else:
+        with zipfile.ZipFile(tf.path) as src, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as dst:
+            member = _main_member(src)
+            for info in src.infolist():
+                dst.writestr(info, doc if info.filename == member.filename else src.read(info))
+    os.replace(tmp, out)
     return out

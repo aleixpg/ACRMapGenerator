@@ -86,6 +86,9 @@ class Api:
     @_safe
     def open_file(self, path: str) -> dict:
         self._session = Session(path)
+        return self._file_info()
+
+    def _file_info(self) -> dict:
         s = self._session
         return {
             "file": str(s.trace_file),
@@ -129,24 +132,35 @@ class Api:
         return {"edited": self._session.edited}
 
     @_safe
-    def save_kml(self) -> dict | None:
-        """Save the route file with the edited placemarks as a KML, where the user chooses (default: next to the
-        file, "<name> (edited).kml")."""
+    def save(self) -> dict:
+        """The edits into the open file (a KML or KMZ; the first time a backup "<name>.bak" is made)."""
+        s = self._session
+        if not s.can_save:
+            return {"save_as": True}
+        bak = s.trace_file.with_name(s.trace_file.name + ".bak")
+        had_backup = bak.exists()
+        path = s.save()
+        return {"path": str(path), "backup": None if had_backup else str(bak), "file": self._file_info()}
+
+    @_safe
+    def save_as(self) -> dict | None:
+        """The route file with the edits as a new file chosen by the user; the window then works on it."""
         import webview
 
         s = self._session
+        kmz = s.trace_file.suffix.lower() == ".kmz"
         chosen = self._window.create_file_dialog(
             webview.FileDialog.SAVE,
             directory=str(s.trace_file.parent),
             save_filename=f"{s.trace_file.stem} (edited).kml",
-            file_types=("KML (*.kml)",),
+            file_types=("KML (*.kml)", "KMZ (*.kmz)") if kmz else ("KML (*.kml)",),
         )
         if not chosen:
             return None
         path = chosen if isinstance(chosen, str) else chosen[0]
-        if not path.lower().endswith(".kml"):
+        if not path.lower().endswith((".kml", ".kmz")):
             path += ".kml"
-        return {"path": str(s.save_kml(path))}
+        return {"path": str(s.save_kml(path)), "file": self._file_info()}
 
     @_safe
     def preview(self, key: str, opts: dict | None = None) -> dict:
