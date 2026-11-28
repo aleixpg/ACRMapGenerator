@@ -32,7 +32,10 @@ styles are ignored. Files over 64 MB are refused.
   from the list the command prints). Parts of one GPX track or GeoJSON MultiLineString are joined (within 50 m;
   a part drawn the other way is flipped).
 - **Placemarks** belong to the line whose stage code they start with: `SS1 start`, `SS1 TarmacSmooth`. When the file has
-  one line, names without the code count too. Every word after the code must be one of these (case does not
+  one line, names without the code count too, and so do names in a **KML folder** that holds a single line (one
+  folder per stage in Google Earth; Google My Maps layers are folders). Then the **folder** names the stage
+  (`SS1 Maurines`: stage code `SS1`, name `Maurines`) and the line can be called anything, e.g. `route`. `--pick`
+  also takes the folder name. Every word after the code must be one of these (case does not
   matter):
 
   | Words | Meaning |
@@ -42,8 +45,8 @@ styles are ignored. Files over 64 MB are refused.
   | `finish`, `ff` (`arrivée`) | flying finish |
   | `stop`, `stop control` | stop zone |
   | `TarmacSmooth` | tarmac from here on |
-  | `GravelHard` | hard gravel from here on |
-  | `GravelFine` | loose gravel from here on |
+  | `GravelHard` | hard-packed gravel from here on (like Greece) |
+  | `GravelFine` | fine gravel from here on (like Wales) |
 
   Surface names are exactly the stage file's (ACR's physical materials); there are no aliases such as `tarmac` or
   `loose`.
@@ -60,9 +63,12 @@ styles are ignored. Files over 64 MB are refused.
 1. **Roads.** OSM roads around the line (1 km margin, or the stage's `[terrain] margin`) are fetched from Overpass
    into `data/<stage>/import/`. `--roads <file.geojson>` uses a file instead (OSM roads in the working CRS, e.g.
    `data/<stage>/roads/overpass.geojson`).
-2. **Matching.** The line is matched to the road graph. Each road costs its length, plus more the further it is
-   from the line, and the route passes the road node nearest the line every 1 km. Roads more than 150 m from the
-   line are not used. Short out-and-back spurs are removed.
+2. **Matching.** The line is matched to the road graph (OSM roads, tracks, and also paths and bridleways, which
+   rallies sometimes open). Each road costs its length, plus more the further it is from the line, and the route
+   passes the road node nearest the line every 200 m, so a line that crosses itself or passes a junction twice
+   keeps its loops. Roads more than 150 m from the line are not used. Short out-and-back spurs are removed.
+   Where the line is more than 60 m from any OSM road for 100 m or more, the route follows the drawn line instead
+   (a point every 20 m, written as `link = "line"` waypoints); the LiDAR centreline step finds the road there.
 3. **Roads list.** The OSM `ref`s the route follows for at least 100 m become `route.roads`, in order.
 4. **Waypoints.** The line start and end, plus the fewest extra road nodes that make the route step's router
    (`process/route.py`, same graph, same costs) give exactly the matched route. They are read back at the precision
@@ -87,16 +93,26 @@ to `data/<stage>/import/`, also with `--dry-run`:
 
 ## Checks
 
-The import stops when:
+The import fixes what it can and says so; it stops only where it cannot tell what was meant.
+
+It stops when:
 
 - a placemark is more than **30 m** from the route;
 - the timing placemarks are out of order: start < split < split < finish < stop;
-- there is less than **80 m** of road before `start`, less than **15 m** after `stop`, or less than **150 m** after
-  `finish` when there is no `stop`;
-- `start`, `finish` or `stop` appears twice, or there is exactly one `split`.
+- `start`, `finish` or `stop` appears twice, or there are more than two `split`s.
 
-It warns about surface stretches shorter than 50 m and a surface placemark that repeats the surface before it.
-The build checks the same things on the LiDAR centreline, and moves the start forward to a straight, level spot.
+It fixes, with a warning:
+
+- **Short run-up** (less than **80 m** of road before `start`): the route is extended backwards along the road to
+  100 m of run-up (straight on at junctions). If the road ends there, the build moves the start forward instead.
+- **Short end** (less than **15 m** after `stop`, or **150 m** after `finish` when there is no `stop`): the route is
+  extended forwards along the road the same way.
+- **No OSM road** along a stretch of the line: the route follows the drawn line there (see Matching).
+- **One `split`:** ignored; the build puts two at 1/3 and 2/3 (ACR has three sectors).
+
+It also warns about surface stretches shorter than 50 m, a surface placemark that repeats the surface before it,
+and a placemark with the stage's code but an unknown name. The build checks the timing again on the LiDAR
+centreline and moves the start forward to a straight, level spot.
 
 Other things to look at:
 
@@ -107,6 +123,7 @@ Other things to look at:
 - **Disconnected roads:** an OSM gap (missing link, a barrier mapped as a break) near the line. Fix OSM, or use
   `--points`.
 - **U-turns:** a stage that turns back on the same road is folded into one pass (the out-and-back removal).
+  A loop, or a junction passed twice, is kept.
 
 ## Where route files may come from
 
@@ -120,6 +137,6 @@ redistributed. Put the page the route came from in `[[links]]`, as for any refer
 
 ## Not yet
 
-- `--all` (every stage of a file at once) and assigning placemarks by KML folder.
+- `--all` (every stage of a file at once).
 - Google My Maps share links (fetching the map's KML export directly).
 - FIT and TCX files. Export GPX from the device software instead.

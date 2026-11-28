@@ -26,18 +26,21 @@ Values ACR shows in the menu are measured at build time from the LiDAR road, not
 
 ## Example: route file to stage file
 
-The route file [`examples/lozere_maurines.kml`](../examples/lozere_maurines.kml) has one line and seven
-placemarks, as drawn in Google Earth (shortened):
+The route file [`examples/lozere_maurines.kml`](../examples/lozere_maurines.kml) has one folder per stage, as
+drawn in Google Earth: the folder names the stage, the line in it is just `route`, and the placemarks need no stage
+code (shortened):
 
 ```xml
-<Placemark><name>SS1 Maurines</name>      <LineString><coordinates>3.1020524,44.8677097,0 ...</coordinates></LineString></Placemark>
-<Placemark><name>SS1 GravelFine</name>    <Point><coordinates>3.1020524,44.8677097,0</coordinates></Point></Placemark>
-<Placemark><name>SS1 start</name>         <Point><coordinates>3.1012628,44.8676445,0</coordinates></Point></Placemark>
-<Placemark><name>SS1 TarmacSmooth</name>  <Point><coordinates>3.0928984,44.8660435,0</coordinates></Point></Placemark>
-<Placemark><name>SS1 split</name>         <Point><coordinates>3.0875086,44.8676926,0</coordinates></Point></Placemark>
-<Placemark><name>SS1 split</name>         <Point><coordinates>3.0850395,44.8782850,0</coordinates></Point></Placemark>
-<Placemark><name>SS1 finish</name>        <Point><coordinates>3.0855985,44.8851119,0</coordinates></Point></Placemark>
-<Placemark><name>SS1 stop</name>          <Point><coordinates>3.0840193,44.8853474,0</coordinates></Point></Placemark>
+<Folder><name>SS1 Maurines</name>
+  <Placemark><name>route</name>         <LineString><coordinates>3.1020524,44.8677097,0 ...</coordinates></LineString></Placemark>
+  <Placemark><name>GravelFine</name>    <Point><coordinates>3.1020524,44.8677097,0</coordinates></Point></Placemark>
+  <Placemark><name>start</name>         <Point><coordinates>3.1012628,44.8676445,0</coordinates></Point></Placemark>
+  <Placemark><name>TarmacSmooth</name>  <Point><coordinates>3.0928984,44.8660435,0</coordinates></Point></Placemark>
+  <Placemark><name>split</name>         <Point><coordinates>3.0875086,44.8676926,0</coordinates></Point></Placemark>
+  <Placemark><name>split</name>         <Point><coordinates>3.0850395,44.8782850,0</coordinates></Point></Placemark>
+  <Placemark><name>finish</name>        <Point><coordinates>3.0855985,44.8851119,0</coordinates></Point></Placemark>
+  <Placemark><name>stop</name>          <Point><coordinates>3.0840193,44.8853474,0</coordinates></Point></Placemark>
+</Folder>
 ```
 
 `uv run acr-map-generator import-route lozere_maurines examples/lozere_maurines.kml` turns it into
@@ -54,11 +57,11 @@ name = "Lozère"
 country = "FR"
 
 [stage]
-name = "Maurines"                  # import: line name after the stage code
-title = "SS1 Maurines (example)"   # import: line name (edited by hand)
+name = "Maurines"                  # import: stage name after the stage code (folder "SS1 Maurines")
+title = "SS1 Maurines (example)"   # import: folder name (edited by hand)
 
 [event]
-code = "SS1"                       # import: first word of the line name
+code = "SS1"                       # import: first word of the folder name
 
 [source]                           # import
 file = "lozere_maurines.kml"
@@ -68,7 +71,7 @@ imported = 2026-11-29
 [route]
 roads = ["D 413", "D 13"]          # import: OSM refs along the matched route
 length_km = 4.41                   # by hand: published timed length
-surface = "GravelFine"             # import: 'SS1 GravelFine' at the line start
+surface = "GravelFine"             # import: 'GravelFine' at the line start
 
 [[route.waypoints]]                # import: OSM road nodes (line start, line end)
 name = "line start (Chemin des Espagnols)"
@@ -80,12 +83,12 @@ name = "line end (Rue du Champ Grand)"
 lat = 44.8856526
 lon = 3.0831990
 
-[[route.surfaces]]                 # import: 'SS1 TarmacSmooth'
+[[route.surfaces]]                 # import: 'TarmacSmooth'
 surface = "TarmacSmooth"
 lat = 44.8660435
 lon = 3.0928984
 
-[timing]                           # import: 'SS1 start' / 'split' x 2 / 'finish' / 'stop'
+[timing]                           # import: 'start' / 'split' x 2 / 'finish' / 'stop'
 start = { lat = 44.8676445, lon = 3.1012628 }
 splits = [
   { lat = 44.8676926, lon = 3.0875086 },
@@ -111,8 +114,8 @@ id = "lozere_maurines"
 | `[route] roads`, `[[route.waypoints]]` | `import-route` | the line, matched to OSM roads |
 | `[route] surface`, `[[route.surfaces]]` | `import-route` | `<code> TarmacSmooth / GravelHard / GravelFine` placemarks (or `--surface`) |
 | `[timing]` | `import-route` | `<code> start / split / finish / stop` placemarks |
-| `[source]` | `import-route` | the file and line name |
-| `[stage] name`, `title`; `[event] code` | `import-route` (new file only) | the line name `<code> <place>` |
+| `[source]` | `import-route` | the file and the stage's folder or line name |
+| `[stage] name`, `title`; `[event] code` | `import-route` (new file only) | the stage's folder name (or line name) `<code> <place>` |
 | `[location]` id, name, country | **you** | the menu location (the importer cannot know it) |
 | `[location] surface` | you, optional | default: measured |
 | `[event]` name, year, date; `notes`; `[[links]]` | you, optional | |
@@ -167,7 +170,7 @@ Where the route came from: `file` (file name only, never a local path), `line` (
 | `roads` | OSM `ref`s the route follows, preferred by the router |
 | `length_km` | optional published timed length (start to finish); the route step prints the difference |
 | `surface` | surface at the line start: `TarmacSmooth`, `GravelHard` or `GravelFine` |
-| `[[route.waypoints]]` | `name`, `lat`, `lon`. In driving order: the line start, junctions where the route could go another way, the line end |
+| `[[route.waypoints]]` | `name`, `lat`, `lon`, `link`. In driving order: the line start, junctions where the route could go another way, the line end. `link = "road"` (default): snapped to an OSM road node and reached along OSM roads. `link = "line"`: used where it is and reached by a straight line, for stretches OSM has no road for (the LiDAR centreline step still finds the road there) |
 | `[[route.surfaces]]` | `surface`, `lat`, `lon`, `note`: the surface **from this point on**, until the next change |
 
 The route runs from the **line start**, where the road begins in the game, to the **line end**. The road before
@@ -176,11 +179,14 @@ nodes. `import-route` writes exact nodes.
 
 Surfaces:
 
-| Value | ACR physical material | Menu category |
-|---|---|---|
-| `TarmacSmooth` | `PM_SurfaceTarmacSmooth` | Tarmac |
-| `GravelHard` | `PM_SurfaceGravelHard` | Gravel |
-| `GravelFine` | `PM_SurfaceGravelFine` (loose gravel) | Gravel |
+| Value | ACR physical material | Menu category | Like the stock stages of |
+|---|---|---|---|
+| `TarmacSmooth` | `PM_SurfaceTarmacSmooth` | Tarmac | Alsace |
+| `GravelHard` | `PM_SurfaceGravelHard`: hard-packed gravel | Gravel | Greece |
+| `GravelFine` | `PM_SurfaceGravelFine`: fine gravel | Gravel | Wales |
+
+The names are ACR's own. Choose by the real road: hard-packed and rough (Greece) or a layer of fine gravel
+(Wales).
 
 ### `[timing]`
 

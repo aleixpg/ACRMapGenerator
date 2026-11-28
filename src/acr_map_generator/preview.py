@@ -105,6 +105,31 @@ def render_preview(
     return out
 
 
+SURFACE_COLORS = {"TarmacSmooth": "#4fd1ff", "GravelHard": "#e8d080", "GravelFine": "#ffb000"}
+
+
+def _aerial(crs: str, bbox: tuple[float, float, float, float], px: int = 2000):
+    """(RGB array, attribution) of aerial imagery for a bbox in `crs`, or (None, None) when no provider covers it."""
+    try:
+        from .core import registry
+        from .core.area import Area
+        from .sources.imagery.ign_bdortho import read_rgb
+
+        inv = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+        x0, y0, x1, y1 = bbox
+        lons, lats = zip(*(inv.transform(x, y) for x in (x0, x1) for y in (y0, y1)))
+        provider = registry.select(
+            "imagery", Area("view", "view", min(lons), min(lats), max(lons), max(lats), crs, 1.0)
+        )
+        fetch = getattr(provider, "fetch_jpeg", None)
+        if fetch is None:
+            return None, None
+        return read_rgb(fetch(bbox, px)), provider.info.attribution
+    except Exception as e:  # no provider here, or the service is down: the plot falls back to OSM roads
+        print(f"  (no aerial background: {e})")
+        return None, None
+
+
 def render_import(
     features: list[dict],
     trace_xy: np.ndarray,
@@ -112,42 +137,111 @@ def render_import(
     waypoints_xy: list[tuple[float, float]],
     out: Path,
     title: str = "",
-    margin: float = 300.0,
+    margin: float = 250.0,
     marks: list[dict] | None = None,  # {name, xy, kind}: timing points and surface changes on the route
+    segments: list[tuple[np.ndarray, str]] | None = None,  # route pieces: (xy, "runup" / "runout" / a surface)
+    crs: str | None = None,  # working CRS; with it the background is aerial imagery where a provider has some
 ) -> Path:
-    """import-route check plot (no terrain needed): OSM roads, the trace, the matched route, the waypoints and the
-    placemarks (timing points blue / splits red / surface changes amber)."""
+    """import-route check plot: the route coloured by surface, run-up / run-out dashed, the placemarks with their
+    names and distances, the drawn line (red dashes, visible where it leaves the route). Background: aerial imagery
+    (e.g. IGN BD ORTHO in France) or the OSM roads."""
+    import matplotlib.patheffects as pe
+    from matplotlib.lines import Line2D
+
     x0, y0 = np.minimum(trace_xy.min(axis=0), route_xy.min(axis=0)) - margin
     x1, y1 = np.maximum(trace_xy.max(axis=0), route_xy.max(axis=0)) + margin
     w, h = x1 - x0, y1 - y0
-    scale = 12.0 / max(w, h)
-    fig, ax = plt.subplots(figsize=(max(4.0, w * scale), max(4.0, h * scale)), dpi=150)
-    for f in features:
-        xy = np.array(f["geometry"]["coordinates"])
-        if xy[:, 0].max() < x0 or xy[:, 0].min() > x1 or xy[:, 1].max() < y0 or xy[:, 1].min() > y1:
+    fig, ax = plt.subplots(figsize=(10, max(4.0, 10 * h / w)), dpi=180)
+    rgb, attribution = _aerial(crs, (x0, y0, x1, y1)) if crs else (None, None)
+    if rgb is not None:
+        ax.imshow(rgb, extent=(x0, x1, y0, y1), interpolation="bilinear", zorder=0)
+        ax.imshow(np.zeros((1, 1, 4)) + [0, 0, 0, 0.25], extent=(x0, x1, y0, y1), zorder=0)  # darken a little
+        ink, halo_c = "white", "black"
+    else:
+        for f in features:
+            xy = np.array(f["geometry"]["coordinates"])
+            if xy[:, 0].max() < x0 or xy[:, 0].min() > x1 or xy[:, 1].max() < y0 or xy[:, 1].min() > y1:
+                continue
+            lw = 1.0 if f["properties"].get("ref") else 0.6
+            ax.plot(xy[:, 0], xy[:, 1], color="#999999", linewidth=lw, zorder=1)
+        ink, halo_c = "black", "white"
+    halo = [pe.Stroke(linewidth=6, foreground=halo_c, alpha=0.6), pe.Normal()]
+    text_halo = [pe.withStroke(linewidth=3, foreground=halo_c)]
+
+    legend = []
+    for xy, style in segments or [(route_xy, "route")]:
+        if len(xy) < 2:
             continue
-        has_ref = bool(f["properties"].get("ref"))
-        ax.plot(xy[:, 0], xy[:, 1], color="#888888", linewidth=0.9 if has_ref else 0.5, alpha=0.7, zorder=1)
-    ax.plot(route_xy[:, 0], route_xy[:, 1], color="#1f77b4", linewidth=3.0, alpha=0.6, zorder=2, label="route (OSM)")
-    ax.plot(trace_xy[:, 0], trace_xy[:, 1], color="#d62728", linewidth=1.0, linestyle="--", zorder=3, label="trace")
-    for k, (x, y) in enumerate(waypoints_xy):
-        c = "#2ca02c" if k == 0 else "#000000" if k == len(waypoints_xy) - 1 else "#ff7f0e"
-        ax.plot(x, y, "o", color=c, markersize=7, markeredgecolor="white", zorder=4)
-        ax.annotate(str(k + 1), (x, y), xytext=(5, 5), textcoords="offset points", fontsize=9, weight="bold", zorder=5)
+        if style in ("runup", "runout"):
+            ax.plot(xy[:, 0], xy[:, 1], color=ink, lw=2, ls=(0, (3, 2)), path_effects=halo, zorder=3)
+        else:
+            c = SURFACE_COLORS.get(style, "#2e7dff")
+            ax.plot(xy[:, 0], xy[:, 1], color=c, lw=3.2, path_effects=halo, zorder=4)
+        legend.append(style)
+    ax.plot(trace_xy[:, 0], trace_xy[:, 1], color="#ff3b30", lw=1.0, ls="--", alpha=0.9, zorder=5)
+
+    for x, y in waypoints_xy:
+        ax.plot(x, y, "o", color="#111111", ms=6, mec="white", mew=1.5, zorder=6)
+    placed = []
     for m in marks or []:
-        c = MARK_COLORS.get(m["kind"], "#ffb000")
-        ax.plot(*m["xy"], "D", color=c, markersize=6, markeredgecolor="white", zorder=6)
-        ax.annotate(m["name"], m["xy"], xytext=(6, -10), textcoords="offset points", fontsize=7, color=c, zorder=7)
-    # 1 km scale bar
-    sx, sy = x0 + 0.05 * w, y0 + 0.05 * h
-    ax.plot([sx, sx + 1000], [sy, sy], color="black", linewidth=2)
-    ax.annotate("1 km", (sx + 500, sy), xytext=(0, 4), textcoords="offset points", ha="center", fontsize=8)
+        c = MARK_COLORS.get(m["kind"], SURFACE_COLORS.get(m.get("surface", ""), "#ffb000"))
+        q = np.asarray(m["xy"], dtype=float)
+        ax.plot(*q, "o", ms=9, color=c, mec="white", mew=2, zorder=7)
+        near = any(np.hypot(*(q - p)) < max(w, h) / 25 for p in placed)  # a neighbour is labelled on the right
+        placed.append(q)
+        ax.annotate(
+            m["name"],
+            q,
+            xytext=(-9, -13) if near else (9, 5),
+            textcoords="offset points",
+            ha="right" if near else "left",
+            fontsize=8,
+            color=ink,
+            weight="bold",
+            zorder=8,
+            path_effects=text_halo,
+        )
+
+    names = {"runup": "run-up / run-out (not timed)", "runout": None, "route": "route (OSM)"}
+    handles = []
+    for style in dict.fromkeys(legend):
+        label = names.get(style, style)
+        if label is None:
+            continue
+        if style in ("runup", "runout"):
+            handles.append(Line2D([], [], color=ink if rgb is None else "black", lw=2, ls=(0, (3, 2)), label=label))
+        else:
+            handles.append(Line2D([], [], color=SURFACE_COLORS.get(style, "#2e7dff"), lw=3.2, label=label))
+    handles.append(Line2D([], [], color="#ff3b30", lw=1.0, ls="--", label="drawn line"))
+    for kind, label in (("start", "start / finish / stop"), ("split", "split")):
+        if any(m["kind"] == kind for m in marks or []):
+            handles.append(Line2D([], [], marker="o", color=MARK_COLORS[kind], lw=0, ms=8, mec="white", label=label))
+    ax.legend(handles=handles, loc="upper left", fontsize=8, framealpha=0.85)
+
+    bar = 500.0 if max(w, h) < 6000 else 1000.0
+    sx, sy = x1 - 0.05 * w - bar, y0 + 0.04 * h
+    ax.plot([sx, sx + bar], [sy, sy], color=ink, lw=3, path_effects=halo, zorder=8)
+    ax.annotate(
+        f"{bar:.0f} m" if bar < 1000 else "1 km",
+        (sx + bar / 2, sy),
+        xytext=(0, 5),
+        textcoords="offset points",
+        ha="center",
+        color=ink,
+        fontsize=8,
+        weight="bold",
+        path_effects=text_halo,
+    )
+    credit = (
+        f"Imagery {attribution} · " if attribution else ""
+    ) + "Roads © OpenStreetMap contributors (ODbL) · north up"
+    ax.text(0.995, 0.005, credit, transform=ax.transAxes, ha="right", va="bottom", fontsize=6.5, color=ink,
+            path_effects=[pe.withStroke(linewidth=2, foreground=halo_c)])  # fmt: skip
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)
     ax.set_aspect("equal")
     ax.set_xticks([])
     ax.set_yticks([])
-    ax.legend(loc="upper right", fontsize=8)
     if title:
         ax.set_title(title, fontsize=10)
     fig.tight_layout()

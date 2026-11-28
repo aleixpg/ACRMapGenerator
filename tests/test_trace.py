@@ -4,7 +4,7 @@ import zipfile
 
 import pytest
 
-from acr_map_generator.core.trace import TraceError, classify, pick_trace, read_trace
+from acr_map_generator.core.trace import TraceError, classify, pick_trace, read_trace, surface_hint
 
 GPX = """<?xml version="1.0"?>
 <gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
@@ -161,6 +161,17 @@ def test_placemarks_belong_to_their_stage(tmp_path):
     ]
     assert t.skipped == ["SS2 start", "Maurines church", "SS1 tarmac", "finish"]
     assert t.unknown == ["SS1 tarmac"]
+    # one stage, no code: names that look like a surface are reported with what to write instead
+    fc["features"] = [
+        fc["features"][0],
+        _pt("tarmac", 9.0, 42.005),
+        _pt("Loose start", 9.0, 42.001),
+        _pt("church", 9.0, 42.002),
+    ]
+    t = pick_trace(read_trace(_write(tmp_path, "h.geojson", json.dumps(fc))))
+    assert t.unknown == ["tarmac", "Loose start"]
+    assert surface_hint("tarmac") == "TarmacSmooth" and surface_hint("Loose start") == "GravelFine"
+    assert "GravelHard" in surface_hint("gravel") and surface_hint("church") is None
     # one stage in the file: names without the code count too
     fc["features"] = [fc["features"][0], _pt("Finish", 9.0, 42.009)]
     t = pick_trace(read_trace(_write(tmp_path, "o.geojson", json.dumps(fc))))
@@ -182,3 +193,35 @@ def test_rejects_bad_input(tmp_path):
         )
     with pytest.raises(TraceError, match="fewer than two points"):
         pick_trace(read_trace(_write(tmp_path, "d.gpx", "<gpx/>")))
+
+
+FOLDERS_KML = """<?xml version="1.0"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+  <Folder><name>SS1 Maurines</name>
+    <Placemark><name>route</name><LineString><coordinates>9.0,42.0 9.0,42.01</coordinates></LineString></Placemark>
+    <Placemark><name>start</name><Point><coordinates>9.0,42.001</coordinates></Point></Placemark>
+    <Placemark><name>GravelFine</name><Point><coordinates>9.0,42.0</coordinates></Point></Placemark>
+    <Placemark><name>SS1 finish</name><Point><coordinates>9.0,42.009</coordinates></Point></Placemark>
+  </Folder>
+  <Folder><name>SS2 Col</name>
+    <Placemark><name>line</name><LineString><coordinates>9.1,42.0 9.1,42.01</coordinates></LineString></Placemark>
+    <Placemark><name>start</name><Point><coordinates>9.1,42.001</coordinates></Point></Placemark>
+    <Placemark><name>tarmac</name><Point><coordinates>9.1,42.005</coordinates></Point></Placemark>
+  </Folder>
+</Document></kml>"""
+
+
+def test_kml_folders_group_a_stage(tmp_path):
+    tf = read_trace(_write(tmp_path, "f.kml", FOLDERS_KML))
+    assert [(ln.name, ln.folder) for ln in tf.lines] == [("route", "SS1 Maurines"), ("line", "SS2 Col")]
+    with pytest.raises(TraceError, match="--pick"):
+        pick_trace(tf)
+    t = pick_trace(tf, pick="SS1 Maurines")  # by folder name: its placemarks need no stage code
+    assert t.name == "SS1 Maurines"  # the folder names the stage; the line is just "route"
+    assert [(m.name, m.timing, m.surface) for m in t.marks] == [
+        ("start", "start", None),
+        ("GravelFine", None, "GravelFine"),
+        ("SS1 finish", "finish", None),  # with the stage code (from the folder name) too
+    ]
+    t = pick_trace(tf, pick="ss2 col")
+    assert [m.name for m in t.marks] == ["start"] and t.unknown == ["tarmac"]

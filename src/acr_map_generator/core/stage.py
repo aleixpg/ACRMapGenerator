@@ -39,6 +39,10 @@ class Waypoint(_Strict):
     name: str = ""
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
+    # "road": snapped to an OSM road node and reached along OSM roads (default).
+    # "line": used where it is and reached by a straight line from the waypoint before: for stretches OSM has no
+    # road for (the LiDAR centreline step still finds the road there).
+    link: Literal["road", "line"] = "road"
 
 
 # Road surfaces, named as ACR's physical materials (PM_Surface<name>)

@@ -1,6 +1,7 @@
 import tomllib
 
 import numpy as np
+import pytest
 
 from acr_map_generator.core.stage import parse_stage
 from acr_map_generator.core.trace import Mark
@@ -9,9 +10,12 @@ from acr_map_generator.process.route_import import (
     PlacedMark,
     _edge_tags,
     check_marks,
+    extend_path,
     length_line,
     match_trace,
     minimal_waypoints,
+    plan_route,
+    plan_waypoints,
     replace_blocks,
     roads_along,
     route_block,
@@ -159,10 +163,15 @@ def test_check_marks():
         _mark("stop", "stop", s=4670),
     ]
     assert check_marks(ok, 4740) == ([], [])
-    errors, _ = check_marks([*ok[:2], ok[2], *ok[4:]], 4740)
-    assert any("1 split" in e for e in errors)
-    errors, _ = check_marks([_mark("start", "start", s=50), _mark("finish", "finish", s=1000)], 1200)
-    assert any("before the start" in e for e in errors)
+    # what the import can fix itself is a warning: one split (ignored), a short run-up (extended or moved)
+    errors, warnings = check_marks([*ok[:2], ok[2], *ok[4:]], 4740)
+    assert errors == [] and any("one split" in w for w in warnings)
+    errors, warnings = check_marks([_mark("start", "start", s=50), _mark("finish", "finish", s=1000)], 1200)
+    assert errors == [] and any("before the start" in w for w in warnings)
+    errors, _ = check_marks([*ok, _mark("split", "split", s=4000)], 4740)
+    assert any("3 split" in e for e in errors)
+    errors, _ = check_marks([*ok, _mark("start2", "start", s=300)], 4740)
+    assert any("2 start" in e for e in errors)
     errors, _ = check_marks([_mark("finish", "finish", s=500), _mark("start", "start", s=900)], 3000)
     assert any("out of order" in e for e in errors)
     errors, _ = check_marks([_mark("start", "start", s=100, off=45)], 3000)
@@ -171,3 +180,46 @@ def test_check_marks():
         [_mark("tarmac", surface="TarmacSmooth", s=1000), _mark("loose", surface="GravelFine", s=1030)], 3000
     )
     assert any("only 30 m" in w for w in warnings)
+
+
+def test_line_through_a_junction_twice_follows_the_loop():
+    # a square loop A(0,0) B(0,1000) C(1000,1000) D(1000,0) back to A, then on to E(0,-1000): the line passes A twice
+    s = [[0.0, 0.0], [0.0, 1000.0], [1000.0, 1000.0], [1000.0, 0.0], [0.0, 0.0], [0.0, -1000.0]]
+    feats = [_way(_dense(a, b), highway="track") for a, b in zip(s, s[1:]) if (a, b) != (s[4], s[5])]
+    feats.append(_way(_dense(s[4], s[5]), highway="track"))
+    trace = np.array([p for a, b in zip(s, s[1:]) for p in _dense(a, b)[:-1]] + [s[-1]], float)
+    plan = plan_route(feats, trace, "line")
+    assert plan.off_road == [] and plan.trace_to_route_max_m < 5
+    assert float(np.hypot(*np.diff(np.array(plan.path), axis=0).T).sum()) == pytest.approx(5000, abs=5)
+
+
+def test_stretch_without_osm_road_follows_the_drawn_line():
+    # road 0..1000 m east, nothing for 400 m, road again 1400..2400 m
+    feats = [_way(_dense([0, 0], [1000, 0]), highway="track"), _way(_dense([1400, 0], [2400, 0]), highway="track")]
+    trace = np.array([[x, 0.0] for x in range(0, 2401, 50)], float)
+    plan = plan_route(feats, trace, "line")
+    assert len(plan.off_road) == 1
+    a, b = plan.off_road[0]
+    assert 1000 < a < 1100 and 1300 < b < 1400
+    graph = RoadGraph(feats, [])
+    idx = plan_waypoints(graph, plan.path, plan.free)
+    links = ["line" if plan.free[i] else "road" for i in idx]
+    assert "line" in links and links[0] == "road" and links[-1] == "road"
+    # the route step's router, given these waypoints and links, gives the same path
+    assert graph.route([plan.path[i] for i in idx], links) == plan.path
+
+
+def test_extend_path_along_the_road():
+    feats = [_way(_dense([-500, 0], [1000, 0]), highway="track")]
+    graph = RoadGraph(feats, [])
+    path = [(float(x), 0.0) for x in range(0, 1001, 50)]
+    path = [n for n in path if n in graph.adj]
+    new, free, added = extend_path(graph, path, [False] * len(path), True, 120)
+    assert 120 <= added < 250 and new[0][0] < 0 and new[len(new) - len(path) :] == path
+    _, _, added = extend_path(graph, path, [False] * len(path), False, 50)
+    assert added == 0  # the road ends at 1000 m
+
+
+def _dense(a, b, step=50.0):
+    n = max(1, int(np.hypot(b[0] - a[0], b[1] - a[1]) // step))
+    return [[a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n] for k in range(n + 1)]

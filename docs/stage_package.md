@@ -90,9 +90,9 @@ Keep `|X|, |Y| < 20 km` from the origin so float32 vertex positions stay at mm p
 }
 ```
 
-- `surfaces[].type`: one of `asphalt`, `gravel` (hard-packed), `gravel_loose`. They come from the stage's
-  `[[route.surfaces]]` stretches, with `stage.surface` covering the rest. The road material in the terrain glbs is
-  `road_<type>` per stretch. The importer maps types to ACR physical materials and `DBTrackVariant.SurfaceTypes`.
+- `surfaces[].type`: one of `TarmacSmooth`, `GravelHard` (hard-packed), `GravelFine` (fine gravel), as in the
+  stage file: `route.surface` from the line start, then each `[[route.surfaces]]` change. The road material in the
+  terrain glbs is `road_asphalt`, `road_gravel` or `road_gravel_loose` per stretch (the terrain mesh's names).
   **(TBD)** the exact ACR enum.
 - `structures`: spans where the road crosses a gap (the producer already raised the road surface).
   The importer or a later prop pass may add a deck, railings or walls there. Deep spans without them

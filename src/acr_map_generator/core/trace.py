@@ -32,6 +32,7 @@ LonLat = tuple[float, float]
 class TraceLine:
     name: str
     coords: list[LonLat]
+    folder: str = ""  # KML folder path ("" outside folders / in other formats)
 
     @property
     def length_m(self) -> float:
@@ -43,6 +44,7 @@ class TracePoint:
     name: str
     lon: float
     lat: float
+    folder: str = ""
 
 
 @dataclass
@@ -146,10 +148,23 @@ def _kml_coords(text: str, source: str) -> list[LonLat]:
     return [_lonlat(tup.split(","), f"{source}: KML coordinates") for tup in (text or "").split()]
 
 
+def _placemarks(el: ET.Element, folder: str = ""):
+    """(Placemark, folder path) in document order; folders are KML Folders (Google My Maps layers)."""
+    for c in el:
+        tag = _local(c.tag)
+        if tag == "Placemark":
+            yield c, folder
+        elif tag == "Folder":
+            name = _text(c, "name") or "folder"
+            yield from _placemarks(c, f"{folder}/{name}" if folder else name)
+        elif tag in ("Document", "kml"):
+            yield from _placemarks(c, folder)
+
+
 def read_kml(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint]]:
     root = _xml(data, source)
     lines, points = [], []
-    for pm in (el for el in root.iter() if _local(el.tag) == "Placemark"):
+    for pm, folder in _placemarks(root) if _local(root.tag) != "Placemark" else [(root, "")]:
         name = _text(pm, "name") or f"placemark {len(lines) + len(points) + 1}"
         found: list[list[LonLat]] = []
         for g in pm.iter():
@@ -164,9 +179,9 @@ def read_kml(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint
                 found.append(coords)
             elif tag == "Point":
                 for lon, lat in _kml_coords(_text(g, "coordinates"), source)[:1]:
-                    points.append(TracePoint(name, lon, lat))
+                    points.append(TracePoint(name, lon, lat, folder))
         for i, coords in enumerate(found):
-            lines.append(TraceLine(name if len(found) == 1 else f"{name} #{i + 1}", coords))
+            lines.append(TraceLine(name if len(found) == 1 else f"{name} #{i + 1}", coords, folder))
     return lines, points
 
 
@@ -246,7 +261,7 @@ def read_trace(path: str | Path) -> TraceFile:
     if path.stat().st_size > MAX_BYTES:
         raise TraceError(f"{path.name}: larger than {MAX_BYTES // 2**20} MB")
     lines, points = READERS[fmt](path.read_bytes(), path.name)
-    lines = [TraceLine(ln.name, _dedup(ln.coords)) for ln in lines]
+    lines = [TraceLine(ln.name, _dedup(ln.coords), ln.folder) for ln in lines]
     return TraceFile(path, fmt, [ln for ln in lines if len(ln.coords) >= 2], points)
 
 
@@ -276,12 +291,12 @@ def _stages(tf: TraceFile) -> list[TraceLine]:
     out = []
     for name, parts in groups.items():
         if len(parts) == 1:
-            out.append(TraceLine(name, parts[0].coords))
+            out.append(TraceLine(name, parts[0].coords, parts[0].folder))
             continue
         coords = _chain(parts)
         if coords is None:
             raise TraceError(f"{tf.path.name}: the parts of {name!r} do not join end to end")
-        out.append(TraceLine(name, coords))
+        out.append(TraceLine(name, coords, parts[0].folder))
     return out
 
 
@@ -307,9 +322,11 @@ def _pick(stages: list[TraceLine], pick: str, source: str) -> TraceLine:
     if pick.isdigit() and 1 <= int(pick) <= len(stages):
         return stages[int(pick) - 1]
     key = pick.casefold()
-    hits = [ln for ln in stages if ln.name.casefold() == key] or [
-        ln for ln in stages if stage_code(ln.name).casefold() == key
-    ]
+    hits = (
+        [ln for ln in stages if ln.name.casefold() == key]
+        or [ln for ln in stages if stage_code(ln.name).casefold() == key]
+        or [ln for ln in stages if ln.folder and ln.folder.rsplit("/", 1)[-1].casefold() == key]
+    )
     if len(hits) == 1:
         return hits[0]
     why = "matches several lines" if hits else "matches no line"
@@ -332,6 +349,19 @@ TIMING_WORDS = {
 }
 # surfaces: exactly the stage file's names (ACR's physical materials), case aside; no aliases
 SURFACE_WORDS = {s.casefold(): s for s in ("TarmacSmooth", "GravelHard", "GravelFine")}
+# names that are not accepted but clearly mean a surface (e.g. from the earlier rules): the import says what to use
+SURFACE_HINTS = {
+    "tarmac": "TarmacSmooth",
+    "asphalt": "TarmacSmooth",
+    "gravel": "GravelHard (hard-packed, like Greece) or GravelFine (fine gravel, like Wales)",
+    "loose": "GravelFine",
+    "gravel_loose": "GravelFine",
+}
+
+
+def surface_hint(name: str) -> str | None:
+    """What to write instead of a surface-like word in a placemark name, or None."""
+    return next((SURFACE_HINTS[w] for w in name.casefold().split() if w in SURFACE_HINTS), None)
 
 
 @dataclass
@@ -362,10 +392,13 @@ def classify(name: str) -> tuple[str | None, str | None] | None:
     return timing, surface
 
 
-def marks_for(tf: TraceFile, line: TraceLine, n_stages: int) -> tuple[list[Mark], list[str], list[str]]:
+def marks_for(
+    tf: TraceFile, line: TraceLine, n_stages: int, folder_alone: bool = False
+) -> tuple[list[Mark], list[str], list[str]]:
     """Placemarks of a stage line: "<code> <name>" with the line's stage code; without a code too when the file
-    has one stage. Returns the marks, the names that were skipped (other stages, notes), and among those the ones
-    with this stage's code (likely a misspelt placemark name, e.g. "SS1 tarmac" for "SS1 TarmacSmooth")."""
+    has one stage, or when the line is the only one in its KML folder and the placemark is in that folder.
+    Returns the marks, the names that were skipped (other stages, notes), and among those the ones with this
+    stage's code (likely a misspelt placemark name, e.g. "SS1 tarmac" for "SS1 TarmacSmooth")."""
     code = stage_code(line.name).casefold()
     marks, skipped, unknown = [], [], []
     for p in tf.points:
@@ -374,12 +407,12 @@ def marks_for(tf: TraceFile, line: TraceLine, n_stages: int) -> tuple[list[Mark]
         own = bool(words) and words[0].casefold() == code and len(words) > 1
         if own:
             rest = " ".join(words[1:])
-        elif n_stages == 1:
+        elif n_stages == 1 or (folder_alone and p.folder == line.folder):
             rest = p.name
         got = classify(rest) if rest is not None else None
         if got is None:
             skipped.append(p.name)
-            if own:
+            if own or (rest is not None and surface_hint(rest)):
                 unknown.append(p.name)
         else:
             marks.append(Mark(p.name, p.lon, p.lat, *got))
@@ -403,10 +436,13 @@ def pick_trace(tf: TraceFile, pick: str | None = None, use_points: bool = False,
         ln = stages[0]
     else:
         raise TraceError(f"{tf.path.name}: {len(stages)} stage lines; choose one with --pick:\n{_describe(stages)}")
-    marks, skipped, unknown = marks_for(tf, ln, len(stages))
+    alone = bool(ln.folder) and sum(x.folder == ln.folder for x in stages) == 1
+    # the only line in a KML folder: the folder names the stage ("SS1 Maurines"), the line may be called anything
+    label = ln.folder.rsplit("/", 1)[-1] if alone else ln.name
+    marks, skipped, unknown = marks_for(tf, TraceLine(label, ln.coords, ln.folder), len(stages), alone)
     coords = list(ln.coords)
-    desc = f"line {ln.name!r}"
+    desc = f"folder {label!r}" if alone else f"line {ln.name!r}"
     if reverse:
         coords.reverse()
         desc += ", reversed"
-    return Trace(coords, "line", desc, ln.name, marks, skipped, unknown)
+    return Trace(coords, "line", desc, label, marks, skipped, unknown)
