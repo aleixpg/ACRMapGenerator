@@ -60,10 +60,14 @@ styles are ignored. Files over 64 MB are refused.
   | `split` | split (none or two) |
   | `finish`, `ff` (`arrivée`) | flying finish |
   | `stop`, `stop control` | stop zone |
-  | `TarmacSmooth` | tarmac from here on |
+  | `TarmacSmooth`, `Concrete`, `Cobblestones` | tarmac, concrete, cobblestones from here on |
   | `GravelHard` | gravel from here on (like Wales) |
   | `GravelFine` | fine gravel from here on (like Greece) |
-  | any other surface of [stage-format.md](stage-format.md) (`SnowSweden`, `Concrete`, ...) | that surface from here on |
+  | `Sand`, `Rock`, `Grass`, `GrassGreece`, `GrassWales`, `GrassFinland` | sand, rock, grass from here on |
+  | `SnowSweden`, `DeepSnowSweden`, `SnowBankSweden`, `DeepSnowLivigno`, `IceLivigno` | snow or ice from here on |
+
+  All 16 are ACR's own surfaces; [stage-format.md](stage-format.md) lists their menu category, co-driver call and
+  which stock stages use them.
 
   Surface names are exactly the stage file's (ACR's physical materials); there are no aliases such as `tarmac` or
   `loose`.
