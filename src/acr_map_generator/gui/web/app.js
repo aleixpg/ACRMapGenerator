@@ -273,6 +273,10 @@ document.addEventListener("keydown", (e) => {
   else if (!e.repeat && k === "d") measure.toggle();
   else if (!e.repeat && k === "e") toggleEdit();
   else if (drawing.on && !e.repeat && k === "f") drawing.toggleFollow();
+  else if (state.lineEdit && !e.repeat && k === "f") {
+    drawing.follow = !drawing.follow;
+    toggleLine(true); // the hint says which
+  }
   else if (drawing.on && k === "backspace") {
     e.preventDefault();
     drawing.undo();
@@ -1152,7 +1156,7 @@ function toggleLine(on) {
   drawLineHandles();
   setStatus(
     want
-      ? `Editing the line of ${state.stage.label}: drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · Ctrl+Z undo · L done`
+      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · click the map to extend the line from its nearer end (${drawing.follow ? "along the roads" : "straight"}, F) · Ctrl+Z undo · L done`
       : ""
   );
 }
@@ -1453,6 +1457,37 @@ map.on("mousemove", (e) => {
   drawing.rubber.setLatLngs([last, e.latlng]);
 });
 map.on("click", (e) => drawing.on && drawing.add(e.latlng));
+
+// extending a stage's line: while its line is edited, a click on the map adds a leg from the nearer end to there
+let extending = false;
+map.on("click", async (e) => {
+  if (!state.lineEdit || drawing.on || measure.on || extending || !state.stage) return;
+  const o = state.stage;
+  // a click right by the line was meant for it (a handle), not for extending
+  const at = map.latLngToContainerPoint(e.latlng);
+  if (o.trace.some((c) => map.latLngToContainerPoint(ll(c)).distanceTo(at) < 30)) return;
+  const first = o.trace[0],
+    last = o.trace[o.trace.length - 1];
+  const atEnd = map.distance(e.latlng, ll(last)) <= map.distance(e.latlng, ll(first));
+  const p = [e.latlng.lng, e.latlng.lat];
+  extending = true;
+  setStatus(`Extending ${shown(o)} ${atEnd ? "at its end" : "at its start"}… (a new area downloads its roads first)`);
+  try {
+    const r = atEnd ? await api("draw_leg", last, p, drawing.follow) : await api("draw_leg", p, first, drawing.follow);
+    const leg = r.coords;
+    await commitLineEdit((c) => {
+      if (atEnd) c.push(...leg.filter((q, i) => !(i === 0 && q[0] === last[0] && q[1] === last[1])));
+      else c.unshift(...leg.filter((q, i) => !(i === leg.length - 1 && q[0] === first[0] && q[1] === first[1])));
+    });
+    toggleLine(true); // the hint again
+    if (drawing.follow && !r.on_roads) setStatus("No road there: extended with a straight line · Ctrl+Z to take it back");
+  } catch (err) {
+    reportError(err.message);
+  } finally {
+    extending = false;
+    pollLog(false);
+  }
+});
 map.on("contextmenu", (e) => {
   if (!drawing.on) return;
   L.DomEvent.preventDefault(e.originalEvent);
