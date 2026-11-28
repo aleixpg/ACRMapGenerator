@@ -9,11 +9,11 @@ What applies to this repository and to stages built with it. This is a summary, 
 | Code (`src/`, `scripts/`, `tests/`) | MIT OR Apache-2.0, at your option ([LICENSE-MIT](../LICENSE-MIT), [LICENSE-APACHE](../LICENSE-APACHE)) |
 | Stage definitions (`stages/*.toml`) | CC BY-SA 4.0 ([stages/LICENSE](../stages/LICENSE)) |
 | Example route files (`examples/`) | ODbL 1.0: they follow OpenStreetMap roads ("© OpenStreetMap contributors") |
+| Documentation (`docs/`, README) | MIT OR Apache-2.0, like the code |
 
 A route file saved from the GUI with a stage drawn there (or a line extended along the roads) holds OpenStreetMap
 road geometry, so it is ODbL data too: share it under ODbL with "© OpenStreetMap contributors". A drawn stage's
 folder says so in its description. A line you draw by hand (e.g. in Google Earth) is your own.
-| Documentation (`docs/`, README) | MIT OR Apache-2.0, like the code |
 
 The licence of a program does not cover what it produces. Stages built with this tool carry the obligations of
 their **source data** and of the **stage definition** they were built from.
