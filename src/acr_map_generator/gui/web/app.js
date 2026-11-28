@@ -1337,7 +1337,7 @@ const drawing = {
   hint(extra) {
     if (!this.on) return;
     setStatus(
-      `Drawing ${this.name}: click to add points · ${this.follow ? "following the roads" : "straight lines"} (F) · ` +
+      `Drawing ${this.name} (${this.lengthText()}): click to add points · ${this.follow ? "following the roads" : "straight lines"} (F) · ` +
         `right-click or Backspace: take back a point · Enter or double-click to finish · Esc cancel` + (extra ? ` · ${extra}` : "")
     );
   },
@@ -1403,8 +1403,27 @@ const drawing = {
     else this.hint();
     if (this.finishing) this.finish();
   },
+  lengthKm() {
+    const pts = this.coords.map(ll);
+    let m = 0;
+    for (let i = 1; i < pts.length; i++) m += map.distance(pts[i - 1], pts[i]);
+    let pend = 0;
+    let prev = pts.length ? pts[pts.length - 1] : null;
+    for (const q of this.queue) {
+      const p = ll(q.p);
+      if (prev) pend += map.distance(prev, p);
+      prev = p;
+    }
+    return { done: m / 1000, pending: pend / 1000 };
+  },
+  lengthText() {
+    const { done, pending } = this.lengthKm();
+    return pending > 0 ? `~${(done + pending).toFixed(2)} km` : `${done.toFixed(2)} km`;
+  },
   draw() {
     drawLayer.clearLayers();
+    const info = document.querySelector("#drawing-node .info");
+    if (info) info.textContent = `drawing… ${this.lengthText()}`;
     const pts = this.coords.map(ll);
     const pending = this.queue.map((q) => ll(q.p));
     if (pts.length) {
@@ -1453,8 +1472,14 @@ map.on("mousemove", (e) => {
   if (!drawing.on) return;
   const last = drawing.queue.length ? ll(drawing.queue[drawing.queue.length - 1].p) : drawing.coords.length ? ll(drawing.coords[drawing.coords.length - 1]) : null;
   if (!last) return;
-  if (!drawing.rubber) drawing.rubber = L.polyline([last, e.latlng], { pane: "lineEdit", color: view.colour, weight: 2, dashArray: "2 6", interactive: false }).addTo(map);
+  if (!drawing.rubber) {
+    drawing.rubber = L.polyline([last, e.latlng], { pane: "lineEdit", color: view.colour, weight: 2, dashArray: "2 6", interactive: false }).addTo(map);
+    drawing.rubber.bindTooltip("", { sticky: true, className: "measure-label" });
+  }
   drawing.rubber.setLatLngs([last, e.latlng]);
+  const { done, pending } = drawing.lengthKm();
+  const total = done + pending + map.distance(last, e.latlng) / 1000;
+  drawing.rubber.setTooltipContent(`~${total.toFixed(2)} km`).openTooltip(e.latlng);
 });
 map.on("click", (e) => drawing.on && drawing.add(e.latlng));
 
