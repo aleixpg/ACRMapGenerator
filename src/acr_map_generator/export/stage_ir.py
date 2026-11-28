@@ -25,8 +25,9 @@ from pyproj import Transformer
 from scipy.spatial import cKDTree
 
 from ..core import manifest
+from ..core.placement import TimingPlan, place_timing
 from ..core.raster import load_terrain
-from ..core.stage import Stage
+from ..core.stage import ROAD_MATERIAL, Stage, road_names
 from . import menu_images
 from .gltf import write_glb
 from .ground_bake import write_ground_bake
@@ -39,7 +40,10 @@ SCHEMA, VERSION = "acrxs/stage-ir", 2
 CORRIDOR = 250.0  # m, as in the DR2 exporter
 GATE_STEP = 10.0  # m between gates (DR2 gates are ~10-15 m apart)
 MAX_GRADE = 0.20  # audit threshold for the longitudinal grade between gates
-RUN_UP, RUN_OUT = 80.0, 150.0  # m of road kept before the start and after the finish (when the road exists)
+# Without [timing] start / stop: m of road kept before the start and after the finish (when the road exists).
+# With them the whole route is kept (line start = road begins, line end = road ends).
+RUN_UP, RUN_OUT = 80.0, 150.0
+STOP_BOX_WHL = (4.0, 10.0)  # stop-zone trigger height and length (m); its width is the road's + 2 m
 # ACR's start procedure (countdown, start trigger) needs the car to stand on a plain stretch: the start is moved
 # forward to the first point where START_PLAIN m either side of the line are straight, nearly level and wide enough.
 # First in-game test: a start on a 20° bend on a 4.3 m wide road never triggered the countdown.
@@ -93,7 +97,7 @@ def export_all(stage: Stage) -> list[Path]:
 def export_stage_ir(
     stage: Stage, from_m: float | None = None, to_m: float | None = None, ir_id: str | None = None
 ) -> Path:
-    area, info = stage.area, stage.config.stage
+    area, info, loc = stage.area, stage.config.stage, stage.config.location
     irc = stage.config.export.stage_ir
     if irc is None:
         raise ValueError(f"{stage.name}: no [export.stage_ir] section")
@@ -112,21 +116,34 @@ def export_stage_ir(
     zcorr = np.array(props.get("z_correction_m", np.zeros(n)))
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
 
-    requested = 0.0 if from_m is None else float(from_m)
-    finish = float(s[-1]) if to_m is None else float(to_m)
+    full = from_m is None and to_m is None
+    # [timing] applies to the whole stage; sections (from_m / to_m, fit_host) use the defaults
+    plan = place_timing(stage, cl[:, :2], s) if full else TimingPlan(None, [], None, None)
+    requested = plan.start if plan.start is not None else (0.0 if from_m is None else float(from_m))
+    if plan.finish is not None:
+        finish = plan.finish
+    elif full:
+        finish = float(s[-1]) - RUN_OUT if s[-1] - RUN_OUT > requested + RUN_OUT else float(s[-1])
+    else:
+        finish = float(s[-1]) if to_m is None else float(to_m)
     if not 0 <= requested < finish <= s[-1]:
-        raise ValueError(f"section {requested}..{finish} m outside the stage (0..{s[-1]:.0f} m)")
+        raise ValueError(f"section {requested:.0f}..{finish:.0f} m outside the stage (0..{s[-1]:.0f} m)")
     start = _plain_start(s, cl, hw, requested)
     if start != requested:
         print(f"  start moved {requested:.0f} -> {start:.0f} m (straight, level, wide run-up for the start procedure)")
-    s0, s1 = max(0.0, start - RUN_UP), min(float(s[-1]), finish + RUN_OUT)
+    s0 = 0.0 if plan.start is not None else max(0.0, start - RUN_UP)
+    s1 = float(s[-1]) if plan.stop is not None else min(float(s[-1]), finish + RUN_OUT)
 
-    full = from_m is None and to_m is None
     ir_id = ir_id or (irc.id if full else f"{irc.id}_{int(requested)}_{int(finish)}")
-    name = info.display_name + ("" if full else f" ({start / 1000:.1f}-{finish / 1000:.1f} km)")
+    name = info.name + ("" if full else f" ({start / 1000:.1f}-{finish / 1000:.1f} km)")
 
-    # Gate distances: a regular step, plus the timing points exactly
+    # Gate distances: a regular step, plus the timing points exactly. ACR has three sectors: two splits.
     splits = [start + (finish - start) * k / 3 for k in (1, 2)]
+    if plan.splits:
+        if start < plan.splits[0] and plan.splits[1] < finish:
+            splits = plan.splits
+        else:
+            print("  WARNING: [timing] splits are not between the (moved) start and the finish; using 1/3 and 2/3")
     keys = [start, *splits, finish]
     d = np.arange(s0, s1, GATE_STEP)
     d = d[np.min(np.abs(d[:, None] - np.array(keys)[None, :]), axis=1) > GATE_STEP / 3]
@@ -214,9 +231,32 @@ def export_stage_ir(
             }
         )
 
+    # Stop zone: the builder places ACR's EndSequenceTrigger (and the post-race camera) here
+    triggers = []
+    if plan.stop is not None:
+        p_stop = _to_ir(np.array([at(plan.stop, st[:, 0]), at(plan.stop, st[:, 1]), at(plan.stop, st[:, 2])]))
+        triggers.append(
+            {
+                "type": "VehicleBox",
+                "name": "EndSequenceTriggerBox",
+                "position": p_stop.round(3).tolist(),
+                "forward": f3[gate_at(plan.stop)].round(5).tolist(),
+                "size_whl": [round(float(2 * at(plan.stop, hw)) + 2.0, 2), *STOP_BOX_WHL],
+                "distance": round(plan.stop - s0, 3),
+                "distance_from_finish": round(plan.stop - finish, 3),
+            }
+        )
+
     # Physics ground: the terrain mesh, cropped to the corridor around the exported centreline
     dtm = load_terrain(area)
-    surface = stage.surface_at(s)  # per centreline vertex (mixed stages)
+    runs = stage.surface_runs(s0, s1, cl[:, :2], s)
+    timed = [
+        {**r, "from_m": max(r["from_m"], start), "to_m": min(r["to_m"], finish)}
+        for r in runs
+        if r["to_m"] > start and r["from_m"] < finish
+    ]
+    menu_surface = stage.menu_surface(timed)  # ACR menu category and mix over the timed length
+    surface = road_names(stage.surface_at(s, cl[:, :2], s))  # per centreline vertex (mixed stages)
     tiles = build_tiles(
         dtm, frame, st[:, :2], hw, surface, zcorr, road_z=cl[:, 2], crossfall=cf, verbose=False, zones=ZONES_LIGHT
     )
@@ -314,9 +354,10 @@ def export_stage_ir(
         "id": ir_id,
         "name": name,
         "location": {
-            "id": stage.name,
-            "country": info.country,
-            "name": f"{info.region}, {info.country}".strip(", "),
+            "id": loc.id,
+            "country": loc.country,
+            "name": f"{loc.name}, {loc.country}",
+            "surface": menu_surface["category"],  # extension: ACR menu category (Gravel / Tarmac / Snow)
             "archive": None,
             "route_index": None,
         },
@@ -334,7 +375,7 @@ def export_stage_ir(
         "gates": gates,
         "timing": timing,
         "pacenotes": pacenotes,
-        "triggers": [],
+        "triggers": triggers,
         "respawn": {
             "method": "gates",
             "notes": "use gate crossing / left / right; gates every ~10 m",
@@ -367,16 +408,17 @@ def export_stage_ir(
         "menu": menu_images.copy_to(stage, out),
         "structures": structures,  # extension: bridged spans on the road (stage metres), no deck/rail objects yet
         # extension: road surface per stretch, distances on the gates[].distance scale, codes as in collision.meshes
+        "surface_mix": menu_surface["mix_pct"],  # extension: % of the timed length per ACR category
         "surface_segments": [
             {
                 "from": round(r["from_m"] - s0, 1),
                 "to": round(r["to_m"] - s0, 1),
-                "surface": r["surface"],
-                "code": surfaces[f"road_{r['surface']}"],
+                "surface": r["surface"],  # ACR physical material name (PM_Surface<surface>)
+                "code": surfaces[ROAD_MATERIAL[r["surface"]]],
                 "from_start_m": round(max(r["from_m"], start) - start, 1),
                 "to_start_m": round(min(r["to_m"], finish) - start, 1),
             }
-            for r in stage.surface_runs(s0, s1)
+            for r in runs
         ],
         "validation": {
             "ground_height_at_gates": {

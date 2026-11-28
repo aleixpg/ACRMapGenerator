@@ -1,6 +1,8 @@
-"""Stage definitions: stages/<id>.toml, schema "acr-map-generator/stage" version 1.
+"""Stage definitions: stages/<id>.toml, schema "acrmg/stage" version 1 (docs/stage-format.md).
 
-A stage is a route (ordered waypoints along named roads) plus export settings. The file name is the stage id.
+A stage is a route (waypoints along named roads, from where the road begins to where it ends), timing points and
+surface changes on it, the menu location, and export settings. The names follow ACR's tables (location, stage,
+three sectors, stop zone; surfaces named as ACR's physical materials). The file name is the stage id.
 Start a new one with `acr-map-generator new <id>` (copies stages/_template.toml) and check it with
 `acr-map-generator validate <id>`. The models below are the single source of truth for the format; the same
 models can back a web API later.
@@ -10,11 +12,12 @@ A stage's fetch area (core.area.Area) is the waypoint envelope plus a margin.
 
 from __future__ import annotations
 
+import datetime as _dt
 import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from pyproj import Transformer
@@ -23,7 +26,8 @@ from .area import PROJECT_ROOT, Area
 
 STAGES_DIR = PROJECT_ROOT / "stages"
 TEMPLATE = STAGES_DIR / "_template.toml"
-SCHEMA, VERSION = "acr-map-generator/stage", 1
+SCHEMA, VERSION = "acrmg/stage", 1
+OLD_SCHEMA = "acr-map-generator/stage"  # deprecated format (until 2026-11)
 STAGE_ID = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 
 
@@ -37,54 +41,100 @@ class Waypoint(_Strict):
     lon: float = Field(ge=-180, le=180)
 
 
-Surface = Literal["asphalt", "gravel", "gravel_loose"]  # gravel = hard-packed, gravel_loose = deep/loose
+# Road surfaces, named as ACR's physical materials (PM_Surface<name>)
+Surface = Literal["TarmacSmooth", "GravelHard", "GravelFine"]
+# ACR's menu surface categories (DT_TracksLocations SurfaceTypesData)
+Category = Literal["Gravel", "Tarmac", "Snow"]
+CATEGORY = {"TarmacSmooth": "Tarmac", "GravelHard": "Gravel", "GravelFine": "Gravel"}
+# terrain-mesh road material per surface (export/terrain_mesh.py, export.stage_ir.surfaces)
+ROAD_MATERIAL = {"TarmacSmooth": "road_asphalt", "GravelHard": "road_gravel", "GravelFine": "road_gravel_loose"}
 
 
-class SurfaceSegment(_Strict):
-    """Road surface over a stretch, in km along the stage centreline (0 = start waypoint)."""
+def road_names(surfaces):
+    """Terrain-mesh surface names (road_<name> materials) for ACR surface names, element-wise."""
+    import numpy as np
 
-    from_km: float = Field(ge=0)
-    to_km: float = Field(gt=0)
-    surface: Surface
+    return np.array([ROAD_MATERIAL[x].removeprefix("road_") for x in np.atleast_1d(surfaces)], dtype=object)
+
+
+class Point(_Strict):
+    """A point on the route (WGS84), placed on the road centreline at build time (core/placement.py)."""
+
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
     note: str = ""
 
-    @model_validator(mode="after")
-    def _order(self) -> SurfaceSegment:
-        if self.to_km <= self.from_km:
-            raise ValueError(f"to_km ({self.to_km}) must be greater than from_km ({self.from_km})")
-        return self
+
+class SurfaceChange(Point):
+    """The road surface from this point on, until the next change."""
+
+    surface: Surface
 
 
 class Link(_Strict):
-    """A reference page about the real stage (e.g. its rally-maps.com page). Shown with the stage, never fetched."""
+    """A reference page about the real stage (organiser, results, a map). Shown with the stage, never fetched."""
 
     title: str
     url: str = Field(pattern=r"^https?://\S+$")
 
 
-class StageInfo(_Strict):
-    title: str  # internal name, may mention the event
-    display_name: str  # product/menu name: places only, no event trademarks
+class LocationInfo(_Strict):
+    """The menu location the stage is listed under (ACR DT_TracksLocations)."""
+
+    id: str = Field(pattern=r"^[a-z0-9_]+$")  # row id; locations/<id>/ holds its logo and tile
+    name: str  # menu name, e.g. "Lozère"
     country: str = Field(pattern=r"^[A-Z]{2}$")  # ISO 3166-1 alpha-2
-    region: str = ""
-    surface: Surface = "asphalt"  # default for every stretch not covered by route.surfaces
-    # menu location id (locations/<id>/ for its logo and tile); default: the region as a slug, e.g. "corsica"
-    location: str | None = Field(default=None, pattern=r"^[a-z0-9_]+$")
+    surface: Category | None = None  # menu category; default: the longer of Gravel / Tarmac along the route
+
+
+class StageInfo(_Strict):
+    """The stage (ACR DT_Tracks / DT_TracksVariants)."""
+
+    name: str  # menu name: places only, no event trademarks
+    title: str = ""  # internal name, may mention the event
+
+
+class Event(_Strict):
+    """The real event the stage was run in (optional)."""
+
+    name: str = ""
+    year: int | None = Field(default=None, ge=1900, le=2100)
+    code: str = ""  # stage code, e.g. "SS1"
+    date: _dt.date | None = None
+
+
+class Source(_Strict):
+    """Where the route came from. Written by import-route."""
+
+    file: str = ""  # file name only, never a local path
+    line: str = ""
+    imported: _dt.date | None = None
+    note: str = ""
 
 
 class RouteConfig(_Strict):
     roads: list[str] = []  # road refs the route follows (OSM `ref`), preferred by the router
-    length_km: float | None = Field(default=None, gt=0)  # reference length, checked against the route
-    waypoints: list[Waypoint] = Field(min_length=2)  # start, junctions, finish in driving order
-    surfaces: list[SurfaceSegment] = []  # mixed stages: stretches that differ from stage.surface
+    length_km: float | None = Field(default=None, gt=0)  # published timed length (start to finish), checked
+    # line start (where the road begins, before the start line), junctions, line end (after the stop)
+    waypoints: list[Waypoint] = Field(min_length=2)
+    surface: Surface  # surface at the line start
+    surfaces: list[SurfaceChange] = []  # surface changes along the route, "from here on"
 
-    @model_validator(mode="after")
-    def _no_overlap(self) -> RouteConfig:
-        segs = sorted(self.surfaces, key=lambda x: x.from_km)
-        for a, b in zip(segs, segs[1:]):
-            if b.from_km < a.to_km:
-                raise ValueError(f"surface segments overlap: {a.from_km}-{a.to_km} and {b.from_km}-{b.to_km} km")
-        return self
+
+class Timing(_Strict):
+    """Timing points (ACR RaceSector0..3 and the stop zone). Missing ones default as in docs/stage-format.md."""
+
+    start: Point | None = None  # start line; the road before it is the run-up
+    splits: list[Point] = []  # none (1/3 and 2/3 of the stage) or two
+    finish: Point | None = None  # flying finish
+    stop: Point | None = None  # stop control: the stop zone
+
+    @field_validator("splits")
+    @classmethod
+    def _two_splits(cls, v):
+        if len(v) not in (0, 2):
+            raise ValueError(f"give no splits or two, not {len(v)} (ACR has three sectors)")
+        return v
 
 
 class TerrainConfig(_Strict):
@@ -124,13 +174,17 @@ class ExportConfig(_Strict):
 
 
 class StageConfig(_Strict):
-    schema_: Literal["acr-map-generator/stage"] = Field(alias="schema")
+    schema_: Literal["acrmg/stage"] = Field(alias="schema")
     version: Literal[1]
+    location: LocationInfo
     stage: StageInfo
+    event: Event = Event()
+    source: Source = Source()
     route: RouteConfig
+    timing: Timing = Timing()
     terrain: TerrainConfig = TerrainConfig()
     links: list[Link] = []  # reference pages, carried into the exports
-    reference: dict[str, Any] = {}  # free-form notes about the real stage (e.g. rally_maps)
+    notes: str = ""  # free text about the real stage; never used for geometry
     export: ExportConfig = ExportConfig()
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
@@ -143,6 +197,16 @@ class StageConfig(_Strict):
             if len(set(ids)) != len(ids):
                 raise ValueError(f"duplicate stage_ir variant ids: {ids}")
         return self
+
+    @field_validator("schema_", mode="before")
+    @classmethod
+    def _schema(cls, v):
+        if v == OLD_SCHEMA:
+            raise ValueError(
+                f"{OLD_SCHEMA} is the deprecated stage format; convert it to {SCHEMA} version {VERSION}"
+                " (docs/stage-format.md, 'From the deprecated format')"
+            )
+        return v
 
     @field_validator("version", mode="before")
     @classmethod
@@ -178,31 +242,29 @@ class Stage:
 
     @property
     def location_id(self) -> str:
-        info = self.config.stage
-        if info.location:
-            return info.location
-        import unicodedata
+        return self.config.location.id
 
-        base = info.region or info.country
-        ascii_ = unicodedata.normalize("NFKD", base).encode("ascii", "ignore").decode()
-        return re.sub(r"[^a-z0-9]+", "_", ascii_.lower()).strip("_") or "unknown"
-
-    def surface_at(self, s_m):
-        """Surface name per distance (m along the centreline), from route.surfaces over stage.surface."""
+    def surface_at(self, s_m, cl_xy, s_cl):
+        """Surface (ACR material name) per distance s_m along a centreline (cl_xy: projected x, y per vertex;
+        s_cl: metres along it): route.surface, then each route.surfaces change from where it lies on the line."""
         import numpy as np
 
+        from .placement import place_points
+
         s_m = np.asarray(s_m, dtype=np.float64)
-        out = np.full(s_m.shape, self.config.stage.surface, dtype=object)
-        for seg in self.config.route.surfaces:
-            out[(s_m >= seg.from_km * 1000) & (s_m < seg.to_km * 1000)] = seg.surface
+        out = np.full(s_m.shape, self.config.route.surface, dtype=object)
+        marks = self.config.route.surfaces
+        at = place_points(self, [(m.lon, m.lat) for m in marks], cl_xy, s_cl, what="route.surfaces")
+        for a, m in sorted(zip(at, marks), key=lambda x: x[0]):
+            out[s_m >= a] = m.surface
         return out
 
-    def surface_runs(self, s0: float, s1: float, step: float = 1.0) -> list[dict]:
+    def surface_runs(self, s0: float, s1: float, cl_xy, s_cl, step: float = 1.0) -> list[dict]:
         """Contiguous runs [{from_m, to_m, surface}] between s0 and s1 (m along the centreline)."""
         import numpy as np
 
         t = np.arange(s0, s1, step)
-        lab = self.surface_at(t)
+        lab = self.surface_at(t, cl_xy, s_cl)
         runs, a = [], 0
         for i in range(1, len(t) + 1):
             if i == len(t) or lab[i] != lab[a]:
@@ -211,6 +273,17 @@ class Stage:
                 )
                 a = i
         return runs
+
+    def menu_surface(self, runs: list[dict]) -> dict:
+        """ACR menu surface from surface runs: category (location.surface or the longest) and the mix in %."""
+        total: dict[str, float] = {}
+        for r in runs:
+            c = CATEGORY[r["surface"]]
+            total[c] = total.get(c, 0.0) + r["to_m"] - r["from_m"]
+        length = sum(total.values()) or 1.0
+        mix = {c: round(100 * m / length) for c, m in sorted(total.items(), key=lambda x: -x[1])}
+        category = self.config.location.surface or (next(iter(mix)) if mix else "Gravel")
+        return {"category": category, "mix_pct": mix}
 
 
 def stage_path(name: str) -> Path | None:

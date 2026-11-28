@@ -45,5 +45,5 @@ Whether and how such mods may be distributed is governed by the game's terms, no
 
 ## Names
 
-`display_name` uses place names only. Event names such as "Tour de Corse", "WRC" or "Rallye de France" are
+`[stage] name` (the menu name) uses place names only. Event names such as "Tour de Corse", "WRC" or "Rallye de France" are
 trademarks. Stage files may mention them as factual references (e.g. which event used a road), but not as product names.

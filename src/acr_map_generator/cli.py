@@ -45,7 +45,9 @@ def cmd_validate(args: argparse.Namespace) -> None:
         print(e)
         raise SystemExit(1) from None
     c, a = st.config, st.area
-    print(f"{st.name}: OK - {c.stage.display_name}, {len(c.route.waypoints)} waypoints, roads {c.route.roads or '-'}")
+    print(
+        f"{st.name}: OK - {c.stage.name} ({c.location.name}, {c.location.country}), {len(c.route.waypoints)} waypoints, roads {c.route.roads or '-'}"
+    )
     print(f"  area {a.west:.4f},{a.south:.4f} .. {a.east:.4f},{a.north:.4f} ({a.crs}, {a.resolution} m)")
     for kind in registry.KINDS:
         try:
@@ -81,7 +83,9 @@ def cmd_list(args: argparse.Namespace) -> None:
         rows = pipeline.status(st)
         ok = sum(r["state"] == "ok" for r in rows)
         total = sum(r["state"] != "n/a" for r in rows)
-        print(f"{sid:40} {ok}/{total} steps ok  {st.config.stage.display_name} ({st.config.stage.country})")
+        print(
+            f"{sid:40} {ok}/{total} steps ok  {st.config.stage.name} ({st.config.location.name}, {st.config.location.country})"
+        )
 
 
 def cmd_stage_ir(args: argparse.Namespace) -> None:

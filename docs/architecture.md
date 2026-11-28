@@ -23,6 +23,7 @@ src/acr_map_generator/
   core/
     area.py        Area: WGS84 bbox -> projected grid
     stage.py       stage file schema (pydantic), load/validate/new
+    placement.py   timing and surface points on a centreline (metres along it), with checks
     registry.py    data kinds, Provider protocol, provider selection
     manifest.py    data/<stage>/manifest.json: layers, licences, attribution, step fingerprints
     raster.py      bilinear DTM sampling, LayeredRaster, load_terrain()
@@ -84,19 +85,24 @@ files fit the same model:
 
 ## Stage files
 
-`stages/<id>.toml`, schema `acr-map-generator/stage` version 1. The models in `core/stage.py` are the single
-source of truth. Start from `stages/_template.toml` (`new <id>`).
+`stages/<id>.toml`, schema `acrmg/stage` version 1, described in [stage-format.md](stage-format.md). The models in
+`core/stage.py` are the single source of truth. Start from a route file with `import-route <id> <file>`
+([route-import.md](route-import.md)) or from `stages/_template.toml` (`new <id>`).
 
 | Section | Contents |
 |---|---|
-| `[stage]` | title (internal), display_name (product, no event trademarks), country, region, default surface |
-| `[route]` | road refs, reference length, waypoints in driving order, optional `[[route.surfaces]]` stretches |
+| `[location]` | menu location (ACR `DT_TracksLocations`): id, name, country, optional surface category |
+| `[stage]` | menu name (no event trademarks), internal title |
+| `[event]`, `[source]` | the real event; where the route came from |
+| `[route]` | road refs, published timed length, surface at the line start, waypoints (line start to line end), `[[route.surfaces]]` changes |
+| `[timing]` | start, two splits, finish, stop (ACR `RaceSector0..3` and the stop zone), as points |
 | `[terrain]` | CRS, base resolution, margin, provider pins |
-| `[reference]` | free-form notes about the real stage (e.g. `rally_maps`); never used for geometry |
 | `[export.package]` | package id, fallback road width |
 | `[export.stage_ir]` | IR id, surface-code overrides, `[[variants]]` (e.g. full and host-fit) |
 
-Unknown keys and leftover `TODO` values are rejected. Bump the schema version for breaking changes.
+Points (timing, surface changes) are coordinates, placed on the centreline at build time (`core/placement.py`).
+Surfaces use ACR's material names. Unknown keys and leftover `TODO` values are rejected. Bump the schema version for
+breaking changes. The deprecated `acr-map-generator/stage` files are refused with a conversion hint.
 
 ## Pipeline
 
