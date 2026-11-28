@@ -1124,6 +1124,9 @@ const TIMING_WORDS = [
   ["split", "1·2", TIMING_COLORS.split],
   ["finish", "F", TIMING_COLORS.finish],
 ];
+// the surfaces with their own button in the placemark menu (the others are in its list)
+const QUICK_SURFACES = ["TarmacSmooth", "GravelHard", "GravelFine", "Concrete"];
+
 // the placemark menu: timing badges, the main surfaces, the others in a list; for an existing placemark also
 // "delete". Used to add a placemark (a click on the map) and to change one (a click on it).
 function markMenu(at, title, pick, { current = null, onDelete = null } = {}) {
@@ -1144,7 +1147,7 @@ function markMenu(at, title, pick, { current = null, onDelete = null } = {}) {
   stop.onclick = () => choose("stop");
   row1.append(stop);
   const row2 = el("div", { className: "add-row" });
-  for (const s of ["TarmacSmooth", "GravelHard", "GravelFine"]) {
+  for (const s of QUICK_SURFACES) {
     const b = el("button", { className: "badge surface", textContent: abbrev(s), title: s });
     if (current === s) b.classList.add("current");
     b.onclick = () => choose(s);
@@ -1152,7 +1155,7 @@ function markMenu(at, title, pick, { current = null, onDelete = null } = {}) {
   }
   const more = el("select", { title: "other surfaces" }, el("option", { value: "", textContent: "more…" }));
   for (const s of state.info.surfaces) {
-    if (!["TarmacSmooth", "GravelHard", "GravelFine"].includes(s.name)) {
+    if (!QUICK_SURFACES.includes(s.name)) {
       more.append(el("option", { value: s.name, textContent: s.name, selected: current === s.name }));
     }
   }
