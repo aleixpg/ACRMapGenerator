@@ -1,7 +1,8 @@
 # Example stage. Made with
 #   uv run acr-map-generator import-route lozere_maurines examples/lozere_maurines.kml
-# from the route file examples/lozere_maurines.kml (line "SS1 Maurines", placemarks SS1 GravelFine / start /
-# TarmacSmooth / split / split / finish / stop), then [location], [stage], notes and length_km filled in by hand.
+# from the route file examples/lozere_maurines.kml (folder "SS1 Maurines" with the line "route" and the placemarks
+# GravelFine / start / TarmacSmooth / split / split / finish / stop), then [location], [stage], notes and length_km
+# filled in by hand.
 # See docs/stage-format.md ("Who fills in what") and the wiki page "Route files".
 
 schema = "acrmg/stage"
@@ -32,9 +33,9 @@ note = "Route hint only: geometry comes from OSM and LiDAR."
 [route]
 roads = ["D 413", "D 13"]
 length_km = 4.41          # timed length as drawn
-surface = "GravelFine"    # from 'SS1 GravelFine'
+surface = "GravelFine"    # from 'GravelFine'
 
-# Waypoints from `import-route` (lozere_maurines.kml, line 'SS1 Maurines'): route on OSM roads 4.74 km
+# Waypoints from `import-route` (lozere_maurines.kml, folder 'SS1 Maurines'): route on OSM roads 4.74 km
 # from the line start to the line end. All are OSM road nodes: the ends and the fewest points the
 # router needs to follow the line.
 [[route.waypoints]]
@@ -51,17 +52,17 @@ lon = 3.0831990
 surface = "TarmacSmooth"
 lat = 44.8660435
 lon = 3.0928984
-note = "SS1 TarmacSmooth, 1.15 km"
+note = "TarmacSmooth, 1.15 km"
 
 # Timing from the placemarks: run-up 142 m, timed 4.40 km, stop 128 m after the finish.
 [timing]
-start = { lat = 44.8676445, lon = 3.1012628, note = "SS1 start, 0.14 km" }
+start = { lat = 44.8676445, lon = 3.1012628, note = "start, 0.14 km" }
 splits = [
-  { lat = 44.8676926, lon = 3.0875086, note = "SS1 split, 1.72 km" },
-  { lat = 44.8782850, lon = 3.0850395, note = "SS1 split, 3.62 km" },
+  { lat = 44.8676926, lon = 3.0875086, note = "split, 1.72 km" },
+  { lat = 44.8782850, lon = 3.0850395, note = "split, 3.62 km" },
 ]
-finish = { lat = 44.8851119, lon = 3.0855985, note = "SS1 finish, 4.54 km" }
-stop = { lat = 44.8853474, lon = 3.0840193, note = "SS1 stop, 4.67 km" }
+finish = { lat = 44.8851119, lon = 3.0855985, note = "finish, 4.54 km" }
+stop = { lat = 44.8853474, lon = 3.0840193, note = "stop, 4.67 km" }
 
 [terrain]
 crs = "EPSG:2154"

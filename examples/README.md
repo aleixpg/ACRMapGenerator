@@ -2,7 +2,7 @@
 
 | File | |
 |---|---|
-| [`lozere_maurines.kml`](lozere_maurines.kml) | route file for one stage, line `SS1 Maurines` with its placemarks, in the structure a Google Earth (web) export has |
+| [`lozere_maurines.kml`](lozere_maurines.kml) | route file for one stage: folder `SS1 Maurines` with the line `route` and its placemarks, as exported from Google Earth (web) with one folder per stage |
 
 From the route file to the stage file:
 
