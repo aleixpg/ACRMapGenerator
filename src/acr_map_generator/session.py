@@ -20,7 +20,17 @@ import numpy as np
 
 from .core.kml_edit import StageEdit, line_colors, save_kml
 from .core.stage import STAGES_DIR
-from .core.trace import Mark, TraceError, classify, distance_m, pick_trace, read_trace, stage_entries
+from .core.trace import (
+    Mark,
+    Trace,
+    TraceError,
+    classify,
+    distance_m,
+    pick_trace,
+    read_trace,
+    stage_code,
+    stage_entries,
+)
 from .process.route_import import (
     DEFAULT_SURFACE,
     FilePlan,
@@ -66,6 +76,8 @@ class Session:
         self._lines: dict[str, list[tuple[float, float]]] = {}  # stage label -> its line as edited (GUI)
         self._colors: dict[str, str] = {}  # stage label -> its line colour as edited, "#rrggbb" (GUI)
         self._names: dict[str, str] = {}  # stage label -> its new name (GUI)
+        self._new: dict[str, list[tuple[float, float]]] = {}  # new stages (GUI): label -> line as drawn
+        self._drawer = None  # draws new lines along the roads (process/draw.py)
         self._file_colors: dict[str, str] | None = None  # the line colours in the file
         self._lock = threading.Lock()  # the GUI calls from several threads
 
@@ -73,10 +85,13 @@ class Session:
     def stages(self) -> list[FileStage]:
         """The file's stages; a renamed one has the stage id of its new name (its label stays the file's)."""
         names = getattr(self, "_names", {})
-        return [
+        out = [
             replace(st, stage_id=stage_id_for(self.location["id"], names[st.label])) if st.label in names else st
             for st in self.plan.stages
         ]
+        for label in getattr(self, "_new", {}):
+            out.append(FileStage(label, stage_id_for(self.location["id"], names.get(label, label)), 0))
+        return out
 
     @property
     def location(self) -> dict[str, str]:
@@ -108,8 +123,9 @@ class Session:
                 gravel=gravel,
                 roads_file=self.roads_file,
                 features=self._features.get(st.label),
-                marks=self._edits.get(st.label),
-                coords=self._lines.get(st.label),
+                marks=self._edits.get(st.label, [] if st.label in self._new else None),
+                coords=self._lines.get(st.label, self._new.get(st.label)),
+                use_trace=self._trace(st.label) if st.label in self._new else None,
                 log=self.log.append,
             )
             self._features[st.label] = a.features
@@ -120,11 +136,8 @@ class Session:
         """The stage as drawn in the file (line and placemarks), with no download: the file tree, the overview map,
         and what is shown while the roads load."""
         st = self.stage(key)
-        if self._file is None:
-            self._file = read_trace(self.trace_file)
-        tr = pick_trace(self._file, pick=st.label)
+        tr = self._trace(st.label)
         marks = self._edits.get(st.label, tr.marks)
-        entry = next(e for e in stage_entries(self._file) if e.label == st.label)
         coords = self._lines.get(st.label, tr.coords)
         length = sum(distance_m(a, b) for a, b in zip(coords, coords[1:]))
         return {
@@ -140,8 +153,9 @@ class Session:
             "edited": st.label in self.edited,
             "name": self._names.get(st.label, st.label),
             "color": self._colors.get(st.label) or self._colours_in_file().get(st.label),
-            "in_folder": entry.alone,  # placemark names need no stage code
-            "code": entry.code,
+            "in_folder": self._in_folder(st.label),  # placemark names need no stage code
+            "code": self._code(st.label),
+            "new": st.label in self._new,
             "unknown": tr.unknown,  # placemarks with this stage's code but no known name
         }
 
@@ -152,7 +166,7 @@ class Session:
         "TarmacSmooth", "start GravelHard"; a leading stage code is allowed). Until saved, only this session sees
         them."""
         st = self.stage(key)
-        code = stage_entries(self._parsed())[[s.label for s in self.stages].index(st.label)].code
+        code = self._code(st.label)
         new = []
         for m in marks:
             name = " ".join(str(m["name"]).split())
@@ -186,15 +200,27 @@ class Session:
         _hex_to_kml(color)  # checks it
         self._colors[st.label] = color.lower()
 
-    def rename(self, key: str, name: str) -> None:
-        """A stage's new name, e.g. "SS3 Maurines": its folder (or line) in the KML when saved, and its stage file id
-        (<location>_<stage code>)."""
-        st = self.stage(key)
+    # --- new stages (GUI): drawn on the map, written into the file as a new folder when saved ---
+
+    def _trace(self, label: str) -> Trace:
+        if label in self._new:
+            return Trace(list(self._new[label]), "line", f"new stage {label!r}", label, [], [], [])
+        return pick_trace(self._parsed(), pick=label)
+
+    def _code(self, label: str) -> str:
+        if label in self._new:
+            return stage_code(label)
+        return next(e.code for e in stage_entries(self._parsed()) if e.label == label)
+
+    def _in_folder(self, label: str) -> bool:
+        return label in self._new or next(e.alone for e in stage_entries(self._parsed()) if e.label == label)
+
+    def _check_name(self, name: str, label: str | None = None) -> str:
         name = " ".join(str(name).split())
         if not name:
             raise TraceError("a stage needs a name")
         for other in self.stages:
-            if other.label == st.label:
+            if other.label == label:
                 continue
             if self._names.get(other.label, other.label).casefold() == name.casefold():
                 raise TraceError(f"another stage is called {name!r}")
@@ -202,6 +228,41 @@ class Session:
                 raise TraceError(
                     f"{name!r} would share the stage file of {self._names.get(other.label, other.label)!r}"
                 )
+        return name
+
+    def drawer(self):
+        from .process.draw import Drawer
+
+        if self._drawer is None:
+            self._drawer = Drawer(f"{self.location['id']}_draw", log=self.log.append)
+        return self._drawer
+
+    def add_stage(self, name: str, coords: list) -> str:
+        """A new stage with a drawn line ([[lon, lat], ...]); returns its label (its name)."""
+        name = self._check_name(name)
+        line = [(float(lon), float(lat)) for lon, lat in coords]
+        if len(line) < 2:
+            raise TraceError("the line needs at least two points")
+        with self._lock:
+            self._new[name] = line
+        return name
+
+    def remove_stage(self, key: str) -> None:
+        """Drop a new stage (one that is not in the file yet)."""
+        st = self.stage(key)
+        if st.label not in self._new:
+            raise TraceError(f"{st.label!r} is in the file; edit it there or revert its edits")
+        with self._lock:
+            for d in (self._new, self._edits, self._lines, self._colors, self._names, self._features):
+                d.pop(st.label, None)
+            for k in [k for k in self._analyses if k[0] == st.stage_id]:
+                del self._analyses[k]
+
+    def rename(self, key: str, name: str) -> None:
+        """A stage's new name, e.g. "SS3 Maurines": its folder (or line) in the KML when saved, and its stage file id
+        (<location>_<stage code>)."""
+        st = self.stage(key)
+        name = self._check_name(name, st.label)
         with self._lock:
             if name == st.label:
                 self._names.pop(st.label, None)
@@ -227,15 +288,28 @@ class Session:
 
     @property
     def edited(self) -> list[str]:
-        return list(dict.fromkeys([*self._edits, *self._lines, *self._colors, *self._names]))
+        return list(dict.fromkeys([*self._new, *self._edits, *self._lines, *self._colors, *self._names]))
 
     def save_kml(self, out: str | Path) -> Path:
         """The route file with the edits written to `out` (.kml, or .kmz for a KMZ; see core/kml_edit.py). The
         session then works on `out`, with the edits saved."""
-        edits = [
-            StageEdit(k, self._edits.get(k), self._lines.get(k), self._colors.get(k), self._names.get(k))
-            for k in self.edited
-        ]
+        edits = []
+        for k in self.edited:
+            if k in self._new:
+                edits.append(
+                    StageEdit(
+                        k,
+                        self._edits.get(k, []),
+                        self._lines.get(k, self._new[k]),
+                        self._colors.get(k),
+                        self._names.get(k),
+                        new=True,
+                    )
+                )
+            else:
+                edits.append(
+                    StageEdit(k, self._edits.get(k), self._lines.get(k), self._colors.get(k), self._names.get(k))
+                )
         out = save_kml(self._parsed(), edits, out)
         self._reload(out)
         return out
@@ -267,6 +341,7 @@ class Session:
             self._lines.clear()
             self._colors.clear()
             self._names.clear()
+            self._new.clear()
             self._file_colors = None
             self._analyses.clear()
 

@@ -232,3 +232,31 @@ def test_rename_a_stage(tmp_path):
     tf = read_trace(named)
     assert stage_labels(tf) == ["SS4 Somewhere"]
     assert sorted(m.name for m in pick_trace(tf, pick="SS4 Somewhere").marks) == ["SS4 finish", "SS4 start"]
+
+
+def test_add_a_new_stage_and_save(tmp_path):
+    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace, stage_labels
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    line = [[float(v) for v in _ll(x, 0).split(",")] for x in np.arange(0, 2001, 200.0)]
+    with pytest.raises(TraceError):
+        s.add_stage("SS1 Test", line)  # the name is taken
+    label = s.add_stage("SS2 Return", line)
+    assert [st.stage_id for st in s.stages] == ["testville_ss1", "testville_ss2"]
+    o = s.outline(label)
+    assert o["new"] and o["in_folder"] and o["marks"] == [] and o["edited"]
+    pts = {n: [float(v) for v in _ll(x, 0).split(",")] for n, x in (("start", 300), ("finish", 1700))}
+    s.set_marks(label, [{"name": n, "lon": lon, "lat": lat} for n, (lon, lat) in pts.items()])
+    p = s.preview(label)
+    assert p["errors"] == [] and [m["timing"] for m in p["marks"]] == ["start", "finish"]
+
+    s.save()
+    tf = read_trace(kml)
+    assert stage_labels(tf) == ["SS1 Test", "SS2 Return"]
+    assert sorted(m.name for m in pick_trace(tf, pick="SS2 Return").marks) == ["finish", "start"]
+    assert len(pick_trace(tf, pick="SS1 Test").marks) == 3  # the other stage untouched
+
+    s.add_stage("SS3 Gone", line)
+    s.remove_stage("SS3 Gone")
+    assert [st.label for st in s.stages] == ["SS1 Test", "SS2 Return"] and s.edited == []

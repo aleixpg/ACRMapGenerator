@@ -42,6 +42,7 @@ class StageEdit:
     coords: list[tuple[float, float]] | None = None  # its line now, lon / lat (None: unchanged)
     color: str | None = None  # its line colour now, "#rrggbb" (None: unchanged)
     name: str | None = None  # its new name, e.g. "SS3 Maurines" (None: unchanged)
+    new: bool = False  # a stage not in the file yet: written as a new folder (line "route" and its placemarks)
 
 
 def _placemark(name: str, lon: float, lat: float) -> ET.Element:
@@ -234,6 +235,22 @@ def _kml_bytes(tf: TraceFile) -> bytes:
     return tf.path.read_bytes()
 
 
+def _stage_folder(ed: StageEdit) -> ET.Element:
+    """A new stage as a KML folder: its line ("route") and its placemarks."""
+    folder = ET.Element(_k("Folder"))
+    ET.SubElement(folder, _k("name")).text = ed.name or ed.label
+    line = ET.SubElement(folder, _k("Placemark"))
+    ET.SubElement(line, _k("name")).text = "route"
+    if ed.color:
+        _set_line_color(line, ed.color)
+    ls = ET.SubElement(line, _k("LineString"))
+    ET.SubElement(ls, _k("tessellate")).text = "1"
+    ET.SubElement(ls, _k("coordinates")).text = " ".join(f"{lon:.7f},{lat:.7f},0" for lon, lat in ed.coords or [])
+    for m in ed.marks or []:
+        folder.append(_placemark(m.name, m.lon, m.lat))
+    return folder
+
+
 def _edited_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
     root = ET.fromstring(_kml_bytes(tf))
     entries = {e.label: e for e in stage_entries(tf)}
@@ -241,6 +258,9 @@ def _edited_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
     doc = root if _local(root.tag) == "Document" else next((c for c in root if _local(c.tag) == "Document"), root)
     folders = dict((p, f) for f, p in _folders(root))
     for ed in edits:
+        if ed.new:
+            doc.append(_stage_folder(ed))
+            continue
         entry = entries[ed.label]
         if ed.coords is not None:
             _replace_line(root, parents, entry, ed.coords)
@@ -269,7 +289,7 @@ def _edited_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
             name = prefix + " ".join(words) if prefix else m.name
             home.append(_placemark(name, m.lon, m.lat))
     for ed in edits:
-        if ed.name:
+        if ed.name and not ed.new:
             _rename(root, folders, entries[ed.label], ed.name)
     return ET.ElementTree(root)
 
@@ -307,6 +327,9 @@ def _new_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
     doc = ET.SubElement(root, _k("Document"))
     ET.SubElement(doc, _k("name")).text = tf.document or tf.path.stem
     names = {e.label: e.name for e in edits if e.name}
+    for ed in edits:
+        if ed.new:
+            doc.append(_stage_folder(ed))
     for entry in stage_entries(tf):
         folder = ET.SubElement(doc, _k("Folder"))
         ET.SubElement(folder, _k("name")).text = names.get(entry.label, entry.label)
@@ -328,7 +351,7 @@ def _new_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
 def _document(tf: TraceFile, edits: list[StageEdit]) -> bytes:
     known = {e.label for e in stage_entries(tf)}
     for ed in edits:
-        if ed.label not in known:
+        if ed.label not in known and not ed.new:
             raise TraceError(f"no stage {ed.label!r} in {tf.path.name}")
     tree = _edited_document(tf, edits) if tf.format in ("kml", "kmz") else _new_document(tf, edits)
     ET.indent(tree, space="  ")

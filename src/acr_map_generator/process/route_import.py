@@ -903,6 +903,7 @@ def analyse_route(
     features: list[dict] | None = None,
     marks: list[Mark] | None = None,
     coords: list[tuple[float, float]] | None = None,
+    use_trace: Trace | None = None,  # a stage that is not in the file yet (drawn in the GUI)
     log=print,
 ) -> RouteAnalysis:
     """Match one stage of a route file to OSM roads and place its placemarks. Writes nothing (the roads download
@@ -914,7 +915,7 @@ def analyse_route(
     margin = float(raw.get("terrain", {}).get("margin", FETCH_MARGIN_M))
 
     tf = read_trace(trace_file)
-    trace: Trace = pick_trace(tf, pick=pick, use_points=use_points, reverse=reverse)
+    trace: Trace = use_trace or pick_trace(tf, pick=pick, use_points=use_points, reverse=reverse)
     if marks is not None:
         trace.marks, trace.unknown = list(marks), []
     if coords is not None:

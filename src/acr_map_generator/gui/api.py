@@ -140,6 +140,28 @@ class Api:
         self._session.rename(key, name)
         return {"edited": self._session.edited}
 
+    # --- drawing a new stage ---
+
+    @_safe
+    def draw_snap(self, lonlat: list) -> dict:
+        """The first point of a new line, on the nearest road when there is one."""
+        return self._session.drawer().snap(lonlat)
+
+    @_safe
+    def draw_leg(self, a: list, b: list, follow_roads: bool = True) -> dict:
+        """The way from a to b ([lon, lat]) along the roads, or straight."""
+        return self._session.drawer().leg(a, b, follow_roads)
+
+    @_safe
+    def add_stage(self, name: str, coords: list) -> dict:
+        label = self._session.add_stage(name, coords)
+        return {"label": label, "file": self._file_info()}
+
+    @_safe
+    def remove_stage(self, key: str) -> dict:
+        self._session.remove_stage(key)
+        return {"file": self._file_info()}
+
     @_safe
     def revert(self, key: str) -> dict:
         self._session.revert(key)
