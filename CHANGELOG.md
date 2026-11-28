@@ -34,6 +34,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - GUI new stages: "New stage" (N) asks for a name, then each click on the map adds a point and the leg from the last
   one follows the OSM roads (F: straight lines; Backspace takes a leg back, Enter or a double-click finishes, Esc
   cancels; `process/draw.py`). The new stage is matched like the others and saved into the KML as a new folder.
+- GUI surfaces from OSM as placemarks: "Add as placemarks" turns all of OSM's surface changes into placemarks; while
+  editing (E), OSM's changes without a placemark show faint and a click adds one. Without a surface placemark at the
+  line start, the start surface is OSM's there.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).

@@ -989,6 +989,7 @@ function drawStageMarks() {
       });
       mk.addTo(layers.marks);
     });
+    drawOsmSuggestions(o);
     return;
   }
   if (p) {
@@ -1001,6 +1002,26 @@ function drawStageMarks() {
   } else {
     const nums = splitNumbers(o.marks);
     o.marks.forEach((m, i) => mapBadge(m, nums[i]).addTo(layers.marks));
+  }
+}
+
+// while editing: OSM's surface changes that have no placemark yet, faint; a click makes one a placemark
+function drawOsmSuggestions(o) {
+  const p = state.preview;
+  if (!p) return;
+  const osm = p.osm_surfaces;
+  const start = p.route[0];
+  const suggestions = [{ surface: osm.start, lon: start[0], lat: start[1], km: 0, note: osm.start_note }, ...osm.changes];
+  for (const c of suggestions) {
+    const near = o.marks.some((m) => m.surface === c.surface && map.distance([m.lat, m.lon], [c.lat, c.lon]) < 40);
+    if (near) continue;
+    const m = { surface: c.surface, lat: c.lat, lon: c.lon };
+    const mk = mapBadge(m, null, {
+      osm: true,
+      title: `OSM suggests ${c.surface} here (${km(c.km)})<br>${c.note}<br><b>click to add it as a placemark</b>`,
+    });
+    mk.on("click", () => editMarks((ms) => ms.push({ name: markName(c.surface), lat: c.lat, lon: c.lon })));
+    mk.addTo(layers.marks);
   }
 }
 
