@@ -9,6 +9,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `import-route <id> <file>`: a stage's route, timing points and surface changes from a GPX, KML, KMZ or GeoJSON
+  route file. Each line is a stage (`--pick SS1`); placemarks named `<code> start / split / finish / stop` and
+  `<code> TarmacSmooth / GravelHard / GravelFine` become `[timing]` and surface changes. The line is matched to OSM roads; the road
+  refs and the fewest waypoints (OSM nodes) that make the route step follow it are written to the stage file,
+  checked by routing them again. Check views `route.png` / `route.html` (OSM map). The line itself is never stored
+  (`docs/route-import.md`).
+- Stage IR: the stop zone as a `triggers[]` `VehicleBox` `EndSequenceTriggerBox` (the builder places ACR's
+  `BC_EndSequenceTrigger` there), `location.surface` and `surface_mix` (menu category and mix).
+
+### Changed
+
+- New stage file format `acrmg/stage` version 1, our own and modelled on ACR's tables (`docs/stage-format.md`):
+  `[location]` (menu location, country, surface category), `[stage]` (menu name), `[event]`, `[source]`,
+  `[timing]` (start, two splits, finish, stop as points), route from the line start (run-up included) to the line
+  end, surfaces named as ACR's materials (`TarmacSmooth`, `GravelHard`, `GravelFine`) and given as "from here on"
+  points. The earlier `acr-map-generator/stage` format, modelled on rally-maps.com pages, is deprecated: such files
+  are refused with a conversion table. SS8 Muracciole – Noceta is converted and builds the same route, gates and
+  timing.
 - Pace notes in the Stage IR (`pacenotes.tokens`), generated from the smoothed LiDAR centreline. Calibrated against
   the stock calls of the four ACR tarmac stages, both directions (`scripts/pacenote_calibration.py`): hairpins are
   called (56 of 58, was 3), fast bends from 12° and radii up to 200 m are found (84 % of stock calls, was 66 %), grades

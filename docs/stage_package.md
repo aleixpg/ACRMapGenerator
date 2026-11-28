@@ -74,7 +74,7 @@ Keep `|X|, |Y| < 20 km` from the origin so float32 vertex positions stay at mm p
   "elevation_m": { "min": 542.1, "max": 910.3, "start": 618.0, "finish": 544.2 },
   "sectors_m": [5500.0, 11000.0],             // split distances from start; sectors = splits + 1
   "surfaces": [                               // contiguous ranges covering 0..length_m
-    { "from_m": 0.0, "to_m": 16521.4, "type": "asphalt" }
+    { "from_m": 0.0, "to_m": 16521.4, "type": "TarmacSmooth" }
   ],
   "structures": [                             // bridges/culverts: road height filled over a gap below
     { "from_m": 856.0, "to_m": 872.0, "depth_m": 8.8 }

@@ -12,7 +12,7 @@ from pyproj import Transformer
 
 from ..core import manifest
 from ..core.raster import load_terrain
-from ..core.stage import Stage
+from ..core.stage import Stage, road_names
 from . import images
 from .gltf import write_glb
 from .terrain_mesh import TILE, Frame, build_tiles
@@ -26,7 +26,7 @@ def _to_gltf(v: np.ndarray) -> np.ndarray:
 
 
 def write_package(stage: Stage) -> Path:
-    area, info = stage.area, stage.config.stage
+    area, info, loc = stage.area, stage.config.stage, stage.config.location
     cfg = stage.config.export.package
     if cfg is None:
         raise ValueError(f"{stage.name}: no [export.package] section")
@@ -63,7 +63,7 @@ def write_package(stage: Stage) -> Path:
     # measured half width per vertex (centreline step); the stage's road_width is the fallback
     half_width = np.array(cl_feat["properties"].get("half_width_m", np.full(len(cl), road_width / 2)))
     s_cl = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
-    surface = stage.surface_at(s_cl)  # per vertex: route.surfaces over stage.surface
+    surface = road_names(stage.surface_at(s_cl, cl[:, :2], s_cl))  # per vertex: route.surface, then changes
     tiles = build_tiles(dtm, frame, spline[:, :2], half_width, surface, z_corr, road_z=cl[:, 2], crossfall=crossfall)
     tile_index = []
     for t in tiles:
@@ -105,8 +105,8 @@ def write_package(stage: Stage) -> Path:
         "format": "acr-stage-package",
         "version": FORMAT_VERSION,
         "id": pid,
-        "title": info.display_name,
-        "location": {"country": info.country, "region": info.region},
+        "title": info.name,
+        "location": {"id": loc.id, "name": loc.name, "country": loc.country},
         "origin": {"crs": area.crs, "x": ox, "y": oy, "z": 0.0},
         "start_geo": {"lat": round(lat, 7), "lon": round(lon, 7)},
         "length_m": round(length, 1),
@@ -119,7 +119,7 @@ def write_package(stage: Stage) -> Path:
         "sectors_m": splits,
         "surfaces": [
             {"from_m": round(r["from_m"], 1), "to_m": round(r["to_m"], 1), "type": r["surface"]}
-            for r in stage.surface_runs(0.0, length)
+            for r in stage.surface_runs(0.0, length, cl[:, :2], s_cl)
         ],
         "structures": cl_feat["properties"].get("structures", []),  # bridged spans; props may need a deck/railing
         "terrain": {"tile_size_m": TILE, "tiles": tile_index},

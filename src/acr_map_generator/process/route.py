@@ -20,6 +20,7 @@ from ..core.stage import Stage
 
 OFF_ROUTE_PENALTY = 8.0
 SNAP_WARN_M = 50.0  # warn if a waypoint is further than this from the preferred roads
+EXACT_SNAP_M = 0.5  # a waypoint this close to any road node is that node (e.g. written by import-route)
 
 Node = tuple[float, float]
 
@@ -78,32 +79,55 @@ def _dijkstra(adj, src: Node, dst: Node) -> list[Node]:
     return path[::-1]
 
 
+class RoadGraph:
+    """The road graph the route step searches, for a set of preferred road refs."""
+
+    def __init__(self, features: list[dict], roads: list[str]):
+        refs = set().union(*(_norm_ref(r) for r in roads)) if roads else set()
+        self.adj, self.preferred, self.edge_surface = _build_graph(features, refs)
+        self.nodes = np.array(sorted(self.adj.keys()))
+        self.candidates = np.array(sorted(self.preferred)) if self.preferred else self.nodes
+
+    def snap(self, x: float, y: float) -> tuple[Node, float]:
+        """Graph node for a waypoint and its distance: the node itself if the waypoint is one, otherwise
+        the nearest node on a preferred road (any road when there are none)."""
+        d = np.hypot(self.nodes[:, 0] - x, self.nodes[:, 1] - y)
+        i = int(d.argmin())
+        if d[i] <= EXACT_SNAP_M:
+            return (float(self.nodes[i, 0]), float(self.nodes[i, 1])), float(d[i])
+        d = np.hypot(self.candidates[:, 0] - x, self.candidates[:, 1] - y)
+        i = int(d.argmin())
+        return (float(self.candidates[i, 0]), float(self.candidates[i, 1])), float(d[i])
+
+    def route(self, nodes: list[Node]) -> list[Node]:
+        """Cheapest path through the given graph nodes in order."""
+        path: list[Node] = [nodes[0]]
+        for a, b in zip(nodes, nodes[1:]):
+            path += _dijkstra(self.adj, a, b)[1:]
+        return path
+
+
 def build_route(stage: Stage) -> Path:
     area = stage.area
     roads_path = manifest.layer_path(area, "roads")
     if roads_path is None:
         raise FileNotFoundError(f"no roads layer; run: build {stage.name}")
     features = json.loads(roads_path.read_text(encoding="utf-8"))["features"]
-    roads = set().union(*(_norm_ref(r) for r in stage.roads)) if stage.roads else set()
 
-    adj, preferred, edge_surface = _build_graph(features, roads)
-    candidates = np.array(sorted(preferred or adj.keys()))
+    graph = RoadGraph(features, stage.roads)
+    edge_surface = graph.edge_surface
     t = Transformer.from_crs("EPSG:4326", area.crs, always_xy=True)
 
     snapped: list[Node] = []
     snaps = []
     for w in stage.waypoints:
-        x, y = t.transform(w.lon, w.lat)
-        d = np.hypot(candidates[:, 0] - x, candidates[:, 1] - y)
-        i = int(d.argmin())
-        snapped.append((float(candidates[i, 0]), float(candidates[i, 1])))
-        snaps.append({"waypoint": w.name, "snap_m": round(float(d[i]), 1)})
-        flag = "  <-- check waypoint" if d[i] > SNAP_WARN_M else ""
-        print(f"  snap {w.name}: {d[i]:.1f} m{flag}")
+        node, d = graph.snap(*t.transform(w.lon, w.lat))
+        snapped.append(node)
+        snaps.append({"waypoint": w.name, "snap_m": round(d, 1)})
+        flag = "  <-- check waypoint" if d > SNAP_WARN_M else ""
+        print(f"  snap {w.name}: {d:.1f} m{flag}")
 
-    path: list[Node] = [snapped[0]]
-    for a, b in zip(snapped, snapped[1:]):
-        path += _dijkstra(adj, a, b)[1:]
+    path = graph.route(snapped)
 
     xy = np.array(path)
     length = float(np.hypot(*np.diff(xy, axis=0).T).sum())
@@ -121,16 +145,29 @@ def build_route(stage: Stage) -> Path:
         pos += seg
     stats["osm_surface_runs"] = runs
     print(
-        "  OSM surface tags (suggestion for [[route.surfaces]]): "
+        "  OSM surface tags (a hint for route.surface / [[route.surfaces]]): "
         + ", ".join(f"{r['osm_surface']} {r['from_km']}-{r['to_km']} km" for r in runs)
     )
+    # the published length is start -> finish: measure that stretch when [timing] has both
+    timed, what = length, "route"
+    tm = stage.config.timing
+    if tm.start and tm.finish:
+        from ..core.placement import place_points
+
+        s_xy = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+        a, b = place_points(stage, [(tm.start.lon, tm.start.lat), (tm.finish.lon, tm.finish.lat)], xy, s_xy, "timing")
+        timed, what = b - a, "start to finish"
+        stats["timed_length_m"] = round(timed, 1)
     if stage.length_km:
         ref = stage.length_km * 1000
         stats["reference_length_m"] = ref
-        stats["length_diff_pct"] = round((length - ref) / ref * 100, 2)
-        print(f"  length {length / 1000:.3f} km (reference {stage.length_km} km, {stats['length_diff_pct']:+.2f}%)")
+        stats["length_diff_pct"] = round((timed - ref) / ref * 100, 2)
+        print(
+            f"  length {length / 1000:.3f} km, {what} {timed / 1000:.3f} km"
+            f" (reference {stage.length_km} km, {stats['length_diff_pct']:+.2f}%)"
+        )
     else:
-        print(f"  length {length / 1000:.3f} km")
+        print(f"  length {length / 1000:.3f} km" + (f", {what} {timed / 1000:.3f} km" if timed != length else ""))
 
     out = area.kind_dir("route") / "guide.geojson"
     fc = {

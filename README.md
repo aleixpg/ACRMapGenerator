@@ -35,8 +35,9 @@ This project is developed with the help of AI coding assistants. Every change is
 ## Quick start
 
 ```
-uv run acr-map-generator new my_stage        # stages/my_stage.toml from the template
-#   fill in the TODOs: names, country, road refs, waypoints (start, junctions, finish)
+uv run acr-map-generator import-route my_stage rally.kml --pick SS1   # stage file from a KML/KMZ/GPX/GeoJSON route
+#   or: new my_stage                         # stages/my_stage.toml from the template
+#   fill in the TODOs: location, menu name, package id (docs/stage-format.md)
 uv run acr-map-generator validate my_stage   # check the file
 uv run acr-map-generator build my_stage      # download data and run every step
 uv run acr-map-generator status my_stage     # what is built, what is out of date
@@ -122,6 +123,8 @@ this; it is a request.
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md): code layout, pipeline, adding data sources, stage files, conventions
+- [docs/stage-format.md](docs/stage-format.md): the stage file (`acrmg/stage`), modelled on ACR's tables
+- [docs/route-import.md](docs/route-import.md): a stage's route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file
 - [docs/how-it-works.md](docs/how-it-works.md): centreline, road width and profile, bridges, terrain mesh, vista
 - [docs/stage-ir.md](docs/stage-ir.md): the Stage IR export and building it with acr-extrastages
 - [docs/stage_package.md](docs/stage_package.md): stage package format

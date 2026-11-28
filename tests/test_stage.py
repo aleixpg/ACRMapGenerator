@@ -1,18 +1,26 @@
+import numpy as np
 import pytest
+from pyproj import Transformer
 
-from acr_map_generator.core.stage import TEMPLATE, StageError, parse_stage
+from acr_map_generator.core.area import Area
+from acr_map_generator.core.placement import PlacementError, place_timing
+from acr_map_generator.core.stage import TEMPLATE, Stage, StageError, parse_stage
 
 VALID = """
-schema = "acr-map-generator/stage"
+schema = "acrmg/stage"
 version = 1
 
-[stage]
-title = "Test stage"
-display_name = "A – B"
+[location]
+id = "corsica"
+name = "Corsica"
 country = "FR"
+
+[stage]
+name = "A – B"
 
 [route]
 roads = ["D 1"]
+surface = "TarmacSmooth"
 [[route.waypoints]]
 lat = 42.0
 lon = 9.0
@@ -27,7 +35,9 @@ id = "test_stage"
 
 def test_valid_minimal_stage():
     cfg = parse_stage(VALID)
-    assert cfg.stage.surface == "asphalt"
+    assert cfg.route.surface == "TarmacSmooth"
+    assert cfg.location.surface is None
+    assert cfg.timing.start is None and cfg.timing.splits == []
     assert cfg.terrain.crs == "EPSG:2154"
     assert [v.name for v in cfg.export.stage_ir.variants] == ["full"]
     assert cfg.export.stage_ir.variant_id(cfg.export.stage_ir.variants[0]) == "test_stage"
@@ -38,9 +48,20 @@ def test_template_rejected_until_filled():
         parse_stage(TEMPLATE.read_text(encoding="utf-8"))
 
 
+def test_deprecated_format_named():
+    old = VALID.replace('schema = "acrmg/stage"', 'schema = "acr-map-generator/stage"')
+    with pytest.raises(StageError, match="deprecated stage format"):
+        parse_stage(old)
+
+
 def test_unknown_key_rejected():
     with pytest.raises(StageError, match="stage.colour"):
-        parse_stage(VALID.replace('country = "FR"', 'country = "FR"\ncolour = "red"'))
+        parse_stage(VALID.replace('name = "A – B"', 'name = "A – B"\ncolour = "red"'))
+
+
+def test_surface_names_are_acr_materials():
+    with pytest.raises(StageError, match="route.surface"):
+        parse_stage(VALID.replace('surface = "TarmacSmooth"', 'surface = "asphalt"'))
 
 
 def test_links():
@@ -52,7 +73,7 @@ def test_links():
 
 
 def test_bad_country_rejected():
-    with pytest.raises(StageError, match="stage.country"):
+    with pytest.raises(StageError, match="location.country"):
         parse_stage(VALID.replace('"FR"', '"France"'))
 
 
@@ -62,36 +83,63 @@ def test_one_waypoint_rejected():
         parse_stage(text)
 
 
-@pytest.mark.parametrize(
-    "segments, ok",
-    [
-        ([(1.0, 2.0), (2.0, 3.0)], True),  # touching
-        ([(1.0, 2.5), (2.0, 3.0)], False),  # overlapping
-    ],
-)
-def test_surface_segments_overlap(segments, ok):
-    extra = "".join(f'\n[[route.surfaces]]\nfrom_km = {a}\nto_km = {b}\nsurface = "gravel"\n' for a, b in segments)
-    text = VALID.replace("[export.stage_ir]", extra + "\n[export.stage_ir]")
-    if ok:
-        assert len(parse_stage(text).route.surfaces) == 2
-    else:
-        with pytest.raises(StageError, match="overlap"):
-            parse_stage(text)
+def test_one_split_rejected():
+    text = VALID + "\n[timing]\nsplits = [{ lat = 42.0, lon = 9.0 }]\n"
+    with pytest.raises(StageError, match="timing.splits"):
+        parse_stage(text)
 
 
-def test_surface_runs():
-    from acr_map_generator.core.area import Area
-    from acr_map_generator.core.stage import Stage
+# A straight 3 km centreline due north from (42.0, 9.0) in Lambert-93, and points on it at given metres
+T = Transformer.from_crs("EPSG:4326", "EPSG:2154", always_xy=True)
+INV = Transformer.from_crs("EPSG:2154", "EPSG:4326", always_xy=True)
+X0, Y0 = T.transform(9.0, 42.0)
+CL = np.column_stack([np.full(301, X0), Y0 + np.arange(301) * 10.0])
+S = np.arange(301) * 10.0
 
-    text = VALID.replace(
-        "[export.stage_ir]", '[[route.surfaces]]\nfrom_km = 1.0\nto_km = 2.0\nsurface = "gravel"\n\n[export.stage_ir]'
+
+def _at(m: float, off: float = 0.0) -> str:
+    lon, lat = INV.transform(X0 + off, Y0 + m)
+    return f"{{ lat = {lat:.7f}, lon = {lon:.7f} }}"
+
+
+def _stage(extra: str) -> Stage:
+    cfg = parse_stage(VALID.replace("[export.stage_ir]", extra + "\n[export.stage_ir]"))
+    return Stage("t", cfg, Area("t", "t", 8.99, 41.99, 9.02, 42.04, "EPSG:2154", 1.0), TEMPLATE)
+
+
+def _change(m: float, surface: str) -> str:
+    lon, lat = INV.transform(X0 + 3.0, Y0 + m)
+    return f'[[route.surfaces]]\nsurface = "{surface}"\nlat = {lat:.7f}\nlon = {lon:.7f}\n'
+
+
+def test_surface_changes_from_here_on():
+    st = _stage(_change(1000, "GravelFine") + _change(2000, "TarmacSmooth"))
+    runs = st.surface_runs(0.0, 3000.0, CL, S)
+    assert [r["surface"] for r in runs] == ["TarmacSmooth", "GravelFine", "TarmacSmooth"]
+    edges = [r["to_m"] for r in runs[:-1]]  # runs are sampled every metre
+    assert edges == [pytest.approx(1000, abs=1.01), pytest.approx(2000, abs=1.01)]
+    menu = st.menu_surface(runs)
+    assert menu["category"] == "Tarmac" and menu["mix_pct"] == {"Tarmac": 67, "Gravel": 33}
+
+
+def test_surface_change_off_the_road_rejected():
+    lon, lat = INV.transform(X0 + 80.0, Y0 + 500)
+    st = _stage(f'[[route.surfaces]]\nsurface = "GravelHard"\nlat = {lat:.7f}\nlon = {lon:.7f}\n')
+    with pytest.raises(PlacementError, match="further than 30 m"):
+        st.surface_at([0.0], CL, S)
+
+
+def test_timing_placed_and_checked():
+    st = _stage(
+        f"[timing]\nstart = {_at(150)}\nsplits = [{_at(1000)}, {_at(2000, 5)}]\nfinish = {_at(2800)}\nstop = {_at(2900)}\n"
     )
-    cfg = parse_stage(text)
-    area = Area("t", "t", 9.0, 42.0, 9.01, 42.01, "EPSG:2154", 1.0)
-    st = Stage("t", cfg, area, TEMPLATE)
-    runs = st.surface_runs(0.0, 3000.0)
-    assert [(r["from_m"], r["to_m"], r["surface"]) for r in runs] == [
-        (0.0, 1000.0, "asphalt"),
-        (1000.0, 2000.0, "gravel"),
-        (2000.0, 3000.0, "asphalt"),
-    ]
+    plan = place_timing(st, CL, S)
+    assert plan.start == pytest.approx(150, abs=0.5) and plan.stop == pytest.approx(2900, abs=0.5)
+    assert [round(x) for x in plan.splits] == [1000, 2000]
+
+    with pytest.raises(PlacementError, match="out of order"):
+        place_timing(_stage(f"[timing]\nstart = {_at(2000)}\nfinish = {_at(1000)}\n"), CL, S)
+    with pytest.raises(PlacementError, match="before the start"):
+        place_timing(_stage(f"[timing]\nstart = {_at(40)}\n"), CL, S)
+    with pytest.raises(PlacementError, match="after the stop"):
+        place_timing(_stage(f"[timing]\nstop = {_at(2995)}\n"), CL, S)

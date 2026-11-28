@@ -34,8 +34,9 @@
 ## 빠른 시작
 
 ```
-uv run acr-map-generator new my_stage        # 템플릿으로 stages/my_stage.toml 만들기
-#   TODO 채우기: 이름, 국가, 도로 번호, 경유 지점(출발, 분기점, 도착)
+uv run acr-map-generator import-route my_stage rally.kml --pick SS1   # KML/KMZ/GPX/GeoJSON 경로 파일로 스테이지 파일 만들기
+#   또는: new my_stage                       # 템플릿으로 stages/my_stage.toml 만들기
+#   TODO 채우기: 로케이션, 메뉴 이름, 패키지 id (docs/stage-format.md)
 uv run acr-map-generator validate my_stage   # 파일 검사
 uv run acr-map-generator build my_stage      # 데이터를 받고 모든 단계 실행
 uv run acr-map-generator status my_stage     # 무엇이 만들어졌고 무엇이 오래됐는지
@@ -122,6 +123,8 @@ ACR 로케이션 정보창에 표시)가 들어갑니다. 이 도구로 만든 �
 기술 문서는 영어로 작성되어 있습니다.
 
 - [docs/architecture.md](docs/architecture.md): 코드 구조, 파이프라인, 데이터 출처 추가 방법, 스테이지 파일, 개발 규칙
+- [docs/stage-format.md](docs/stage-format.md): 스테이지 파일(`acrmg/stage`), ACR 테이블 구조를 따름
+- [docs/route-import.md](docs/route-import.md): GPX / KML / KMZ / GeoJSON 파일로 경로, 타이밍, 노면 가져오기
 - [docs/how-it-works.md](docs/how-it-works.md): 중심선, 도로 폭과 단면, 다리, 지형 메시, 원경
 - [docs/stage-ir.md](docs/stage-ir.md): Stage IR 내보내기와 acr-extrastages로 빌드하는 방법
 - [docs/stage_package.md](docs/stage_package.md): 스테이지 패키지 형식

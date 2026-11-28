@@ -19,12 +19,11 @@
 ## Next
 
 - **Easier stage creation:**
-  1. **Route import** from KML / KMZ / GPX files and from shared **Google My Maps** links (their KML export,
-     `maps/d/kml?mid=...`). Organisers and fans often publish stage maps this way. A file can hold several stages
-     and transit routes, so `--pick <name>` chooses one. Start/finish come from named points ("Start", "Finish")
-     when present. The line is snapped to OSM roads, which fills in waypoints at road changes, the road list and
-     the length. The line is only a route hint; geometry still comes from LiDAR/OSM, and the source map goes into
-     `[[links]]`.
+  1. **Route import.** Files are done: `import-route` reads GPX / KML / KMZ / GeoJSON, picks a line (`--line`) or
+     the points, cuts to Start / Finish points, and writes road refs and minimal waypoints
+     ([route-import.md](route-import.md)). Next: shared **Google My Maps** links (their KML export,
+     `maps/d/kml?mid=...`), since organisers and fans often publish stage maps this way. The source map then goes
+     into `[[links]]`.
   2. **rally-maps.com paste import**: paste the stage page text to fill name, event, date, length, elevation,
      surface and related stages. rally-maps.com blocks automated access, so it is read by hand only.
   3. Helpers: a junction finder (OSM nodes where the route changes road) and a finish placed at the reference length.

@@ -30,7 +30,8 @@ per point, `timing` (type, gate, distance), optional `triggers`, and `collision`
 | `render/vista.glb` | distant scenery ring (when the `vista` step has run), listed in `render[]` as kind `vista` |
 | `render/ground_bake/` | ground colour from aerial imagery (when the `imagery` step has run): `manifest.json` (schema `ground_bake/1`) and one BC1 DDS per tile. High tier 25 cm/px within 100 m of the road, low tier 1 m/px over the corridor. `stage.json` `ground_bake` has the summary |
 | `pacenotes` | `null` for now (generated on the builder side from geometry) |
-| `objects`, `triggers` | `null` / empty for now |
+| `objects` | `null` for now |
+| `triggers` | the stop zone when the stage file has a `[timing] stop`: one `VehicleBox` named `EndSequenceTriggerBox` (position, forward, `size_whl`); empty otherwise |
 
 Surface codes and ACR physical materials (codes as in acr-extrastages `config/surface-map.toml`):
 
@@ -46,7 +47,10 @@ Override per stage in `[export.stage_ir] surfaces`. The builder rejects material
 
 Extensions (ignored by the builder, kept for the record and later use):
 - `structures`: bridged spans on the road.
-- `surface_segments`: road surface per stretch, on the gate-distance scale and from the start line.
+- `surface_segments`: road surface per stretch, on the gate-distance scale and from the start line. `surface` is the
+  ACR material name (`TarmacSmooth`, `GravelHard`, `GravelFine`).
+- `surface_mix`: percent of the timed length per ACR menu category, e.g. `{"Tarmac": 76, "Gravel": 24}`.
+- `location.surface`: the menu category (`[location] surface`, or the longest one).
 - `validation`: max grade between gates, steep steps (> 20%), start-line grade and width, CCW ratio.
 
 ## Sections and variants
@@ -86,12 +90,13 @@ Summary for this producer:
 | IR key | Used for | We write |
 |---|---|---|
 | `schema`, `version` | must be `acrxs/stage-ir`, ≥ 2 | yes |
-| `name` | track and stage name in the menu | `display_name` (+ section range) |
+| `name` | track and stage name in the menu | `[stage] name` (+ section range) |
 | `length_m` | menu length | yes |
 | `coordinates`, `y` | placement; `y` is **absolute elevation** for the menu's min / max / start elevation | yes |
-| `centreline`, `gates`, `timing` | placement, splines, start / splits / finish, respawn, menu maps and height profile | yes |
+| `centreline`, `gates`, `timing` | placement, splines, start / splits / finish, respawn, menu maps and height profile | yes (start / splits / finish from `[timing]` when set) |
+| `triggers[]` `EndSequenceTrigger*` | stop zone, stop marshal and post-race camera; without it they go at the host's distance after the finish | from `[timing] stop` |
 | `collision` + `collision.glb`, `surfaces[]` | physics ground; material names are surface codes mapped to `PM_*` | yes |
-| `location.name` | menu location: the text before the first comma ("Corsica, FR" → "Corsica") | `"<region>, <country>"` |
+| `location.name` | menu location: the text before the first comma ("Corsica, FR" → "Corsica") | `"<[location] name>, <country>"` |
 | `location.country` | flag (ISO 3166 alpha-2) | yes |
 | `surface_segments[]` | the longest `surface` picks the menu surface and the vanilla location copied for it | yes (our extension) |
 | `sources.attribution[]` | the location's info-box text ("Corsica. Built from …") | from the manifest |
@@ -101,8 +106,8 @@ Summary for this producer:
 | `pacenotes.tokens[]` | co-driver calls (format below); **without them the stage has no calls** | yes (from the centreline) |
 | `objects` | object collision | not yet |
 
-Ignored by the build (kept for our own use): `structures`, `links`, `validation`, `triggers`, `sources` beyond
-`attribution`, `location.id` / `archive` / `route_index`.
+Ignored by the build (kept for our own use): `structures`, `links`, `validation`, `surface_mix`, `sources` beyond
+`attribution`, `location.id` / `surface` / `archive` / `route_index`.
 
 ### Pace notes format
 

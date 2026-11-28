@@ -157,6 +157,18 @@ def _stage_ir_outputs(st: Stage) -> list[Path | None]:
     return [st.area.data_dir / "stage_ir" / irc.variant_id(v) / "stage.json" for v in irc.variants] if irc else []
 
 
+def _stage_params(st: Stage) -> dict:
+    """Stage-file content the exports depend on (not the route geometry, which the route step covers)."""
+    c = st.config
+    return {
+        "location": c.location.model_dump(),
+        "stage": c.stage.model_dump(),
+        "surface": c.route.surface,
+        "surfaces": [x.model_dump() for x in c.route.surfaces],
+        "timing": c.timing.model_dump(),
+    }
+
+
 STEPS: list[Step] = [
     Step(
         "terrain", (), _area_params("terrain"), _fetch("terrain"), _layer("terrain"), doc="base DTM for the stage area"
@@ -165,7 +177,7 @@ STEPS: list[Step] = [
     Step(
         "route",
         ("roads",),
-        lambda st: st.config.route.model_dump(exclude={"surfaces"}),
+        lambda st: st.config.route.model_dump(exclude={"surface", "surfaces"}),
         _route,
         _layer("route"),
         code=("process/route.py",),
@@ -195,8 +207,7 @@ STEPS: list[Step] = [
         "package",
         ("terrain", "corridor", "centreline"),
         lambda st: {
-            "stage": st.config.stage.model_dump(),
-            "surfaces": [x.model_dump() for x in st.config.route.surfaces],
+            **_stage_params(st),
             "links": [x.model_dump() for x in st.config.links],
             "package": st.config.export.package.model_dump(),
         },
@@ -210,8 +221,7 @@ STEPS: list[Step] = [
         "stage_ir",
         ("terrain", "corridor", "vista", "imagery", "centreline"),
         lambda st: {
-            "stage": st.config.stage.model_dump(),
-            "surfaces": [x.model_dump() for x in st.config.route.surfaces],
+            **_stage_params(st),
             "links": [x.model_dump() for x in st.config.links],
             "stage_ir": st.config.export.stage_ir.model_dump(),
             "menu_images": _menu_fingerprint(st),

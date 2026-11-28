@@ -1,71 +1,90 @@
-# Stage definition template (schema acr-map-generator/stage, version 1).
-# Create a stage with `acr-map-generator new <id>`, fill in the TODOs, then run
+# Stage file template (schema acrmg/stage, version 1; reference: docs/stage-format.md).
+# Make a stage with `acr-map-generator import-route <id> <route file>` (fills [route], [timing], [source] from a
+# KML/KMZ/GPX/GeoJSON file) or `acr-map-generator new <id>`, fill in the TODOs, then run
 # `acr-map-generator validate <id>` and `acr-map-generator build <id>`.
 # The file name is the stage id: lowercase letters, digits, underscores.
 # Validation fails until the TODO values are replaced.
 
-schema = "acr-map-generator/stage"
+schema = "acrmg/stage"
 version = 1
+notes = ""                # free text about the real stage; never used for geometry
 
+# The menu location the stage is listed under (ACR DT_TracksLocations).
+[location]
+id = "TODO"               # lowercase id, e.g. "lozere"; locations/<id>/ holds its logo and tile
+name = "TODO"             # menu name, e.g. "Lozère"
+country = "TODO"          # ISO 3166-1 alpha-2, e.g. "FR"
+# surface = "Gravel"      # menu category: Gravel, Tarmac or Snow (default: the longer one along the stage)
+
+# The stage (ACR DT_Tracks / DT_TracksVariants).
 [stage]
-title = "TODO event year SSn – Start → Finish"   # internal name, may mention the event
-display_name = "TODO Start – Finish"             # menu/product name: places only, no event trademarks
-country = "TODO"                                 # ISO 3166-1 alpha-2, e.g. "FR"
-region = ""                                      # e.g. "Corsica"
-surface = "asphalt"                              # default road surface: "asphalt", "gravel" (hard) or "gravel_loose"
-# location = "corsica"                           # menu location id (locations/<id>/ logo and tile); default: region as a slug
+name = "TODO"             # menu name: places only, no event trademarks, e.g. "Maurines"
+title = ""                # internal name, may mention the event
+
+# The real event (optional).
+[event]
+name = ""
+code = ""                 # stage code, e.g. "SS1"
+# year = 2026
+# date = 2026-05-01
+
+# Where the route came from (written by import-route).
+[source]
+file = ""
+note = ""
 
 [route]
-roads = []            # road refs the route follows, in order, e.g. ["D 343", "D 243", "D 43"] (OSM `ref`)
-# length_km = 0.0     # reference length (e.g. from rally-maps.com); the route step reports the difference
+roads = []                # road refs the route follows, in order, e.g. ["D 343", "D 43"] (OSM `ref`)
+# length_km = 0.0         # published timed length (start to finish); the route step reports the difference
+surface = "GravelHard"    # surface at the line start: TarmacSmooth, GravelHard or GravelFine (ACR materials)
 
-# Waypoints in driving order: start, any junction where the route changes road, finish.
-# Junctions are best taken from OSM nodes; start/finish can be approximate (they snap to the road).
+# Waypoints in driving order: the line start (where the road begins, 80+ m before the start line), any junction
+# where the route could go another way, and the line end (15+ m after the stop). They snap to OSM road nodes.
 [[route.waypoints]]
-name = "start"
+name = "line start"
 # lat = 0.0
 # lon = 0.0
 
 [[route.waypoints]]
-name = "finish"
+name = "line end"
 # lat = 0.0
 # lon = 0.0
 
-# Mixed stages: stretches whose surface differs from stage.surface, in km along the stage (0 = start
-# waypoint). The route step prints the OSM surface tags along the route as a suggestion; decide from real
-# stage information (OSM tags are incomplete and are never exported).
+# Surface changes, "from here on" until the next one. Points within 30 m of the road.
 # [[route.surfaces]]
-# from_km = 4.2
-# to_km = 7.9
-# surface = "gravel"
-# note = "forest section"
+# surface = "TarmacSmooth"
+# lat = 0.0
+# lon = 0.0
+# note = ""
+
+# Timing points (ACR RaceSector0..3 and the stop zone), each { lat, lon }. Missing ones default:
+# start 80 m after the line start (moved forward to a straight, level spot), splits at 1/3 and 2/3,
+# finish 150 m before the line end, stop at the game's distance after the finish. For example:
+#   start = { lat = 0.0, lon = 0.0 }
+#   splits = [{ lat = 0.0, lon = 0.0 }, { lat = 0.0, lon = 0.0 }]   # none or two
+#   finish = { lat = 0.0, lon = 0.0 }
+#   stop = { lat = 0.0, lon = 0.0 }
+[timing]
 
 [terrain]
-crs = "EPSG:2154"     # working CRS in metres (EPSG:2154 Lambert-93 for France/Corsica)
-resolution = 1.0      # base DTM cell size (m); a 0.5 m corridor is fetched around the road anyway
-margin = 1000         # m added around the waypoints for the fetch area
+crs = "EPSG:2154"         # working CRS in metres (EPSG:2154 Lambert-93 for France/Corsica)
+resolution = 1.0          # base DTM cell size (m); a 0.5 m corridor is fetched around the road anyway
+margin = 1000             # m added around the waypoints for the fetch area
 
-# Reference pages about the real stage, shown with the stage and carried into the exports (never fetched).
+# Reference pages about the real stage, carried into the exports (never fetched).
 # [[links]]
-# title = "rally-maps.com: <event> <SSn> <start> - <finish>"
-# url = "https://www.rally-maps.com/..."
-
-# Free-form notes about the real stage. Nothing here is used for geometry.
-[reference.rally_maps]
-# url = "https://www.rally-maps.com/..."
-# event = ""
-# stage = ""
-# length_km = 0.0
+# title = ""
+# url = "https://..."
 
 [export.package]
-id = "TODO"           # [A-Za-z0-9]+, used as the package folder name
+id = "TODO"               # [A-Za-z0-9]+, used as the package folder name
 
 [export.stage_ir]
-id = "{{stage_id}}"   # Stage IR id (acr-extrastages builder input)
+id = "{{stage_id}}"       # Stage IR id (acr-extrastages builder input)
 
 [[export.stage_ir.variants]]
-name = "full"         # the whole stage
+name = "full"             # the whole stage
 
 # [[export.stage_ir.variants]]
-# name = "host"       # longest section that fits the host level without enlarging it
+# name = "host"           # longest section that fits the host level without enlarging it
 # fit_host = true
