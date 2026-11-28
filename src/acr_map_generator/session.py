@@ -16,8 +16,9 @@ from pathlib import Path
 
 import numpy as np
 
+from .core.kml_edit import StageEdit, save_kml
 from .core.stage import STAGES_DIR
-from .core.trace import distance_m, pick_trace, read_trace
+from .core.trace import Mark, TraceError, classify, distance_m, pick_trace, read_trace, stage_entries
 from .process.route_import import (
     DEFAULT_SURFACE,
     FilePlan,
@@ -57,6 +58,8 @@ class Session:
         self._analyses: dict[tuple, RouteAnalysis] = {}
         self.log: list[str] = []
         self._file = None  # the parsed route file, for outlines
+        self._edits: dict[str, list[Mark]] = {}  # stage label -> its placemarks as edited (GUI)
+        self._lines: dict[str, list[tuple[float, float]]] = {}  # stage label -> its line as edited (GUI)
         self._lock = threading.Lock()  # the GUI calls from several threads
 
     @property
@@ -93,6 +96,8 @@ class Session:
                 gravel=gravel,
                 roads_file=self.roads_file,
                 features=self._features.get(st.stage_id),
+                marks=self._edits.get(st.label),
+                coords=self._lines.get(st.label),
                 log=self.log.append,
             )
             self._features[st.stage_id] = a.features
@@ -106,19 +111,81 @@ class Session:
         if self._file is None:
             self._file = read_trace(self.trace_file)
         tr = pick_trace(self._file, pick=st.label)
-        length = sum(distance_m(a, b) for a, b in zip(tr.coords, tr.coords[1:]))
+        marks = self._edits.get(st.label, tr.marks)
+        entry = next(e for e in stage_entries(self._file) if e.label == st.label)
+        coords = self._lines.get(st.label, tr.coords)
+        length = sum(distance_m(a, b) for a, b in zip(coords, coords[1:]))
         return {
             "label": st.label,
             "stage_id": st.stage_id,
             "exists": (STAGES_DIR / f"{st.stage_id}.toml").exists(),
             "line": tr.name or tr.description,
             "length_km": round(length / 1000, 2),
-            "trace": [[round(lon, 7), round(lat, 7)] for lon, lat in tr.coords],
+            "trace": [[round(lon, 7), round(lat, 7)] for lon, lat in coords],
             "marks": [
-                {"name": m.name, "timing": m.timing, "surface": m.surface, "lon": m.lon, "lat": m.lat} for m in tr.marks
+                {"name": m.name, "timing": m.timing, "surface": m.surface, "lon": m.lon, "lat": m.lat} for m in marks
             ],
+            "edited": st.label in self._edits or st.label in self._lines,
+            "in_folder": entry.alone,  # placemark names need no stage code
+            "code": entry.code,
             "unknown": tr.unknown,  # placemarks with this stage's code but no known name
         }
+
+    # --- editing the placemarks (GUI) ---
+
+    def set_marks(self, key: str, marks: list[dict]) -> None:
+        """Replace a stage's placemarks: [{name, lon, lat}], names as in a route file ("start", "split",
+        "TarmacSmooth", "start GravelHard"; a leading stage code is allowed). Until saved, only this session sees
+        them."""
+        st = self.stage(key)
+        code = stage_entries(self._parsed())[[s.label for s in self.stages].index(st.label)].code
+        new = []
+        for m in marks:
+            name = " ".join(str(m["name"]).split())
+            words = name.split()
+            plain = " ".join(words[1:]) if len(words) > 1 and words[0].casefold() == code.casefold() else name
+            got = classify(plain)
+            if got is None:
+                raise TraceError(f"{name!r} is not a placemark name (start, split, finish, stop or a surface)")
+            new.append(Mark(name, float(m["lon"]), float(m["lat"]), *got))
+        with self._lock:
+            self._edits[st.label] = new
+            for k in [k for k in self._analyses if k[0] == st.stage_id]:
+                del self._analyses[k]
+
+    def set_line(self, key: str, coords: list) -> None:
+        """Replace a stage's line: [[lon, lat], ...] in driving order."""
+        st = self.stage(key)
+        line = [(float(lon), float(lat)) for lon, lat in coords]
+        if len(line) < 2:
+            raise TraceError("the line needs at least two points")
+        with self._lock:
+            self._lines[st.label] = line
+            for k in [k for k in self._analyses if k[0] == st.stage_id]:
+                del self._analyses[k]
+
+    def revert(self, key: str) -> None:
+        """Back to the file's placemarks and line."""
+        st = self.stage(key)
+        with self._lock:
+            self._edits.pop(st.label, None)
+            self._lines.pop(st.label, None)
+            for k in [k for k in self._analyses if k[0] == st.stage_id]:
+                del self._analyses[k]
+
+    @property
+    def edited(self) -> list[str]:
+        return list(dict.fromkeys([*self._edits, *self._lines]))
+
+    def save_kml(self, out: str | Path) -> Path:
+        """The route file with the edited placemarks, as KML (see core/kml_edit.py)."""
+        edits = [StageEdit(k, self._edits.get(k), self._lines.get(k)) for k in self.edited]
+        return save_kml(self._parsed(), edits, out)
+
+    def _parsed(self):
+        if self._file is None:
+            self._file = read_trace(self.trace_file)
+        return self._file
 
     def preview(self, key: str, **opts) -> dict:
         """One stage as plain data for a map view."""

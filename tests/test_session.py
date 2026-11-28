@@ -101,3 +101,49 @@ def test_unknown_stage(tmp_path):
     kml, roads = _files(tmp_path)
     with pytest.raises(KeyError):
         Session(kml, roads_file=roads).stage("SS9")
+
+
+def test_edit_marks_and_save_kml(tmp_path):
+    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    before = s.preview("SS1 Test")
+    assert [m["timing"] for m in before["marks"]] == ["start", "finish", "stop"]
+
+    o = s.outline("SS1 Test")
+    marks = [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"]]
+    lon, lat = (float(v) for v in _ll(600, 0).split(","))
+    marks.append({"name": "GravelFine", "lon": lon, "lat": lat})  # a surface change at 600 m
+    s.set_marks("SS1 Test", marks)
+    assert s.outline("SS1 Test")["edited"] and s.edited == ["SS1 Test"]
+    p = s.preview("SS1 Test")
+    assert p["surfaces"]["source"] == "placemarks"
+    assert [c["surface"] for c in p["surfaces"]["changes"]] == ["GravelFine"]
+
+    with pytest.raises(TraceError):
+        s.set_marks("SS1 Test", [{"name": "tarmac", "lon": lon, "lat": lat}])
+
+    out = s.save_kml(tmp_path / "edited.kml")
+    tf = read_trace(out)
+    assert tf.document == "Testville"  # the rest of the document is kept
+    again = pick_trace(tf, pick="SS1 Test")
+    assert sorted(m.name for m in again.marks) == ["GravelFine", "finish", "start", "stop"]
+    assert len(again.coords) == 21  # the line is untouched
+
+
+def test_edit_line_and_save_kml(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    line = [[float(v) for v in _ll(x, 0).split(",")] for x in np.arange(0, 2001, 250.0)]  # 9 points, same road
+    line.insert(5, [float(v) for v in _ll(1100, 0).split(",")])  # a point added between 1000 and 1250 m
+    s.set_line("SS1 Test", line)
+    o = s.outline("SS1 Test")
+    assert o["edited"] and len(o["trace"]) == 10 and abs(o["length_km"] - 2.0) < 0.01
+    assert s.preview("SS1 Test")["errors"] == []  # matched again from the new line
+
+    tf = read_trace(s.save_kml(tmp_path / "line.kml"))
+    assert len(pick_trace(tf, pick="SS1 Test").coords) == 10
+    assert len(pick_trace(tf, pick="SS1 Test").marks) == 3  # placemarks untouched

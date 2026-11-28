@@ -898,18 +898,26 @@ def analyse_route(
     crs: str | None = None,
     roads_file: str | Path | None = None,
     features: list[dict] | None = None,
+    marks: list[Mark] | None = None,
+    coords: list[tuple[float, float]] | None = None,
     log=print,
 ) -> RouteAnalysis:
     """Match one stage of a route file to OSM roads and place its placemarks. Writes nothing (the roads download
     is cached under data/<stage>/import/). Surfaces: the placemarks if there are any, else `surface` for the whole
     stage, else OSM (tarmac / `gravel`). `features`: OSM roads already loaded (in the stage's CRS), e.g. from an
-    earlier analysis of the same stage."""
+    earlier analysis of the same stage. `marks`, `coords`: the stage's placemarks and line (lon, lat) instead of the file's (edited in the GUI)."""
     _, created, text = load_stage(stage_id)
     raw = tomllib.loads(text)
     margin = float(raw.get("terrain", {}).get("margin", FETCH_MARGIN_M))
 
     tf = read_trace(trace_file)
     trace: Trace = pick_trace(tf, pick=pick, use_points=use_points, reverse=reverse)
+    if marks is not None:
+        trace.marks, trace.unknown = list(marks), []
+    if coords is not None:
+        if len(coords) < 2:
+            raise RouteImportError(f"{stage_id}: the line needs at least two points")
+        trace.coords = [(float(lon), float(lat)) for lon, lat in coords]
     lon0, lat0 = trace.coords[0]
     crs = crs or (default_crs(lon0, lat0) if created else raw.get("terrain", {}).get("crs", "EPSG:2154"))
     t = Transformer.from_crs("EPSG:4326", crs, always_xy=True)

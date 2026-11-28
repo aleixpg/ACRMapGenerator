@@ -424,15 +424,29 @@ def marks_for(
     return marks, skipped, unknown
 
 
-def stage_labels(tf: TraceFile) -> list[str]:
-    """The stages of a file, as pick_trace names them: the folder name for the only line in a folder, else the
-    line name. In file order."""
+@dataclass
+class StageEntry:
+    label: str  # the folder name for the only line in a folder, else the line name
+    line: TraceLine
+    alone: bool  # the only line in its KML folder: the folder is the stage
+    code: str  # stage code, e.g. "SS1"
+
+
+def stage_entries(tf: TraceFile) -> list[StageEntry]:
+    """The stages of a file, in file order, as pick_trace names them."""
     stages = _stages(tf)
     out = []
     for ln in stages:
         alone = bool(ln.folder) and sum(x.folder == ln.folder for x in stages) == 1
-        out.append(ln.folder.rsplit("/", 1)[-1] if alone else ln.name)
+        label = ln.folder.rsplit("/", 1)[-1] if alone else ln.name
+        out.append(StageEntry(label, ln, alone, stage_code(label)))
     return out
+
+
+def stage_labels(tf: TraceFile) -> list[str]:
+    """The stages of a file, as pick_trace names them: the folder name for the only line in a folder, else the
+    line name. In file order."""
+    return [e.label for e in stage_entries(tf)]
 
 
 def pick_trace(tf: TraceFile, pick: str | None = None, use_points: bool = False, reverse: bool = False) -> Trace:
