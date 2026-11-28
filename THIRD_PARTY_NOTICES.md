@@ -35,6 +35,23 @@ Installed by `uv` from PyPI; none of their code is copied into this repository.
 Native libraries inside the binary wheels: rasterio's wheels bundle **GDAL 3.12.2** (MIT) and its dependencies;
 pyproj's wheels bundle **PROJ 9.8.1** (MIT). Their licence files ship inside the wheels.
 
+## GUI (optional, `--extra gui`)
+
+| Package | Version | Licence | Used for |
+|---|---|---|---|
+| [pywebview](https://pywebview.flowrl.com) | 6.2.1 | BSD-3-Clause | the desktop window |
+| [Bottle](https://bottlepy.org) | 0.13.5 | MIT | pywebview's local web server |
+| [pythonnet](https://github.com/pythonnet/pythonnet) / clr-loader | 3.2.1 / 0.3.1 | MIT / MIT | pywebview on Windows (WebView2) |
+| proxy_tools, cffi, pycparser, typing_extensions | 0.1.0, 2.1.1, 3.12, 4.16.0 | MIT, MIT-0, BSD-3-Clause, PSF-2.0 | their dependencies |
+
+**Bundled:** [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause, © Volodymyr Agafonkin, CloudMade), the map
+library of the GUI page, is copied unchanged into `src/acr_map_generator/gui/web/vendor/leaflet/` with its
+`LICENSE`.
+
+The GUI map shows tiles from OpenStreetMap (© OpenStreetMap contributors, under the OSM tile usage policy) and
+IGN's Géoplateforme WMTS (BD ORTHO and BD ORTHO IRC, Etalab Licence Ouverte 2.0), loaded by the window as you
+look at the map.
+
 ## Development tools
 
 | Tool | Version | Licence |
@@ -56,7 +73,7 @@ pyproj's wheels bundle **PROJ 9.8.1** (MIT). Their licence files ship inside the
 | Data | Provider | Licence | Attribution |
 |---|---|---|---|
 | Terrain (LiDAR HD MNT) | IGN, via the Géoplateforme WMS-R | Etalab Licence Ouverte 2.0 | © IGN – LiDAR HD (Etalab 2.0) |
-| Roads | OpenStreetMap, via the Overpass API | ODbL 1.0 | © OpenStreetMap contributors |
+| Roads | OpenStreetMap, via the Overpass API (overpass-api.de, else overpass.openstreetmap.fr and other public instances) | ODbL 1.0 | © OpenStreetMap contributors |
 | Aerial imagery (BD ORTHO) | IGN, via the Géoplateforme WMS-R | Etalab Licence Ouverte 2.0 | © IGN – BD ORTHO (Etalab 2.0) |
 
 See [docs/licensing.md](docs/licensing.md) for what this means for stages you build.

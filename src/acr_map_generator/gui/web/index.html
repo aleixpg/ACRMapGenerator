@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACR Map Generator</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <button id="open" class="primary">Open route file…</button>
+  <span id="file" class="muted">KML, KMZ, GPX or GeoJSON: one file is a location, one folder a stage</span>
+  <span id="status"></span>
+</header>
+<main>
+  <aside id="aside">
+    <section id="tree-box" hidden>
+      <div class="tree-head">
+        <h3>Stages</h3>
+        <button id="show-all" title="Every stage on the map">Show all</button>
+      </div>
+      <ul id="tree" class="tree"></ul>
+    </section>
+
+    <section id="stage-box" hidden>
+      <h3 id="stage-title"></h3>
+      <div id="stage-meta" class="muted"></div>
+      <div id="errors"></div>
+
+      <h4>Surfaces</h4>
+      <div id="surface-source" class="muted"></div>
+      <label class="row">Unpaved roads as
+        <select id="gravel"></select>
+      </label>
+      <ol id="surface-list" class="list"></ol>
+
+      <h4>Timing</h4>
+      <ol id="marks" class="list"></ol>
+
+      <div id="warnings-box" hidden>
+        <h4>Warnings</h4>
+        <ul id="warnings" class="list"></ul>
+      </div>
+
+      <div class="actions">
+        <button id="show-toml">Stage file preview</button>
+        <button id="write" class="primary">Write stage file</button>
+      </div>
+      <div id="written" class="muted"></div>
+    </section>
+
+    <section id="log-box">
+      <h4>Log</h4>
+      <pre id="log"></pre>
+    </section>
+  </aside>
+  <div id="splitter" title="Drag to resize"></div>
+  <div id="map-wrap">
+    <div id="map"></div>
+    <div id="legend" hidden></div>
+    <div id="toml-panel" hidden>
+      <div class="toml-head"><span id="toml-name"></span><button id="close-toml">Close</button></div>
+      <pre id="toml"></pre>
+    </div>
+  </div>
+</main>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

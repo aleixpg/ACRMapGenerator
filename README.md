@@ -44,6 +44,10 @@ uv run acr-map-generator status my_stage     # what is built, what is out of dat
 uv run acr-map-generator list                # all stages
 ```
 
+A window instead of the command line (preview, work in progress): `uv run --extra gui acr-map-generator-gui
+[rally.kml]` opens a route file as a folder tree and a map of all its stages, matches them to OSM roads, shows the
+surfaces and timing points over OpenStreetMap or IGN aerial imagery, and writes the stage files.
+
 `build` only reruns what changed. Editing a waypoint rebuilds the route and everything after it.
 Editing a road-surface stretch rebuilds only the exports.
 

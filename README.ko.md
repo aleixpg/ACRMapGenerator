@@ -43,6 +43,10 @@ uv run acr-map-generator status my_stage     # 무엇이 만들어졌고 무엇�
 uv run acr-map-generator list                # 전체 스테이지 목록
 ```
 
+명령줄 대신 창으로 쓸 수도 있습니다(미리보기, 개발 중): `uv run --extra gui acr-map-generator-gui [rally.kml]`은
+경로 파일을 폴더 트리와 전체 스테이지 지도로 열고, OSM 도로에 맞춘 뒤 OpenStreetMap이나 IGN 항공사진 위에 노면과
+계측 지점을 보여 주며, 스테이지 파일을 씁니다.
+
 `build`는 바뀐 부분만 다시 실행합니다. 경유 지점을 고치면 경로부터 그 뒤 단계가 다시 만들어지고,
 노면 구간만 고치면 내보내기 단계만 다시 실행됩니다.
 

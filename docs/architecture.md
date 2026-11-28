@@ -48,9 +48,12 @@ src/acr_map_generator/
     ground_bake.py   ground colour tiles for the IR (render/ground_bake, schema ground_bake/1); dds.py BC1 writer
     package.py       stage package; images.py menu images; gltf.py minimal glb writer
   pipeline.py      ordered build steps with fingerprints (the API for the CLI and a future web UI)
-  session.py       a route file being turned into stage files (stages, per-stage preview data, write), shared by
-                   the CLI and the planned GUI; analyses and OSM roads cached per stage
+  session.py       a route file being turned into stage files (stages, outlines, per-stage preview data, write),
+                   shared by the CLI and the GUI; analyses and OSM roads cached per stage
   cli.py           command line
+  gui/             desktop GUI (optional extra `gui`): app.py opens a pywebview window on web/index.html,
+                   api.py is what the page calls (plain data in and out, errors as {"error": ...});
+                   web/ is plain HTML/CSS/JS with Leaflet vendored in web/vendor/ (no build step)
   preview.py       hillshade preview PNG
 scripts/blender_view_package.py   Blender viewer (runs inside Blender)
 stages/            stage definitions (+ _template.toml, CC BY-SA 4.0)

@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- GUI (preview, `uv run --extra gui acr-map-generator-gui [file]`): a route file as a folder tree (location,
+  stages, line and placemarks) and a map of all its stages, matched to OSM roads in the background; per stage the
+  route coloured by surface, OSM's surfaces, timing badges (S, 1, 2, F, STOP) and surface tags, warnings, the
+  stage file preview and writing it. OpenStreetMap, IGN aerial and IGN infrared backgrounds; keys R (route),
+  M (marks), B (background), Space held (hide the overlays). Resizable side panel.
+- import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).
+- Overpass: when a server cannot be reached (10 s) or stays busy, the next public instance is tried
+  (overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee, overpass.kumi.systems);
+  `ACRMG_OVERPASS_URL` replaces the list.
 - import-route takes the surfaces from OSM when the route file has no surface placemark: the `surface` tag, else
   the road type (tracks and paths gravel, other roads tarmac). Tarmac is `TarmacSmooth`, gravel `--gravel`
   (default `GravelHard`); each change notes its reason. With surface placemarks, stretches where they and OSM
