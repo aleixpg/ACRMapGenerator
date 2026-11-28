@@ -196,3 +196,39 @@ def test_line_colour_read_and_saved(tmp_path):
     s.save()
     assert line_colors(read_trace(kml)) == {"SS1 Test": "#fbc02d"}  # as a KML LineStyle (aabbggrr: ff2dc0fb)
     assert "ff2dc0fb" in kml.read_text(encoding="utf-8")
+
+
+def test_rename_a_stage(tmp_path):
+    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace, stage_labels
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    s.rename("SS1 Test", "SS3 Test")
+    o = s.outline("SS1 Test")  # the label stays the file's until saved
+    assert o["name"] == "SS3 Test" and o["stage_id"] == "testville_ss3" and o["edited"]
+    assert "SS3 Test" in s.stage_text("SS1 Test")  # [stage] title / [source] use the new name
+    s.save()
+    tf = read_trace(kml)
+    assert stage_labels(tf) == ["SS3 Test"] and len(pick_trace(tf, pick="SS3 Test").marks) == 3
+
+    # a stage that is a named line: its line and its placemarks' stage code change
+    pts = "".join(
+        f"<Placemark><name>SS1 {n}</name><Point><coordinates>{_ll(x, 0)}</coordinates></Point></Placemark>"
+        for n, x in (("start", 200), ("finish", 1800))
+    )
+    line = " ".join(_ll(x, 0) for x in np.arange(0, 2001, 100.0))
+    named = tmp_path / "named.kml"
+    named.write_text(
+        '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Testville</name>'
+        f"<Placemark><name>SS1 Somewhere</name><LineString><coordinates>{line}</coordinates></LineString></Placemark>"
+        f"{pts}</Document></kml>",
+        encoding="utf-8",
+    )
+    s = Session(named, roads_file=roads)
+    with pytest.raises(TraceError):
+        s.rename("SS1 Somewhere", "  ")
+    s.rename("SS1 Somewhere", "SS4 Somewhere")
+    s.save()
+    tf = read_trace(named)
+    assert stage_labels(tf) == ["SS4 Somewhere"]
+    assert sorted(m.name for m in pick_trace(tf, pick="SS4 Somewhere").marks) == ["SS4 finish", "SS4 start"]

@@ -1055,7 +1055,14 @@ def check_waypoints(a: RouteAnalysis) -> None:
         raise RouteImportError("the written waypoints do not reproduce the matched route (rounding?)")
 
 
-def stage_text(a: RouteAnalysis, text: str, created: bool, location: dict[str, str] | None, path: Path) -> str:
+def stage_text(
+    a: RouteAnalysis,
+    text: str,
+    created: bool,
+    location: dict[str, str] | None,
+    path: Path,
+    title: str | None = None,  # the stage's name if renamed (GUI), else the line / folder name
+) -> str:
     """The stage file with [route], [timing] and [source] replaced (and, for a new file, names filled in)."""
     comment = [
         f"Waypoints from `import-route` ({a.desc}): route on OSM roads {a.route_km:.2f} km",
@@ -1067,7 +1074,9 @@ def stage_text(a: RouteAnalysis, text: str, created: bool, location: dict[str, s
         "route": route_block(
             a.roads, length_line(text) or DEFAULT_LENGTH_LINE, sp.start, sp.start_note, a.waypoints, sp.changes, comment
         ),
-        "source": source_block(a.trace_file.name, a.trace.name, "Route hint only: geometry comes from OSM and LiDAR."),
+        "source": source_block(
+            a.trace_file.name, title or a.trace.name, "Route hint only: geometry comes from OSM and LiDAR."
+        ),
     }
     timing = a.timing()
     if timing:
@@ -1083,9 +1092,10 @@ def stage_text(a: RouteAnalysis, text: str, created: bool, location: dict[str, s
     else:
         blocks["timing"] = "[timing]\n\n"
     new_text = replace_blocks(text, blocks)
-    if created and a.trace.name:  # "SS1 Maurines": stage name "Maurines", stage code "SS1"
-        code, _, place = a.trace.name.partition(" ")
-        new_text = set_keys(new_text, "stage", {"name": place.strip() or a.trace.name, "title": a.trace.name})
+    name = title or a.trace.name
+    if created and name:  # "SS1 Maurines": stage name "Maurines", stage code "SS1"
+        code, _, place = name.partition(" ")
+        new_text = set_keys(new_text, "stage", {"name": place.strip() or name, "title": name})
         if place.strip():
             new_text = set_keys(new_text, "event", {"code": code})
     if created and location:
@@ -1207,6 +1217,7 @@ def import_route(
     dry_run: bool = False,
     location: dict[str, str] | None = None,  # [location] keys for a new stage file (id, name, country)
     analysis: RouteAnalysis | None = None,  # already analysed (the GUI): the other route options are not used
+    title: str | None = None,  # the stage's name if renamed (GUI)
     log=print,
 ) -> ImportResult:
     path, created, text = load_stage(stage_id)
@@ -1218,7 +1229,7 @@ def import_route(
         views = write_views(a)
         raise RouteImportError(f"{a.desc}:\n  " + "\n  ".join(a.errors) + f"\n  See {views[1]}.")
     check_waypoints(a)
-    new_text = stage_text(a, text, created, location, path)
+    new_text = stage_text(a, text, created, location, path, title)
     report(a, log)
     views = write_views(a)
     log("check: " + "  ".join(str(v) for v in views))
@@ -1266,6 +1277,12 @@ class FilePlan:
     stages: list[FileStage]
 
 
+def stage_id_for(loc_id: str, label: str) -> str:
+    """The stage file id of a stage: <location id>_<stage code>, e.g. "lozere_ss1" for "SS1 Maurines"."""
+    code, _, place = label.partition(" ")
+    return f"{loc_id}_{slug(code if place.strip() else label) or 'stage'}"
+
+
 def plan_file(
     trace_file: str | Path, *, location: str | None = None, prefix: str | None = None, country: str | None = None
 ) -> FilePlan:
@@ -1283,8 +1300,7 @@ def plan_file(
     stages, used = [], set()
     for label in stage_labels(tf):
         trace = pick_trace(tf, pick=label)
-        code, _, place = label.partition(" ")
-        sid = f"{loc_id}_{slug(code if place.strip() else label) or 'stage'}"
+        sid = stage_id_for(loc_id, label)
         base, n = sid, 2
         while sid in used:
             sid, n = f"{base}_{n}", n + 1

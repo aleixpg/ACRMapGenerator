@@ -15,7 +15,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from .trace import Mark, StageEntry, TraceError, TraceFile, _base, pick_trace, stage_entries
+from .trace import Mark, StageEntry, TraceError, TraceFile, _base, pick_trace, stage_code, stage_entries
 
 KML_NS = "http://www.opengis.net/kml/2.2"
 for _prefix, _uri in {
@@ -41,6 +41,7 @@ class StageEdit:
     marks: list[Mark] | None = None  # its placemarks now (None: unchanged)
     coords: list[tuple[float, float]] | None = None  # its line now, lon / lat (None: unchanged)
     color: str | None = None  # its line colour now, "#rrggbb" (None: unchanged)
+    name: str | None = None  # its new name, e.g. "SS3 Maurines" (None: unchanged)
 
 
 def _placemark(name: str, lon: float, lat: float) -> ET.Element:
@@ -256,14 +257,46 @@ def _edited_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
                 continue
             if any(_name(pm) == m.name and abs(pt[0] - m.lon) < 1e-6 and abs(pt[1] - m.lat) < 1e-6 for m in old):
                 parents[pm].remove(pm)
+        new_code = stage_code(ed.name) if ed.name else entry.code
         if entry.alone:
             home, prefix = folders[entry.line.folder], ""
         else:
-            home, prefix = doc, f"{entry.code} "
+            home, prefix = doc, f"{new_code} "
         for m in ed.marks:
-            name = m.name if not prefix or m.name.casefold().startswith(prefix.casefold()) else prefix + m.name
+            words = m.name.split()
+            if prefix and len(words) > 1 and words[0].casefold() == entry.code.casefold():
+                words = words[1:]  # the old stage code: the new one is put in front
+            name = prefix + " ".join(words) if prefix else m.name
             home.append(_placemark(name, m.lon, m.lat))
+    for ed in edits:
+        if ed.name:
+            _rename(root, folders, entries[ed.label], ed.name)
     return ET.ElementTree(root)
+
+
+def _rename(root: ET.Element, folders: dict, entry: StageEntry, new: str) -> None:
+    """A stage's new name: its folder's name; or, for a stage that is a named line, the line's name and the stage
+    code in front of its placemarks' names."""
+
+    def set_name(el: ET.Element, text: str) -> None:
+        n = next((c for c in el if _local(c.tag) == "name"), None)
+        if n is None:
+            n = ET.Element(_k("name"))
+            el.insert(0, n)
+        n.text = text
+
+    if entry.alone:
+        set_name(folders[entry.line.folder], new)
+        return
+    for pm in _line_placemarks(root, entry):
+        set_name(pm, new)
+    old, code = entry.code, stage_code(new)
+    if old.casefold() == code.casefold():
+        return
+    for pm, _ in _placemarks(root):
+        words = _name(pm).split()
+        if _point_of(pm) is not None and len(words) > 1 and words[0].casefold() == old.casefold():
+            set_name(pm, " ".join([code, *words[1:]]))
 
 
 def _new_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
@@ -273,9 +306,10 @@ def _new_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
     root = ET.Element(_k("kml"))
     doc = ET.SubElement(root, _k("Document"))
     ET.SubElement(doc, _k("name")).text = tf.document or tf.path.stem
+    names = {e.label: e.name for e in edits if e.name}
     for entry in stage_entries(tf):
         folder = ET.SubElement(doc, _k("Folder"))
-        ET.SubElement(folder, _k("name")).text = entry.label
+        ET.SubElement(folder, _k("name")).text = names.get(entry.label, entry.label)
         line = ET.SubElement(folder, _k("Placemark"))
         ET.SubElement(line, _k("name")).text = "route"
         if entry.label in colors:

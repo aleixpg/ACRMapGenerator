@@ -135,6 +135,12 @@ class Api:
         return {"edited": self._session.edited}
 
     @_safe
+    def rename(self, key: str, name: str) -> dict:
+        """A stage's new name (saved into the KML), e.g. "SS3 Maurines"."""
+        self._session.rename(key, name)
+        return {"edited": self._session.edited}
+
+    @_safe
     def revert(self, key: str) -> dict:
         self._session.revert(key)
         return {"edited": self._session.edited}

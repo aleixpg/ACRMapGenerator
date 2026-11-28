@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import shutil
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +35,7 @@ from .process.route_import import (
     load_stage,
     plan_file,
     route_segments,
+    stage_id_for,
     stage_text,
 )
 
@@ -56,19 +58,25 @@ class Session:
         self.roads_file = roads_file
         self._plan_args = {"location": location, "prefix": prefix, "country": country}
         self.plan: FilePlan = plan_file(self.trace_file, **self._plan_args)
-        self._features: dict[str, list[dict]] = {}  # stage id -> OSM roads
+        self._features: dict[str, list[dict]] = {}  # stage label -> OSM roads
         self._analyses: dict[tuple, RouteAnalysis] = {}
         self.log: list[str] = []
         self._file = None  # the parsed route file, for outlines
         self._edits: dict[str, list[Mark]] = {}  # stage label -> its placemarks as edited (GUI)
         self._lines: dict[str, list[tuple[float, float]]] = {}  # stage label -> its line as edited (GUI)
         self._colors: dict[str, str] = {}  # stage label -> its line colour as edited, "#rrggbb" (GUI)
+        self._names: dict[str, str] = {}  # stage label -> its new name (GUI)
         self._file_colors: dict[str, str] | None = None  # the line colours in the file
         self._lock = threading.Lock()  # the GUI calls from several threads
 
     @property
     def stages(self) -> list[FileStage]:
-        return self.plan.stages
+        """The file's stages; a renamed one has the stage id of its new name (its label stays the file's)."""
+        names = getattr(self, "_names", {})
+        return [
+            replace(st, stage_id=stage_id_for(self.location["id"], names[st.label])) if st.label in names else st
+            for st in self.plan.stages
+        ]
 
     @property
     def location(self) -> dict[str, str]:
@@ -99,12 +107,12 @@ class Session:
                 surface=surface,
                 gravel=gravel,
                 roads_file=self.roads_file,
-                features=self._features.get(st.stage_id),
+                features=self._features.get(st.label),
                 marks=self._edits.get(st.label),
                 coords=self._lines.get(st.label),
                 log=self.log.append,
             )
-            self._features[st.stage_id] = a.features
+            self._features[st.label] = a.features
             self._analyses[k] = a
         return self._analyses[k]
 
@@ -130,6 +138,7 @@ class Session:
                 {"name": m.name, "timing": m.timing, "surface": m.surface, "lon": m.lon, "lat": m.lat} for m in marks
             ],
             "edited": st.label in self.edited,
+            "name": self._names.get(st.label, st.label),
             "color": self._colors.get(st.label) or self._colours_in_file().get(st.label),
             "in_folder": entry.alone,  # placemark names need no stage code
             "code": entry.code,
@@ -177,6 +186,29 @@ class Session:
         _hex_to_kml(color)  # checks it
         self._colors[st.label] = color.lower()
 
+    def rename(self, key: str, name: str) -> None:
+        """A stage's new name, e.g. "SS3 Maurines": its folder (or line) in the KML when saved, and its stage file id
+        (<location>_<stage code>)."""
+        st = self.stage(key)
+        name = " ".join(str(name).split())
+        if not name:
+            raise TraceError("a stage needs a name")
+        for other in self.stages:
+            if other.label == st.label:
+                continue
+            if self._names.get(other.label, other.label).casefold() == name.casefold():
+                raise TraceError(f"another stage is called {name!r}")
+            if other.stage_id == stage_id_for(self.location["id"], name):
+                raise TraceError(
+                    f"{name!r} would share the stage file of {self._names.get(other.label, other.label)!r}"
+                )
+        with self._lock:
+            if name == st.label:
+                self._names.pop(st.label, None)
+            else:
+                self._names[st.label] = name
+            self._analyses.clear()  # stage ids may have changed
+
     def _colours_in_file(self) -> dict[str, str]:
         if self._file_colors is None:
             self._file_colors = line_colors(self._parsed())
@@ -189,17 +221,21 @@ class Session:
             self._edits.pop(st.label, None)
             self._lines.pop(st.label, None)
             self._colors.pop(st.label, None)
+            self._names.pop(st.label, None)
             for k in [k for k in self._analyses if k[0] == st.stage_id]:
                 del self._analyses[k]
 
     @property
     def edited(self) -> list[str]:
-        return list(dict.fromkeys([*self._edits, *self._lines, *self._colors]))
+        return list(dict.fromkeys([*self._edits, *self._lines, *self._colors, *self._names]))
 
     def save_kml(self, out: str | Path) -> Path:
         """The route file with the edits written to `out` (.kml, or .kmz for a KMZ; see core/kml_edit.py). The
         session then works on `out`, with the edits saved."""
-        edits = [StageEdit(k, self._edits.get(k), self._lines.get(k), self._colors.get(k)) for k in self.edited]
+        edits = [
+            StageEdit(k, self._edits.get(k), self._lines.get(k), self._colors.get(k), self._names.get(k))
+            for k in self.edited
+        ]
         out = save_kml(self._parsed(), edits, out)
         self._reload(out)
         return out
@@ -230,6 +266,7 @@ class Session:
             self._edits.clear()
             self._lines.clear()
             self._colors.clear()
+            self._names.clear()
             self._file_colors = None
             self._analyses.clear()
 
@@ -289,14 +326,21 @@ class Session:
             raise RouteImportError(f"{a.desc}:\n  " + "\n  ".join(a.errors))
         check_waypoints(a)
         path, created, text = load_stage(st.stage_id)
-        return stage_text(a, text, created, self.location, path)
+        return stage_text(a, text, created, self.location, path, self._names.get(st.label))
 
     def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:
         """Write stages/<stage id>.toml from the analysis (and the check views)."""
         st = self.stage(key)
         a = self.analyse(key, **opts)
         return import_route(
-            st.stage_id, self.trace_file, pick=st.label, location=self.location, analysis=a, dry_run=dry_run, log=log
+            st.stage_id,
+            self.trace_file,
+            pick=st.label,
+            location=self.location,
+            analysis=a,
+            title=self._names.get(st.label),
+            dry_run=dry_run,
+            log=log,
         )
 
 
