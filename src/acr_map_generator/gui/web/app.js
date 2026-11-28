@@ -148,7 +148,7 @@ const measure = {
 function fmtM(m) {
   return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
 }
-map.on("click", (e) => measure.on && measure.add(e.latlng));
+map.on("click", (e) => measure.on && !drawing.on && measure.add(e.latlng));
 map.on("mousemove", (e) => {
   if (!measure.on || !measure.points.length) return;
   const last = measure.points[measure.points.length - 1].latlng;
@@ -272,6 +272,13 @@ document.addEventListener("keydown", (e) => {
   else if (!e.repeat && k === "b") nextBase();
   else if (!e.repeat && k === "d") measure.toggle();
   else if (!e.repeat && k === "e") toggleEdit();
+  else if (drawing.on && !e.repeat && k === "f") drawing.toggleFollow();
+  else if (drawing.on && k === "backspace") {
+    e.preventDefault();
+    drawing.undo();
+  } else if (drawing.on && !e.repeat && k === "enter") drawing.finish();
+  else if (drawing.on && !e.repeat && k === "escape") drawing.cancel();
+  else if (!e.repeat && k === "n" && state.file) newStage();
   else if (!e.repeat && k === "l") toggleLine();
   else if (!e.repeat && e.key === "F2" && state.stage) {
     e.preventDefault();
@@ -578,7 +585,7 @@ function stageNode(o) {
     box,
     stageSwatch(o),
     stageName(o),
-    el("span", { className: "info", textContent: `${o.edited ? "edited · " : ""}${km(o.length_km)}${o.exists ? " · ✎" : ""}` })
+    el("span", { className: "info", textContent: `${o.new ? "new · " : o.edited ? "edited · " : ""}${km(o.length_km)}${o.exists ? " · ✎" : ""}` })
   );
   twisty.onclick = (e) => {
     e.stopPropagation();
@@ -658,7 +665,7 @@ function drawOverview() {
       dashArray: onRoads ? null : "6 6",
     })
       .bindTooltip(`${shown(o)} · ${km(o.length_km)}${onRoads ? "" : " (as drawn; matching to OSM roads…)"}`, { sticky: true })
-      .on("click", () => !measure.on && !state.edit && !state.lineEdit && selectStage(o))
+      .on("click", () => !measure.on && !state.edit && !state.lineEdit && !drawing.on && selectStage(o))
       .addTo(layers.overview);
     if (!state.stage) {
       for (const m of o.marks.filter((x) => x.timing === "start" || x.timing === "finish")) {
@@ -793,6 +800,7 @@ function stageMeta(rows) {
 function render(p) {
   $("stage-box").hidden = false;
   $("revert").hidden = !(state.stage && state.stage.edited);
+  $("revert").textContent = state.stage && state.stage.new ? "Remove stage" : "Revert";
   $("written").textContent = "";
   $("stage-title").textContent = shown(state.stage);
   const timedKm = (() => {
@@ -1074,10 +1082,22 @@ async function refreshOutline(o) {
   }
   $("save").disabled = !state.outlines.some((x) => x.edited);
   $("revert").hidden = !o.edited;
+  $("revert").textContent = o.new ? "Remove stage" : "Revert";
 }
 
 async function revertStage() {
   const o = state.stage;
+  if (o && o.new) {
+    if (!confirm(`Remove the new stage ${shown(o)}?`)) return;
+    try {
+      const r = await api("remove_stage", o.label);
+      state.file = r.file;
+      await reloadStages(null);
+    } catch (e) {
+      reportError(e.message);
+    }
+    return;
+  }
   if (!o || !confirm(`Forget the edits of ${shown(o)} and use the file's placemarks again?`)) return;
   await api("revert", o.label);
   state.undo[o.label] = [];
@@ -1258,7 +1278,7 @@ function markMenu(at, title, pick, { current = null, onDelete = null } = {}) {
 }
 
 map.on("click", (e) => {
-  if (!state.edit || measure.on) return;
+  if (!state.edit || measure.on || drawing.on) return;
   const at = snapToRoute(e.latlng, 30);
   markMenu(at, at === e.latlng ? "Add here:" : "Add on the route:", (word) =>
     editMarks((ms) => ms.push({ name: markName(word), lat: at.lat, lon: at.lng }))
@@ -1270,6 +1290,147 @@ document.addEventListener("contextmenu", (e) => {
   if (e.target instanceof Element && e.target.closest("pre, input, select, textarea")) return;
   e.preventDefault();
 });
+
+// --- drawing a new stage: click points; legs between them follow the roads (F: straight), Enter / double-click
+// to finish, Backspace to take back the last leg, Esc to cancel ---
+const drawLayer = L.layerGroup().addTo(map);
+const drawing = {
+  on: false,
+  name: "",
+  coords: [], // [lon, lat]
+  legs: [], // points each click added, for Backspace
+  follow: true,
+  busy: false,
+  start(name) {
+    if (state.edit) toggleEdit(false);
+    if (state.lineEdit) toggleLine(false);
+    if (measure.on) measure.finish();
+    Object.assign(this, { on: true, name, coords: [], legs: [], busy: false });
+    map.doubleClickZoom.disable();
+    map.getContainer().classList.add("drawing");
+    this.hint();
+    this.draw();
+  },
+  hint(extra) {
+    setStatus(
+      `Drawing ${this.name}: click to add points · ${this.follow ? "following the roads" : "straight lines"} (F) · ` +
+        `Backspace undo · Enter or double-click to finish · Esc cancel` + (extra ? ` · ${extra}` : "")
+    );
+  },
+  toggleFollow() {
+    this.follow = !this.follow;
+    this.hint();
+  },
+  stop() {
+    this.on = false;
+    drawLayer.clearLayers();
+    map.doubleClickZoom.enable();
+    map.getContainer().classList.remove("drawing");
+    setStatus("");
+  },
+  cancel() {
+    if (this.coords.length > 1 && !confirm(`Throw away the line of ${this.name}?`)) return;
+    this.stop();
+  },
+  undo() {
+    if (!this.legs.length) return;
+    this.coords.splice(this.coords.length - this.legs.pop());
+    this.draw();
+  },
+  async add(latlng) {
+    if (this.busy) return;
+    this.busy = true;
+    const p = [latlng.lng, latlng.lat];
+    try {
+      if (!this.coords.length) {
+        this.hint("finding the road…");
+        const r = await api("draw_snap", p);
+        this.coords.push(...r.coords);
+        this.legs.push(r.coords.length);
+      } else {
+        this.hint(this.follow ? "following the roads… (the first time downloads them)" : "");
+        const r = await api("draw_leg", this.coords[this.coords.length - 1], p, this.follow);
+        const last = this.coords[this.coords.length - 1];
+        const add = r.coords.filter((c, i) => !(i === 0 && c[0] === last[0] && c[1] === last[1]));
+        this.coords.push(...add);
+        this.legs.push(add.length);
+        if (this.follow && !r.on_roads) this.hint("no road there: a straight line");
+        else this.hint();
+      }
+    } catch (e) {
+      reportError(e.message);
+    } finally {
+      this.busy = false;
+      pollLog(false);
+    }
+    this.draw();
+  },
+  draw() {
+    drawLayer.clearLayers();
+    if (!this.coords.length) return;
+    const pts = this.coords.map(ll);
+    L.polyline(pts, { pane: "lineEdit", color: "#fff", weight: 7, opacity: 0.9, interactive: false }).addTo(drawLayer);
+    L.polyline(pts, { pane: "lineEdit", color: view.colour, weight: 4, interactive: false }).addTo(drawLayer);
+    let i = 0;
+    for (const n of this.legs) {
+      i += n;
+      L.circleMarker(pts[i - 1], { pane: "lineEdit", radius: 5, color: "#111", weight: 2, fillColor: "#fff", fillOpacity: 1, interactive: false }).addTo(drawLayer);
+    }
+  },
+  async finish() {
+    if (this.busy) return;
+    if (this.coords.length < 2) {
+      this.hint("click at least two points");
+      return;
+    }
+    const name = this.name,
+      coords = this.coords;
+    this.stop();
+    try {
+      const r = await api("add_stage", name, coords);
+      state.file = r.file;
+      await reloadStages(r.label);
+      setStatus(`${name} added: press E to put its start, splits, finish and stop, then Save`);
+    } catch (e) {
+      reportError(e.message);
+    }
+  },
+};
+map.on("click", (e) => drawing.on && drawing.add(e.latlng));
+map.on("dblclick", (e) => {
+  if (!drawing.on) return;
+  L.DomEvent.stop(e);
+  setTimeout(() => drawing.finish(), 0); // after the click of the double-click is in
+});
+
+function nextStageName() {
+  const nums = state.outlines.map((o) => parseInt((shown(o).match(/^SS(\d+)/i) || [])[1] || "0", 10));
+  return `SS${Math.max(0, ...nums) + 1} `;
+}
+
+function newStage() {
+  if (!state.file || drawing.on) return;
+  const name = (prompt("Name of the new stage (stage code and place, e.g. SS3 Fridefont):", nextStageName()) || "").trim();
+  if (!name) return;
+  if (state.outlines.some((o) => shown(o).toLowerCase() === name.toLowerCase())) {
+    reportError(`another stage is called ${name}`);
+    return;
+  }
+  showAll();
+  drawing.start(name);
+}
+
+// the stages again after one was added or removed; `select`: the label to select
+async function reloadStages(select) {
+  state.outlines = (await api("outlines")).stages;
+  for (const o of state.outlines) state.visible.add(o.label);
+  buildTree();
+  $("save").disabled = !state.outlines.some((x) => x.edited);
+  const o = select && state.outlines.find((x) => x.label === select);
+  if (o) await selectStage(o);
+  else showAll();
+  matchAll();
+}
 
 // --- wiring ---
 window.addEventListener("pywebviewready", async () => {
@@ -1310,6 +1471,7 @@ window.addEventListener("pywebviewready", async () => {
   };
   $("save").onclick = saveFile;
   $("save-as").onclick = saveAs;
+  $("new-stage").onclick = newStage;
   $("edit").onclick = () => toggleEdit();
   $("revert").onclick = revertStage;
   $("show-toml").onclick = showToml;

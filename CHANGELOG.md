@@ -31,6 +31,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the line colour from the KML's styles, changed with a picker in the tree and saved as the line's `LineStyle`.
 - GUI stage names: double-click a stage in the tree (or F2) to rename it; saved into the KML (the folder, or the
   line and its placemarks' stage code) and giving the stage file id of the new name.
+- GUI new stages: "New stage" (N) asks for a name, then each click on the map adds a point and the leg from the last
+  one follows the OSM roads (F: straight lines; Backspace takes a leg back, Enter or a double-click finishes, Esc
+  cancels; `process/draw.py`). The new stage is matched like the others and saved into the KML as a new folder.
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).
 - Overpass: when a server cannot be reached (10 s) or stays busy, the next public instance is tried
   (overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee, overpass.kumi.systems);
