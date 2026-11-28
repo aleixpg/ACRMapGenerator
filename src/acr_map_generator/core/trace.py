@@ -332,6 +332,19 @@ TIMING_WORDS = {
 }
 # surfaces: exactly the stage file's names (ACR's physical materials), case aside; no aliases
 SURFACE_WORDS = {s.casefold(): s for s in ("TarmacSmooth", "GravelHard", "GravelFine")}
+# names that are not accepted but clearly mean a surface (e.g. from the earlier rules): the import says what to use
+SURFACE_HINTS = {
+    "tarmac": "TarmacSmooth",
+    "asphalt": "TarmacSmooth",
+    "gravel": "GravelHard (hard) or GravelFine (loose)",
+    "loose": "GravelFine",
+    "gravel_loose": "GravelFine",
+}
+
+
+def surface_hint(name: str) -> str | None:
+    """What to write instead of a surface-like word in a placemark name, or None."""
+    return next((SURFACE_HINTS[w] for w in name.casefold().split() if w in SURFACE_HINTS), None)
 
 
 @dataclass
@@ -379,7 +392,7 @@ def marks_for(tf: TraceFile, line: TraceLine, n_stages: int) -> tuple[list[Mark]
         got = classify(rest) if rest is not None else None
         if got is None:
             skipped.append(p.name)
-            if own:
+            if own or (rest is not None and surface_hint(rest)):
                 unknown.append(p.name)
         else:
             marks.append(Mark(p.name, p.lon, p.lat, *got))

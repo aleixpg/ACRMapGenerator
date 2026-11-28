@@ -4,7 +4,7 @@ import zipfile
 
 import pytest
 
-from acr_map_generator.core.trace import TraceError, classify, pick_trace, read_trace
+from acr_map_generator.core.trace import TraceError, classify, pick_trace, read_trace, surface_hint
 
 GPX = """<?xml version="1.0"?>
 <gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
@@ -161,6 +161,17 @@ def test_placemarks_belong_to_their_stage(tmp_path):
     ]
     assert t.skipped == ["SS2 start", "Maurines church", "SS1 tarmac", "finish"]
     assert t.unknown == ["SS1 tarmac"]
+    # one stage, no code: names that look like a surface are reported with what to write instead
+    fc["features"] = [
+        fc["features"][0],
+        _pt("tarmac", 9.0, 42.005),
+        _pt("Loose start", 9.0, 42.001),
+        _pt("church", 9.0, 42.002),
+    ]
+    t = pick_trace(read_trace(_write(tmp_path, "h.geojson", json.dumps(fc))))
+    assert t.unknown == ["tarmac", "Loose start"]
+    assert surface_hint("tarmac") == "TarmacSmooth" and surface_hint("Loose start") == "GravelFine"
+    assert "GravelHard" in surface_hint("gravel") and surface_hint("church") is None
     # one stage in the file: names without the code count too
     fc["features"] = [fc["features"][0], _pt("Finish", 9.0, 42.009)]
     t = pick_trace(read_trace(_write(tmp_path, "o.geojson", json.dumps(fc))))

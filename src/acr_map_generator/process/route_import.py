@@ -32,7 +32,7 @@ from ..core import registry
 from ..core.area import DATA_DIR, Area
 from ..core.placement import MAX_OFF_M, MIN_AFTER_STOP_M, MIN_RUN_UP_M, project
 from ..core.stage import STAGE_ID, STAGES_DIR, TEMPLATE, RouteConfig, StageError, Timing, parse_stage
-from ..core.trace import SURFACE_WORDS, TIMING_WORDS, Mark, Trace, pick_trace, read_trace
+from ..core.trace import SURFACE_WORDS, TIMING_WORDS, Mark, Trace, pick_trace, read_trace, surface_hint
 from .route import SNAP_WARN_M, Node, RoadGraph, _dijkstra, _key
 
 MATCH_SIGMA_M = 20.0  # edge cost grows with (distance to trace / sigma)^2
@@ -686,10 +686,14 @@ def import_route(
     if trace.skipped:
         log("not used: " + ", ".join(repr(n) for n in trace.skipped))
     for n in trace.unknown:
-        log(
-            f"  WARNING: {n!r} has this stage's code but is not a placemark name, so it is ignored. Names:"
-            f" {', '.join(sorted(set(TIMING_WORDS.values())))}; surfaces {', '.join(SURFACE_WORDS.values())}"
-        )
+        hint = surface_hint(n)
+        if hint:
+            log(f"  WARNING: {n!r} is ignored: surface placemarks use the stage file's names; write {hint}")
+        else:
+            log(
+                f"  WARNING: {n!r} has this stage's code but is not a placemark name, so it is ignored. Names:"
+                f" {', '.join(sorted(set(TIMING_WORDS.values())))}; surfaces {', '.join(SURFACE_WORDS.values())}"
+            )
 
     # roads around the trace
     if roads_file:
