@@ -143,3 +143,23 @@ body.resizing { cursor: col-resize; user-select: none; }
 .meta-row { display: flex; gap: 8px; padding: 1px 0; }
 .meta-row .k { width: 44px; flex: none; color: var(--muted); }
 .meta-row span:last-child { color: var(--text); word-break: break-all; }
+
+/* warnings and errors that can show their place */
+.where { cursor: pointer; border-radius: 4px; padding: 2px 4px; margin: 0 -4px; }
+.where::before { content: "⌖ "; opacity: .7; }
+.where:hover { background: var(--bg); text-decoration: underline; }
+.where.on { background: var(--sel); }
+@keyframes pulse { 0% { stroke-opacity: 1; } 50% { stroke-opacity: .25; } 100% { stroke-opacity: 1; } }
+.pulse { animation: pulse 1.2s ease-in-out infinite; }
+
+/* no browser focus box around a clicked route line or marker */
+.leaflet-container path.leaflet-interactive:focus,
+.leaflet-container .leaflet-marker-icon:focus { outline: none; }
+
+/* tape measure */
+.map-tools a.active { background: #ffd400; color: #111; }
+.leaflet-container.measuring, .leaflet-container.measuring .leaflet-interactive { cursor: crosshair; }
+.measure-label { background: #111; color: #fff; border: none; border-radius: 4px; padding: 2px 6px; font-size: 12px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.4); white-space: nowrap; }
+.leaflet-tooltip.measure-label::before { display: none; }
+div.measure-label { position: absolute; left: 0; bottom: 10px; transform: translateX(-50%); }

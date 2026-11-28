@@ -59,6 +59,97 @@ const layers = {
   route: L.layerGroup().addTo(map), // the selected stage's route by surface
   marks: L.layerGroup().addTo(map), // the selected stage's placemarks
 };
+const highlight = L.layerGroup().addTo(map); // the stretch a clicked warning is about (not a toggle)
+
+// --- tape measure ---
+const measure = {
+  on: false,
+  points: [], // {latlng, km}: km along the selected route when snapped to it, else null
+  layer: L.layerGroup().addTo(map),
+  rubber: null,
+  toggle() {
+    this.on ? this.finish() : this.start();
+  },
+  start() {
+    this.on = true;
+    map.getContainer().classList.add("measuring");
+    map.doubleClickZoom.disable();
+    updateTools();
+    setStatus("Measuring: click to add points (they snap to the selected route) · Backspace undo · Esc finish");
+  },
+  finish() {
+    this.on = false;
+    map.getContainer().classList.remove("measuring");
+    map.doubleClickZoom.enable();
+    if (this.rubber) map.removeLayer(this.rubber), (this.rubber = null);
+    updateTools();
+    setStatus("");
+  },
+  escape() {
+    if (this.on) this.finish();
+    else this.clear();
+  },
+  clear() {
+    this.points = [];
+    this.layer.clearLayers();
+  },
+  undo() {
+    this.points.pop();
+    this.draw();
+  },
+  snap(latlng) {
+    // nearest point of the selected stage's route, if within 15 px
+    const p = state.preview;
+    if (!p) return { latlng, km: null };
+    const cum = cumulativeKm(p.route);
+    const at = map.latLngToLayerPoint(latlng);
+    let best = -1,
+      bd = Infinity;
+    p.route.forEach((c, j) => {
+      const d = map.latLngToLayerPoint(ll(c)).distanceTo(at);
+      if (d < bd) (bd = d), (best = j);
+    });
+    return bd <= 15 ? { latlng: L.latLng(ll(p.route[best])), km: cum[best] } : { latlng, km: null };
+  },
+  add(latlng) {
+    this.points.push(this.snap(latlng));
+    this.draw();
+  },
+  draw() {
+    this.layer.clearLayers();
+    const pts = this.points;
+    if (!pts.length) return;
+    let total = 0;
+    L.polyline(pts.map((q) => q.latlng), { color: "#111", weight: 5, opacity: 0.35 }).addTo(this.layer);
+    L.polyline(pts.map((q) => q.latlng), { color: "#fff", weight: 2, dashArray: "6 5" }).addTo(this.layer);
+    pts.forEach((q, i) => {
+      L.circleMarker(q.latlng, { radius: q.km != null ? 6 : 4, color: "#111", weight: 2, fillColor: q.km != null ? "#ffd400" : "#fff", fillOpacity: 1 }).addTo(this.layer);
+      if (i === 0) return;
+      const a = pts[i - 1];
+      const d = map.distance(a.latlng, q.latlng);
+      total += d;
+      const along = a.km != null && q.km != null ? Math.abs(q.km - a.km) * 1000 : null;
+      const text = (along != null ? `${fmtM(along)} along the route · ` : "") + `${fmtM(d)} straight` + (i > 1 ? `<br>total ${fmtM(total)}` : "");
+      // the label is a marker of its own (permanent tooltips can outlive their layer)
+      L.marker(q.latlng, {
+        interactive: false,
+        icon: L.divIcon({ className: "", html: `<div class="measure-label">${text}</div>`, iconSize: null, iconAnchor: [0, 0] }),
+      }).addTo(this.layer);
+    });
+  },
+};
+function fmtM(m) {
+  return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+}
+map.on("click", (e) => measure.on && measure.add(e.latlng));
+map.on("mousemove", (e) => {
+  if (!measure.on || !measure.points.length) return;
+  const last = measure.points[measure.points.length - 1].latlng;
+  const q = measure.snap(e.latlng).latlng;
+  if (!measure.rubber) measure.rubber = L.polyline([last, q], { color: "#fff", weight: 2, dashArray: "2 6", interactive: false }).addTo(map);
+  measure.rubber.setLatLngs([last, q]);
+  measure.rubber.bindTooltip(fmtM(map.distance(last, q)), { sticky: true, className: "measure-label" }).openTooltip(q);
+});
 L.control
   .layers(bases, {
     "All stages (as drawn)": layers.overview,
@@ -118,6 +209,7 @@ const Tools = L.Control.extend({
     mk("tool-route", "R", "Route by surface on/off (R)", () => setRoute(!map.hasLayer(layers.route)));
     mk("tool-marks", "M", "Placemarks on/off (M)", () => setMarks(!map.hasLayer(layers.marks)));
     mk("tool-base", "B", "Next background (B): OpenStreetMap, IGN aerial, IGN infrared", nextBase);
+    mk("tool-measure", "D", "Measure distances (D). Click to add points; near the selected route they snap to it and the distance along the route is shown too. Backspace: undo, Esc: finish, Esc again: clear", () => measure.toggle());
     L.DomEvent.disableClickPropagation(d);
     return d;
   },
@@ -130,6 +222,8 @@ function updateTools() {
   };
   set("tool-route", map.hasLayer(layers.route));
   set("tool-marks", map.hasLayer(layers.marks));
+  const mb = document.getElementById("tool-measure");
+  if (mb) mb.classList.toggle("active", measure.on);
   const b = document.getElementById("tool-base");
   if (b) b.title = `Background: ${baseNames[baseIndex]} (B for the next)`;
 }
@@ -141,12 +235,18 @@ document.addEventListener("keydown", (e) => {
   if (k === " ") {
     e.preventDefault();
     if (!peek) {
-      peek = Object.values(layers).filter((g) => map.hasLayer(g));
+      peek = [...Object.values(layers), highlight].filter((g) => map.hasLayer(g));
       peek.forEach((g) => map.removeLayer(g));
     }
   } else if (!e.repeat && k === "r") setRoute(!map.hasLayer(layers.route));
   else if (!e.repeat && k === "m") setMarks(!map.hasLayer(layers.marks));
   else if (!e.repeat && k === "b") nextBase();
+  else if (!e.repeat && k === "d") measure.toggle();
+  else if (k === "escape" && (measure.on || measure.points.length)) measure.escape();
+  else if (k === "backspace" && measure.on) {
+    e.preventDefault();
+    measure.undo();
+  }
 });
 document.addEventListener("keyup", (e) => {
   if (e.key === " ") e.preventDefault();
@@ -435,7 +535,7 @@ function drawOverview() {
       dashArray: onRoads ? null : "6 6",
     })
       .bindTooltip(`${o.label} · ${km(o.length_km)}${onRoads ? "" : " (as drawn; matching to OSM roads…)"}`, { sticky: true })
-      .on("click", () => selectStage(o))
+      .on("click", () => !measure.on && selectStage(o))
       .addTo(layers.overview);
     if (!state.stage) {
       for (const m of o.marks.filter((x) => x.timing === "start" || x.timing === "finish")) {
@@ -454,6 +554,7 @@ function drawOverview() {
 }
 
 function showAll() {
+  highlight.clearLayers();
   state.stage = null;
   state.preview = null;
   layers.route.clearLayers();
@@ -470,6 +571,7 @@ function showAll() {
 
 // --- one stage ---
 async function selectStage(o) {
+  highlight.clearLayers();
   state.stage = o;
   state.preview = null;
   state.visible.add(o.label);
@@ -512,6 +614,48 @@ async function loadPreview() {
   }
 }
 
+// a warning or error; with a place along the route (from_km, to_km) it is a link that shows it on the map
+function noteItem(tag, n) {
+  const item = el(tag, { textContent: n.text });
+  if (n.from_km != null) {
+    item.classList.add("where");
+    item.title = n.from_km === n.to_km ? `Show on the map: ${km(n.from_km)}` : `Show on the map: ${km(n.from_km)} to ${km(n.to_km)}`;
+    item.onclick = () => {
+      for (const x of document.querySelectorAll(".where.on")) x.classList.remove("on");
+      item.classList.add("on");
+      showStretch(n.from_km, n.to_km);
+    };
+  }
+  return item;
+}
+
+function showStretch(a, b) {
+  const p = state.preview;
+  if (!p) return;
+  highlight.clearLayers();
+  const cum = cumulativeKm(p.route);
+  const at = (k) => {
+    let j = cum.findIndex((c) => c >= k);
+    if (j < 0) j = cum.length - 1;
+    return ll(p.route[j]);
+  };
+  if (b - a < 0.02) {
+    // a point: a ring around it
+    const c = at(a);
+    L.circleMarker(c, { radius: 22, color: "#ff2fb4", weight: 4, fill: false, className: "pulse" }).addTo(highlight);
+    map.setView(c, Math.max(map.getZoom(), 17));
+    return;
+  }
+  const pts = p.route.filter((_, j) => cum[j] >= a && cum[j] <= b).map(ll);
+  const line = [at(a), ...pts, at(b)];
+  L.polyline(line, { color: "#ff2fb4", weight: 16, opacity: 0.45, lineCap: "round" }).addTo(highlight);
+  L.polyline(line, { color: "#ff2fb4", weight: 3, opacity: 1, dashArray: "2 6" }).addTo(highlight);
+  for (const c of [line[0], line[line.length - 1]]) {
+    L.circleMarker(c, { radius: 6, color: "#fff", weight: 2, fillColor: "#ff2fb4", fillOpacity: 1 }).addTo(highlight);
+  }
+  map.fitBounds(L.latLngBounds(line).pad(0.35), { maxZoom: 18 });
+}
+
 function stageMeta(rows) {
   $("stage-meta").replaceChildren(
     ...rows.map(([k, v]) => el("div", { className: "meta-row" }, el("span", { className: "k", textContent: k }), el("span", { textContent: v })))
@@ -531,7 +675,7 @@ function render(p) {
     ["route", `${km(p.route_km)} on OSM roads` + (timedKm ? `, timed ${timedKm}` : "")],
     ["roads", p.roads.join(", ") || "no numbered roads"],
   ]);
-  $("errors").replaceChildren(...p.errors.map((t) => el("div", { textContent: t })));
+  $("errors").replaceChildren(...p.errors.map((n) => noteItem("div", n)));
   $("write").disabled = p.errors.length > 0;
 
   const sp = p.surfaces;
@@ -571,7 +715,7 @@ function render(p) {
       : [el("li", { className: "muted", textContent: "none: the build places start, splits and finish" })])
   );
   $("warnings-box").hidden = !p.warnings.length;
-  $("warnings").replaceChildren(...p.warnings.map((w) => el("li", { textContent: w })));
+  $("warnings").replaceChildren(...p.warnings.map((n) => noteItem("li", n)));
 
   drawDetail(p);
   if (!$("toml-panel").hidden) showToml();

@@ -13,7 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   stages, line and placemarks) and a map of all its stages, matched to OSM roads in the background; per stage the
   route coloured by surface, OSM's surfaces, timing badges (S, 1, 2, F, STOP) and surface tags, warnings, the
   stage file preview and writing it. OpenStreetMap, IGN aerial and IGN infrared backgrounds; keys R (route),
-  M (marks), B (background), Space held (hide the overlays). Resizable side panel.
+  M (marks), B (background), Space held (hide the overlays), D (tape measure, snapping to the route and giving the
+  distance along it). Warnings and errors that know their place show it on the map when clicked. Resizable side
+  panel.
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).
 - Overpass: when a server cannot be reached (10 s) or stays busy, the next public instance is tried
   (overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee, overpass.kumi.systems);
