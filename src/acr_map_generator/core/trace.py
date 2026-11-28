@@ -1,0 +1,412 @@
+"""Route traces from files: GPX, KML, KMZ and GeoJSON, as WGS84 lon/lat. The input of `import-route`.
+
+A file holds lines (GPX tracks and routes, KML LineString / gx:Track, GeoJSON LineString / MultiLineString) and
+named points (GPX waypoints, KML and GeoJSON Points). Each line is a stage, named "<stage code> <place>"; its
+placemarks ("<stage code> start", "... TarmacSmooth") are timing points and surface changes. `pick_trace()` returns one
+stage. A line only chooses roads; its geometry is never stored or exported (see docs/route-import.md).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import xml.etree.ElementTree as ET
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+FORMATS = {".gpx": "gpx", ".kml": "kml", ".kmz": "kmz", ".geojson": "geojson", ".json": "geojson"}
+MAX_BYTES = 64 * 1024 * 1024  # larger files (or KMZ members) are refused
+JOIN_M = 50.0  # lines whose ends are this close are joined into one trace
+
+
+class TraceError(ValueError):
+    pass
+
+
+LonLat = tuple[float, float]
+
+
+@dataclass
+class TraceLine:
+    name: str
+    coords: list[LonLat]
+
+    @property
+    def length_m(self) -> float:
+        return path_length_m(self.coords)
+
+
+@dataclass
+class TracePoint:
+    name: str
+    lon: float
+    lat: float
+
+
+@dataclass
+class TraceFile:
+    path: Path
+    format: str
+    lines: list[TraceLine] = field(default_factory=list)
+    points: list[TracePoint] = field(default_factory=list)
+
+
+@dataclass
+class Trace:
+    coords: list[LonLat]  # driving order
+    kind: str  # "line" (dense, the roads follow it) or "points" (sparse, the route passes through them)
+    description: str  # what was taken from the file, for messages and the stage-file comment
+    name: str  # the line's name ("" for points)
+    marks: list  # Mark: the stage's timing and surface placemarks
+    skipped: list[str]  # placemark names that were not used (other stages, notes)
+    unknown: list[str] = field(default_factory=list)  # skipped names with this stage's code: misspelt?
+
+
+def distance_m(a: LonLat, b: LonLat) -> float:
+    """Great-circle distance (spherical earth), good enough for joining and lengths."""
+    lon1, lat1, lon2, lat2 = map(math.radians, (*a, *b))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6371008.8 * math.asin(math.sqrt(min(1.0, h)))
+
+
+def path_length_m(coords: list[LonLat]) -> float:
+    return sum(distance_m(a, b) for a, b in zip(coords, coords[1:]))
+
+
+def _lonlat(raw, where: str) -> LonLat:
+    """(lon, lat) from the first two values of `raw` (numbers or strings), checked for range."""
+    try:
+        lon, lat = float(raw[0]), float(raw[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        raise TraceError(f"{where}: bad coordinate {raw!r}") from None
+    if not (-180 <= lon <= 180 and -90 <= lat <= 90):  # also false for NaN
+        raise TraceError(f"{where}: coordinate out of range (lon {lon}, lat {lat})")
+    return (lon, lat)
+
+
+def _dedup(coords: list[LonLat]) -> list[LonLat]:
+    out: list[LonLat] = []
+    for c in coords:
+        if not out or c != out[-1]:
+            out.append(c)
+    return out
+
+
+# --- readers ---
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _child(el: ET.Element, name: str) -> ET.Element | None:
+    return next((c for c in el if _local(c.tag) == name), None)
+
+
+def _text(el: ET.Element, name: str) -> str:
+    c = _child(el, name)
+    return (c.text or "").strip() if c is not None else ""
+
+
+def _xml(data: bytes, source: str) -> ET.Element:
+    # ElementTree never fetches external entities; expat limits entity expansion.
+    try:
+        return ET.fromstring(data)
+    except ET.ParseError as e:
+        raise TraceError(f"{source}: not valid XML ({e})") from None
+
+
+def _gpx_pt(el: ET.Element, source: str) -> LonLat:
+    return _lonlat((el.get("lon"), el.get("lat")), f"{source}: <{_local(el.tag)}>")
+
+
+def read_gpx(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint]]:
+    root = _xml(data, source)
+    lines, points = [], []
+    for el in root.iter():
+        tag = _local(el.tag)
+        if tag == "trk":
+            name = _text(el, "name") or f"track {len(lines) + 1}"
+            segs = [s for s in el if _local(s.tag) == "trkseg"]
+            for i, seg in enumerate(segs):
+                coords = [_gpx_pt(p, source) for p in seg if _local(p.tag) == "trkpt"]
+                lines.append(TraceLine(name if len(segs) == 1 else f"{name} #{i + 1}", coords))
+        elif tag == "rte":
+            name = _text(el, "name") or f"route {len(lines) + 1}"
+            lines.append(TraceLine(name, [_gpx_pt(p, source) for p in el if _local(p.tag) == "rtept"]))
+        elif tag == "wpt":
+            lon, lat = _gpx_pt(el, source)
+            points.append(TracePoint(_text(el, "name"), lon, lat))
+    return lines, points
+
+
+def _kml_coords(text: str, source: str) -> list[LonLat]:
+    return [_lonlat(tup.split(","), f"{source}: KML coordinates") for tup in (text or "").split()]
+
+
+def read_kml(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint]]:
+    root = _xml(data, source)
+    lines, points = [], []
+    for pm in (el for el in root.iter() if _local(el.tag) == "Placemark"):
+        name = _text(pm, "name") or f"placemark {len(lines) + len(points) + 1}"
+        found: list[list[LonLat]] = []
+        for g in pm.iter():
+            tag = _local(g.tag)
+            if tag == "LineString":
+                found.append(_kml_coords(_text(g, "coordinates"), source))
+            elif tag == "Track":  # gx:Track: <gx:coord>lon lat alt</gx:coord>
+                coords = []
+                for c in g:
+                    if _local(c.tag) == "coord":
+                        coords.append(_lonlat((c.text or "").split(), f"{source}: gx:coord"))
+                found.append(coords)
+            elif tag == "Point":
+                for lon, lat in _kml_coords(_text(g, "coordinates"), source)[:1]:
+                    points.append(TracePoint(name, lon, lat))
+        for i, coords in enumerate(found):
+            lines.append(TraceLine(name if len(found) == 1 else f"{name} #{i + 1}", coords))
+    return lines, points
+
+
+def read_kmz(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint]]:
+    import io
+
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise TraceError(f"{source}: not a KMZ (zip) file") from None
+    kmls = [i for i in z.infolist() if i.filename.lower().endswith(".kml")]
+    if not kmls:
+        raise TraceError(f"{source}: no .kml inside the KMZ")
+    # the main document is doc.kml by convention, else the first .kml at the top level
+    member = next((i for i in kmls if i.filename.lower() == "doc.kml"), None) or min(
+        kmls, key=lambda i: (i.filename.count("/"), i.filename)
+    )
+    if member.file_size > MAX_BYTES:
+        raise TraceError(f"{source}: {member.filename} is larger than {MAX_BYTES // 2**20} MB")
+    return read_kml(z.read(member), f"{source}:{member.filename}")
+
+
+def read_geojson(data: bytes, source: str) -> tuple[list[TraceLine], list[TracePoint]]:
+    try:
+        doc = json.loads(data)
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        raise TraceError(f"{source}: not valid JSON ({e})") from None
+    crs = (((doc.get("crs") or {}).get("properties") or {}).get("name") or "") if isinstance(doc, dict) else ""
+    if crs and not any(k in crs.upper() for k in ("4326", "CRS84")):
+        raise TraceError(f"{source}: GeoJSON in {crs}; only WGS84 lon/lat (RFC 7946) is read")
+    lines, points = [], []
+
+    def pos(c) -> LonLat:
+        return _lonlat(c, f"{source}: GeoJSON position")
+
+    def geom(g: dict, name: str) -> None:
+        t = g.get("type")
+        if t == "LineString":
+            lines.append(TraceLine(name, [pos(c) for c in g.get("coordinates", [])]))
+        elif t == "MultiLineString":
+            parts = g.get("coordinates", [])
+            for i, part in enumerate(parts):
+                lines.append(TraceLine(name if len(parts) == 1 else f"{name} #{i + 1}", [pos(c) for c in part]))
+        elif t == "Point":
+            lon, lat = pos(g.get("coordinates"))
+            points.append(TracePoint(name, lon, lat))
+        elif t == "GeometryCollection":
+            for sub in g.get("geometries", []):
+                geom(sub, name)
+
+    def feature(f: dict) -> None:
+        props = f.get("properties") or {}
+        name = str(props.get("name") or props.get("title") or f"feature {len(lines) + len(points) + 1}")
+        if f.get("geometry"):
+            geom(f["geometry"], name)
+
+    if not isinstance(doc, dict):
+        raise TraceError(f"{source}: not a GeoJSON object")
+    if doc.get("type") == "FeatureCollection":
+        for f in doc.get("features", []):
+            feature(f)
+    elif doc.get("type") == "Feature":
+        feature(doc)
+    else:
+        geom(doc, "geometry")
+    return lines, points
+
+
+READERS = {"gpx": read_gpx, "kml": read_kml, "kmz": read_kmz, "geojson": read_geojson}
+
+
+def read_trace(path: str | Path) -> TraceFile:
+    path = Path(path)
+    fmt = FORMATS.get(path.suffix.lower())
+    if fmt is None:
+        raise TraceError(f"{path.name}: unknown format; supported: {', '.join(sorted(FORMATS))}")
+    if path.stat().st_size > MAX_BYTES:
+        raise TraceError(f"{path.name}: larger than {MAX_BYTES // 2**20} MB")
+    lines, points = READERS[fmt](path.read_bytes(), path.name)
+    lines = [TraceLine(ln.name, _dedup(ln.coords)) for ln in lines]
+    return TraceFile(path, fmt, [ln for ln in lines if len(ln.coords) >= 2], points)
+
+
+# --- choosing the stage line ---
+
+
+def _describe(lines: list[TraceLine]) -> str:
+    return "\n".join(f"  {i + 1}. {ln.name!r}: {ln.length_m / 1000:.2f} km" for i, ln in enumerate(lines))
+
+
+def _base(name: str) -> str:
+    """Line name without the part suffix the readers add (" #2")."""
+    return re.sub(r" #\d+$", "", name)
+
+
+def stage_code(line_name: str) -> str:
+    """The stage code of a line: the first word of its name ("SS1 Maurines" -> "SS1")."""
+    words = line_name.split()
+    return words[0] if words else ""
+
+
+def _stages(tf: TraceFile) -> list[TraceLine]:
+    """One line per stage: parts of one track / MultiLineString (same name + " #n") joined in order."""
+    groups: dict[str, list[TraceLine]] = {}
+    for ln in tf.lines:
+        groups.setdefault(_base(ln.name), []).append(ln)
+    out = []
+    for name, parts in groups.items():
+        if len(parts) == 1:
+            out.append(TraceLine(name, parts[0].coords))
+            continue
+        coords = _chain(parts)
+        if coords is None:
+            raise TraceError(f"{tf.path.name}: the parts of {name!r} do not join end to end")
+        out.append(TraceLine(name, coords))
+    return out
+
+
+def _chain(lines: list[TraceLine]) -> list[LonLat] | None:
+    """Lines in file order joined end to end (each one flipped if needed), or None if they do not connect."""
+    out = list(lines[0].coords)
+    for i, ln in enumerate(lines[1:]):
+        c = ln.coords
+        if i == 0 and min(distance_m(out[0], c[0]), distance_m(out[0], c[-1])) + 1e-9 < min(
+            distance_m(out[-1], c[0]), distance_m(out[-1], c[-1])
+        ):
+            out.reverse()  # the first part was drawn the other way round
+        if distance_m(out[-1], c[0]) <= JOIN_M:
+            out += c
+        elif distance_m(out[-1], c[-1]) <= JOIN_M:
+            out += c[::-1]
+        else:
+            return None
+    return _dedup(out)
+
+
+def _pick(stages: list[TraceLine], pick: str, source: str) -> TraceLine:
+    if pick.isdigit() and 1 <= int(pick) <= len(stages):
+        return stages[int(pick) - 1]
+    key = pick.casefold()
+    hits = [ln for ln in stages if ln.name.casefold() == key] or [
+        ln for ln in stages if stage_code(ln.name).casefold() == key
+    ]
+    if len(hits) == 1:
+        return hits[0]
+    why = "matches several lines" if hits else "matches no line"
+    raise TraceError(f"{source}: --pick {pick!r} {why}; lines in the file:\n{_describe(stages)}")
+
+
+# --- placemark names (docs/route-import.md) ---
+
+TIMING_WORDS = {
+    "start": "start",
+    "ss": "start",
+    "départ": "start",
+    "depart": "start",
+    "split": "split",
+    "finish": "finish",
+    "ff": "finish",
+    "arrivée": "finish",
+    "arrivee": "finish",
+    "stop": "stop",
+}
+# surfaces: exactly the stage file's names (ACR's physical materials), case aside; no aliases
+SURFACE_WORDS = {s.casefold(): s for s in ("TarmacSmooth", "GravelHard", "GravelFine")}
+
+
+@dataclass
+class Mark:
+    """A placemark that means something for the stage: a timing point and / or a surface change."""
+
+    name: str  # as in the file
+    lon: float
+    lat: float
+    timing: str | None  # start, split, finish, stop
+    surface: str | None  # TarmacSmooth, GravelHard, GravelFine
+
+
+def classify(name: str) -> tuple[str | None, str | None] | None:
+    """(timing, surface) for a placemark name without its stage code, or None if it is not one of ours.
+    Every word must be known: "start", "start GravelHard", "stop control", "TarmacSmooth"."""
+    words = name.casefold().replace("stop control", "stop").split()
+    if not words:
+        return None
+    timing = surface = None
+    for w in words:
+        if w in TIMING_WORDS and timing is None:
+            timing = TIMING_WORDS[w]
+        elif w in SURFACE_WORDS and surface is None:
+            surface = SURFACE_WORDS[w]
+        else:
+            return None
+    return timing, surface
+
+
+def marks_for(tf: TraceFile, line: TraceLine, n_stages: int) -> tuple[list[Mark], list[str], list[str]]:
+    """Placemarks of a stage line: "<code> <name>" with the line's stage code; without a code too when the file
+    has one stage. Returns the marks, the names that were skipped (other stages, notes), and among those the ones
+    with this stage's code (likely a misspelt placemark name, e.g. "SS1 tarmac" for "SS1 TarmacSmooth")."""
+    code = stage_code(line.name).casefold()
+    marks, skipped, unknown = [], [], []
+    for p in tf.points:
+        words = p.name.split()
+        rest = None
+        own = bool(words) and words[0].casefold() == code and len(words) > 1
+        if own:
+            rest = " ".join(words[1:])
+        elif n_stages == 1:
+            rest = p.name
+        got = classify(rest) if rest is not None else None
+        if got is None:
+            skipped.append(p.name)
+            if own:
+                unknown.append(p.name)
+        else:
+            marks.append(Mark(p.name, p.lon, p.lat, *got))
+    return marks, skipped, unknown
+
+
+def pick_trace(tf: TraceFile, pick: str | None = None, use_points: bool = False, reverse: bool = False) -> Trace:
+    """The stage to import: its line in driving order (one line in the file, or --pick by stage code, name or
+    1-based number) and its placemarks; or, with `use_points` or no line at all, the file's points in order."""
+    if use_points or not tf.lines:
+        if len(tf.points) < 2:
+            raise TraceError(f"{tf.path.name}: no line and fewer than two points to follow")
+        coords = [(p.lon, p.lat) for p in tf.points]
+        if reverse:
+            coords.reverse()
+        return Trace(coords, "points", f"{len(coords)} points" + (", reversed" if reverse else ""), "", [], [], [])
+    stages = _stages(tf)
+    if pick is not None:
+        ln = _pick(stages, pick, tf.path.name)
+    elif len(stages) == 1:
+        ln = stages[0]
+    else:
+        raise TraceError(f"{tf.path.name}: {len(stages)} stage lines; choose one with --pick:\n{_describe(stages)}")
+    marks, skipped, unknown = marks_for(tf, ln, len(stages))
+    coords = list(ln.coords)
+    desc = f"line {ln.name!r}"
+    if reverse:
+        coords.reverse()
+        desc += ", reversed"
+    return Trace(coords, "line", desc, ln.name, marks, skipped, unknown)
