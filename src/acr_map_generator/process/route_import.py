@@ -805,7 +805,55 @@ class RouteAnalysis:
         return [self.inv.transform(x, y) for x, y in self.plan.path]
 
 
-def _load_stage(stage_id: str) -> tuple[Path, bool, str]:
+ROADS_CACHE_DAYS = 7  # an import reuses roads it fetched for the same area this recently
+
+
+def _cached_roads(provider, area: Area, log) -> list[dict]:
+    """The provider's roads for `area`, reused from data/<stage>/import/ when the same area (bbox, CRS, provider
+    parameters) was fetched within ROADS_CACHE_DAYS. Re-importing a stage, or a GUI reopening a file, then needs
+    no download."""
+    import contextlib
+    import io
+    import time
+
+    out_dir = area.kind_dir("import")
+    path = out_dir / f"{provider.info.id}.geojson"
+    meta = out_dir / f"{provider.info.id}.request.json"
+    request = {
+        "bbox": [round(v, 5) for v in (area.west, area.south, area.east, area.north)],
+        "crs": area.crs,
+        "params": getattr(provider, "params", {}),
+    }
+    if path.exists() and meta.exists():
+        try:
+            same = json.loads(meta.read_text(encoding="utf-8")) == request
+        except ValueError:
+            same = False
+        age_days = (time.time() - path.stat().st_mtime) / 86400
+        if same and age_days < ROADS_CACHE_DAYS:
+            log(f"roads: {provider.info.title}, fetched {age_days * 24:.0f} h ago (cached)")
+            return json.loads(path.read_text(encoding="utf-8"))["features"]
+    log(
+        f"roads: {provider.info.title} (downloading: can take a few minutes; busy or unreachable servers are retried, then the next server is tried)"
+    )
+
+    class _Lines(io.TextIOBase):  # the provider's progress lines go to `log` too
+        def write(self, s: str) -> int:
+            for line in s.splitlines():
+                if line.strip():
+                    log(line)
+            return len(s)
+
+    if log is print:  # already on the console
+        path = provider.fetch(area, out_dir)
+    else:
+        with contextlib.redirect_stdout(_Lines()):
+            path = provider.fetch(area, out_dir)
+    meta.write_text(json.dumps(request), encoding="utf-8")
+    return json.loads(path.read_text(encoding="utf-8"))["features"]
+
+
+def load_stage(stage_id: str) -> tuple[Path, bool, str]:
     if not STAGE_ID.match(stage_id):
         raise StageError(f"stage id {stage_id!r} must match {STAGE_ID.pattern}")
     path = STAGES_DIR / f"{stage_id}.toml"
@@ -834,7 +882,7 @@ def analyse_route(
     is cached under data/<stage>/import/). Surfaces: the placemarks if there are any, else `surface` for the whole
     stage, else OSM (tarmac / `gravel`). `features`: OSM roads already loaded (in the stage's CRS), e.g. from an
     earlier analysis of the same stage."""
-    _, created, text = _load_stage(stage_id)
+    _, created, text = load_stage(stage_id)
     raw = tomllib.loads(text)
     margin = float(raw.get("terrain", {}).get("margin", FETCH_MARGIN_M))
 
@@ -875,8 +923,7 @@ def analyse_route(
         lons, lats = zip(*(inv.transform(x, y) for x in (x0, x1) for y in (y0, y1)))
         area = Area(stage_id, stage_id, min(lons), min(lats), max(lons), max(lats), crs, 1.0)
         provider = registry.select("roads", area)
-        log(f"roads: {provider.info.title}")
-        features = json.loads(provider.fetch(area, area.kind_dir("import")).read_text(encoding="utf-8"))["features"]
+        features = _cached_roads(provider, area, log)
 
     plan = plan_route(features, xy, trace.kind)
     desc = " ".join(f"{tf.path.name}, {trace.description}".split())  # names from the file may hold newlines
@@ -1124,7 +1171,7 @@ def import_route(
     analysis: RouteAnalysis | None = None,  # already analysed (the GUI): the other route options are not used
     log=print,
 ) -> ImportResult:
-    path, created, text = _load_stage(stage_id)
+    path, created, text = load_stage(stage_id)
     a = analysis or analyse_route(
         stage_id, trace_file, pick=pick, use_points=use_points, reverse=reverse, surface=surface, gravel=gravel,
         crs=crs, roads_file=roads_file, log=log,
