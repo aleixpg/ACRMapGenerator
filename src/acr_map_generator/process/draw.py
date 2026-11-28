@@ -8,6 +8,8 @@ near a point, or no way between them, or roads are not wanted, the leg is a stra
 
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 from pyproj import Transformer
 
@@ -30,6 +32,7 @@ class Drawer:
         self.t = self.inv = None
         self.bbox: tuple[float, float, float, float] | None = None  # fetched area, working CRS
         self.graph: RoadGraph | None = None
+        self._lock = threading.Lock()  # the GUI calls from several threads (a prefetch and the first click)
 
     def _project(self, lonlat) -> np.ndarray:
         if self.crs is None:
@@ -59,6 +62,16 @@ class Drawer:
 
     def snap(self, lonlat) -> dict:
         """The point on the nearest road node (within SNAP_MAX_M), for the first point of a line."""
+        with self._lock:
+            return self._snap(lonlat)
+
+    def leg(self, a, b, follow_roads: bool = True) -> dict:
+        """The way from a to b (lon, lat): along the roads, or straight. Returns {coords: [[lon, lat], ...] from a
+        to b, on_roads: bool}."""
+        with self._lock:
+            return self._leg(a, b, follow_roads)
+
+    def _snap(self, lonlat) -> dict:
         p = self._project(lonlat)
         self._ensure([p])
         node, d = self.graph.snap(*p)
@@ -66,9 +79,7 @@ class Drawer:
             return {"coords": [list(lonlat)], "on_road": False}
         return {"coords": [list(self.inv.transform(*node))], "on_road": True}
 
-    def leg(self, a, b, follow_roads: bool = True) -> dict:
-        """The way from a to b (lon, lat): along the roads, or straight. Returns {coords: [[lon, lat], ...] from a to b,
-        on_roads: bool}."""
+    def _leg(self, a, b, follow_roads: bool) -> dict:
         if not follow_roads:
             return {"coords": [list(a), list(b)], "on_roads": False}
         pa, pb = self._project(a), self._project(b)

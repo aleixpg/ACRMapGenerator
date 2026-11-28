@@ -1297,24 +1297,44 @@ const drawLayer = L.layerGroup().addTo(map);
 const drawing = {
   on: false,
   name: "",
-  coords: [], // [lon, lat]
+  coords: [], // [lon, lat], the line so far (legs that have come back)
   legs: [], // points each click added, for Backspace
+  queue: [], // clicks still waiting for their leg (drawn straight meanwhile)
   follow: true,
   busy: false,
+  rubber: null,
   start(name) {
     if (state.edit) toggleEdit(false);
     if (state.lineEdit) toggleLine(false);
     if (measure.on) measure.finish();
-    Object.assign(this, { on: true, name, coords: [], legs: [], busy: false });
+    Object.assign(this, { on: true, name, coords: [], legs: [], queue: [], busy: false });
     map.doubleClickZoom.disable();
     map.getContainer().classList.add("drawing");
-    this.hint();
+    // the stage shows in the tree right away
+    const tree = $("tree").querySelector("ul");
+    if (tree) {
+      tree.append(
+        el(
+          "li",
+          { id: "drawing-node" },
+          el("div", { className: "node stage sel" }, el("span", { className: "twisty" }), el("span", { className: "lineicon", style: `background:${view.colour}` }), el("span", { className: "name", textContent: name }), el("span", { className: "info", textContent: "drawing…" }))
+        )
+      );
+    }
     this.draw();
+    // the roads around the map's centre now, so the first legs come back fast
+    this.hint("getting the roads around here…");
+    const c = map.getCenter();
+    api("draw_snap", [c.lng, c.lat])
+      .then(() => this.on && !this.busy && this.hint())
+      .catch((e) => reportError(e.message))
+      .finally(() => pollLog(false));
   },
   hint(extra) {
+    if (!this.on) return;
     setStatus(
       `Drawing ${this.name}: click to add points · ${this.follow ? "following the roads" : "straight lines"} (F) · ` +
-        `Backspace undo · Enter or double-click to finish · Esc cancel` + (extra ? ` · ${extra}` : "")
+        `right-click or Backspace: take back a point · Enter or double-click to finish · Esc cancel` + (extra ? ` · ${extra}` : "")
     );
   },
   toggleFollow() {
@@ -1323,24 +1343,34 @@ const drawing = {
   },
   stop() {
     this.on = false;
+    this.queue = [];
     drawLayer.clearLayers();
+    if (this.rubber) map.removeLayer(this.rubber), (this.rubber = null);
+    const node = $("drawing-node");
+    if (node) node.remove();
     map.doubleClickZoom.enable();
     map.getContainer().classList.remove("drawing");
     setStatus("");
   },
   cancel() {
-    if (this.coords.length > 1 && !confirm(`Throw away the line of ${this.name}?`)) return;
+    if (this.coords.length + this.queue.length > 1 && !confirm(`Throw away the line of ${this.name}?`)) return;
     this.stop();
   },
   undo() {
-    if (!this.legs.length) return;
-    this.coords.splice(this.coords.length - this.legs.pop());
+    if (this.queue.length) this.queue.pop();
+    else if (this.legs.length) this.coords.splice(this.coords.length - this.legs.pop());
     this.draw();
   },
-  async add(latlng) {
-    if (this.busy) return;
+  add(latlng) {
+    this.queue.push({ p: [latlng.lng, latlng.lat], follow: this.follow });
+    this.draw();
+    this.next();
+  },
+  // the waiting clicks, one after the other
+  async next() {
+    if (this.busy || !this.queue.length || !this.on) return;
     this.busy = true;
-    const p = [latlng.lng, latlng.lat];
+    const { p, follow } = this.queue[0];
     try {
       if (!this.coords.length) {
         this.hint("finding the road…");
@@ -1348,37 +1378,55 @@ const drawing = {
         this.coords.push(...r.coords);
         this.legs.push(r.coords.length);
       } else {
-        this.hint(this.follow ? "following the roads… (the first time downloads them)" : "");
-        const r = await api("draw_leg", this.coords[this.coords.length - 1], p, this.follow);
+        this.hint(follow ? "following the roads… (a new area downloads its roads first)" : "");
         const last = this.coords[this.coords.length - 1];
+        const r = await api("draw_leg", last, p, follow);
         const add = r.coords.filter((c, i) => !(i === 0 && c[0] === last[0] && c[1] === last[1]));
         this.coords.push(...add);
         this.legs.push(add.length);
-        if (this.follow && !r.on_roads) this.hint("no road there: a straight line");
-        else this.hint();
+        if (follow && !r.on_roads) setTimeout(() => this.hint("no road there: a straight line"), 0);
       }
     } catch (e) {
       reportError(e.message);
     } finally {
+      this.queue.shift();
       this.busy = false;
       pollLog(false);
     }
+    if (!this.on) return;
     this.draw();
+    if (this.queue.length) this.next();
+    else this.hint();
+    if (this.finishing) this.finish();
   },
   draw() {
     drawLayer.clearLayers();
-    if (!this.coords.length) return;
     const pts = this.coords.map(ll);
-    L.polyline(pts, { pane: "lineEdit", color: "#fff", weight: 7, opacity: 0.9, interactive: false }).addTo(drawLayer);
-    L.polyline(pts, { pane: "lineEdit", color: view.colour, weight: 4, interactive: false }).addTo(drawLayer);
+    const pending = this.queue.map((q) => ll(q.p));
+    if (pts.length) {
+      L.polyline(pts, { pane: "lineEdit", color: "#fff", weight: 7, opacity: 0.9, interactive: false }).addTo(drawLayer);
+      L.polyline(pts, { pane: "lineEdit", color: view.colour, weight: 4, interactive: false }).addTo(drawLayer);
+    }
+    if (pending.length) {
+      const from = pts.length ? [pts[pts.length - 1]] : [];
+      L.polyline([...from, ...pending], { pane: "lineEdit", color: view.colour, weight: 3, dashArray: "4 6", interactive: false }).addTo(drawLayer);
+    }
     let i = 0;
     for (const n of this.legs) {
       i += n;
-      L.circleMarker(pts[i - 1], { pane: "lineEdit", radius: 5, color: "#111", weight: 2, fillColor: "#fff", fillOpacity: 1, interactive: false }).addTo(drawLayer);
+      if (i > 0) L.circleMarker(pts[i - 1], { pane: "lineEdit", radius: 5, color: "#111", weight: 2, fillColor: "#fff", fillOpacity: 1, interactive: false }).addTo(drawLayer);
+    }
+    for (const q of pending) {
+      L.circleMarker(q, { pane: "lineEdit", radius: 5, color: "#111", weight: 2, fillColor: "#ffd400", fillOpacity: 1, interactive: false }).addTo(drawLayer);
     }
   },
   async finish() {
-    if (this.busy) return;
+    if (this.busy || this.queue.length) {
+      this.finishing = true; // once the waiting legs are in
+      this.hint("finishing…");
+      return;
+    }
+    this.finishing = false;
     if (this.coords.length < 2) {
       this.hint("click at least two points");
       return;
@@ -1396,7 +1444,20 @@ const drawing = {
     }
   },
 };
+// a dashed line from the last point to the mouse while drawing
+map.on("mousemove", (e) => {
+  if (!drawing.on) return;
+  const last = drawing.queue.length ? ll(drawing.queue[drawing.queue.length - 1].p) : drawing.coords.length ? ll(drawing.coords[drawing.coords.length - 1]) : null;
+  if (!last) return;
+  if (!drawing.rubber) drawing.rubber = L.polyline([last, e.latlng], { pane: "lineEdit", color: view.colour, weight: 2, dashArray: "2 6", interactive: false }).addTo(map);
+  drawing.rubber.setLatLngs([last, e.latlng]);
+});
 map.on("click", (e) => drawing.on && drawing.add(e.latlng));
+map.on("contextmenu", (e) => {
+  if (!drawing.on) return;
+  L.DomEvent.preventDefault(e.originalEvent);
+  drawing.undo(); // right-click: take back the last point
+});
 map.on("dblclick", (e) => {
   if (!drawing.on) return;
   L.DomEvent.stop(e);
