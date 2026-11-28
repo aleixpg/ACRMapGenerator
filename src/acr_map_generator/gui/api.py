@@ -129,6 +129,12 @@ class Api:
         return {"edited": self._session.edited}
 
     @_safe
+    def set_color(self, key: str, color: str) -> dict:
+        """A stage's line colour ("#rrggbb"), written into the KML when saved."""
+        self._session.set_color(key, color)
+        return {"edited": self._session.edited}
+
+    @_safe
     def revert(self, key: str) -> dict:
         self._session.revert(key)
         return {"edited": self._session.edited}

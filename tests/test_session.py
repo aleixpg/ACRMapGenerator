@@ -182,3 +182,17 @@ def test_a_repeated_surface_is_left_out_quietly(tmp_path):
     p = Session(kml, roads_file=roads).preview("SS1 Test")
     assert [c["surface"] for c in p["surfaces"]["changes"]] == ["GravelHard"]  # one change, the repeat left out
     assert not any("repeats" in w["text"] or "surface stretch" in w["text"] for w in p["warnings"])
+
+
+def test_line_colour_read_and_saved(tmp_path):
+    from acr_map_generator.core.kml_edit import line_colors
+    from acr_map_generator.core.trace import read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    assert s.outline("SS1 Test")["color"] is None  # no style in the file
+    s.set_color("SS1 Test", "#FBC02D")
+    assert s.outline("SS1 Test")["color"] == "#fbc02d" and s.edited == ["SS1 Test"]
+    s.save()
+    assert line_colors(read_trace(kml)) == {"SS1 Test": "#fbc02d"}  # as a KML LineStyle (aabbggrr: ff2dc0fb)
+    assert "ff2dc0fb" in kml.read_text(encoding="utf-8")

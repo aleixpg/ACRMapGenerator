@@ -40,6 +40,7 @@ class StageEdit:
     label: str  # the stage, as stage_labels() names it
     marks: list[Mark] | None = None  # its placemarks now (None: unchanged)
     coords: list[tuple[float, float]] | None = None  # its line now, lon / lat (None: unchanged)
+    color: str | None = None  # its line colour now, "#rrggbb" (None: unchanged)
 
 
 def _placemark(name: str, lon: float, lat: float) -> ET.Element:
@@ -94,14 +95,20 @@ def _placemarks(el: ET.Element, folder: str = ""):
 LINE_TAGS = ("LineString", "Track", "MultiGeometry", "MultiTrack")
 
 
-def _replace_line(root: ET.Element, parents: dict, entry: StageEntry, coords) -> None:
-    """The stage's line placemark(s) become one placemark with a LineString of `coords`."""
+def _line_placemarks(root: ET.Element, entry: StageEntry) -> list[ET.Element]:
+    """The placemark(s) holding a stage's line (a line split in parts has several)."""
     found = []
     for pm, folder in _placemarks(root):
         if folder != entry.line.folder or not any(_local(g.tag) in ("LineString", "Track") for g in pm.iter()):
             continue
         if entry.alone or _base(_name(pm)) == _base(entry.line.name):
             found.append(pm)
+    return found
+
+
+def _replace_line(root: ET.Element, parents: dict, entry: StageEntry, coords) -> None:
+    """The stage's line placemark(s) become one placemark with a LineString of `coords`."""
+    found = _line_placemarks(root, entry)
     if not found:
         raise TraceError(f"the line of {entry.label!r} was not found in the file")
     first, rest = found[0], found[1:]
@@ -122,6 +129,103 @@ def _main_member(z: zipfile.ZipFile) -> zipfile.ZipInfo:
     )
 
 
+# --- line colours: KML stores them as aabbggrr in a LineStyle, inline or shared (styleUrl, StyleMap, and Google
+# Earth's gx:CascadingStyle) ---
+
+
+def _kml_to_hex(c: str) -> str | None:
+    c = (c or "").strip().lstrip("#")
+    if len(c) != 8:
+        return None
+    try:
+        int(c, 16)
+    except ValueError:
+        return None
+    return f"#{c[6:8]}{c[4:6]}{c[2:4]}".lower()
+
+
+def _hex_to_kml(h: str) -> str:
+    h = h.strip().lstrip("#")
+    if len(h) != 6:
+        raise TraceError(f"colour {h!r}: give #rrggbb")
+    int(h, 16)
+    return f"ff{h[4:6]}{h[2:4]}{h[0:2]}".lower()
+
+
+def _by_id(root: ET.Element) -> dict[str, ET.Element]:
+    out = {}
+    for el in root.iter():
+        for k, v in el.attrib.items():
+            if _local(k) == "id":
+                out[v] = el
+    return out
+
+
+def _line_color_of(el: ET.Element, ids: dict, depth: int = 0) -> str | None:
+    """The line colour an element gives: a Placemark (inline Style first, then its styleUrl), a Style, a StyleMap
+    (its "normal" pair) or a gx:CascadingStyle (its Style)."""
+    if el is None or depth > 6:
+        return None
+    tag = _local(el.tag)
+    if tag in ("Style", "CascadingStyle", "Placemark"):
+        for st in [el] if tag == "Style" else [c for c in el if _local(c.tag) == "Style"]:
+            for ls in (c for c in st if _local(c.tag) == "LineStyle"):
+                col = next((c for c in ls if _local(c.tag) == "color"), None)
+                if col is not None and _kml_to_hex(col.text):
+                    return _kml_to_hex(col.text)
+    if tag == "StyleMap":
+        for pair in (c for c in el if _local(c.tag) == "Pair"):
+            key = next((c.text for c in pair if _local(c.tag) == "key"), "")
+            if (key or "").strip() == "normal":
+                url = next((c for c in pair if _local(c.tag) == "styleUrl"), None)
+                inline = next((c for c in pair if _local(c.tag) == "Style"), None)
+                return _line_color_of(inline, ids, depth + 1) or _url_color(url, ids, depth)
+    if tag == "Placemark":
+        return _url_color(next((c for c in el if _local(c.tag) == "styleUrl"), None), ids, depth)
+    return None
+
+
+def _url_color(url: ET.Element | None, ids: dict, depth: int) -> str | None:
+    if url is None or not (url.text or "").strip().startswith("#"):
+        return None
+    return _line_color_of(ids.get(url.text.strip()[1:]), ids, depth + 1)
+
+
+def line_colors(tf: TraceFile) -> dict[str, str]:
+    """Stage label -> its line colour ("#rrggbb") as the file gives it (KML / KMZ only)."""
+    if tf.format not in ("kml", "kmz"):
+        return {}
+    root = ET.fromstring(_kml_bytes(tf))
+    ids = _by_id(root)
+    out = {}
+    for entry in stage_entries(tf):
+        for pm in _line_placemarks(root, entry):
+            c = _line_color_of(pm, ids)
+            if c:
+                out[entry.label] = c
+                break
+    return out
+
+
+def _set_line_color(pm: ET.Element, color: str) -> None:
+    """An inline LineStyle on the line's placemark (it takes precedence over a shared style)."""
+    st = next((c for c in pm if _local(c.tag) == "Style"), None)
+    if st is None:
+        st = ET.Element(_k("Style"))
+        name = next((i for i, c in enumerate(pm) if _local(c.tag) == "name"), -1)
+        pm.insert(name + 1, st)
+    ls = next((c for c in st if _local(c.tag) == "LineStyle"), None)
+    if ls is None:
+        ls = ET.SubElement(st, _k("LineStyle"))
+    col = next((c for c in ls if _local(c.tag) == "color"), None)
+    if col is None:
+        col = ET.Element(_k("color"))
+        ls.insert(0, col)
+    col.text = _hex_to_kml(color)
+    if next((c for c in ls if _local(c.tag) == "width"), None) is None:
+        ET.SubElement(ls, _k("width")).text = "4"
+
+
 def _kml_bytes(tf: TraceFile) -> bytes:
     if tf.format == "kmz":
         with zipfile.ZipFile(tf.path) as z:
@@ -139,6 +243,9 @@ def _edited_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
         entry = entries[ed.label]
         if ed.coords is not None:
             _replace_line(root, parents, entry, ed.coords)
+        if ed.color is not None:
+            for pm in _line_placemarks(root, entry)[:1]:
+                _set_line_color(pm, ed.color)
         if ed.marks is None:
             continue
         old = pick_trace(tf, pick=ed.label).marks
@@ -162,6 +269,7 @@ def _edited_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
 def _new_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
     by_label = {e.label: e.marks for e in edits if e.marks is not None}
     lines = {e.label: e.coords for e in edits if e.coords is not None}
+    colors = {e.label: e.color for e in edits if e.color is not None}
     root = ET.Element(_k("kml"))
     doc = ET.SubElement(root, _k("Document"))
     ET.SubElement(doc, _k("name")).text = tf.document or tf.path.stem
@@ -170,6 +278,8 @@ def _new_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
         ET.SubElement(folder, _k("name")).text = entry.label
         line = ET.SubElement(folder, _k("Placemark"))
         ET.SubElement(line, _k("name")).text = "route"
+        if entry.label in colors:
+            _set_line_color(line, colors[entry.label])
         ls = ET.SubElement(line, _k("LineString"))
         coords = lines.get(entry.label, entry.line.coords)
         ET.SubElement(ls, _k("coordinates")).text = " ".join(f"{lon:.7f},{lat:.7f},0" for lon, lat in coords)

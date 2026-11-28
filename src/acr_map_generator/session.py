@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .core.kml_edit import StageEdit, save_kml
+from .core.kml_edit import StageEdit, line_colors, save_kml
 from .core.stage import STAGES_DIR
 from .core.trace import Mark, TraceError, classify, distance_m, pick_trace, read_trace, stage_entries
 from .process.route_import import (
@@ -62,6 +62,8 @@ class Session:
         self._file = None  # the parsed route file, for outlines
         self._edits: dict[str, list[Mark]] = {}  # stage label -> its placemarks as edited (GUI)
         self._lines: dict[str, list[tuple[float, float]]] = {}  # stage label -> its line as edited (GUI)
+        self._colors: dict[str, str] = {}  # stage label -> its line colour as edited, "#rrggbb" (GUI)
+        self._file_colors: dict[str, str] | None = None  # the line colours in the file
         self._lock = threading.Lock()  # the GUI calls from several threads
 
     @property
@@ -127,7 +129,8 @@ class Session:
             "marks": [
                 {"name": m.name, "timing": m.timing, "surface": m.surface, "lon": m.lon, "lat": m.lat} for m in marks
             ],
-            "edited": st.label in self._edits or st.label in self._lines,
+            "edited": st.label in self.edited,
+            "color": self._colors.get(st.label) or self._colours_in_file().get(st.label),
             "in_folder": entry.alone,  # placemark names need no stage code
             "code": entry.code,
             "unknown": tr.unknown,  # placemarks with this stage's code but no known name
@@ -166,23 +169,37 @@ class Session:
             for k in [k for k in self._analyses if k[0] == st.stage_id]:
                 del self._analyses[k]
 
+    def set_color(self, key: str, color: str) -> None:
+        """A stage's line colour ("#rrggbb"), saved into the KML as the line's style."""
+        from .core.kml_edit import _hex_to_kml
+
+        st = self.stage(key)
+        _hex_to_kml(color)  # checks it
+        self._colors[st.label] = color.lower()
+
+    def _colours_in_file(self) -> dict[str, str]:
+        if self._file_colors is None:
+            self._file_colors = line_colors(self._parsed())
+        return self._file_colors
+
     def revert(self, key: str) -> None:
         """Back to the file's placemarks and line."""
         st = self.stage(key)
         with self._lock:
             self._edits.pop(st.label, None)
             self._lines.pop(st.label, None)
+            self._colors.pop(st.label, None)
             for k in [k for k in self._analyses if k[0] == st.stage_id]:
                 del self._analyses[k]
 
     @property
     def edited(self) -> list[str]:
-        return list(dict.fromkeys([*self._edits, *self._lines]))
+        return list(dict.fromkeys([*self._edits, *self._lines, *self._colors]))
 
     def save_kml(self, out: str | Path) -> Path:
         """The route file with the edits written to `out` (.kml, or .kmz for a KMZ; see core/kml_edit.py). The
         session then works on `out`, with the edits saved."""
-        edits = [StageEdit(k, self._edits.get(k), self._lines.get(k)) for k in self.edited]
+        edits = [StageEdit(k, self._edits.get(k), self._lines.get(k), self._colors.get(k)) for k in self.edited]
         out = save_kml(self._parsed(), edits, out)
         self._reload(out)
         return out
@@ -212,6 +229,8 @@ class Session:
             self._file = None
             self._edits.clear()
             self._lines.clear()
+            self._colors.clear()
+            self._file_colors = None
             self._analyses.clear()
 
     def _parsed(self):
