@@ -186,11 +186,12 @@ wiki page [Surfaces](https://github.com/icq4ever/ACRMapGenerator/wiki/Surfaces).
 | `TarmacSmooth` | Tarmac | `OnAsphalt` | Alsace, Monte Carlo, the tarmac stretch of Greece Elatia | yes |
 | `GravelHard` | Gravel | `OnGravel` | Wales (Hafren North, Hafren South) | yes |
 | `GravelFine` | Gravel | `OnGravel` | Greece (Elatia, Loutraki) | yes |
-| `Rock` | Gravel | `OnGravel` | off the road (Greece Loutraki) | yes (a gravel-type surface) |
-| `SnowSweden`, `DeepSnowSweden`, `SnowBankSweden`, `DeepSnowLivigno`, `IceLivigno` | Snow | `OnSnow` / `OnIce` | Sweden (Fredriksberg) | yes |
-| `Concrete` | Tarmac | `OnConcrete` | none | short stretches only: the game treats it as a kerb (vibration, double tyre wear) |
-| `Cobblestones` | Tarmac | `OnAsphalt` | none | experimental: looks unfinished in 0.7 (snow surface type, snow dirt) |
-| `Grass`, `GrassGreece`, `GrassWales`, `GrassFinland`, `Sand` | Gravel | `OnGravel` | off the road (verges, fields) | no: marked "not a valid track" in the game |
+| `SnowSweden`, `DeepSnowSweden`, `SnowBankSweden` | Snow | `OnSnow` | Sweden (Vargåsen, Fredriksberg) | yes |
+| `DeepSnowLivigno`, `IceLivigno` | Snow | `OnSnow` / `OnIce` | the Livigno ice driving school | yes |
+| `Rock` | Gravel | `OnGravel` | loose rocks beside the road (Greece Loutraki), not the road | untested (a gravel-type surface) |
+| `Concrete` | Tarmac | `OnConcrete` | roadside kerbs, gutters and walls (Alsace, Monte Carlo), not the road | short stretches only: the game treats it as a kerb (vibration, double tyre wear) |
+| `Cobblestones` | Tarmac | `OnAsphalt` | one small object (Alsace Saverne), not the road | experimental: looks unfinished in 0.7 (snow surface type, snow dirt) |
+| `Grass`, `GrassGreece`, `GrassWales`, `GrassFinland`, `Sand` | Gravel | `OnGravel` | off the road (verges, fields); `Sand` nowhere | no: marked "not a valid track" in the game |
 
 For a gravel road choose by the stock stage it is like: Welsh forest roads → `GravelHard`, Greek roads → `GravelFine`.
 `GravelHard` has a little more grip (0.77 dry against 0.74) and is firmer; `GravelFine` rolls heavier. The settings
