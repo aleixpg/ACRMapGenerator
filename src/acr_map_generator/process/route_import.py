@@ -482,7 +482,10 @@ def check_marks(placed: list[PlacedMark], length: float) -> tuple[list[str], lis
     if by["finish"] and not by["stop"] and length - by["finish"][0].s < RUN_OUT_M:
         text = f"only {length - by['finish'][0].s:.0f} m after the finish and no stop"
         warnings.append(note(text, by["finish"][0].s, length))
-    surf = [p for p in placed if p.mark.surface]
+    surf = []  # surface changes only: a placemark repeating the surface before it changes nothing
+    for p in placed:
+        if p.mark.surface and (not surf or p.mark.surface != surf[-1].mark.surface):
+            surf.append(p)
     for a, b in zip(surf, [*surf[1:], None]):
         end = b.s if b else length
         if end - a.s < MIN_SURFACE_M:
@@ -1022,8 +1025,7 @@ def analyse_route(
         start_surface, start_note, later = split_start_surface(placed, surface, lead)
         changes, current = [], start_surface
         for p in later:
-            if p.mark.surface == current:
-                warnings.append(note(f"{p.mark.name!r} repeats the surface before it ({current})", p.s))
+            if p.mark.surface == current:  # the same surface again: nothing changes there, so it is left out
                 continue
             note_p = f"{p.mark.name}, {p.s / 1000:.2f} km"
             changes.append({"surface": p.mark.surface, "lat": p.lat, "lon": p.lon, "note": note_p, "s": p.s})

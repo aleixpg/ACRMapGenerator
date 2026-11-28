@@ -142,8 +142,9 @@ It fixes, with a warning:
 - **No OSM road** along a stretch of the line: the route follows the drawn line there (see Matching).
 - **One `split`:** ignored; the build puts two at 1/3 and 2/3 (ACR has three sectors).
 
-It also warns about surface stretches shorter than 50 m, a surface placemark that repeats the surface before it,
-and a placemark with the stage's code but an unknown name. The build checks the timing again on the LiDAR
+It also warns about surface stretches shorter than 50 m and a placemark with the stage's code but an unknown
+name. A surface placemark that repeats the surface before it changes nothing and is left out, without a warning
+(handy when you are not sure where a surface starts). The build checks the timing again on the LiDAR
 centreline and moves the start forward to a straight, level spot.
 
 Other things to look at:

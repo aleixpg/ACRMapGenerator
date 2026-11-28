@@ -175,3 +175,10 @@ def test_save_into_the_open_file_with_a_backup(tmp_path):
     with zipfile.ZipFile(kmz) as z:
         assert sorted(z.namelist()) == ["doc.kml", "files/icon.png"]
     assert [m.timing for m in pick_trace(read_trace(kmz), pick="SS1 Test").marks] == ["start"]
+
+
+def test_a_repeated_surface_is_left_out_quietly(tmp_path):
+    kml, roads = _files(tmp_path, surface_marks=[("GravelFine", 0), ("GravelHard", 500), ("GravelHard", 530)])
+    p = Session(kml, roads_file=roads).preview("SS1 Test")
+    assert [c["surface"] for c in p["surfaces"]["changes"]] == ["GravelHard"]  # one change, the repeat left out
+    assert not any("repeats" in w["text"] or "surface stretch" in w["text"] for w in p["warnings"])
