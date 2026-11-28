@@ -24,11 +24,16 @@ import bpy
 from mathutils import Vector
 
 COLOURS = {
-    "road_asphalt": (0.06, 0.06, 0.07, 1.0),
-    "road_gravel": (0.45, 0.40, 0.33, 1.0),
+    "road_TarmacSmooth": (0.06, 0.06, 0.07, 1.0),
+    "road_GravelHard": (0.45, 0.40, 0.33, 1.0),
+    "road_GravelFine": (0.55, 0.47, 0.36, 1.0),
     "verge": (0.33, 0.26, 0.17, 1.0),
     "terrain": (0.20, 0.30, 0.13, 1.0),
 }
+# other road surfaces (road_<ACR surface name>) by a word in the name
+ROAD_FALLBACK = (("Snow", (0.90, 0.92, 0.95, 1.0)), ("Ice", (0.80, 0.88, 0.95, 1.0)),
+                 ("Concrete", (0.55, 0.55, 0.55, 1.0)), ("Cobblestones", (0.35, 0.33, 0.32, 1.0)),
+                 ("Grass", (0.25, 0.35, 0.15, 1.0)), ("", (0.45, 0.40, 0.33, 1.0)))  # fmt: skip
 EYE_HEIGHT = 1.2  # m above the road
 LOOK_AHEAD = 40.0  # m along the spline (static driver camera)
 
@@ -178,6 +183,9 @@ def main():
         for slot in obj.material_slots:
             if slot.material:
                 base = slot.material.name.split(".")[0]
+                if base not in shared and base.startswith("road_"):
+                    rgba = next(c for word, c in ROAD_FALLBACK if word in base)
+                    shared[base] = material(base, rgba)
                 if base in shared:
                     slot.material = shared[base]
     for m in list(bpy.data.materials):

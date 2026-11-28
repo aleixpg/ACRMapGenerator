@@ -16,6 +16,8 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .surfaces import SURFACE_NAMES
+
 FORMATS = {".gpx": "gpx", ".kml": "kml", ".kmz": "kmz", ".geojson": "geojson", ".json": "geojson"}
 MAX_BYTES = 64 * 1024 * 1024  # larger files (or KMZ members) are refused
 JOIN_M = 50.0  # lines whose ends are this close are joined into one trace
@@ -351,12 +353,12 @@ TIMING_WORDS = {
     "stop": "stop",
 }
 # surfaces: exactly the stage file's names (ACR's physical materials), case aside; no aliases
-SURFACE_WORDS = {s.casefold(): s for s in ("TarmacSmooth", "GravelHard", "GravelFine")}
+SURFACE_WORDS = {s.casefold(): s for s in SURFACE_NAMES}
 # names that are not accepted but clearly mean a surface (e.g. from the earlier rules): the import says what to use
 SURFACE_HINTS = {
     "tarmac": "TarmacSmooth",
     "asphalt": "TarmacSmooth",
-    "gravel": "GravelHard (hard-packed, like Greece) or GravelFine (fine gravel, like Wales)",
+    "gravel": "GravelHard (like Wales) or GravelFine (like Greece)",
     "loose": "GravelFine",
     "gravel_loose": "GravelFine",
 }
@@ -375,7 +377,7 @@ class Mark:
     lon: float
     lat: float
     timing: str | None  # start, split, finish, stop
-    surface: str | None  # TarmacSmooth, GravelHard, GravelFine
+    surface: str | None  # a surface name (core/surfaces.py), e.g. TarmacSmooth, GravelHard, GravelFine
 
 
 def classify(name: str) -> tuple[str | None, str | None] | None:

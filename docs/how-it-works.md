@@ -97,6 +97,7 @@ and 37 distances.
 
 ## Road surfaces
 
-`[stage] surface` is the default and `[[route.surfaces]]` stretches override it (km along the centreline).
-Road triangles are split into `road_asphalt` / `road_gravel` / `road_gravel_loose` per stretch, which map to IR
-surface codes `TSD+` / `GD0+` / `GM0+`. The verge is `DB0+`, the terrain `GRS+`.
+`[route] surface` is the surface at the line start, and each `[[route.surfaces]]` point changes it from there on
+(placed on the centreline at build time). Road triangles are split into `road_<surface>` per stretch
+(`road_TarmacSmooth`, `road_GravelHard`, ...), which map to IR surface codes (`TSD+`, `GD0+`, ...; see
+[stage-ir.md](stage-ir.md)). The verge is `DB0+`, the terrain `GRS+`.

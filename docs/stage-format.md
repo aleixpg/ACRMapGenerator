@@ -169,7 +169,7 @@ Where the route came from: `file` (file name only, never a local path), `line` (
 |---|---|
 | `roads` | OSM `ref`s the route follows, preferred by the router |
 | `length_km` | optional published timed length (start to finish); the route step prints the difference |
-| `surface` | surface at the line start: `TarmacSmooth`, `GravelHard` or `GravelFine` |
+| `surface` | surface at the line start, one of the surfaces below, e.g. `TarmacSmooth`, `GravelHard`, `GravelFine` |
 | `[[route.waypoints]]` | `name`, `lat`, `lon`, `link`. In driving order: the line start, junctions where the route could go another way, the line end. `link = "road"` (default): snapped to an OSM road node and reached along OSM roads. `link = "line"`: used where it is and reached by a straight line, for stretches OSM has no road for (the LiDAR centreline step still finds the road there) |
 | `[[route.surfaces]]` | `surface`, `lat`, `lon`, `note`: the surface **from this point on**, until the next change |
 
@@ -177,16 +177,20 @@ The route runs from the **line start**, where the road begins in the game, to th
 the start line is the run-up, and the road after the stop is what is left of the road. Waypoints snap to OSM road
 nodes. `import-route` writes exact nodes.
 
-Surfaces:
+Surfaces are ACR's registered physical materials (`PM_Surface<name>`), named as the game names them. The table is
+`src/acr_map_generator/core/surfaces.py`; which stock stages use which, and every material in the game, are on the
+wiki page [Surfaces](https://github.com/icq4ever/ACRMapGenerator/wiki/Surfaces).
 
-| Value | ACR physical material | Menu category | Like the stock stages of |
+| Value | Menu category | Co-driver call | Used by the stock stages |
 |---|---|---|---|
-| `TarmacSmooth` | `PM_SurfaceTarmacSmooth` | Tarmac | Alsace |
-| `GravelHard` | `PM_SurfaceGravelHard`: hard-packed gravel | Gravel | Greece |
-| `GravelFine` | `PM_SurfaceGravelFine`: fine gravel | Gravel | Wales |
+| `TarmacSmooth` | Tarmac | `OnAsphalt` | Alsace, Monte Carlo, the tarmac stretch of Greece Elatia |
+| `GravelHard` | Gravel | `OnGravel` | Wales (Hafren North, Hafren South) |
+| `GravelFine` | Gravel | `OnGravel` | Greece (Elatia, Loutraki) |
+| `Concrete`, `Cobblestones` | Tarmac | `OnConcrete`, `OnAsphalt` | none as a road |
+| `Sand`, `Rock`, `Grass`, `GrassGreece`, `GrassWales`, `GrassFinland` | Gravel | `OnGravel` | off the road (Rock: Greece Loutraki) |
+| `SnowSweden`, `DeepSnowSweden`, `SnowBankSweden`, `DeepSnowLivigno`, `IceLivigno` | Snow | `OnSnow` / `OnIce` | Sweden (Fredriksberg) |
 
-The names are ACR's own. Choose by the real road: hard-packed and rough (Greece) or a layer of fine gravel
-(Wales).
+For a gravel road choose by the stock stage it is like: Welsh forest roads → `GravelHard`, Greek roads → `GravelFine`.
 
 ### `[timing]`
 

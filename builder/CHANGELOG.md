@@ -9,6 +9,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `gen-ir-spec.ps1`: the menu surface (Gravel / Tarmac / Snow) comes from the IR's `location.surface` when the IR gives
+  one; otherwise from the longest surface, where cobblestones now count as Tarmac.
 - IR `sources.credit` is appended to the location info-box text.
 - `acr-ref pacenote-survey --table <table> --cell <cell> --dump <prefix>`: any stock stage's pace-note rows and its
   CenterSpline as CSV, for calibrating pace-note generators outside the tool.
