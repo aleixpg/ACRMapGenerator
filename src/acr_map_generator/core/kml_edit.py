@@ -235,10 +235,15 @@ def _kml_bytes(tf: TraceFile) -> bytes:
     return tf.path.read_bytes()
 
 
+# a line drawn in the GUI follows OpenStreetMap's roads: the KML holds OSM data (ODbL), and says so
+OSM_LINE_CREDIT = "Line along OpenStreetMap roads: © OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright)"
+
+
 def _stage_folder(ed: StageEdit) -> ET.Element:
     """A new stage as a KML folder: its line ("route") and its placemarks."""
     folder = ET.Element(_k("Folder"))
     ET.SubElement(folder, _k("name")).text = ed.name or ed.label
+    ET.SubElement(folder, _k("description")).text = OSM_LINE_CREDIT
     line = ET.SubElement(folder, _k("Placemark"))
     ET.SubElement(line, _k("name")).text = "route"
     if ed.color:
