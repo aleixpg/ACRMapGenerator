@@ -3,7 +3,8 @@
 `import-route` writes a stage's route, timing points and surface changes from a route file, so you don't have to
 pick coordinates by hand. How to draw the file (lines, placemark names) is on the wiki page
 [Route files](https://github.com/icq4ever/ACRMapGenerator/wiki/Route-files). The stage file it writes is described
-in [stage-format.md](stage-format.md).
+in [stage-format.md](stage-format.md), with an example from route file to stage file
+([`examples/lozere_maurines.kml`](../examples/lozere_maurines.kml) → [`stages/lozere_maurines.toml`](../stages/lozere_maurines.toml)).
 
 ```
 uv run acr-map-generator import-route my_stage rally.kml --pick SS1    # new stage from the template, or update one

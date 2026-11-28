@@ -24,6 +24,106 @@ modelled on rally-maps.com stage pages (see [From the deprecated format](#from-t
 
 Values ACR shows in the menu are measured at build time from the LiDAR road, not typed in.
 
+## Example: route file to stage file
+
+The route file [`examples/lozere_maurines.kml`](../examples/lozere_maurines.kml) has one line and seven
+placemarks, as drawn in Google Earth (shortened):
+
+```xml
+<Placemark><name>SS1 Maurines</name>      <LineString><coordinates>3.1020524,44.8677097,0 ...</coordinates></LineString></Placemark>
+<Placemark><name>SS1 GravelFine</name>    <Point><coordinates>3.1020524,44.8677097,0</coordinates></Point></Placemark>
+<Placemark><name>SS1 start</name>         <Point><coordinates>3.1012628,44.8676445,0</coordinates></Point></Placemark>
+<Placemark><name>SS1 TarmacSmooth</name>  <Point><coordinates>3.0928984,44.8660435,0</coordinates></Point></Placemark>
+<Placemark><name>SS1 split</name>         <Point><coordinates>3.0875086,44.8676926,0</coordinates></Point></Placemark>
+<Placemark><name>SS1 split</name>         <Point><coordinates>3.0850395,44.8782850,0</coordinates></Point></Placemark>
+<Placemark><name>SS1 finish</name>        <Point><coordinates>3.0855985,44.8851119,0</coordinates></Point></Placemark>
+<Placemark><name>SS1 stop</name>          <Point><coordinates>3.0840193,44.8853474,0</coordinates></Point></Placemark>
+```
+
+`uv run acr-map-generator import-route lozere_maurines examples/lozere_maurines.kml` turns it into
+[`stages/lozere_maurines.toml`](../stages/lozere_maurines.toml) (shortened; comments mark who filled in what):
+
+```toml
+schema = "acrmg/stage"
+version = 1
+notes = "..."                      # by hand
+
+[location]                         # by hand
+id = "lozere"
+name = "Lozère"
+country = "FR"
+
+[stage]
+name = "Maurines"                  # import: line name after the stage code
+title = "SS1 Maurines (example)"   # import: line name (edited by hand)
+
+[event]
+code = "SS1"                       # import: first word of the line name
+
+[source]                           # import
+file = "lozere_maurines.kml"
+line = "SS1 Maurines"
+imported = 2026-11-29
+
+[route]
+roads = ["D 413", "D 13"]          # import: OSM refs along the matched route
+length_km = 4.41                   # by hand: published timed length
+surface = "GravelFine"             # import: 'SS1 GravelFine' at the line start
+
+[[route.waypoints]]                # import: OSM road nodes (line start, line end)
+name = "line start (Chemin des Espagnols)"
+lat = 44.8677097
+lon = 3.1020524
+
+[[route.waypoints]]
+name = "line end (Rue du Champ Grand)"
+lat = 44.8856526
+lon = 3.0831990
+
+[[route.surfaces]]                 # import: 'SS1 TarmacSmooth'
+surface = "TarmacSmooth"
+lat = 44.8660435
+lon = 3.0928984
+
+[timing]                           # import: 'SS1 start' / 'split' x 2 / 'finish' / 'stop'
+start = { lat = 44.8676445, lon = 3.1012628 }
+splits = [
+  { lat = 44.8676926, lon = 3.0875086 },
+  { lat = 44.8782850, lon = 3.0850395 },
+]
+finish = { lat = 44.8851119, lon = 3.0855985 }
+stop = { lat = 44.8853474, lon = 3.0840193 }
+
+[terrain]                          # template defaults
+crs = "EPSG:2154"
+
+[export.package]                   # by hand
+id = "Maurines"
+
+[export.stage_ir]                  # template: the stage id
+id = "lozere_maurines"
+```
+
+## Who fills in what
+
+| Field | Filled by | From |
+|---|---|---|
+| `[route] roads`, `[[route.waypoints]]` | `import-route` | the line, matched to OSM roads |
+| `[route] surface`, `[[route.surfaces]]` | `import-route` | `<code> TarmacSmooth / GravelHard / GravelFine` placemarks (or `--surface`) |
+| `[timing]` | `import-route` | `<code> start / split / finish / stop` placemarks |
+| `[source]` | `import-route` | the file and line name |
+| `[stage] name`, `title`; `[event] code` | `import-route` (new file only) | the line name `<code> <place>` |
+| `[location]` id, name, country | **you** | the menu location (the importer cannot know it) |
+| `[location] surface` | you, optional | default: measured |
+| `[event]` name, year, date; `notes`; `[[links]]` | you, optional | |
+| `[route] length_km` | you, optional | the published timed length, for comparison |
+| `[export.package] id` | **you** | package folder name |
+| `[terrain]`, `[export.stage_ir]` | template | edit only to change the CRS, margin, IR id or variants |
+| length, elevations, width, surface mix, sectors | the build | measured from LiDAR, never in the file |
+
+Running `import-route` again on an existing stage replaces only `[route]`, `[timing]` and `[source]`, so your
+fields stay. A new stage file keeps `TODO` in the "you" fields until you fill them in; `validate` lists them.
+
 ## Tables
 
 ### Top level
