@@ -180,3 +180,5 @@ div.measure-label { position: absolute; left: 0; bottom: 10px; transform: transl
 .mid:hover { opacity: 1; }
 /* while the line is edited, the route by surface steps back */
 .line-editing .leaflet-overlay-pane { opacity: .45; }
+.add-menu button.current { outline: 3px solid var(--accent); outline-offset: 1px; }
+.add-menu button.danger { align-self: flex-start; margin-top: 2px; color: #fff; background: #c62828; border-color: #c62828; }

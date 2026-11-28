@@ -22,6 +22,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   edits (`core/kml_edit.py`: from a KML or KMZ only the edited stages' placemarks and line change; folders, styles
   and notes stay), "Write stage file" uses them too. Surface colours close to the real surface (dark grey tarmac,
   dark / light brown gravel, pale grey snow) on a contrasting casing; the drawn line as an optional layer.
+- GUI saving: "Save" (Ctrl+S) writes the edits into the open KML or KMZ (the first time the file as it was is
+  kept as `<name>.bak`), "Save as…" to a new file, which the window then works on. A click on a placemark while
+  editing changes its kind (timing or surface) or deletes it. The browser's own right-click menu and reload keys
+  are off (they would lose unsaved edits). The window keeps its own browser data in
+  `%LOCALAPPDATA%/ACRMapGenerator/webview` (settings such as the panel width persist).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).
 - Overpass: when a server cannot be reached (10 s) or stays busy, the next public instance is tried
   (overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee, overpass.kumi.systems);

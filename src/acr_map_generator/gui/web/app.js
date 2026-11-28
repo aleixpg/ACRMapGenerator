@@ -249,6 +249,16 @@ document.addEventListener("keydown", (e) => {
     undoEdit();
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    saveFile();
+    return;
+  }
+  // no reload: it would lose unsaved edits (left on with ACRMG_GUI_DEBUG=1)
+  if ((e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) && !(state.info && state.info.debug)) {
+    e.preventDefault();
+    return;
+  }
   if (inField || e.ctrlKey || e.altKey || e.metaKey) return;
   const k = e.key.toLowerCase();
   if (k === " ") {
@@ -863,7 +873,7 @@ function drawStageMarks() {
     o.marks.forEach((m, i) => {
       const mk = mapBadge(m, nums[i], {
         draggable: true,
-        title: `${markTitle(m)}<br><span class="muted">drag to move · right-click to delete</span>`,
+        title: `${markTitle(m)}<br><span class="muted">click to change · drag to move · right-click to delete</span>`,
       });
       mk.on("dragend", () => {
         const at = snapToRoute(mk.getLatLng(), 25);
@@ -872,6 +882,13 @@ function drawStageMarks() {
       mk.on("contextmenu", (e) => {
         L.DomEvent.preventDefault(e.originalEvent);
         editMarks((ms) => ms.splice(i, 1));
+      });
+      mk.on("click", () => {
+        const current = m.timing && !m.surface ? m.timing : !m.timing && m.surface ? m.surface : null;
+        markMenu(mk.getLatLng(), `${m.name}: change to`, (word) => editMarks((ms) => (ms[i].name = markName(word))), {
+          current,
+          onDelete: () => editMarks((ms) => ms.splice(i, 1)),
+        });
       });
       mk.addTo(layers.marks);
     });
@@ -919,7 +936,7 @@ function toggleEdit(on) {
   drawStageMarks();
   setStatus(
     want
-      ? `Editing ${state.stage.label}: drag a placemark to move it, right-click to delete, click the map to add · Ctrl+Z undo · E done`
+      ? `Editing ${state.stage.label}: click a placemark to change it, drag to move, right-click to delete, click the map to add · Ctrl+Z undo · E done`
       : ""
   );
 }
@@ -971,7 +988,7 @@ async function refreshOutline(o) {
     old.replaceWith(fresh);
     markSelected();
   }
-  $("save-kml").disabled = !state.outlines.some((x) => x.edited);
+  $("save").disabled = !state.outlines.some((x) => x.edited);
   $("revert").hidden = !o.edited;
 }
 
@@ -987,10 +1004,30 @@ async function revertStage() {
   await loadPreview();
 }
 
-async function saveKml() {
+async function afterSave(r, what) {
+  const label = state.stage && state.stage.label;
+  await openFile(r.file);
+  const o = label && state.outlines.find((x) => x.label === label);
+  if (o) await selectStage(o);
+  setStatus(`${what} ${r.path}` + (r.backup ? ` (the file as it was: ${r.backup})` : ""));
+}
+
+async function saveFile() {
+  if (!state.file || !state.outlines.some((x) => x.edited)) return;
   try {
-    const r = await api("save_kml");
-    if (r) setStatus(`Saved ${r.path}`);
+    const r = await api("save");
+    if (r.save_as) return saveAs();
+    await afterSave(r, "Saved");
+  } catch (e) {
+    reportError(e.message);
+  }
+}
+
+async function saveAs() {
+  if (!state.file) return;
+  try {
+    const r = await api("save_as");
+    if (r) await afterSave(r, "Saved as");
   } catch (e) {
     reportError(e.message);
   }
@@ -1087,37 +1124,64 @@ const TIMING_WORDS = [
   ["split", "1·2", TIMING_COLORS.split],
   ["finish", "F", TIMING_COLORS.finish],
 ];
-map.on("click", (e) => {
-  if (!state.edit || measure.on) return;
-  const at = snapToRoute(e.latlng, 30);
+// the placemark menu: timing badges, the main surfaces, the others in a list; for an existing placemark also
+// "delete". Used to add a placemark (a click on the map) and to change one (a click on it).
+function markMenu(at, title, pick, { current = null, onDelete = null } = {}) {
   const box = el("div", { className: "add-menu" });
-  const add = (word) => {
+  const choose = (word) => {
     map.closePopup();
-    editMarks((ms) => ms.push({ name: markName(word), lat: at.lat, lon: at.lng }));
+    pick(word);
   };
   const row1 = el("div", { className: "add-row" });
   for (const [word, text, color] of TIMING_WORDS) {
     const b = el("button", { className: "badge round", style: `background:${color}`, textContent: text, title: word });
-    b.onclick = () => add(word);
+    if (current === word) b.classList.add("current");
+    b.onclick = () => choose(word);
     row1.append(b);
   }
   const stop = el("button", { className: "badge stop", textContent: "STOP", title: "stop" });
-  stop.onclick = () => add("stop");
+  if (current === "stop") stop.classList.add("current");
+  stop.onclick = () => choose("stop");
   row1.append(stop);
   const row2 = el("div", { className: "add-row" });
   for (const s of ["TarmacSmooth", "GravelHard", "GravelFine"]) {
     const b = el("button", { className: "badge surface", textContent: abbrev(s), title: s });
-    b.onclick = () => add(s);
+    if (current === s) b.classList.add("current");
+    b.onclick = () => choose(s);
     row2.append(b);
   }
   const more = el("select", { title: "other surfaces" }, el("option", { value: "", textContent: "more…" }));
   for (const s of state.info.surfaces) {
-    if (!["TarmacSmooth", "GravelHard", "GravelFine"].includes(s.name)) more.append(el("option", { value: s.name, textContent: s.name }));
+    if (!["TarmacSmooth", "GravelHard", "GravelFine"].includes(s.name)) {
+      more.append(el("option", { value: s.name, textContent: s.name, selected: current === s.name }));
+    }
   }
-  more.onchange = () => more.value && add(more.value);
+  more.onchange = () => more.value && choose(more.value);
   row2.append(more);
-  box.append(el("div", { className: "muted", textContent: at === e.latlng ? "Add here:" : "Add on the route:" }), row1, row2);
+  box.append(el("div", { className: "muted", textContent: title }), row1, row2);
+  if (onDelete) {
+    const del = el("button", { className: "danger", textContent: "Delete" });
+    del.onclick = () => {
+      map.closePopup();
+      onDelete();
+    };
+    box.append(del);
+  }
   L.popup({ closeButton: true, autoPan: true }).setLatLng(at).setContent(box).openOn(map);
+}
+
+map.on("click", (e) => {
+  if (!state.edit || measure.on) return;
+  const at = snapToRoute(e.latlng, 30);
+  markMenu(at, at === e.latlng ? "Add here:" : "Add on the route:", (word) =>
+    editMarks((ms) => ms.push({ name: markName(word), lat: at.lat, lon: at.lng }))
+  );
+});
+
+document.addEventListener("contextmenu", (e) => {
+  if (state.info && state.info.debug) return;
+  if (e.target instanceof Element && e.target.closest("pre, input, select, textarea")) return;
+  e.preventDefault();
 });
 
 // --- wiring ---
@@ -1136,7 +1200,8 @@ window.addEventListener("pywebviewready", async () => {
     }
   };
   $("show-all").onclick = showAll;
-  $("save-kml").onclick = saveKml;
+  $("save").onclick = saveFile;
+  $("save-as").onclick = saveAs;
   $("edit").onclick = () => toggleEdit();
   $("revert").onclick = revertStage;
   $("show-toml").onclick = showToml;

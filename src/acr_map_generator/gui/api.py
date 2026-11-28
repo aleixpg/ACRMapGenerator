@@ -3,6 +3,7 @@ come back as {"error": message} so the page can show them."""
 
 from __future__ import annotations
 
+import os
 import traceback
 from pathlib import Path
 
@@ -74,6 +75,7 @@ class Api:
             ],
             "gravels": [n for n in SURFACES if n.startswith("Gravel")],
             "initial_file": self._initial,
+            "debug": os.environ.get("ACRMG_GUI_DEBUG") == "1",
         }
 
     @_safe
