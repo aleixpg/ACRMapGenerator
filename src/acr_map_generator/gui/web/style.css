@@ -187,3 +187,5 @@ div.measure-label { position: absolute; left: 0; bottom: 10px; transform: transl
 .colour-row { gap: 8px; font-size: 12px; }
 .colour-row label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
 .colour-row input[type="color"], input.stage-colour { width: 22px; height: 16px; padding: 0; border: 1px solid var(--line); border-radius: 3px; background: none; cursor: pointer; flex: none; }
+input.rename { font: inherit; font-weight: 600; width: 100%; min-width: 0; padding: 0 4px; border: 1px solid var(--accent);
+  border-radius: 3px; background: var(--panel); color: var(--text); }

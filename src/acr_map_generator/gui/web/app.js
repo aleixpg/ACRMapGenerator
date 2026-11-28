@@ -273,6 +273,10 @@ document.addEventListener("keydown", (e) => {
   else if (!e.repeat && k === "d") measure.toggle();
   else if (!e.repeat && k === "e") toggleEdit();
   else if (!e.repeat && k === "l") toggleLine();
+  else if (!e.repeat && e.key === "F2" && state.stage) {
+    e.preventDefault();
+    startRename(state.stage);
+  }
   else if (k === "escape" && (measure.on || measure.points.length)) measure.escape();
   else if (k === "backspace" && measure.on) {
     e.preventDefault();
@@ -310,6 +314,58 @@ function saveView() {
     localStorage.setItem("acrmg.view", JSON.stringify(view));
   } catch (_) {}
 }
+// a stage's name as shown: its new name when renamed, else the file's
+function shown(o) {
+  return (o && (o.name || o.label)) || "";
+}
+
+// the stage's name in the tree; double-click (or F2 on the selected stage) to rename it
+function stageName(o) {
+  const span = el("span", { className: "name", textContent: shown(o), title: "double-click to rename" });
+  span.ondblclick = (e) => {
+    e.stopPropagation();
+    startRename(o, span);
+  };
+  return span;
+}
+
+function startRename(o, span) {
+  span = span || $("tree").querySelector(`li[data-label="${CSS.escape(o.label)}"] .node.stage .name`);
+  if (!span) return;
+  const input = el("input", { className: "rename", value: shown(o) });
+  let done = false;
+  const finish = async (keep) => {
+    if (done) return;
+    done = true;
+    const name = input.value.trim();
+    if (keep && name && name !== shown(o)) {
+      try {
+        await api("rename", o.label, name);
+        await refreshOutline(o);
+        drawOverview();
+        if (state.stage === o) {
+          $("stage-title").textContent = shown(o);
+          await loadPreview(); // the stage file id may have changed
+        }
+        return;
+      } catch (e) {
+        reportError(e.message);
+      }
+    }
+    input.replaceWith(span);
+  };
+  input.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") finish(true);
+    else if (e.key === "Escape") finish(false);
+  };
+  input.onblur = () => finish(true);
+  input.onclick = (e) => e.stopPropagation();
+  span.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
 function stageColor(o) {
   if (view.oneColour) return view.colour;
   return o.color || STAGE_COLORS[state.outlines.indexOf(o) % STAGE_COLORS.length];
@@ -475,16 +531,16 @@ async function matchAll() {
   for (let i = 0; i < todo.length; i++) {
     if (run !== state.matching) return;
     const o = todo[i];
-    if (!state.stage) setStatus(`Matching all stages to OSM roads: ${i + 1}/${todo.length} (${o.label})…`);
+    if (!state.stage) setStatus(`Matching all stages to OSM roads: ${i + 1}/${todo.length} (${shown(o)})…`);
     try {
       const p = await api("preview", o.label, state.opts);
       state.matched[o.label] = p.route;
       if (run === state.matching) drawOverview();
     } catch (e) {
-      reportError(`${o.label}: ${e.message}`);
+      reportError(`${shown(o)}: ${e.message}`);
     }
   }
-  if (run === state.matching && !state.stage) setStatus("");
+  if (run === state.matching && !state.stage && $("status").textContent.startsWith("Matching all")) setStatus("");
 }
 
 function buildTree() {
@@ -521,7 +577,7 @@ function stageNode(o) {
     twisty,
     box,
     stageSwatch(o),
-    el("span", { className: "name", textContent: o.label }),
+    stageName(o),
     el("span", { className: "info", textContent: `${o.edited ? "edited · " : ""}${km(o.length_km)}${o.exists ? " · ✎" : ""}` })
   );
   twisty.onclick = (e) => {
@@ -601,19 +657,19 @@ function drawOverview() {
       opacity: state.stage && !selected ? 0.35 : 0.9,
       dashArray: onRoads ? null : "6 6",
     })
-      .bindTooltip(`${o.label} · ${km(o.length_km)}${onRoads ? "" : " (as drawn; matching to OSM roads…)"}`, { sticky: true })
+      .bindTooltip(`${shown(o)} · ${km(o.length_km)}${onRoads ? "" : " (as drawn; matching to OSM roads…)"}`, { sticky: true })
       .on("click", () => !measure.on && !state.edit && !state.lineEdit && selectStage(o))
       .addTo(layers.overview);
     if (!state.stage) {
       for (const m of o.marks.filter((x) => x.timing === "start" || x.timing === "finish")) {
-        mapBadge(m, null, { title: `${o.label}: ${m.name}` }).addTo(layers.overview);
+        mapBadge(m, null, { title: `${shown(o)}: ${m.name}` }).addTo(layers.overview);
       }
     }
     if (!state.stage) {
       const mid = o.trace[Math.floor(o.trace.length / 2)];
       L.tooltip({ permanent: true, direction: "center", className: "mark-label" })
         .setLatLng(ll(mid))
-        .setContent(o.label)
+        .setContent(shown(o))
         .addTo(layers.overview);
     }
     line.bringToBack();
@@ -663,9 +719,9 @@ async function selectStage(o) {
 
 async function loadPreview() {
   const o = state.stage;
-  setStatus(`Matching ${o.label} to OSM roads… (the first time downloads them: up to a minute)`);
+  setStatus(`Matching ${shown(o)} to OSM roads… (the first time downloads them: up to a minute)`);
   $("stage-box").hidden = false;
-  $("stage-title").textContent = o.label;
+  $("stage-title").textContent = shown(o);
   stageMeta([["file", `stages/${o.stage_id}.toml`], ["route", "matching to OSM roads…"]]);
   $("errors").replaceChildren();
   pollLog(true);
@@ -738,7 +794,7 @@ function render(p) {
   $("stage-box").hidden = false;
   $("revert").hidden = !(state.stage && state.stage.edited);
   $("written").textContent = "";
-  $("stage-title").textContent = p.label;
+  $("stage-title").textContent = shown(state.stage);
   const timedKm = (() => {
     const s = p.marks.find((m) => m.timing === "start"), f = p.marks.find((m) => m.timing === "finish");
     return s && f ? km(f.km - s.km) : null;
@@ -1022,7 +1078,7 @@ async function refreshOutline(o) {
 
 async function revertStage() {
   const o = state.stage;
-  if (!o || !confirm(`Forget the edits of ${o.label} and use the file's placemarks again?`)) return;
+  if (!o || !confirm(`Forget the edits of ${shown(o)} and use the file's placemarks again?`)) return;
   await api("revert", o.label);
   state.undo[o.label] = [];
   await refreshOutline(o);
@@ -1033,9 +1089,9 @@ async function revertStage() {
 }
 
 async function afterSave(r, what) {
-  const label = state.stage && state.stage.label;
+  const name = state.stage && shown(state.stage); // a renamed stage is found by its new name
   await openFile(r.file);
-  const o = label && state.outlines.find((x) => x.label === label);
+  const o = name && state.outlines.find((x) => x.label === name);
   if (o) await selectStage(o);
   setStatus(`${what} ${r.path}` + (r.backup ? ` (the file as it was: ${r.backup})` : ""));
 }
