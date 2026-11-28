@@ -21,7 +21,22 @@ def main() -> None:
         "ACR Map Generator", str(WEB / "index.html"), js_api=api, width=1400, height=900, min_size=(900, 600)
     )
     api._window = window
-    webview.start(http_server=True, debug=os.environ.get("ACRMG_GUI_DEBUG") == "1")
+    webview.start(
+        http_server=True,
+        debug=os.environ.get("ACRMG_GUI_DEBUG") == "1",
+        private_mode=False,  # keeps per-viewer settings (panel width) between runs
+        storage_path=str(storage_dir()),  # the app's own browser data: not shared with other WebView2 windows
+    )
+
+
+def storage_dir() -> Path:
+    """The window's browser data folder: %LOCALAPPDATA%/ACRMapGenerator/webview (ACRMG_GUI_STORAGE overrides)."""
+    if os.environ.get("ACRMG_GUI_STORAGE"):
+        return Path(os.environ["ACRMG_GUI_STORAGE"])
+    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
+    path = base / "ACRMapGenerator" / "webview"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 if __name__ == "__main__":
