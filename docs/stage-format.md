@@ -181,16 +181,21 @@ Surfaces are ACR's registered physical materials (`PM_Surface<name>`), named as 
 `src/acr_map_generator/core/surfaces.py`; which stock stages use which, and every material in the game, are on the
 wiki page [Surfaces](https://github.com/icq4ever/ACRMapGenerator/wiki/Surfaces).
 
-| Value | Menu category | Co-driver call | Used by the stock stages |
-|---|---|---|---|
-| `TarmacSmooth` | Tarmac | `OnAsphalt` | Alsace, Monte Carlo, the tarmac stretch of Greece Elatia |
-| `GravelHard` | Gravel | `OnGravel` | Wales (Hafren North, Hafren South) |
-| `GravelFine` | Gravel | `OnGravel` | Greece (Elatia, Loutraki) |
-| `Concrete`, `Cobblestones` | Tarmac | `OnConcrete`, `OnAsphalt` | none as a road |
-| `Sand`, `Rock`, `Grass`, `GrassGreece`, `GrassWales`, `GrassFinland` | Gravel | `OnGravel` | off the road (Rock: Greece Loutraki) |
-| `SnowSweden`, `DeepSnowSweden`, `SnowBankSweden`, `DeepSnowLivigno`, `IceLivigno` | Snow | `OnSnow` / `OnIce` | Sweden (Fredriksberg) |
+| Value | Menu category | Co-driver call | Used by the stock stages | For a road |
+|---|---|---|---|---|
+| `TarmacSmooth` | Tarmac | `OnAsphalt` | Alsace, Monte Carlo, the tarmac stretch of Greece Elatia | yes |
+| `GravelHard` | Gravel | `OnGravel` | Wales (Hafren North, Hafren South) | yes |
+| `GravelFine` | Gravel | `OnGravel` | Greece (Elatia, Loutraki) | yes |
+| `Rock` | Gravel | `OnGravel` | off the road (Greece Loutraki) | yes (a gravel-type surface) |
+| `SnowSweden`, `DeepSnowSweden`, `SnowBankSweden`, `DeepSnowLivigno`, `IceLivigno` | Snow | `OnSnow` / `OnIce` | Sweden (Fredriksberg) | yes |
+| `Concrete` | Tarmac | `OnConcrete` | none | short stretches only: the game treats it as a kerb (vibration, double tyre wear) |
+| `Cobblestones` | Tarmac | `OnAsphalt` | none | experimental: looks unfinished in 0.7 (snow surface type, snow dirt) |
+| `Grass`, `GrassGreece`, `GrassWales`, `GrassFinland`, `Sand` | Gravel | `OnGravel` | off the road (verges, fields) | no: marked "not a valid track" in the game |
 
 For a gravel road choose by the stock stage it is like: Welsh forest roads → `GravelHard`, Greek roads → `GravelFine`.
+`GravelHard` has a little more grip (0.77 dry against 0.74) and is firmer; `GravelFine` rolls heavier. The settings
+of every surface, as read from the game: wiki page
+[Surfaces](https://github.com/icq4ever/ACRMapGenerator/wiki/Surfaces#material-settings).
 
 ### `[timing]`
 
