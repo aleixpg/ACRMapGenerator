@@ -99,11 +99,25 @@ class RoadGraph:
         i = int(d.argmin())
         return (float(self.candidates[i, 0]), float(self.candidates[i, 1])), float(d[i])
 
-    def route(self, nodes: list[Node]) -> list[Node]:
-        """Cheapest path through the given graph nodes in order."""
+    def place(self, x: float, y: float) -> Node:
+        """A "line" waypoint: the road node it is on (within EXACT_SNAP_M), else the point itself."""
+        d = np.hypot(self.nodes[:, 0] - x, self.nodes[:, 1] - y)
+        i = int(d.argmin())
+        if d[i] <= EXACT_SNAP_M:
+            return (float(self.nodes[i, 0]), float(self.nodes[i, 1]))
+        return _key(x, y)
+
+    def route(self, nodes: list[Node], links: list[str] | None = None) -> list[Node]:
+        """Path through the waypoints in order: cheapest along the roads, or a straight line to a "line" one."""
+        links = links or ["road"] * len(nodes)
         path: list[Node] = [nodes[0]]
-        for a, b in zip(nodes, nodes[1:]):
-            path += _dijkstra(self.adj, a, b)[1:]
+        for a, b, link in zip(nodes, nodes[1:], links[1:]):
+            if link == "line":
+                path.append(b)
+            elif a not in self.adj or b not in self.adj:
+                raise RuntimeError('a road waypoint must follow a waypoint on a road (use link = "line")')
+            else:
+                path += _dijkstra(self.adj, a, b)[1:]
         return path
 
 
@@ -121,13 +135,18 @@ def build_route(stage: Stage) -> Path:
     snapped: list[Node] = []
     snaps = []
     for w in stage.waypoints:
-        node, d = graph.snap(*t.transform(w.lon, w.lat))
+        x, y = t.transform(w.lon, w.lat)
+        if w.link == "line":  # used where it is (a stretch OSM has no road for)
+            node = graph.place(x, y)
+            d = float(np.hypot(node[0] - x, node[1] - y))
+        else:
+            node, d = graph.snap(x, y)
         snapped.append(node)
         snaps.append({"waypoint": w.name, "snap_m": round(d, 1)})
         flag = "  <-- check waypoint" if d > SNAP_WARN_M else ""
         print(f"  snap {w.name}: {d:.1f} m{flag}")
 
-    path = graph.route(snapped)
+    path = graph.route(snapped, [w.link for w in stage.waypoints])
 
     xy = np.array(path)
     length = float(np.hypot(*np.diff(xy, axis=0).T).sum())

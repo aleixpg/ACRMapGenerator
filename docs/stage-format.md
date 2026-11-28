@@ -167,7 +167,7 @@ Where the route came from: `file` (file name only, never a local path), `line` (
 | `roads` | OSM `ref`s the route follows, preferred by the router |
 | `length_km` | optional published timed length (start to finish); the route step prints the difference |
 | `surface` | surface at the line start: `TarmacSmooth`, `GravelHard` or `GravelFine` |
-| `[[route.waypoints]]` | `name`, `lat`, `lon`. In driving order: the line start, junctions where the route could go another way, the line end |
+| `[[route.waypoints]]` | `name`, `lat`, `lon`, `link`. In driving order: the line start, junctions where the route could go another way, the line end. `link = "road"` (default): snapped to an OSM road node and reached along OSM roads. `link = "line"`: used where it is and reached by a straight line, for stretches OSM has no road for (the LiDAR centreline step still finds the road there) |
 | `[[route.surfaces]]` | `surface`, `lat`, `lon`, `note`: the surface **from this point on**, until the next change |
 
 The route runs from the **line start**, where the road begins in the game, to the **line end**. The road before
