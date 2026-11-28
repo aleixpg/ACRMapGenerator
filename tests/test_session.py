@@ -260,13 +260,3 @@ def test_add_a_new_stage_and_save(tmp_path):
     s.add_stage("SS3 Gone", line)
     s.remove_stage("SS3 Gone")
     assert [st.label for st in s.stages] == ["SS1 Test", "SS2 Return"] and s.edited == []
-
-
-def test_a_drawn_stage_credits_openstreetmap(tmp_path):
-    from acr_map_generator.core.kml_edit import OSM_LINE_CREDIT
-
-    kml, roads = _files(tmp_path)
-    s = Session(kml, roads_file=roads)
-    s.add_stage("SS2 Drawn", [[float(v) for v in _ll(x, 0).split(",")] for x in (0, 1000, 2000)])
-    s.save()
-    assert OSM_LINE_CREDIT in kml.read_text(encoding="utf-8")

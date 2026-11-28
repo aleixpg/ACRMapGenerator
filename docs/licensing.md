@@ -12,8 +12,8 @@ What applies to this repository and to stages built with it. This is a summary, 
 | Documentation (`docs/`, README) | MIT OR Apache-2.0, like the code |
 
 A route file saved from the GUI with a stage drawn there (or a line extended along the roads) holds OpenStreetMap
-road geometry, so it is ODbL data too: share it under ODbL with "© OpenStreetMap contributors". A drawn stage's
-folder says so in its description. A line you draw by hand (e.g. in Google Earth) is your own.
+road geometry, so it is ODbL data too: share it under ODbL with "© OpenStreetMap contributors". A line you draw
+by hand (e.g. in Google Earth) is your own.
 
 The licence of a program does not cover what it produces. Stages built with this tool carry the obligations of
 their **source data** and of the **stage definition** they were built from.
