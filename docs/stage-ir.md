@@ -33,13 +33,17 @@ per point, `timing` (type, gate, distance), optional `triggers`, and `collision`
 | `objects` | `null` for now |
 | `triggers` | the stop zone when the stage file has a `[timing] stop`: one `VehicleBox` named `EndSequenceTriggerBox` (position, forward, `size_whl`); empty otherwise |
 
-Surface codes and ACR physical materials (codes as in acr-extrastages `config/surface-map.toml`):
+Surface codes and ACR physical materials (the table is `src/acr_map_generator/core/surfaces.py`). The mesh
+material of a road stretch is `road_<surface>`. The surfaces the first stages used keep the DR2-style codes of
+acr-extrastages `config/surface-map.toml`; every other surface uses its name as the code. The builder takes each
+mesh's `acr_asset_path` from the IR, so it needs no table of its own for these.
 
 | Mesh material | Code | ACR physical material |
 |---|---|---|
-| road_asphalt | `TSD+` | PM_SurfaceTarmacSmooth |
-| road_gravel | `GD0+` | PM_SurfaceGravelHard |
-| road_gravel_loose | `GM0+` | PM_SurfaceGravelFine |
+| road_TarmacSmooth | `TSD+` | PM_SurfaceTarmacSmooth |
+| road_GravelHard | `GD0+` | PM_SurfaceGravelHard |
+| road_GravelFine | `GM0+` | PM_SurfaceGravelFine |
+| road_<other surface>, e.g. road_SnowSweden | the name, e.g. `SnowSweden` | PM_Surface<name>, e.g. PM_SurfaceSnowSweden |
 | verge | `DB0+` | PM_SurfaceGravelHard |
 | terrain | `GRS+` | PM_SurfaceGrass |
 
@@ -48,7 +52,7 @@ Override per stage in `[export.stage_ir] surfaces`. The builder rejects material
 Extensions (ignored by the builder, kept for the record and later use):
 - `structures`: bridged spans on the road.
 - `surface_segments`: road surface per stretch, on the gate-distance scale and from the start line. `surface` is the
-  ACR material name (`TarmacSmooth`, `GravelHard`, `GravelFine`).
+  ACR surface name (`TarmacSmooth`, `GravelHard`, `GravelFine`, ...).
 - `surface_mix`: percent of the timed length per ACR menu category, e.g. `{"Tarmac": 76, "Gravel": 24}`.
 - `location.surface`: the menu category (`[location] surface`, or the longest one).
 - `validation`: max grade between gates, steep steps (> 20%), start-line grade and width, CCW ratio.

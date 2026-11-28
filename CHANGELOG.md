@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Road surfaces: every registered ACR surface a road can be made of can be used in a stage file (16, e.g.
+  `SnowSweden`, `IceLivigno`, `Concrete`, `Cobblestones`, `Sand`), not just `TarmacSmooth`, `GravelHard`,
+  `GravelFine`. One table (`core/surfaces.py`) gives each surface's menu category, co-driver call and IR code;
+  the importer, the CLI, the exports and the check view use it.
 - `import-route --all <file>`: one route file is one location, each folder one stage. Every stage is imported as
   `stages/<location>_<code>.toml`; new stage files get `[location]` from the file's document name (or
   `--location`, `--prefix`, `--country`; France is recognised from the position). Lines without placemarks
@@ -33,6 +37,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Surfaces: the terrain mesh's road materials are named `road_<surface>` (`road_TarmacSmooth`, was
+  `road_asphalt`). The IR codes of the first three surfaces (`TSD+`, `GD0+`, `GM0+`) are unchanged.
+- Docs: the stock-stage examples for the gravels were swapped. From the game files (0.7): Wales uses `GravelHard`,
+  Greece `GravelFine`; no stock stage uses `Concrete` as a road.
 - New stage file format `acrmg/stage` version 1, our own and modelled on ACR's tables (`docs/stage-format.md`):
   `[location]` (menu location, country, surface category), `[stage]` (menu name), `[event]`, `[source]`,
   `[timing]` (start, two splits, finish, stop as points), route from the line start (run-up included) to the line

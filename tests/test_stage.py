@@ -5,6 +5,7 @@ from pyproj import Transformer
 from acr_map_generator.core.area import Area
 from acr_map_generator.core.placement import PlacementError, place_timing
 from acr_map_generator.core.stage import TEMPLATE, Stage, StageError, parse_stage
+from acr_map_generator.core.surfaces import SURFACES, code_materials, mesh_codes
 
 VALID = """
 schema = "acrmg/stage"
@@ -120,6 +121,29 @@ def test_surface_changes_from_here_on():
     assert edges == [pytest.approx(1000, abs=1.01), pytest.approx(2000, abs=1.01)]
     menu = st.menu_surface(runs)
     assert menu["category"] == "Tarmac" and menu["mix_pct"] == {"Tarmac": 67, "Gravel": 33}
+    # Concrete counts as tarmac in the menu and has its own road material
+    st = _stage(_change(1000, "Concrete"))
+    runs = st.surface_runs(0.0, 3000.0, CL, S)
+    assert [r["surface"] for r in runs] == ["TarmacSmooth", "Concrete"]
+    assert st.menu_surface(runs)["mix_pct"] == {"Tarmac": 100}
+    st = _stage(_change(1000, "SnowSweden"))
+    runs = st.surface_runs(0.0, 3000.0, CL, S)
+    assert st.menu_surface(runs)["mix_pct"] == {"Snow": 67, "Tarmac": 33}
+
+
+def test_surface_table_is_consistent():
+    codes, pms = mesh_codes(), code_materials()
+    for name, s in SURFACES.items():
+        assert codes[s.mesh_material] == s.code and pms[s.code] == f"PM_Surface{name}"
+    # the first stages' codes stay (the builder's configs use them)
+    assert (SURFACES["TarmacSmooth"].code, SURFACES["GravelHard"].code, SURFACES["GravelFine"].code) == (
+        "TSD+",
+        "GD0+",
+        "GM0+",
+    )
+    assert codes["verge"] == "DB0+" and pms["GRS+"] == "PM_SurfaceGrass"
+    assert len(set(codes.values())) == len(codes)  # one code per mesh material
+    assert {s.call for s in SURFACES.values()} <= {"OnAsphalt", "OnConcrete", "OnGravel", "OnSnow", "OnIce"}
 
 
 def test_surface_change_off_the_road_rejected():

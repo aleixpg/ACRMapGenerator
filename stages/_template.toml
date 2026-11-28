@@ -36,7 +36,7 @@ note = ""
 [route]
 roads = []                # road refs the route follows, in order, e.g. ["D 343", "D 43"] (OSM `ref`)
 # length_km = 0.0         # published timed length (start to finish); the route step reports the difference
-surface = "GravelHard"    # surface at the line start: TarmacSmooth, GravelHard or GravelFine (ACR materials)
+surface = "GravelHard"    # surface at the line start: TarmacSmooth, GravelHard (like Wales), GravelFine (like Greece), ...
 
 # Waypoints in driving order: the line start (where the road begins, 80+ m before the start line), any junction
 # where the route could go another way, and the line end (15+ m after the stop). They snap to OSM road nodes.

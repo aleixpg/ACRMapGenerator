@@ -61,8 +61,9 @@ styles are ignored. Files over 64 MB are refused.
   | `finish`, `ff` (`arrivée`) | flying finish |
   | `stop`, `stop control` | stop zone |
   | `TarmacSmooth` | tarmac from here on |
-  | `GravelHard` | hard-packed gravel from here on (like Greece) |
-  | `GravelFine` | fine gravel from here on (like Wales) |
+  | `GravelHard` | gravel from here on (like Wales) |
+  | `GravelFine` | fine gravel from here on (like Greece) |
+  | any other surface of [stage-format.md](stage-format.md) (`SnowSweden`, `Concrete`, ...) | that surface from here on |
 
   Surface names are exactly the stage file's (ACR's physical materials); there are no aliases such as `tarmac` or
   `loose`.

@@ -27,7 +27,8 @@ from scipy.spatial import cKDTree
 from ..core import manifest
 from ..core.placement import TimingPlan, place_timing
 from ..core.raster import load_terrain
-from ..core.stage import ROAD_MATERIAL, Stage, road_names
+from ..core.stage import Stage
+from ..core.surfaces import SURFACES, code_materials, mesh_codes
 from . import menu_images
 from .gltf import write_glb
 from .ground_bake import write_ground_bake
@@ -55,21 +56,8 @@ START_SEARCH = 1000.0  # m searched forward from the requested start
 PM = "/Game/Data/Gameplay/PhysicalMaterials/"
 # Mesh material -> IR surface code -> ACR physical material. Codes and materials as in acr-extrastages
 # config/surface-map.toml (the builder accepts only materials registered in DA_PhysMaterialsMappingCommon).
-DEFAULT_SURFACES = {
-    "road_asphalt": "TSD+",
-    "road_gravel": "GD0+",
-    "road_gravel_loose": "GM0+",
-    "verge": "DB0+",
-    "terrain": "GRS+",
-}
-CODE_TO_PM = {
-    "TSD+": "PM_SurfaceTarmacSmooth",
-    "GD0+": "PM_SurfaceGravelHard",
-    "GM0+": "PM_SurfaceGravelFine",
-    "DB0+": "PM_SurfaceGravelHard",
-    "GRS+": "PM_SurfaceGrass",
-    "ROK+": "PM_SurfaceRock",
-}
+DEFAULT_SURFACES = mesh_codes()  # terrain-mesh material -> IR surface code (core/surfaces.py)
+CODE_TO_PM = code_materials()  # IR surface code -> ACR physical material
 
 
 def _to_ir(v: np.ndarray) -> np.ndarray:
@@ -256,7 +244,7 @@ def export_stage_ir(
         if r["to_m"] > start and r["from_m"] < finish
     ]
     menu_surface = stage.menu_surface(timed)  # ACR menu category and mix over the timed length
-    surface = road_names(stage.surface_at(s, cl[:, :2], s))  # per centreline vertex (mixed stages)
+    surface = stage.surface_at(s, cl[:, :2], s)  # per centreline vertex (mixed stages)
     tiles = build_tiles(
         dtm, frame, st[:, :2], hw, surface, zcorr, road_z=cl[:, 2], crossfall=cf, verbose=False, zones=ZONES_LIGHT
     )
@@ -414,7 +402,7 @@ def export_stage_ir(
                 "from": round(r["from_m"] - s0, 1),
                 "to": round(r["to_m"] - s0, 1),
                 "surface": r["surface"],  # ACR physical material name (PM_Surface<surface>)
-                "code": surfaces[ROAD_MATERIAL[r["surface"]]],
+                "code": surfaces[SURFACES[r["surface"]].mesh_material],
                 "from_start_m": round(max(r["from_m"], start) - start, 1),
                 "to_start_m": round(min(r["to_m"], finish) - start, 1),
             }

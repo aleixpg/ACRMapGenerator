@@ -21,6 +21,7 @@ import json
 from . import pipeline
 from .core import registry
 from .core.stage import StageError, list_stages, load_stage, new_stage
+from .core.surfaces import SURFACE_NAMES
 
 
 def _print_event(e: dict) -> None:
@@ -182,7 +183,7 @@ def main() -> None:
     p.add_argument("--reverse", action="store_true", help="drive the line the other way")
     p.add_argument(
         "--surface",
-        choices=["TarmacSmooth", "GravelHard", "GravelFine"],
+        choices=SURFACE_NAMES,
         help="surface at the line start when no surface placemark is there (default GravelHard)",
     )
     p.add_argument("--crs", help="working CRS for a new stage, e.g. EPSG:2154 (default: from the location)")

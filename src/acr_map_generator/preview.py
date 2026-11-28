@@ -105,7 +105,17 @@ def render_preview(
     return out
 
 
+# route colours in the check view: the three common surfaces, then one colour per menu category
 SURFACE_COLORS = {"TarmacSmooth": "#4fd1ff", "GravelHard": "#e8d080", "GravelFine": "#ffb000"}
+CATEGORY_COLORS = {"Tarmac": "#9fb6ff", "Gravel": "#c98a3d", "Snow": "#f2f7ff"}
+
+
+def surface_color(name: str) -> str:
+    from .core.surfaces import SURFACES
+
+    if name in SURFACE_COLORS:
+        return SURFACE_COLORS[name]
+    return CATEGORY_COLORS.get(SURFACES[name].category, "#2e7dff") if name in SURFACES else "#2e7dff"
 
 
 def _aerial(crs: str, bbox: tuple[float, float, float, float], px: int = 2000):
@@ -175,7 +185,7 @@ def render_import(
         if style in ("runup", "runout"):
             ax.plot(xy[:, 0], xy[:, 1], color=ink, lw=2, ls=(0, (3, 2)), path_effects=halo, zorder=3)
         else:
-            c = SURFACE_COLORS.get(style, "#2e7dff")
+            c = surface_color(style)
             ax.plot(xy[:, 0], xy[:, 1], color=c, lw=3.2, path_effects=halo, zorder=4)
         legend.append(style)
     ax.plot(trace_xy[:, 0], trace_xy[:, 1], color="#ff3b30", lw=1.0, ls="--", alpha=0.9, zorder=5)
@@ -184,7 +194,7 @@ def render_import(
         ax.plot(x, y, "o", color="#111111", ms=6, mec="white", mew=1.5, zorder=6)
     placed = []
     for m in marks or []:
-        c = MARK_COLORS.get(m["kind"], SURFACE_COLORS.get(m.get("surface", ""), "#ffb000"))
+        c = MARK_COLORS.get(m["kind"], surface_color(m.get("surface", "")) if m.get("surface") else "#ffb000")
         q = np.asarray(m["xy"], dtype=float)
         ax.plot(*q, "o", ms=9, color=c, mec="white", mew=2, zorder=7)
         near = any(np.hypot(*(q - p)) < max(w, h) / 25 for p in placed)  # a neighbour is labelled on the right
@@ -211,7 +221,7 @@ def render_import(
         if style in ("runup", "runout"):
             handles.append(Line2D([], [], color=ink if rgb is None else "black", lw=2, ls=(0, (3, 2)), label=label))
         else:
-            handles.append(Line2D([], [], color=SURFACE_COLORS.get(style, "#2e7dff"), lw=3.2, label=label))
+            handles.append(Line2D([], [], color=surface_color(style), lw=3.2, label=label))
     handles.append(Line2D([], [], color="#ff3b30", lw=1.0, ls="--", label="drawn line"))
     for kind, label in (("start", "start / finish / stop"), ("split", "split")):
         if any(m["kind"] == kind for m in marks or []):

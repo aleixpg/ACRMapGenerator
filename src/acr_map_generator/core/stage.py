@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from pyproj import Transformer
 
 from .area import PROJECT_ROOT, Area
+from .surfaces import SURFACE_NAMES, SURFACES
 
 STAGES_DIR = PROJECT_ROOT / "stages"
 TEMPLATE = STAGES_DIR / "_template.toml"
@@ -45,20 +46,11 @@ class Waypoint(_Strict):
     link: Literal["road", "line"] = "road"
 
 
-# Road surfaces, named as ACR's physical materials (PM_Surface<name>)
-Surface = Literal["TarmacSmooth", "GravelHard", "GravelFine"]
+# Road surfaces, named as ACR's physical materials (PM_Surface<name>); the table is core/surfaces.py
+Surface = Literal[SURFACE_NAMES]
 # ACR's menu surface categories (DT_TracksLocations SurfaceTypesData)
 Category = Literal["Gravel", "Tarmac", "Snow"]
-CATEGORY = {"TarmacSmooth": "Tarmac", "GravelHard": "Gravel", "GravelFine": "Gravel"}
-# terrain-mesh road material per surface (export/terrain_mesh.py, export.stage_ir.surfaces)
-ROAD_MATERIAL = {"TarmacSmooth": "road_asphalt", "GravelHard": "road_gravel", "GravelFine": "road_gravel_loose"}
-
-
-def road_names(surfaces):
-    """Terrain-mesh surface names (road_<name> materials) for ACR surface names, element-wise."""
-    import numpy as np
-
-    return np.array([ROAD_MATERIAL[x].removeprefix("road_") for x in np.atleast_1d(surfaces)], dtype=object)
+CATEGORY = {name: s.category for name, s in SURFACES.items()}
 
 
 class Point(_Strict):
