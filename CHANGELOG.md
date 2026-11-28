@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `import-route --all <file>`: one route file is one location, each folder one stage. Every stage is imported as
+  `stages/<location>_<code>.toml`; new stage files get `[location]` from the file's document name (or
+  `--location`, `--prefix`, `--country`; France is recognised from the position). Lines without placemarks
+  (liaisons) are skipped. Lines with the same name in different folders (e.g. `route`) are separate stages.
 - import-route is forgiving: a stretch with no OSM road is followed as drawn (`link = "line"` waypoints, also
   understood by the route step); a short run-up or end is extended along the road; one split is ignored. It stops
   only where it cannot tell what was meant. Lines that cross themselves or pass a junction twice keep their loops

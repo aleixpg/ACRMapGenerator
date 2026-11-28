@@ -2,6 +2,7 @@
 
 acr-map-generator new <id>                   create stages/<id>.toml from the template
 acr-map-generator import-route <id> <file> [--pick CODE | --points] [--reverse] [--surface S] [--dry-run]
+acr-map-generator import-route --all <file> [--location NAME] [--prefix ID]   every stage (folder) of a file
                                              route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file
 acr-map-generator validate <id>              check a stage file
 acr-map-generator build <id> [--to STEP] [--only STEP] [--force]
@@ -42,26 +43,34 @@ def cmd_new(args: argparse.Namespace) -> None:
 
 def cmd_import_route(args: argparse.Namespace) -> None:
     from .core.trace import TraceError
-    from .process.route_import import RouteImportError, import_route
+    from .process.route_import import RouteImportError, import_all, import_route
 
+    kw = dict(
+        use_points=args.points,
+        reverse=args.reverse,
+        surface=args.surface,
+        crs=args.crs,
+        roads_file=args.roads,
+        dry_run=args.dry_run,
+    )
     try:
-        res = import_route(
-            args.stage,
-            args.file,
-            pick=args.pick,
-            use_points=args.points,
-            reverse=args.reverse,
-            surface=args.surface,
-            crs=args.crs,
-            roads_file=args.roads,
-            dry_run=args.dry_run,
-        )
+        if args.all:
+            if len(args.args) != 1:
+                raise StageError("with --all give only the file: import-route --all <file>")
+            results = import_all(args.args[0], location=args.location, prefix=args.prefix, country=args.country, **kw)
+        else:
+            if len(args.args) != 2:
+                raise StageError("give the stage id and the file: import-route <id> <file> (or --all <file>)")
+            stage, file = args.args
+            loc = {k: v for k, v in (("name", args.location), ("country", args.country)) if v}
+            results = [import_route(stage, file, pick=args.pick, location=loc or None, **kw)]
     except (TraceError, RouteImportError, StageError) as e:
         print(f"import-route: {e}")
         raise SystemExit(1) from None
     if args.dry_run:
-        print(f"--- {res.stage_path.name} (not written) ---")
-        print(res.text)
+        for res in results:
+            print(f"--- {res.stage_path.name} (not written) ---")
+            print(res.text)
 
 
 def cmd_validate(args: argparse.Namespace) -> None:
@@ -155,8 +164,16 @@ def main() -> None:
     p = sub.add_parser(
         "import-route", help="a stage's route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file"
     )
-    p.add_argument("stage", help="stage id (a new stage file is made from the template)")
-    p.add_argument("file", help="trace file: .gpx, .kml, .kmz, .geojson or .json")
+    p.add_argument(
+        "args",
+        nargs="+",
+        metavar="[ID] FILE",
+        help="stage id and route file (.kml, .kmz, .gpx, .geojson); with --all only the file",
+    )
+    p.add_argument("--all", action="store_true", help="every stage of the file (one per folder), as <location>_<code>")
+    p.add_argument("--location", help="location name for new stage files (default with --all: the file's own name)")
+    p.add_argument("--prefix", help="with --all: stage id prefix (default: the location name as an id)")
+    p.add_argument("--country", help="ISO country for new stage files (default: from the position where possible)")
     g = p.add_mutually_exclusive_group()
     g.add_argument(
         "--pick", "--line", dest="pick", help="stage line when the file has several: stage code, name or number"

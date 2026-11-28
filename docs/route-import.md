@@ -7,10 +7,26 @@ in [stage-format.md](stage-format.md), with an example from route file to stage 
 ([`examples/lozere_maurines.kml`](../examples/lozere_maurines.kml) → [`stages/lozere_maurines.toml`](../stages/lozere_maurines.toml)).
 
 ```
-uv run acr-map-generator import-route my_stage rally.kml --pick SS1    # new stage from the template, or update one
-uv run acr-map-generator import-route my_stage rally.kml --pick SS1 --dry-run   # print the stage file, write nothing
-uv run acr-map-generator build my_stage --to route                    # the route step re-checks the waypoints
+uv run acr-map-generator import-route --all lozere.kml               # every stage of the file: stages/lozere_ss1.toml, ...
+uv run acr-map-generator import-route my_stage rally.kml --pick SS1    # one stage, into stages/my_stage.toml
+uv run acr-map-generator import-route --all lozere.kml --dry-run     # print the stage files, write nothing
+uv run acr-map-generator build lozere_ss1 --to route                  # the route step re-checks the waypoints
 ```
+
+**One file is one location, one folder is one stage**, as in the game's menu (a location such as Wales lists its
+stages):
+
+| Route file | Game | Example |
+|---|---|---|
+| the file (its document name) | location | `Lozère` |
+| a folder | stage | `SS1 Maurines`, `SS2 Col de ...` |
+| the line in the folder + its placemarks | route, timing, surfaces | `route`, `start`, `GravelFine` |
+
+`--all` imports every folder as `stages/<location>_<stage code>.toml` and fills in `[location]` of new stage files:
+the name from the file's document name (or `--location`), the id from that name (or `--prefix`), the country from
+the position where it can (France) or `--country`. A line without any placemark is taken for a liaison and skipped.
+Existing stage files keep their `[location]`, `[stage]` and the rest; only `[route]`, `[timing]` and `[source]` are
+replaced.
 
 ## Formats
 
@@ -137,6 +153,5 @@ redistributed. Put the page the route came from in `[[links]]`, as for any refer
 
 ## Not yet
 
-- `--all` (every stage of a file at once).
 - Google My Maps share links (fetching the map's KML export directly).
 - FIT and TCX files. Export GPX from the device software instead.

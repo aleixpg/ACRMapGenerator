@@ -32,7 +32,17 @@ from ..core import registry
 from ..core.area import DATA_DIR, Area
 from ..core.placement import MAX_OFF_M, MIN_AFTER_STOP_M, MIN_RUN_UP_M, project
 from ..core.stage import STAGE_ID, STAGES_DIR, TEMPLATE, RouteConfig, StageError, Timing, parse_stage
-from ..core.trace import SURFACE_WORDS, TIMING_WORDS, Mark, Trace, pick_trace, read_trace, surface_hint
+from ..core.trace import (
+    SURFACE_WORDS,
+    TIMING_WORDS,
+    Mark,
+    Trace,
+    TraceError,
+    pick_trace,
+    read_trace,
+    stage_labels,
+    surface_hint,
+)
 from .route import SNAP_WARN_M, Node, RoadGraph, _dijkstra, _key
 
 MATCH_SIGMA_M = 20.0  # edge cost grows with (distance to trace / sigma)^2
@@ -661,6 +671,7 @@ def import_route(
     crs: str | None = None,
     roads_file: str | Path | None = None,
     dry_run: bool = False,
+    location: dict[str, str] | None = None,  # [location] keys for a new stage file (id, name, country)
     log=print,
 ) -> ImportResult:
     if not STAGE_ID.match(stage_id):
@@ -864,6 +875,8 @@ def import_route(
         new_text = set_keys(new_text, "stage", {"name": place.strip() or trace.name, "title": trace.name})
         if place.strip():
             new_text = set_keys(new_text, "event", {"code": code})
+    if created and location:
+        new_text = set_keys(new_text, "location", location)
     if created and crs != "EPSG:2154":
         new_text = re.sub(r'(?m)^crs = "EPSG:2154"', f'crs = "{crs}"', new_text, count=1)
 
@@ -913,3 +926,66 @@ def import_route(
     return ImportResult(
         path, created, written, new_text, roads, waypoints, placed, trace_km, route_km, plan, runs, views
     )
+
+
+# --- a whole file: one location, one stage per folder ---
+
+
+def slug(text: str) -> str:
+    """Lowercase ASCII id: "Lozère" -> "lozere", "SS1" -> "ss1"."""
+    import unicodedata
+
+    ascii_ = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "_", ascii_.lower()).strip("_")
+
+
+def country_at(lon: float, lat: float) -> str | None:
+    """ISO country for a point where we can tell cheaply (France: the IGN providers' area), else None."""
+    return "FR" if default_crs(lon, lat) == "EPSG:2154" else None
+
+
+def import_all(
+    trace_file: str | Path,
+    *,
+    location: str | None = None,
+    prefix: str | None = None,
+    country: str | None = None,
+    log=print,
+    **kw,
+) -> list[ImportResult]:
+    """Import every stage of a file: the file is one location (its name, or `location`), each folder (or line) one
+    stage, written as stages/<location id>_<stage code>.toml. Lines without any placemark (liaisons) are skipped.
+    A new stage file gets [location] filled in; existing ones keep theirs."""
+    tf = read_trace(trace_file)
+    labels = stage_labels(tf)
+    name = location or tf.document or ""
+    loc_id = prefix or slug(name) or slug(tf.path.stem)
+    lon0, lat0 = tf.lines[0].coords[0] if tf.lines else (tf.points[0].lon, tf.points[0].lat)
+    loc = {"id": loc_id}
+    if name:
+        loc["name"] = name
+    if country or country_at(lon0, lat0):
+        loc["country"] = country or country_at(lon0, lat0)
+    log(f"{tf.path.name}: location {name or '-'} (id {loc_id}), {len(labels)} stage line(s)")
+    results, failed, used = [], [], set()
+    for label in labels:
+        trace = pick_trace(tf, pick=label)
+        if not trace.marks:
+            log(f"\n{label}: no placemarks, skipped (a liaison?)")
+            continue
+        code, _, place = label.partition(" ")
+        sid = f"{loc_id}_{slug(code if place.strip() else label) or 'stage'}"
+        base, n = sid, 2
+        while sid in used:
+            sid, n = f"{base}_{n}", n + 1
+        used.add(sid)
+        log(f"\n{label} -> stages/{sid}.toml")
+        try:
+            results.append(import_route(sid, trace_file, pick=label, location=loc, log=log, **kw))
+        except (RouteImportError, TraceError, StageError) as e:
+            failed.append(label)
+            log(f"  FAILED: {e}")
+    log(f"\n{len(results)} imported" + (f", failed: {', '.join(failed)}" if failed else ""))
+    if failed:
+        raise RouteImportError(f"{len(failed)} of {len(results) + len(failed)} stages failed: {', '.join(failed)}")
+    return results
