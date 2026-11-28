@@ -10,6 +10,7 @@ from acr_map_generator.process.route_import import (
     PlacedMark,
     _edge_tags,
     check_marks,
+    country_at,
     extend_path,
     length_line,
     match_trace,
@@ -20,6 +21,7 @@ from acr_map_generator.process.route_import import (
     roads_along,
     route_block,
     set_keys,
+    slug,
     source_block,
     timing_block,
 )
@@ -223,3 +225,8 @@ def test_extend_path_along_the_road():
 def _dense(a, b, step=50.0):
     n = max(1, int(np.hypot(b[0] - a[0], b[1] - a[1]) // step))
     return [[a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n] for k in range(n + 1)]
+
+
+def test_ids_for_a_whole_file():
+    assert slug("Lozère") == "lozere" and slug("SS1") == "ss1" and slug("Col de l'Écharasson") == "col_de_l_echarasson"
+    assert country_at(3.1, 44.87) == "FR" and country_at(-3.5, 52.4) is None  # Lozère / Wales
