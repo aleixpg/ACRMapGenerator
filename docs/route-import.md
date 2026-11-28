@@ -32,7 +32,8 @@ styles are ignored. Files over 64 MB are refused.
   from the list the command prints). Parts of one GPX track or GeoJSON MultiLineString are joined (within 50 m;
   a part drawn the other way is flipped).
 - **Placemarks** belong to the line whose stage code they start with: `SS1 start`, `SS1 TarmacSmooth`. When the file has
-  one line, names without the code count too. Every word after the code must be one of these (case does not
+  one line, names without the code count too, and so do names in a **KML folder** that holds a single line (one
+  folder per stage in Google Earth; Google My Maps layers are folders). `--pick` also takes the folder name. Every word after the code must be one of these (case does not
   matter):
 
   | Words | Meaning |
@@ -134,6 +135,6 @@ redistributed. Put the page the route came from in `[[links]]`, as for any refer
 
 ## Not yet
 
-- `--all` (every stage of a file at once) and assigning placemarks by KML folder.
+- `--all` (every stage of a file at once).
 - Google My Maps share links (fetching the map's KML export directly).
 - FIT and TCX files. Export GPX from the device software instead.
