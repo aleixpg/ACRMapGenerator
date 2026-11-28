@@ -299,8 +299,36 @@ function surfaceColor(name) {
   const s = state.info && state.info.surfaces.find((x) => x.name === name);
   return s ? s.color : "#2e7dff";
 }
+// stages in one colour (default: Google Earth's yellow), or each in its own: the file's line colour, else a palette
+const view = { oneColour: true, colour: "#fbc02d" };
+try {
+  const v = JSON.parse(localStorage.getItem("acrmg.view") || "{}");
+  Object.assign(view, v);
+} catch (_) {}
+function saveView() {
+  try {
+    localStorage.setItem("acrmg.view", JSON.stringify(view));
+  } catch (_) {}
+}
 function stageColor(o) {
-  return STAGE_COLORS[state.outlines.indexOf(o) % STAGE_COLORS.length];
+  if (view.oneColour) return view.colour;
+  return o.color || STAGE_COLORS[state.outlines.indexOf(o) % STAGE_COLORS.length];
+}
+// the stage's colour in the tree: a swatch, or (one colour per stage) a picker that saves into the file
+function stageSwatch(o) {
+  if (view.oneColour) return el("span", { className: "lineicon", style: `background:${stageColor(o)}` });
+  const pick = el("input", { type: "color", className: "stage-colour", value: stageColor(o), title: "The stage's line colour (saved into the KML)" });
+  pick.onclick = (e) => e.stopPropagation();
+  pick.onchange = async () => {
+    try {
+      await api("set_color", o.label, pick.value);
+      await refreshOutline(o);
+      drawOverview();
+    } catch (e) {
+      reportError(e.message);
+    }
+  };
+  return pick;
 }
 function markColor(m) {
   return m.timing ? TIMING_COLORS[m.timing] : surfaceColor(m.surface);
@@ -492,7 +520,7 @@ function stageNode(o) {
     { className: "node stage", title: `stages/${o.stage_id}.toml` + (o.exists ? " (exists)" : " (new)") },
     twisty,
     box,
-    el("span", { className: "lineicon", style: `background:${stageColor(o)}` }),
+    stageSwatch(o),
     el("span", { className: "name", textContent: o.label }),
     el("span", { className: "info", textContent: `${o.edited ? "edited · " : ""}${km(o.length_km)}${o.exists ? " · ✎" : ""}` })
   );
@@ -1203,6 +1231,27 @@ window.addEventListener("pywebviewready", async () => {
     }
   };
   $("show-all").onclick = showAll;
+  $("one-colour").checked = view.oneColour;
+  $("uniform-colour").value = view.colour;
+  $("uniform-colour").hidden = !view.oneColour;
+  const recolour = () => {
+    $("uniform-colour").hidden = !view.oneColour;
+    $("colour-hint").textContent = view.oneColour ? "" : "each stage: click its colour";
+    saveView();
+    if (state.file) {
+      buildTree();
+      markSelected();
+      drawOverview();
+    }
+  };
+  $("one-colour").onchange = () => {
+    view.oneColour = $("one-colour").checked;
+    recolour();
+  };
+  $("uniform-colour").oninput = () => {
+    view.colour = $("uniform-colour").value;
+    recolour();
+  };
   $("save").onclick = saveFile;
   $("save-as").onclick = saveAs;
   $("edit").onclick = () => toggleEdit();

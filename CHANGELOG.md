@@ -27,6 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   editing changes its kind (timing or surface) or deletes it. The browser's own right-click menu and reload keys
   are off (they would lose unsaved edits). The window keeps its own browser data in
   `%LOCALAPPDATA%/ACRMapGenerator/webview` (settings such as the panel width persist).
+- GUI stage colours: all stages in one colour (default Google Earth's yellow, a view setting), or each in its own:
+  the line colour from the KML's styles, changed with a picker in the tree and saved as the line's `LineStyle`.
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).
 - Overpass: when a server cannot be reached (10 s) or stays busy, the next public instance is tried
   (overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee, overpass.kumi.systems);
