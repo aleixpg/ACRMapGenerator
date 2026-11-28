@@ -9,8 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- import-route is forgiving: a stretch with no OSM road is followed as drawn (`link = "line"` waypoints, also
+  understood by the route step); a short run-up or end is extended along the road; one split is ignored. It stops
+  only where it cannot tell what was meant. Lines that cross themselves or pass a junction twice keep their loops
+  (an anchor every 200 m).
 - OSM `path` and `bridleway` ways are fetched too (rallies sometimes open one); the road classes are part of the
   roads step's fingerprint. Overpass requests are retried while the server is busy.
+- Check view `route.png` in the style of the docs figures: aerial imagery (IGN BD ORTHO in France) or OSM roads,
+  the route coloured by surface, run-up / run-out dashed, placemarks with their distances. The views are also
+  written when the import stops.
 - `import-route <id> <file>`: a stage's route, timing points and surface changes from a GPX, KML, KMZ or GeoJSON
   route file. Each line is a stage (`--pick SS1`); placemarks named `<code> start / split / finish / stop` and
   `<code> TarmacSmooth / GravelHard / GravelFine` become `[timing]` and surface changes. The line is matched to OSM roads; the road

@@ -21,7 +21,7 @@ import datetime as dt
 import json
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -33,14 +33,16 @@ from ..core.area import DATA_DIR, Area
 from ..core.placement import MAX_OFF_M, MIN_AFTER_STOP_M, MIN_RUN_UP_M, project
 from ..core.stage import STAGE_ID, STAGES_DIR, TEMPLATE, RouteConfig, StageError, Timing, parse_stage
 from ..core.trace import SURFACE_WORDS, TIMING_WORDS, Mark, Trace, pick_trace, read_trace
-from .route import SNAP_WARN_M, Node, RoadGraph, _dijkstra
+from .route import SNAP_WARN_M, Node, RoadGraph, _dijkstra, _key
 
 MATCH_SIGMA_M = 20.0  # edge cost grows with (distance to trace / sigma)^2
 MATCH_MAX_OFF_M = 150.0  # edges further than this from a line trace are left out of the match
-ANCHOR_M = 1000.0  # the match passes through the road node nearest the trace every this many metres
+ANCHOR_M = 200.0  # the match passes through the road node nearest the trace every this many metres (forces loops)
 DENSIFY_M = 5.0
 MIN_ROAD_M = 100.0  # a ref is listed in route.roads when the route follows it for at least this long
 TRACE_WARN_M = 50.0  # warn when the trace is further than this from the matched route
+OFF_ROAD_M = 60.0  # a stretch of the line further than this from the matched route ...
+OFF_ROAD_MIN_M = 100.0  # ... over at least this length is not on the road network: import-route stops
 FETCH_MARGIN_M = 1000.0  # roads fetched around the trace (as the stage's terrain margin)
 RUN_OUT_M = 150.0  # road needed after the finish when there is no stop
 
@@ -83,6 +85,7 @@ class Match:
     trace_to_route_max_m: float
     trace_to_route_p95_m: float
     anchor_snap_m: list[float]
+    off_road: list[tuple[float, float, float]] = field(default_factory=list)  # (from_m, to_m, max_off_m) along the line
 
 
 def _remove_backtracks(path: list[Node]) -> list[Node]:
@@ -156,7 +159,22 @@ def match_trace(features: list[dict], trace_xy: np.ndarray, kind: str) -> Match:
 
     route_tree = cKDTree(_densify(np.array(path), 2.0))
     dd = route_tree.query(dense)[0]
-    return Match(path, trace_xy, float(dd.max()), float(np.percentile(dd, 95)), [float(x) for x in snap_d])
+    off_road = []
+    if kind == "line":  # stretches of the line the matched route does not follow
+        s_dense, far = _cumlen(dense), dd > OFF_ROAD_M
+        i = 0
+        while i < len(far):
+            if not far[i]:
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(far) and far[j + 1]:
+                j += 1
+            if s_dense[j] - s_dense[i] >= OFF_ROAD_MIN_M:
+                off_road.append((float(s_dense[i]), float(s_dense[j]), float(dd[i : j + 1].max())))
+            i = j + 1
+    snaps = [float(x) for x in snap_d]
+    return Match(path, trace_xy, float(dd.max()), float(np.percentile(dd, 95)), snaps, off_road)
 
 
 # --- roads and waypoints ---
@@ -273,7 +291,10 @@ def route_block(
     out += [f"# {c}\n" for c in comment]
     for w in waypoints:
         out += ["[[route.waypoints]]\n", f"name = {_toml_str(w['name'])}\n", f"lat = {w['lat']:.7f}\n"]
-        out += [f"lon = {w['lon']:.7f}\n", "\n"]
+        out += [f"lon = {w['lon']:.7f}\n"]
+        if w.get("link", "road") == "line":
+            out.append('link = "line"\n')
+        out.append("\n")
     for c in surfaces:
         out += ["[[route.surfaces]]\n", f"surface = {_toml_str(c['surface'])}\n", f"lat = {c['lat']:.7f}\n"]
         out += [f"lon = {c['lon']:.7f}\n", f"note = {_toml_str(c['note'])}\n", "\n"]
@@ -400,7 +421,9 @@ def place_marks(marks: list[Mark], path: list[Node], t: Transformer, inv: Transf
 
 
 def check_marks(placed: list[PlacedMark], length: float) -> tuple[list[str], list[str]]:
-    """Errors and warnings for a stage's placemarks along a route of `length` metres (docs/route-import.md)."""
+    """Errors and warnings for a stage's placemarks along a route of `length` metres (docs/route-import.md).
+    Errors only where the import cannot tell what was meant (a placemark off the route, two starts, timing out of
+    order, more than two splits); everything it can fix itself is a warning."""
     errors, warnings = [], []
     for p in placed:
         if p.off > MAX_OFF_M:
@@ -410,28 +433,205 @@ def check_marks(placed: list[PlacedMark], length: float) -> tuple[list[str], lis
     for r in ("start", "finish", "stop"):
         if len(by[r]) > 1:
             errors.append(f"{len(by[r])} {r} placemarks: " + ", ".join(repr(p.mark.name) for p in by[r]))
-    if len(by["split"]) not in (0, 2):
+    if len(by["split"]) > 2:
         errors.append(f"{len(by['split'])} split placemarks: give none or two (ACR has three sectors)")
+    elif len(by["split"]) == 1:
+        warnings.append("one split placemark: ignored, the build puts two at 1/3 and 2/3 (ACR has three sectors)")
     rank = {"start": 0, "split": 1, "finish": 2, "stop": 3}
     seq = [p.mark.timing for p in timing]
     if seq != sorted(seq, key=rank.__getitem__):
         errors.append("timing placemarks out of order along the route: " + " < ".join(seq))
     if by["start"] and by["start"][0].s < MIN_RUN_UP_M:
-        errors.append(
-            f"only {by['start'][0].s:.0f} m of road before the start (need {MIN_RUN_UP_M:.0f}): start the line earlier"
+        warnings.append(
+            f"only {by['start'][0].s:.0f} m of road before the start (the road ends there):"
+            " the build moves the start forward"
         )
     if by["stop"] and length - by["stop"][0].s < MIN_AFTER_STOP_M:
-        errors.append(
-            f"only {length - by['stop'][0].s:.0f} m after the stop (need {MIN_AFTER_STOP_M:.0f}): end the line later"
-        )
+        warnings.append(f"only {length - by['stop'][0].s:.0f} m of road after the stop (the road ends there)")
     if by["finish"] and not by["stop"] and length - by["finish"][0].s < RUN_OUT_M:
-        errors.append(f"only {length - by['finish'][0].s:.0f} m after the finish and no stop (need {RUN_OUT_M:.0f})")
+        warnings.append(f"only {length - by['finish'][0].s:.0f} m after the finish and no stop")
     surf = [p for p in placed if p.mark.surface]
     for a, b in zip(surf, [*surf[1:], None]):
         end = b.s if b else length
         if end - a.s < MIN_SURFACE_M:
             warnings.append(f"{a.mark.name!r}: surface stretch of only {end - a.s:.0f} m")
     return errors, warnings
+
+
+# --- route plan: OSM roads where there are some, the drawn line where there are none ---
+
+FREE_STEP_M = 20.0  # point spacing where the route follows the drawn line
+MIN_ROAD_PIECE_M = 30.0  # shorter on-road pieces between off-road stretches are followed as drawn too
+RUN_UP_TARGET_M = 100.0  # a short run-up is extended along the road to this
+AFTER_STOP_TARGET_M = 30.0  # ... and the road after the stop to this
+
+
+@dataclass
+class Plan:
+    path: list[Node]  # road nodes and (off-road) drawn points, in driving order
+    free: list[bool]  # free[i]: path[i] is reached from path[i - 1] by a straight line; free[0]: path[0] is no node
+    off_road: list[tuple[float, float]]  # (from_m, to_m) along the line where it is followed as drawn
+    trace_to_route_max_m: float
+    trace_to_route_p95_m: float
+    end_snap_m: tuple[float, float]  # line start / end to the nearest road node (on-road ends only)
+
+
+def _road_distance(features: list[dict], pts: np.ndarray) -> np.ndarray:
+    segs = [_densify(np.array(f["geometry"]["coordinates"], dtype=float)[:, :2], 10.0) for f in features]
+    return cKDTree(np.concatenate(segs)).query(pts)[0]
+
+
+def plan_route(features: list[dict], trace_xy: np.ndarray, kind: str) -> Plan:
+    """Match the line to OSM roads. Stretches further than OFF_ROAD_M from any road for OFF_ROAD_MIN_M or more are
+    followed as drawn (a point every FREE_STEP_M); the rest is matched piece by piece (match_trace)."""
+    if kind != "line":
+        m = match_trace(features, trace_xy, kind)
+        snaps = (m.anchor_snap_m[0], m.anchor_snap_m[-1])
+        return Plan(m.path, [False] * len(m.path), [], m.trace_to_route_max_m, m.trace_to_route_p95_m, snaps)
+    dense = _densify(trace_xy)
+    s = _cumlen(dense)
+    far = _road_distance(features, dense) > OFF_ROAD_M
+    runs, i = [], 0
+    while i < len(far):
+        if far[i]:
+            j = i
+            while j + 1 < len(far) and far[j + 1]:
+                j += 1
+            if s[j] - s[i] >= OFF_ROAD_MIN_M:
+                runs.append((i, j))
+            i = j + 1
+        else:
+            i += 1
+    pieces, pos = [], 0
+    for a, b in runs:
+        if a > pos:
+            pieces.append(["road", pos, a - 1])
+        pieces.append(["free", a, b])
+        pos = b + 1
+    if pos < len(dense):
+        pieces.append(["road", pos, len(dense) - 1])
+    for p in pieces:  # tiny road pieces between off-road stretches: follow as drawn
+        if p[0] == "road" and (p[2] - p[1] < 2 or s[p[2]] - s[p[1]] < MIN_ROAD_PIECE_M) and len(pieces) > 1:
+            p[0] = "free"
+
+    path: list[Node] = []
+    free: list[bool] = []
+    snaps = [0.0, 0.0]
+    step = max(1, int(round(FREE_STEP_M / DENSIFY_M)))
+    for k, (kind_, a, b) in enumerate(pieces):
+        sub = dense[a : b + 1]
+        if kind_ == "road":
+            m = match_trace(features, sub, "line")
+            if k == 0:
+                snaps[0] = m.anchor_snap_m[0]
+            if k == len(pieces) - 1:
+                snaps[1] = m.anchor_snap_m[-1]
+            p = m.path[1:] if path and path[-1] == m.path[0] else m.path
+            free += [bool(path)] + [False] * (len(p) - 1)  # reached from a drawn point: straight line
+            path += p
+        else:
+            pts = list(sub[::step])
+            if not np.allclose(pts[-1], sub[-1]):
+                pts.append(sub[-1])
+            for q in pts:
+                node = _key(float(q[0]), float(q[1]))
+                if not path or path[-1] != node:
+                    path.append(node)
+                    free.append(True)
+    route = _densify(np.array(path), 2.0)
+    dd = cKDTree(route).query(dense)[0]
+    off = [(float(s[a]), float(s[b])) for kind_, a, b in pieces if kind_ == "free"]
+    return Plan(path, free, off, float(dd.max()), float(np.percentile(dd, 95)), (snaps[0], snaps[1]))
+
+
+def plan_waypoints(graph: RoadGraph, path: list[Node], free: list[bool]) -> list[int]:
+    """Indices of the waypoints: both ends, every drawn point and the nodes next to it (link "line" where
+    free), and in each road stretch the fewest nodes the router needs (minimal_waypoints)."""
+    keep = {0, len(path) - 1}
+    for i, f in enumerate(free):
+        if f:
+            keep.update({i, i - 1} if i > 0 else {i})
+    i = 0
+    while i < len(path) - 1:
+        if free[i + 1]:
+            i += 1
+            continue
+        a = b = i
+        while b + 1 < len(path) and not free[b + 1]:
+            b += 1
+        keep.update(a + k for k in minimal_waypoints(graph, path[a : b + 1]))
+        i = b
+    return sorted(keep)
+
+
+def extend_path(graph: RoadGraph, path: list[Node], free: list[bool], at_start: bool, need_m: float):
+    """Extend the route along the roads at one end by about need_m, going straight on at junctions.
+    Returns (path, free, metres added); nothing when that end is a drawn point or the road ends there."""
+    end, inner = (path[0], path[1]) if at_start else (path[-1], path[-2])
+    if (free[0] if at_start else free[-1]) or end not in graph.adj:
+        return path, free, 0.0
+    used = set(path)
+    prev, cur, new, added = inner, end, [], 0.0
+    while added < need_m:
+        heading = np.subtract(cur, prev)
+        heading = heading / (np.linalg.norm(heading) or 1.0)
+        cands = [(nb, ln) for nb, _, ln in graph.adj[cur] if nb not in used]
+        if not cands:
+            break
+        nb, ln = max(cands, key=lambda c: float(np.dot(np.subtract(c[0], cur) / (c[1] or 1.0), heading)))
+        new.append(nb)
+        used.add(nb)
+        added += ln
+        prev, cur = cur, nb
+    if at_start:
+        return new[::-1] + path, [False] * len(new) + free, added
+    return path + new, free + [False] * len(new), added
+
+
+def split_start_surface(
+    placed: list[PlacedMark], surface: str | None, lead_m: float = 0.0
+) -> tuple[str, str, list[PlacedMark]]:
+    """(surface at the line start, where it came from, the later surface placemarks). lead_m: road added before
+    the drawn line start (a run-up extension), so a placemark at the drawn start still counts."""
+    changes = [p for p in placed if p.mark.surface]
+    if changes and changes[0].s <= START_SURFACE_M + lead_m:
+        return changes[0].mark.surface, f"from {changes[0].mark.name!r}", changes[1:]
+    note = "--surface" if surface else "default; no surface placemark at the line start"
+    return surface or DEFAULT_SURFACE, note, changes
+
+
+def route_segments(
+    path: list[Node], placed: list[PlacedMark], start_surface: str, lead_m: float = 0.0
+) -> list[tuple[np.ndarray, str]]:
+    """The route cut into pieces for the check view: "runup" (before the start), each surface, "runout" (after
+    the finish)."""
+    r = _densify(np.array(path), 2.0)
+    s = _cumlen(r)
+    start = next((p.s for p in placed if p.mark.timing == "start"), None)
+    finish = next((p.s for p in placed if p.mark.timing == "finish"), None)
+    changes = sorted((p.s, p.mark.surface) for p in placed if p.mark.surface and p.s > START_SURFACE_M + lead_m)
+
+    def style(at: float) -> str:
+        if start is not None and at < start:
+            return "runup"
+        if finish is not None and at > finish:
+            return "runout"
+        return next((sf for a, sf in reversed(changes) if a <= at), start_surface)
+
+    cuts = sorted({0.0, float(s[-1]), *(x for x in (start, finish) if x is not None), *(a for a, _ in changes)})
+    pieces: list[tuple[float, float, str]] = []
+    for a, b in zip(cuts, cuts[1:]):
+        st = style((a + b) / 2)
+        if pieces and pieces[-1][2] == st:
+            pieces[-1] = (pieces[-1][0], b, st)
+        elif b > a:
+            pieces.append((a, b, st))
+    out = []
+    for a, b, st in pieces:
+        k = (s > a) & (s < b)
+        ends = [np.array([np.interp(x, s, r[:, 0]), np.interp(x, s, r[:, 1])]) for x in (a, b)]
+        out.append((np.vstack([ends[0], r[k], ends[1]]), st))
+    return out
 
 
 @dataclass
@@ -445,7 +645,7 @@ class ImportResult:
     marks: list[PlacedMark]
     trace_km: float
     route_km: float
-    match: Match
+    plan: Plan
     runs: list[dict]
     views: list[Path]
 
@@ -507,46 +707,119 @@ def import_route(
         log(f"roads: {provider.info.title}")
         features = json.loads(provider.fetch(area, area.kind_dir("import")).read_text(encoding="utf-8"))["features"]
 
-    match = match_trace(features, xy, trace.kind)
+    plan = plan_route(features, xy, trace.kind)
+    desc = " ".join(f"{tf.path.name}, {trace.description}".split())  # names from the file may hold newlines
     tags = _edge_tags(features)
-    roads = roads_along(match.path, tags)
+    roads = roads_along(plan.path, tags)
     graph = RoadGraph(features, roads)
-    idx = minimal_waypoints(graph, match.path)
+    warnings: list[str] = []
+    if plan.off_road:
+        where = ", ".join(f"{a / 1000:.2f}-{b / 1000:.2f} km" for a, b in plan.off_road)
+        warnings.append(f"no OSM road at {where} along the line: the route follows the drawn line there")
 
+    # placemarks on the route; a short run-up / room after the stop is extended along the road
+    placed = place_marks(trace.marks, plan.path, t, inv)
+    start = next((p.s for p in placed if p.mark.timing == "start"), None)
+    stop = next((p.s for p in placed if p.mark.timing == "stop"), None)
+    finish = next((p.s for p in placed if p.mark.timing == "finish"), None)
+    length = float(_cumlen(np.array(plan.path))[-1])
+    lead = 0.0  # road added before the drawn line start
+    if start is not None and start < MIN_RUN_UP_M:
+        plan.path, plan.free, added = extend_path(graph, plan.path, plan.free, True, RUN_UP_TARGET_M - start)
+        lead = added
+        if added:
+            warnings.append(f"run-up {start:.0f} m: the route now starts {added:.0f} m earlier along the road")
+    room, want = (length - stop, AFTER_STOP_TARGET_M) if stop is not None else (None, None)
+    if room is None and finish is not None:
+        room, want = length - finish, RUN_OUT_M + 10
+    if room is not None and room < want:
+        plan.path, plan.free, added = extend_path(graph, plan.path, plan.free, False, want - room)
+        if added:
+            warnings.append(f"{room:.0f} m of road at the end: the route now ends {added:.0f} m later along the road")
+    placed = place_marks(trace.marks, plan.path, t, inv)
+    route_len = float(_cumlen(np.array(plan.path))[-1])
+    errors, mark_warnings = check_marks(placed, route_len)
+    warnings += mark_warnings
+    if any(p.mark.timing == "split" for p in placed) and sum(p.mark.timing == "split" for p in placed) == 1:
+        placed = [p for p in placed if p.mark.timing != "split"]  # one split: the build puts two at 1/3 and 2/3
+
+    idx = plan_waypoints(graph, plan.path, plan.free)
+    links = ["line" if plan.free[i] else "road" for i in idx]
     waypoints = []
+    road_count = 0
     for j, i in enumerate(idx):
-        a, b = (match.path[i], match.path[i + 1]) if i + 1 < len(match.path) else (match.path[i - 1], match.path[i])
-        lab = _label(tags.get((a, b), {}))
-        name = f"line start ({lab})" if j == 0 else f"line end ({lab})" if j == len(idx) - 1 else f"via {lab}"
-        lon, lat = inv.transform(*match.path[i])
-        waypoints.append({"name": name, "lat": lat, "lon": lon})
+        if j == 0:
+            name = "line start"
+        elif j == len(idx) - 1:
+            name = "line end"
+        elif links[j] == "line" or (i + 1 < len(plan.path) and plan.free[i + 1]):
+            name = "no OSM road"
+        else:
+            road_count += 1
+            name = "via"
+        if links[j] == "road" or (i + 1 < len(plan.path) and not plan.free[i + 1]):
+            a, b = (plan.path[i], plan.path[i + 1]) if i + 1 < len(plan.path) else (plan.path[i - 1], plan.path[i])
+            if (a, b) in tags:
+                name += f" ({_label(tags[(a, b)])})"
+        lon, lat = inv.transform(*plan.path[i])
+        waypoints.append({"name": name, "lat": lat, "lon": lon, "link": links[j]})
+
+    def write_views(placed_marks: list, wp_nodes: list, wps: list[dict]) -> list[Path]:
+        """Check views (not part of the stage): data/<stage>/import/route.png and route.html (OSM map)."""
+        from ..preview import render_import, render_import_html
+
+        view_dir = DATA_DIR / stage_id / "import"
+        title = f"{stage_id}: {desc}"
+        vm = [
+            {
+                "name": f"{p.mark.name} ({p.s / 1000:.2f} km)",
+                "lat": p.lat,
+                "lon": p.lon,
+                "xy": t.transform(p.lon, p.lat),
+                "kind": p.mark.timing or "surface",
+            }
+            for p in placed_marks
+        ]
+        route_ll = [inv.transform(x, y) for x, y in plan.path]
+        return [
+            render_import(
+                features,
+                xy,
+                np.array(plan.path),
+                wp_nodes,
+                view_dir / "route.png",
+                title,
+                marks=vm,
+                segments=route_segments(
+                    plan.path, placed_marks, split_start_surface(placed_marks, surface, lead)[0], lead
+                ),
+                crs=crs,
+            ),
+            render_import_html(trace.coords, route_ll, wps, view_dir / "route.html", title, marks=vm),
+        ]
+
+    if errors:
+        views = write_views(placed, [plan.path[i] for i in idx], waypoints)
+        raise RouteImportError(f"{desc}:\n  " + "\n  ".join(errors) + f"\n  See {views[1]}.")
 
     # the waypoints as written (7 decimals) must give the same route
-    written_nodes = [graph.snap(*t.transform(round(w["lon"], 7), round(w["lat"], 7)))[0] for w in waypoints]
-    if graph.route(written_nodes) != match.path:
+    written_nodes = []
+    for w in waypoints:
+        x, y = t.transform(round(w["lon"], 7), round(w["lat"], 7))
+        written_nodes.append(graph.place(x, y) if w["link"] == "line" else graph.snap(x, y)[0])
+    again = graph.route(written_nodes, [w["link"] for w in waypoints])
+    if len(again) != len(plan.path) or not np.allclose(np.array(again), np.array(plan.path), atol=0.05):
         raise RouteImportError("the written waypoints do not reproduce the matched route (rounding?)")
 
-    route_len = float(_cumlen(np.array(match.path))[-1])
     route_km, trace_km = route_len / 1000, float(_cumlen(xy)[-1]) / 1000
-    runs = road_runs(match.path, tags)
+    runs = road_runs(plan.path, tags)
 
-    # placemarks: timing points and surface changes, on the matched route
-    placed = place_marks(trace.marks, match.path, t, inv)
-    errors, warnings = check_marks(placed, route_len)
-    if errors:
-        raise RouteImportError(f"{tf.path.name}, {trace.description}:\n  " + "\n  ".join(errors))
     timing: dict[str, list[dict]] = {}
     for p in placed:
         if p.mark.timing:
             note = f"{p.mark.name}, {p.s / 1000:.2f} km"
             timing.setdefault(p.mark.timing, []).append({"lat": p.lat, "lon": p.lon, "note": note})
-    changes = [p for p in placed if p.mark.surface]
-    if changes and changes[0].s <= START_SURFACE_M:
-        first, changes = changes[0], changes[1:]
-        start_surface, surface_note = first.mark.surface, f"from {first.mark.name!r}"
-    else:
-        start_surface = surface or DEFAULT_SURFACE
-        surface_note = "--surface" if surface else "default; no surface placemark at the line start"
+    start_surface, surface_note, changes = split_start_surface(placed, surface, lead)
     surfaces = []
     current = start_surface
     for p in changes:
@@ -558,7 +831,6 @@ def import_route(
         )
         current = p.mark.surface
 
-    desc = " ".join(f"{tf.path.name}, {trace.description}".split())  # names from the file may hold newlines
     comment = [
         f"Waypoints from `import-route` ({desc}): route on OSM roads {route_km:.2f} km",
         "from the line start to the line end. All are OSM road nodes: the ends and the fewest points the",
@@ -604,11 +876,11 @@ def import_route(
         parse_stage(new_text, str(path))
 
     log(
-        f"match: trace within {match.trace_to_route_p95_m:.1f} m of the route (95 %), max {match.trace_to_route_max_m:.1f} m"
+        f"match: trace within {plan.trace_to_route_p95_m:.1f} m of the route (95 %), max {plan.trace_to_route_max_m:.1f} m"
     )
-    if match.trace_to_route_max_m > TRACE_WARN_M:
-        log(f"  <-- the trace leaves the OSM roads by up to {match.trace_to_route_max_m:.0f} m: check the route")
-    for end, d in (("start", match.anchor_snap_m[0]), ("end", match.anchor_snap_m[-1])):
+    if plan.trace_to_route_max_m > TRACE_WARN_M:
+        log(f"  <-- the trace is up to {plan.trace_to_route_max_m:.0f} m from the route: check the route")
+    for end, d in (("start", plan.end_snap_m[0]), ("end", plan.end_snap_m[1])):
         if d > SNAP_WARN_M:
             log(f"  <-- line {end} is {d:.0f} m from the nearest road node")
     log(f"length: trace {trace_km:.2f} km, route {route_km:.2f} km")
@@ -623,29 +895,7 @@ def import_route(
     for w in warnings:
         log(f"  warning: {w}")
 
-    # check views (not part of the stage): data/<stage>/import/route.png and route.html (OSM map, in a browser)
-    from ..preview import render_import, render_import_html
-
-    view_dir = DATA_DIR / stage_id / "import"
-    route_xy = np.array(match.path)
-    route_ll = [inv.transform(x, y) for x, y in match.path]
-    title = f"{stage_id}: {desc}"
-    view_marks = [
-        {
-            "name": f"{p.mark.name} ({p.s / 1000:.2f} km)",
-            "lat": p.lat,
-            "lon": p.lon,
-            "xy": t.transform(p.lon, p.lat),
-            "kind": p.mark.timing or "surface",
-        }
-        for p in placed
-    ]
-    views = [
-        render_import(
-            features, xy, route_xy, [match.path[i] for i in idx], view_dir / "route.png", title, marks=view_marks
-        ),
-        render_import_html(trace.coords, route_ll, waypoints, view_dir / "route.html", title, marks=view_marks),
-    ]
+    views = write_views(placed, [plan.path[i] for i in idx], waypoints)
     log("check: " + "  ".join(str(v) for v in views))
 
     written = not dry_run
@@ -657,5 +907,5 @@ def import_route(
         else:
             log(f"next: build {stage_id} --to route (the route step checks the waypoints)")
     return ImportResult(
-        path, created, written, new_text, roads, waypoints, placed, trace_km, route_km, match, runs, views
+        path, created, written, new_text, roads, waypoints, placed, trace_km, route_km, plan, runs, views
     )
