@@ -16,6 +16,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   M (marks), B (background), Space held (hide the overlays), D (tape measure, snapping to the route and giving the
   distance along it). Warnings and errors that know their place show it on the map when clicked. Resizable side
   panel.
+- GUI editing: E edits a stage's placemarks (drag to move, right-click to delete, click the map to add start,
+  split, finish, stop or a surface), L its line (drag points, drag the middle points to add one, right-click to
+  delete); every change is matched to the roads again; Ctrl+Z undoes. "Save KML…" writes the route file with the
+  edits (`core/kml_edit.py`: from a KML or KMZ only the edited stages' placemarks and line change; folders, styles
+  and notes stay), "Write stage file" uses them too. Surface colours close to the real surface (dark grey tarmac,
+  dark / light brown gravel, pale grey snow) on a contrasting casing; the drawn line as an optional layer.
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).
 - Overpass: when a server cannot be reached (10 s) or stays busy, the next public instance is tried
   (overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee, overpass.kumi.systems);

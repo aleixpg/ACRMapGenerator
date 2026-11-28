@@ -65,7 +65,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 aside { overflow-x: hidden; }
 .list li { display: flex; gap: 8px; padding: 2px 0; align-items: baseline; }
 .list .km { width: 58px; flex: none; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-.swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; display: inline-block; align-self: center; }
+.swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; display: inline-block; align-self: center;
+  box-shadow: 0 0 0 1px rgba(127, 127, 127, .6); }
 #errors div { color: var(--error); margin: 6px 0; }
 #warnings li { color: var(--warn); display: block; }
 .actions { display: flex; gap: 8px; margin-top: 16px; }
@@ -163,3 +164,19 @@ body.resizing { cursor: col-resize; user-select: none; }
   box-shadow: 0 1px 3px rgba(0,0,0,.4); white-space: nowrap; }
 .leaflet-tooltip.measure-label::before { display: none; }
 div.measure-label { position: absolute; left: 0; bottom: 10px; transform: translateX(-50%); }
+
+/* editing placemarks */
+.leaflet-container.editing { cursor: copy; }
+.add-menu { display: flex; flex-direction: column; gap: 6px; }
+.add-row { display: flex; gap: 6px; align-items: center; }
+.add-menu button.badge { cursor: pointer; padding: 0; }
+.add-menu button.badge.surface { min-width: 30px; }
+.add-menu select { font-size: 12px; }
+.tree-head span { display: flex; gap: 6px; }
+
+/* line editing handles */
+.vtx { width: 12px; height: 12px; background: #fff; border: 2px solid #d93025; border-radius: 2px; box-sizing: border-box; cursor: move; }
+.mid { width: 10px; height: 10px; background: rgba(255,255,255,.7); border: 1.5px solid #d93025; border-radius: 50%; box-sizing: border-box; opacity: .75; cursor: copy; }
+.mid:hover { opacity: 1; }
+/* while the line is edited, the route by surface steps back */
+.line-editing .leaflet-overlay-pane { opacity: .45; }

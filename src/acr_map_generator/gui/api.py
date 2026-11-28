@@ -8,10 +8,38 @@ from pathlib import Path
 
 from ..core.stage import STAGES_DIR
 from ..core.surfaces import SURFACES
-from ..preview import surface_color
 from ..session import Session
 
 ROUTE_FILES = ("Route files (*.kml;*.kmz;*.gpx;*.geojson;*.json)", "All files (*.*)")
+
+# the map's surface colours, close to what the surface looks like (the lines get a casing that contrasts with
+# them, so pale ones such as snow still read on a pale map)
+GUI_COLORS = {
+    "TarmacSmooth": "#45484d",  # dark grey
+    "Concrete": "#b4b7bb",  # light grey
+    "Cobblestones": "#7d7266",  # grey-brown stone
+    "GravelFine": "#6b4423",  # dark brown
+    "GravelHard": "#c2955a",  # light brown
+    "Rock": "#8a8a8a",
+    "Sand": "#e2c48a",
+    "Grass": "#5f9e3a",
+    "GrassGreece": "#8aa04a",
+    "GrassWales": "#4f8f3a",
+    "GrassFinland": "#5d8f4f",
+    "SnowSweden": "#eef2f6",  # very light grey
+    "DeepSnowSweden": "#d3dde7",
+    "SnowBankSweden": "#c3d0dc",
+    "DeepSnowLivigno": "#d3dde7",
+    "IceLivigno": "#a9d9f2",  # pale blue
+}
+GUI_CATEGORY_COLORS = {"Tarmac": "#45484d", "Gravel": "#a0703a", "Snow": "#e6ecf2"}
+
+
+def gui_color(name: str) -> str:
+    if name in GUI_COLORS:
+        return GUI_COLORS[name]
+    s = SURFACES.get(name)
+    return GUI_CATEGORY_COLORS.get(s.category, "#2e7dff") if s else "#2e7dff"
 
 
 def _safe(fn):
@@ -42,7 +70,7 @@ class Api:
     def info(self) -> dict:
         return {
             "surfaces": [
-                {"name": s.name, "category": s.category, "color": surface_color(s.name)} for s in SURFACES.values()
+                {"name": s.name, "category": s.category, "color": gui_color(s.name)} for s in SURFACES.values()
             ],
             "gravels": [n for n in SURFACES if n.startswith("Gravel")],
             "initial_file": self._initial,
@@ -82,6 +110,43 @@ class Api:
     def outlines(self) -> dict:
         """Every stage as drawn (line and placemarks): the file tree and the overview map, with no download."""
         return {"stages": [self._session.outline(st.label) for st in self._session.stages]}
+
+    @_safe
+    def set_marks(self, key: str, marks: list) -> dict:
+        """The stage's placemarks as edited on the map: [{name, lon, lat}]."""
+        self._session.set_marks(key, marks)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def set_line(self, key: str, coords: list) -> dict:
+        """The stage's line as edited on the map: [[lon, lat], ...]."""
+        self._session.set_line(key, coords)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def revert(self, key: str) -> dict:
+        self._session.revert(key)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def save_kml(self) -> dict | None:
+        """Save the route file with the edited placemarks as a KML, where the user chooses (default: next to the
+        file, "<name> (edited).kml")."""
+        import webview
+
+        s = self._session
+        chosen = self._window.create_file_dialog(
+            webview.FileDialog.SAVE,
+            directory=str(s.trace_file.parent),
+            save_filename=f"{s.trace_file.stem} (edited).kml",
+            file_types=("KML (*.kml)",),
+        )
+        if not chosen:
+            return None
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        if not path.lower().endswith(".kml"):
+            path += ".kml"
+        return {"path": str(s.save_kml(path))}
 
     @_safe
     def preview(self, key: str, opts: dict | None = None) -> dict:

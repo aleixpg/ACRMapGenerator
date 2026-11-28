@@ -27,6 +27,9 @@ const state = {
   matched: {}, // stage label -> route on OSM roads (lon, lat), once matched
   matching: 0, // bumps when a new file is opened: stops an old background run
   opts: { gravel: "GravelHard" },
+  edit: false, // placemarks of the selected stage can be moved, deleted, added
+  lineEdit: false, // the selected stage's drawn line can be reshaped
+  undo: {}, // stage label -> earlier placemark lists
 };
 
 const TIMING_COLORS = { start: "#2e9d47", split: "#e08a00", finish: "#d93025", stop: "#8e44ad" };
@@ -58,8 +61,12 @@ const layers = {
   osm: L.layerGroup(), // OSM surfaces of the selected stage
   route: L.layerGroup().addTo(map), // the selected stage's route by surface
   marks: L.layerGroup().addTo(map), // the selected stage's placemarks
+  drawn: L.layerGroup(), // the selected stage's line as drawn (off by default)
 };
 const highlight = L.layerGroup().addTo(map); // the stretch a clicked warning is about (not a toggle)
+const lineLayer = L.layerGroup().addTo(map); // the drawn line with its handles while it is edited
+// its own pane, above the route lines (overlayPane 400) and below the markers (600): redrawn routes stay under it
+map.createPane("lineEdit").style.zIndex = 450;
 
 // --- tape measure ---
 const measure = {
@@ -155,6 +162,7 @@ L.control
     "All stages (as drawn)": layers.overview,
     "Surfaces from OSM": layers.osm,
     "Route by surface": layers.route,
+    "Drawn line": layers.drawn,
     Placemarks: layers.marks,
   })
   .addTo(map);
@@ -208,6 +216,8 @@ const Tools = L.Control.extend({
     };
     mk("tool-route", "R", "Route by surface on/off (R)", () => setRoute(!map.hasLayer(layers.route)));
     mk("tool-marks", "M", "Placemarks on/off (M)", () => setMarks(!map.hasLayer(layers.marks)));
+    mk("tool-edit", "E", "Edit the selected stage's placemarks (E): drag to move, right-click to delete, click the map to add; Ctrl+Z undo", () => toggleEdit());
+    mk("tool-line", "L", "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo", () => toggleLine());
     mk("tool-base", "B", "Next background (B): OpenStreetMap, IGN aerial, IGN infrared", nextBase);
     mk("tool-measure", "D", "Measure distances (D). Click to add points; near the selected route they snap to it and the distance along the route is shown too. Backspace: undo, Esc: finish, Esc again: clear", () => measure.toggle());
     L.DomEvent.disableClickPropagation(d);
@@ -222,6 +232,10 @@ function updateTools() {
   };
   set("tool-route", map.hasLayer(layers.route));
   set("tool-marks", map.hasLayer(layers.marks));
+  const eb = document.getElementById("tool-edit");
+  if (eb) eb.classList.toggle("active", state.edit);
+  const lb = document.getElementById("tool-line");
+  if (lb) lb.classList.toggle("active", state.lineEdit);
   const mb = document.getElementById("tool-measure");
   if (mb) mb.classList.toggle("active", measure.on);
   const b = document.getElementById("tool-base");
@@ -230,18 +244,25 @@ function updateTools() {
 let peek = null; // overlays hidden while Space is held
 document.addEventListener("keydown", (e) => {
   const inField = e.target instanceof Element && e.target.closest("input, select, textarea");
+  if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    undoEdit();
+    return;
+  }
   if (inField || e.ctrlKey || e.altKey || e.metaKey) return;
   const k = e.key.toLowerCase();
   if (k === " ") {
     e.preventDefault();
     if (!peek) {
-      peek = [...Object.values(layers), highlight].filter((g) => map.hasLayer(g));
+      peek = [...Object.values(layers), highlight, lineLayer].filter((g) => map.hasLayer(g));
       peek.forEach((g) => map.removeLayer(g));
     }
   } else if (!e.repeat && k === "r") setRoute(!map.hasLayer(layers.route));
   else if (!e.repeat && k === "m") setMarks(!map.hasLayer(layers.marks));
   else if (!e.repeat && k === "b") nextBase();
   else if (!e.repeat && k === "d") measure.toggle();
+  else if (!e.repeat && k === "e") toggleEdit();
+  else if (!e.repeat && k === "l") toggleLine();
   else if (k === "escape" && (measure.on || measure.points.length)) measure.escape();
   else if (k === "backspace" && measure.on) {
     e.preventDefault();
@@ -258,6 +279,12 @@ document.addEventListener("keyup", (e) => {
 updateTools();
 
 const ll = (c) => [c[1], c[0]];
+// a casing that contrasts with a line colour: white under dark lines, dark grey under pale ones (snow, concrete)
+function casingFor(color) {
+  const n = parseInt(color.slice(1), 16);
+  const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+  return lum > 170 ? "#3a3f45" : "#ffffff";
+}
 function surfaceColor(name) {
   const s = state.info && state.info.surfaces.find((x) => x.name === name);
   return s ? s.color : "#2e7dff";
@@ -290,11 +317,13 @@ function markTitle(m, k) {
   const what = [m.timing, m.surface].filter(Boolean).join(" + ");
   return `${m.name}${what && what !== m.name ? ` (${what})` : ""}${k != null ? ` · ${km(k)}` : ""}`;
 }
-function mapBadge(m, n, { osm = false, title = null, opacity = 1 } = {}) {
+function mapBadge(m, n, { osm = false, title = null, opacity = 1, draggable = false } = {}) {
   const b = badgeSpec(m, n);
   const style = b.bg ? `background:${b.bg}` : "";
   return L.marker([m.lat, m.lon], {
     opacity,
+    draggable,
+    autoPan: draggable,
     zIndexOffset: m.timing ? 1000 : 0,
     icon: L.divIcon({
       className: "",
@@ -455,7 +484,7 @@ function stageNode(o) {
     box,
     el("span", { className: "lineicon", style: `background:${stageColor(o)}` }),
     el("span", { className: "name", textContent: o.label }),
-    el("span", { className: "info", textContent: `${km(o.length_km)}${o.exists ? " · ✎" : ""}` })
+    el("span", { className: "info", textContent: `${o.edited ? "edited · " : ""}${km(o.length_km)}${o.exists ? " · ✎" : ""}` })
   );
   twisty.onclick = (e) => {
     e.stopPropagation();
@@ -535,7 +564,7 @@ function drawOverview() {
       dashArray: onRoads ? null : "6 6",
     })
       .bindTooltip(`${o.label} · ${km(o.length_km)}${onRoads ? "" : " (as drawn; matching to OSM roads…)"}`, { sticky: true })
-      .on("click", () => !measure.on && selectStage(o))
+      .on("click", () => !measure.on && !state.edit && !state.lineEdit && selectStage(o))
       .addTo(layers.overview);
     if (!state.stage) {
       for (const m of o.marks.filter((x) => x.timing === "start" || x.timing === "finish")) {
@@ -554,10 +583,13 @@ function drawOverview() {
 }
 
 function showAll() {
+  if (state.edit) toggleEdit(false);
+  if (state.lineEdit) toggleLine(false);
   highlight.clearLayers();
   state.stage = null;
   state.preview = null;
   layers.route.clearLayers();
+  layers.drawn.clearLayers();
   layers.marks.clearLayers();
   layers.osm.clearLayers();
   $("legend").hidden = true;
@@ -571,6 +603,8 @@ function showAll() {
 
 // --- one stage ---
 async function selectStage(o) {
+  if (state.edit && state.stage !== o) toggleEdit(false);
+  if (state.lineEdit && state.stage !== o) toggleLine(false);
   highlight.clearLayers();
   state.stage = o;
   state.preview = null;
@@ -579,12 +613,12 @@ async function selectStage(o) {
   if (li) li.querySelector("input").checked = true;
   markSelected();
   layers.route.clearLayers();
+  layers.drawn.clearLayers();
   layers.marks.clearLayers();
   layers.osm.clearLayers();
   $("legend").hidden = true;
   drawOverview();
-  const nums = splitNumbers(o.marks);
-  o.marks.forEach((m, i) => mapBadge(m, nums[i]).addTo(layers.marks));
+  drawStageMarks();
   map.fitBounds(L.latLngBounds(o.trace.map(ll)).pad(0.08));
   await loadPreview();
 }
@@ -664,6 +698,7 @@ function stageMeta(rows) {
 
 function render(p) {
   $("stage-box").hidden = false;
+  $("revert").hidden = !(state.stage && state.stage.edited);
   $("written").textContent = "";
   $("stage-title").textContent = p.label;
   const timedKm = (() => {
@@ -723,6 +758,7 @@ function render(p) {
 
 function drawDetail(p) {
   layers.route.clearLayers();
+  layers.drawn.clearLayers();
   layers.marks.clearLayers();
   layers.osm.clearLayers();
   drawOverview(); // the other stages, dimmed
@@ -735,15 +771,23 @@ function drawDetail(p) {
     if (pts.length > 1) L.polyline(pts, { color: surfaceColor(c.surface), weight: 14, opacity: 0.35 }).addTo(layers.osm);
   });
 
+  // a white casing under every stretch, so the colours read on any background
+  for (const seg of p.segments) {
+    const run = seg.style === "runup" || seg.style === "runout";
+    const casing = run ? "#ffffff" : casingFor(surfaceColor(seg.style));
+    L.polyline(seg.coords.map(ll), { color: casing, weight: run ? 6 : 9, opacity: 0.9, interactive: false }).addTo(layers.route);
+  }
   for (const seg of p.segments) {
     const run = seg.style === "runup" || seg.style === "runout";
     L.polyline(seg.coords.map(ll), {
       color: run ? RUN_COLOR : surfaceColor(seg.style),
       weight: run ? 4 : 6,
       dashArray: run ? "6 6" : null,
-      opacity: 0.95,
+      opacity: 1,
     }).addTo(layers.route);
   }
+  // the line as drawn (or as edited), for comparing with the route on the roads
+  L.polyline(state.stage.trace.map(ll), { color: "#d93025", weight: 2, dashArray: "3 6", interactive: false }).addTo(layers.drawn);
 
   const hover = L.polyline(p.route.map(ll), { weight: 18, opacity: 0 }).addTo(layers.route);
   hover.bindTooltip("", { sticky: true });
@@ -760,12 +804,7 @@ function drawDetail(p) {
     hover.setTooltipContent(`${km(cum[best])} · ${roadAt(p.road_runs, cum[best])}`);
   });
 
-  const nums = splitNumbers(p.marks);
-  p.marks.forEach((m, i) => mapBadge(m, nums[i], { title: markTitle(m, m.km) }).addTo(layers.marks));
-  for (const c of p.surfaces.source === "OSM" ? p.surfaces.changes : []) {
-    const m = { surface: c.surface, lat: c.lat, lon: c.lon };
-    mapBadge(m, null, { osm: true, title: `${c.surface} · ${km(c.km)}<br>${c.note}` }).addTo(layers.marks);
-  }
+  drawStageMarks();
   drawLegend(p);
 }
 
@@ -813,6 +852,274 @@ async function write() {
   }
 }
 
+// --- the selected stage's placemarks: shown, or edited ---
+function drawStageMarks() {
+  layers.marks.clearLayers();
+  const o = state.stage;
+  if (!o) return;
+  const p = state.preview;
+  if (state.edit) {
+    const nums = splitNumbers(o.marks);
+    o.marks.forEach((m, i) => {
+      const mk = mapBadge(m, nums[i], {
+        draggable: true,
+        title: `${markTitle(m)}<br><span class="muted">drag to move · right-click to delete</span>`,
+      });
+      mk.on("dragend", () => {
+        const at = snapToRoute(mk.getLatLng(), 25);
+        editMarks((ms) => Object.assign(ms[i], { lat: at.lat, lon: at.lng }));
+      });
+      mk.on("contextmenu", (e) => {
+        L.DomEvent.preventDefault(e.originalEvent);
+        editMarks((ms) => ms.splice(i, 1));
+      });
+      mk.addTo(layers.marks);
+    });
+    return;
+  }
+  if (p) {
+    const nums = splitNumbers(p.marks);
+    p.marks.forEach((m, i) => mapBadge(m, nums[i], { title: markTitle(m, m.km) }).addTo(layers.marks));
+    for (const c of p.surfaces.source === "OSM" ? p.surfaces.changes : []) {
+      const m = { surface: c.surface, lat: c.lat, lon: c.lon };
+      mapBadge(m, null, { osm: true, title: `${c.surface} · ${km(c.km)}<br>${c.note}` }).addTo(layers.marks);
+    }
+  } else {
+    const nums = splitNumbers(o.marks);
+    o.marks.forEach((m, i) => mapBadge(m, nums[i]).addTo(layers.marks));
+  }
+}
+
+function snapToRoute(latlng, px) {
+  const p = state.preview;
+  if (!p) return latlng;
+  const at = map.latLngToContainerPoint(latlng);
+  let best = null,
+    bd = Infinity;
+  for (const c of p.route) {
+    const d = map.latLngToContainerPoint(ll(c)).distanceTo(at);
+    if (d < bd) (bd = d), (best = c);
+  }
+  return bd <= px ? L.latLng(ll(best)) : latlng;
+}
+
+function toggleEdit(on) {
+  const want = on === undefined ? !state.edit : on;
+  if (want && !state.stage) {
+    setStatus("Select a stage first, then edit its placemarks");
+    return;
+  }
+  if (want && state.lineEdit) toggleLine(false);
+  state.edit = want;
+  if (want && measure.on) measure.finish();
+  map.getContainer().classList.toggle("editing", want);
+  $("edit").textContent = want ? "Done editing" : "Edit placemarks";
+  $("edit").classList.toggle("primary", want);
+  updateTools();
+  drawStageMarks();
+  setStatus(
+    want
+      ? `Editing ${state.stage.label}: drag a placemark to move it, right-click to delete, click the map to add · Ctrl+Z undo · E done`
+      : ""
+  );
+}
+
+function markName(word) {
+  const o = state.stage;
+  return o.in_folder ? word : `${o.code} ${word}`;
+}
+
+async function editMarks(change) {
+  const o = state.stage;
+  const before = o.marks.map((m) => ({ name: m.name, lat: m.lat, lon: m.lon }));
+  const ms = before.map((m) => ({ ...m }));
+  change(ms);
+  (state.undo[o.label] = state.undo[o.label] || []).push({ marks: before });
+  await commitMarks(o, ms);
+}
+
+async function undoEdit() {
+  const o = state.stage;
+  const stack = o && state.undo[o.label];
+  if (!stack || !stack.length) return;
+  const last = stack.pop();
+  if (last.line) await commitLine(o, last.line);
+  else await commitMarks(o, last.marks);
+}
+
+async function commitMarks(o, ms) {
+  try {
+    await api("set_marks", o.label, ms);
+    await refreshOutline(o);
+    drawStageMarks();
+    await loadPreview();
+  } catch (e) {
+    reportError(e.message);
+  }
+}
+
+async function refreshOutline(o) {
+  Object.assign(o, await api("outline", o.label));
+  const old = $("tree").querySelector(`li[data-label="${CSS.escape(o.label)}"]`);
+  if (old) {
+    const open = !old.classList.contains("collapsed");
+    const fresh = stageNode(o);
+    if (open) {
+      fresh.classList.remove("collapsed");
+      fresh.querySelector(".twisty").textContent = "▼";
+    }
+    old.replaceWith(fresh);
+    markSelected();
+  }
+  $("save-kml").disabled = !state.outlines.some((x) => x.edited);
+  $("revert").hidden = !o.edited;
+}
+
+async function revertStage() {
+  const o = state.stage;
+  if (!o || !confirm(`Forget the edits of ${o.label} and use the file's placemarks again?`)) return;
+  await api("revert", o.label);
+  state.undo[o.label] = [];
+  await refreshOutline(o);
+  drawStageMarks();
+  drawLineHandles();
+  drawOverview();
+  await loadPreview();
+}
+
+async function saveKml() {
+  try {
+    const r = await api("save_kml");
+    if (r) setStatus(`Saved ${r.path}`);
+  } catch (e) {
+    reportError(e.message);
+  }
+}
+
+// --- the drawn line: points to drag, faint middle points to drag in a new one, right-click to delete ---
+function toggleLine(on) {
+  const want = on === undefined ? !state.lineEdit : on;
+  if (want && !state.stage) {
+    setStatus("Select a stage first, then edit its line");
+    return;
+  }
+  if (want && state.edit) toggleEdit(false);
+  if (want && measure.on) measure.finish();
+  state.lineEdit = want;
+  map.getContainer().classList.toggle("line-editing", want);
+  updateTools();
+  drawLineHandles();
+  setStatus(
+    want
+      ? `Editing the line of ${state.stage.label}: drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · Ctrl+Z undo · L done`
+      : ""
+  );
+}
+
+function drawLineHandles() {
+  lineLayer.clearLayers();
+  const o = state.stage;
+  if (!state.lineEdit || !o) return;
+  const pts = o.trace.map(ll);
+  const poly = L.polyline(pts, { pane: "lineEdit", color: "#d93025", weight: 3, dashArray: "6 5", interactive: false }).addTo(lineLayer);
+  const vIcon = L.divIcon({ className: "", html: '<div class="vtx"></div>', iconSize: [12, 12], iconAnchor: [6, 6] });
+  const mIcon = L.divIcon({ className: "", html: '<div class="mid"></div>', iconSize: [10, 10], iconAnchor: [5, 5] });
+  pts.forEach((p, i) => {
+    const v = L.marker(p, { icon: vIcon, draggable: true, zIndexOffset: 2000, title: "drag to move · right-click to delete" });
+    v.on("drag", (e) => {
+      const ls = pts.slice();
+      ls[i] = e.latlng;
+      poly.setLatLngs(ls);
+    });
+    v.on("dragend", () => {
+      const q = v.getLatLng();
+      commitLineEdit((c) => (c[i] = [q.lng, q.lat]));
+    });
+    v.on("contextmenu", (e) => {
+      L.DomEvent.preventDefault(e.originalEvent);
+      if (pts.length > 2) commitLineEdit((c) => c.splice(i, 1));
+    });
+    v.addTo(lineLayer);
+  });
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i],
+      b = pts[i + 1];
+    const m = L.marker([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], {
+      icon: mIcon,
+      draggable: true,
+      zIndexOffset: 1500,
+      title: "drag to add a point",
+    });
+    m.on("drag", (e) => poly.setLatLngs([...pts.slice(0, i + 1), e.latlng, ...pts.slice(i + 1)]));
+    m.on("dragend", () => {
+      const q = m.getLatLng();
+      commitLineEdit((c) => c.splice(i + 1, 0, [q.lng, q.lat]));
+    });
+    m.addTo(lineLayer);
+  }
+}
+
+async function commitLineEdit(change) {
+  const o = state.stage;
+  const before = o.trace.map((c) => [...c]);
+  const coords = before.map((c) => [...c]);
+  change(coords);
+  (state.undo[o.label] = state.undo[o.label] || []).push({ line: before });
+  await commitLine(o, coords);
+}
+
+async function commitLine(o, coords) {
+  try {
+    await api("set_line", o.label, coords);
+    await refreshOutline(o);
+    drawLineHandles();
+    delete state.matched[o.label];
+    drawOverview();
+    await loadPreview(); // matched to the roads again
+  } catch (e) {
+    reportError(e.message);
+  }
+}
+
+// adding: a click on the map while editing opens a small menu at that point (snapped to the route)
+const TIMING_WORDS = [
+  ["start", "S", TIMING_COLORS.start],
+  ["split", "1·2", TIMING_COLORS.split],
+  ["finish", "F", TIMING_COLORS.finish],
+];
+map.on("click", (e) => {
+  if (!state.edit || measure.on) return;
+  const at = snapToRoute(e.latlng, 30);
+  const box = el("div", { className: "add-menu" });
+  const add = (word) => {
+    map.closePopup();
+    editMarks((ms) => ms.push({ name: markName(word), lat: at.lat, lon: at.lng }));
+  };
+  const row1 = el("div", { className: "add-row" });
+  for (const [word, text, color] of TIMING_WORDS) {
+    const b = el("button", { className: "badge round", style: `background:${color}`, textContent: text, title: word });
+    b.onclick = () => add(word);
+    row1.append(b);
+  }
+  const stop = el("button", { className: "badge stop", textContent: "STOP", title: "stop" });
+  stop.onclick = () => add("stop");
+  row1.append(stop);
+  const row2 = el("div", { className: "add-row" });
+  for (const s of ["TarmacSmooth", "GravelHard", "GravelFine"]) {
+    const b = el("button", { className: "badge surface", textContent: abbrev(s), title: s });
+    b.onclick = () => add(s);
+    row2.append(b);
+  }
+  const more = el("select", { title: "other surfaces" }, el("option", { value: "", textContent: "more…" }));
+  for (const s of state.info.surfaces) {
+    if (!["TarmacSmooth", "GravelHard", "GravelFine"].includes(s.name)) more.append(el("option", { value: s.name, textContent: s.name }));
+  }
+  more.onchange = () => more.value && add(more.value);
+  row2.append(more);
+  box.append(el("div", { className: "muted", textContent: at === e.latlng ? "Add here:" : "Add on the route:" }), row1, row2);
+  L.popup({ closeButton: true, autoPan: true }).setLatLng(at).setContent(box).openOn(map);
+});
+
 // --- wiring ---
 window.addEventListener("pywebviewready", async () => {
   state.info = await api("info");
@@ -829,6 +1136,9 @@ window.addEventListener("pywebviewready", async () => {
     }
   };
   $("show-all").onclick = showAll;
+  $("save-kml").onclick = saveKml;
+  $("edit").onclick = () => toggleEdit();
+  $("revert").onclick = revertStage;
   $("show-toml").onclick = showToml;
   $("close-toml").onclick = () => ($("toml-panel").hidden = true);
   $("write").onclick = write;

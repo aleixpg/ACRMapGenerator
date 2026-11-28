@@ -18,7 +18,10 @@
     <section id="tree-box" hidden>
       <div class="tree-head">
         <h3>Stages</h3>
-        <button id="show-all" title="Every stage on the map">Show all</button>
+        <span>
+          <button id="save-kml" title="Save the route file with the edited placemarks (KML)" disabled>Save KML…</button>
+          <button id="show-all" title="Every stage on the map">Show all</button>
+        </span>
       </div>
       <ul id="tree" class="tree"></ul>
     </section>
@@ -46,6 +49,10 @@
       <div class="actions">
         <button id="show-toml">Stage file preview</button>
         <button id="write" class="primary">Write stage file</button>
+      </div>
+      <div class="actions">
+        <button id="edit" title="Move, delete and add placemarks on the map (E)">Edit placemarks</button>
+        <button id="revert" title="Back to the placemarks in the file" hidden>Revert</button>
       </div>
       <div id="written" class="muted"></div>
     </section>
