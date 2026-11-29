@@ -374,11 +374,25 @@ class Api:
 
     @_safe
     def set_pins(self, key: str, pins: list) -> dict:
-        """The stage's centre line pins [{lat, lon}] (hand corrections), saved in its stage file; Build uses them."""
-        from ..builds import set_pins
+        """The stage's centre line pins [{lat, lon}] (hand corrections), saved in its stage file; the centre line is
+        then computed again at once (no download, about a second), so the map follows. The game files (Stage IR)
+        wait for the next Build."""
+        from .. import pipeline
+        from ..builds import _sink_stdout, set_pins
 
+        if self._job and self._job.running:
+            raise RuntimeError("a build is running: correct the line when it has finished")
         st = self._session.stage(key)
-        return {"path": str(set_pins(st.stage_id, pins)), "pins": len(pins)}
+        path = set_pins(st.stage_id, pins)
+        _sink_stdout(self._session.log.append)  # the centre line step's report goes to the log
+        try:
+            res = pipeline.build(st.stage_id, only=["centreline"])
+        finally:
+            _sink_stdout(None)
+        failed = [r for r in res if r["status"] == "failed"]
+        if failed:
+            raise RuntimeError(f"centre line: {failed[0]['error']}")
+        return {"path": str(path), "pins": len(pins)}
 
     @_safe
     def pointcloud_view(self, key: str) -> dict:

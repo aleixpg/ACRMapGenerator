@@ -23,6 +23,13 @@ def _path(area: Area) -> Path:
     return area.data_dir / "manifest.json"
 
 
+def _write(path: Path, m: dict) -> None:
+    """Write the manifest atomically: readers never see a half-written file."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(m, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
 def load(area: Area) -> dict:
     p = _path(area)
     if p.exists():
@@ -31,7 +38,7 @@ def load(area: Area) -> dict:
 
 
 def save(area: Area, m: dict) -> None:
-    _path(area).write_text(json.dumps(m, indent=2, ensure_ascii=False), encoding="utf-8")
+    _write(_path(area), m)
 
 
 def record(area: Area, provider: Provider, file: Path, kind: str | None = None, extra: dict | None = None) -> None:
@@ -50,7 +57,7 @@ def record(area: Area, provider: Provider, file: Path, kind: str | None = None, 
         "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
         **(extra or {}),
     }
-    _path(area).write_text(json.dumps(m, indent=2, ensure_ascii=False), encoding="utf-8")
+    _write(_path(area), m)
 
 
 def record_derived(
@@ -77,7 +84,7 @@ def record_derived(
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         **({"stats": stats} if stats else {}),
     }
-    _path(area).write_text(json.dumps(m, indent=2, ensure_ascii=False), encoding="utf-8")
+    _write(_path(area), m)
 
 
 def layer_path(area: Area, kind: str) -> Path | None:

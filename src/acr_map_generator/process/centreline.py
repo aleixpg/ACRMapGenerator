@@ -62,6 +62,7 @@ INT_CAP = 0.3  # relative contrast that earns the full bonus
 # under-trees limit is lifted, so the line can reach it.
 PIN_MAX_FROM_GUIDE = 30.0  # m: a pin further than this from the OSM guide is ignored (move the route instead)
 PIN_REACH = 40.0  # m along the road around a pin where the under-trees limit does not apply
+PIN_BLEND = 12.0  # m (Gaussian sigma along the road): after smoothing, the line is pulled back onto each pin
 K_INT = 0.3  # the full bonus, in cost units (a flat window costs ~0.05, PRIOR at HALF is 0.15)
 HALF_DEFAULT = 2.75  # m per side when no edge is found on either side
 WIDTH_WINDOW = 21.0  # m along the road for the low-percentile filter
@@ -167,8 +168,8 @@ def _intensity_bonus(inten: np.ndarray) -> np.ndarray:
     return np.where(ok, np.clip(c / INT_CAP, 0, 1), 0.0)
 
 
-def _pins(stage: Stage, base: np.ndarray, nrm: np.ndarray, offs: np.ndarray) -> list[tuple[int, int]]:
-    """Each usable pin as (cross-section, offset column); pins beyond the search are clamped to it, with a note."""
+def _pins(stage: Stage, base: np.ndarray, nrm: np.ndarray, offs: np.ndarray) -> list[tuple[int, int, np.ndarray]]:
+    """Each usable pin as (cross-section, offset column, point); pins beyond the search are clamped to it."""
     pins = stage.config.centreline.pins
     if not pins:
         return []
@@ -186,7 +187,20 @@ def _pins(stage: Stage, base: np.ndarray, nrm: np.ndarray, offs: np.ndarray) -> 
         o = float(np.dot([x - base[i, 0], y - base[i, 1]], nrm[i]))
         if abs(o) > HALF:
             print(f"  pin {k + 1}: {abs(o):.1f} m beside the route, the search reaches {HALF:.0f} m: clamped")
-        out.append((i, int(np.abs(offs - np.clip(o, -HALF, HALF)).argmin())))
+        oc = float(np.clip(o, -HALF, HALF))
+        out.append((i, int(np.abs(offs - oc).argmin()), np.array([x, y]) + nrm[i] * (oc - o)))
+    return out
+
+
+def _onto_pins(xy: np.ndarray, targets: list[np.ndarray]) -> np.ndarray:
+    """Move the line so it passes through each target point, the change fading out along the road (PIN_BLEND)."""
+    if not targets:
+        return xy
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+    out = xy.copy()
+    for p in targets:
+        i = int(np.hypot(*(out - p).T).argmin())
+        out += (np.asarray(p) - out[i])[None, :] * np.exp(-0.5 * ((s - s[i]) / PIN_BLEND) ** 2)[:, None]
     return out
 
 
@@ -287,7 +301,7 @@ def extract_centreline(stage: Stage) -> Path:
     covered = covered_along(stage.area, base, nrm, STEP)
     pins = _pins(stage, base, nrm, offs)
     reach = int(round(PIN_REACH / STEP))
-    for i, _ in pins:
+    for i, _, _ in pins:
         covered[max(0, i - reach) : i + reach + 1] = False
     seen = np.zeros(len(base), dtype=bool)
     intensity = load_tiles(stage.area, "pointcloud")
@@ -301,7 +315,7 @@ def extract_centreline(stage: Stage) -> Path:
         covered &= np.isfinite(cost[:, ~far]).any(axis=1)  # keep a choice in every cross-section
         cost[np.ix_(covered, far)] = np.inf
         cost[covered] += COVERED_PRIOR * (offs / COVERED_HALF) ** 2
-    for i, j in pins:  # the line passes through each pin
+    for i, j, _ in pins:  # the line passes through each pin
         keep = cost[i, j] if np.isfinite(cost[i, j]) else 0.0
         cost[i] = np.inf
         cost[i, j] = keep
@@ -318,6 +332,7 @@ def extract_centreline(stage: Stage) -> Path:
     wl, wr = _road_edges(dtm, xy, pre_structures, s0)
     shift = (wl - wr) / 2
     xy = xy + _normals(xy) * shift[:, None]
+    xy = _onto_pins(xy, [p for _, _, p in pins])
     half_width = (wl + wr) / 2
     print(
         f"  road width median {np.median(half_width) * 2:.1f} m (p5 {np.percentile(half_width, 5) * 2:.1f}, "

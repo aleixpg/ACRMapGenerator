@@ -915,7 +915,6 @@ function viewNote(v) {
   if (!v.ir_current) {
     parts.push(build.show === "ir" ? "It is older than the current centre line: Build to update it." : "The game files were made from an older line: Build to update them.");
   }
-  if (build.pinsPending) parts.push("Pins changed: Build to apply them.");
   box.textContent = parts.join(" ");
   box.classList.toggle("warn", !v.ir_current || build.pinsPending);
   box.hidden = false;
@@ -935,7 +934,7 @@ function renderChecks(v) {
     el("span", { className: "muted", textContent: n ? `${n} pin${n > 1 ? "s" : ""}` : "no pins" })
   );
   const kids = [head];
-  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a white handle onto the road, or click where the road is: the line will pass there. The aerial (B) or the point cloud view helps. Build to apply." }));
+  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a white handle onto the road, or click where the road is: the line moves through it at once. The aerial (B) or the point cloud view helps. Build updates the game files." }));
   const label = { off: "off OSM", low: "no road bed", trees: "under trees" };
   if (v.checks.length) {
     kids.push(
@@ -1011,10 +1010,10 @@ async function savePins(pins) {
   const o = state.stage;
   if (!o) return;
   try {
+    setStatus(`${shown(o)}: computing the centre line through the pins…`);
     await api("set_pins", o.label, pins.map((p) => ({ lat: p.lat, lon: p.lon })));
-    build.pinsPending = true;
     await loadBuilt(o, false);
-    setStatus(`${shown(o)}: ${pins.length} pin${pins.length === 1 ? "" : "s"} saved in the stage file · Build to apply`);
+    setStatus(`${shown(o)}: the line passes through ${pins.length} pin${pins.length === 1 ? "" : "s"} · Build to update the game files`);
   } catch (e) {
     reportError(e.message);
   }

@@ -75,7 +75,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   them) and "Correct the line" (P): pins placed, dragged and deleted on the map in every 2D view, saved in the stage
   file, applied by Build. A note over the map says which line the build uses and when the game files (Stage IR) are
   older than it. In step 2, L (and the toolbar's "Correct the line") corrects the centre line: handles every
-  50 m to drag onto the road; R, M and E are hidden there.
+  50 m to drag onto the road; R, M and E are hidden there. A pin moves the line at once (only the centre line is computed
+  again, about a second); Build updates the game files.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).
@@ -126,7 +127,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   road-wide strip darker or lighter than both sides. La Fauge SS1: 14.3 % → 2.9 % of the line more than 4 m off OSM;
   the field of issue #17 is fixed. lazrs (MIT) is a new dependency.
 - Centre line pins: `[[centreline.pins]]` in the stage file (hand corrections) make the centre line pass through
-  each pin.
+  each pin exactly (after smoothing and centring, the line is pulled back onto them).
+- The manifest is written atomically, so a reader never sees it half-written.
 - Start rule: a `start` placemark is used where it is, with a warning when the road there is not straight, level
   and wide (the build used to move it forward, and failed when no such spot came within 1 km). Without a placemark
   the start still moves to the first plain spot. Wide now means 4.5 m (was 5 m).
