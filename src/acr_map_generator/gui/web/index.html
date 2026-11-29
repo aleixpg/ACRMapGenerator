@@ -18,7 +18,6 @@
     <button id="show-all" title="Every stage on the map" disabled>Show all</button>
   </div>
   <span id="file" class="muted">KML, KMZ, GPX or GeoJSON: one file is a location, one folder a stage</span>
-  <span id="status"></span>
 </header>
 <main>
   <aside id="aside">
@@ -93,6 +92,12 @@
     </div>
   </div>
 </main>
+<footer id="statusbar">
+  <span id="spinner" title="working…" hidden></span>
+  <span id="status"></span>
+  <span id="status-detail"></span>
+  <span id="status-right"></span>
+</footer>
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="app.js"></script>
 </body>

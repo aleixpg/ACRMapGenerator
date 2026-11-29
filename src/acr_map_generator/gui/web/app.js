@@ -460,10 +460,52 @@ function treeBadge(m, n) {
 }
 
 // --- helpers ---
+// every call to Python shows in the status bar: a spinner while any is running, and the latest log line
+const QUIET_CALLS = new Set(["log", "page_error"]);
+let busyCount = 0,
+  busyTimer = null;
+function setBusy(delta) {
+  busyCount = Math.max(0, busyCount + delta);
+  $("spinner").hidden = busyCount === 0;
+  if (busyCount > 0 && !busyTimer) busyTimer = setInterval(pullLog, 400);
+  if (busyCount === 0 && busyTimer) {
+    clearInterval(busyTimer);
+    busyTimer = null;
+    pullLog().then(() => ($("status-detail").textContent = ""));
+  }
+}
+async function pullLog() {
+  try {
+    const r = await window.pywebview.api.log();
+    if (r && r.lines && r.lines.length) {
+      $("log").textContent += r.lines.join("\n") + "\n";
+      $("log").scrollTop = $("log").scrollHeight;
+      if (busyCount > 0) $("status-detail").textContent = r.lines[r.lines.length - 1].trim();
+    }
+  } catch (_) {}
+}
 async function api(name, ...args) {
-  const r = await window.pywebview.api[name](...args);
-  if (r && r.error) throw new Error(r.error);
-  return r;
+  const quiet = QUIET_CALLS.has(name);
+  if (!quiet) setBusy(+1);
+  try {
+    const r = await window.pywebview.api[name](...args);
+    if (r && r.error) throw new Error(r.error);
+    return r;
+  } finally {
+    if (!quiet) setBusy(-1);
+  }
+}
+// the right of the status bar: the location, its stages, unsaved edits
+function statusRight() {
+  const f = state.file;
+  $("status-right").textContent = f
+    ? `${f.location.name || f.location.id} · ${state.outlines.length} stage${state.outlines.length === 1 ? "" : "s"}` +
+      (anyEdits() ? " · unsaved edits" : "")
+    : "";
+}
+function updateSave() {
+  $("save").disabled = !anyEdits();
+  statusRight();
 }
 function setStatus(text) {
   $("status").textContent = text || "";
@@ -474,20 +516,8 @@ function el(tag, props = {}, ...children) {
   return e;
 }
 const km = (v) => `${v.toFixed(2)} km`;
-let logTimer = null;
 function pollLog(on) {
-  clearInterval(logTimer);
-  const pull = async () => {
-    try {
-      const r = await api("log");
-      if (r.lines.length) {
-        $("log").textContent += r.lines.join("\n") + "\n";
-        $("log").scrollTop = $("log").scrollHeight;
-      }
-    } catch (_) {}
-  };
-  if (on) logTimer = setInterval(pull, 500);
-  else pull();
+  if (!on) pullLog(); // while a call runs, the status bar polls the log (setBusy)
 }
 function cumulativeKm(coords) {
   const out = [0];
@@ -532,6 +562,7 @@ function roadAt(runs, k) {
 // --- file: tree and overview ---
 async function openFile(result) {
   if (!result) return;
+  setStatus(`Opening ${result.name}…`);
   state.file = result;
   state.stage = null;
   state.preview = null;
@@ -543,7 +574,7 @@ async function openFile(result) {
   state.visible = new Set(state.outlines.map((o) => o.label));
   state.matched = {};
   for (const id of ["save-as", "new-stage", "show-all"]) $(id).disabled = false;
-  $("save").disabled = !anyEdits();
+  updateSave();
   buildTree();
   showAll();
   matchAll();
@@ -1161,7 +1192,7 @@ async function refreshOutline(o) {
     old.replaceWith(fresh);
     markSelected();
   }
-  $("save").disabled = !anyEdits();
+  updateSave();
   $("revert").hidden = !o.edited;
   $("revert").textContent = o.new ? "Remove stage" : "Revert";
 }
@@ -1640,7 +1671,7 @@ async function reloadStages(select) {
   state.outlines = (await api("outlines")).stages;
   for (const o of state.outlines) state.visible.add(o.label);
   buildTree();
-  $("save").disabled = !anyEdits();
+  updateSave();
   const o = select && state.outlines.find((x) => x.label === select);
   if (o) await selectStage(o);
   else showAll();
@@ -1712,6 +1743,7 @@ window.addEventListener("pywebviewready", async () => {
   $("write").onclick = write;
   if (state.info.initial_file) {
     try {
+      setStatus(`Opening ${state.info.initial_file.split(/[\/]/).pop()}…`);
       await openFile(await api("open_file", state.info.initial_file));
     } catch (e) {
       reportError(e.message);
