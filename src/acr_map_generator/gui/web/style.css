@@ -199,3 +199,6 @@ input.rename { font: inherit; font-weight: 600; width: 100%; min-width: 0; paddi
 .node.stage .name { font-weight: 400; }
 .node.stage .name b { font-weight: 700; }
 .node.stage .name .place { font-weight: 300; color: var(--muted); }
+
+/* the stage file preview takes its own room: the map (and its controls) end where it starts */
+#map-wrap:has(#toml-panel:not([hidden])) #map { right: min(560px, 60%); }
