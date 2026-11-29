@@ -30,6 +30,13 @@ fixed width. The centreline then moves to the middle of the measured road.
 
 SS8: median 5.8 m (4.7–7.0 m). Road edges more than 20 cm off the 0.5 m DTM: 18% with a fixed 6 m, 2.9% measured.
 
+**Road under trees.** Under a closed canopy few laser pulses reach the ground (on La Fauge SS1, 0.2 ground points
+per m² on the road against 26 in the open), so the DTM there is interpolated and its flattest strip can be well off
+the road. Where the canopy height model (IGN LiDAR HD MNH) shows trees over 3 m on at least half of the 6 m across
+the OSM line, the search stays within 4 m of it with a stronger pull towards it. On the three La Fauge stages the
+mean offset from OSM under trees went from 2.0–3.4 m to 0.5–0.8 m, and no covered sample is more than 4 m off.
+The centreline file marks these samples (`under_trees`).
+
 ## Road profile: planar deck
 
 The road surface is a plane per cross-section: **centre height + crossfall × lateral offset**.

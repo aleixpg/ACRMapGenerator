@@ -111,6 +111,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Centre line under trees: a canopy step fetches the canopy height (IGN LiDAR HD MNH) along the route; where trees
+  cover the road, the centre line search stays within 4 m of the OSM line, since the terrain there is interpolated
+  from few ground points (issue #17). The centre line marks those samples (`under_trees`).
 - Start rule: a `start` placemark is used where it is, with a warning when the road there is not straight, level
   and wide (the build used to move it forward, and failed when no such spot came within 1 km). Without a placemark
   the start still moves to the first plain spot. Wide now means 4.5 m (was 5 m).

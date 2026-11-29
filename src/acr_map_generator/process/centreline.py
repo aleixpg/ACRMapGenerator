@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from ..core import manifest
-from ..core.raster import Raster, load_terrain
+from ..core.raster import Raster, load_terrain, load_tiles
 from ..core.stage import Stage
 
 STEP = 2.0  # m between cross-sections
@@ -47,6 +47,14 @@ EDGE_STEP = 0.25  # m lateral sampling
 EDGE_DEV = 0.10  # m off the road deck = cut slope, ditch or drop-off
 EDGE_INNER = 1.0  # m: edges are searched beyond this offset
 HALF_MIN, HALF_MAX = 2.0, 4.5  # m per side (4-9 m road)
+# Road under trees: few laser pulses reach the ground there, so the terrain model is interpolated and its flattest
+# strip may be anywhere. Where the canopy model shows trees over the road, the search stays near the OSM guide.
+CANOPY_H = 3.0  # m: vegetation this high counts as trees
+CANOPY_ACROSS = 3.0  # m either side of the guide sampled for trees over the road
+CANOPY_SHARE = 0.5  # share of those samples that must be trees
+COVERED_PAD = 10.0  # m: a covered stretch is widened by this much at both ends
+COVERED_HALF = 4.0  # m: search half-width under trees
+COVERED_PRIOR = 1.0  # cost at |offset| = COVERED_HALF under trees (vs PRIOR at HALF in the open)
 HALF_DEFAULT = 2.75  # m per side when no edge is found on either side
 WIDTH_WINDOW = 21.0  # m along the road for the low-percentile filter
 WIDTH_PCT = 25  # percentile: a road is only as wide as its narrow spots (a median spills over them)
@@ -119,6 +127,21 @@ def _window_costs(z: np.ndarray, offs: np.ndarray) -> tuple[np.ndarray, np.ndarr
     cost[~np.isfinite(cost)] = np.inf  # NaN windows (nodata) are never chosen
     cost += PRIOR * (offs / HALF) ** 2
     return cost, slope
+
+
+def _covered(stage: Stage, base: np.ndarray, nrm: np.ndarray) -> np.ndarray:
+    """Per cross-section: is the road under trees (canopy model)? All False without a canopy layer."""
+    canopy = load_tiles(stage.area, "canopy")
+    if canopy is None:
+        return np.zeros(len(base), dtype=bool)
+    across = np.arange(-CANOPY_ACROSS, CANOPY_ACROSS + 1e-9, 1.0)
+    h = canopy.sample(base[:, 0:1] + nrm[:, 0:1] * across, base[:, 1:2] + nrm[:, 1:2] * across)
+    cov = np.nanmean(np.where(np.isnan(h), 0.0, h > CANOPY_H), axis=1) >= CANOPY_SHARE
+    pad = int(round(COVERED_PAD / STEP))
+    if pad and cov.any():
+        k = np.convolve(cov.astype(float), np.ones(2 * pad + 1), mode="same") > 0
+        cov = k
+    return cov
 
 
 def _viterbi(cost: np.ndarray, offs: np.ndarray) -> np.ndarray:
@@ -215,6 +238,12 @@ def extract_centreline(stage: Stage) -> Path:
     z = dtm.sample(px, py)
 
     cost, slope = _window_costs(z, offs)
+    covered = _covered(stage, base, nrm)
+    if covered.any():
+        far = np.abs(offs) > COVERED_HALF + 1e-9
+        covered &= np.isfinite(cost[:, ~far]).any(axis=1)  # keep a choice in every cross-section
+        cost[np.ix_(covered, far)] = np.inf
+        cost[covered] += COVERED_PRIOR * (offs / COVERED_HALF) ** 2
     path = _viterbi(cost, offs)
     off = offs[path]
     best_slope = slope[np.arange(len(path)), path]
@@ -255,6 +284,7 @@ def extract_centreline(stage: Stage) -> Path:
         "offset_mean_abs_m": round(float(np.abs(off).mean()), 2),
         "offset_p95_abs_m": round(float(np.percentile(np.abs(off), 95)), 2),
         "low_confidence_pct": round(float(low.mean() * 100), 1),
+        "under_trees_pct": round(float(covered.mean() * 100), 1),
         "elevation_m": [round(float(zc.min()), 1), round(float(zc.max()), 1)],
         "start_elevation_m": round(float(zc[0]), 1),
         "finish_elevation_m": round(float(zc[-1]), 1),
@@ -293,6 +323,7 @@ def extract_centreline(stage: Stage) -> Path:
                     # z(offset_left) = z_centre + crossfall * offset_left
                     "crossfall": crossfall.round(4).tolist(),
                     "low_confidence": low.astype(int).tolist(),
+                    "under_trees": covered.astype(int).tolist(),  # canopy over the road: search kept near OSM
                     "half_width_m": half_width.round(2).tolist(),  # road half width (centred, symmetric)
                 },
                 "geometry": {"type": "LineString", "coordinates": coords.tolist()},

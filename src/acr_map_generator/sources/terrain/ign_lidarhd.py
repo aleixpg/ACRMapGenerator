@@ -29,12 +29,12 @@ CRS = "EPSG:2154"
 ENVELOPE = (-5.5, 41.3, 9.7, 51.2)
 
 
-def _get_tile(minx: float, miny: float, maxx: float, maxy: float, w: int, h: int) -> np.ndarray:
+def _get_tile(minx: float, miny: float, maxx: float, maxy: float, w: int, h: int, layer: str = LAYER) -> np.ndarray:
     params = {
         "SERVICE": "WMS",
         "VERSION": "1.3.0",
         "REQUEST": "GetMap",
-        "LAYERS": LAYER,
+        "LAYERS": layer,
         "STYLES": "",
         "CRS": CRS,
         "BBOX": f"{minx},{miny},{maxx},{maxy}",
@@ -73,8 +73,11 @@ class IgnLidarHD:
         self.fetch_bbox(area.projected_bbox(), area.resolution, out)
         return out
 
-    def fetch_bbox(self, bbox: tuple[float, float, float, float], res: float, out: Path, quiet: bool = False) -> Path:
-        """Fetch an arbitrary EPSG:2154 bbox (snapped to res) at res metres into a GeoTIFF."""
+    def fetch_bbox(
+        self, bbox: tuple[float, float, float, float], res: float, out: Path, quiet: bool = False, layer: str = LAYER
+    ) -> Path:
+        """Fetch an arbitrary EPSG:2154 bbox (snapped to res) at res metres into a GeoTIFF (layer: the WMS-R layer,
+        the terrain model by default)."""
         minx, miny, maxx, maxy = bbox
         width = round((maxx - minx) / res)
         height = round((maxy - miny) / res)
@@ -89,7 +92,7 @@ class IgnLidarHD:
                 w, h = min(TILE_PX, width - c0), min(TILE_PX, height - r0)
                 tminx = minx + c0 * res
                 tmaxy = maxy - r0 * res
-                tile = _get_tile(tminx, tmaxy - h * res, tminx + w * res, tmaxy, w, h)
+                tile = _get_tile(tminx, tmaxy - h * res, tminx + w * res, tmaxy, w, h, layer)
                 dtm[r0 : r0 + h, c0 : c0 + w] = tile
                 if not quiet:
                     print(f"  tile {j * nx + i + 1}/{nx * ny}")

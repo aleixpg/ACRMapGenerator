@@ -14,7 +14,7 @@ from typing import Protocol
 
 from .area import Area
 
-KINDS = ("terrain", "roads", "imagery")
+KINDS = ("terrain", "roads", "imagery", "canopy")
 
 USER_AGENT = "acr-map-generator/0.1"
 

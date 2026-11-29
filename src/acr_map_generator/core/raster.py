@@ -96,3 +96,36 @@ def load_terrain(area) -> Raster | LayeredRaster:
         return base
     tiles = json.loads(fine_index.read_text(encoding="utf-8"))["tiles"]
     return LayeredRaster(base, [Raster(fine_index.parent / t["file"]) for t in tiles])
+
+
+class TiledRaster:
+    """Tiles without a base: sample() is NaN where no tile covers the point."""
+
+    def __init__(self, tiles: list[Raster]):
+        self.tiles = tiles
+
+    def sample(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        v = np.full(np.broadcast(x, y).shape, np.nan)
+        x, y = np.broadcast_to(x, v.shape), np.broadcast_to(y, v.shape)
+        for o in self.tiles:
+            x0, x1 = o.x0, o.x0 + o.z.shape[1] * o.dx
+            y1, y0 = o.y0, o.y0 + o.z.shape[0] * o.dy
+            k = (x >= x0) & (x <= x1) & (y >= y0) & (y <= y1) & np.isnan(v)
+            if k.any():
+                v[k] = o.sample(x[k], y[k])
+        return v
+
+
+def load_tiles(area, kind: str) -> TiledRaster | None:
+    """A tiled layer (index.json with "tiles": [{"file": ...}]) such as the canopy, or None when not fetched."""
+    import json
+
+    from . import manifest
+
+    index = manifest.layer_path(area, kind)
+    if index is None or not index.exists():
+        return None
+    tiles = json.loads(index.read_text(encoding="utf-8"))["tiles"]
+    return TiledRaster([Raster(index.parent / t["file"]) for t in tiles])

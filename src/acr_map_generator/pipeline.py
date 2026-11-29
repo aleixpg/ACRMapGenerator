@@ -94,6 +94,18 @@ def _corridor_params(st: Stage) -> dict:
     return {"res": c.FINE_RES, "tile": c.TILE, "buffer": c.BUFFER, "overlap": c.OVERLAP}
 
 
+def _canopy(st: Stage):
+    from .process.canopy import fetch_canopy
+
+    return fetch_canopy(st)
+
+
+def _canopy_params(st: Stage) -> dict:
+    from .process import canopy as c
+
+    return {"res": c.RES, "tile": c.TILE, "buffer": c.BUFFER, "provider": _provider(st, "canopy")}
+
+
 def _vista(st: Stage):
     from .process.vista import fetch_vista
 
@@ -188,6 +200,15 @@ STEPS: list[Step] = [
         doc="OSM route guide through the waypoints",
     ),
     Step("corridor", ("route",), _corridor_params, _corridor, _layer("terrain_fine"), doc="0.5 m DTM around the route"),
+    Step(
+        "canopy",
+        ("route",),
+        _canopy_params,
+        _canopy,
+        _layer("canopy"),
+        doc="canopy height along the route (road under trees)",
+        optional=lambda st: _provider(st, "canopy") is not None,
+    ),
     Step("vista", ("route",), _vista_params, _vista, _layer("terrain_vista"), doc="25 m DTM ~5 km around the route"),
     Step(
         "imagery",
@@ -200,7 +221,7 @@ STEPS: list[Step] = [
     ),
     Step(
         "centreline",
-        ("terrain", "route", "corridor"),
+        ("terrain", "route", "corridor", "canopy"),
         lambda st: {},
         _centreline,
         _layer("centreline"),
