@@ -974,6 +974,7 @@ function showCheck(c) {
 // neighbour at each end), and the centre line is computed again at once.
 const SIMPLIFY_M = 0.75; // m: how far the simplified auto line may stray from the built one
 const MAX_GAP_M = 30; // m: longest gap between two vertices of the auto line
+const DRAWN_TOL = 0.25; // m: a hand-drawn point closer than this to the line between its neighbours is dropped
 build.verts = []; // [{lat, lon, touched}], kept while editing
 build.vertsKey = null; // the stage the list belongs to
 build.undo = []; // earlier vertex lists
@@ -984,7 +985,7 @@ function metres(lat0) {
 }
 
 // Douglas-Peucker on points {lat, lon}, keeping a vertex at least every MAX_GAP_M
-function simplify(pts) {
+function simplify(pts, tol = SIMPLIFY_M, maxGap = MAX_GAP_M) {
   if (pts.length < 3) return pts.slice();
   const xy = pts.map(metres(pts[0].lat));
   const keep = new Uint8Array(pts.length);
@@ -1004,10 +1005,10 @@ function simplify(pts) {
         worst = i;
       }
     }
-    if (worst > 0 && (wd > SIMPLIFY_M || len > MAX_GAP_M)) {
+    if (worst > 0 && (wd > tol || len > maxGap)) {
       keep[worst] = 1;
       stack.push([a, worst], [worst, b]);
-    } else if (len > MAX_GAP_M && b - a > 1) {
+    } else if (len > maxGap && b - a > 1) {
       const mid = (a + b) >> 1;
       keep[mid] = 1;
       stack.push([a, mid], [mid, b]);
@@ -1054,7 +1055,8 @@ function editVertices(v) {
   for (const st of stretches) {
     if (st.a < cur) continue;
     if (st.a > cur) out.push(...auto(cur, st.a).slice(0, -1));
-    out.push(...st.pts.map(([lon, lat]) => ({ lat, lon, touched: true })));
+    // hand-drawn points that lie on a straight line between their neighbours add nothing: dropped
+    out.push(...simplify(st.pts.map(([lon, lat]) => ({ lat, lon, touched: true })), DRAWN_TOL, Infinity));
     cur = st.b + 1;
   }
   if (cur < n) out.push(...auto(cur, n - 1));
@@ -1074,7 +1076,7 @@ function stretchesOf(verts) {
     while (j + 1 < verts.length && verts[j + 1].touched) j++;
     const a = Math.max(0, i - 1),
       b = Math.min(verts.length - 1, j + 1);
-    out.push(verts.slice(a, b + 1).map((p) => [p.lon, p.lat]));
+    out.push(simplify(verts.slice(a, b + 1), DRAWN_TOL, Infinity).map((p) => [p.lon, p.lat]));
     i = j + 1;
   }
   return out;
