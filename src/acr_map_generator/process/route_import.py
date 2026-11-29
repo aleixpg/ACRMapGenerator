@@ -339,11 +339,15 @@ def timing_block(timing: dict[str, list[dict]], comment: list[str]) -> str:
     return "".join(out) + "\n"
 
 
-def source_block(file: str, line: str, note: str) -> str:
+def source_block(file: str, line: str, note: str, author: dict | None = None) -> str:
     out = ["[source]\n", f"file = {_toml_str(file)}\n"]
     if line:
         out.append(f"line = {_toml_str(line)}\n")
-    out += [f"imported = {dt.date.today().isoformat()}\n", f"note = {_toml_str(note)}\n", "\n"]
+    out += [f"imported = {dt.date.today().isoformat()}\n", f"note = {_toml_str(note)}\n"]
+    for key, field_ in (("name", "author"), ("email", "author_email"), ("url", "author_url")):
+        if (author or {}).get(key):
+            out.append(f"{field_} = {_toml_str(author[key])}\n")
+    out.append("\n")
     return "".join(out)
 
 
@@ -1066,6 +1070,7 @@ def stage_text(
     path: Path,
     title: str | None = None,  # the stage's name if renamed (GUI), else the line / folder name
     place: str | None = None,  # the stage's place if edited (GUI), else the folder description / name after the code
+    author: dict | None = None,  # the route file's author: {name, email, url}
 ) -> str:
     """The stage file with [route], [timing] and [source] replaced (and, for a new file, names filled in)."""
     comment = [
@@ -1079,7 +1084,7 @@ def stage_text(
             a.roads, length_line(text) or DEFAULT_LENGTH_LINE, sp.start, sp.start_note, a.waypoints, sp.changes, comment
         ),
         "source": source_block(
-            a.trace_file.name, title or a.trace.name, "Route hint only: geometry comes from OSM and LiDAR."
+            a.trace_file.name, title or a.trace.name, "Route hint only: geometry comes from OSM and LiDAR.", author
         ),
     }
     timing = a.timing()
@@ -1225,6 +1230,7 @@ def import_route(
     analysis: RouteAnalysis | None = None,  # already analysed (the GUI): the other route options are not used
     title: str | None = None,  # the stage's name if renamed (GUI)
     place: str | None = None,  # the stage's place if edited (GUI)
+    author: dict | None = None,  # the route file's author (GUI; else read from the KML)
     log=print,
 ) -> ImportResult:
     path, created, text = load_stage(stage_id)
@@ -1236,7 +1242,11 @@ def import_route(
         views = write_views(a)
         raise RouteImportError(f"{a.desc}:\n  " + "\n  ".join(a.errors) + f"\n  See {views[1]}.")
     check_waypoints(a)
-    new_text = stage_text(a, text, created, location, path, title, place)
+    if author is None and a.trace_file.suffix.lower() in (".kml", ".kmz"):
+        from ..core.kml_edit import read_author
+
+        author = read_author(read_trace(a.trace_file))
+    new_text = stage_text(a, text, created, location, path, title, place, author)
     report(a, log)
     views = write_views(a)
     log("check: " + "  ".join(str(v) for v in views))

@@ -305,3 +305,27 @@ def test_stage_place_is_the_folder_description(tmp_path):
     assert s.outline("SS1")["place"] == "Elsewhere" and s.edited == ["SS1"]
     s.save()
     assert stage_entries(read_trace(kml))[0].place == "Elsewhere"
+
+
+def test_author_in_the_kml_and_the_stage_file(tmp_path):
+    from acr_map_generator.core.kml_edit import read_author
+    from acr_map_generator.core.trace import TraceError, read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    assert s.author == {}
+    with pytest.raises(TraceError):
+        s.edit_author("", "a@b.c")  # an email without a name
+    s.edit_author("Rally Mapper")  # email and website are optional
+    assert s.author == {"name": "Rally Mapper"} and s.location_edited
+    assert 'author = "Rally Mapper"' in s.stage_text("SS1 Test") and "author_email" not in s.stage_text("SS1 Test")
+    s.edit_author("Rally Mapper", "mapper@example.org", "https://example.org/rally")
+    s.save()
+    assert read_author(read_trace(kml)) == {
+        "name": "Rally Mapper",
+        "email": "mapper@example.org",
+        "url": "https://example.org/rally",
+    }
+    t = s.stage_text("SS1 Test")  # read back from the file
+    assert 'author_email = "mapper@example.org"' in t and 'author_url = "https://example.org/rally"' in t
+    tomllib.loads(t)

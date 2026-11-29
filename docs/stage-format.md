@@ -114,7 +114,7 @@ id = "lozere_maurines"
 | `[route] roads`, `[[route.waypoints]]` | `import-route` | the line, matched to OSM roads |
 | `[route] surface`, `[[route.surfaces]]` | `import-route` | surface placemarks; without any, `--surface`, else OSM (tarmac / `--gravel`) |
 | `[timing]` | `import-route` | `<code> start / split / finish / stop` placemarks |
-| `[source]` | `import-route` | the file and the stage's folder or line name |
+| `[source]` | `import-route` | the file, the stage's folder or line name, the file's author |
 | `[stage] name`, `title`; `[event] code` | `import-route` (new file only) | the stage's folder name (or line name) `<code> <place>` |
 | `[location]` id, name, country | **you** | the menu location (the importer cannot know it) |
 | `[location] surface` | you, optional | default: measured |
@@ -161,7 +161,9 @@ The real event: `name`, `year`, `code` (stage code, e.g. "SS1"), `date`.
 ### `[source]` (written by `import-route`)
 
 Where the route came from: `file` (file name only, never a local path), `line` (the line's name), `imported`
-(date), `note`.
+(date), `note`, and who made the route file: `author` (a name or nickname), `author_email` and `author_url` (a
+website, a GitHub page; both optional). The author comes from the KML document's `atom:author` (set in the GUI).
+They are published with the stage file: leave the email out if it should not be.
 
 ### `[route]`
 

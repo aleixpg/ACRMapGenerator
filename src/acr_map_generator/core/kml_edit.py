@@ -373,6 +373,56 @@ def _doc_of(root: ET.Element) -> ET.Element | None:
     return root if _local(root.tag) == "Document" else next((c for c in root if _local(c.tag) == "Document"), None)
 
 
+ATOM_NS = "http://www.w3.org/2005/Atom"
+
+
+def _a(tag: str) -> str:
+    return f"{{{ATOM_NS}}}{tag}"
+
+
+def read_author(tf: TraceFile) -> dict:
+    """The KML document's author: {name, email, url} (atom:author with atom:name / atom:email / atom:uri, and an
+    atom:link href as the url when there is no atom:uri); {} when there is none or the file is not a KML."""
+    if tf.format not in ("kml", "kmz"):
+        return {}
+    doc = _doc_of(ET.fromstring(_kml_bytes(tf)))
+    if doc is None:
+        return {}
+    out = {}
+    author = next((c for c in doc if c.tag == _a("author")), None)
+    if author is not None:
+        for key, tag in (("name", "name"), ("email", "email"), ("url", "uri")):
+            el = next((c for c in author if c.tag == _a(tag)), None)
+            if el is not None and (el.text or "").strip():
+                out[key] = el.text.strip()
+    link = next((c for c in doc if c.tag == _a("link")), None)
+    if "url" not in out and link is not None and link.get("href"):
+        out["url"] = link.get("href").strip()
+    return out
+
+
+def _set_author(root: ET.Element, author: dict) -> None:
+    """atom:author (name, and email / uri when given) and atom:link (the url) on the document, after its
+    description."""
+    doc = _doc_of(root)
+    if doc is None:
+        return
+    for c in [c for c in doc if c.tag in (_a("author"), _a("link"))]:
+        doc.remove(c)
+    if not author.get("name"):
+        return
+    at = next((i + 1 for i, c in enumerate(doc) if _local(c.tag) in ("name", "description")), 0)
+    el = ET.Element(_a("author"))
+    for key, tag in (("name", "name"), ("email", "email"), ("url", "uri")):
+        if author.get(key):
+            ET.SubElement(el, _a(tag)).text = author[key]
+    items = [el]
+    if author.get("url"):
+        items.append(ET.Element(_a("link"), {"href": author["url"]}))
+    for i, item in enumerate(items):
+        doc.insert(at + i, item)
+
+
 def _set_document(root: ET.Element, name: str | None, description: str | None) -> None:
     """The KML document's name and description (the location's, see Session.edit_location)."""
     doc = _doc_of(root)
@@ -398,7 +448,11 @@ def document_description(tf: TraceFile) -> str:
 
 
 def _document(
-    tf: TraceFile, edits: list[StageEdit], document: str | None = None, description: str | None = None
+    tf: TraceFile,
+    edits: list[StageEdit],
+    document: str | None = None,
+    description: str | None = None,
+    author: dict | None = None,
 ) -> bytes:
     known = {e.label for e in stage_entries(tf)}
     for ed in edits:
@@ -407,6 +461,8 @@ def _document(
     tree = _edited_document(tf, edits) if tf.format in ("kml", "kmz") else _new_document(tf, edits)
     if document or description is not None:
         _set_document(tree.getroot(), document, description)
+    if author is not None:
+        _set_author(tree.getroot(), author)
     ET.indent(tree, space="  ")
     buf = io.BytesIO()
     tree.write(buf, encoding="utf-8", xml_declaration=True)
@@ -419,6 +475,7 @@ def save_kml(
     out: str | Path,
     document: str | None = None,  # a new document (location) name
     description: str | None = None,  # a new document (location) description
+    author: dict | None = None,  # a new author: {name, email, url}
 ) -> Path:
     """Write the route file with the edited stages to `out`: a .kml, or a .kmz when the file is one (its other
     members, e.g. icons, are kept). Written to a temporary file first, then moved in place, so `out` may be the
@@ -429,7 +486,7 @@ def save_kml(
         raise TraceError(
             f"{out.name}: the edited route file is written as .kml" + (" or .kmz" if tf.format == "kmz" else "")
         )
-    doc = _document(tf, edits, document, description)
+    doc = _document(tf, edits, document, description, author)
     tmp = out.with_name(out.name + ".tmp")
     if suffix == ".kml":
         tmp.write_bytes(doc)

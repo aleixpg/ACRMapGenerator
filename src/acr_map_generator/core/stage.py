@@ -106,6 +106,9 @@ class Source(_Strict):
     line: str = ""
     imported: _dt.date | None = None
     note: str = ""
+    author: str = ""  # who made the route file: a name or nickname (its KML author)
+    author_email: str = ""  # optional
+    author_url: str = ""  # optional: a website, a GitHub page, ...
 
 
 class RouteConfig(_Strict):

@@ -98,6 +98,7 @@ class Api:
             "location": s.location,
             "location_edited": s.location_edited,
             "description": s.location_description,
+            "author": s.author,
             "stages": [
                 {
                     "label": st.label,
@@ -174,6 +175,12 @@ class Api:
     def edit_location(self, name: str | None = None, description: str | None = None) -> dict:
         """The location's name and description (saved as the KML document's); the stage ids follow the name."""
         self._session.edit_location(name, description)
+        return {"file": self._file_info()}
+
+    @_safe
+    def edit_author(self, name: str = "", email: str = "", url: str = "") -> dict:
+        """The route file's author (email and url optional), saved into the KML and the stage files."""
+        self._session.edit_author(name, email, url)
         return {"file": self._file_info()}
 
     @_safe

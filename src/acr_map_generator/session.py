@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .core.kml_edit import StageEdit, document_description, line_colors, save_kml
+from .core.kml_edit import StageEdit, document_description, line_colors, read_author, save_kml
 from .core.stage import STAGES_DIR
 from .core.trace import (
     Mark,
@@ -79,6 +79,7 @@ class Session:
         self._places: dict[str, str] = {}  # stage label -> its place (menu name) as edited (GUI)
         self._location_name: str | None = None  # the location's new name (the KML document's), GUI
         self._location_description: str | None = None  # its new description (the KML document's), GUI
+        self._author: dict | None = None  # the route file's author as edited: {name, email, url}, GUI
         self._new: dict[str, list[tuple[float, float]]] = {}  # new stages (GUI): label -> line as drawn
         self._drawer = None  # draws new lines along the roads (process/draw.py)
         self._file_colors: dict[str, str] | None = None  # the line colours in the file
@@ -288,7 +289,24 @@ class Session:
 
     @property
     def location_edited(self) -> bool:
-        return self._location_name is not None or self._location_description is not None
+        return self._location_name is not None or self._location_description is not None or self._author is not None
+
+    @property
+    def author(self) -> dict:
+        """Who made the route file: {name, email, url} (email and url optional), from the KML or as edited."""
+        return dict(self._author) if self._author is not None else read_author(self._parsed())
+
+    def edit_author(self, name: str = "", email: str = "", url: str = "") -> None:
+        """The route file's author, saved as the KML document's atom:author (and atom:link for the url); the
+        stage files' [source] get it too."""
+        author = {k: " ".join(str(v).split()) for k, v in (("name", name), ("email", email), ("url", url))}
+        author = {k: v for k, v in author.items() if v}
+        if (author.get("email") or author.get("url")) and not author.get("name"):
+            raise TraceError("give the author's name (or nickname) too")
+        if author.get("email") and "@" not in author["email"]:
+            raise TraceError(f"{author['email']!r} is not an email address")
+        with self._lock:
+            self._author = None if author == read_author(self._parsed()) else author
 
     def set_place(self, key: str, place: str) -> None:
         """A stage's place, its menu name (e.g. "Maurines"): saved as its KML folder's description."""
@@ -361,7 +379,14 @@ class Session:
                         self._places.get(k),
                     )
                 )
-        out = save_kml(self._parsed(), edits, out, document=self._location_name, description=self._location_description)
+        out = save_kml(
+            self._parsed(),
+            edits,
+            out,
+            document=self._location_name,
+            description=self._location_description,
+            author=self._author,
+        )
         self._reload(out)
         return out
 
@@ -388,6 +413,7 @@ class Session:
             self.trace_file = Path(path)
             self._location_name = None  # now the file's own name and description
             self._location_description = None
+            self._author = None
             self.plan = plan_file(self.trace_file, **self._plan_args)
             self._file = None
             self._edits.clear()
@@ -455,7 +481,9 @@ class Session:
             raise RouteImportError(f"{a.desc}:\n  " + "\n  ".join(a.errors))
         check_waypoints(a)
         path, created, text = load_stage(st.stage_id)
-        return stage_text(a, text, created, self.location, path, self._names.get(st.label), self._places.get(st.label))
+        return stage_text(
+            a, text, created, self.location, path, self._names.get(st.label), self._places.get(st.label), self.author
+        )
 
     def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:
         """Write stages/<stage id>.toml from the analysis (and the check views)."""
@@ -469,6 +497,7 @@ class Session:
             analysis=a,
             title=self._names.get(st.label),
             place=self._places.get(st.label),
+            author=self.author,
             dry_run=dry_run,
             log=log,
         )
