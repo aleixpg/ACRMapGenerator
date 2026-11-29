@@ -369,3 +369,5 @@ aside > section { flex: none; }
 .check-off .tag { background: #ff2fb4; color: #fff; }
 .check-low .tag { background: #f57c00; color: #fff; }
 .check-trees .tag { background: #2e7d32; color: #fff; }
+.cl-handle { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid #ff2fb4; box-sizing: border-box; cursor: move; }
+#pin-edit-top.on { background: #ff2fb4; border-color: #ff2fb4; color: #fff; }

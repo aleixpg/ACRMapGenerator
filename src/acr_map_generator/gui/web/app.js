@@ -211,7 +211,7 @@ const Tools = L.Control.extend({
     mk("tool-route", "R", "Route by surface on/off (R)", () => setRoute(!map.hasLayer(layers.route)));
     mk("tool-marks", "M", "Placemarks on/off (M)", () => setMarks(!map.hasLayer(layers.marks)));
     mk("tool-edit", "E", "Edit the selected stage's placemarks (E): drag to move, right-click to delete, click the map to add; Ctrl+Z undo", () => toggleEdit());
-    mk("tool-line", "L", "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo", () => toggleLine());
+    mk("tool-line", "L", "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo", () => (state.stepNo === 2 ? togglePins() : toggleLine()));
     mk("tool-base", "B", "Next background (B): OpenStreetMap, IGN aerial, IGN infrared", nextBase);
     mk("tool-measure", "D", "Measure distances (D). Click to add points; near the selected route they snap to it and the distance along the route is shown too. Backspace: undo, Esc: finish, Esc again: clear", () => measure.toggle());
     L.DomEvent.disableClickPropagation(d);
@@ -229,7 +229,13 @@ function updateTools() {
   const eb = document.getElementById("tool-edit");
   if (eb) eb.classList.toggle("active", state.edit);
   const lb = document.getElementById("tool-line");
-  if (lb) lb.classList.toggle("active", state.lineEdit);
+  if (lb) {
+    const step2 = state.stepNo === 2;
+    lb.classList.toggle("active", step2 ? typeof build !== "undefined" && build.pinEdit : state.lineEdit);
+    lb.title = step2
+      ? "Correct the centre line (L): drag a handle onto the road, or click where the road is; the line will pass there (pins). Right-click a pin to delete it. Build to apply."
+      : "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo";
+  }
   const mb = document.getElementById("tool-measure");
   if (mb) mb.classList.toggle("active", measure.on);
   const b = document.getElementById("tool-base");
@@ -270,7 +276,7 @@ document.addEventListener("keydown", (e) => {
   if (state.stepNo === 2) {
     // the build view: B for the background, P to correct the line (pins), hold Space to see the map alone
     if (!e.repeat && k === "b") nextBase();
-    else if (!e.repeat && k === "p") togglePins();
+    else if (!e.repeat && (k === "p" || k === "l")) togglePins();
     else if (!e.repeat && k === "escape" && build.pinEdit) togglePins(false);
     else if (k === " ") {
       e.preventDefault();
@@ -1767,6 +1773,7 @@ function setStep(n) {
   $("step-pane").hidden = onMap;
   for (const id of ["map", "legend"]) $(id).style.visibility = onMap ? "" : "hidden";
   if (n === 2) build.enter();
+  updateTools(); // L means the route line in step 1, the centre line in step 2
   if (n === 1) {
     map.invalidateSize();
     if (state.routeStale) {

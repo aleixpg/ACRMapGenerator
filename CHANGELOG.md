@@ -74,7 +74,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - GUI step 2, Line: the stretches worth checking (off OSM with no road seen, no road bed, under trees; click to see
   them) and "Correct the line" (P): pins placed, dragged and deleted on the map in every 2D view, saved in the stage
   file, applied by Build. A note over the map says which line the build uses and when the game files (Stage IR) are
-  older than it. The Route step's map tools (R, M, E, L) are hidden in step 2.
+  older than it. In step 2, L (and the toolbar's "Correct the line") corrects the centre line: handles every
+  50 m to drag onto the road; R, M and E are hidden there.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).

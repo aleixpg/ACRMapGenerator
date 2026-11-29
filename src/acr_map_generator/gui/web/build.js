@@ -93,7 +93,7 @@ build.box = (() => {
 
 build.enter = function () {
   // the Route step's map tools (route, marks, edit, line) do not apply here: B and D stay
-  for (const id of ["tool-route", "tool-marks", "tool-edit", "tool-line"]) {
+  for (const id of ["tool-route", "tool-marks", "tool-edit"]) {
     const b = document.getElementById(id);
     if (b) b.style.display = "none";
   }
@@ -113,7 +113,7 @@ build.enter = function () {
   else showBuildNone();
 };
 build.leave = function () {
-  for (const id of ["tool-route", "tool-marks", "tool-edit", "tool-line"]) {
+  for (const id of ["tool-route", "tool-marks", "tool-edit"]) {
     const b = document.getElementById(id);
     if (b) b.style.display = "";
   }
@@ -730,6 +730,7 @@ window.addEventListener("pywebviewready", () => {
     };
   }
   $("build-stage").onclick = () => state.stage && startBuild([state.stage.label]);
+  $("pin-edit-top").onclick = () => togglePins();
   $("build-all").onclick = () => startBuild(state.outlines.map((o) => o.label));
   $("build-cancel").onclick = async () => {
     await window.pywebview.api.build_cancel();
@@ -896,6 +897,7 @@ async function drawPointcloud(v) {
 // last build made from it. Pins: points the centre line must pass through, for stretches the automatic search gets
 // wrong (a road under trees, a field beside the road). They live in the stage file; Build applies them.
 build.pinEdit = false;
+const HANDLE_M = 50; // m between the centre line's handles while correcting
 build.pinLayer = L.layerGroup();
 
 function viewNote(v) {
@@ -929,11 +931,11 @@ function renderChecks(v) {
   const head = el(
     "div",
     { className: "actions tight" },
-    el("button", { id: "pin-edit", className: build.pinEdit ? "on" : "", textContent: build.pinEdit ? "Done" : "Correct the line (P)", title: "Click the map where the road really is: the centre line will pass there. Drag a pin to move it, right-click to delete. Works in every map view." }),
+    el("button", { id: "pin-edit", className: build.pinEdit ? "on" : "", textContent: build.pinEdit ? "Done" : "Correct the line (L)", title: "Click the map where the road really is: the centre line will pass there. Drag a pin to move it, right-click to delete. Works in every map view." }),
     el("span", { className: "muted", textContent: n ? `${n} pin${n > 1 ? "s" : ""}` : "no pins" })
   );
   const kids = [head];
-  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Click where the road is (aerial or point cloud view helps). Build to apply." }));
+  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a white handle onto the road, or click where the road is: the line will pass there. The aerial (B) or the point cloud view helps. Build to apply." }));
   const label = { off: "off OSM", low: "no road bed", trees: "under trees" };
   if (v.checks.length) {
     kids.push(
@@ -970,6 +972,21 @@ function drawPins(v) {
   build.pinLayer.clearLayers();
   if (!build.pinLayer._map) build.pinLayer.addTo(map);
   if (!v || !v.built) return;
+  if (build.pinEdit && build.show !== "3d") {
+    const L_ = v.line;
+    for (let i = 0; i < L_.m.length; i++) {
+      if (i > 0 && Math.floor(L_.m[i] / HANDLE_M) === Math.floor(L_.m[i - 1] / HANDLE_M)) continue;
+      const h = L.marker([L_.lat[i], L_.lon[i]], {
+        draggable: true,
+        icon: L.divIcon({ className: "", html: '<div class="cl-handle"></div>', iconSize: [12, 12], iconAnchor: [6, 6] }),
+      }).bindTooltip(`${km(L_.m[i] / 1000)} · drag onto the road`, { direction: "top", className: "mark-label" });
+      h.on("dragend", () => {
+        const q = h.getLatLng();
+        savePins([...v.pins, { lat: q.lat, lon: q.lng }]);
+      });
+      h.addTo(build.pinLayer);
+    }
+  }
   v.pins.forEach((p, i) => {
     const m = L.marker([p.lat, p.lon], {
       draggable: build.pinEdit,
@@ -1010,6 +1027,9 @@ function togglePins(on) {
     renderChecks(build.view);
     drawPins(build.view);
   }
+  updateTools();
+  $("pin-edit-top").classList.toggle("on", build.pinEdit);
+  $("pin-edit-top").textContent = build.pinEdit ? "Done correcting" : "Correct the line";
 }
 
 map.on("click", (e) => {
