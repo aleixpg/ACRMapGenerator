@@ -4,6 +4,7 @@ come back as {"error": message} so the page can show them."""
 from __future__ import annotations
 
 import os
+import threading
 import traceback
 from pathlib import Path
 
@@ -88,6 +89,7 @@ class Api:
         self._initial = initial_file
         self._job = None  # the running or last BuildJob
         self._files = None  # FileServer for the 3D view, started when first needed
+        self._draw_lock = threading.Lock()
 
     def _opts(self, opts: dict | None) -> dict:
         opts = opts or {}
@@ -373,26 +375,27 @@ class Api:
         return ir_view(st.stage_id, variant)
 
     @_safe
-    def set_pins(self, key: str, pins: list) -> dict:
-        """The stage's centre line pins [{lat, lon}] (hand corrections), saved in its stage file; the centre line is
-        then computed again at once (no download, about a second), so the map follows. The game files (Stage IR)
-        wait for the next Build."""
+    def set_manual(self, key: str, stretches: list) -> dict:
+        """The stage's hand-drawn centre line stretches ([[lon, lat], ...] each), saved in its stage file; the centre
+        line is then computed again at once (no download, about a second), so the map follows. The game files
+        (Stage IR) wait for the next Build."""
         from .. import pipeline
-        from ..builds import _sink_stdout, set_pins
+        from ..builds import _sink_stdout, set_manual
 
         if self._job and self._job.running:
-            raise RuntimeError("a build is running: correct the line when it has finished")
+            raise RuntimeError("a build is running: draw the line when it has finished")
         st = self._session.stage(key)
-        path = set_pins(st.stage_id, pins)
-        _sink_stdout(self._session.log.append)  # the centre line step's report goes to the log
-        try:
-            res = pipeline.build(st.stage_id, only=["centreline"])
-        finally:
-            _sink_stdout(None)
+        with self._draw_lock:  # one save and centre line at a time
+            path = set_manual(st.stage_id, stretches)
+            _sink_stdout(self._session.log.append)  # the centre line step's report goes to the log
+            try:
+                res = pipeline.build(st.stage_id, only=["centreline"])
+            finally:
+                _sink_stdout(None)
         failed = [r for r in res if r["status"] == "failed"]
         if failed:
             raise RuntimeError(f"centre line: {failed[0]['error']}")
-        return {"path": str(path), "pins": len(pins)}
+        return {"path": str(path), "stretches": len(stretches)}
 
     @_safe
     def pointcloud_view(self, key: str) -> dict:

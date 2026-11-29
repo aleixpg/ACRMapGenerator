@@ -25,9 +25,9 @@ def _path(area: Area) -> Path:
 
 def _write(path: Path, m: dict) -> None:
     """Write the manifest atomically: readers never see a half-written file."""
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(m, indent=2, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    from .files import write_atomic
+
+    write_atomic(path, json.dumps(m, indent=2, ensure_ascii=False))
 
 
 def load(area: Area) -> dict:

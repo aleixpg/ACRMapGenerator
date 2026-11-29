@@ -233,7 +233,7 @@ function updateTools() {
     const step2 = state.stepNo === 2;
     lb.classList.toggle("active", step2 ? typeof build !== "undefined" && build.pinEdit : state.lineEdit);
     lb.title = step2
-      ? "Correct the centre line (L): drag a handle onto the road, or click where the road is; the line will pass there (pins). Right-click a pin to delete it. Build to apply."
+      ? "Draw the centre line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Build updates the game files."
       : "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo";
   }
   const mb = document.getElementById("tool-measure");
@@ -246,6 +246,10 @@ document.addEventListener("keydown", (e) => {
   const inField = e.target instanceof Element && e.target.closest("input, select, textarea");
   if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
+    if (state.stepNo === 2) {
+      if (build.pinEdit) undoManual();
+      return;
+    }
     undoEdit();
     return;
   }
@@ -276,7 +280,7 @@ document.addEventListener("keydown", (e) => {
   if (state.stepNo === 2) {
     // the build view: B for the background, P to correct the line (pins), hold Space to see the map alone
     if (!e.repeat && k === "b") nextBase();
-    else if (!e.repeat && (k === "p" || k === "l")) togglePins();
+    else if (!e.repeat && k === "l") togglePins();
     else if (!e.repeat && k === "escape" && build.pinEdit) togglePins(false);
     else if (k === " ") {
       e.preventDefault();

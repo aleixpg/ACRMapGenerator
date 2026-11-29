@@ -40,7 +40,7 @@ def test_no_points_no_bonus():
     assert c._intensity_bonus(inten)[0, np.argmin(np.abs(offs))] == 0.0
 
 
-def test_pins_round_trip(tmp_path, monkeypatch):
+def test_manual_round_trip(tmp_path, monkeypatch):
     import shutil
     from pathlib import Path
 
@@ -51,8 +51,17 @@ def test_pins_round_trip(tmp_path, monkeypatch):
     shutil.copy(src, tmp_path / "t.toml")
     before = (tmp_path / "t.toml").read_text(encoding="utf-8")
     monkeypatch.setattr(stage_mod, "STAGES_DIR", tmp_path)
-    builds.set_pins("t", [{"lat": 44.87, "lon": 3.09}, {"lat": 44.871, "lon": 3.091}])
+    builds.set_manual("t", [[[3.09, 44.87], [3.091, 44.871], [3.092, 44.8715]]])
     cfg = stage_mod.parse_stage((tmp_path / "t.toml").read_text(encoding="utf-8"), "t.toml")
-    assert [(p.lat, p.lon) for p in cfg.centreline.pins] == [(44.87, 3.09), (44.871, 3.091)]
-    builds.set_pins("t", [])  # no pins: the file is as it was
+    assert [list(p) for p in cfg.centreline.manual[0].points] == [[3.09, 44.87], [3.091, 44.871], [3.092, 44.8715]]
+    builds.set_manual("t", [])  # none: the file is as it was
     assert (tmp_path / "t.toml").read_text(encoding="utf-8") == before
+
+
+def test_catmull_rom_passes_through_the_points():
+    pts = np.array([[0.0, 0.0], [10.0, 0.0], [20.0, 10.0], [20.0, 30.0]])
+    curve = c._catmull_rom(pts)
+    for p in pts:
+        assert np.hypot(*(curve - p).T).min() < 1e-6
+    # smooth: no step longer than a fraction of a segment
+    assert np.hypot(*np.diff(curve, axis=0).T).max() < 2.0

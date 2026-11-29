@@ -298,14 +298,8 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                     if cx["straight"] and cx["level"]:
                         start["plain_alternative"] = {**at(x), "check": _check_json(cx)}
                         break
-    # pins (hand corrections) on the line, and the stretches worth checking against the imagery
-    fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
-    pins = []
-    for pin in st.config.centreline.pins:
-        x, y = fwd.transform(pin.lon, pin.lat)
-        d = np.hypot(cl[:, 0] - x, cl[:, 1] - y)
-        i = int(d.argmin())
-        pins.append({"lat": pin.lat, "lon": pin.lon, "m": round(float(s[i]), 1), "off_m": round(float(d[i]), 1)})
+    # hand-drawn stretches (their points), and the stretches worth checking against the imagery
+    manual = [[list(p) for p in m.points] for m in st.config.centreline.manual]
 
     def arr(key, default=0):
         return np.array(props.get(key, np.full(n, default)), dtype=float)
@@ -365,7 +359,7 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
             "ir_current": bool(
                 ir_time and ir_time >= path.stat().st_mtime and steps.get("stage_ir", {}).get("state") == "ok"
             ),
-            "pins": pins,
+            "manual": manual,
             "checks": checks,
             "stats": {k: v for k, v in props.items() if not isinstance(v, list) or k == "elevation_m"},
             "structures": props.get("structures", []),
@@ -379,6 +373,7 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                 "low": [int(v) for v in props.get("low_confidence", np.zeros(n))],
                 "seen": [int(v) for v in props.get("road_seen", np.zeros(n))],
                 "trees": [int(v) for v in props.get("under_trees", np.zeros(n))],
+                "manual": [int(v) for v in props.get("manual", np.zeros(n))],
             },
             "timing": timing,
             "start": start,
@@ -643,22 +638,23 @@ def pointcloud_view(stage_id: str) -> dict:
     }
 
 
-def set_pins(stage_id: str, pins: list[dict]) -> Path:
-    """Write the stage file's [[centreline.pins]] ({lat, lon}); the next build's centre line passes through them."""
+def set_manual(stage_id: str, stretches: list[list[list[float]]]) -> Path:
+    """Write the stage file's [[centreline.manual]] (each a list of [lon, lat]); the centre line follows them."""
     from .core.stage import STAGES_DIR, parse_stage
     from .process.route_import import replace_blocks
 
     path = STAGES_DIR / f"{stage_id}.toml"
     text = path.read_text(encoding="utf-8")
     block = ""
-    if pins:
-        block = "# Hand corrections to the LiDAR centre line (the app's step 2): the line passes through each pin.\n"
-        block += "".join(
-            f"[[centreline.pins]]\nlat = {float(p['lat']):.7f}\nlon = {float(p['lon']):.7f}\n\n" for p in pins
-        )
+    stretches = [s for s in stretches if len(s) >= 2]
+    if stretches:
+        block = "# Stretches of the centre line drawn by hand (the app's step 2): [lon, lat] points in driving order.\n"
+        for s in stretches:
+            pts = ", ".join(f"[{float(lon):.7f}, {float(lat):.7f}]" for lon, lat in s)
+            block += f"[[centreline.manual]]\npoints = [{pts}]\n\n"
     new = replace_blocks(text, {"centreline": block}).rstrip("\n") + "\n"
     parse_stage(new, str(path))  # a broken file is never written
-    tmp = path.with_suffix(".toml.tmp")
-    tmp.write_text(new, encoding="utf-8", newline="\n")
-    tmp.replace(path)
+    from .core.files import write_atomic
+
+    write_atomic(path, new)
     return path

@@ -689,7 +689,6 @@ async function pollBuild() {
     setStatus(`${word} in ${j.seconds} s${errs.length ? `: ${errs.map(([k, v]) => `${k}: ${v}`).join("; ")}` : ""}`);
     $("build-errors").replaceChildren(...errs.map(([k, v]) => el("div", { textContent: `${k}: ${v}` })));
     await refreshStates();
-    if (j.state === "done") build.pinsPending = false;
     if (state.stepNo === 2 && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
   }
 }
@@ -892,12 +891,11 @@ async function drawPointcloud(v) {
   $("legend").hidden = false;
 }
 
-// --- which line is the game's, and hand corrections (pins) in every map view ---
+// --- which line is the game's, and drawing it by hand in every map view ---
 // The coloured (or yellow) LiDAR centre line is the road the build uses; the Stage IR and the 3D view show what the
-// last build made from it. Pins: points the centre line must pass through, for stretches the automatic search gets
-// wrong (a road under trees, a field beside the road). They live in the stage file; Build applies them.
-build.pinEdit = false;
-const HANDLE_M = 50; // m between the centre line's handles while correcting
+// last build made from it. Where the automatic search gets it wrong (tight hairpins, road under trees, a field beside
+// the road), the line is drawn by hand (L): the stretches live in the stage file and the line follows at once.
+build.pinEdit = false; // drawing the line by hand
 build.pinLayer = L.layerGroup();
 
 function viewNote(v) {
@@ -916,7 +914,7 @@ function viewNote(v) {
     parts.push(build.show === "ir" ? "It is older than the current centre line: Build to update it." : "The game files were made from an older line: Build to update them.");
   }
   box.textContent = parts.join(" ");
-  box.classList.toggle("warn", !v.ir_current || build.pinsPending);
+  box.classList.toggle("warn", !v.ir_current);
   box.hidden = false;
 }
 
@@ -926,15 +924,16 @@ function renderChecks(v) {
     box.replaceChildren();
     return;
   }
-  const n = v.pins.length;
+  const n = v.manual.length;
   const head = el(
     "div",
     { className: "actions tight" },
-    el("button", { id: "pin-edit", className: build.pinEdit ? "on" : "", textContent: build.pinEdit ? "Done" : "Correct the line (L)", title: "Click the map where the road really is: the centre line will pass there. Drag a pin to move it, right-click to delete. Works in every map view." }),
-    el("span", { className: "muted", textContent: n ? `${n} pin${n > 1 ? "s" : ""}` : "no pins" })
+    el("button", { id: "pin-edit", className: build.pinEdit ? "on" : "", textContent: build.pinEdit ? "Done" : "Draw the line (L)", title: "Edit the centre line like the route line: drag a vertex, drag a faint middle point to add one, right-click to delete. Works in every map view." }),
+    el("span", { className: "muted", textContent: n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "drawn automatically" }),
+    ...(n ? [el("button", { id: "manual-clear", textContent: "Back to automatic", title: "Remove every hand-drawn stretch" })] : [])
   );
   const kids = [head];
-  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a white handle onto the road, or click where the road is: the line moves through it at once. The aerial (B) or the point cloud view helps. Build updates the game files." }));
+  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road, drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are hand-drawn. The line follows at once; Build updates the game files." }));
   const label = { off: "off OSM", low: "no road bed", trees: "under trees" };
   if (v.checks.length) {
     kids.push(
@@ -957,6 +956,7 @@ function renderChecks(v) {
   } else kids.push(el("div", { className: "muted", textContent: "Nothing to check: the line stays with the road everywhere." }));
   box.replaceChildren(...kids);
   $("pin-edit").onclick = () => togglePins();
+  if ($("manual-clear")) $("manual-clear").onclick = () => confirm("Remove every hand-drawn stretch of this stage?") && saveManual([]);
 }
 
 function showCheck(c) {
@@ -967,56 +967,189 @@ function showCheck(c) {
   map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 18 });
 }
 
-function drawPins(v) {
-  build.pinLayer.clearLayers();
-  if (!build.pinLayer._map) build.pinLayer.addTo(map);
-  if (!v || !v.built) return;
-  if (build.pinEdit && build.show !== "3d") {
-    const L_ = v.line;
-    for (let i = 0; i < L_.m.length; i++) {
-      if (i > 0 && Math.floor(L_.m[i] / HANDLE_M) === Math.floor(L_.m[i - 1] / HANDLE_M)) continue;
-      const h = L.marker([L_.lat[i], L_.lon[i]], {
-        draggable: true,
-        icon: L.divIcon({ className: "", html: '<div class="cl-handle"></div>', iconSize: [12, 12], iconAnchor: [6, 6] }),
-      }).bindTooltip(`${km(L_.m[i] / 1000)} · drag onto the road`, { direction: "top", className: "mark-label" });
-      h.on("dragend", () => {
-        const q = h.getLatLng();
-        savePins([...v.pins, { lat: q.lat, lon: q.lng }]);
-      });
-      h.addTo(build.pinLayer);
-    }
-  }
-  v.pins.forEach((p, i) => {
-    const m = L.marker([p.lat, p.lon], {
-      draggable: build.pinEdit,
-      zIndexOffset: 2000,
-      icon: L.divIcon({ className: "", html: `<div class="pin${build.pinEdit ? " edit" : ""}"></div>`, iconSize: [16, 16], iconAnchor: [8, 8] }),
-    }).bindTooltip(`pin ${i + 1} · the line passes here (${p.off_m} m from it now)${build.pinEdit ? "<br>drag to move, right-click to delete" : ""}`, { direction: "top", className: "mark-label" });
-    if (build.pinEdit) {
-      m.on("dragend", () => {
-        const q = m.getLatLng();
-        savePins(v.pins.map((x, k) => (k === i ? { lat: q.lat, lon: q.lng } : x)));
-      });
-      m.on("contextmenu", (e) => {
-        L.DomEvent.preventDefault(e.originalEvent);
-        savePins(v.pins.filter((_, k) => k !== i));
-      });
-    }
-    m.addTo(build.pinLayer);
-  });
+// --- drawing the centre line by hand (L in step 2) ---
+// The line is shown as vertices: few where it is straight, more in bends (simplified from the built line), and the
+// hand-drawn stretches' own points. Drag a vertex, drag a faint middle point to add one, right-click to delete.
+// Each change is saved as hand-drawn stretches ([[centreline.manual]]: the changed vertices with one unchanged
+// neighbour at each end), and the centre line is computed again at once.
+const SIMPLIFY_M = 0.75; // m: how far the simplified auto line may stray from the built one
+const MAX_GAP_M = 30; // m: longest gap between two vertices of the auto line
+build.verts = []; // [{lat, lon, touched}]
+build.undo = []; // earlier [[centreline.manual]] lists
+
+function metres(lat0) {
+  const k = 111320;
+  return (p) => [p.lon * k * Math.cos((lat0 * Math.PI) / 180), p.lat * k];
 }
 
-async function savePins(pins) {
+// Douglas-Peucker on points {lat, lon}, keeping a vertex at least every MAX_GAP_M
+function simplify(pts) {
+  if (pts.length < 3) return pts.slice();
+  const xy = pts.map(metres(pts[0].lat));
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    let worst = -1,
+      wd = 0;
+    const [ax, ay] = xy[a],
+      [bx, by] = xy[b];
+    const len = Math.hypot(bx - ax, by - ay) || 1e-9;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs((bx - ax) * (ay - xy[i][1]) - (ax - xy[i][0]) * (by - ay)) / len;
+      if (d > wd) {
+        wd = d;
+        worst = i;
+      }
+    }
+    if (worst > 0 && (wd > SIMPLIFY_M || len > MAX_GAP_M)) {
+      keep[worst] = 1;
+      stack.push([a, worst], [worst, b]);
+    } else if (len > MAX_GAP_M && b - a > 1) {
+      const mid = (a + b) >> 1;
+      keep[mid] = 1;
+      stack.push([a, mid], [mid, b]);
+    }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+
+// the editable vertices of the built line: auto stretches simplified, hand-drawn stretches as drawn
+function editVertices(v) {
+  const L_ = v.line;
+  const n = L_.m.length;
+  const near = (lon, lat) => {
+    let best = 0,
+      bd = Infinity;
+    for (let i = 0; i < n; i++) {
+      const d = (L_.lat[i] - lat) ** 2 + ((L_.lon[i] - lon) * Math.cos((lat * Math.PI) / 180)) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    return best;
+  };
+  const stretches = v.manual
+    .map((pts) => {
+      let a = near(pts[0][0], pts[0][1]),
+        b = near(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+      let p = pts;
+      if (a > b) {
+        [a, b] = [b, a];
+        p = pts.slice().reverse();
+      }
+      return { a, b, pts: p };
+    })
+    .sort((x, y) => x.a - y.a);
+  const out = [];
+  let cur = 0;
+  const auto = (i0, i1) => {
+    const run = [];
+    for (let i = i0; i <= i1; i++) run.push({ lat: L_.lat[i], lon: L_.lon[i], touched: false });
+    return simplify(run);
+  };
+  for (const st of stretches) {
+    if (st.a < cur) continue;
+    if (st.a > cur) out.push(...auto(cur, st.a).slice(0, -1));
+    out.push(...st.pts.map(([lon, lat]) => ({ lat, lon, touched: true })));
+    cur = st.b + 1;
+  }
+  if (cur < n) out.push(...auto(cur, n - 1));
+  return out;
+}
+
+// hand-drawn stretches from the vertices: runs of touched vertices with one untouched neighbour at each end
+function stretchesOf(verts) {
+  const out = [];
+  let i = 0;
+  while (i < verts.length) {
+    if (!verts[i].touched) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j + 1 < verts.length && verts[j + 1].touched) j++;
+    const a = Math.max(0, i - 1),
+      b = Math.min(verts.length - 1, j + 1);
+    out.push(verts.slice(a, b + 1).map((p) => [p.lon, p.lat]));
+    i = j + 1;
+  }
+  return out;
+}
+
+async function saveManual(stretches, remember = true) {
   const o = state.stage;
-  if (!o) return;
+  if (!o || !build.view) return;
+  if (remember) build.undo.push(build.view.manual);
   try {
-    setStatus(`${shown(o)}: computing the centre line through the pins…`);
-    await api("set_pins", o.label, pins.map((p) => ({ lat: p.lat, lon: p.lon })));
+    setStatus(`${shown(o)}: computing the centre line…`);
+    await api("set_manual", o.label, stretches);
     await loadBuilt(o, false);
-    setStatus(`${shown(o)}: the line passes through ${pins.length} pin${pins.length === 1 ? "" : "s"} · Build to update the game files`);
+    const n = stretches.length;
+    setStatus(`${shown(o)}: ${n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "no hand-drawn stretch"} · Build to update the game files`);
   } catch (e) {
     reportError(e.message);
   }
+}
+
+function editVerts(change) {
+  const verts = build.verts.map((p) => ({ ...p }));
+  change(verts);
+  saveManual(stretchesOf(verts));
+}
+
+function drawPins(v) {
+  build.pinLayer.clearLayers();
+  if (!build.pinLayer._map) build.pinLayer.addTo(map);
+  if (!v || !v.built || !build.pinEdit || build.show === "3d") return;
+  build.verts = editVertices(v);
+  const verts = build.verts;
+  L.polyline(verts.map((p) => [p.lat, p.lon]), { color: "#ffffff", weight: 2, dashArray: "4 4", interactive: false }).addTo(build.pinLayer);
+  const view = map.getBounds().pad(0.3);
+  verts.forEach((p, i) => {
+    if (!view.contains([p.lat, p.lon])) return;
+    const end = i === 0 || i === verts.length - 1;
+    const m = L.marker([p.lat, p.lon], {
+      draggable: !end,
+      zIndexOffset: 2000,
+      icon: L.divIcon({ className: "", html: `<div class="cl-vtx${p.touched ? " touched" : ""}${end ? " end" : ""}"></div>`, iconSize: [12, 12], iconAnchor: [6, 6] }),
+    }).addTo(build.pinLayer);
+    if (end) return;
+    m.on("dragend", () => {
+      const q = m.getLatLng();
+      editVerts((vs) => Object.assign(vs[i], { lat: q.lat, lon: q.lng, touched: true }));
+    });
+    m.on("contextmenu", (e) => {
+      L.DomEvent.preventDefault(e.originalEvent);
+      editVerts((vs) => {
+        vs.splice(i, 1);
+        if (vs[i - 1]) vs[i - 1].touched = true;
+        if (vs[i]) vs[i].touched = true;
+      });
+    });
+    // the faint middle point after this vertex: drag it to add a vertex there
+  });
+  for (let i = 0; i + 1 < verts.length; i++) {
+    const a = verts[i],
+      b = verts[i + 1];
+    const mid = [(a.lat + b.lat) / 2, (a.lon + b.lon) / 2];
+    if (!view.contains(mid)) continue;
+    const h = L.marker(mid, {
+      draggable: true,
+      icon: L.divIcon({ className: "", html: '<div class="cl-mid"></div>', iconSize: [10, 10], iconAnchor: [5, 5] }),
+    }).addTo(build.pinLayer);
+    h.on("dragend", () => {
+      const q = h.getLatLng();
+      editVerts((vs) => vs.splice(i + 1, 0, { lat: q.lat, lon: q.lng, touched: true }));
+    });
+  }
+}
+
+async function undoManual() {
+  const prev = build.undo.pop();
+  if (prev !== undefined) await saveManual(prev, false);
 }
 
 function togglePins(on) {
@@ -1028,10 +1161,10 @@ function togglePins(on) {
   }
   updateTools();
   $("pin-edit-top").classList.toggle("on", build.pinEdit);
-  $("pin-edit-top").textContent = build.pinEdit ? "Done correcting" : "Correct the line";
+  $("pin-edit-top").textContent = build.pinEdit ? "Done drawing" : "Draw the line";
 }
 
-map.on("click", (e) => {
-  if (state.stepNo !== 2 || !build.pinEdit || build.show === "3d" || !build.view || !build.view.built) return;
-  savePins([...build.view.pins, { lat: e.latlng.lat, lon: e.latlng.lng }]);
+// only the vertices in view are shown: redraw them when the map moves
+map.on("moveend", () => {
+  if (state.stepNo === 2 && build.pinEdit && build.view) drawPins(build.view);
 });

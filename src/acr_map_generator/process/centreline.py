@@ -58,11 +58,9 @@ COVERED_PRIOR = 1.0  # cost at |offset| = COVERED_HALF under trees (vs PRIOR at 
 INT_SIDE = (1.5, 4.5)  # m beyond the window's edges: the sides
 INT_MIN_SHARE = 0.5  # share of cells with ground points needed in the window and in each side
 INT_CAP = 0.3  # relative contrast that earns the full bonus
-# Hand corrections ([[centreline.pins]] in the stage file): the line passes through each pin. Around a pin the
-# under-trees limit is lifted, so the line can reach it.
-PIN_MAX_FROM_GUIDE = 30.0  # m: a pin further than this from the OSM guide is ignored (move the route instead)
-PIN_REACH = 40.0  # m along the road around a pin where the under-trees limit does not apply
-PIN_BLEND = 12.0  # m (Gaussian sigma along the road): after smoothing, the line is pulled back onto each pin
+# Hand-drawn stretches ([[centreline.manual]] in the stage file) replace the automatic line between their first and
+# last point: a smooth curve (centripetal Catmull-Rom) through the points, resampled every STEP m.
+MANUAL_ENDS = 25.0  # m: a stretch's first and last points must be this close to the line (they join it there)
 K_INT = 0.3  # the full bonus, in cost units (a flat window costs ~0.05, PRIOR at HALF is 0.15)
 HALF_DEFAULT = 2.75  # m per side when no edge is found on either side
 WIDTH_WINDOW = 21.0  # m along the road for the low-percentile filter
@@ -168,40 +166,70 @@ def _intensity_bonus(inten: np.ndarray) -> np.ndarray:
     return np.where(ok, np.clip(c / INT_CAP, 0, 1), 0.0)
 
 
-def _pins(stage: Stage, base: np.ndarray, nrm: np.ndarray, offs: np.ndarray) -> list[tuple[int, int, np.ndarray]]:
-    """Each usable pin as (cross-section, offset column, point); pins beyond the search are clamped to it."""
-    pins = stage.config.centreline.pins
-    if not pins:
-        return []
+def _catmull_rom(pts: np.ndarray, per_seg: int = 24) -> np.ndarray:
+    """A smooth curve through the points (centripetal Catmull-Rom), densely sampled."""
+    pts = np.asarray(pts, dtype=float)
+    keep = np.r_[True, np.hypot(*np.diff(pts, axis=0).T) > 1e-6]
+    pts = pts[keep]
+    if len(pts) < 3:
+        return pts
+    p = np.vstack([2 * pts[0] - pts[1], pts, 2 * pts[-1] - pts[-2]])
+    out = [pts[0]]
+    for i in range(1, len(p) - 2):
+        p0, p1, p2, p3 = p[i - 1], p[i], p[i + 1], p[i + 2]
+        t0 = 0.0
+        t1 = t0 + np.linalg.norm(p1 - p0) ** 0.5 + 1e-9
+        t2 = t1 + np.linalg.norm(p2 - p1) ** 0.5 + 1e-9
+        t3 = t2 + np.linalg.norm(p3 - p2) ** 0.5 + 1e-9
+        for t in np.linspace(t1, t2, per_seg + 1)[1:]:
+            a1 = (t1 - t) / (t1 - t0) * p0 + (t - t0) / (t1 - t0) * p1
+            a2 = (t2 - t) / (t2 - t1) * p1 + (t - t1) / (t2 - t1) * p2
+            a3 = (t3 - t) / (t3 - t2) * p2 + (t - t2) / (t3 - t2) * p3
+            b1 = (t2 - t) / (t2 - t0) * a1 + (t - t0) / (t2 - t0) * a2
+            b2 = (t3 - t) / (t3 - t1) * a2 + (t - t1) / (t3 - t1) * a3
+            out.append((t2 - t) / (t2 - t1) * b1 + (t - t1) / (t2 - t1) * b2)
+    return np.array(out)
+
+
+def _manual(stage: Stage, xy: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The line with the hand-drawn stretches spliced in: (xy, source index of each sample in the input, hand-drawn
+    mask)."""
+    stretches = stage.config.centreline.manual
+    if not stretches:
+        return xy, np.arange(len(xy)), np.zeros(len(xy), dtype=bool)
     from pyproj import Transformer
 
     fwd = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
-    out = []
-    for k, pin in enumerate(pins):
-        x, y = fwd.transform(pin.lon, pin.lat)
-        d = np.hypot(base[:, 0] - x, base[:, 1] - y)
-        i = int(d.argmin())
-        if d[i] > PIN_MAX_FROM_GUIDE:
-            print(f"  pin {k + 1}: {d[i]:.0f} m from the route, ignored (more than {PIN_MAX_FROM_GUIDE:.0f} m)")
+    pieces = []
+    for k, m in enumerate(stretches):
+        pts = np.array([fwd.transform(lon, lat) for lon, lat in m.points])
+        d0, d1 = np.hypot(*(xy - pts[0]).T), np.hypot(*(xy - pts[-1]).T)
+        a, b = int(d0.argmin()), int(d1.argmin())
+        if min(d0[a], d1[b]) > MANUAL_ENDS:
+            print(f"  hand-drawn stretch {k + 1}: its ends are not on the line ({d0[a]:.0f} / {d1[b]:.0f} m), ignored")
             continue
-        o = float(np.dot([x - base[i, 0], y - base[i, 1]], nrm[i]))
-        if abs(o) > HALF:
-            print(f"  pin {k + 1}: {abs(o):.1f} m beside the route, the search reaches {HALF:.0f} m: clamped")
-        oc = float(np.clip(o, -HALF, HALF))
-        out.append((i, int(np.abs(offs - oc).argmin()), np.array([x, y]) + nrm[i] * (oc - o)))
-    return out
-
-
-def _onto_pins(xy: np.ndarray, targets: list[np.ndarray]) -> np.ndarray:
-    """Move the line so it passes through each target point, the change fading out along the road (PIN_BLEND)."""
-    if not targets:
-        return xy
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
-    out = xy.copy()
-    for p in targets:
-        i = int(np.hypot(*(out - p).T).argmin())
-        out += (np.asarray(p) - out[i])[None, :] * np.exp(-0.5 * ((s - s[i]) / PIN_BLEND) ** 2)[:, None]
-    return out
+        if a > b:
+            pts, a, b = pts[::-1], b, a
+        if a == b:
+            continue
+        pieces.append((a, b, _resample(_catmull_rom(pts), STEP)))
+    pieces.sort(key=lambda q: q[0])
+    out, src, man, cur = [], [], [], 0
+    for a, b, curve in pieces:
+        if a < cur:
+            print("  hand-drawn stretches overlap: the later one is ignored")
+            continue
+        out.append(xy[cur:a])
+        src.append(np.arange(cur, a))
+        man.append(np.zeros(a - cur, dtype=bool))
+        out.append(curve)
+        src.append(np.round(np.linspace(a, b, len(curve))).astype(int))
+        man.append(np.ones(len(curve), dtype=bool))
+        cur = b + 1
+    out.append(xy[cur:])
+    src.append(np.arange(cur, len(xy)))
+    man.append(np.zeros(len(xy) - cur, dtype=bool))
+    return np.vstack(out), np.concatenate(src), np.concatenate(man)
 
 
 def _viterbi(cost: np.ndarray, offs: np.ndarray) -> np.ndarray:
@@ -299,10 +327,6 @@ def extract_centreline(stage: Stage) -> Path:
 
     cost, slope = _window_costs(z, offs)
     covered = covered_along(stage.area, base, nrm, STEP)
-    pins = _pins(stage, base, nrm, offs)
-    reach = int(round(PIN_REACH / STEP))
-    for i, _, _ in pins:
-        covered[max(0, i - reach) : i + reach + 1] = False
     seen = np.zeros(len(base), dtype=bool)
     intensity = load_tiles(stage.area, "pointcloud")
     if intensity is not None:
@@ -315,24 +339,25 @@ def extract_centreline(stage: Stage) -> Path:
         covered &= np.isfinite(cost[:, ~far]).any(axis=1)  # keep a choice in every cross-section
         cost[np.ix_(covered, far)] = np.inf
         cost[covered] += COVERED_PRIOR * (offs / COVERED_HALF) ** 2
-    for i, j, _ in pins:  # the line passes through each pin
-        keep = cost[i, j] if np.isfinite(cost[i, j]) else 0.0
-        cost[i] = np.inf
-        cost[i, j] = keep
     path = _viterbi(cost, offs)
     off = offs[path]
     best_slope = slope[np.arange(len(path)), path]
     low = best_slope > LOW_CONF_SLOPE
 
     xy = _smooth(base + nrm * off[:, None], OUT_SIGMA / STEP)
+    # hand-drawn stretches replace the automatic line there; the per-sample diagnostics follow
+    xy, src, manual = _manual(stage, xy)
+    off, low, covered, seen = off[src].copy(), low[src].copy(), covered[src].copy(), seen[src].copy()
+    off[manual] = 0.0
+    low[manual] = covered[manual] = seen[manual] = False
 
     # Road width: measure both edges, move the centreline to the middle of the road bed
     s0 = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
     _, pre_structures = _bridge_profile(s0, dtm.sample(xy[:, 0], xy[:, 1]))
     wl, wr = _road_edges(dtm, xy, pre_structures, s0)
     shift = (wl - wr) / 2
+    shift[manual] = 0.0  # a hand-drawn shape is kept as drawn
     xy = xy + _normals(xy) * shift[:, None]
-    xy = _onto_pins(xy, [p for _, _, p in pins])
     half_width = (wl + wr) / 2
     print(
         f"  road width median {np.median(half_width) * 2:.1f} m (p5 {np.percentile(half_width, 5) * 2:.1f}, "
@@ -362,7 +387,7 @@ def extract_centreline(stage: Stage) -> Path:
         "low_confidence_pct": round(float(low.mean() * 100), 1),
         "under_trees_pct": round(float(covered.mean() * 100), 1),
         "road_seen_pct": round(float(seen.mean() * 100), 1),
-        "pins": len(pins),
+        "manual_pct": round(float(manual.mean() * 100), 1),
         "elevation_m": [round(float(zc.min()), 1), round(float(zc.max()), 1)],
         "start_elevation_m": round(float(zc[0]), 1),
         "finish_elevation_m": round(float(zc[-1]), 1),
@@ -403,6 +428,7 @@ def extract_centreline(stage: Stage) -> Path:
                     "low_confidence": low.astype(int).tolist(),
                     "under_trees": covered.astype(int).tolist(),  # canopy over the road: search kept near OSM
                     "road_seen": seen.astype(int).tolist(),  # the point cloud shows a road strip across here
+                    "manual": manual.astype(int).tolist(),  # drawn by hand ([[centreline.manual]])
                     "half_width_m": half_width.round(2).tolist(),  # road half width (centred, symmetric)
                 },
                 "geometry": {"type": "LineString", "coordinates": coords.tolist()},

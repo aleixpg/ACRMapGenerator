@@ -244,7 +244,7 @@ STEPS: list[Step] = [
     Step(
         "centreline",
         ("terrain", "route", "corridor", "canopy", "pointcloud"),
-        lambda st: {"pins": [p.model_dump() for p in st.config.centreline.pins]},
+        lambda st: {"manual": [m.model_dump() for m in st.config.centreline.manual]},
         _centreline,
         _layer("centreline"),
         code=("process/centreline.py", "core/raster.py"),

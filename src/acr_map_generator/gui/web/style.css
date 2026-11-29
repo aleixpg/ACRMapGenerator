@@ -369,5 +369,9 @@ aside > section { flex: none; }
 .check-off .tag { background: #ff2fb4; color: #fff; }
 .check-low .tag { background: #f57c00; color: #fff; }
 .check-trees .tag { background: #2e7d32; color: #fff; }
-.cl-handle { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid #ff2fb4; box-sizing: border-box; cursor: move; }
+.cl-vtx { width: 12px; height: 12px; background: #fff; border: 2px solid #1d2228; box-sizing: border-box; cursor: move; }
+.cl-vtx.touched { background: #ff2fb4; border-color: #fff; }
+.cl-vtx.end { cursor: default; opacity: .6; }
+.cl-mid { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.65); border: 1.5px solid #1d2228; box-sizing: border-box; opacity: .7; cursor: copy; }
+.cl-mid:hover { opacity: 1; }
 #pin-edit-top.on { background: #ff2fb4; border-color: #ff2fb4; color: #fff; }
