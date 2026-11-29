@@ -72,7 +72,7 @@ build.box = (() => {
       input.onchange = () => {
         if (name === "build-show") build.show = value;
         else build.mode = value;
-        if (build.view) drawBuilt(build.view);
+        applyShow();
       };
       g.append(el("label", { title: tip || "" }, el("span", {}, input, el("span", { textContent: ` ${text}` }))));
     }
@@ -124,7 +124,7 @@ build.leave = function () {
 };
 
 function showBuildNone() {
-  if (build.show === "3d") set3d(false);
+  if (build.show === "3d") set3d(true); // every stage
   build.view = null;
   build.layer.clearLayers();
   $("profile").hidden = true;
@@ -334,12 +334,19 @@ function drawRouteMarks(o, surfacesOnly) {
 }
 
 // --- the map ---
+// Show changed: 3D at once (the selected stage, or every stage), else the map's view of the selected stage
+function applyShow() {
+  if (build.show === "3d") set3d(true);
+  else if (build.view) drawBuilt(build.view);
+  else set3d(false);
+}
+
 function set3d(on) {
   $("map").style.visibility = on ? "hidden" : "";
   if (on) {
     $("legend").hidden = true;
     $("profile").hidden = true;
-    if (state.stage && window.viewer3d) window.viewer3d.show(state.stage.label);
+    if (window.viewer3d) window.viewer3d.show(state.stage ? state.stage.label : state.outlines.map((o) => o.label));
   } else if (window.viewer3d) window.viewer3d.hide();
   if (!on) map.invalidateSize();
 }

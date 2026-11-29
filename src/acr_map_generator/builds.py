@@ -485,6 +485,7 @@ def ir_scene(stage_id: str, variant: str | None = None) -> dict:
         "exists": True,
         "variant": ir_dir.name,
         "dir": str(ir_dir),
+        "origin": {"crs": o["crs"], "easting": o["easting"], "northing": o["northing"]},
         "collision": "collision.glb",
         "vista": next((r["file"] for r in j.get("render", []) if r.get("kind") == "vista"), None),
         "ground": {"path": str(ground), "bounds_xz": [b["min"][0], b["min"][2], b["max"][0], b["max"][2]]}

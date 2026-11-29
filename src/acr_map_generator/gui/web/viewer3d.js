@@ -69,74 +69,94 @@ function status(text) {
   document.getElementById("v3-status").textContent = text || "";
 }
 
-// --- loading a stage ---
-async function show(key) {
+// --- loading stages: one (orbit or drive) or several together (the location) ---
+async function show(keys) {
+  keys = [].concat(keys);
   if (!v3.renderer) init();
   v3.visible = true;
   v3.box.hidden = false;
   resize();
-  if (v3.key === key && v3.root) return;
-  v3.key = key;
+  const id = keys.join("\n");
+  if (v3.key === id && v3.root) return;
+  v3.key = id;
   clear();
   const run = ++v3.loading;
   status("Loading the Stage IR…");
-  let sc;
-  try {
-    sc = await window.pywebview.api.scene3d(key);
-    if (sc && sc.error) throw new Error(sc.error);
-  } catch (e) {
-    status(`Cannot show it: ${e.message}`);
+  const scs = [];
+  for (const k of keys) {
+    try {
+      const sc = await window.pywebview.api.scene3d(k);
+      if (sc && sc.error) throw new Error(sc.error);
+      if (sc.exists) scs.push(sc);
+    } catch (e) {
+      if (keys.length === 1) {
+        status(`Cannot show it: ${e.message}`);
+        return;
+      }
+    }
+    if (run !== v3.loading) return;
+  }
+  if (!scs.length) {
+    status(keys.length > 1 ? "No stage is built yet: build one (Build all builds them all)." : "No Stage IR yet: build the stage (its last step, stage_ir, makes it).");
     return;
   }
-  if (run !== v3.loading) return;
-  if (!sc.exists) {
-    status("No Stage IR yet: build the stage (its last step, stage_ir, makes it).");
-    return;
-  }
-  v3.scene3d = sc;
+  // every stage in the first one's frame (the IRs share a CRS; y is the absolute height)
+  const o0 = scs[0].origin;
   v3.root = new THREE.Group();
   v3.scene.add(v3.root);
-  addLines(sc);
-  placeCamera();
+  const groups = scs.map((sc) => {
+    const g = new THREE.Group();
+    g.position.set(sc.origin.easting - o0.easting, 0, -(sc.origin.northing - o0.northing));
+    v3.root.add(g);
+    addLines(sc, g, scs.length === 1);
+    return g;
+  });
+  placeCamera(scs, groups);
+  document.getElementById("v3-mode-drive").disabled = scs.length !== 1;
   const loader = new GLTFLoader();
-  let tex = null;
-  if (sc.ground) {
-    status("Loading the aerial imagery…");
-    tex = await new THREE.TextureLoader().loadAsync(sc.ground.url).catch(() => null);
-    if (tex) {
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = v3.renderer.capabilities.getMaxAnisotropy();
+  for (let i = 0; i < scs.length; i++) {
+    const sc = scs[i];
+    const what = scs.length > 1 ? ` (${i + 1}/${scs.length}: ${sc.name || sc.stage_id})` : "";
+    let tex = null;
+    if (sc.ground) {
+      status(`Loading the aerial imagery${what}…`);
+      tex = await new THREE.TextureLoader().loadAsync(sc.ground.url).catch(() => null);
+      if (tex) {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = v3.renderer.capabilities.getMaxAnisotropy();
+      }
+    }
+    if (run !== v3.loading) return;
+    status(`Loading the terrain${what}…`);
+    try {
+      const gl = await loader.loadAsync(sc.collision);
+      if (run !== v3.loading) return;
+      gl.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        const g = o.geometry;
+        g.computeVertexNormals();
+        if (tex) drapeUV(g, sc.ground.bounds_xz);
+        // the stencil marks where the corridor's terrain is drawn: the coarse distant terrain stays out of there
+        o.material = new THREE.MeshLambertMaterial({
+          map: tex,
+          color: tex ? 0xffffff : 0x8a9a70,
+          stencilWrite: true,
+          stencilRef: 1,
+          stencilZPass: THREE.ReplaceStencilOp,
+        });
+        o.renderOrder = 0;
+      });
+      groups[i].add(gl.scene);
+    } catch (e) {
+      status(`Terrain: ${e.message}`);
+      if (scs.length === 1) return;
     }
   }
-  if (run !== v3.loading) return;
-  status("Loading the terrain…");
-  try {
-    const gl = await loader.loadAsync(sc.collision);
-    if (run !== v3.loading) return;
-    gl.scene.traverse((o) => {
-      if (!o.isMesh) return;
-      const g = o.geometry;
-      g.computeVertexNormals();
-      if (tex) drapeUV(g, sc.ground.bounds_xz);
-      // the stencil marks where the corridor's terrain is drawn: the coarse distant terrain stays out of there
-      o.material = new THREE.MeshLambertMaterial({
-        map: tex,
-        color: tex ? 0xffffff : 0x8a9a70,
-        stencilWrite: true,
-        stencilRef: 1,
-        stencilZPass: THREE.ReplaceStencilOp,
-      });
-      o.renderOrder = 0;
-    });
-    v3.root.add(gl.scene);
-  } catch (e) {
-    status(`Terrain: ${e.message}`);
-    return;
-  }
-  if (sc.vista) {
+  const vista = scs[0].vista; // one distant terrain: the stages' ones overlap
+  if (vista) {
     status("Loading the distant terrain…");
     try {
-      const gl = await loader.loadAsync(sc.vista);
+      const gl = await loader.loadAsync(vista);
       if (run !== v3.loading) return;
       gl.scene.traverse((o) => {
         if (!o.isMesh) return;
@@ -150,12 +170,12 @@ async function show(key) {
           stencilZFail: THREE.KeepStencilOp,
           stencilZPass: THREE.KeepStencilOp,
         });
-        o.renderOrder = 1; // after the corridor, so its stencil is there
+        o.renderOrder = 1; // after the corridors, so their stencil is there
       });
-      v3.root.add(gl.scene);
+      groups[0].add(gl.scene);
     } catch (_) {}
   }
-  status("");
+  status(scs.length > 1 ? `${scs.length} stages · pick one in the list to drive it` : "");
 }
 
 function clear() {
@@ -191,23 +211,23 @@ function drapeUV(g, [x0, z0, x1, z1]) {
   g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
 }
 
-function addLines(sc) {
+function addLines(sc, parent, single) {
   const V = (a, lift = 0.25) => new THREE.Vector3(a[0], a[1] + lift, a[2]);
   const pts = sc.centreline.map((a) => V(a, 0.15));
   const s = [0];
   for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + pts[i].distanceTo(pts[i - 1]));
-  v3.line = { pts, s };
+  if (single) v3.line = { pts, s };
   const line = (points, color, opacity = 1) =>
     new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }));
   const centre = line(pts, 0xffd400);
   centre.name = "centre";
-  v3.root.add(centre);
+  parent.add(centre);
   // gates: a line across the road every 10 m
   const gp = [];
   for (const [l, r] of sc.gates) gp.push(V(l), V(r));
   const gates = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(gp), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 }));
   gates.name = "gates";
-  v3.root.add(gates);
+  parent.add(gates);
   // timing gates: posts and a bar
   const colors = { start: 0x2e9d47, time: 0xe08a00, finish: 0xd93025 };
   for (const t of sc.timing) {
@@ -217,10 +237,10 @@ function addLines(sc) {
     for (const p of [l, r]) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 4, 8), mat);
       post.position.copy(p).add(new THREE.Vector3(0, 2, 0));
-      v3.root.add(post);
+      parent.add(post);
     }
     const bar = line([l.clone().add(new THREE.Vector3(0, 4, 0)), r.clone().add(new THREE.Vector3(0, 4, 0))], colors[t.type] || 0x888888);
-    v3.root.add(bar);
+    parent.add(bar);
   }
   // steep gate steps (> 20 %)
   const steep = new Set(sc.steep.map((d) => Math.round(d)));
@@ -228,14 +248,16 @@ function addLines(sc) {
   for (let i = 1; i < sc.gates.length; i++) {
     if (steep.has(Math.round(sc.gates[i][2]))) sp.push(V(sc.gates[i - 1][0], 0.4), V(sc.gates[i][0], 0.4), V(sc.gates[i - 1][1], 0.4), V(sc.gates[i][1], 0.4));
   }
-  if (sp.length) v3.root.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sp), new THREE.LineBasicMaterial({ color: 0xff2fb4 })));
-  const slider = document.getElementById("v3-pos");
-  slider.max = Math.round(s[s.length - 1]);
+  if (sp.length) parent.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sp), new THREE.LineBasicMaterial({ color: 0xff2fb4 })));
+  if (single) document.getElementById("v3-pos").max = Math.round(s[s.length - 1]);
 }
 
-function placeCamera() {
-  const { pts } = v3.line;
-  const box = new THREE.Box3().setFromPoints(pts);
+function placeCamera(scs, groups) {
+  const box = new THREE.Box3();
+  scs.forEach((sc, i) => {
+    const off = groups[i].position;
+    for (const a of sc.centreline) box.expandByPoint(new THREE.Vector3(a[0] + off.x, a[1], a[2] + off.z));
+  });
   const c = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
   const r = Math.max(size.x, size.z) * 0.7 + 200;

@@ -68,7 +68,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   distant terrain around, the centre line, gates, timing gates and steep gate steps. Orbit with the mouse
   (double-click centres on a spot) or Drive along the centre line at eye height (Space plays / pauses, speed,
   position). The ground texture is made once from the imagery tiles (`data/<stage>/viewer/`). three.js 0.160.0 is
-  bundled (MIT).
+  bundled (MIT). With no stage selected, 3D shows every built stage of the file together.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).
