@@ -195,3 +195,7 @@ input.rename { font: inherit; font-weight: 600; width: 100%; min-width: 0; paddi
 .field { display: flex; flex-direction: column; gap: 3px; margin: 8px 0; font-size: 12px; color: var(--muted); }
 .field input, .field textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line);
   border-radius: 4px; padding: 4px 6px; resize: vertical; }
+/* stage names: code bold, place light */
+.node.stage .name { font-weight: 400; }
+.node.stage .name b { font-weight: 700; }
+.node.stage .name .place { font-weight: 300; color: var(--muted); }

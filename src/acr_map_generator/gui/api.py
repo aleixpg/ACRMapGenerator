@@ -161,8 +161,8 @@ class Api:
         return self._session.drawer().leg(a, b, follow_roads)
 
     @_safe
-    def add_stage(self, name: str, coords: list) -> dict:
-        label = self._session.add_stage(name, coords)
+    def add_stage(self, name: str, coords: list, place: str = "") -> dict:
+        label = self._session.add_stage(name, coords, place)
         return {"label": label, "file": self._file_info()}
 
     @_safe

@@ -331,8 +331,20 @@ function shown(o) {
 }
 
 // the stage's name in the tree; double-click (or F2 on the selected stage) to rename it
+// code in bold, place light: "SS1 Maurines" (or folder "SS1" with description "Maurines")
+function codeOf(o) {
+  return shown(o).split(" ")[0];
+}
+function placeOf(o) {
+  return (o && o.place) || shown(o).split(" ").slice(1).join(" ");
+}
 function stageName(o) {
-  const span = el("span", { className: "name", textContent: shown(o), title: "double-click to rename" });
+  const span = el(
+    "span",
+    { className: "name", title: "double-click to rename (the stage code)" },
+    el("b", { textContent: codeOf(o) }),
+    placeOf(o) ? el("span", { className: "place", textContent: ` ${placeOf(o)}` }) : null
+  );
   span.ondblclick = (e) => {
     e.stopPropagation();
     startRename(o, span);
@@ -767,6 +779,7 @@ async function loadPreview() {
   setStatus(`Matching ${shown(o)} to OSM roads… (the first time downloads them: up to a minute)`);
   $("stage-box").hidden = false;
   $("stage-title").textContent = shown(o);
+  $("stage-place").value = placeOf(o);
   stageMeta([["file", `stages/${o.stage_id}.toml`], ["route", "matching to OSM roads…"]]);
   $("errors").replaceChildren();
   pollLog(true);
@@ -841,6 +854,7 @@ function render(p) {
   $("revert").textContent = state.stage && state.stage.new ? "Remove stage" : "Revert";
   $("written").textContent = "";
   $("stage-title").textContent = shown(state.stage);
+  $("stage-place").value = placeOf(state.stage);
   const timedKm = (() => {
     const s = p.marks.find((m) => m.timing === "start"), f = p.marks.find((m) => m.timing === "finish");
     return s && f ? km(f.km - s.km) : null;
@@ -1529,7 +1543,7 @@ const drawing = {
       coords = this.coords;
     this.stop();
     try {
-      const r = await api("add_stage", name, coords);
+      const r = await api("add_stage", name, coords, this.place || "");
       state.file = r.file;
       await reloadStages(r.label);
       setStatus(`${name} added: press E to put its start, splits, finish and stop, then Save`);
@@ -1602,14 +1616,16 @@ function nextStageName() {
 
 function newStage() {
   if (!state.file || drawing.on) return;
-  const name = (prompt("Name of the new stage (stage code and place, e.g. SS3 Fridefont):", nextStageName()) || "").trim();
+  const name = (prompt("Stage code of the new stage (e.g. SS3):", nextStageName().trim()) || "").trim();
   if (!name) return;
+  const place = (prompt(`Place of ${name}, its menu name (e.g. Fridefont; can be left empty):`, "") || "").trim();
   if (state.outlines.some((o) => shown(o).toLowerCase() === name.toLowerCase())) {
     reportError(`another stage is called ${name}`);
     return;
   }
   showAll();
   drawing.start(name);
+  drawing.place = place;
 }
 
 // the stages again after one was added or removed; `select`: the label to select
@@ -1665,6 +1681,22 @@ window.addEventListener("pywebviewready", async () => {
   $("save-as").onclick = saveAs;
   $("new-stage").onclick = newStage;
   $("loc-apply").onclick = applyLocation;
+  const applyPlace = async () => {
+    const o = state.stage;
+    if (!o || $("stage-place").value.trim() === placeOf(o)) return;
+    try {
+      await api("set_place", o.label, $("stage-place").value);
+      await refreshOutline(o);
+      setStatus(`${codeOf(o)}: place ${placeOf(o) || "(none)"} · Save to write it into the file`);
+    } catch (e) {
+      reportError(e.message);
+    }
+  };
+  $("stage-place").onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") e.target.blur();
+  };
+  $("stage-place").onchange = applyPlace;
   $("osm-to-marks").onclick = osmToMarks;
   $("edit").onclick = () => toggleEdit();
   $("revert").onclick = revertStage;

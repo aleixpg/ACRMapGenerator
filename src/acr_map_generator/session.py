@@ -241,14 +241,17 @@ class Session:
             self._drawer = Drawer(f"{self.location['id']}_draw", log=self.log.append)
         return self._drawer
 
-    def add_stage(self, name: str, coords: list) -> str:
-        """A new stage with a drawn line ([[lon, lat], ...]); returns its label (its name)."""
+    def add_stage(self, name: str, coords: list, place: str = "") -> str:
+        """A new stage with a drawn line ([[lon, lat], ...]) and its place (menu name, the folder's description);
+        returns its label (its name, e.g. "SS3")."""
         name = self._check_name(name)
         line = [(float(lon), float(lat)) for lon, lat in coords]
         if len(line) < 2:
             raise TraceError("the line needs at least two points")
         with self._lock:
             self._new[name] = line
+            if " ".join(place.split()):
+                self._places[name] = " ".join(place.split())
         return name
 
     def remove_stage(self, key: str) -> None:
