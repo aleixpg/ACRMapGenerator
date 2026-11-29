@@ -384,11 +384,13 @@ function drawCentre(v) {
   const osm = state.matched[o.label];
   if (osm) {
     const changed = v.route_changed;
+    // a dark casing under the dashes, so they read on the light map and on the aerial imagery alike
+    L.polyline(osm.map(ll), { color: "#1d2228", weight: changed ? 6 : 5, opacity: 0.75, interactive: false }).addTo(build.layer);
     L.polyline(osm.map(ll), {
-      color: changed ? "#2e7dff" : "#ffffff",
-      weight: changed ? 4 : 2,
-      opacity: changed ? 1 : 0.8,
-      dashArray: changed ? "8 6" : "4 6",
+      color: changed ? "#4c9aff" : "#ffffff",
+      weight: changed ? 3 : 2.5,
+      opacity: 1,
+      dashArray: changed ? "8 6" : "5 6",
       interactive: false,
     }).addTo(build.layer);
   }
@@ -494,7 +496,7 @@ function drawBuildLegend() {
       ? el(
           "div",
           { title: "The route as it is now in step 1, edited since the last build: Build to use it" },
-          el("span", { className: "dash", style: "border-color:#2e7dff" }),
+          el("span", { className: "dash", style: "border-color:#4c9aff" }),
           el("span", { textContent: "route now (edited, not built yet)" })
         )
       : el(
@@ -778,9 +780,10 @@ function drawIr(ir) {
   }
   // the road as the game gets it: both edges and every gate
   for (const side of ["left", "right"]) {
-    L.polyline(ir.edges[side].map(ll), { color: "#ffffff", weight: 2, opacity: 0.95, interactive: false }).addTo(g);
+    L.polyline(ir.edges[side].map(ll), { color: "#1d2228", weight: 4, opacity: 0.7, interactive: false }).addTo(g);
+    L.polyline(ir.edges[side].map(ll), { color: "#ffffff", weight: 2, opacity: 1, interactive: false }).addTo(g);
   }
-  L.polyline(ir.gates.map(([a, b]) => [ll(a), ll(b)]), { color: "#ffffff", weight: 1, opacity: 0.45, interactive: false }).addTo(g);
+  L.polyline(ir.gates.map(([a, b]) => [ll(a), ll(b)]), { color: "#1d2228", weight: 1, opacity: 0.5, interactive: false }).addTo(g);
   for (const t of ir.timing) {
     const color = (IR_TIMING[t.type] || [null, "#888"])[1];
     const what = t.type === "time" ? `split ${t.split_id}` : t.type;
@@ -808,7 +811,7 @@ function drawIr(ir) {
   $("legend").replaceChildren(
     el("div", { className: "legend-head", textContent: "Stage IR" }),
     ...used.map((s) => sw(surfaceColor(s), s)),
-    sw("#fff", "road edges and gates"),
+    sw("#fff", "road edges (gates: thin dark lines across)"),
     sw("#8e44ad", "bridged span, stop zone"),
     ...(ir.steep.length ? [sw("#ff2fb4", "steep gate steps (> 20 %)")] : [])
   );
