@@ -106,6 +106,18 @@ def _canopy_params(st: Stage) -> dict:
     return {"res": c.RES, "tile": c.TILE, "buffer": c.BUFFER, "provider": _provider(st, "canopy")}
 
 
+def _pointcloud(st: Stage):
+    from .process.pointcloud import fetch_pointcloud
+
+    return fetch_pointcloud(st)
+
+
+def _pointcloud_params(st: Stage) -> dict:
+    from .process import pointcloud as pc
+
+    return {"res": pc.RES, "tile": pc.TILE, "band": pc.BAND, "provider": _provider(st, "pointcloud")}
+
+
 def _vista(st: Stage):
     from .process.vista import fetch_vista
 
@@ -209,6 +221,16 @@ STEPS: list[Step] = [
         doc="canopy height along the route (road under trees)",
         optional=lambda st: _provider(st, "canopy") is not None,
     ),
+    Step(
+        "pointcloud",
+        ("route", "canopy"),
+        _pointcloud_params,
+        _pointcloud,
+        _layer("pointcloud"),
+        code=("process/pointcloud.py", "sources/pointcloud/ign_lidarhd_copc.py"),
+        doc="LiDAR ground intensity along the open road (where the road shows)",
+        optional=lambda st: _provider(st, "pointcloud") is not None,
+    ),
     Step("vista", ("route",), _vista_params, _vista, _layer("terrain_vista"), doc="25 m DTM ~5 km around the route"),
     Step(
         "imagery",
@@ -221,7 +243,7 @@ STEPS: list[Step] = [
     ),
     Step(
         "centreline",
-        ("terrain", "route", "corridor", "canopy"),
+        ("terrain", "route", "corridor", "canopy", "pointcloud"),
         lambda st: {},
         _centreline,
         _layer("centreline"),

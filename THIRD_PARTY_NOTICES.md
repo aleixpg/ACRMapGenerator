@@ -29,6 +29,7 @@ Installed by `uv` from PyPI; none of their code is copied into this repository.
 | [Matplotlib](https://matplotlib.org) | 3.11.2 | Matplotlib License (PSF-based) | preview and menu images |
 | [rasterio](https://github.com/rasterio/rasterio) | 1.5.2 | BSD-3-Clause | GeoTIFF reading and writing |
 | [pyproj](https://github.com/pyproj4/pyproj) | 3.8.0 | MIT | coordinate transforms |
+| [lazrs](https://github.com/laz-rs/laz-rs-python) | 0.9.0 | MIT | decompressing LiDAR point cloud chunks (COPC/LAZ) |
 | [Requests](https://requests.readthedocs.io) | 2.34.2 | Apache-2.0 | HTTP downloads |
 | [pydantic](https://github.com/pydantic/pydantic) (+ pydantic-core 2.50.4) | 2.14.3 | MIT | stage file schema |
 

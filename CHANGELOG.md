@@ -69,6 +69,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (double-click centres on a spot) or Drive along the centre line at eye height (Space plays / pauses, speed,
   position). The ground texture is made once from the imagery tiles (`data/<stage>/viewer/`). three.js 0.160.0 is
   bundled (MIT). With no stage selected, 3D shows every built stage of the file together.
+- GUI step 2, Point cloud view: the ground intensity along the open road over the map, with the LiDAR centre line
+  and the OSM road, to see where the road really is.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).
@@ -114,6 +116,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Centre line under trees: a canopy step fetches the canopy height (IGN LiDAR HD MNH) along the route; where trees
   cover the road, the centre line search stays within 4 m of the OSM line, since the terrain there is interpolated
   from few ground points (issue #17). The centre line marks those samples (`under_trees`).
+- Centre line in the open: a pointcloud step reads the LiDAR point cloud (IGN LiDAR HD COPC) near the open road only
+  (HTTP ranges, 1 request per second, cached) and keeps the ground intensity in 0.5 m tiles; the search favours a
+  road-wide strip darker or lighter than both sides. La Fauge SS1: 14.3 % → 2.9 % of the line more than 4 m off OSM;
+  the field of issue #17 is fixed. lazrs (MIT) is a new dependency.
 - Start rule: a `start` placemark is used where it is, with a warning when the road there is not straight, level
   and wide (the build used to move it forward, and failed when no such spot came within 1 km). Without a placemark
   the start still moves to the first plain spot. Wide now means 4.5 m (was 5 m).

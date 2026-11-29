@@ -20,6 +20,7 @@ import numpy as np
 from ..core import manifest
 from ..core.raster import Raster, load_terrain, load_tiles
 from ..core.stage import Stage
+from .canopy import covered_along
 
 STEP = 2.0  # m between cross-sections
 HALF = 12.0  # m search half-width either side of the guide
@@ -49,12 +50,15 @@ EDGE_INNER = 1.0  # m: edges are searched beyond this offset
 HALF_MIN, HALF_MAX = 2.0, 4.5  # m per side (4-9 m road)
 # Road under trees: few laser pulses reach the ground there, so the terrain model is interpolated and its flattest
 # strip may be anywhere. Where the canopy model shows trees over the road, the search stays near the OSM guide.
-CANOPY_H = 3.0  # m: vegetation this high counts as trees
-CANOPY_ACROSS = 3.0  # m either side of the guide sampled for trees over the road
-CANOPY_SHARE = 0.5  # share of those samples that must be trees
-COVERED_PAD = 10.0  # m: a covered stretch is widened by this much at both ends
 COVERED_HALF = 4.0  # m: search half-width under trees
 COVERED_PRIOR = 1.0  # cost at |offset| = COVERED_HALF under trees (vs PRIOR at HALF in the open)
+# Road seen in the point cloud (open road only): a strip WINDOW wide whose ground intensity differs in the same
+# direction from both sides (asphalt darker than grass on both sides, gravel lighter). A field edge differs from one
+# side only and does not count. The bonus is the smaller of the two side contrasts, capped.
+INT_SIDE = (1.5, 4.5)  # m beyond the window's edges: the sides
+INT_MIN_SHARE = 0.5  # share of cells with ground points needed in the window and in each side
+INT_CAP = 0.3  # relative contrast that earns the full bonus
+K_INT = 0.3  # the full bonus, in cost units (a flat window costs ~0.05, PRIOR at HALF is 0.15)
 HALF_DEFAULT = 2.75  # m per side when no edge is found on either side
 WIDTH_WINDOW = 21.0  # m along the road for the low-percentile filter
 WIDTH_PCT = 25  # percentile: a road is only as wide as its narrow spots (a median spills over them)
@@ -129,19 +133,34 @@ def _window_costs(z: np.ndarray, offs: np.ndarray) -> tuple[np.ndarray, np.ndarr
     return cost, slope
 
 
-def _covered(stage: Stage, base: np.ndarray, nrm: np.ndarray) -> np.ndarray:
-    """Per cross-section: is the road under trees (canopy model)? All False without a canopy layer."""
-    canopy = load_tiles(stage.area, "canopy")
-    if canopy is None:
-        return np.zeros(len(base), dtype=bool)
-    across = np.arange(-CANOPY_ACROSS, CANOPY_ACROSS + 1e-9, 1.0)
-    h = canopy.sample(base[:, 0:1] + nrm[:, 0:1] * across, base[:, 1:2] + nrm[:, 1:2] * across)
-    cov = np.nanmean(np.where(np.isnan(h), 0.0, h > CANOPY_H), axis=1) >= CANOPY_SHARE
-    pad = int(round(COVERED_PAD / STEP))
-    if pad and cov.any():
-        k = np.convolve(cov.astype(float), np.ones(2 * pad + 1), mode="same") > 0
-        cov = k
-    return cov
+def _strip_mean(v: np.ndarray, a: int, b: int) -> tuple[np.ndarray, np.ndarray]:
+    """Per cross-section and column j: mean and share of valid cells of v[:, j + a : j + b + 1] (NaN = no data)."""
+    n, m = v.shape
+    ok = np.isfinite(v)
+    cs = np.concatenate([np.zeros((n, 1)), np.cumsum(np.where(ok, v, 0.0), axis=1)], axis=1)
+    cn = np.concatenate([np.zeros((n, 1)), np.cumsum(ok, axis=1)], axis=1)
+    j = np.arange(m)
+    lo, hi = np.clip(j + a, 0, m), np.clip(j + b + 1, 0, m)
+    width = b - a + 1
+    total, count = cs[:, hi] - cs[:, lo], cn[:, hi] - cn[:, lo]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = np.where(count > 0, total / count, np.nan)
+    return mean, count / width
+
+
+def _intensity_bonus(inten: np.ndarray) -> np.ndarray:
+    """Per cross-section and offset: 0..1, how clearly a road-wide strip there stands out from both sides."""
+    hw = int(round(WINDOW / 2 / D_OFF))
+    s0, s1 = (int(round(x / D_OFF)) for x in INT_SIDE)
+    win, wok = _strip_mean(inten, -hw, hw)
+    left, lok = _strip_mean(inten, hw + s0, hw + s1)
+    right, rok = _strip_mean(inten, -hw - s1, -hw - s0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        dark = np.minimum(left - win, right - win) / win  # road darker than both sides
+        light = np.minimum(win - left, win - right) / np.minimum(left, right)  # road lighter than both
+    c = np.fmax(dark, light)
+    ok = (wok >= INT_MIN_SHARE) & (lok >= INT_MIN_SHARE) & (rok >= INT_MIN_SHARE) & np.isfinite(c)
+    return np.where(ok, np.clip(c / INT_CAP, 0, 1), 0.0)
 
 
 def _viterbi(cost: np.ndarray, offs: np.ndarray) -> np.ndarray:
@@ -238,7 +257,14 @@ def extract_centreline(stage: Stage) -> Path:
     z = dtm.sample(px, py)
 
     cost, slope = _window_costs(z, offs)
-    covered = _covered(stage, base, nrm)
+    covered = covered_along(stage.area, base, nrm, STEP)
+    seen = np.zeros(len(base), dtype=bool)
+    intensity = load_tiles(stage.area, "pointcloud")
+    if intensity is not None:
+        bonus = _intensity_bonus(intensity.sample(px, py))
+        bonus[covered] = 0.0
+        cost -= K_INT * bonus
+        seen = bonus.max(axis=1) >= 0.5  # a clear strip somewhere across
     if covered.any():
         far = np.abs(offs) > COVERED_HALF + 1e-9
         covered &= np.isfinite(cost[:, ~far]).any(axis=1)  # keep a choice in every cross-section
@@ -285,6 +311,7 @@ def extract_centreline(stage: Stage) -> Path:
         "offset_p95_abs_m": round(float(np.percentile(np.abs(off), 95)), 2),
         "low_confidence_pct": round(float(low.mean() * 100), 1),
         "under_trees_pct": round(float(covered.mean() * 100), 1),
+        "road_seen_pct": round(float(seen.mean() * 100), 1),
         "elevation_m": [round(float(zc.min()), 1), round(float(zc.max()), 1)],
         "start_elevation_m": round(float(zc[0]), 1),
         "finish_elevation_m": round(float(zc[-1]), 1),
@@ -324,6 +351,7 @@ def extract_centreline(stage: Stage) -> Path:
                     "crossfall": crossfall.round(4).tolist(),
                     "low_confidence": low.astype(int).tolist(),
                     "under_trees": covered.astype(int).tolist(),  # canopy over the road: search kept near OSM
+                    "road_seen": seen.astype(int).tolist(),  # the point cloud shows a road strip across here
                     "half_width_m": half_width.round(2).tolist(),  # road half width (centred, symmetric)
                 },
                 "geometry": {"type": "LineString", "coordinates": coords.tolist()},

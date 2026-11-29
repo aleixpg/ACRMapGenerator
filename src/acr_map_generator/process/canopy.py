@@ -17,6 +17,29 @@ RES = 1.0  # m (the model is 0.5 m; 1 m is enough to tell trees over the road)
 TILE = 256.0  # m
 BUFFER = 25.0  # m either side of the route guide (the centre line search looks up to 12 m away)
 OVERLAP = 2.0  # m
+# Road under trees: vegetation over CANOPY_H m on at least CANOPY_SHARE of the samples CANOPY_ACROSS m either side
+# of the line; covered stretches are widened by COVERED_PAD m at both ends.
+CANOPY_H = 3.0
+CANOPY_ACROSS = 3.0
+CANOPY_SHARE = 0.5
+COVERED_PAD = 10.0
+
+
+def covered_along(area, pts: np.ndarray, nrm: np.ndarray, step: float = 2.0) -> np.ndarray:
+    """Per point of a line sampled every `step` m (with its normals): is the road under trees? All False without a
+    canopy layer."""
+    from ..core.raster import load_tiles
+
+    canopy = load_tiles(area, "canopy")
+    if canopy is None or not len(pts):
+        return np.zeros(len(pts), dtype=bool)
+    across = np.arange(-CANOPY_ACROSS, CANOPY_ACROSS + 1e-9, 1.0)
+    h = canopy.sample(pts[:, 0:1] + nrm[:, 0:1] * across, pts[:, 1:2] + nrm[:, 1:2] * across)
+    cov = np.nanmean(np.where(np.isnan(h), 0.0, h > CANOPY_H), axis=1) >= CANOPY_SHARE
+    pad = int(round(COVERED_PAD / step))
+    if pad and cov.any():
+        cov = np.convolve(cov.astype(float), np.ones(2 * pad + 1), mode="same") > 0
+    return cov
 
 
 def fetch_canopy(stage: Stage) -> Path:
