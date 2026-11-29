@@ -152,10 +152,13 @@
       </div>
     </div>
     <div id="legend" hidden></div>
+    <div id="view-switch" hidden>
+      <button data-show="centreline" class="on" title="The road's centre line measured from LiDAR, on the map">Centre line</button>
+      <button data-show="ir" title="What the build made for the game, on the map: road edges, gates, timing, calls">Stage IR</button>
+      <button data-show="3d" title="The Stage IR's terrain in 3D with the aerial imagery: orbit or drive along">3D</button>
+    </div>
     <div id="view3d" hidden>
       <div id="v3-hud">
-        <button id="v3-map" title="Back to the map">Map</button>
-        <span class="sep"></span>
         <button id="v3-mode-orbit" class="on" title="Mouse: left drag turns, right drag moves, wheel zooms; double-click centres on a spot">Orbit</button>
         <button id="v3-mode-drive" title="Ride along the centre line at eye height (Space: play / pause)">Drive</button>
         <span id="v3-drive" hidden>

@@ -345,3 +345,10 @@ aside > section { flex: none; }
 /* a dashed line in the legend */
 #legend .dash { width: 18px; height: 0; border-top: 3px dashed; flex: none; align-self: center; outline: 2px solid rgba(29,34,40,.8); outline-offset: 0; }
 #legend .legend-sep { height: 1px; background: var(--line); margin: 4px 0; }
+/* step 2's view switch, over the map and the 3D view alike */
+#view-switch { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 660; display: flex;
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+#view-switch[hidden] { display: none; }
+#view-switch button { border: none; border-radius: 0; background: var(--panel); padding: 6px 14px; }
+#view-switch button + button { border-left: 1px solid var(--line); }
+#view-switch button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }

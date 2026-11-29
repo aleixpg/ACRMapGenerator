@@ -80,11 +80,6 @@ build.box = (() => {
   };
   d.append(
     el("div", { className: "leaflet-control-layers-separator" }),
-    group("build-show", "Show", [
-      ["centreline", "Centre line (LiDAR)", "The road's centre line measured from LiDAR"],
-      ["ir", "Stage IR", "What the build made for the game: road edges, gates, timing, calls"],
-      ["3d", "3D", "The Stage IR's terrain in 3D, with the aerial imagery; orbit or drive along"],
-    ]),
     group("build-mode", "Colour by", [
       ["width", "Road width"],
       ["grade", "Grade"],
@@ -97,6 +92,7 @@ build.box = (() => {
 })();
 
 build.enter = function () {
+  $("view-switch").hidden = false;
   layersControl.getContainer().classList.add("step2");
   state.routeStale = true;
   const step1 = [layers.route, layers.marks, layers.osm, layers.drawn, highlight, lineLayer, measure.layer];
@@ -112,6 +108,7 @@ build.enter = function () {
   else showBuildNone();
 };
 build.leave = function () {
+  $("view-switch").hidden = true;
   if (build.show === "3d") set3d(false);
   layersControl.getContainer().classList.remove("step2");
   map.removeLayer(build.layer);
@@ -696,13 +693,14 @@ async function refreshStates() {
 }
 
 window.addEventListener("pywebviewready", () => {
-  $("v3-map").onclick = () => {
-    build.show = "centreline";
-    const r = build.box.querySelector("input[name=build-show][value=centreline]");
-    if (r) r.checked = true;
-    if (build.view) drawBuilt(build.view);
-    else set3d(false);
-  };
+  // the view switch over the map (and over the 3D view): centre line, Stage IR, 3D
+  for (const b of document.querySelectorAll("#view-switch button")) {
+    b.onclick = () => {
+      build.show = b.dataset.show;
+      for (const x of document.querySelectorAll("#view-switch button")) x.classList.toggle("on", x === b);
+      applyShow();
+    };
+  }
   $("build-stage").onclick = () => state.stage && startBuild([state.stage.label]);
   $("build-all").onclick = () => startBuild(state.outlines.map((o) => o.label));
   $("build-cancel").onclick = async () => {

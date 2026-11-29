@@ -62,8 +62,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   gates, the stop zone, surface stretches, bridged spans, steep gate steps and the pacenote calls; the panel sums it
   up (timed length, surface mix, gates, terrain size, calls) and lists the calls.
 - GUI layers box: the backgrounds and "Surfaces from OSM" (R and M toggle the route and the placemarks; the drawn
-  line and the all-stages overlay are gone from it); in step 2 it holds Show (centre line or Stage IR) and Colour
-  by (road width, grade, road bed), which left the toolbar.
+  line and the all-stages overlay are gone from it); in step 2 it holds Colour by (road width, grade, road bed).
+  Step 2's view (Centre line, Stage IR, 3D) is a switch at the top of the map, the same over the 3D view.
 - GUI step 2, Show: 3D: the Stage IR's terrain and road (collision mesh) with the aerial imagery draped over it, the
   distant terrain around, the centre line, gates, timing gates and steep gate steps. Orbit with the mouse
   (double-click centres on a spot) or Drive along the centre line at eye height (Space plays / pauses, speed,
