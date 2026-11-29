@@ -21,6 +21,7 @@ def main() -> None:
         "ACR Map Generator", str(WEB / "index.html"), js_api=api, width=1400, height=900, min_size=(900, 600)
     )
     api._window = window
+    clear_web_cache(storage_dir())
     webview.start(
         http_server=True,
         debug=os.environ.get("ACRMG_GUI_DEBUG") == "1",
@@ -37,6 +38,15 @@ def storage_dir() -> Path:
     path = base / "ACRMapGenerator" / "webview"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def clear_web_cache(storage: Path) -> None:
+    """Drop the window's cached page files (HTML, scripts, styles) so a changed app never mixes old and new ones;
+    the per-viewer settings (Local Storage) stay."""
+    import shutil
+
+    for name in ("Cache", "Code Cache", "GPUCache"):
+        shutil.rmtree(storage / "EBWebView" / "Default" / name, ignore_errors=True)
 
 
 if __name__ == "__main__":

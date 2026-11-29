@@ -26,3 +26,16 @@ def test_serves_registered_files_only(tmp_path):
         assert fs.file_url(tmp_path / "ir" / "stage.json") == base + "stage.json"
     finally:
         fs.close()
+
+
+def test_clear_web_cache_keeps_settings(tmp_path):
+    from acr_map_generator.gui.app import clear_web_cache
+
+    d = tmp_path / "EBWebView" / "Default"
+    for name in ("Cache", "Code Cache", "Local Storage"):
+        (d / name).mkdir(parents=True)
+        (d / name / "f").write_text("x", encoding="utf-8")
+    clear_web_cache(tmp_path)
+    assert not (d / "Cache").exists() and not (d / "Code Cache").exists()
+    assert (d / "Local Storage" / "f").exists()
+    clear_web_cache(tmp_path / "missing")  # no folder yet: nothing to do
