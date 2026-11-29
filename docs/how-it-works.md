@@ -54,6 +54,13 @@ through their points, and heights, width and crossfall are measured along it as 
 stretches worth a look (more than 4 m off OSM with no road in the point cloud, no road bed, under trees) and edits
 the line like the route line.
 
+**Since 2026-11-30 the search above only advises.** The line itself is the OSM route, smoothed, with the
+hand-drawn stretches; the LiDAR search (terrain, canopy, point cloud as described above) is kept as a suggestion,
+shown in the app as a blue dashed line with the stretches where it differs by more than 1.5 m. "Use" turns such a
+stretch into a hand-drawn one. The terrain still gives the heights, width, crossfall and bridges along the line.
+Reason: on La Fauge SS1 the terrain search moved the line off a correct OSM road onto a mown field (issue #17), and
+a wrong automatic move is harder to notice than a wrong OSM line.
+
 ## Road profile: planar deck
 
 The road surface is a plane per cross-section: **centre height + crossfall × lateral offset**.

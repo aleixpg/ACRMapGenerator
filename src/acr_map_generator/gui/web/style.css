@@ -375,3 +375,5 @@ aside > section { flex: none; }
 .cl-mid { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.65); border: 1.5px solid #1d2228; box-sizing: border-box; opacity: .7; cursor: copy; }
 .cl-mid:hover { opacity: 1; }
 #pin-edit-top.on { background: #ff2fb4; border-color: #ff2fb4; color: #fff; }
+.check-suggest .tag { background: #29b6f6; color: #0b0d10; }
+.checks-list button.use { margin-left: auto; flex: none; font-size: 11px; padding: 1px 8px; }

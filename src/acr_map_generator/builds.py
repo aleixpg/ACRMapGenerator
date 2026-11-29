@@ -27,6 +27,8 @@ from .core.stage import load_stage
 
 PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)\s*$")  # "  40/120", "  tile 3/8": the steps' download progress
 GRADE_BASE = 20.0  # m over which the grade is measured
+SUGGEST_M = 1.5  # m: the LiDAR suggestion differs from the line by more than this: offered as a stretch
+SUGGEST_PAD = 10.0  # m of the line kept at both ends of an offered stretch (it joins the line there)
 CHECK_OFF_M = 4.0  # m from the OSM road: a stretch worth checking when the point cloud shows no road there
 
 
@@ -218,7 +220,9 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
     out: dict = {"stage_id": stage_id, "status": status, "built": path is not None and path.exists()}
     if not out["built"]:
         return out
-    feat = json.loads(path.read_text(encoding="utf-8"))["features"][0]
+    feats = json.loads(path.read_text(encoding="utf-8"))["features"]
+    feat = feats[0]
+    sug_feat = next((f for f in feats[1:] if f["properties"].get("role") == "lidar_suggestion"), None)
     props = feat["properties"]
     cl = np.array(feat["geometry"]["coordinates"], dtype=float)
     n = len(cl)
@@ -348,6 +352,36 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
             )
     checks.sort(key=lambda c: c["from_m"])
 
+    # the LiDAR suggestion: the road bed the terrain search finds (advice only), and the stretches where it differs
+    suggestion, suggested = None, []
+    if sug_feat is not None:
+        from scipy.spatial import cKDTree
+
+        sug = np.array(sug_feat["geometry"]["coordinates"], dtype=float)[:, :2]
+        slon, slat = inv.transform(sug[:, 0], sug[:, 1])
+        suggestion = {"lon": np.round(slon, 7).tolist(), "lat": np.round(slat, 7).tolist()}
+        ss = np.r_[0, np.cumsum(np.hypot(*np.diff(sug, axis=0).T))]
+        dense = np.arange(0, ss[-1], 0.5)
+        sd = np.column_stack([np.interp(dense, ss, sug[:, 0]), np.interp(dense, ss, sug[:, 1])])
+        d, k = cKDTree(sd).query(cl[:, :2])
+        hand = np.array(props.get("manual", np.zeros(n)), dtype=bool)
+        for i, j in runs((d > SUGGEST_M) & ~hand, 20.0):
+            a = max(0, int(np.searchsorted(s, s[i] - SUGGEST_PAD)))
+            b = min(n - 1, int(np.searchsorted(s, s[j] + SUGGEST_PAD)))
+            ka, kb = int(k[i]), int(k[j])
+            mid = sd[min(ka, kb) : max(ka, kb) + 1 : 4]
+            pts = np.vstack([cl[a, :2], mid if ka <= kb else mid[::-1], cl[b, :2]])
+            pts = _thin(pts, 0.25)
+            plon, plat = inv.transform(pts[:, 0], pts[:, 1])
+            suggested.append(
+                {
+                    "from_m": round(float(s[i]), 1),
+                    "to_m": round(float(s[j]), 1),
+                    "max_m": round(float(d[i : j + 1].max()), 1),
+                    "points": [[round(float(x), 7), round(float(y), 7)] for x, y in zip(plon, plat)],
+                }
+            )
+
     # what the game gets: the Stage IR, if it was made from this centre line
     steps = {r["step"]: r for r in out["status"]}
     ir_paths = [q for q in _ir_paths(st) if q.exists()]
@@ -361,6 +395,8 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
             ),
             "manual": manual,
             "checks": checks,
+            "suggestion": suggestion,
+            "suggested": suggested,
             "stats": {k: v for k, v in props.items() if not isinstance(v, list) or k == "elevation_m"},
             "structures": props.get("structures", []),
             "line": {
@@ -713,3 +749,24 @@ def terrain_view(stage_id: str) -> dict:
         "res": meta.get("res"),
         "buffer_m": meta.get("buffer_m"),
     }
+
+
+def _thin(pts: np.ndarray, tol: float) -> np.ndarray:
+    """Douglas-Peucker: the points that keep the polyline within tol m."""
+    if len(pts) < 3:
+        return pts
+    keep = np.zeros(len(pts), dtype=bool)
+    keep[[0, -1]] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        a, b = stack.pop()
+        if b - a < 2:
+            continue
+        ab = pts[b] - pts[a]
+        n_ = np.hypot(*ab) or 1e-9
+        d = np.abs(ab[0] * (pts[a + 1 : b, 1] - pts[a, 1]) - ab[1] * (pts[a + 1 : b, 0] - pts[a, 0])) / n_
+        i = int(d.argmax())
+        if d[i] > tol:
+            keep[a + 1 + i] = True
+            stack += [(a, a + 1 + i), (a + 1 + i, b)]
+    return pts[keep]

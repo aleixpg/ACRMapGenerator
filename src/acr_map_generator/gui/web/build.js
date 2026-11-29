@@ -446,6 +446,7 @@ function drawCentre(v) {
       a = i;
     }
   }
+  drawSuggestion(v, build.layer);
   const hover = L.polyline(pts, { weight: 20, opacity: 0 }).addTo(build.layer);
   hover.bindTooltip("", { sticky: true });
   hover.on("mousemove", (e) => {
@@ -525,6 +526,7 @@ function drawBuildLegend() {
     el("div", { className: "legend-head", textContent: head }),
     ...bins().map((b) => el("div", {}, el("span", { className: "swatch", style: `background:${b.color}` }), el("span", { textContent: b.label }))),
     el("div", { className: "legend-sep" }),
+    el("div", {}, el("span", { className: "dash", style: `border-color:${SUGGEST_COLOR}` }), el("span", { textContent: "LiDAR suggestion" })),
     build.view && build.view.route_changed
       ? el(
           "div",
@@ -944,6 +946,33 @@ function renderChecks(v) {
   );
   const kids = [head];
   if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road, drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are hand-drawn. The line follows at once; Build updates the game files." }));
+  if (v.suggested && v.suggested.length) {
+    kids.push(el("div", { className: "muted", textContent: "Where the LiDAR suggestion (blue dashed) differs from the line: check it against the aerial or the terrain view, and use it if it is right." }));
+    kids.push(
+      el(
+        "ol",
+        { className: "list checks-list" },
+        ...v.suggested.map((g) => {
+          const use = el("button", { className: "use", textContent: "Use", title: "Make this stretch follow the LiDAR suggestion (saved as a hand-drawn stretch: L edits or removes it)" });
+          use.onclick = (e) => {
+            e.stopPropagation();
+            build.verts = [];
+            saveManual([...v.manual, g.points]);
+          };
+          const li = el(
+            "li",
+            { className: "where check-suggest", title: "Show on the map" },
+            el("span", { className: "km", textContent: `${(g.from_m / 1000).toFixed(2)}` }),
+            el("span", { className: "tag", textContent: "LiDAR" }),
+            el("span", { textContent: `up to ${g.max_m} m beside the line, ${Math.round(g.to_m - g.from_m)} m long` }),
+            use
+          );
+          li.onclick = () => showCheck({ coords: g.points });
+          return li;
+        })
+      )
+    );
+  }
   const label = { off: "off OSM", low: "no road bed", trees: "under trees" };
   if (v.checks.length) {
     kids.push(
@@ -1270,6 +1299,7 @@ async function drawTerrain(v) {
     L.polyline(osm.map(ll), { color: "#1d2228", weight: 5, opacity: 0.6, interactive: false }).addTo(g);
     L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(g);
   }
+  drawSuggestion(v, g);
   if (v.built && !build.pinEdit) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
     L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(g);
@@ -1280,7 +1310,17 @@ async function drawTerrain(v) {
     el("div", { className: "muted", textContent: `ground only: trees and buildings removed · ${hs.res} m · ${hs.buffer_m} m either side` }),
     el("div", { className: "legend-sep" }),
     sw("#ffd400", "the road the build uses"),
-    sw("#fff", "OpenStreetMap road", true)
+    sw("#fff", "OpenStreetMap road", true),
+    sw(SUGGEST_COLOR, "LiDAR suggestion (where the terrain finds the road bed)", true)
   );
   $("legend").hidden = false;
+}
+
+// the LiDAR suggestion over the map: where the terrain search finds the road bed (advice; "Use" takes a stretch)
+const SUGGEST_COLOR = "#29b6f6";
+function drawSuggestion(v, g) {
+  if (!v || !v.suggestion) return;
+  const pts = v.suggestion.lat.map((la, i) => [la, v.suggestion.lon[i]]);
+  L.polyline(pts, { color: "#1d2228", weight: 5, opacity: 0.5, interactive: false }).addTo(g);
+  L.polyline(pts, { color: SUGGEST_COLOR, weight: 2.5, dashArray: "6 5", opacity: 1 }).bindTooltip("LiDAR suggestion: where the terrain finds the road bed", { sticky: true }).addTo(g);
 }
