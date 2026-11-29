@@ -57,6 +57,30 @@ def _safe(fn):
     return call
 
 
+def _app_info() -> dict:
+    """Name, version, summary, author (no email), repository and licence, from the package's metadata."""
+    from importlib import metadata
+
+    try:
+        md = metadata.metadata("acr-map-generator")
+        version = metadata.version("acr-map-generator")
+    except metadata.PackageNotFoundError:  # running from a source tree that is not installed
+        return {"name": "ACR Map Generator", "version": "", "repository": REPOSITORY}
+    urls = dict(u.split(", ", 1) for u in md.get_all("Project-URL") or [] if ", " in u)
+    author = md.get("Author") or (md.get("Author-email") or "").split("<")[0].strip()
+    return {
+        "name": "ACR Map Generator",
+        "version": version,
+        "summary": md.get("Summary", ""),
+        "author": author,
+        "repository": urls.get("Repository", REPOSITORY),
+        "license": md.get("License-Expression") or md.get("License", ""),
+    }
+
+
+REPOSITORY = "https://github.com/icq4ever/ACRMapGenerator"
+
+
 class Api:
     def __init__(self, initial_file: str | None = None):
         self._window = None  # set by app.py; underscore: not exposed to the page
@@ -75,8 +99,16 @@ class Api:
             ],
             "gravels": [n for n in SURFACES if n.startswith("Gravel")],
             "initial_file": self._initial,
+            "app": _app_info(),
             "debug": os.environ.get("ACRMG_GUI_DEBUG") == "1",
         }
+
+    def open_url(self, url: str) -> None:
+        """A web link in the system browser (not in the app's window); http(s) only."""
+        import webbrowser
+
+        if str(url).startswith(("https://", "http://")):
+            webbrowser.open(url)
 
     @_safe
     def choose_file(self) -> dict | None:

@@ -1694,6 +1694,27 @@ window.addEventListener("pywebviewready", async () => {
     }
   };
   $("show-all").onclick = showAll;
+  // the app's name, version, links and the About box
+  const app = state.info.app || {};
+  const repo = app.repository || "https://github.com/icq4ever/ACRMapGenerator";
+  const openUrl = (url) => (e) => {
+    e.preventDefault();
+    window.pywebview.api.open_url(url);
+  };
+  $("app-name").textContent = `${app.name || "ACR Map Generator"}${app.version ? ` v${app.version}` : ""}`;
+  $("app-github").onclick = openUrl(repo);
+  $("about-title").textContent = $("app-name").textContent;
+  $("about-summary").textContent = app.summary || "";
+  $("about-author").textContent = app.author || "";
+  $("about-repo").textContent = repo.replace(/^https?:\/\//, "");
+  $("about-repo").onclick = openUrl(repo);
+  $("about-notices").onclick = openUrl(`${repo}/blob/main/THIRD_PARTY_NOTICES.md`);
+  if (app.license) $("about-license").textContent = app.license;
+  $("about").onclick = () => $("about-dialog").showModal();
+  $("about-close").onclick = () => $("about-dialog").close();
+  $("about-dialog").onclick = (e) => {
+    if (e.target === $("about-dialog")) $("about-dialog").close(); // a click on the dimmed backdrop
+  };
   $("one-colour").checked = view.oneColour;
   $("uniform-colour").value = view.colour;
   $("uniform-colour").hidden = !view.oneColour;

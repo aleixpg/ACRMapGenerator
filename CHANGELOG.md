@@ -45,6 +45,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Route file author: a name or nickname, and optionally an email and a website, edited in the GUI's location
   panel; saved as the KML document's `atom:author` / `atom:link` and written into the stage files' `[source]`
   (`author`, `author_email`, `author_url`).
+- GUI: the app's name and version, a GitHub link (opened in the system browser) and an About box (author,
+  repository, licences, data credits) at the top right; a toolbar; a status bar.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).

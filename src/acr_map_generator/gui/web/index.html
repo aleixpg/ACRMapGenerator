@@ -17,6 +17,11 @@
     <button id="new-stage" title="Draw a new stage on the map (N)" disabled>New stage</button>
     <button id="show-all" title="Every stage on the map" disabled>Show all</button>
   </div>
+  <div class="app-id">
+    <span id="app-name">ACR Map Generator</span>
+    <a href="#" id="app-github" title="The project on GitHub">GitHub</a>
+    <button id="about" title="About this app">About</button>
+  </div>
   <span id="file" class="muted">KML, KMZ, GPX or GeoJSON: one file is a location, one folder a stage</span>
 </header>
 <main>
@@ -92,6 +97,21 @@
     </div>
   </div>
 </main>
+<dialog id="about-dialog">
+  <div class="about">
+    <h2 id="about-title">ACR Map Generator</h2>
+    <p id="about-summary" class="muted"></p>
+    <dl>
+      <dt>Made by</dt><dd id="about-author"></dd>
+      <dt>Source</dt><dd><a href="#" class="ext" id="about-repo"></a></dd>
+      <dt>Licence</dt><dd>Code: <span id="about-license">MIT OR Apache-2.0</span>. Stage definitions: CC BY-SA 4.0.</dd>
+      <dt>Data</dt><dd>Roads © OpenStreetMap contributors (ODbL 1.0). Terrain and aerial imagery © IGN (Etalab Licence Ouverte 2.0). Stages you build carry these attributions.</dd>
+      <dt>Uses</dt><dd>Leaflet (BSD-2-Clause), pywebview (BSD-3-Clause) and the Python packages listed in <a href="#" class="ext" id="about-notices">THIRD_PARTY_NOTICES</a>.</dd>
+    </dl>
+    <p class="muted small">Assetto Corsa Rally is a trademark of its owners. This tool is not affiliated with them; mods are for offline play, at your own risk.</p>
+    <div class="actions"><button id="about-close" class="primary">Close</button></div>
+  </div>
+</dialog>
 <footer id="statusbar">
   <span id="spinner" title="working…" hidden></span>
   <span id="status"></span>
