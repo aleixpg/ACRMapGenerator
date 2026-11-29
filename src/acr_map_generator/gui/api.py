@@ -86,6 +86,7 @@ class Api:
         self._window = None  # set by app.py; underscore: not exposed to the page
         self._session: Session | None = None
         self._initial = initial_file
+        self._job = None  # the running or last BuildJob
 
     def _opts(self, opts: dict | None) -> dict:
         opts = opts or {}
@@ -263,6 +264,78 @@ class Api:
     def write(self, key: str, opts: dict | None = None) -> dict:
         res = self._session.write(key, **self._opts(opts))
         return {"path": str(Path(res.stage_path).resolve()), "created": res.created}
+
+    # --- step 2: build ---
+
+    def _stage_by_id(self, stage_id: str):
+        for st in self._session.stages:
+            if st.stage_id == stage_id:
+                return st
+        raise KeyError(f"no stage {stage_id!r} in the open file")
+
+    @_safe
+    def build_states(self) -> dict:
+        """Per stage of the open file: its stage file and how far it is built (none / stale / built)."""
+        from .. import pipeline
+
+        out = {}
+        for st in self._session.stages:
+            row = {"stage_id": st.stage_id, "file": (STAGES_DIR / f"{st.stage_id}.toml").exists()}
+            if row["file"]:
+                try:
+                    steps = {r["step"]: r["state"] for r in pipeline.status(st.stage_id)}
+                    built = [v for v in steps.values() if v != "n/a"]
+                    row["state"] = (
+                        "built"
+                        if all(v == "ok" for v in built)
+                        else "none"
+                        if all(v == "missing" for v in built)
+                        else "stale"
+                    )
+                    row["centreline"] = steps.get("centreline")
+                except Exception as e:  # noqa: BLE001 - a stage file that does not load
+                    row["state"], row["error"] = "error", str(e)
+            else:
+                row["state"] = "none"
+            out[st.label] = row
+        return {"stages": out, "job": self._job.snapshot() if self._job else None}
+
+    @_safe
+    def build(self, keys: list, opts: dict | None = None, force: bool = False) -> dict:
+        """Write each stage's file from the route, then build it (in the background; see build_status)."""
+        from ..builds import BuildJob
+
+        if self._job and self._job.running:
+            raise RuntimeError("a build is running")
+        s = self._session
+        by_id = {s.stage(k).stage_id: s.stage(k).label for k in keys}
+        o = self._opts(opts)
+
+        def prepare(stage_id: str) -> None:
+            res = s.write(by_id[stage_id], **o)
+            s.log.append(f"{stage_id}: stage file {'created' if res.created else 'updated'}")
+
+        self._job = BuildJob(list(by_id), force=bool(force), prepare=prepare, log=s.log.append).start()
+        return self._job.snapshot()
+
+    def build_status(self) -> dict | None:
+        """The build's progress: stage, step, download progress [n, total], per-step results."""
+        return self._job.snapshot() if self._job else None
+
+    def build_cancel(self) -> None:
+        """Stop the build before its next step."""
+        if self._job:
+            self._job.cancel()
+
+    @_safe
+    def built_view(self, key: str) -> dict:
+        """The built stage on the map: LiDAR centre line, width, grade, timing points, where the start goes."""
+        from ..builds import built_view
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "built": False, "no_file": True}
+        return built_view(st.stage_id)
 
     def page_error(self, message: str) -> None:
         """A script error in the page, printed to the console (where the GUI was started)."""

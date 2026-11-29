@@ -460,17 +460,32 @@ def export_stage_ir(
     return out
 
 
+def start_check(s: np.ndarray, cl: np.ndarray, hw: np.ndarray, at: float) -> dict:
+    """How plain the road is START_PLAIN m either side of `at`: sag off the chord (m), grade, narrowest width (m),
+    and whether each passes."""
+    a, b = max(0.0, at - START_PLAIN), min(float(s[-1]), at + START_PLAIN)
+    k = (s >= a) & (s <= b)
+    pa = np.array([np.interp(a, s, cl[:, 0]), np.interp(a, s, cl[:, 1])])
+    pb = np.array([np.interp(b, s, cl[:, 0]), np.interp(b, s, cl[:, 1])])
+    u = (pb - pa) / np.linalg.norm(pb - pa)
+    sag = float(np.abs((cl[k, 0] - pa[0]) * u[1] - (cl[k, 1] - pa[1]) * u[0]).max())
+    grade = float(abs(np.interp(b, s, cl[:, 2]) - np.interp(a, s, cl[:, 2])) / (b - a))
+    width = float(2 * hw[k].min())
+    return {
+        "sag_m": sag,
+        "grade": grade,
+        "width_m": width,
+        "straight": sag <= START_MAX_SAG,
+        "level": grade < START_MAX_GRADE,
+        "wide": width >= START_MIN_WIDTH,
+    }
+
+
 def _plain_start(s: np.ndarray, cl: np.ndarray, hw: np.ndarray, requested: float) -> float:
     """First start >= requested (and >= RUN_UP, so a run-up exists) with START_PLAIN m of plain road either side."""
     for st in np.arange(max(requested, RUN_UP), min(requested + START_SEARCH, s[-1] - START_PLAIN), 5.0):
-        a, b = st - START_PLAIN, st + START_PLAIN
-        k = (s >= a) & (s <= b)
-        pa = np.array([np.interp(a, s, cl[:, 0]), np.interp(a, s, cl[:, 1])])
-        pb = np.array([np.interp(b, s, cl[:, 0]), np.interp(b, s, cl[:, 1])])
-        u = (pb - pa) / np.linalg.norm(pb - pa)
-        sag = np.abs((cl[k, 0] - pa[0]) * u[1] - (cl[k, 1] - pa[1]) * u[0]).max()
-        grade = abs(np.interp(b, s, cl[:, 2]) - np.interp(a, s, cl[:, 2])) / (b - a)
-        if sag <= START_MAX_SAG and grade < START_MAX_GRADE and 2 * hw[k].min() >= START_MIN_WIDTH:
+        c = start_check(s, cl, hw, float(st))
+        if c["straight"] and c["level"] and c["wide"]:
             return float(st)
     raise ValueError(f"no plain start within {START_SEARCH:.0f} m after {requested:.0f} m")
 

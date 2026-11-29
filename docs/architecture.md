@@ -48,6 +48,8 @@ src/acr_map_generator/
     ground_bake.py   ground colour tiles for the IR (render/ground_bake, schema ground_bake/1); dds.py BC1 writer
     package.py       stage package; images.py menu images; gltf.py minimal glb writer
   pipeline.py      ordered build steps with fingerprints (the API for the CLI and a future web UI)
+  builds.py        the GUI's builds: BuildJob (pipeline.build in a background thread, progress, cancel) and
+                   built_view (LiDAR centre line, width, grade, timing, where the start goes)
   session.py       a route file being turned into stage files (stages, outlines, per-stage preview data, write),
                    shared by the CLI and the GUI; analyses and OSM roads cached per stage
   cli.py           command line
