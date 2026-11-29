@@ -201,10 +201,13 @@ class BuildJob:
                 self.finished = time.time()
 
 
-def built_view(stage_id: str) -> dict:
+def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -> dict:
     """The built stage for the map: the LiDAR centre line (lon, lat) with per-point distance, height, width,
-    grade and confidence; the timing points on it; the start as the build places it, and why."""
-    from .core.placement import PlacementError, place_timing
+    grade and confidence; the timing points on it; the start as the build places it, and why.
+
+    start_lonlat: the start placemark as it is now (moved in the app since the stage file was written); the start
+    is judged from there at once, and "pending" says a build is needed to use it."""
+    from .core.placement import PlacementError, place_points, place_timing
     from .export import stage_ir as ir
 
     st = load_stage(stage_id)
@@ -242,6 +245,14 @@ def built_view(stage_id: str) -> dict:
         timing["error"] = str(e)
     if plan is not None:
         requested = plan.start if plan.start is not None else 0.0
+        pending, off_road = False, None
+        if start_lonlat is not None:
+            try:
+                (moved,) = place_points(st, [tuple(start_lonlat)], cl[:, :2], s, what="start")
+                pending = plan.start is None or abs(moved - plan.start) > 1.0
+                requested = moved
+            except PlacementError as e:
+                off_road = str(e)  # judged from the stage file's start meanwhile
         if plan.finish is not None:
             finish = plan.finish
         else:
@@ -255,7 +266,9 @@ def built_view(stage_id: str) -> dict:
         req = max(requested, ir.RUN_UP)
         start = {
             "requested": at(requested),
-            "requested_given": plan.start is not None,
+            "requested_given": plan.start is not None or start_lonlat is not None,
+            "pending": pending,
+            "off_road": off_road,
             "check": _check_json(ir.start_check(s, cl, hw, req)),
             "rules": {
                 "plain_m": ir.START_PLAIN,

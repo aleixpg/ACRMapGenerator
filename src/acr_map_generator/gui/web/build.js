@@ -26,6 +26,7 @@ const STEP_ICONS = { ok: "✓", stale: "●", missing: "○", "n/a": "–", runn
 const STATE_TITLES = {
   built: "built and up to date",
   stale: "built, but the route or the code changed since: build again",
+  changed: "the route or its placemarks were edited since the last build: build again",
   none: "not built yet",
   error: "its stage file does not load",
 };
@@ -108,7 +109,7 @@ build.select = async function (o) {
 
 async function loadBuilt(o, fit) {
   try {
-    const v = await api("built_view", o.label);
+    const v = await api("built_view", o.label, state.opts);
     if (state.stage !== o || state.stepNo !== 2) return;
     build.view = v;
     renderBuilt(v, fit);
@@ -122,6 +123,14 @@ function renderBuilt(v, fit) {
   const o = state.stage;
   const meta = [`stages/${v.stage_id}.toml` + (v.no_file ? " (not written yet: Build writes it from the route)" : "")];
   $("build-meta").replaceChildren(...meta.map((t) => el("div", { className: "muted", textContent: t })));
+  if (v.route_changed) {
+    $("build-meta").append(
+      el("div", {
+        className: "notice",
+        textContent: "The route or its placemarks changed since the last build: Build to use them. The map shows the last build; the blue dashed line is the route now.",
+      })
+    );
+  }
   renderSteps(v.status || []);
   renderResult(v);
   renderStart(v);
@@ -209,11 +218,15 @@ function renderStart(v) {
     d.onclick = () => goTo(p);
     return d;
   };
+  if (s.off_road) kids.push(el("div", { className: "error", textContent: `The start placemark is off the road: ${s.off_road}` }));
+  if (s.pending) {
+    kids.push(el("div", { className: "notice", textContent: "The start placemark has moved since the last build: Build again to use it (Save keeps it in the KML)." }));
+  }
   kids.push(where(req, `${s.requested_given ? "Start placemark" : "No start placemark: from"} at ${km(req.m / 1000)}:`));
   kids.push(el("ul", { className: "checks" }, ...checkText(s.check, r)));
   if (s.at) {
     if (s.moved_m > 0) {
-      kids.push(where(s.at, `Built start: ${km(s.at.m / 1000)}, ${fmtM(s.moved_m)} further on. The timed stage is that much shorter.`));
+      kids.push(where(s.at, `The build starts at ${km(s.at.m / 1000)}, ${fmtM(s.moved_m)} further on. The timed stage is that much shorter.`));
       kids.push(startHere(s.at, "Put the start placemark here"));
     } else {
       kids.push(el("div", { className: "ok", textContent: "The start stays at the placemark." }));
@@ -253,10 +266,7 @@ async function moveStart(o, p) {
     await refreshOutline(o);
     state.preview = null;
     await refreshStates();
-    if (state.stage === o && build.view) {
-      drawBuilt(build.view);
-      $("build-start").prepend(el("div", { className: "ok", textContent: `Start placemark moved to ${km(p.m / 1000)}: Build again to use it (and Save to keep it in the KML).` }));
-    }
+    if (state.stage === o) await loadBuilt(o, false); // judged again from the new place at once
     setStatus(`${shown(o)}: start placemark moved to ${km(p.m / 1000)} · Build again to use it`);
   } catch (e) {
     reportError(e.message);
@@ -291,7 +301,16 @@ function drawBuilt(v) {
   const o = state.stage;
   // the OSM route the build started from, thin, to compare
   const osm = state.matched[o.label];
-  if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2, opacity: 0.8, dashArray: "4 6", interactive: false }).addTo(build.layer);
+  if (osm) {
+    const changed = v.route_changed;
+    L.polyline(osm.map(ll), {
+      color: changed ? "#2e7dff" : "#ffffff",
+      weight: changed ? 4 : 2,
+      opacity: changed ? 1 : 0.8,
+      dashArray: changed ? "8 6" : "4 6",
+      interactive: false,
+    }).addTo(build.layer);
+  }
   // bridged spans
   for (const x of v.structures) {
     const seg = pts.filter((_, i) => L_.m[i] >= x.from_m && L_.m[i] <= x.to_m);
@@ -329,13 +348,20 @@ function drawBuilt(v) {
   const s = v.start || {};
   if (s.requested) {
     const moved = !s.at || s.moved_m > 0;
-    mapBadge({ timing: "start", ...s.requested }, null, {
-      opacity: moved ? 0.45 : 1,
-      title: moved ? `start placemark · ${km(s.requested.m / 1000)} (the build cannot start here)` : `start · ${km(s.requested.m / 1000)}`,
+    const sb = mapBadge({ timing: "start", ...s.requested }, null, {
+      opacity: moved ? 0.55 : 1,
+      draggable: true,
+      title:
+        (moved ? `start placemark · ${km(s.requested.m / 1000)} (the build cannot start here)` : `start · ${km(s.requested.m / 1000)}`) +
+        `<br><span class="muted">drag along the road to move it</span>`,
     }).addTo(build.layer);
+    sb.on("dragend", () => {
+      const i = nearest(pts, sb.getLatLng());
+      moveStart(o, { lat: L_.lat[i], lon: L_.lon[i], m: L_.m[i] });
+    });
     if (moved) L.circleMarker([s.requested.lat, s.requested.lon], { radius: 17, color: "#d32f2f", weight: 3, fill: false, dashArray: "4 4", interactive: false }).addTo(build.layer);
     if (s.at && s.moved_m > 0) {
-      mapBadge({ timing: "start", ...s.at }, null, { title: `start as built · ${km(s.at.m / 1000)}: the first straight, level, wide enough spot` }).addTo(build.layer);
+      mapBadge({ timing: "start", ...s.at }, null, { title: `the build starts here · ${km(s.at.m / 1000)}: the first straight, level, wide enough spot` }).addTo(build.layer);
       const seg = pts.filter((_, i) => L_.m[i] >= s.requested.m && L_.m[i] <= s.at.m);
       if (seg.length > 1) L.polyline(seg, { color: "#2e9d47", weight: 3, dashArray: "2 6", interactive: false }).addTo(build.layer);
     }
@@ -544,7 +570,7 @@ async function pollBuild() {
 async function refreshStates() {
   if (!state.file) return;
   try {
-    const r = await api("build_states");
+    const r = await api("build_states", state.opts);
     build.states = r.stages;
     if (r.job && r.job.running && !build.timer) {
       build.job = r.job;
@@ -560,9 +586,10 @@ async function refreshStates() {
     const s = build.states[li.dataset.label];
     const span = li.querySelector(".bstate");
     if (!span || !s) continue;
-    span.textContent = { built: "✓", stale: "●", none: "○", error: "!" }[s.state] || "";
-    span.className = `bstate b-${s.state}`;
-    span.title = STATE_TITLES[s.state] + (s.error ? `: ${s.error}` : "");
+    const st = s.route_changed && s.file && s.state !== "error" ? "changed" : s.state;
+    span.textContent = { built: "✓", stale: "●", changed: "●", none: "○", error: "!" }[st] || "";
+    span.className = `bstate b-${st}`;
+    span.title = STATE_TITLES[st] + (s.error ? `: ${s.error}` : "");
   }
 }
 

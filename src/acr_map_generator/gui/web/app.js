@@ -1229,6 +1229,13 @@ async function commitMarks(o, ms) {
   try {
     await api("set_marks", o.label, ms);
     await refreshOutline(o);
+    if (state.stepNo === 2) {
+      // an undo in the build view: judge the start again there
+      state.preview = null;
+      await refreshStates();
+      await loadBuilt(o, false);
+      return;
+    }
     drawStageMarks();
     await loadPreview();
   } catch (e) {

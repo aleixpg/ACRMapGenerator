@@ -273,8 +273,25 @@ class Api:
                 return st
         raise KeyError(f"no stage {stage_id!r} in the open file")
 
+    def _route_changed(self, label: str, opts: dict | None = None) -> bool | None:
+        """The route or placemarks were edited since the stage file was written (None: cannot tell, e.g. the route
+        has errors). The import date line is left out of the comparison."""
+        st = self._session.stage(label)
+        path = STAGES_DIR / f"{st.stage_id}.toml"
+        if not path.exists():
+            return None
+        try:
+            now = self._session.stage_text(label, **self._opts(opts))
+        except Exception:  # noqa: BLE001 - an analysis error shows in step 1
+            return None
+
+        def norm(text: str) -> str:
+            return "".join(ln for ln in text.splitlines(keepends=True) if not ln.startswith("imported = "))
+
+        return norm(now) != norm(path.read_text(encoding="utf-8"))
+
     @_safe
-    def build_states(self) -> dict:
+    def build_states(self, opts: dict | None = None) -> dict:
         """Per stage of the open file: its stage file and how far it is built (none / stale / built)."""
         from .. import pipeline
 
@@ -297,6 +314,7 @@ class Api:
                     row["state"], row["error"] = "error", str(e)
             else:
                 row["state"] = "none"
+            row["route_changed"] = self._route_changed(st.label, opts)
             out[st.label] = row
         return {"stages": out, "job": self._job.snapshot() if self._job else None}
 
@@ -328,14 +346,19 @@ class Api:
             self._job.cancel()
 
     @_safe
-    def built_view(self, key: str) -> dict:
+    def built_view(self, key: str, opts: dict | None = None) -> dict:
         """The built stage on the map: LiDAR centre line, width, grade, timing points, where the start goes."""
         from ..builds import built_view
 
         st = self._session.stage(key)
         if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
             return {"stage_id": st.stage_id, "built": False, "no_file": True}
-        return built_view(st.stage_id)
+        # the start placemark as it is now: a start moved in the app is judged before the next build
+        marks = self._session.outline(key)["marks"]
+        sm = next((m for m in marks if m.get("timing") == "start"), None)
+        v = built_view(st.stage_id, (sm["lon"], sm["lat"]) if sm else None)
+        v["route_changed"] = self._route_changed(key, opts)
+        return v
 
     def page_error(self, message: str) -> None:
         """A script error in the page, printed to the console (where the GUI was started)."""

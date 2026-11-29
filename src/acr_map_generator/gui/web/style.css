@@ -311,3 +311,5 @@ aside > section { flex: none; }
 #profile .p-cursor { stroke: var(--text); stroke-width: 1; }
 #profile .p-tip { fill: var(--text); font-size: 11px; }
 #build-start .start-here { font-size: 12px; padding: 3px 10px; margin-top: 2px; }
+#build-start .notice, #build-meta .notice { color: var(--warn); font-weight: 600; margin: 4px 0; }
+.b-changed { color: var(--warn); }
