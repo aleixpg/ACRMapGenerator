@@ -205,11 +205,12 @@ function renderStart(v) {
     return;
   }
   const r = s.rules;
+  const ok = s.check.straight && s.check.level && s.check.wide;
   const kids = [
     el(
       "div",
       { className: "muted" },
-      `The game's start procedure needs ${r.plain_m} m either side of the start to be straight, level and at least ${r.min_width_m} m wide; the build moves the start forward (up to ${r.search_m / 1000} km) to the first such spot.`
+      `A start placemark is used where it is. Without one, the build starts at the first spot (within ${r.search_m / 1000} km) with ${r.plain_m} m of straight, level, at least ${r.min_width_m} m wide road either side.`
     ),
   ];
   const req = s.requested;
@@ -224,21 +225,26 @@ function renderStart(v) {
   }
   kids.push(where(req, `${s.requested_given ? "Start placemark" : "No start placemark: from"} at ${km(req.m / 1000)}:`));
   kids.push(el("ul", { className: "checks" }, ...checkText(s.check, r)));
-  if (s.at) {
-    if (s.moved_m > 0) {
-      kids.push(where(s.at, `The build starts at ${km(s.at.m / 1000)}, ${fmtM(s.moved_m)} further on. The timed stage is that much shorter.`));
-      kids.push(startHere(s.at, "Put the start placemark here"));
-    } else {
-      kids.push(el("div", { className: "ok", textContent: "The start stays at the placemark." }));
-    }
+  if (s.moved_m > 0) {
+    kids.push(where(s.at, `The build starts at ${km(s.at.m / 1000)}, ${fmtM(s.moved_m)} further on.`));
+    kids.push(startHere(s.at, "Put a start placemark here"));
+  } else if (ok) {
+    kids.push(el("div", { className: "ok", textContent: "The start is at the placemark, on a plain stretch." }));
   } else {
-    kids.push(el("div", { className: "error", textContent: `No spot within ${r.search_m / 1000} km meets all three: the Stage IR cannot be made with this start.` }));
-    const alt = s.narrow_alternative;
-    if (alt) {
-      kids.push(where(alt, `The first straight, level spot is at ${km(alt.m / 1000)}, but only ${alt.check.width_m.toFixed(2)} m wide.`));
-      kids.push(startHere(alt, "Put the start placemark there"));
-    }
-    kids.push(el("div", { className: "muted", textContent: "Move the start placemark to a straight, level, wide spot (step 1), or start the stage on a wider road." }));
+    kids.push(
+      el("div", {
+        className: "notice",
+        textContent: s.requested_given
+          ? "The start stays at the placemark. In a first test the countdown did not begin on a bend; check it in the game."
+          : "No plain spot found: the build starts here.",
+      })
+    );
+  }
+  const alt = s.plain_alternative;
+  if (alt && !ok && alt.m !== s.at.m) {
+    const fits = alt.check.straight && alt.check.level && alt.check.wide;
+    kids.push(where(alt, `The first ${fits ? "straight, level, wide" : "straight, level"} spot is at ${km(alt.m / 1000)} (${alt.check.width_m.toFixed(1)} m wide).`));
+    kids.push(startHere(alt, "Put the start placemark there"));
   }
   box.replaceChildren(...kids);
 }
@@ -347,12 +353,12 @@ function drawBuilt(v) {
   if (t.stop) mapBadge({ timing: "stop", ...t.stop }, null, { title: `stop · ${km(t.stop.m / 1000)}` }).addTo(build.layer);
   const s = v.start || {};
   if (s.requested) {
-    const moved = !s.at || s.moved_m > 0;
+    const moved = s.moved_m > 0;
     const sb = mapBadge({ timing: "start", ...s.requested }, null, {
       opacity: moved ? 0.55 : 1,
       draggable: true,
       title:
-        (moved ? `start placemark · ${km(s.requested.m / 1000)} (the build cannot start here)` : `start · ${km(s.requested.m / 1000)}`) +
+        (moved ? `start placemark · ${km(s.requested.m / 1000)} (the build starts further on)` : `start · ${km(s.requested.m / 1000)}`) +
         `<br><span class="muted">drag along the road to move it</span>`,
     }).addTo(build.layer);
     sb.on("dragend", () => {
@@ -365,12 +371,16 @@ function drawBuilt(v) {
       const seg = pts.filter((_, i) => L_.m[i] >= s.requested.m && L_.m[i] <= s.at.m);
       if (seg.length > 1) L.polyline(seg, { color: "#2e9d47", weight: 3, dashArray: "2 6", interactive: false }).addTo(build.layer);
     }
-    if (!s.at && s.narrow_alternative) {
-      const alt = s.narrow_alternative;
+    const plain = s.check.straight && s.check.level && s.check.wide;
+    const alt = s.plain_alternative;
+    if (!plain && !moved) {
+      L.circleMarker([s.requested.lat, s.requested.lon], { radius: 17, color: "#f57c00", weight: 3, fill: false, dashArray: "4 4", interactive: false }).addTo(build.layer);
+    }
+    if (alt && !plain && alt.m !== s.at.m) {
       L.marker([alt.lat, alt.lon], {
         icon: L.divIcon({ className: "", html: `<div class="badge round" style="background:#f57c00">S?</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }),
       })
-        .bindTooltip(`first straight, level spot · ${km(alt.m / 1000)} · only ${alt.check.width_m.toFixed(2)} m wide`, { direction: "top", className: "mark-label" })
+        .bindTooltip(`first plain spot · ${km(alt.m / 1000)} · ${alt.check.width_m.toFixed(1)} m wide`, { direction: "top", className: "mark-label" })
         .addTo(build.layer);
     }
   }
@@ -449,8 +459,10 @@ function drawProfile(v) {
     add("line", { x1: x(m), x2: x(m), y1: pad.t, y2: H - pad.b, class: `p-mark ${cls}` });
     add("text", { x: x(m) + 3, y: pad.t + 9, class: `p-label ${cls}` }, label);
   };
-  if (s.at) mark(s.at.m, "start", "S");
-  else if (s.requested) mark(s.requested.m, "start bad", "S?");
+  if (s.at) {
+    const c = s.moved_m > 0 ? s.at_check || s.check : s.check;
+    mark(s.at.m, c && c.straight && c.level && c.wide ? "start" : "start bad", "S");
+  }
   (t.splits || []).forEach((p, k) => mark(p.m, "split", String(k + 1)));
   if (t.finish) mark(t.finish.m, "finish", "F");
   const cur = add("line", { x1: 0, x2: 0, y1: pad.t, y2: H - pad.b, class: "p-cursor", visibility: "hidden" });

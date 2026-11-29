@@ -99,3 +99,20 @@ def test_start_check():
     assert not narrow["wide"] and abs(narrow["width_m"] - 4.4) < 1e-9
     bend = np.column_stack([s, 0.002 * (s - 100) ** 2, np.zeros_like(s)])  # 1.8 m off the chord over 60 m
     assert not start_check(s, bend, hw, 100.0)["straight"]
+
+
+def test_place_start_keeps_a_placemark_and_moves_otherwise():
+    from acr_map_generator.export.stage_ir import place_start
+
+    s = np.arange(0, 1201, 2.0)
+    # a bend up to 400 m, then straight and level
+    y = np.where(s < 400, 0.002 * (s - 400) ** 2, 0.0)
+    cl = np.column_stack([s, y, np.zeros_like(s)])
+    hw = np.full(len(s), 3.0)
+    start, note = place_start(s, cl, hw, 150.0, given=True)
+    assert start == 150.0 and note.startswith("WARNING") and "straight" in note
+    start, note = place_start(s, cl, hw, 150.0, given=False)
+    assert 400 <= start <= 460 and note.startswith("start moved")
+    narrow = np.full(len(s), 2.0)  # 4 m everywhere: no plain spot, the requested point stays
+    start, note = place_start(s, cl, narrow, 150.0, given=False)
+    assert start == 150.0 and note.startswith("WARNING")

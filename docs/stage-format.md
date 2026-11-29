@@ -205,8 +205,9 @@ Points as `{ lat, lon, note }`. Every key is optional.
 | `finish` | 150 m before the line end |
 | `stop` | the game's distance after the finish (the host stage's) |
 
-At build time the start is moved forward to the first spot with 30 m of straight, level (< 5 %) and wide
-(≥ 4.5 m) road on both sides, because ACR's start procedure doesn't trigger on a bend. This changes the timed length.
+A `start` is used where it is; the build warns when the road there is not straight, level (< 5 %) and wide
+(≥ 4.5 m) for 30 m on both sides (in a first test ACR's start procedure did not trigger on a bend). Without a
+`start`, the build moves it forward to the first such spot, which changes the timed length.
 With a `start`, the whole road from the line start is kept. Without one, 80 m of run-up are kept. With a `stop`, the
 whole road to the line end is kept; without one, 150 m after the finish.
 

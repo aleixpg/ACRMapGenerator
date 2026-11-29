@@ -278,20 +278,24 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                 "search_m": ir.START_SEARCH,
             },
         }
-        try:
-            m = ir._plain_start(s, cl, hw, requested)
-            start["at"] = at(m)
-            start["moved_m"] = round(m - requested, 1)
-            start["at_check"] = _check_json(ir.start_check(s, cl, hw, m))
-        except ValueError as e:
-            start["error"] = str(e)
-        # the first straight, level spot whatever its width: what a lower width limit would give
-        for x in np.arange(req, min(requested + ir.START_SEARCH, s[-1] - ir.START_PLAIN), 5.0):
-            c = ir.start_check(s, cl, hw, float(x))
-            if c["straight"] and c["level"]:
-                if not c["wide"]:
-                    start["narrow_alternative"] = {**at(x), "check": _check_json(c)}
-                break
+        given = start["requested_given"]
+        m, note = ir.place_start(s, cl, hw, requested, given)
+        start["at"] = at(m)
+        start["moved_m"] = round(m - requested, 1)
+        start["note"] = note
+        start["at_check"] = _check_json(ir.start_check(s, cl, hw, max(m, ir.RUN_UP)))
+        c = start["check"]
+        if not (c["straight"] and c["level"] and c["wide"]):
+            # where the rule would put it: the first plain spot after the placemark, else the first straight, level one
+            try:
+                x = ir._plain_start(s, cl, hw, requested)
+                start["plain_alternative"] = {**at(x), "check": _check_json(ir.start_check(s, cl, hw, x))}
+            except ValueError:
+                for x in np.arange(req, min(requested + ir.START_SEARCH, s[-1] - ir.START_PLAIN), 5.0):
+                    cx = ir.start_check(s, cl, hw, float(x))
+                    if cx["straight"] and cx["level"]:
+                        start["plain_alternative"] = {**at(x), "check": _check_json(cx)}
+                        break
     out.update(
         {
             "stats": {k: v for k, v in props.items() if not isinstance(v, list) or k == "elevation_m"},

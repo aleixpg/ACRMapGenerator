@@ -45,9 +45,10 @@ MAX_GRADE = 0.20  # audit threshold for the longitudinal grade between gates
 # With them the whole route is kept (line start = road begins, line end = road ends).
 RUN_UP, RUN_OUT = 80.0, 150.0
 STOP_BOX_WHL = (4.0, 10.0)  # stop-zone trigger height and length (m); its width is the road's + 2 m
-# ACR's start procedure (countdown, start trigger) needs the car to stand on a plain stretch: the start is moved
-# forward to the first point where START_PLAIN m either side of the line are straight, nearly level and wide enough.
-# First in-game test: a start on a 20° bend on a 4.3 m wide road never triggered the countdown.
+# Where the start goes. A start placemark is used as it is (a warning when the road there is not plain). Without
+# one, the start is moved forward to the first point where START_PLAIN m either side of the line are straight,
+# nearly level and wide enough. First in-game test: a start on a 20° bend on a 4.3 m wide road never triggered the
+# countdown; later starts without these conditions worked, so since 2026-11-29 the rule only warns for a placemark.
 START_PLAIN = 30.0  # m before and after the line that must be plain
 START_MAX_SAG = 0.75  # m max off the straight chord across the plain stretch (60 m chord: radius > ~600 m)
 START_MAX_GRADE = 0.05
@@ -116,9 +117,9 @@ def export_stage_ir(
         finish = float(s[-1]) if to_m is None else float(to_m)
     if not 0 <= requested < finish <= s[-1]:
         raise ValueError(f"section {requested:.0f}..{finish:.0f} m outside the stage (0..{s[-1]:.0f} m)")
-    start = _plain_start(s, cl, hw, requested)
-    if start != requested:
-        print(f"  start moved {requested:.0f} -> {start:.0f} m (straight, level, wide run-up for the start procedure)")
+    start, note = place_start(s, cl, hw, requested, given=plan.start is not None)
+    if note:
+        print(f"  {note}")
     s0 = 0.0 if plan.start is not None else max(0.0, start - RUN_UP)
     s1 = float(s[-1]) if plan.stop is not None else min(float(s[-1]), finish + RUN_OUT)
 
@@ -479,6 +480,24 @@ def start_check(s: np.ndarray, cl: np.ndarray, hw: np.ndarray, at: float) -> dic
         "level": grade < START_MAX_GRADE,
         "wide": width >= START_MIN_WIDTH,
     }
+
+
+def place_start(s: np.ndarray, cl: np.ndarray, hw: np.ndarray, requested: float, given: bool) -> tuple[float, str]:
+    """The start (m along the centreline) and a note: a start placemark stays where it is (warned about when the road
+    there is not straight, level and wide); without one the first plain spot is taken, else the requested point."""
+    if given:
+        c = start_check(s, cl, hw, max(requested, RUN_UP))
+        bad = [w for w, ok in (("straight", c["straight"]), ("level", c["level"]), ("wide", c["wide"])) if not ok]
+        return requested, (f"WARNING: the start at {requested:.0f} m is not {', '.join(bad)}" if bad else "")
+    try:
+        start = _plain_start(s, cl, hw, requested)
+    except ValueError:
+        return (
+            requested,
+            f"WARNING: no straight, level, wide spot within {START_SEARCH:.0f} m; start at {requested:.0f} m",
+        )
+    note = f"start moved {requested:.0f} -> {start:.0f} m (straight, level, wide run-up)" if start != requested else ""
+    return start, note
 
 
 def _plain_start(s: np.ndarray, cl: np.ndarray, hw: np.ndarray, requested: float) -> float:

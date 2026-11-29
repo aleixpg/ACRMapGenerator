@@ -154,6 +154,7 @@ that wrapper.
 
 ## Start line rule
 
-ACR's start procedure did not trigger on a start placed in a 20° bend on a 4.3 m road. The export moves the start
-forward to the first spot with 30 m of straight (≤ 0.75 m off the 60 m chord), level (< 5%), wide (≥ 4.5 m) road on
+ACR's start procedure did not trigger on a start placed in a 20° bend on a 4.3 m road; later starts without these
+conditions worked. A `start` placemark is used where it is (with a warning when the road is not plain); without one,
+the export moves the start forward to the first spot with 30 m of straight (≤ 0.75 m off the 60 m chord), level (< 5%), wide (≥ 4.5 m) road on
 either side, after at least 80 m of run-up. SS8: full stage start 0 → 210 m; section start 5150 → 5370 m.
