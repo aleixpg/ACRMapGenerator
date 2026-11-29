@@ -956,7 +956,7 @@ function renderChecks(v) {
   } else kids.push(el("div", { className: "muted", textContent: "Nothing to check: the line stays with the road everywhere." }));
   box.replaceChildren(...kids);
   $("pin-edit").onclick = () => togglePins();
-  if ($("manual-clear")) $("manual-clear").onclick = () => confirm("Remove every hand-drawn stretch of this stage?") && saveManual([]);
+  if ($("manual-clear")) $("manual-clear").onclick = () => confirm("Remove every hand-drawn stretch of this stage?") && (build.verts = [], saveManual([]));
 }
 
 function showCheck(c) {
@@ -974,8 +974,9 @@ function showCheck(c) {
 // neighbour at each end), and the centre line is computed again at once.
 const SIMPLIFY_M = 0.75; // m: how far the simplified auto line may stray from the built one
 const MAX_GAP_M = 30; // m: longest gap between two vertices of the auto line
-build.verts = []; // [{lat, lon, touched}]
-build.undo = []; // earlier [[centreline.manual]] lists
+build.verts = []; // [{lat, lon, touched}], kept while editing
+build.vertsKey = null; // the stage the list belongs to
+build.undo = []; // earlier vertex lists
 
 function metres(lat0) {
   const k = 111320;
@@ -1079,10 +1080,9 @@ function stretchesOf(verts) {
   return out;
 }
 
-async function saveManual(stretches, remember = true) {
+async function saveManual(stretches) {
   const o = state.stage;
   if (!o || !build.view) return;
-  if (remember) build.undo.push(build.view.manual);
   try {
     setStatus(`${shown(o)}: computing the centre line…`);
     await api("set_manual", o.label, stretches);
@@ -1095,8 +1095,11 @@ async function saveManual(stretches, remember = true) {
 }
 
 function editVerts(change) {
+  build.undo.push(build.verts.map((p) => ({ ...p })));
   const verts = build.verts.map((p) => ({ ...p }));
   change(verts);
+  build.verts = verts;
+  drawPins(build.view); // the vertices move at once; the line follows when computed
   saveManual(stretchesOf(verts));
 }
 
@@ -1104,7 +1107,11 @@ function drawPins(v) {
   build.pinLayer.clearLayers();
   if (!build.pinLayer._map) build.pinLayer.addTo(map);
   if (!v || !v.built || !build.pinEdit || build.show === "3d") return;
-  build.verts = editVertices(v);
+  if (build.vertsKey !== state.stage.label || !build.verts.length) {
+    build.verts = editVertices(v);
+    build.vertsKey = state.stage.label;
+    build.undo = [];
+  }
   const verts = build.verts;
   L.polyline(verts.map((p) => [p.lat, p.lon]), { color: "#ffffff", weight: 2, dashArray: "4 4", interactive: false }).addTo(build.pinLayer);
   const view = map.getBounds().pad(0.3);
@@ -1149,11 +1156,15 @@ function drawPins(v) {
 
 async function undoManual() {
   const prev = build.undo.pop();
-  if (prev !== undefined) await saveManual(prev, false);
+  if (!prev) return;
+  build.verts = prev;
+  drawPins(build.view);
+  await saveManual(stretchesOf(prev));
 }
 
 function togglePins(on) {
   build.pinEdit = on === undefined ? !build.pinEdit : on;
+  build.verts = []; // a fresh vertex list each time editing starts
   $("map").classList.toggle("pinning", build.pinEdit);
   if (build.view) {
     renderChecks(build.view);
