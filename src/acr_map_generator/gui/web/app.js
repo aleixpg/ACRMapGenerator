@@ -761,17 +761,41 @@ function showLocation() {
   $("location-edit").hidden = false;
 }
 
+// the location panel's fields differ from what the app holds (typed, not applied yet)
+function locationTyped() {
+  const f = state.file;
+  if (!f || $("location-edit").hidden) return false;
+  const a = f.author || {};
+  const norm = (s) => (s || "").trim();
+  return (
+    norm($("loc-name").value) !== norm(f.location.name) ||
+    norm($("loc-desc").value) !== norm(f.description) ||
+    norm($("author-name").value) !== norm(a.name) ||
+    norm($("author-email").value) !== norm(a.email) ||
+    norm($("author-url").value) !== norm(a.url)
+  );
+}
+
+// applied when a field is left (or Enter), by Apply, and before saving; false when it could not be
 async function applyLocation() {
+  if (!locationTyped()) return true;
   try {
+    const renamed = $("loc-name").value.trim() !== (state.file.location.name || "").trim();
     await api("edit_author", $("author-name").value, $("author-email").value, $("author-url").value);
     const r = await api("edit_location", $("loc-name").value, $("loc-desc").value);
     state.file = r.file;
-    await reloadStages(null); // the stage ids follow the name
-    buildTree();
-    showLocation();
+    if (renamed) {
+      await reloadStages(null); // the stage ids follow the name
+      showLocation();
+    } else {
+      buildTree();
+      updateSave();
+    }
     setStatus(state.file.location_edited ? "Location changed: Save to write it into the file" : "");
+    return true;
   } catch (e) {
     reportError(e.message);
+    return false;
   }
 }
 
@@ -1235,7 +1259,8 @@ async function afterSave(r, what) {
 }
 
 async function saveFile() {
-  if (!state.file || !anyEdits()) return;
+  if (!state.file || !(await applyLocation())) return;
+  if (!anyEdits()) return;
   try {
     const r = await api("save");
     if (r.save_as) return saveAs();
@@ -1246,7 +1271,7 @@ async function saveFile() {
 }
 
 async function saveAs() {
-  if (!state.file) return;
+  if (!state.file || !(await applyLocation())) return;
   try {
     const r = await api("save_as");
     if (r) await afterSave(r, "Saved as");
@@ -1766,6 +1791,13 @@ window.addEventListener("pywebviewready", async () => {
   $("save-as").onclick = saveAs;
   $("new-stage").onclick = newStage;
   $("loc-apply").onclick = applyLocation;
+  for (const id of ["loc-name", "loc-desc", "author-name", "author-email", "author-url"]) {
+    $(id).onchange = applyLocation; // when the field is left
+    $(id).oninput = () => ($("save").disabled = false); // Save applies what is typed
+    $(id).onkeydown = (e) => {
+      if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur();
+    };
+  }
   const applyPlace = async () => {
     const o = state.stage;
     if (!o || $("stage-place").value.trim() === placeOf(o)) return;
