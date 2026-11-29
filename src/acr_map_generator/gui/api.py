@@ -373,6 +373,23 @@ class Api:
         return ir_view(st.stage_id, variant)
 
     @_safe
+    def pointcloud_view(self, key: str) -> dict:
+        """The point cloud's ground intensity along the open road, as map overlays (served locally)."""
+        from ..builds import pointcloud_view
+        from .files import FileServer
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        v = pointcloud_view(st.stage_id)
+        if v.get("exists"):
+            if self._files is None:
+                self._files = FileServer()
+            for t in v["tiles"]:
+                t["url"] = self._files.file_url(t.pop("path"))
+        return v
+
+    @_safe
     def scene3d(self, key: str, variant: str | None = None) -> dict:
         """The 3D view of the stage's Stage IR: file URLs (served locally) and the lines to draw."""
         from ..builds import ir_scene

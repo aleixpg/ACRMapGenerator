@@ -352,6 +352,13 @@ function drawBuilt(v) {
   set3d(build.show === "3d");
   if (build.show === "3d") return;
   for (const r of build.box.querySelectorAll("input[name=build-mode]")) r.disabled = build.show === "ir";
+  if (build.show === "pointcloud") {
+    build.layer.clearLayers();
+    build.cursor = null;
+    drawPointcloud(v);
+    if (v.built) drawProfile(v);
+    return;
+  }
   if (build.show === "ir" && build.ir && build.ir.exists) {
     build.layer.clearLayers();
     build.cursor = null;
@@ -812,6 +819,53 @@ function drawIr(ir) {
     sw("#fff", "road edges (gates: thin dark lines across)"),
     sw("#8e44ad", "bridged span, stop zone"),
     ...(ir.steep.length ? [sw("#ff2fb4", "steep gate steps (> 20 %)")] : [])
+  );
+  $("legend").hidden = false;
+}
+
+// --- the point cloud: ground intensity along the open road, with the centre line over it ---
+async function drawPointcloud(v) {
+  const o = state.stage;
+  if (!o) return;
+  if (!build.pc || build.pc.key !== o.label) {
+    try {
+      build.pc = { key: o.label, data: await api("pointcloud_view", o.label) };
+    } catch (e) {
+      reportError(e.message);
+      return;
+    }
+  }
+  if (state.stage !== o || build.show !== "pointcloud") return;
+  const pc = build.pc.data;
+  const g = build.layer;
+  g.clearLayers();
+  const sw = (color, text, dash) =>
+    el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
+  if (!pc.exists) {
+    $("legend").replaceChildren(
+      el("div", { className: "legend-head", textContent: "Point cloud" }),
+      el("div", { textContent: "Not read yet: Build reads it for the open stretches (the pointcloud step)." })
+    );
+    $("legend").hidden = false;
+    return;
+  }
+  for (const t of pc.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 0.9, interactive: false }).addTo(g);
+  const osm = state.matched[o.label];
+  if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(g);
+  if (v.built) {
+    const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
+    L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("LiDAR centre line", { sticky: true }).addTo(g);
+  }
+  const s = pc.stats || {};
+  $("legend").replaceChildren(
+    el("div", { className: "legend-head", textContent: "Ground intensity (LiDAR)" }),
+    sw("#222", "dark: asphalt"),
+    sw("#ddd", "light: grass, gravel, fields"),
+    el("div", { className: "muted", textContent: "none: under trees, or not read" }),
+    el("div", { className: "legend-sep" }),
+    sw("#ffd400", "LiDAR centre line"),
+    sw("#fff", "OpenStreetMap road", true),
+    el("div", { className: "muted", textContent: `${s.open_km} km of open road · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
   );
   $("legend").hidden = false;
 }

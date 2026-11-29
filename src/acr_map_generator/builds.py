@@ -531,3 +531,43 @@ def _ground_texture(st, area: list[float], out: Path, newer_than: float) -> Path
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out, quality=85)
     return out
+
+
+def pointcloud_view(stage_id: str) -> dict:
+    """The point cloud's ground intensity for the map: one grey PNG per tile (transparent where no ground point;
+    made once into data/<stage>/viewer/), with its corners in lon/lat, and how much was read."""
+    from PIL import Image
+
+    st = load_stage(stage_id)
+    index = manifest.layer_path(st.area, "pointcloud")
+    if index is None or not index.exists():
+        return {"stage_id": stage_id, "exists": False}
+    meta = json.loads(index.read_text(encoding="utf-8"))
+    lo, hi = meta.get("intensity_p5_p95") or (0.0, 1.0)
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    out_dir = st.area.data_dir / "viewer"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tiles = []
+    for t in meta["tiles"]:
+        src = index.parent / t["file"]
+        png = out_dir / f"pc_{t['ix']}_{t['iy']}.png"
+        if not png.exists() or png.stat().st_mtime < src.stat().st_mtime:
+            import rasterio
+
+            with rasterio.open(src) as r:
+                v = r.read(1)
+            g = np.clip((v - lo) / max(hi - lo, 1e-6), 0, 1)
+            rgba = np.zeros((*v.shape, 4), np.uint8)
+            rgba[..., :3] = (np.nan_to_num(g) * 255).astype(np.uint8)[..., None]
+            rgba[..., 3] = np.where(np.isfinite(v), 255, 0)
+            Image.fromarray(rgba, "RGBA").save(png)
+        x0, y0 = t["ix"] * meta["tile_m"], t["iy"] * meta["tile_m"]
+        lon0, lat0 = inv.transform(x0, y0)
+        lon1, lat1 = inv.transform(x0 + meta["tile_m"], y0 + meta["tile_m"])
+        tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+    return {
+        "stage_id": stage_id,
+        "exists": True,
+        "tiles": tiles,
+        "stats": {k: meta.get(k) for k in ("open_km", "ground_points", "tiles", "requests", "bytes", "band_m", "res")},
+    }
