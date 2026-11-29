@@ -569,7 +569,11 @@ function buildTree() {
       el("span", { className: "info", textContent: loc.country || "" })
     )
   );
-  root.firstChild.onclick = showAll;
+  root.firstChild.onclick = () => {
+    showAll();
+    showLocation();
+  };
+  root.firstChild.title += " · click to edit the location's name and description";
   const stages = el("ul");
   for (const o of state.outlines) stages.append(stageNode(o));
   root.append(stages);
@@ -687,7 +691,36 @@ function drawOverview() {
   }
 }
 
+// edits waiting to be saved: a stage's, or the location's
+function anyEdits() {
+  return state.outlines.some((x) => x.edited) || !!(state.file && state.file.location_edited);
+}
+
+// the location panel: the KML document's name and description
+function showLocation() {
+  const f = state.file;
+  if (!f) return;
+  $("loc-name").value = f.location.name || "";
+  $("loc-desc").value = f.description || "";
+  $("loc-meta").textContent = `id ${f.location.id}` + (f.location.country ? ` · country ${f.location.country} (from the position)` : " · country: set in the stage files");
+  $("location-edit").hidden = false;
+}
+
+async function applyLocation() {
+  try {
+    const r = await api("edit_location", $("loc-name").value, $("loc-desc").value);
+    state.file = r.file;
+    await reloadStages(null); // the stage ids follow the name
+    buildTree();
+    showLocation();
+    setStatus(state.file.location_edited ? "Location changed: Save to write it into the file" : "");
+  } catch (e) {
+    reportError(e.message);
+  }
+}
+
 function showAll() {
+  $("location-edit").hidden = true;
   if (state.edit) toggleEdit(false);
   if (state.lineEdit) toggleLine(false);
   highlight.clearLayers();
@@ -708,6 +741,7 @@ function showAll() {
 
 // --- one stage ---
 async function selectStage(o) {
+  $("location-edit").hidden = true;
   if (state.edit && state.stage !== o) toggleEdit(false);
   if (state.lineEdit && state.stage !== o) toggleLine(false);
   highlight.clearLayers();
@@ -1106,7 +1140,7 @@ async function refreshOutline(o) {
     old.replaceWith(fresh);
     markSelected();
   }
-  $("save").disabled = !state.outlines.some((x) => x.edited);
+  $("save").disabled = !anyEdits();
   $("revert").hidden = !o.edited;
   $("revert").textContent = o.new ? "Remove stage" : "Revert";
 }
@@ -1143,7 +1177,7 @@ async function afterSave(r, what) {
 }
 
 async function saveFile() {
-  if (!state.file || !state.outlines.some((x) => x.edited)) return;
+  if (!state.file || !anyEdits()) return;
   try {
     const r = await api("save");
     if (r.save_as) return saveAs();
@@ -1583,7 +1617,7 @@ async function reloadStages(select) {
   state.outlines = (await api("outlines")).stages;
   for (const o of state.outlines) state.visible.add(o.label);
   buildTree();
-  $("save").disabled = !state.outlines.some((x) => x.edited);
+  $("save").disabled = !anyEdits();
   const o = select && state.outlines.find((x) => x.label === select);
   if (o) await selectStage(o);
   else showAll();
@@ -1630,6 +1664,7 @@ window.addEventListener("pywebviewready", async () => {
   $("save").onclick = saveFile;
   $("save-as").onclick = saveAs;
   $("new-stage").onclick = newStage;
+  $("loc-apply").onclick = applyLocation;
   $("osm-to-marks").onclick = osmToMarks;
   $("edit").onclick = () => toggleEdit();
   $("revert").onclick = revertStage;
