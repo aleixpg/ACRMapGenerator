@@ -71,6 +71,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   bundled (MIT). With no stage selected, 3D shows every built stage of the file together.
 - GUI step 2, Point cloud view: the ground intensity along the open road over the map, with the LiDAR centre line
   and the OSM road, to see where the road really is.
+- GUI step 2, Terrain view: the 0.5 m LiDAR terrain along the route, shaded (ground only: road cuts, banks and
+  ditches show), with the line the build uses and the OSM road. Under a closed canopy the terrain is interpolated
+  (large triangles) and shows no road.
 - GUI step 2, Line: the stretches worth checking (off OSM with no road seen, no road bed, under trees; click to see
   them) and "Draw the line" (L, also in the toolbar): the centre line as vertices, edited like the route line in
   every 2D view (drag a vertex, drag a faint middle point to add one, right-click to delete, Ctrl+Z, "Back to

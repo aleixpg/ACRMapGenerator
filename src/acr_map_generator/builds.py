@@ -658,3 +658,58 @@ def set_manual(stage_id: str, stretches: list[list[list[float]]]) -> Path:
 
     write_atomic(path, new)
     return path
+
+
+def _shade(z: np.ndarray, res: float) -> np.ndarray:
+    """Hillshade for seeing a road bed: light from the north-west and the north-east (so a cut shows whichever way
+    the road runs), relief exaggerated 2x, 0..1."""
+    dy, dx = np.gradient(z * 2.0, res)
+    slope = np.arctan(np.hypot(dx, dy))
+    aspect = np.arctan2(-dx, dy)
+    alt = np.radians(40.0)
+    out = 0.0
+    for az in (315.0, 45.0):
+        out = out + np.sin(alt) * np.cos(slope) + np.cos(alt) * np.sin(slope) * np.cos(np.radians(az) - aspect)
+    return np.clip(out / 2, 0, 1)
+
+
+def terrain_view(stage_id: str) -> dict:
+    """The 0.5 m LiDAR terrain along the route, shaded (trees and buildings removed: road cuts, banks and ditches
+    show), one PNG per corridor tile made once into data/<stage>/viewer/, with its corners in lon/lat."""
+    import rasterio
+    from PIL import Image
+
+    st = load_stage(stage_id)
+    index = manifest.layer_path(st.area, "terrain_fine")
+    if index is None or not index.exists():
+        return {"stage_id": stage_id, "exists": False}
+    meta = json.loads(index.read_text(encoding="utf-8"))
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    out_dir = st.area.data_dir / "viewer"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tiles = []
+    for t in meta["tiles"]:
+        src = index.parent / t["file"]
+        png = out_dir / f"hs_{t['ix']}_{t['iy']}.png"
+        with rasterio.open(src) as r:
+            b = r.bounds
+            if not png.exists() or png.stat().st_mtime < src.stat().st_mtime:
+                z = r.read(1).astype(np.float64)
+                if r.nodata is not None:
+                    z[z == r.nodata] = np.nan
+                ok = np.isfinite(z)
+                g = _shade(np.where(ok, z, np.nanmean(z) if ok.any() else 0.0), abs(r.transform.a))
+                rgba = np.zeros((*z.shape, 4), np.uint8)
+                rgba[..., :3] = (g * 255).astype(np.uint8)[..., None]
+                rgba[..., 3] = np.where(ok, 255, 0)
+                Image.fromarray(rgba, "RGBA").save(png)
+        lon0, lat0 = inv.transform(b.left, b.bottom)
+        lon1, lat1 = inv.transform(b.right, b.top)
+        tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+    return {
+        "stage_id": stage_id,
+        "exists": True,
+        "tiles": tiles,
+        "res": meta.get("res"),
+        "buffer_m": meta.get("buffer_m"),
+    }

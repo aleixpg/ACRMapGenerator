@@ -372,6 +372,13 @@ function drawBuilt(v) {
   set3d(build.show === "3d");
   if (build.show === "3d") return;
   for (const r of build.box.querySelectorAll("input[name=build-mode]")) r.disabled = build.show === "ir";
+  if (build.show === "terrain") {
+    build.layer.clearLayers();
+    build.cursor = null;
+    drawTerrain(v);
+    if (v.built) drawProfile(v);
+    return;
+  }
   if (build.show === "pointcloud") {
     build.layer.clearLayers();
     build.cursor = null;
@@ -907,8 +914,9 @@ function viewNote(v) {
     return;
   }
   const what = {
-    centreline: "The coloured line is the road the build uses (LiDAR centre line).",
-    pointcloud: "The yellow line is the road the build uses (LiDAR centre line).",
+    centreline: "The coloured line is the road the build uses.",
+    terrain: "The yellow line is the road the build uses, over the shaded LiDAR terrain.",
+    pointcloud: "The yellow line is the road the build uses.",
     ir: "This is what the game gets (Stage IR), made by the last build.",
   }[build.show];
   const parts = [what];
@@ -1230,3 +1238,49 @@ function togglePins(on) {
 map.on("moveend", () => {
   if (state.stepNo === 2 && build.pinEdit && build.view) drawPins(build.view);
 });
+
+// --- the terrain: the LiDAR ground along the route, shaded (road cuts and banks show, also under trees) ---
+async function drawTerrain(v) {
+  const o = state.stage;
+  if (!o) return;
+  if (!build.hs || build.hs.key !== o.label) {
+    try {
+      setStatus(`${shown(o)}: shading the terrain…`);
+      build.hs = { key: o.label, data: await api("terrain_view", o.label) };
+      setStatus("");
+    } catch (e) {
+      reportError(e.message);
+      return;
+    }
+  }
+  if (state.stage !== o || build.show !== "terrain") return;
+  const hs = build.hs.data;
+  const g = build.layer;
+  g.clearLayers();
+  const sw = (color, text, dash) =>
+    el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
+  if (!hs.exists) {
+    $("legend").replaceChildren(el("div", { className: "legend-head", textContent: "Terrain" }), el("div", { textContent: "Not fetched yet: Build fetches it (the corridor step)." }));
+    $("legend").hidden = false;
+    return;
+  }
+  for (const t of hs.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
+  const osm = state.matched[o.label];
+  if (osm) {
+    L.polyline(osm.map(ll), { color: "#1d2228", weight: 5, opacity: 0.6, interactive: false }).addTo(g);
+    L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(g);
+  }
+  if (v.built && !build.pinEdit) {
+    const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
+    L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(g);
+    L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("the road the build uses", { sticky: true }).addTo(g);
+  }
+  $("legend").replaceChildren(
+    el("div", { className: "legend-head", textContent: "Terrain (LiDAR, shaded)" }),
+    el("div", { className: "muted", textContent: `ground only: trees and buildings removed · ${hs.res} m · ${hs.buffer_m} m either side` }),
+    el("div", { className: "legend-sep" }),
+    sw("#ffd400", "the road the build uses"),
+    sw("#fff", "OpenStreetMap road", true)
+  );
+  $("legend").hidden = false;
+}
