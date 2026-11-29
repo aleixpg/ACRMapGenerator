@@ -96,6 +96,8 @@ class Api:
             "file": str(s.trace_file),
             "name": s.trace_file.name,
             "location": s.location,
+            "location_edited": s.location_edited,
+            "description": s.location_description,
             "stages": [
                 {
                     "label": st.label,
@@ -160,6 +162,12 @@ class Api:
     @_safe
     def remove_stage(self, key: str) -> dict:
         self._session.remove_stage(key)
+        return {"file": self._file_info()}
+
+    @_safe
+    def edit_location(self, name: str | None = None, description: str | None = None) -> dict:
+        """The location's name and description (saved as the KML document's); the stage ids follow the name."""
+        self._session.edit_location(name, description)
         return {"file": self._file_info()}
 
     @_safe

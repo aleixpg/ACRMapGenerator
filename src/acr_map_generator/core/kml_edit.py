@@ -348,19 +348,57 @@ def _new_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
     return ET.ElementTree(root)
 
 
-def _document(tf: TraceFile, edits: list[StageEdit]) -> bytes:
+def _doc_of(root: ET.Element) -> ET.Element | None:
+    return root if _local(root.tag) == "Document" else next((c for c in root if _local(c.tag) == "Document"), None)
+
+
+def _set_document(root: ET.Element, name: str | None, description: str | None) -> None:
+    """The KML document's name and description (the location's, see Session.edit_location)."""
+    doc = _doc_of(root)
+    if doc is None:
+        return
+    for tag, text, at in (("name", name, 0), ("description", description, 1)):
+        if text is None:
+            continue
+        el = next((c for c in doc if _local(c.tag) == tag), None)
+        if el is None:
+            el = ET.Element(_k(tag))
+            doc.insert(min(at, len(doc)), el)
+        el.text = text
+
+
+def document_description(tf: TraceFile) -> str:
+    """The KML document's description (empty for other formats)."""
+    if tf.format not in ("kml", "kmz"):
+        return ""
+    doc = _doc_of(ET.fromstring(_kml_bytes(tf)))
+    el = next((c for c in doc if _local(c.tag) == "description"), None) if doc is not None else None
+    return (el.text or "").strip() if el is not None else ""
+
+
+def _document(
+    tf: TraceFile, edits: list[StageEdit], document: str | None = None, description: str | None = None
+) -> bytes:
     known = {e.label for e in stage_entries(tf)}
     for ed in edits:
         if ed.label not in known and not ed.new:
             raise TraceError(f"no stage {ed.label!r} in {tf.path.name}")
     tree = _edited_document(tf, edits) if tf.format in ("kml", "kmz") else _new_document(tf, edits)
+    if document or description is not None:
+        _set_document(tree.getroot(), document, description)
     ET.indent(tree, space="  ")
     buf = io.BytesIO()
     tree.write(buf, encoding="utf-8", xml_declaration=True)
     return buf.getvalue()
 
 
-def save_kml(tf: TraceFile, edits: list[StageEdit], out: str | Path) -> Path:
+def save_kml(
+    tf: TraceFile,
+    edits: list[StageEdit],
+    out: str | Path,
+    document: str | None = None,  # a new document (location) name
+    description: str | None = None,  # a new document (location) description
+) -> Path:
     """Write the route file with the edited stages to `out`: a .kml, or a .kmz when the file is one (its other
     members, e.g. icons, are kept). Written to a temporary file first, then moved in place, so `out` may be the
     file itself."""
@@ -370,7 +408,7 @@ def save_kml(tf: TraceFile, edits: list[StageEdit], out: str | Path) -> Path:
         raise TraceError(
             f"{out.name}: the edited route file is written as .kml" + (" or .kmz" if tf.format == "kmz" else "")
         )
-    doc = _document(tf, edits)
+    doc = _document(tf, edits, document, description)
     tmp = out.with_name(out.name + ".tmp")
     if suffix == ".kml":
         tmp.write_bytes(doc)

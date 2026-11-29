@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .core.kml_edit import StageEdit, line_colors, save_kml
+from .core.kml_edit import StageEdit, document_description, line_colors, save_kml
 from .core.stage import STAGES_DIR
 from .core.trace import (
     Mark,
@@ -76,6 +76,8 @@ class Session:
         self._lines: dict[str, list[tuple[float, float]]] = {}  # stage label -> its line as edited (GUI)
         self._colors: dict[str, str] = {}  # stage label -> its line colour as edited, "#rrggbb" (GUI)
         self._names: dict[str, str] = {}  # stage label -> its new name (GUI)
+        self._location_name: str | None = None  # the location's new name (the KML document's), GUI
+        self._location_description: str | None = None  # its new description (the KML document's), GUI
         self._new: dict[str, list[tuple[float, float]]] = {}  # new stages (GUI): label -> line as drawn
         self._drawer = None  # draws new lines along the roads (process/draw.py)
         self._file_colors: dict[str, str] | None = None  # the line colours in the file
@@ -258,6 +260,31 @@ class Session:
             for k in [k for k in self._analyses if k[0] == st.stage_id]:
                 del self._analyses[k]
 
+    def edit_location(self, name: str | None = None, description: str | None = None) -> None:
+        """The location is the route file: its name is the KML document's name (the location id, and so every stage
+        file id, follow it), its description the document's description. Written into the file when saved."""
+        if name is not None:
+            name = " ".join(str(name).split())
+            if not name:
+                raise TraceError("the location needs a name")
+        with self._lock:
+            if name is not None and name != self.location.get("name"):
+                self._location_name = name
+                self.plan = plan_file(self.trace_file, **{**self._plan_args, "location": name})
+                self._analyses.clear()  # the stage ids changed
+            if description is not None and description.strip() != self.location_description:
+                self._location_description = description.strip()
+
+    @property
+    def location_description(self) -> str:
+        if self._location_description is not None:
+            return self._location_description
+        return document_description(self._parsed())
+
+    @property
+    def location_edited(self) -> bool:
+        return self._location_name is not None or self._location_description is not None
+
     def rename(self, key: str, name: str) -> None:
         """A stage's new name, e.g. "SS3 Maurines": its folder (or line) in the KML when saved, and its stage file id
         (<location>_<stage code>)."""
@@ -310,7 +337,7 @@ class Session:
                 edits.append(
                     StageEdit(k, self._edits.get(k), self._lines.get(k), self._colors.get(k), self._names.get(k))
                 )
-        out = save_kml(self._parsed(), edits, out)
+        out = save_kml(self._parsed(), edits, out, document=self._location_name, description=self._location_description)
         self._reload(out)
         return out
 
@@ -335,6 +362,8 @@ class Session:
         """Work on `path` (just written with the edits): edits cleared, the roads kept."""
         with self._lock:
             self.trace_file = Path(path)
+            self._location_name = None  # now the file's own name and description
+            self._location_description = None
             self.plan = plan_file(self.trace_file, **self._plan_args)
             self._file = None
             self._edits.clear()

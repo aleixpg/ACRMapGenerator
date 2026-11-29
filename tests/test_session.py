@@ -268,3 +268,16 @@ def test_without_a_start_placemark_the_start_surface_is_osms(tmp_path):
     sp = p["surfaces"]
     assert sp["source"] == "placemarks" and sp["start"] == "TarmacSmooth" and "OSM" in sp["start_note"]
     assert [c["surface"] for c in sp["changes"]] == ["GravelFine"]
+
+
+def test_rename_the_location(tmp_path):
+    from acr_map_generator.core.trace import read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    s.edit_location("Lozère", "Roads of the Margeride, between Saint-Chély and the Truyère.")
+    assert s.location["name"] == "Lozère" and s.location["id"] == "lozere" and s.location_edited
+    assert [st.stage_id for st in s.stages] == ["lozere_ss1"]
+    s.save()
+    assert read_trace(kml).document == "Lozère" and not s.location_edited and s.location["id"] == "lozere"
+    assert s.location_description == "Roads of the Margeride, between Saint-Chély and the Truyère."
