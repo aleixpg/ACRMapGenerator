@@ -281,3 +281,27 @@ def test_rename_the_location(tmp_path):
     s.save()
     assert read_trace(kml).document == "Lozère" and not s.location_edited and s.location["id"] == "lozere"
     assert s.location_description == "Roads of the Margeride, between Saint-Chély and the Truyère."
+
+
+def test_stage_place_is_the_folder_description(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace, stage_entries
+
+    kml, roads = _files(tmp_path)
+    text = kml.read_text(encoding="utf-8").replace(
+        "<Folder><name>SS1 Test</name>", "<Folder><name>SS1</name><description>Testplace</description>"
+    )
+    kml.write_text(text, encoding="utf-8")
+    tf = read_trace(kml)
+    (e,) = stage_entries(tf)
+    assert (e.label, e.code, e.place) == ("SS1", "SS1", "Testplace")
+    assert pick_trace(tf, pick="SS1").place == "Testplace"
+
+    s = Session(kml, roads_file=roads)
+    assert s.outline("SS1")["place"] == "Testplace"
+    t = s.stage_text("SS1")
+    assert 'name = "Testplace"' in t and 'title = "SS1 Testplace"' in t
+
+    s.set_place("SS1", "Elsewhere")
+    assert s.outline("SS1")["place"] == "Elsewhere" and s.edited == ["SS1"]
+    s.save()
+    assert stage_entries(read_trace(kml))[0].place == "Elsewhere"

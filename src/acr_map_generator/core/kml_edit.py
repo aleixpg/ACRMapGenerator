@@ -42,6 +42,7 @@ class StageEdit:
     coords: list[tuple[float, float]] | None = None  # its line now, lon / lat (None: unchanged)
     color: str | None = None  # its line colour now, "#rrggbb" (None: unchanged)
     name: str | None = None  # its new name, e.g. "SS3 Maurines" (None: unchanged)
+    place: str | None = None  # its place, the folder's description (None: unchanged)
     new: bool = False  # a stage not in the file yet: written as a new folder (line "route" and its placemarks)
 
 
@@ -239,6 +240,8 @@ def _stage_folder(ed: StageEdit) -> ET.Element:
     """A new stage as a KML folder: its line ("route") and its placemarks."""
     folder = ET.Element(_k("Folder"))
     ET.SubElement(folder, _k("name")).text = ed.name or ed.label
+    if ed.place:
+        ET.SubElement(folder, _k("description")).text = ed.place
     line = ET.SubElement(folder, _k("Placemark"))
     ET.SubElement(line, _k("name")).text = "route"
     if ed.color:
@@ -289,9 +292,24 @@ def _edited_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
             name = prefix + " ".join(words) if prefix else m.name
             home.append(_placemark(name, m.lon, m.lat))
     for ed in edits:
+        if ed.place is not None and not ed.new:
+            _set_place(folders, entries[ed.label], ed.place, root)
+    for ed in edits:
         if ed.name and not ed.new:
             _rename(root, folders, entries[ed.label], ed.name)
     return ET.ElementTree(root)
+
+
+def _set_place(folders: dict, entry: StageEntry, place: str, root: ET.Element) -> None:
+    """A stage's place as its folder's description (or, for a stage that is a named line, the line's)."""
+    holders = [folders[entry.line.folder]] if entry.alone else _line_placemarks(root, entry)[:1]
+    for el in holders:
+        d = next((c for c in el if _local(c.tag) == "description"), None)
+        if d is None:
+            d = ET.Element(_k("description"))
+            name = next((i for i, c in enumerate(el) if _local(c.tag) == "name"), -1)
+            el.insert(name + 1, d)
+        d.text = place
 
 
 def _rename(root: ET.Element, folders: dict, entry: StageEntry, new: str) -> None:
@@ -327,12 +345,15 @@ def _new_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
     doc = ET.SubElement(root, _k("Document"))
     ET.SubElement(doc, _k("name")).text = tf.document or tf.path.stem
     names = {e.label: e.name for e in edits if e.name}
+    places = {e.label: e.place for e in edits if e.place is not None}
     for ed in edits:
         if ed.new:
             doc.append(_stage_folder(ed))
     for entry in stage_entries(tf):
         folder = ET.SubElement(doc, _k("Folder"))
         ET.SubElement(folder, _k("name")).text = names.get(entry.label, entry.label)
+        if places.get(entry.label, entry.place):
+            ET.SubElement(folder, _k("description")).text = places.get(entry.label, entry.place)
         line = ET.SubElement(folder, _k("Placemark"))
         ET.SubElement(line, _k("name")).text = "route"
         if entry.label in colors:

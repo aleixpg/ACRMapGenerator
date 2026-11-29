@@ -76,6 +76,7 @@ class Session:
         self._lines: dict[str, list[tuple[float, float]]] = {}  # stage label -> its line as edited (GUI)
         self._colors: dict[str, str] = {}  # stage label -> its line colour as edited, "#rrggbb" (GUI)
         self._names: dict[str, str] = {}  # stage label -> its new name (GUI)
+        self._places: dict[str, str] = {}  # stage label -> its place (menu name) as edited (GUI)
         self._location_name: str | None = None  # the location's new name (the KML document's), GUI
         self._location_description: str | None = None  # its new description (the KML document's), GUI
         self._new: dict[str, list[tuple[float, float]]] = {}  # new stages (GUI): label -> line as drawn
@@ -154,6 +155,7 @@ class Session:
             ],
             "edited": st.label in self.edited,
             "name": self._names.get(st.label, st.label),
+            "place": self._places.get(st.label, tr.place),
             "color": self._colors.get(st.label) or self._colours_in_file().get(st.label),
             "in_folder": self._in_folder(st.label),  # placemark names need no stage code
             "code": self._code(st.label),
@@ -206,7 +208,7 @@ class Session:
 
     def _trace(self, label: str) -> Trace:
         if label in self._new:
-            return Trace(list(self._new[label]), "line", f"new stage {label!r}", label, [], [], [])
+            return Trace(list(self._new[label]), "line", f"new stage {label!r}", label, [], [], [], "")
         return pick_trace(self._parsed(), pick=label)
 
     def _code(self, label: str) -> str:
@@ -255,7 +257,7 @@ class Session:
         if st.label not in self._new:
             raise TraceError(f"{st.label!r} is in the file; edit it there or revert its edits")
         with self._lock:
-            for d in (self._new, self._edits, self._lines, self._colors, self._names, self._features):
+            for d in (self._new, self._edits, self._lines, self._colors, self._names, self._places, self._features):
                 d.pop(st.label, None)
             for k in [k for k in self._analyses if k[0] == st.stage_id]:
                 del self._analyses[k]
@@ -285,6 +287,16 @@ class Session:
     def location_edited(self) -> bool:
         return self._location_name is not None or self._location_description is not None
 
+    def set_place(self, key: str, place: str) -> None:
+        """A stage's place, its menu name (e.g. "Maurines"): saved as its KML folder's description."""
+        st = self.stage(key)
+        place = " ".join(str(place).split())
+        with self._lock:
+            if place == self._trace(st.label).place:
+                self._places.pop(st.label, None)
+            else:
+                self._places[st.label] = place
+
     def rename(self, key: str, name: str) -> None:
         """A stage's new name, e.g. "SS3 Maurines": its folder (or line) in the KML when saved, and its stage file id
         (<location>_<stage code>)."""
@@ -310,12 +322,13 @@ class Session:
             self._lines.pop(st.label, None)
             self._colors.pop(st.label, None)
             self._names.pop(st.label, None)
+            self._places.pop(st.label, None)
             for k in [k for k in self._analyses if k[0] == st.stage_id]:
                 del self._analyses[k]
 
     @property
     def edited(self) -> list[str]:
-        return list(dict.fromkeys([*self._new, *self._edits, *self._lines, *self._colors, *self._names]))
+        return list(dict.fromkeys([*self._new, *self._edits, *self._lines, *self._colors, *self._names, *self._places]))
 
     def save_kml(self, out: str | Path) -> Path:
         """The route file with the edits written to `out` (.kml, or .kmz for a KMZ; see core/kml_edit.py). The
@@ -330,12 +343,20 @@ class Session:
                         self._lines.get(k, self._new[k]),
                         self._colors.get(k),
                         self._names.get(k),
+                        self._places.get(k),
                         new=True,
                     )
                 )
             else:
                 edits.append(
-                    StageEdit(k, self._edits.get(k), self._lines.get(k), self._colors.get(k), self._names.get(k))
+                    StageEdit(
+                        k,
+                        self._edits.get(k),
+                        self._lines.get(k),
+                        self._colors.get(k),
+                        self._names.get(k),
+                        self._places.get(k),
+                    )
                 )
         out = save_kml(self._parsed(), edits, out, document=self._location_name, description=self._location_description)
         self._reload(out)
@@ -370,6 +391,7 @@ class Session:
             self._lines.clear()
             self._colors.clear()
             self._names.clear()
+            self._places.clear()
             self._new.clear()
             self._file_colors = None
             self._analyses.clear()
@@ -430,7 +452,7 @@ class Session:
             raise RouteImportError(f"{a.desc}:\n  " + "\n  ".join(a.errors))
         check_waypoints(a)
         path, created, text = load_stage(st.stage_id)
-        return stage_text(a, text, created, self.location, path, self._names.get(st.label))
+        return stage_text(a, text, created, self.location, path, self._names.get(st.label), self._places.get(st.label))
 
     def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:
         """Write stages/<stage id>.toml from the analysis (and the check views)."""
@@ -443,6 +465,7 @@ class Session:
             location=self.location,
             analysis=a,
             title=self._names.get(st.label),
+            place=self._places.get(st.label),
             dry_run=dry_run,
             log=log,
         )

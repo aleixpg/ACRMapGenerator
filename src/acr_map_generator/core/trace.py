@@ -56,6 +56,7 @@ class TraceFile:
     lines: list[TraceLine] = field(default_factory=list)
     points: list[TracePoint] = field(default_factory=list)
     document: str = ""  # the file's own name (KML Document, GPX metadata): the location when a file is one location
+    folder_descriptions: dict[str, str] = field(default_factory=dict)  # KML folder path -> its description
 
 
 @dataclass
@@ -67,6 +68,7 @@ class Trace:
     marks: list  # Mark: the stage's timing and surface placemarks
     skipped: list[str]  # placemark names that were not used (other stages, notes)
     unknown: list[str] = field(default_factory=list)  # skipped names with this stage's code: misspelt?
+    place: str = ""  # the stage's place (menu name): its folder's description, else the name after the code
 
 
 def distance_m(a: LonLat, b: LonLat) -> float:
@@ -265,9 +267,46 @@ def read_trace(path: str | Path) -> TraceFile:
         raise TraceError(f"{path.name}: unknown format; supported: {', '.join(sorted(FORMATS))}")
     if path.stat().st_size > MAX_BYTES:
         raise TraceError(f"{path.name}: larger than {MAX_BYTES // 2**20} MB")
-    lines, points, document = READERS[fmt](path.read_bytes(), path.name)
+    data = path.read_bytes()
+    lines, points, document = READERS[fmt](data, path.name)
     lines = [TraceLine(ln.name, _dedup(ln.coords), ln.folder) for ln in lines]
-    return TraceFile(path, fmt, [ln for ln in lines if len(ln.coords) >= 2], points, document)
+    descriptions = _folder_descriptions(data, fmt) if fmt in ("kml", "kmz") else {}
+    return TraceFile(path, fmt, [ln for ln in lines if len(ln.coords) >= 2], points, document, descriptions)
+
+
+def _folder_descriptions(data: bytes, fmt: str) -> dict[str, str]:
+    """KML folder path -> the folder's description (plain text; HTML tags dropped)."""
+    if fmt == "kmz":
+        import io
+
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            kmls = [i for i in z.infolist() if i.filename.lower().endswith(".kml")]
+            member = next((i for i in kmls if i.filename.lower() == "doc.kml"), None) or min(
+                kmls, key=lambda i: (i.filename.count("/"), i.filename)
+            )
+            data = z.read(member)
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError:
+        return {}
+    out: dict[str, str] = {}
+
+    def walk(el: ET.Element, path: str) -> None:
+        for c in el:
+            tag = _local(c.tag)
+            if tag == "Folder":
+                name = _text(c, "name") or "folder"
+                p = f"{path}/{name}" if path else name
+                desc = re.sub(r"<[^>]+>", " ", _text(c, "description"))
+                desc = " ".join(desc.split())
+                if desc:
+                    out[p] = desc
+                walk(c, p)
+            elif tag in ("Document", "kml"):
+                walk(c, path)
+
+    walk(root, "")
+    return out
 
 
 # --- choosing the stage line ---
@@ -430,6 +469,7 @@ class StageEntry:
     line: TraceLine
     alone: bool  # the only line in its KML folder: the folder is the stage
     code: str  # stage code, e.g. "SS1"
+    place: str = ""  # the place (menu name): the folder's description ("SS1" + "Maurines"), else after the code
 
 
 def stage_entries(tf: TraceFile) -> list[StageEntry]:
@@ -439,8 +479,16 @@ def stage_entries(tf: TraceFile) -> list[StageEntry]:
     for ln in stages:
         alone = bool(ln.folder) and sum(x.folder == ln.folder for x in stages) == 1
         label = ln.folder.rsplit("/", 1)[-1] if alone else ln.name
-        out.append(StageEntry(label, ln, alone, stage_code(label)))
+        out.append(StageEntry(label, ln, alone, stage_code(label), stage_place(tf, ln, alone, label)))
     return out
+
+
+def stage_place(tf: TraceFile, line: TraceLine, alone: bool, label: str) -> str:
+    """A stage's place: its folder's description when the folder is the stage (folder "SS1", description
+    "Maurines"), else what follows the stage code in its name ("SS1 Maurines")."""
+    if alone and tf.folder_descriptions.get(line.folder):
+        return tf.folder_descriptions[line.folder]
+    return label.partition(" ")[2].strip()
 
 
 def stage_labels(tf: TraceFile) -> list[str]:
@@ -475,4 +523,4 @@ def pick_trace(tf: TraceFile, pick: str | None = None, use_points: bool = False,
     if reverse:
         coords.reverse()
         desc += ", reversed"
-    return Trace(coords, "line", desc, label, marks, skipped, unknown)
+    return Trace(coords, "line", desc, label, marks, skipped, unknown, stage_place(tf, ln, alone, label))

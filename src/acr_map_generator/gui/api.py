@@ -137,6 +137,12 @@ class Api:
         return {"edited": self._session.edited}
 
     @_safe
+    def set_place(self, key: str, place: str) -> dict:
+        """A stage's place, its menu name (saved as its KML folder's description)."""
+        self._session.set_place(key, place)
+        return {"edited": self._session.edited}
+
+    @_safe
     def rename(self, key: str, name: str) -> dict:
         """A stage's new name (saved into the KML), e.g. "SS3 Maurines"."""
         self._session.rename(key, name)

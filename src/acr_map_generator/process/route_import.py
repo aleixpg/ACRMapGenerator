@@ -1065,6 +1065,7 @@ def stage_text(
     location: dict[str, str] | None,
     path: Path,
     title: str | None = None,  # the stage's name if renamed (GUI), else the line / folder name
+    place: str | None = None,  # the stage's place if edited (GUI), else the folder description / name after the code
 ) -> str:
     """The stage file with [route], [timing] and [source] replaced (and, for a new file, names filled in)."""
     comment = [
@@ -1096,10 +1097,12 @@ def stage_text(
         blocks["timing"] = "[timing]\n\n"
     new_text = replace_blocks(text, blocks)
     name = title or a.trace.name
-    if created and name:  # "SS1 Maurines": stage name "Maurines", stage code "SS1"
-        code, _, place = name.partition(" ")
-        new_text = set_keys(new_text, "stage", {"name": place.strip() or name, "title": name})
-        if place.strip():
+    if created and name:  # "SS1 Maurines" (or folder "SS1", description "Maurines"): name "Maurines", code "SS1"
+        code, _, rest = name.partition(" ")
+        where = (place if place is not None else "") or (rest.strip() if title else a.trace.place or rest.strip())
+        full = f"{code} {where}" if where and where != rest.strip() else name
+        new_text = set_keys(new_text, "stage", {"name": where or name, "title": full})
+        if where:
             new_text = set_keys(new_text, "event", {"code": code})
     if created and location:
         new_text = set_keys(new_text, "location", location)
@@ -1221,6 +1224,7 @@ def import_route(
     location: dict[str, str] | None = None,  # [location] keys for a new stage file (id, name, country)
     analysis: RouteAnalysis | None = None,  # already analysed (the GUI): the other route options are not used
     title: str | None = None,  # the stage's name if renamed (GUI)
+    place: str | None = None,  # the stage's place if edited (GUI)
     log=print,
 ) -> ImportResult:
     path, created, text = load_stage(stage_id)
@@ -1232,7 +1236,7 @@ def import_route(
         views = write_views(a)
         raise RouteImportError(f"{a.desc}:\n  " + "\n  ".join(a.errors) + f"\n  See {views[1]}.")
     check_waypoints(a)
-    new_text = stage_text(a, text, created, location, path, title)
+    new_text = stage_text(a, text, created, location, path, title, place)
     report(a, log)
     views = write_views(a)
     log("check: " + "  ".join(str(v) for v in views))
