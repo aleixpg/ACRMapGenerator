@@ -80,7 +80,7 @@ peaks up to 2,196 m. The builder drops it where the drawn corridor is.
 
 ACR's start procedure (countdown, start trigger) failed on a start placed in a 20° bend on a 4.3 m wide road.
 Exports move the start forward to the first spot with 30 m of road on either side that is straight (≤ 0.75 m off
-the 60 m chord), level (< 5%) and wide (≥ 5 m), with at least 80 m of run-up behind it.
+the 60 m chord), level (< 5%) and wide (≥ 4.5 m), with at least 80 m of run-up behind it.
 
 ## Pace notes
 

@@ -51,7 +51,7 @@ STOP_BOX_WHL = (4.0, 10.0)  # stop-zone trigger height and length (m); its width
 START_PLAIN = 30.0  # m before and after the line that must be plain
 START_MAX_SAG = 0.75  # m max off the straight chord across the plain stretch (60 m chord: radius > ~600 m)
 START_MAX_GRADE = 0.05
-START_MIN_WIDTH = 5.0  # m
+START_MIN_WIDTH = 4.5  # m (5.0 until 2026-11-29: Maurines' only straight, level spot in its first km is 4.7 m)
 START_SEARCH = 1000.0  # m searched forward from the requested start
 PM = "/Game/Data/Gameplay/PhysicalMaterials/"
 # Mesh material -> IR surface code -> ACR physical material. Codes and materials as in acr-extrastages

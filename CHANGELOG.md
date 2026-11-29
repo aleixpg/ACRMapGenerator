@@ -97,6 +97,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Start rule: the road at the start needs to be 4.5 m wide (was 5 m). On Maurines the first straight, level
+  spot after the start placemark is 4.7 m wide; with 5 m no start fitted within 1 km.
 - Surfaces: the terrain mesh's road materials are named `road_<surface>` (`road_TarmacSmooth`, was
   `road_asphalt`). The IR codes of the first three surfaces (`TSD+`, `GD0+`, `GM0+`) are unchanged.
 - Docs: the stock-stage examples for the gravels were swapped. From the game files (0.7): Wales uses `GravelHard`,
