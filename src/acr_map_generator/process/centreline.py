@@ -339,29 +339,30 @@ def extract_centreline(stage: Stage) -> Path:
         covered &= np.isfinite(cost[:, ~far]).any(axis=1)  # keep a choice in every cross-section
         cost[np.ix_(covered, far)] = np.inf
         cost[covered] += COVERED_PRIOR * (offs / COVERED_HALF) ** 2
+    # The line is the OSM route (smoothed) and the hand-drawn stretches. The LiDAR search above is kept as a
+    # suggestion only (a second feature in the file, shown in the app), never applied by itself.
     path = _viterbi(cost, offs)
-    off = offs[path]
-    best_slope = slope[np.arange(len(path)), path]
-    low = best_slope > LOW_CONF_SLOPE
+    off = offs[path]  # how far the LiDAR suggestion is from the OSM line
+    j0 = int(np.abs(offs).argmin())
+    low = slope[:, j0] > LOW_CONF_SLOPE  # no clear road bed under the line itself
+    if intensity is not None:
+        seen = bonus[:, j0] >= 0.5  # the point cloud shows a road strip under the line itself
+    suggestion = _smooth(base + nrm * off[:, None], OUT_SIGMA / STEP)
 
-    xy = _smooth(base + nrm * off[:, None], OUT_SIGMA / STEP)
-    # hand-drawn stretches replace the automatic line there; the per-sample diagnostics follow
+    xy = base.copy()
+    # hand-drawn stretches replace the OSM line there; the per-sample diagnostics follow
     xy, src, manual = _manual(stage, xy)
     off, low, covered, seen = off[src].copy(), low[src].copy(), covered[src].copy(), seen[src].copy()
-    off[manual] = 0.0
-    low[manual] = covered[manual] = seen[manual] = False
+    low[manual] = covered[manual] = False
 
-    # Road width: measure both edges, move the centreline to the middle of the road bed
+    # Road width: both edges measured from the line (the line is not moved)
     s0 = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
     _, pre_structures = _bridge_profile(s0, dtm.sample(xy[:, 0], xy[:, 1]))
     wl, wr = _road_edges(dtm, xy, pre_structures, s0)
-    shift = (wl - wr) / 2
-    shift[manual] = 0.0  # a hand-drawn shape is kept as drawn
-    xy = xy + _normals(xy) * shift[:, None]
     half_width = (wl + wr) / 2
     print(
         f"  road width median {np.median(half_width) * 2:.1f} m (p5 {np.percentile(half_width, 5) * 2:.1f}, "
-        f"p95 {np.percentile(half_width, 95) * 2:.1f}), centre moved mean {np.abs(shift).mean():.2f} m"
+        f"p95 {np.percentile(half_width, 95) * 2:.1f}); the LiDAR suggestion is {np.abs(off).mean():.2f} m from the line on average"
     )
 
     zc = dtm.sample(xy[:, 0], xy[:, 1])
@@ -420,19 +421,24 @@ def extract_centreline(stage: Stage) -> Path:
                     "role": "lidar_centreline",
                     **stats,
                     # per-vertex diagnostics, same order as the coordinates
-                    "offset_m": off.round(2).tolist(),
+                    "offset_m": off.round(2).tolist(),  # where the LiDAR suggestion is, left of the line
                     "z_correction_m": (zc - z_dtm).round(3).tolist(),  # road height minus DTM (bridge fill + smoothing)
                     # road surface rise per metre towards the LEFT of the driving direction:
                     # z(offset_left) = z_centre + crossfall * offset_left
                     "crossfall": crossfall.round(4).tolist(),
                     "low_confidence": low.astype(int).tolist(),
                     "under_trees": covered.astype(int).tolist(),  # canopy over the road: search kept near OSM
-                    "road_seen": seen.astype(int).tolist(),  # the point cloud shows a road strip across here
+                    "road_seen": seen.astype(int).tolist(),  # the point cloud shows a road strip under the line
                     "manual": manual.astype(int).tolist(),  # drawn by hand ([[centreline.manual]])
                     "half_width_m": half_width.round(2).tolist(),  # road half width (centred, symmetric)
                 },
                 "geometry": {"type": "LineString", "coordinates": coords.tolist()},
-            }
+            },
+            {
+                "type": "Feature",
+                "properties": {"role": "lidar_suggestion"},  # the road bed the terrain search finds: advice only
+                "geometry": {"type": "LineString", "coordinates": suggestion.round(3).tolist()},
+            },
         ],
     }
     out.write_text(json.dumps(fc), encoding="utf-8")

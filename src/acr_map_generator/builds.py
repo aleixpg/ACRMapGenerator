@@ -331,10 +331,10 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
             "off",
             (offset > CHECK_OFF_M) & ~seen,
             20.0,
-            "{max:.0f} m beside the OpenStreetMap road, with no road seen in the point cloud",
+            "the terrain suggests the road {max:.0f} m to the side",
         ),
-        ("low", low_c, 30.0, "no clear road bed in the terrain"),
-        ("trees", trees, 100.0, "under trees: the line follows OpenStreetMap"),
+        ("low", low_c, 30.0, "no clear road bed under the line"),
+        ("trees", trees, 100.0, "under trees: check the line against the terrain"),
     ):
         for i, j in runs(mask, min_len):
             checks.append(

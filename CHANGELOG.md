@@ -119,6 +119,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The centre line follows the OSM route (smoothed) and the hand-drawn stretches; the LiDAR search no longer moves
+  it. Its result is kept as a suggestion (a second feature, `lidar_suggestion`, in the centre line file), and the
+  terrain still gives the heights, width, crossfall and bridges along the line.
 - Centre line under trees: a canopy step fetches the canopy height (IGN LiDAR HD MNH) along the route; where trees
   cover the road, the centre line search stays within 4 m of the OSM line, since the terrain there is interpolated
   from few ground points (issue #17). The centre line marks those samples (`under_trees`).
