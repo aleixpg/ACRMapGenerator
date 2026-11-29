@@ -260,6 +260,13 @@ document.addEventListener("keydown", (e) => {
   }
   if (inField || e.ctrlKey || e.altKey || e.metaKey) return;
   const k = e.key.toLowerCase();
+  if (state.stepNo === 2 && build.show === "3d") {
+    if (k === " " && !e.repeat) {
+      e.preventDefault();
+      window.viewer3d && window.viewer3d.space();
+    }
+    return;
+  }
   if (state.stepNo === 2) {
     // the build view: B for the background, hold Space to see the map without the centre line
     if (!e.repeat && k === "b") nextBase();

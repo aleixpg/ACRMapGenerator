@@ -152,6 +152,22 @@
       </div>
     </div>
     <div id="legend" hidden></div>
+    <div id="view3d" hidden>
+      <div id="v3-hud">
+        <button id="v3-map" title="Back to the map">Map</button>
+        <span class="sep"></span>
+        <button id="v3-mode-orbit" class="on" title="Mouse: left drag turns, right drag moves, wheel zooms; double-click centres on a spot">Orbit</button>
+        <button id="v3-mode-drive" title="Ride along the centre line at eye height (Space: play / pause)">Drive</button>
+        <span id="v3-drive" hidden>
+          <button id="v3-play">Play</button>
+          <select id="v3-speed" title="Speed"><option value="30">30 km/h</option><option value="60" selected>60 km/h</option><option value="100">100 km/h</option><option value="150">150 km/h</option></select>
+          <input id="v3-pos" type="range" min="0" max="1000" value="0" title="Where along the stage">
+          <span id="v3-km">0.00 km</span>
+        </span>
+        <span id="v3-status"></span>
+      </div>
+      <div id="v3-legend"><span style="background:#ffd400"></span>centre line <span style="background:#fff"></span>gates <span style="background:#2e9d47"></span>start <span style="background:#e08a00"></span>splits <span style="background:#d93025"></span>finish <span style="background:#ff2fb4"></span>steep (&gt; 20 %)</div>
+    </div>
     <div id="profile" hidden title="Elevation along the stage: move over it to see the place on the map, click to go there"></div>
     <div id="toml-panel" hidden>
       <div class="toml-head"><span id="toml-name"></span><button id="close-toml">Close</button></div>
@@ -183,5 +199,7 @@
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="app.js"></script>
 <script src="build.js"></script>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
+<script type="module" src="viewer3d.js"></script>
 </body>
 </html>

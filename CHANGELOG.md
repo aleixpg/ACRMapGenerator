@@ -64,6 +64,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - GUI layers box: the backgrounds and "Surfaces from OSM" (R and M toggle the route and the placemarks; the drawn
   line and the all-stages overlay are gone from it); in step 2 it holds Show (centre line or Stage IR) and Colour
   by (road width, grade, road bed), which left the toolbar.
+- GUI step 2, Show: 3D: the Stage IR's terrain and road (collision mesh) with the aerial imagery draped over it, the
+  distant terrain around, the centre line, gates, timing gates and steep gate steps. Orbit with the mouse
+  (double-click centres on a spot) or Drive along the centre line at eye height (Space plays / pauses, speed,
+  position). The ground texture is made once from the imagery tiles (`data/<stage>/viewer/`). three.js 0.160.0 is
+  bundled (MIT).
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).

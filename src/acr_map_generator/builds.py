@@ -453,3 +453,80 @@ def ir_view(stage_id: str, variant: str | None = None) -> dict:
         }
     )
     return out
+
+
+GROUND_PX = 8192  # the 3D view's ground texture, longer side
+
+
+def ir_scene(stage_id: str, variant: str | None = None) -> dict:
+    """What the 3D view loads for a Stage IR: its folder and files (collision.glb, render/vista.glb), one aerial
+    texture for the ground (made from the imagery tiles and kept in data/<stage>/viewer/), and the centre line,
+    gates, timing and steep stretches in IR coordinates (x east, y up, z south, metres from the origin)."""
+    st = load_stage(stage_id)
+    paths = [p for p in _ir_paths(st) if p.exists()]
+    if not paths:
+        return {"stage_id": stage_id, "exists": False}
+    path = next((p for p in paths if p.parent.name == variant), paths[0])
+    j = json.loads(path.read_text(encoding="utf-8"))
+    ir_dir = path.parent
+    b = j["collision"]["bounds"]
+    o = j["coordinates"]["origin"]
+    # the ground texture covers the collision mesh: easting / northing of its corners
+    area = [
+        o["easting"] + b["min"][0],
+        o["northing"] - b["max"][2],
+        o["easting"] + b["max"][0],
+        o["northing"] - b["min"][2],
+    ]
+    out = st.area.data_dir / "viewer" / f"{ir_dir.name}_ground.jpg"
+    ground = _ground_texture(st, area, out, path.stat().st_mtime)
+    return {
+        "stage_id": stage_id,
+        "exists": True,
+        "variant": ir_dir.name,
+        "dir": str(ir_dir),
+        "collision": "collision.glb",
+        "vista": next((r["file"] for r in j.get("render", []) if r.get("kind") == "vista"), None),
+        "ground": {"path": str(ground), "bounds_xz": [b["min"][0], b["min"][2], b["max"][0], b["max"][2]]}
+        if ground
+        else None,
+        "centreline": j["centreline"],
+        "gates": [[g["left"], g["right"], g["distance"]] for g in j["gates"]],
+        "timing": [
+            {"type": t["type"], "split_id": t.get("split_id"), "left": t["left"], "right": t["right"]}
+            for t in j["timing"]
+        ],
+        "steep": [x["distance"] for x in j.get("validation", {}).get("steep_gate_steps", [])],
+        "length_m": j.get("length_m"),
+        "name": j.get("name"),
+    }
+
+
+def _ground_texture(st, area: list[float], out: Path, newer_than: float) -> Path | None:
+    """One north-up JPEG of the imagery tiles over area (E0, N0, E1, N1): the coarse tier first, then the sharp
+    tiles along the road. Remade when the Stage IR is newer."""
+    from PIL import Image
+
+    index = manifest.layer_path(st.area, "imagery")
+    if index is None or not index.exists():
+        return None
+    if out.exists() and out.stat().st_mtime >= newer_than:
+        return out
+    idx = json.loads(index.read_text(encoding="utf-8"))
+    e0, n0, e1, n1 = area
+    scale = GROUND_PX / max(e1 - e0, n1 - n0)  # px per metre
+    img = Image.new("RGB", (round((e1 - e0) * scale), round((n1 - n0) * scale)), (96, 110, 80))
+    order = {t["name"]: k for k, t in enumerate(idx["tiers"])}
+    for t in sorted(idx["tiles"], key=lambda t: -order.get(t["tier"], 0)):  # the coarse tier (listed last) first
+        te0, tn0, te1, tn1 = t["bounds"]
+        if te1 < e0 or te0 > e1 or tn1 < n0 or tn0 > n1:
+            continue
+        x0, y0 = round((te0 - e0) * scale), round((n1 - tn1) * scale)
+        x1, y1 = round((te1 - e0) * scale), round((n1 - tn0) * scale)
+        if x1 - x0 < 1 or y1 - y0 < 1:
+            continue
+        with Image.open(index.parent / t["file"]) as tile:
+            img.paste(tile.convert("RGB").resize((x1 - x0, y1 - y0), Image.Resampling.BILINEAR), (x0, y0))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out, quality=85)
+    return out

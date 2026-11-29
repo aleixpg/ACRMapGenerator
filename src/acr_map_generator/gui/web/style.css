@@ -327,3 +327,18 @@ aside > section { flex: none; }
 .lc-head { font-weight: 600; margin: 4px 0 2px; }
 .lc-build label { display: block; }
 .lc-build input:disabled + span { opacity: .45; }
+/* the 3D view of a Stage IR */
+#view3d { position: absolute; inset: 0; z-index: 650; background: #bfd4e6; }
+#view3d canvas { display: block; width: 100%; height: 100%; outline: none; }
+#v3-hud { position: absolute; left: 10px; top: 10px; right: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#v3-hud button, #v3-hud select { background: var(--panel); }
+#v3-hud button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+#v3-hud .sep { width: 1px; height: 20px; background: var(--line); }
+#v3-drive { display: inline-flex; align-items: center; gap: 6px; }
+#v3-drive[hidden] { display: none; }
+#v3-pos { width: min(420px, 40vw); }
+#v3-km, #v3-status { background: var(--panel); color: var(--text); border-radius: 4px; padding: 2px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+#v3-status:empty { display: none; }
+#v3-legend { position: absolute; left: 10px; bottom: 10px; background: var(--panel); color: var(--text); border-radius: 6px; padding: 4px 10px;
+  font-size: 12px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+#v3-legend span { display: inline-block; width: 12px; height: 4px; border-radius: 2px; margin-left: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.3); }

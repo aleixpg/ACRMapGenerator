@@ -83,6 +83,7 @@ build.box = (() => {
     group("build-show", "Show", [
       ["centreline", "Centre line (LiDAR)", "The road's centre line measured from LiDAR"],
       ["ir", "Stage IR", "What the build made for the game: road edges, gates, timing, calls"],
+      ["3d", "3D", "The Stage IR's terrain in 3D, with the aerial imagery; orbit or drive along"],
     ]),
     group("build-mode", "Colour by", [
       ["width", "Road width"],
@@ -111,6 +112,7 @@ build.enter = function () {
   else showBuildNone();
 };
 build.leave = function () {
+  if (build.show === "3d") set3d(false);
   layersControl.getContainer().classList.remove("step2");
   map.removeLayer(build.layer);
   build.saved.forEach((g) => g.addTo(map));
@@ -122,6 +124,7 @@ build.leave = function () {
 };
 
 function showBuildNone() {
+  if (build.show === "3d") set3d(false);
   build.view = null;
   build.layer.clearLayers();
   $("profile").hidden = true;
@@ -331,7 +334,19 @@ function drawRouteMarks(o, surfacesOnly) {
 }
 
 // --- the map ---
+function set3d(on) {
+  $("map").style.visibility = on ? "hidden" : "";
+  if (on) {
+    $("legend").hidden = true;
+    $("profile").hidden = true;
+    if (state.stage && window.viewer3d) window.viewer3d.show(state.stage.label);
+  } else if (window.viewer3d) window.viewer3d.hide();
+  if (!on) map.invalidateSize();
+}
+
 function drawBuilt(v) {
+  set3d(build.show === "3d");
+  if (build.show === "3d") return;
   for (const r of build.box.querySelectorAll("input[name=build-mode]")) r.disabled = build.show === "ir";
   if (build.show === "ir" && build.ir && build.ir.exists) {
     build.layer.clearLayers();
@@ -659,6 +674,13 @@ async function refreshStates() {
 }
 
 window.addEventListener("pywebviewready", () => {
+  $("v3-map").onclick = () => {
+    build.show = "centreline";
+    const r = build.box.querySelector("input[name=build-show][value=centreline]");
+    if (r) r.checked = true;
+    if (build.view) drawBuilt(build.view);
+    else set3d(false);
+  };
   $("build-stage").onclick = () => state.stage && startBuild([state.stage.label]);
   $("build-all").onclick = () => startBuild(state.outlines.map((o) => o.label));
   $("build-cancel").onclick = async () => {

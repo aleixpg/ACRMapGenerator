@@ -87,6 +87,7 @@ class Api:
         self._session: Session | None = None
         self._initial = initial_file
         self._job = None  # the running or last BuildJob
+        self._files = None  # FileServer for the 3D view, started when first needed
 
     def _opts(self, opts: dict | None) -> dict:
         opts = opts or {}
@@ -370,6 +371,27 @@ class Api:
         if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
             return {"stage_id": st.stage_id, "exists": False}
         return ir_view(st.stage_id, variant)
+
+    @_safe
+    def scene3d(self, key: str, variant: str | None = None) -> dict:
+        """The 3D view of the stage's Stage IR: file URLs (served locally) and the lines to draw."""
+        from ..builds import ir_scene
+        from .files import FileServer
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        sc = ir_scene(st.stage_id, variant)
+        if not sc.get("exists"):
+            return sc
+        if self._files is None:
+            self._files = FileServer()
+        base = self._files.url(sc.pop("dir"))
+        sc["collision"] = base + sc["collision"]
+        sc["vista"] = base + sc["vista"] if sc["vista"] else None
+        if sc["ground"]:
+            sc["ground"]["url"] = self._files.file_url(sc["ground"].pop("path"))
+        return sc
 
     def page_error(self, message: str) -> None:
         """A script error in the page, printed to the console (where the GUI was started)."""

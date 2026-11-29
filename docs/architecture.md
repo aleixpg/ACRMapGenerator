@@ -55,7 +55,8 @@ src/acr_map_generator/
   cli.py           command line
   gui/             desktop GUI (optional extra `gui`): app.py opens a pywebview window on web/index.html,
                    api.py is what the page calls (plain data in and out, errors as {"error": ...});
-                   web/ is plain HTML/CSS/JS with Leaflet vendored in web/vendor/ (no build step)
+                   web/ is plain HTML/CSS/JS with Leaflet and three.js vendored in web/vendor/ (no build step);
+                   files.py serves a Stage IR's files to the page's 3D view (127.0.0.1, registered folders only)
   preview.py       hillshade preview PNG
 scripts/blender_view_package.py   Blender viewer (runs inside Blender)
 stages/            stage definitions (+ _template.toml, CC BY-SA 4.0)
