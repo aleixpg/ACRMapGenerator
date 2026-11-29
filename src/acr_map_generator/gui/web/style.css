@@ -352,3 +352,20 @@ aside > section { flex: none; }
 #view-switch button { border: none; border-radius: 0; background: var(--panel); padding: 6px 14px; }
 #view-switch button + button { border-left: 1px solid var(--line); }
 #view-switch button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+/* step 2: which line the build uses, and pins */
+#view-note { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 660; max-width: min(720px, 80%);
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px;
+  font-size: 12px; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+#view-note.warn { border-color: var(--warn); }
+#view3d:not([hidden]) ~ #view-note { display: none; }
+.pin { width: 16px; height: 16px; background: #ff2fb4; border: 2px solid #fff; transform: rotate(45deg); box-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.pin.edit { cursor: move; outline: 2px solid #ff2fb4; outline-offset: 2px; }
+#map.pinning, #map.pinning .leaflet-interactive { cursor: crosshair; }
+.actions.tight { margin-top: 4px; align-items: center; }
+#build-checks button.on { background: #ff2fb4; border-color: #ff2fb4; color: #fff; }
+#build-checks .notice { color: var(--warn); font-size: 12px; margin: 4px 0; }
+.checks-list li { font-size: 12px; align-items: baseline; }
+.checks-list .tag { flex: none; font-size: 10px; font-weight: 700; padding: 0 4px; border-radius: 3px; background: var(--line); }
+.check-off .tag { background: #ff2fb4; color: #fff; }
+.check-low .tag { background: #f57c00; color: #fff; }
+.check-trees .tag { background: #2e7d32; color: #fff; }

@@ -27,6 +27,7 @@ from .core.stage import load_stage
 
 PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)\s*$")  # "  40/120", "  tile 3/8": the steps' download progress
 GRADE_BASE = 20.0  # m over which the grade is measured
+CHECK_OFF_M = 4.0  # m from the OSM road: a stretch worth checking when the point cloud shows no road there
 
 
 class Cancelled(Exception):
@@ -297,8 +298,75 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                     if cx["straight"] and cx["level"]:
                         start["plain_alternative"] = {**at(x), "check": _check_json(cx)}
                         break
+    # pins (hand corrections) on the line, and the stretches worth checking against the imagery
+    fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
+    pins = []
+    for pin in st.config.centreline.pins:
+        x, y = fwd.transform(pin.lon, pin.lat)
+        d = np.hypot(cl[:, 0] - x, cl[:, 1] - y)
+        i = int(d.argmin())
+        pins.append({"lat": pin.lat, "lon": pin.lon, "m": round(float(s[i]), 1), "off_m": round(float(d[i]), 1)})
+
+    def arr(key, default=0):
+        return np.array(props.get(key, np.full(n, default)), dtype=float)
+
+    offset, low_c, seen, trees = (
+        np.abs(arr("offset_m")),
+        arr("low_confidence") > 0,
+        arr("road_seen") > 0,
+        arr("under_trees") > 0,
+    )
+
+    def runs(mask, min_len):
+        out_, i = [], 0
+        while i < n:
+            if mask[i]:
+                j = i
+                while j < n and mask[j]:
+                    j += 1
+                if s[j - 1] - s[i] >= min_len:
+                    out_.append((i, j - 1))
+                i = j
+            else:
+                i += 1
+        return out_
+
+    checks = []
+    for kind, mask, min_len, text in (
+        (
+            "off",
+            (offset > CHECK_OFF_M) & ~seen,
+            20.0,
+            "{max:.0f} m beside the OpenStreetMap road, with no road seen in the point cloud",
+        ),
+        ("low", low_c, 30.0, "no clear road bed in the terrain"),
+        ("trees", trees, 100.0, "under trees: the line follows OpenStreetMap"),
+    ):
+        for i, j in runs(mask, min_len):
+            checks.append(
+                {
+                    "kind": kind,
+                    "from_m": round(float(s[i]), 1),
+                    "to_m": round(float(s[j]), 1),
+                    "text": text.format(max=float(offset[i : j + 1].max())),
+                    "coords": [[round(float(lon[k]), 7), round(float(lat[k]), 7)] for k in range(i, j + 1, 2)],
+                }
+            )
+    checks.sort(key=lambda c: c["from_m"])
+
+    # what the game gets: the Stage IR, if it was made from this centre line
+    steps = {r["step"]: r for r in out["status"]}
+    ir_paths = [q for q in _ir_paths(st) if q.exists()]
+    ir_time = max((q.stat().st_mtime for q in ir_paths), default=None)
     out.update(
         {
+            "centreline_time": path.stat().st_mtime,
+            "ir_time": ir_time,
+            "ir_current": bool(
+                ir_time and ir_time >= path.stat().st_mtime and steps.get("stage_ir", {}).get("state") == "ok"
+            ),
+            "pins": pins,
+            "checks": checks,
             "stats": {k: v for k, v in props.items() if not isinstance(v, list) or k == "elevation_m"},
             "structures": props.get("structures", []),
             "line": {
@@ -309,6 +377,8 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                 "width": np.round(2 * hw, 2).tolist(),
                 "grade": np.round(grade, 4).tolist(),
                 "low": [int(v) for v in props.get("low_confidence", np.zeros(n))],
+                "seen": [int(v) for v in props.get("road_seen", np.zeros(n))],
+                "trees": [int(v) for v in props.get("under_trees", np.zeros(n))],
             },
             "timing": timing,
             "start": start,
@@ -571,3 +641,24 @@ def pointcloud_view(stage_id: str) -> dict:
         "tiles": tiles,
         "stats": {k: meta.get(k) for k in ("open_km", "ground_points", "tiles", "requests", "bytes", "band_m", "res")},
     }
+
+
+def set_pins(stage_id: str, pins: list[dict]) -> Path:
+    """Write the stage file's [[centreline.pins]] ({lat, lon}); the next build's centre line passes through them."""
+    from .core.stage import STAGES_DIR, parse_stage
+    from .process.route_import import replace_blocks
+
+    path = STAGES_DIR / f"{stage_id}.toml"
+    text = path.read_text(encoding="utf-8")
+    block = ""
+    if pins:
+        block = "# Hand corrections to the LiDAR centre line (the app's step 2): the line passes through each pin.\n"
+        block += "".join(
+            f"[[centreline.pins]]\nlat = {float(p['lat']):.7f}\nlon = {float(p['lon']):.7f}\n\n" for p in pins
+        )
+    new = replace_blocks(text, {"centreline": block}).rstrip("\n") + "\n"
+    parse_stage(new, str(path))  # a broken file is never written
+    tmp = path.with_suffix(".toml.tmp")
+    tmp.write_text(new, encoding="utf-8", newline="\n")
+    tmp.replace(path)
+    return path

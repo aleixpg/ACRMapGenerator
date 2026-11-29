@@ -373,6 +373,14 @@ class Api:
         return ir_view(st.stage_id, variant)
 
     @_safe
+    def set_pins(self, key: str, pins: list) -> dict:
+        """The stage's centre line pins [{lat, lon}] (hand corrections), saved in its stage file; Build uses them."""
+        from ..builds import set_pins
+
+        st = self._session.stage(key)
+        return {"path": str(set_pins(st.stage_id, pins)), "pins": len(pins)}
+
+    @_safe
     def pointcloud_view(self, key: str) -> dict:
         """The point cloud's ground intensity along the open road, as map overlays (served locally)."""
         from ..builds import pointcloud_view

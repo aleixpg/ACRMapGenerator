@@ -268,8 +268,10 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (state.stepNo === 2) {
-    // the build view: B for the background, hold Space to see the map without the centre line
+    // the build view: B for the background, P to correct the line (pins), hold Space to see the map alone
     if (!e.repeat && k === "b") nextBase();
+    else if (!e.repeat && k === "p") togglePins();
+    else if (!e.repeat && k === "escape" && build.pinEdit) togglePins(false);
     else if (k === " ") {
       e.preventDefault();
       if (!peek) {

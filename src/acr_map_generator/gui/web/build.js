@@ -92,6 +92,11 @@ build.box = (() => {
 })();
 
 build.enter = function () {
+  // the Route step's map tools (route, marks, edit, line) do not apply here: B and D stay
+  for (const id of ["tool-route", "tool-marks", "tool-edit", "tool-line"]) {
+    const b = document.getElementById(id);
+    if (b) b.style.display = "none";
+  }
   $("view-switch").hidden = false;
   layersControl.getContainer().classList.add("step2");
   state.routeStale = true;
@@ -108,6 +113,13 @@ build.enter = function () {
   else showBuildNone();
 };
 build.leave = function () {
+  for (const id of ["tool-route", "tool-marks", "tool-edit", "tool-line"]) {
+    const b = document.getElementById(id);
+    if (b) b.style.display = "";
+  }
+  togglePins(false);
+  map.removeLayer(build.pinLayer);
+  $("view-note").hidden = true;
   $("view-switch").hidden = true;
   if (build.show === "3d") set3d(false);
   layersControl.getContainer().classList.remove("step2");
@@ -121,6 +133,10 @@ build.leave = function () {
 };
 
 function showBuildNone() {
+  togglePins(false);
+  build.pinLayer.clearLayers();
+  $("view-note").hidden = true;
+  $("build-checks").replaceChildren();
   if (build.show === "3d") set3d(true); // every stage
   build.view = null;
   build.layer.clearLayers();
@@ -177,6 +193,9 @@ function renderBuilt(v, fit) {
   renderStart(v);
   drawOverview(); // the selected stage: drawn here when built, else as drawn
   drawBuilt(v);
+  renderChecks(v);
+  drawPins(v);
+  viewNote(v);
   if (fit) {
     const pts = v.built ? v.line.lat.map((la, i) => [la, v.line.lon[i]]) : o.trace.map(ll);
     if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.08));
@@ -336,6 +355,7 @@ function applyShow() {
   if (build.show === "3d") set3d(true);
   else if (build.view) drawBuilt(build.view);
   else set3d(false);
+  viewNote(build.view);
 }
 
 function set3d(on) {
@@ -669,6 +689,7 @@ async function pollBuild() {
     setStatus(`${word} in ${j.seconds} s${errs.length ? `: ${errs.map(([k, v]) => `${k}: ${v}`).join("; ")}` : ""}`);
     $("build-errors").replaceChildren(...errs.map(([k, v]) => el("div", { textContent: `${k}: ${v}` })));
     await refreshStates();
+    if (j.state === "done") build.pinsPending = false;
     if (state.stepNo === 2 && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
   }
 }
@@ -869,3 +890,129 @@ async function drawPointcloud(v) {
   );
   $("legend").hidden = false;
 }
+
+// --- which line is the game's, and hand corrections (pins) in every map view ---
+// The coloured (or yellow) LiDAR centre line is the road the build uses; the Stage IR and the 3D view show what the
+// last build made from it. Pins: points the centre line must pass through, for stretches the automatic search gets
+// wrong (a road under trees, a field beside the road). They live in the stage file; Build applies them.
+build.pinEdit = false;
+build.pinLayer = L.layerGroup();
+
+function viewNote(v) {
+  const box = $("view-note");
+  if (!v || !v.built || build.show === "3d") {
+    box.hidden = true;
+    return;
+  }
+  const what = {
+    centreline: "The coloured line is the road the build uses (LiDAR centre line).",
+    pointcloud: "The yellow line is the road the build uses (LiDAR centre line).",
+    ir: "This is what the game gets (Stage IR), made by the last build.",
+  }[build.show];
+  const parts = [what];
+  if (!v.ir_current) {
+    parts.push(build.show === "ir" ? "It is older than the current centre line: Build to update it." : "The game files were made from an older line: Build to update them.");
+  }
+  if (build.pinsPending) parts.push("Pins changed: Build to apply them.");
+  box.textContent = parts.join(" ");
+  box.classList.toggle("warn", !v.ir_current || build.pinsPending);
+  box.hidden = false;
+}
+
+function renderChecks(v) {
+  const box = $("build-checks");
+  if (!v.built) {
+    box.replaceChildren();
+    return;
+  }
+  const n = v.pins.length;
+  const head = el(
+    "div",
+    { className: "actions tight" },
+    el("button", { id: "pin-edit", className: build.pinEdit ? "on" : "", textContent: build.pinEdit ? "Done" : "Correct the line (P)", title: "Click the map where the road really is: the centre line will pass there. Drag a pin to move it, right-click to delete. Works in every map view." }),
+    el("span", { className: "muted", textContent: n ? `${n} pin${n > 1 ? "s" : ""}` : "no pins" })
+  );
+  const kids = [head];
+  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Click where the road is (aerial or point cloud view helps). Build to apply." }));
+  const label = { off: "off OSM", low: "no road bed", trees: "under trees" };
+  if (v.checks.length) {
+    kids.push(
+      el(
+        "ol",
+        { className: "list checks-list" },
+        ...v.checks.map((c) => {
+          const li = el(
+            "li",
+            { className: `where check-${c.kind}`, title: "Show on the map" },
+            el("span", { className: "km", textContent: `${(c.from_m / 1000).toFixed(2)}` }),
+            el("span", { className: "tag", textContent: label[c.kind] }),
+            el("span", { textContent: c.text })
+          );
+          li.onclick = () => showCheck(c);
+          return li;
+        })
+      )
+    );
+  } else kids.push(el("div", { className: "muted", textContent: "Nothing to check: the line stays with the road everywhere." }));
+  box.replaceChildren(...kids);
+  $("pin-edit").onclick = () => togglePins();
+}
+
+function showCheck(c) {
+  const pts = c.coords.map(ll);
+  if (!pts.length) return;
+  const hl = L.polyline(pts, { color: "#ff2fb4", weight: 14, opacity: 0.45, interactive: false }).addTo(build.pinLayer);
+  setTimeout(() => build.pinLayer.removeLayer(hl), 2500);
+  map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 18 });
+}
+
+function drawPins(v) {
+  build.pinLayer.clearLayers();
+  if (!build.pinLayer._map) build.pinLayer.addTo(map);
+  if (!v || !v.built) return;
+  v.pins.forEach((p, i) => {
+    const m = L.marker([p.lat, p.lon], {
+      draggable: build.pinEdit,
+      zIndexOffset: 2000,
+      icon: L.divIcon({ className: "", html: `<div class="pin${build.pinEdit ? " edit" : ""}"></div>`, iconSize: [16, 16], iconAnchor: [8, 8] }),
+    }).bindTooltip(`pin ${i + 1} · the line passes here (${p.off_m} m from it now)${build.pinEdit ? "<br>drag to move, right-click to delete" : ""}`, { direction: "top", className: "mark-label" });
+    if (build.pinEdit) {
+      m.on("dragend", () => {
+        const q = m.getLatLng();
+        savePins(v.pins.map((x, k) => (k === i ? { lat: q.lat, lon: q.lng } : x)));
+      });
+      m.on("contextmenu", (e) => {
+        L.DomEvent.preventDefault(e.originalEvent);
+        savePins(v.pins.filter((_, k) => k !== i));
+      });
+    }
+    m.addTo(build.pinLayer);
+  });
+}
+
+async function savePins(pins) {
+  const o = state.stage;
+  if (!o) return;
+  try {
+    await api("set_pins", o.label, pins.map((p) => ({ lat: p.lat, lon: p.lon })));
+    build.pinsPending = true;
+    await loadBuilt(o, false);
+    setStatus(`${shown(o)}: ${pins.length} pin${pins.length === 1 ? "" : "s"} saved in the stage file · Build to apply`);
+  } catch (e) {
+    reportError(e.message);
+  }
+}
+
+function togglePins(on) {
+  build.pinEdit = on === undefined ? !build.pinEdit : on;
+  $("map").classList.toggle("pinning", build.pinEdit);
+  if (build.view) {
+    renderChecks(build.view);
+    drawPins(build.view);
+  }
+}
+
+map.on("click", (e) => {
+  if (state.stepNo !== 2 || !build.pinEdit || build.show === "3d" || !build.view || !build.view.built) return;
+  savePins([...build.view.pins, { lat: e.latlng.lat, lon: e.latlng.lng }]);
+});

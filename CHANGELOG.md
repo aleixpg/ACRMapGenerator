@@ -71,6 +71,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   bundled (MIT). With no stage selected, 3D shows every built stage of the file together.
 - GUI step 2, Point cloud view: the ground intensity along the open road over the map, with the LiDAR centre line
   and the OSM road, to see where the road really is.
+- GUI step 2, Line: the stretches worth checking (off OSM with no road seen, no road bed, under trees; click to see
+  them) and "Correct the line" (P): pins placed, dragged and deleted on the map in every 2D view, saved in the stage
+  file, applied by Build. A note over the map says which line the build uses and when the game files (Stage IR) are
+  older than it. The Route step's map tools (R, M, E, L) are hidden in step 2.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).
@@ -120,6 +124,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (HTTP ranges, 1 request per second, cached) and keeps the ground intensity in 0.5 m tiles; the search favours a
   road-wide strip darker or lighter than both sides. La Fauge SS1: 14.3 % → 2.9 % of the line more than 4 m off OSM;
   the field of issue #17 is fixed. lazrs (MIT) is a new dependency.
+- Centre line pins: `[[centreline.pins]]` in the stage file (hand corrections) make the centre line pass through
+  each pin.
 - Start rule: a `start` placemark is used where it is, with a warning when the road there is not straight, level
   and wide (the build used to move it forward, and failed when no such spot came within 1 km). Without a placemark
   the start still moves to the first plain spot. Wide now means 4.5 m (was 5 m).
