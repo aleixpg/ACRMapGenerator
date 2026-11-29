@@ -1062,6 +1062,11 @@ def check_waypoints(a: RouteAnalysis) -> None:
         raise RouteImportError("the written waypoints do not reproduce the matched route (rounding?)")
 
 
+def package_id(stage_id: str) -> str:
+    """The [export.package] id ([A-Za-z0-9]+) for a stage id: "fr_la_fauge_ss1" -> "FrLaFaugeSs1"."""
+    return "".join(p[:1].upper() + p[1:] for p in re.split(r"[^A-Za-z0-9]+", stage_id) if p) or "Stage"
+
+
 def stage_text(
     a: RouteAnalysis,
     text: str,
@@ -1111,6 +1116,8 @@ def stage_text(
             new_text = set_keys(new_text, "event", {"code": code})
     if created and location:
         new_text = set_keys(new_text, "location", location)
+    if re.search(r'(?m)^\[export\.package\]\s*\nid = "TODO"', new_text):  # the template's: named after the stage
+        new_text = set_keys(new_text, "export.package", {"id": package_id(path.stem)})
     if created and a.crs != "EPSG:2154":
         new_text = re.sub(r'(?m)^crs = "EPSG:2154"', f'crs = "{a.crs}"', new_text, count=1)
 
