@@ -14,9 +14,11 @@
     <span class="link"></span>
     <button data-step="2" class="step" title="Terrain, centre line and Stage IR from LiDAR and imagery (Ctrl+2)"><span class="n">2</span>Build</button>
     <span class="link"></span>
-    <button data-step="3" class="step" title="Menu images, descriptions and pace notes (Ctrl+3)"><span class="n">3</span>Menu &amp; notes</button>
+    <button data-step="3" class="step" title="The co-driver's calls, from the LiDAR centre line, edited on the map (Ctrl+3)"><span class="n">3</span>Pacenotes</button>
     <span class="link"></span>
-    <button data-step="4" class="step" title="Build the ACR mod and install it (Ctrl+4)"><span class="n">4</span>Install</button>
+    <button data-step="4" class="step" title="Menu images, descriptions and credits (Ctrl+4)"><span class="n">4</span>Menu</button>
+    <span class="link"></span>
+    <button data-step="5" class="step" title="Build the ACR mod and install it (Ctrl+5)"><span class="n">5</span>Install</button>
   </nav>
   <div class="app-id">
     <span id="app-name">ACR Map Generator</span>
@@ -34,8 +36,9 @@
     <button id="show-all" title="Every stage on the map" disabled>Show all</button>
   </div>
   <div class="toolbar" data-step="2" hidden><span class="muted">Build: coming next</span></div>
-  <div class="toolbar" data-step="3" hidden><span class="muted">Menu &amp; notes: coming later</span></div>
-  <div class="toolbar" data-step="4" hidden><span class="muted">Install: coming later</span></div>
+  <div class="toolbar" data-step="3" hidden><span class="muted">Pacenotes: coming later</span></div>
+  <div class="toolbar" data-step="4" hidden><span class="muted">Menu: coming later</span></div>
+  <div class="toolbar" data-step="5" hidden><span class="muted">Install: coming later</span></div>
   <span id="file" class="muted">KML, KMZ, GPX or GeoJSON: one file is a location, one folder a stage</span>
 </header>
 <main>
@@ -118,12 +121,23 @@
         <p class="muted">Until then: <code>uv run acr-map-generator build &lt;stage id&gt;</code></p>
       </div>
       <div class="step-card" data-step="3" hidden>
-        <h2>3 · Menu &amp; notes</h2>
-        <p>What the game shows: the location's logo and tile, each stage's artwork, descriptions and credits, and
-        the pace notes.</p>
+        <h2>3 · Pacenotes</h2>
+        <p>The co-driver's calls on the map, made from the LiDAR centre line of step 2 (corner grades need its
+        smooth shape; OpenStreetMap's road is too coarse for them).</p>
+        <ul>
+          <li>Every call along the route; a click on a corner changes its grade or removes it.</li>
+          <li>Calls only a person can give, put on the map: caution, don't cut, jump, over crest, narrows.</li>
+          <li>Surface calls ("on asphalt") from the surface placemarks.</li>
+          <li>The changes are kept in the stage file, so a new build keeps them.</li>
+        </ul>
       </div>
       <div class="step-card" data-step="4" hidden>
-        <h2>4 · Install</h2>
+        <h2>4 · Menu</h2>
+        <p>What the game's menus show: the location's logo and tile, each stage's artwork, descriptions and the
+        credits.</p>
+      </div>
+      <div class="step-card" data-step="5" hidden>
+        <h2>5 · Install</h2>
         <p>Build the ACR mod from the Stage IRs with the bundled builder, install it next to the game's other
         stage mods, and see what is installed.</p>
         <p class="muted">Until then: the builder's scripts (README, "Building into ACR").</p>

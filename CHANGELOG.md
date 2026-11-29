@@ -47,7 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (`author`, `author_email`, `author_url`).
 - GUI: the app's name and version, a GitHub link (opened in the system browser) and an About box (author,
   repository, licences, data credits) at the top right; a toolbar; a status bar.
-- GUI steps: 1 Route, 2 Build, 3 Menu & notes, 4 Install on the top line (Ctrl+1–4), each with its own toolbar
+- GUI steps: 1 Route, 2 Build, 3 Pacenotes, 4 Menu, 5 Install on the top line (Ctrl+1–5), each with its own toolbar
   below; the stage tree stays. Only Route is there yet; the others say what they will do.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).

@@ -249,7 +249,7 @@ document.addEventListener("keydown", (e) => {
     undoEdit();
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && ["1", "2", "3", "4"].includes(e.key)) {
+  if ((e.ctrlKey || e.metaKey) && ["1", "2", "3", "4", "5"].includes(e.key)) {
     e.preventDefault();
     setStep(+e.key);
     return;
@@ -1684,7 +1684,8 @@ async function reloadStages(select) {
   matchAll();
 }
 
-// --- steps: 1 Route, 2 Build, 3 Menu & notes, 4 Install; the stage tree stays, the toolbar and the main view change ---
+// --- steps: 1 Route, 2 Build, 3 Pacenotes, 4 Menu, 5 Install; the stage tree stays, the toolbar and the main view
+// change ---
 function setStep(n) {
   if (n !== 1) {
     if (drawing.on) drawing.cancel();
