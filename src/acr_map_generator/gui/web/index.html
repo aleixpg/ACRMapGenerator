@@ -9,22 +9,21 @@
 </head>
 <body>
 <header>
-  <button id="open" class="primary">Open route file…</button>
+  <div class="toolbar">
+    <button id="open" class="primary" title="Open a route file (KML, KMZ, GPX, GeoJSON)">Open…</button>
+    <button id="save" title="Save the edits into the open file (Ctrl+S); the first time, the file as it was is kept as .bak" disabled>Save</button>
+    <button id="save-as" title="Save the route file with the edits as a new file" disabled>Save as…</button>
+    <span class="sep"></span>
+    <button id="new-stage" title="Draw a new stage on the map (N)" disabled>New stage</button>
+    <button id="show-all" title="Every stage on the map" disabled>Show all</button>
+  </div>
   <span id="file" class="muted">KML, KMZ, GPX or GeoJSON: one file is a location, one folder a stage</span>
   <span id="status"></span>
 </header>
 <main>
   <aside id="aside">
     <section id="tree-box" hidden>
-      <div class="tree-head">
-        <h3>Stages</h3>
-        <span>
-          <button id="new-stage" title="Draw a new stage on the map (N)">New stage</button>
-          <button id="save" title="Save the edits into the open file (Ctrl+S); the first time, the file as it was is kept as .bak" disabled>Save</button>
-          <button id="save-as" title="Save the route file with the edits as a new file">Save as…</button>
-          <button id="show-all" title="Every stage on the map">Show all</button>
-        </span>
-      </div>
+      <h3>Stages</h3>
       <div class="row colour-row">
         <label title="Draw every stage in one colour (a view setting, not saved in the file)"><input type="checkbox" id="one-colour" checked> One colour</label>
         <input type="color" id="uniform-colour" value="#fbc02d" title="The colour of every stage">

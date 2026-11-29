@@ -202,3 +202,16 @@ input.rename { font: inherit; font-weight: 600; width: 100%; min-width: 0; paddi
 
 /* the stage file preview takes its own room: the map (and its controls) end where it starts */
 #map-wrap:has(#toml-panel:not([hidden])) #map { right: min(560px, 60%); }
+
+/* the toolbar: file actions, then the stage ones */
+.toolbar { display: flex; align-items: center; gap: 6px; }
+.toolbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+header #file { margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+header #status { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* the log stays at the bottom of the side panel, however little is above it */
+aside { display: flex; flex-direction: column; }
+#log-box { margin-top: auto; position: sticky; bottom: 0; background: var(--panel); padding-top: 4px;
+  border-top: 1px solid var(--line); }
+#log-box h4 { margin-top: 6px; }
+aside > section { flex: none; }
