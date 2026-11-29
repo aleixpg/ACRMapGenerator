@@ -42,6 +42,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Stage places: a stage folder may be named with the stage code only and give the place in its description
   (folder `SS1`, description `Maurines`). The GUI shows the code in bold and the place light, edits the place in the
   stage panel (saved as the folder's description), and asks a new stage for its code and place.
+- Route file author: a name or nickname, and optionally an email and a website, edited in the GUI's location
+  panel; saved as the KML document's `atom:author` / `atom:link` and written into the stage files' `[source]`
+  (`author`, `author_email`, `author_url`).
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).

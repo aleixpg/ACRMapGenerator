@@ -714,12 +714,17 @@ function showLocation() {
   if (!f) return;
   $("loc-name").value = f.location.name || "";
   $("loc-desc").value = f.description || "";
+  const a = f.author || {};
+  $("author-name").value = a.name || "";
+  $("author-email").value = a.email || "";
+  $("author-url").value = a.url || "";
   $("loc-meta").textContent = `id ${f.location.id}` + (f.location.country ? ` · country ${f.location.country} (from the position)` : " · country: set in the stage files");
   $("location-edit").hidden = false;
 }
 
 async function applyLocation() {
   try {
+    await api("edit_author", $("author-name").value, $("author-email").value, $("author-url").value);
     const r = await api("edit_location", $("loc-name").value, $("loc-desc").value);
     state.file = r.file;
     await reloadStages(null); // the stage ids follow the name
