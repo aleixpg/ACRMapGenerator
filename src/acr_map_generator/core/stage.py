@@ -136,6 +136,18 @@ class Timing(_Strict):
         return v
 
 
+class CentrelinePin(_Strict):
+    """A point the LiDAR centre line must pass through: a hand correction where the automatic search is wrong."""
+
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    note: str = ""
+
+
+class CentrelineConfig(_Strict):
+    pins: list[CentrelinePin] = []
+
+
 class TerrainConfig(_Strict):
     crs: str = Field(default="EPSG:2154", pattern=r"^EPSG:\d+$")
     resolution: float = Field(default=1.0, gt=0)  # base DTM cell size (m)
@@ -182,6 +194,7 @@ class StageConfig(_Strict):
     route: RouteConfig
     timing: Timing = Timing()
     terrain: TerrainConfig = TerrainConfig()
+    centreline: CentrelineConfig = CentrelineConfig()  # hand corrections to the LiDAR centre line
     links: list[Link] = []  # reference pages, carried into the exports
     notes: str = ""  # free text about the real stage; never used for geometry
     export: ExportConfig = ExportConfig()

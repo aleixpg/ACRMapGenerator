@@ -211,6 +211,20 @@ A `start` is used where it is; the build warns when the road there is not straig
 With a `start`, the whole road from the line start is kept. Without one, 80 m of run-up are kept. With a `stop`, the
 whole road to the line end is kept; without one, 150 m after the finish.
 
+### `[[centreline.pins]]` (optional, written by the app)
+
+Hand corrections to the LiDAR centre line, for stretches the automatic search gets wrong (a road under trees, a
+field beside the road). The centre line passes through each pin:
+
+```toml
+[[centreline.pins]]
+lat = 44.8850860
+lon = 3.0860593
+```
+
+A pin further than 30 m from the OSM route is ignored, and one more than 12 m beside it is pulled in to 12 m (draw
+the route there instead). The app's step 2 places them ("Correct the line", P); `import-route` keeps them.
+
 ### `[terrain]`, `[[links]]`, `[export]`
 
 | Table | |

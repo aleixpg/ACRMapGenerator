@@ -47,6 +47,12 @@ the share of the centreline more than 4 m from OSM went from 14.3 % to 2.9 %, an
 line moved from 6.3 m off onto the asphalt (0.7 m from OSM). The road showed in the intensity on 54 % of SS1; under
 trees there are too few ground points (0.2 per m² against 26 in the open).
 
+**Pins.** Where neither source settles it (a road under trees, gravel next to dry grass), the stage file can hold
+`[[centreline.pins]]`: points the centre line must pass through. The search fixes the line at each pin and keeps
+its usual smoothness between them; around a pin the under-trees limit is lifted so the line can reach it. The app
+lists the stretches worth a look (more than 4 m off OSM with no road in the point cloud, no road bed, under trees)
+and places pins on the map.
+
 ## Road profile: planar deck
 
 The road surface is a plane per cross-section: **centre height + crossfall × lateral offset**.

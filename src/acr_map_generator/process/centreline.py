@@ -58,6 +58,10 @@ COVERED_PRIOR = 1.0  # cost at |offset| = COVERED_HALF under trees (vs PRIOR at 
 INT_SIDE = (1.5, 4.5)  # m beyond the window's edges: the sides
 INT_MIN_SHARE = 0.5  # share of cells with ground points needed in the window and in each side
 INT_CAP = 0.3  # relative contrast that earns the full bonus
+# Hand corrections ([[centreline.pins]] in the stage file): the line passes through each pin. Around a pin the
+# under-trees limit is lifted, so the line can reach it.
+PIN_MAX_FROM_GUIDE = 30.0  # m: a pin further than this from the OSM guide is ignored (move the route instead)
+PIN_REACH = 40.0  # m along the road around a pin where the under-trees limit does not apply
 K_INT = 0.3  # the full bonus, in cost units (a flat window costs ~0.05, PRIOR at HALF is 0.15)
 HALF_DEFAULT = 2.75  # m per side when no edge is found on either side
 WIDTH_WINDOW = 21.0  # m along the road for the low-percentile filter
@@ -163,6 +167,29 @@ def _intensity_bonus(inten: np.ndarray) -> np.ndarray:
     return np.where(ok, np.clip(c / INT_CAP, 0, 1), 0.0)
 
 
+def _pins(stage: Stage, base: np.ndarray, nrm: np.ndarray, offs: np.ndarray) -> list[tuple[int, int]]:
+    """Each usable pin as (cross-section, offset column); pins beyond the search are clamped to it, with a note."""
+    pins = stage.config.centreline.pins
+    if not pins:
+        return []
+    from pyproj import Transformer
+
+    fwd = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
+    out = []
+    for k, pin in enumerate(pins):
+        x, y = fwd.transform(pin.lon, pin.lat)
+        d = np.hypot(base[:, 0] - x, base[:, 1] - y)
+        i = int(d.argmin())
+        if d[i] > PIN_MAX_FROM_GUIDE:
+            print(f"  pin {k + 1}: {d[i]:.0f} m from the route, ignored (more than {PIN_MAX_FROM_GUIDE:.0f} m)")
+            continue
+        o = float(np.dot([x - base[i, 0], y - base[i, 1]], nrm[i]))
+        if abs(o) > HALF:
+            print(f"  pin {k + 1}: {abs(o):.1f} m beside the route, the search reaches {HALF:.0f} m: clamped")
+        out.append((i, int(np.abs(offs - np.clip(o, -HALF, HALF)).argmin())))
+    return out
+
+
 def _viterbi(cost: np.ndarray, offs: np.ndarray) -> np.ndarray:
     n, m = cost.shape
     dj = offs[None, :] - offs[:, None]
@@ -258,6 +285,10 @@ def extract_centreline(stage: Stage) -> Path:
 
     cost, slope = _window_costs(z, offs)
     covered = covered_along(stage.area, base, nrm, STEP)
+    pins = _pins(stage, base, nrm, offs)
+    reach = int(round(PIN_REACH / STEP))
+    for i, _ in pins:
+        covered[max(0, i - reach) : i + reach + 1] = False
     seen = np.zeros(len(base), dtype=bool)
     intensity = load_tiles(stage.area, "pointcloud")
     if intensity is not None:
@@ -270,6 +301,10 @@ def extract_centreline(stage: Stage) -> Path:
         covered &= np.isfinite(cost[:, ~far]).any(axis=1)  # keep a choice in every cross-section
         cost[np.ix_(covered, far)] = np.inf
         cost[covered] += COVERED_PRIOR * (offs / COVERED_HALF) ** 2
+    for i, j in pins:  # the line passes through each pin
+        keep = cost[i, j] if np.isfinite(cost[i, j]) else 0.0
+        cost[i] = np.inf
+        cost[i, j] = keep
     path = _viterbi(cost, offs)
     off = offs[path]
     best_slope = slope[np.arange(len(path)), path]
@@ -312,6 +347,7 @@ def extract_centreline(stage: Stage) -> Path:
         "low_confidence_pct": round(float(low.mean() * 100), 1),
         "under_trees_pct": round(float(covered.mean() * 100), 1),
         "road_seen_pct": round(float(seen.mean() * 100), 1),
+        "pins": len(pins),
         "elevation_m": [round(float(zc.min()), 1), round(float(zc.max()), 1)],
         "start_elevation_m": round(float(zc[0]), 1),
         "finish_elevation_m": round(float(zc[-1]), 1),

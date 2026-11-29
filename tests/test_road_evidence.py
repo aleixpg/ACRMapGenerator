@@ -38,3 +38,21 @@ def test_no_points_no_bonus():
     # half the window without ground points: not enough to judge
     offs, inten = _grid(lambda o: np.where(np.abs(o) <= 2.0, np.nan, 1200.0))
     assert c._intensity_bonus(inten)[0, np.argmin(np.abs(offs))] == 0.0
+
+
+def test_pins_round_trip(tmp_path, monkeypatch):
+    import shutil
+    from pathlib import Path
+
+    from acr_map_generator import builds
+    from acr_map_generator.core import stage as stage_mod
+
+    src = Path(__file__).resolve().parents[1] / "stages" / "lozere_maurines.toml"
+    shutil.copy(src, tmp_path / "t.toml")
+    before = (tmp_path / "t.toml").read_text(encoding="utf-8")
+    monkeypatch.setattr(stage_mod, "STAGES_DIR", tmp_path)
+    builds.set_pins("t", [{"lat": 44.87, "lon": 3.09}, {"lat": 44.871, "lon": 3.091}])
+    cfg = stage_mod.parse_stage((tmp_path / "t.toml").read_text(encoding="utf-8"), "t.toml")
+    assert [(p.lat, p.lon) for p in cfg.centreline.pins] == [(44.87, 3.09), (44.871, 3.091)]
+    builds.set_pins("t", [])  # no pins: the file is as it was
+    assert (tmp_path / "t.toml").read_text(encoding="utf-8") == before
