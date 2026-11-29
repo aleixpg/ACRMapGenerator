@@ -8,8 +8,24 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="topbar">
+  <nav id="steps" aria-label="Steps">
+    <button data-step="1" class="step on" title="Draw and mark the route of each stage (Ctrl+1)"><span class="n">1</span>Route</button>
+    <span class="link"></span>
+    <button data-step="2" class="step" title="Terrain, centre line and Stage IR from LiDAR and imagery (Ctrl+2)"><span class="n">2</span>Build</button>
+    <span class="link"></span>
+    <button data-step="3" class="step" title="Menu images, descriptions and pace notes (Ctrl+3)"><span class="n">3</span>Menu &amp; notes</button>
+    <span class="link"></span>
+    <button data-step="4" class="step" title="Build the ACR mod and install it (Ctrl+4)"><span class="n">4</span>Install</button>
+  </nav>
+  <div class="app-id">
+    <span id="app-name">ACR Map Generator</span>
+    <a href="#" id="app-github" title="The project on GitHub">GitHub</a>
+    <button id="about" title="About this app">About</button>
+  </div>
+</div>
 <header>
-  <div class="toolbar">
+  <div class="toolbar" data-step="1">
     <button id="open" class="primary" title="Open a route file (KML, KMZ, GPX, GeoJSON)">Open…</button>
     <button id="save" title="Save the edits into the open file (Ctrl+S); the first time, the file as it was is kept as .bak" disabled>Save</button>
     <button id="save-as" title="Save the route file with the edits as a new file" disabled>Save as…</button>
@@ -17,12 +33,10 @@
     <button id="new-stage" title="Draw a new stage on the map (N)" disabled>New stage</button>
     <button id="show-all" title="Every stage on the map" disabled>Show all</button>
   </div>
+  <div class="toolbar" data-step="2" hidden><span class="muted">Build: coming next</span></div>
+  <div class="toolbar" data-step="3" hidden><span class="muted">Menu &amp; notes: coming later</span></div>
+  <div class="toolbar" data-step="4" hidden><span class="muted">Install: coming later</span></div>
   <span id="file" class="muted">KML, KMZ, GPX or GeoJSON: one file is a location, one folder a stage</span>
-  <div class="app-id">
-    <span id="app-name">ACR Map Generator</span>
-    <a href="#" id="app-github" title="The project on GitHub">GitHub</a>
-    <button id="about" title="About this app">About</button>
-  </div>
 </header>
 <main>
   <aside id="aside">
@@ -90,6 +104,31 @@
   <div id="splitter" title="Drag to resize"></div>
   <div id="map-wrap">
     <div id="map"></div>
+    <div id="step-pane" hidden>
+      <div class="step-card" data-step="2" hidden>
+        <h2>2 · Build</h2>
+        <p>For each stage: download the LiDAR terrain and the aerial imagery, find the road's centre line, make the
+        terrain mesh and the Stage IR.</p>
+        <ul>
+          <li>Progress of every step, with what it downloads.</li>
+          <li>On the map: the measured road width and slope along the route, and where the start really goes (a
+          straight, level, wide enough stretch).</li>
+          <li>The stage's elevation profile.</li>
+        </ul>
+        <p class="muted">Until then: <code>uv run acr-map-generator build &lt;stage id&gt;</code></p>
+      </div>
+      <div class="step-card" data-step="3" hidden>
+        <h2>3 · Menu &amp; notes</h2>
+        <p>What the game shows: the location's logo and tile, each stage's artwork, descriptions and credits, and
+        the pace notes.</p>
+      </div>
+      <div class="step-card" data-step="4" hidden>
+        <h2>4 · Install</h2>
+        <p>Build the ACR mod from the Stage IRs with the bundled builder, install it next to the game's other
+        stage mods, and see what is installed.</p>
+        <p class="muted">Until then: the builder's scripts (README, "Building into ACR").</p>
+      </div>
+    </div>
     <div id="legend" hidden></div>
     <div id="toml-panel" hidden>
       <div class="toml-head"><span id="toml-name"></span><button id="close-toml">Close</button></div>

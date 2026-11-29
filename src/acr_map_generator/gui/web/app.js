@@ -249,6 +249,11 @@ document.addEventListener("keydown", (e) => {
     undoEdit();
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && ["1", "2", "3", "4"].includes(e.key)) {
+    e.preventDefault();
+    setStep(+e.key);
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
     saveFile();
@@ -260,6 +265,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (inField || e.ctrlKey || e.altKey || e.metaKey) return;
+  if ((state.stepNo || 1) !== 1) return; // the map's keys belong to step 1
   const k = e.key.toLowerCase();
   if (k === " ") {
     e.preventDefault();
@@ -1678,6 +1684,24 @@ async function reloadStages(select) {
   matchAll();
 }
 
+// --- steps: 1 Route, 2 Build, 3 Menu & notes, 4 Install; the stage tree stays, the toolbar and the main view change ---
+function setStep(n) {
+  if (n !== 1) {
+    if (drawing.on) drawing.cancel();
+    if (drawing.on) return; // kept: the user did not want to throw the line away
+    if (state.edit) toggleEdit(false);
+    if (state.lineEdit) toggleLine(false);
+    if (measure.on) measure.finish();
+  }
+  state.stepNo = n;
+  for (const b of document.querySelectorAll("#steps .step")) b.classList.toggle("on", +b.dataset.step === n);
+  for (const el of document.querySelectorAll("header .toolbar")) el.hidden = +el.dataset.step !== n;
+  for (const el of document.querySelectorAll("#step-pane .step-card")) el.hidden = +el.dataset.step !== n;
+  $("step-pane").hidden = n === 1;
+  for (const id of ["map", "legend"]) $(id).style.visibility = n === 1 ? "" : "hidden";
+  if (n === 1) map.invalidateSize();
+}
+
 // --- wiring ---
 window.addEventListener("pywebviewready", async () => {
   state.info = await api("info");
@@ -1694,6 +1718,7 @@ window.addEventListener("pywebviewready", async () => {
     }
   };
   $("show-all").onclick = showAll;
+  for (const b of document.querySelectorAll("#steps .step")) b.onclick = () => setStep(+b.dataset.step);
   // the app's name, version, links and the About box
   const app = state.info.app || {};
   const repo = app.repository || "https://github.com/icq4ever/ACRMapGenerator";

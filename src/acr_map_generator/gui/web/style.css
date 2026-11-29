@@ -237,3 +237,25 @@ aside > section { flex: none; }
 .about dt { color: var(--muted); }
 .about dd { margin: 0; }
 .about .small { font-size: 11px; }
+
+/* the top line: the steps, and the app at the right */
+#topbar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--bg);
+  border-bottom: 1px solid var(--line); }
+#steps { display: flex; align-items: center; gap: 4px; }
+#steps .step { display: flex; align-items: center; gap: 6px; border: 1px solid transparent; background: none;
+  color: var(--muted); padding: 4px 12px 4px 6px; border-radius: 16px; }
+#steps .step .n { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+  border-radius: 50%; background: var(--line); color: var(--text); font-size: 11px; font-weight: 700; }
+#steps .step:hover { color: var(--text); border-color: var(--line); }
+#steps .step.on { color: var(--text); background: var(--sel); border-color: var(--accent); font-weight: 600; }
+#steps .step.on .n { background: var(--accent); color: var(--accent-text); }
+/* the step's own view, over the map's place */
+#step-pane { position: absolute; inset: 0; overflow: auto; background: var(--bg); display: flex; align-items: flex-start;
+  justify-content: center; padding: 40px 20px; z-index: 700; }
+.step-card { max-width: 640px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 26px; }
+.step-card h2 { margin-top: 0; }
+.step-card code { font-size: 12px; }
+/* steps joined by a line: 1 ── 2 ── 3 ── 4 */
+#steps { gap: 0; }
+#steps .link { width: 36px; height: 2px; background: var(--line); flex: none; }
+#steps .step { padding: 4px 10px 4px 4px; }
