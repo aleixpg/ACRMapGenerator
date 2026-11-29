@@ -427,13 +427,15 @@ function drawCentre(v) {
         .addTo(build.layer);
     }
   }
-  L.polyline(pts, { color: "#111", weight: 10, opacity: 0.55, interactive: false }).addTo(build.layer);
+  // the computed centre line: hidden while the line is drawn by hand (the pink curve is the line then)
+  const clg = build.pinEdit ? L.layerGroup() : build.layer;
+  L.polyline(pts, { color: "#111", weight: 10, opacity: 0.55, interactive: false }).addTo(clg);
   const b = bins();
   let a = 0;
   for (let i = 1; i <= pts.length; i++) {
     const k = binOf(valueAt(L_, a));
     if (i === pts.length || binOf(valueAt(L_, i)) !== k) {
-      L.polyline(pts.slice(a, Math.min(i + 1, pts.length)), { color: b[k].color, weight: 6, opacity: 1, interactive: false }).addTo(build.layer);
+      L.polyline(pts.slice(a, Math.min(i + 1, pts.length)), { color: b[k].color, weight: 6, opacity: 1, interactive: false }).addTo(clg);
       a = i;
     }
   }
@@ -875,7 +877,7 @@ async function drawPointcloud(v) {
   if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(g);
   if (v.built) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
-    L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("LiDAR centre line", { sticky: true }).addTo(g);
+    if (!build.pinEdit) L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("LiDAR centre line", { sticky: true }).addTo(g);
   }
   const s = pc.stats || {};
   $("legend").replaceChildren(
@@ -1215,6 +1217,7 @@ function togglePins(on) {
   build.verts = []; // a fresh vertex list each time editing starts
   $("map").classList.toggle("pinning", build.pinEdit);
   if (build.view) {
+    if (build.show !== "3d") drawBuilt(build.view);
     renderChecks(build.view);
     drawPins(build.view);
   }
