@@ -259,3 +259,54 @@ aside > section { flex: none; }
 #steps { gap: 0; }
 #steps .link { width: 36px; height: 2px; background: var(--line); flex: none; }
 #steps .step { padding: 4px 10px 4px 4px; }
+
+/* step 2: build */
+.row.tight { margin: 0; gap: 4px; font-size: 13px; }
+#build-progress { margin: 8px 0; }
+#build-progress .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+#build-progress .bar span { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+#build-progress .bar span.indeterminate { width: 100%; opacity: .5; animation: pulse 1.2s ease-in-out infinite; }
+#build-progress-text { font-size: 12px; }
+#build-errors div, #build-box .error { color: var(--error); margin: 6px 0; }
+#build-box .ok { color: #2e9d47; }
+.steps li { align-items: center; }
+.steps .sicon { width: 16px; flex: none; text-align: center; font-weight: 700; }
+.steps .sname { width: 76px; flex: none; }
+.steps .sreason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.steps .stime { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.s-ok, .s-built, .s-skipped { color: #2e9d47; }
+.s-stale { color: var(--warn); }
+.s-missing, .s-n\/a { color: var(--muted); }
+.s-failed { color: var(--error); }
+.s-running::before { content: ""; display: inline-block; width: 10px; height: 10px; border: 2px solid var(--line);
+  border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+.meta-row.wide .k { width: 64px; }
+#build-result .meta-row span:last-child { word-break: normal; }
+#build-start > div { margin: 6px 0; }
+.checks li { display: flex; gap: 6px; padding: 1px 0; font-size: 13px; }
+.checks .sicon { width: 14px; flex: none; text-align: center; font-weight: 700; }
+.checks li.ok { color: #2e9d47; }
+.checks li.bad { color: var(--error); }
+/* the build state of each stage in the tree */
+.bstate { flex: none; font-size: 11px; font-weight: 700; }
+.b-built { color: #2e9d47; }
+.b-stale { color: var(--warn); }
+.b-none { color: var(--muted); }
+.b-error { color: var(--error); }
+.legend-head { font-weight: 600; margin-bottom: 2px; }
+/* the elevation profile under the map */
+#profile { position: absolute; left: 0; right: 0; bottom: 0; height: 130px; z-index: 500; background: var(--panel);
+  border-top: 1px solid var(--line); cursor: crosshair; }
+#map-wrap:has(#profile:not([hidden])) #map { bottom: 130px; }
+#profile svg { display: block; }
+#profile .p-area { fill: var(--accent); fill-opacity: .15; }
+#profile .p-line { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+#profile .p-axis { fill: var(--muted); font-size: 10px; }
+#profile .p-mark { stroke-width: 1; stroke-dasharray: 3 3; }
+#profile .p-label { font-size: 10px; font-weight: 700; }
+#profile .start { stroke: #2e9d47; fill: #2e9d47; }
+#profile .start.bad { stroke: #d32f2f; fill: #d32f2f; }
+#profile .split { stroke: #e08a00; fill: #e08a00; }
+#profile .finish { stroke: #d93025; fill: #d93025; }
+#profile .p-cursor { stroke: var(--text); stroke-width: 1; }
+#profile .p-tip { fill: var(--text); font-size: 11px; }

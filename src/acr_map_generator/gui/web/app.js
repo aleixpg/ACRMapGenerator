@@ -265,8 +265,20 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (inField || e.ctrlKey || e.altKey || e.metaKey) return;
-  if ((state.stepNo || 1) !== 1) return; // the map's keys belong to step 1
   const k = e.key.toLowerCase();
+  if (state.stepNo === 2) {
+    // the build view: B for the background, hold Space to see the map without the centre line
+    if (!e.repeat && k === "b") nextBase();
+    else if (k === " ") {
+      e.preventDefault();
+      if (!peek) {
+        peek = [build.layer].filter((g) => map.hasLayer(g));
+        peek.forEach((g) => map.removeLayer(g));
+      }
+    }
+    return;
+  }
+  if ((state.stepNo || 1) !== 1) return; // the map's keys belong to step 1
   if (k === " ") {
     e.preventDefault();
     if (!peek) {
@@ -644,6 +656,7 @@ function stageNode(o) {
     box,
     stageSwatch(o),
     stageName(o),
+    el("span", { className: "bstate" }),
     el("span", { className: "info", textContent: `${o.new ? "new · " : o.edited ? "edited · " : ""}${km(o.length_km)}${o.exists ? " · ✎" : ""}` })
   );
   twisty.onclick = (e) => {
@@ -715,12 +728,12 @@ function drawOverview() {
   for (const o of state.outlines) {
     if (!state.visible.has(o.label)) continue;
     const selected = state.stage === o;
-    if (selected && state.preview) continue; // drawn in detail
+    if (selected && (state.stepNo === 2 ? build.view && build.view.built : state.preview)) continue; // drawn in detail
     const onRoads = state.matched[o.label];
     const line = L.polyline((onRoads || o.trace).map(ll), {
       color: stageColor(o),
       weight: selected ? 5 : 4,
-      opacity: state.stage && !selected ? 0.35 : 0.9,
+      opacity: state.stage && !selected ? (state.stepNo === 2 ? 0.25 : 0.35) : 0.9,
       dashArray: onRoads ? null : "6 6",
     })
       .bindTooltip(`${shown(o)} · ${km(o.length_km)}${onRoads ? "" : " (as drawn; matching to OSM roads…)"}`, { sticky: true })
@@ -800,6 +813,15 @@ async function applyLocation() {
 }
 
 function showAll() {
+  if (state.stepNo === 2) {
+    state.stage = null;
+    markSelected();
+    showBuildNone();
+    drawOverview();
+    const all = state.outlines.filter((o) => state.visible.has(o.label)).flatMap((o) => o.trace.map(ll));
+    if (all.length > 1) map.fitBounds(L.latLngBounds(all).pad(0.08));
+    return;
+  }
   $("location-edit").hidden = true;
   if (state.edit) toggleEdit(false);
   if (state.lineEdit) toggleLine(false);
@@ -821,6 +843,11 @@ function showAll() {
 
 // --- one stage ---
 async function selectStage(o) {
+  if (state.stepNo === 2) {
+    state.preview = null;
+    build.view = null;
+    return build.select(o);
+  }
   $("location-edit").hidden = true;
   if (state.edit && state.stage !== o) toggleEdit(false);
   if (state.lineEdit && state.stage !== o) toggleLine(false);
@@ -1719,13 +1746,27 @@ function setStep(n) {
     if (state.lineEdit) toggleLine(false);
     if (measure.on) measure.finish();
   }
+  const before = state.stepNo || 1;
+  if (before === n) return;
+  if (before === 2) build.leave();
   state.stepNo = n;
   for (const b of document.querySelectorAll("#steps .step")) b.classList.toggle("on", +b.dataset.step === n);
   for (const el of document.querySelectorAll("header .toolbar")) el.hidden = +el.dataset.step !== n;
   for (const el of document.querySelectorAll("#step-pane .step-card")) el.hidden = +el.dataset.step !== n;
-  $("step-pane").hidden = n === 1;
-  for (const id of ["map", "legend"]) $(id).style.visibility = n === 1 ? "" : "hidden";
-  if (n === 1) map.invalidateSize();
+  const onMap = n === 1 || n === 2;
+  $("step-pane").hidden = onMap;
+  for (const id of ["map", "legend"]) $(id).style.visibility = onMap ? "" : "hidden";
+  if (n === 2) build.enter();
+  if (n === 1) {
+    map.invalidateSize();
+    if (state.routeStale) {
+      // back to the route after the build view: the selected stage's preview again, or the overview
+      state.routeStale = false;
+      build.view = null;
+      if (state.stage) selectStage(state.stage);
+      else showAll();
+    }
+  }
 }
 
 // --- wiring ---

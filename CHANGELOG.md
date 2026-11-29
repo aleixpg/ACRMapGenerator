@@ -49,6 +49,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   repository, licences, data credits) at the top right; a toolbar; a status bar.
 - GUI steps: 1 Route, 2 Build, 3 Pacenotes, 4 Menu, 5 Install on the top line (Ctrl+1–5), each with its own toolbar
   below; the stage tree stays. Only Route is there yet; the others say what they will do.
+- GUI step 2, Build: "Build stage" / "Build all" write the stage file from the route and run the build in the
+  background (progress per step and of the downloads in the status bar and the panel, Cancel stops before the next
+  step). The map shows the LiDAR centre line coloured by road width, grade or road bed found, the OSM route dashed,
+  bridged spans, the timing points on it and the start as built; the panel says why a start does not fit (straight,
+  level, wide enough) and where the first straight, level spot is. The elevation profile under the map follows the
+  pointer. The tree marks each stage built, out of date or not built.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).

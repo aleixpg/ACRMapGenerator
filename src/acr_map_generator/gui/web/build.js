@@ -1,0 +1,530 @@
+// Step 2, Build: run the build of a stage (or all) in the background, and show what it measured: the LiDAR centre
+// line coloured by road width, grade or confidence, the timing points on it, where the start really goes (the game
+// needs a straight, level, wide enough stretch there), and the elevation profile. Uses app.js's globals (map, state,
+// api, el, ...).
+"use strict";
+
+const WIDTH_BINS = [
+  { max: 4.5, color: "#d32f2f", label: "under 4.5 m" },
+  { max: 5, color: "#f57c00", label: "4.5–5 m" },
+  { max: 6, color: "#fbc02d", label: "5–6 m" },
+  { max: 7, color: "#7cb342", label: "6–7 m" },
+  { max: Infinity, color: "#2e7d32", label: "7 m and more" },
+];
+const GRADE_BINS = [
+  { max: 0.03, color: "#2e7d32", label: "under 3 %" },
+  { max: 0.06, color: "#7cb342", label: "3–6 %" },
+  { max: 0.1, color: "#fbc02d", label: "6–10 %" },
+  { max: 0.15, color: "#f57c00", label: "10–15 %" },
+  { max: Infinity, color: "#d32f2f", label: "15 % and more" },
+];
+const CONF_BINS = [
+  { max: 0.5, color: "#1f6feb", label: "road bed found" },
+  { max: Infinity, color: "#d32f2f", label: "no clear road bed (follows OSM)" },
+];
+const STEP_ICONS = { ok: "✓", stale: "●", missing: "○", "n/a": "–", running: "", built: "✓", skipped: "✓", failed: "✗" };
+const STATE_TITLES = {
+  built: "built and up to date",
+  stale: "built, but the route or the code changed since: build again",
+  none: "not built yet",
+  error: "its stage file does not load",
+};
+
+const build = {
+  layer: L.layerGroup(),
+  mode: "width",
+  view: null, // built_view() of the selected stage
+  states: {}, // stage label -> build_states() row
+  job: null, // build_status() while a build runs
+  timer: null,
+  saved: [], // the Route step's overlays, hidden while this step shows
+  cursor: null, // the map marker that follows the profile
+  peek: null,
+};
+
+function bins() {
+  return build.mode === "grade" ? GRADE_BINS : build.mode === "confidence" ? CONF_BINS : WIDTH_BINS;
+}
+function valueAt(line, i) {
+  if (build.mode === "grade") return Math.abs(line.grade[i]);
+  if (build.mode === "confidence") return line.low[i];
+  return line.width[i];
+}
+function binOf(v) {
+  const b = bins();
+  for (let k = 0; k < b.length; k++) if (v < b[k].max) return k;
+  return b.length - 1;
+}
+const pct = (g) => `${g >= 0 ? "+" : ""}${(g * 100).toFixed(1)} %`;
+
+// --- entering and leaving the step ---
+build.enter = function () {
+  state.routeStale = true;
+  const step1 = [layers.route, layers.marks, layers.osm, layers.drawn, highlight, lineLayer, measure.layer];
+  build.saved = step1.filter((g) => map.hasLayer(g));
+  build.saved.forEach((g) => map.removeLayer(g));
+  build.layer.addTo(map);
+  for (const id of ["stage-box", "location-edit", "toml-panel"]) $(id).hidden = true;
+  $("legend").hidden = true;
+  $("build-box").hidden = false;
+  map.invalidateSize();
+  refreshStates();
+  if (state.stage) build.select(state.stage);
+  else showBuildNone();
+};
+build.leave = function () {
+  map.removeLayer(build.layer);
+  build.saved.forEach((g) => g.addTo(map));
+  build.saved = [];
+  $("build-box").hidden = true;
+  $("profile").hidden = true;
+  $("legend").hidden = true;
+  for (const li of $("tree").querySelectorAll(".bstate")) li.textContent = "";
+};
+
+function showBuildNone() {
+  build.view = null;
+  build.layer.clearLayers();
+  $("profile").hidden = true;
+  $("legend").hidden = true;
+  $("build-title").textContent = "Build";
+  $("build-meta").replaceChildren(
+    el("div", { className: "muted", textContent: "Pick a stage in the list or on the map, or build every stage at once (Build all)." })
+  );
+  for (const id of ["build-steps", "build-result", "build-start", "build-errors"]) $(id).replaceChildren();
+  $("build-progress").hidden = !build.job || !build.job.running;
+  updateBuildButtons();
+}
+
+// --- one stage ---
+build.select = async function (o) {
+  state.stage = o;
+  markSelected();
+  $("build-title").textContent = shown(o);
+  $("build-meta").replaceChildren(el("div", { className: "muted", textContent: `stages/${o.stage_id}.toml` }));
+  updateBuildButtons();
+  await loadBuilt(o, true);
+};
+
+async function loadBuilt(o, fit) {
+  try {
+    const v = await api("built_view", o.label);
+    if (state.stage !== o || state.stepNo !== 2) return;
+    build.view = v;
+    renderBuilt(v, fit);
+  } catch (e) {
+    reportError(e.message);
+    $("build-errors").replaceChildren(el("div", { textContent: e.message }));
+  }
+}
+
+function renderBuilt(v, fit) {
+  const o = state.stage;
+  const meta = [`stages/${v.stage_id}.toml` + (v.no_file ? " (not written yet: Build writes it from the route)" : "")];
+  $("build-meta").replaceChildren(...meta.map((t) => el("div", { className: "muted", textContent: t })));
+  renderSteps(v.status || []);
+  renderResult(v);
+  renderStart(v);
+  drawOverview(); // the selected stage: drawn here when built, else as drawn
+  drawBuilt(v);
+  if (fit) {
+    const pts = v.built ? v.line.lat.map((la, i) => [la, v.line.lon[i]]) : o.trace.map(ll);
+    if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.08));
+  }
+}
+
+function renderSteps(rows) {
+  const job = build.job;
+  const live = job && job.stage === (build.view && build.view.stage_id) ? job.steps[job.stage] || {} : {};
+  $("build-steps").replaceChildren(
+    ...rows.map((r) => {
+      const now = live[r.step];
+      const st = now || r.state;
+      const icon = el("span", { className: `sicon s-${st}`, textContent: STEP_ICONS[st] ?? "" });
+      const when = !now && r.seconds != null ? `${r.seconds} s` : now === "running" ? "…" : "";
+      return el(
+        "li",
+        { title: `${r.doc}${r.reason && !now ? ` · ${r.reason}` : ""}` },
+        icon,
+        el("span", { className: "sname", textContent: r.step }),
+        el("span", { className: "muted sreason", textContent: now ? now : r.state === "ok" ? "" : r.reason || r.state }),
+        el("span", { className: "muted stime", textContent: when })
+      );
+    })
+  );
+}
+
+function row(k, v) {
+  return el("div", { className: "meta-row wide" }, el("span", { className: "k", textContent: k }), el("span", { textContent: v }));
+}
+function renderResult(v) {
+  if (!v.built) {
+    $("build-result").replaceChildren(el("div", { className: "muted", textContent: "Not built yet: the centre line, width and profile show here once it is." }));
+    return;
+  }
+  const s = v.stats;
+  const w = s.width_m || {};
+  const rows = [
+    row("length", `${(s.length_m / 1000).toFixed(2)} km of road (line start to line end)`),
+    row("width", `median ${w.median} m (narrowest 5 % under ${w.p5} m, widest 5 % over ${w.p95} m)`),
+    row("height", `${s.elevation_m[0].toFixed(0)}–${s.elevation_m[1].toFixed(0)} m (start ${s.start_elevation_m.toFixed(0)} m, end ${s.finish_elevation_m.toFixed(0)} m)`),
+    row("road bed", `found on ${(100 - s.low_confidence_pct).toFixed(1)} % (elsewhere the line follows OSM)`),
+    row("off OSM", `${s.offset_mean_abs_m} m on average from the OSM road (95 % within ${s.offset_p95_abs_m} m)`),
+  ];
+  if (v.structures.length) {
+    rows.push(row("bridges", v.structures.map((x) => `${(x.from_m / 1000).toFixed(2)}–${(x.to_m / 1000).toFixed(2)} km`).join(", ")));
+  }
+  if (v.timing && v.timing.error) rows.push(el("div", { className: "error", textContent: v.timing.error }));
+  $("build-result").replaceChildren(...rows);
+}
+
+function checkText(c, rules) {
+  return [
+    [c.straight, `straight (${c.sag_m.toFixed(2)} m off a line; ≤ ${rules.max_sag_m})`],
+    [c.level, `level (${(c.grade * 100).toFixed(1)} %; under ${rules.max_grade * 100} %)`],
+    [c.wide, `wide (${c.width_m.toFixed(2)} m; ${rules.min_width_m} m or more)`],
+  ].map(([ok, t]) => el("li", { className: ok ? "ok" : "bad" }, el("span", { className: "sicon", textContent: ok ? "✓" : "✗" }), el("span", { textContent: t })));
+}
+function goTo(p, zoom = 17) {
+  map.setView([p.lat, p.lon], Math.max(map.getZoom(), zoom));
+}
+function renderStart(v) {
+  const s = v.start;
+  const box = $("build-start");
+  if (!v.built || !s || !s.requested) {
+    box.replaceChildren();
+    return;
+  }
+  const r = s.rules;
+  const kids = [
+    el(
+      "div",
+      { className: "muted" },
+      `The game's start procedure needs ${r.plain_m} m either side of the start to be straight, level and at least ${r.min_width_m} m wide; the build moves the start forward (up to ${r.search_m / 1000} km) to the first such spot.`
+    ),
+  ];
+  const req = s.requested;
+  const where = (p, text) => {
+    const d = el("div", { className: "where", textContent: text });
+    d.onclick = () => goTo(p);
+    return d;
+  };
+  kids.push(where(req, `${s.requested_given ? "Start placemark" : "No start placemark: from"} at ${km(req.m / 1000)}:`));
+  kids.push(el("ul", { className: "checks" }, ...checkText(s.check, r)));
+  if (s.at) {
+    if (s.moved_m > 0) {
+      kids.push(where(s.at, `Built start: ${km(s.at.m / 1000)}, ${fmtM(s.moved_m)} further on. The timed stage is that much shorter.`));
+    } else {
+      kids.push(el("div", { className: "ok", textContent: "The start stays at the placemark." }));
+    }
+  } else {
+    kids.push(el("div", { className: "error", textContent: `No spot within ${r.search_m / 1000} km meets all three: the Stage IR cannot be made with this start.` }));
+    const alt = s.narrow_alternative;
+    if (alt) {
+      kids.push(where(alt, `The first straight, level spot is at ${km(alt.m / 1000)}, but only ${alt.check.width_m.toFixed(2)} m wide.`));
+    }
+    kids.push(el("div", { className: "muted", textContent: "Move the start placemark to a straight, level, wide spot (step 1), or start the stage on a wider road." }));
+  }
+  box.replaceChildren(...kids);
+}
+
+// --- the map ---
+function drawBuilt(v) {
+  build.layer.clearLayers();
+  build.cursor = null;
+  if (!v.built) {
+    $("profile").hidden = true;
+    $("legend").hidden = true;
+    return;
+  }
+  const L_ = v.line;
+  const pts = L_.lat.map((la, i) => [la, L_.lon[i]]);
+  const o = state.stage;
+  // the OSM route the build started from, thin, to compare
+  const osm = state.matched[o.label];
+  if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2, opacity: 0.8, dashArray: "4 6", interactive: false }).addTo(build.layer);
+  // bridged spans
+  for (const x of v.structures) {
+    const seg = pts.filter((_, i) => L_.m[i] >= x.from_m && L_.m[i] <= x.to_m);
+    if (seg.length > 1) {
+      L.polyline(seg, { color: "#8e44ad", weight: 18, opacity: 0.35 })
+        .bindTooltip(`bridged: the terrain dips ${x.depth_m.toFixed(1)} m under the road here (bridge or culvert)`, { sticky: true })
+        .addTo(build.layer);
+    }
+  }
+  L.polyline(pts, { color: "#111", weight: 10, opacity: 0.55, interactive: false }).addTo(build.layer);
+  const b = bins();
+  let a = 0;
+  for (let i = 1; i <= pts.length; i++) {
+    const k = binOf(valueAt(L_, a));
+    if (i === pts.length || binOf(valueAt(L_, i)) !== k) {
+      L.polyline(pts.slice(a, Math.min(i + 1, pts.length)), { color: b[k].color, weight: 6, opacity: 1, interactive: false }).addTo(build.layer);
+      a = i;
+    }
+  }
+  const hover = L.polyline(pts, { weight: 20, opacity: 0 }).addTo(build.layer);
+  hover.bindTooltip("", { sticky: true });
+  hover.on("mousemove", (e) => {
+    const i = nearest(pts, e.latlng);
+    hover.setTooltipContent(pointText(L_, i));
+    profileCursor(i);
+  });
+  hover.on("mouseout", () => profileCursor(null));
+
+  // timing on the centre line
+  const t = v.timing || {};
+  (t.splits || []).forEach((p, k) => mapBadge({ timing: "split", ...p }, k + 1, { title: `split ${k + 1} · ${km(p.m / 1000)}` }).addTo(build.layer));
+  if (t.finish) mapBadge({ timing: "finish", ...t.finish }, null, { title: `finish · ${km(t.finish.m / 1000)}${t.finish_given ? "" : " (none placed: 150 m before the line end)"}` }).addTo(build.layer);
+  if (t.stop) mapBadge({ timing: "stop", ...t.stop }, null, { title: `stop · ${km(t.stop.m / 1000)}` }).addTo(build.layer);
+  const s = v.start || {};
+  if (s.requested) {
+    const moved = !s.at || s.moved_m > 0;
+    mapBadge({ timing: "start", ...s.requested }, null, {
+      opacity: moved ? 0.45 : 1,
+      title: moved ? `start placemark · ${km(s.requested.m / 1000)} (the build cannot start here)` : `start · ${km(s.requested.m / 1000)}`,
+    }).addTo(build.layer);
+    if (moved) L.circleMarker([s.requested.lat, s.requested.lon], { radius: 17, color: "#d32f2f", weight: 3, fill: false, dashArray: "4 4", interactive: false }).addTo(build.layer);
+    if (s.at && s.moved_m > 0) {
+      mapBadge({ timing: "start", ...s.at }, null, { title: `start as built · ${km(s.at.m / 1000)}: the first straight, level, wide enough spot` }).addTo(build.layer);
+      const seg = pts.filter((_, i) => L_.m[i] >= s.requested.m && L_.m[i] <= s.at.m);
+      if (seg.length > 1) L.polyline(seg, { color: "#2e9d47", weight: 3, dashArray: "2 6", interactive: false }).addTo(build.layer);
+    }
+    if (!s.at && s.narrow_alternative) {
+      const alt = s.narrow_alternative;
+      L.marker([alt.lat, alt.lon], {
+        icon: L.divIcon({ className: "", html: `<div class="badge round" style="background:#f57c00">S?</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }),
+      })
+        .bindTooltip(`first straight, level spot · ${km(alt.m / 1000)} · only ${alt.check.width_m.toFixed(2)} m wide`, { direction: "top", className: "mark-label" })
+        .addTo(build.layer);
+    }
+  }
+  drawBuildLegend();
+  drawProfile(v);
+}
+
+function nearest(pts, latlng) {
+  let best = 0,
+    bd = Infinity;
+  for (let j = 0; j < pts.length; j++) {
+    const dy = pts[j][0] - latlng.lat,
+      dx = (pts[j][1] - latlng.lng) * Math.cos((latlng.lat * Math.PI) / 180);
+    const d = dx * dx + dy * dy;
+    if (d < bd) {
+      bd = d;
+      best = j;
+    }
+  }
+  return best;
+}
+function pointText(line, i) {
+  return (
+    `${km(line.m[i] / 1000)} · width ${line.width[i].toFixed(1)} m · grade ${pct(line.grade[i])} · ${line.z[i].toFixed(0)} m` +
+    (line.low[i] ? " · no clear road bed" : "")
+  );
+}
+
+function drawBuildLegend() {
+  const head = { width: "Road width (LiDAR)", grade: "Grade (over 20 m)", confidence: "Road bed" }[build.mode];
+  $("legend").replaceChildren(
+    el("div", { className: "legend-head", textContent: head }),
+    ...bins().map((b) => el("div", {}, el("span", { className: "swatch", style: `background:${b.color}` }), el("span", { textContent: b.label }))),
+    el("div", {}, el("span", { className: "swatch", style: "background:#fff" }), el("span", { textContent: "OSM route (dashed)" }))
+  );
+  $("legend").hidden = false;
+}
+
+// --- the elevation profile, under the map ---
+function drawProfile(v) {
+  const box = $("profile");
+  box.hidden = false;
+  map.invalidateSize();
+  const W = Math.max(200, box.clientWidth),
+    H = box.clientHeight || 130;
+  const pad = { l: 44, r: 12, t: 10, b: 20 };
+  const L_ = v.line;
+  const len = L_.m[L_.m.length - 1];
+  const zmin = Math.min(...L_.z),
+    zmax = Math.max(...L_.z);
+  const zr = Math.max(10, zmax - zmin);
+  const x = (m) => pad.l + ((W - pad.l - pad.r) * m) / len;
+  const y = (z) => H - pad.b - ((H - pad.t - pad.b) * (z - zmin)) / zr;
+  const step = Math.max(1, Math.floor(L_.m.length / (W - pad.l - pad.r)));
+  let d = "";
+  for (let i = 0; i < L_.m.length; i += step) d += `${d ? "L" : "M"}${x(L_.m[i]).toFixed(1)},${y(L_.z[i]).toFixed(1)}`;
+  const area = `${d}L${x(len).toFixed(1)},${H - pad.b}L${pad.l},${H - pad.b}Z`;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", W);
+  svg.setAttribute("height", H);
+  const add = (tag, attrs, text) => {
+    const n = document.createElementNS(ns, tag);
+    for (const [k, val] of Object.entries(attrs)) n.setAttribute(k, val);
+    if (text != null) n.textContent = text;
+    svg.append(n);
+    return n;
+  };
+  add("path", { d: area, class: "p-area" });
+  add("path", { d, class: "p-line" });
+  for (const z of [zmin, zmax]) add("text", { x: pad.l - 6, y: y(z) + 4, class: "p-axis", "text-anchor": "end" }, `${z.toFixed(0)} m`);
+  for (let k = 0; k <= len / 1000; k++) add("text", { x: x(k * 1000), y: H - 5, class: "p-axis", "text-anchor": "middle" }, `${k} km`);
+  const t = v.timing || {},
+    s = v.start || {};
+  const mark = (m, cls, label) => {
+    add("line", { x1: x(m), x2: x(m), y1: pad.t, y2: H - pad.b, class: `p-mark ${cls}` });
+    add("text", { x: x(m) + 3, y: pad.t + 9, class: `p-label ${cls}` }, label);
+  };
+  if (s.at) mark(s.at.m, "start", "S");
+  else if (s.requested) mark(s.requested.m, "start bad", "S?");
+  (t.splits || []).forEach((p, k) => mark(p.m, "split", String(k + 1)));
+  if (t.finish) mark(t.finish.m, "finish", "F");
+  const cur = add("line", { x1: 0, x2: 0, y1: pad.t, y2: H - pad.b, class: "p-cursor", visibility: "hidden" });
+  const tip = add("text", { x: 0, y: pad.t + 22, class: "p-tip", visibility: "hidden" }, "");
+  build.profileAt = (i) => {
+    if (i == null) {
+      cur.setAttribute("visibility", "hidden");
+      tip.setAttribute("visibility", "hidden");
+      return;
+    }
+    const px = x(L_.m[i]);
+    cur.setAttribute("x1", px);
+    cur.setAttribute("x2", px);
+    cur.setAttribute("visibility", "visible");
+    tip.textContent = pointText(L_, i);
+    tip.setAttribute("x", Math.min(px + 6, W - 330));
+    tip.setAttribute("visibility", "visible");
+  };
+  svg.onmousemove = (e) => {
+    const r = svg.getBoundingClientRect();
+    const m = ((e.clientX - r.left - pad.l) / (W - pad.l - pad.r)) * len;
+    let i = L_.m.findIndex((v2) => v2 >= m);
+    if (i < 0) i = L_.m.length - 1;
+    profileCursor(i);
+  };
+  svg.onmouseleave = () => profileCursor(null);
+  svg.onclick = (e) => {
+    const r = svg.getBoundingClientRect();
+    const m = ((e.clientX - r.left - pad.l) / (W - pad.l - pad.r)) * len;
+    let i = L_.m.findIndex((v2) => v2 >= m);
+    if (i >= 0) map.panTo([L_.lat[i], L_.lon[i]]);
+  };
+  box.replaceChildren(svg);
+}
+function profileCursor(i) {
+  const v = build.view;
+  if (!v || !v.built) return;
+  if (build.profileAt) build.profileAt(i);
+  if (i == null) {
+    if (build.cursor) build.layer.removeLayer(build.cursor);
+    build.cursor = null;
+    return;
+  }
+  const p = [v.line.lat[i], v.line.lon[i]];
+  if (!build.cursor) build.cursor = L.circleMarker(p, { radius: 7, color: "#fff", weight: 3, fillColor: "#111", fillOpacity: 1, interactive: false }).addTo(build.layer);
+  else build.cursor.setLatLng(p);
+}
+new ResizeObserver(() => {
+  if (state.stepNo === 2 && build.view && build.view.built && !$("profile").hidden) drawProfile(build.view);
+}).observe($("map-wrap"));
+
+// --- running a build ---
+function updateBuildButtons() {
+  const running = !!(build.job && build.job.running);
+  $("build-stage").disabled = running || !state.stage;
+  $("build-all").disabled = running || !state.outlines.length;
+  $("build-cancel").hidden = !running;
+  $("build-cancel").disabled = !!(build.job && build.job.cancelling);
+  $("build-stage").textContent = state.stage ? `Build ${codeOf(state.stage) || "stage"}` : "Build stage";
+}
+
+async function startBuild(labels) {
+  if (!labels.length) return;
+  const force = $("build-force").checked;
+  try {
+    build.job = await api("build", labels, state.opts, force);
+  } catch (e) {
+    reportError(e.message);
+    return;
+  }
+  setBusy(+1);
+  $("build-errors").replaceChildren();
+  updateBuildButtons();
+  pollBuild();
+  build.timer = setInterval(pollBuild, 700);
+}
+
+async function pollBuild() {
+  let j;
+  try {
+    j = await window.pywebview.api.build_status();
+  } catch (_) {
+    return;
+  }
+  if (!j) return;
+  build.job = j;
+  const o = state.outlines.find((x) => x.stage_id === j.stage);
+  const n = j.stages.indexOf(j.stage) + 1;
+  const prog = j.progress ? ` ${j.progress[0]}/${j.progress[1]}` : "";
+  if (j.running) {
+    setStatus(
+      `${j.cancelling ? "Stopping after this step: " : "Building "}${o ? shown(o) : j.stage}${j.stages.length > 1 ? ` (${n}/${j.stages.length})` : ""}: ${j.step || "…"}${prog}`
+    );
+  }
+  $("build-progress").hidden = !j.running;
+  if (j.running) {
+    const total = j.progress ? j.progress[0] / Math.max(1, j.progress[1]) : null;
+    $("build-bar").style.width = total == null ? "100%" : `${(total * 100).toFixed(0)}%`;
+    $("build-bar").classList.toggle("indeterminate", total == null);
+    $("build-progress-text").textContent = `${j.step || ""}${prog}`;
+  }
+  if (build.view && build.view.status && state.stage && state.stage.stage_id === j.stage) renderSteps(build.view.status);
+  updateBuildButtons();
+  if (!j.running) {
+    clearInterval(build.timer);
+    build.timer = null;
+    setBusy(-1);
+    const errs = Object.entries(j.errors);
+    const word = { done: "Built", failed: "Build failed", cancelled: "Build stopped" }[j.state] || j.state;
+    setStatus(`${word} in ${j.seconds} s${errs.length ? `: ${errs.map(([k, v]) => `${k}: ${v}`).join("; ")}` : ""}`);
+    $("build-errors").replaceChildren(...errs.map(([k, v]) => el("div", { textContent: `${k}: ${v}` })));
+    await refreshStates();
+    if (state.stepNo === 2 && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
+  }
+}
+
+async function refreshStates() {
+  if (!state.file) return;
+  try {
+    const r = await api("build_states");
+    build.states = r.stages;
+    if (r.job && r.job.running && !build.timer) {
+      build.job = r.job;
+      setBusy(+1);
+      build.timer = setInterval(pollBuild, 700);
+    }
+  } catch (e) {
+    reportError(e.message);
+    return;
+  }
+  if (state.stepNo !== 2) return;
+  for (const li of $("tree").querySelectorAll("li[data-label]")) {
+    const s = build.states[li.dataset.label];
+    const span = li.querySelector(".bstate");
+    if (!span || !s) continue;
+    span.textContent = { built: "✓", stale: "●", none: "○", error: "!" }[s.state] || "";
+    span.className = `bstate b-${s.state}`;
+    span.title = STATE_TITLES[s.state] + (s.error ? `: ${s.error}` : "");
+  }
+}
+
+window.addEventListener("pywebviewready", () => {
+  $("build-stage").onclick = () => state.stage && startBuild([state.stage.label]);
+  $("build-all").onclick = () => startBuild(state.outlines.map((o) => o.label));
+  $("build-cancel").onclick = async () => {
+    await window.pywebview.api.build_cancel();
+    pollBuild();
+  };
+  $("build-mode").onchange = () => {
+    build.mode = $("build-mode").value;
+    if (build.view) drawBuilt(build.view);
+  };
+});
