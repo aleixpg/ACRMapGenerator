@@ -293,12 +293,20 @@ STEPS: list[Step] = [
 BY_NAME = {s.name: s for s in STEPS}
 
 
+_AST_CACHE: dict[tuple[str, float], str] = {}
+
+
 def _code_hash(files: tuple[str, ...]) -> str:
-    """Hash of the modules' syntax trees: formatting and comments do not invalidate a step, code does."""
+    """Hash of the modules' syntax trees: formatting and comments do not invalidate a step, code does. Each module's
+    tree is hashed once per file version."""
     h = hashlib.sha256()
     for f in files:
+        path = PKG / f
+        key = (f, path.stat().st_mtime)
+        if key not in _AST_CACHE:
+            _AST_CACHE[key] = hashlib.sha256(ast.dump(ast.parse(path.read_text(encoding="utf-8"))).encode()).hexdigest()
         h.update(f.encode())
-        h.update(ast.dump(ast.parse((PKG / f).read_text(encoding="utf-8"))).encode())
+        h.update(_AST_CACHE[key].encode())
     return h.hexdigest()[:16]
 
 

@@ -1080,9 +1080,46 @@ function stretchesOf(verts) {
   return out;
 }
 
+// a smooth curve through the vertices (centripetal Catmull-Rom, as the build draws it), for the instant preview
+function curveThrough(verts) {
+  if (verts.length < 3) return verts.map((p) => [p.lat, p.lon]);
+  const xy = verts.map(metres(verts[0].lat));
+  const k = 111320,
+    c = Math.cos((verts[0].lat * Math.PI) / 180);
+  const P = [[2 * xy[0][0] - xy[1][0], 2 * xy[0][1] - xy[1][1]], ...xy, [2 * xy.at(-1)[0] - xy.at(-2)[0], 2 * xy.at(-1)[1] - xy.at(-2)[1]]];
+  const lerp = (a, b, ta, tb, t) => [((tb - t) * a[0] + (t - ta) * b[0]) / (tb - ta), ((tb - t) * a[1] + (t - ta) * b[1]) / (tb - ta)];
+  const out = [[verts[0].lat, verts[0].lon]];
+  for (let i = 1; i < P.length - 2; i++) {
+    const [p0, p1, p2, p3] = [P[i - 1], P[i], P[i + 1], P[i + 2]];
+    const d = (a, b) => Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])) + 1e-9;
+    const t0 = 0,
+      t1 = t0 + d(p0, p1),
+      t2 = t1 + d(p1, p2),
+      t3 = t2 + d(p2, p3);
+    for (let s = 1; s <= 8; s++) {
+      const t = t1 + ((t2 - t1) * s) / 8;
+      const a1 = lerp(p0, p1, t0, t1, t),
+        a2 = lerp(p1, p2, t1, t2, t),
+        a3 = lerp(p2, p3, t2, t3, t);
+      const b1 = lerp(a1, a2, t0, t2, t),
+        b2 = lerp(a2, a3, t1, t3, t);
+      const q = lerp(b1, b2, t1, t2, t);
+      out.push([q[1] / k, q[0] / (k * c)]);
+    }
+  }
+  return out;
+}
+
+let saving = false,
+  queued = null;
 async function saveManual(stretches) {
   const o = state.stage;
   if (!o || !build.view) return;
+  if (saving) {
+    queued = stretches; // computed after the one running: only the latest edit
+    return;
+  }
+  saving = true;
   try {
     setStatus(`${shown(o)}: computing the centre line…`);
     await api("set_manual", o.label, stretches);
@@ -1091,6 +1128,13 @@ async function saveManual(stretches) {
     setStatus(`${shown(o)}: ${n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "no hand-drawn stretch"} · Build to update the game files`);
   } catch (e) {
     reportError(e.message);
+  } finally {
+    saving = false;
+    if (queued) {
+      const next = queued;
+      queued = null;
+      saveManual(next);
+    }
   }
 }
 
@@ -1113,7 +1157,9 @@ function drawPins(v) {
     build.undo = [];
   }
   const verts = build.verts;
-  L.polyline(verts.map((p) => [p.lat, p.lon]), { color: "#ffffff", weight: 2, dashArray: "4 4", interactive: false }).addTo(build.pinLayer);
+  // the line as edited, drawn at once; the computed centre line underneath catches up
+  L.polyline(curveThrough(verts), { color: "#1d2228", weight: 6, opacity: 0.5, interactive: false }).addTo(build.pinLayer);
+  L.polyline(curveThrough(verts), { color: "#ff2fb4", weight: 3, opacity: 0.95, interactive: false }).addTo(build.pinLayer);
   const view = map.getBounds().pad(0.3);
   verts.forEach((p, i) => {
     if (!view.contains([p.lat, p.lon])) return;

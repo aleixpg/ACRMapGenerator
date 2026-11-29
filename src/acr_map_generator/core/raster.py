@@ -47,6 +47,22 @@ class Raster:
         return np.where(inside, v, np.nan)
 
 
+_CACHE: dict[tuple[str, float], Raster] = {}
+_CACHE_MAX = 400  # rasters kept (a stage's terrain is ~100 tiles of 1–3 MB)
+
+
+def open_raster(path: Path) -> Raster:
+    """A Raster, read once per file version (path and modification time) and shared: callers must not change z."""
+    path = Path(path)
+    key = (str(path.resolve()), path.stat().st_mtime)
+    r = _CACHE.get(key)
+    if r is None:
+        if len(_CACHE) >= _CACHE_MAX:
+            _CACHE.clear()
+        r = _CACHE[key] = Raster(path)
+    return r
+
+
 class LayeredRaster:
     """A base raster with finer overlay tiles on top: sample() takes the overlay value where one
     covers the point and the base value elsewhere. Other attributes (z, x0, res, ...) are the base's."""
@@ -90,12 +106,12 @@ def load_terrain(area) -> Raster | LayeredRaster:
     base_path = manifest.layer_path(area, "terrain")
     if base_path is None:
         raise FileNotFoundError(f"no terrain layer for {area.name!r}")
-    base = Raster(base_path)
+    base = open_raster(base_path)
     fine_index = manifest.layer_path(area, "terrain_fine")
     if fine_index is None:
         return base
     tiles = json.loads(fine_index.read_text(encoding="utf-8"))["tiles"]
-    return LayeredRaster(base, [Raster(fine_index.parent / t["file"]) for t in tiles])
+    return LayeredRaster(base, [open_raster(fine_index.parent / t["file"]) for t in tiles])
 
 
 class TiledRaster:
@@ -128,4 +144,4 @@ def load_tiles(area, kind: str) -> TiledRaster | None:
     if index is None or not index.exists():
         return None
     tiles = json.loads(index.read_text(encoding="utf-8"))["tiles"]
-    return TiledRaster([Raster(index.parent / t["file"]) for t in tiles])
+    return TiledRaster([open_raster(index.parent / t["file"]) for t in tiles])
