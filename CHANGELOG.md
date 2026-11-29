@@ -61,6 +61,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - GUI step 2 shows the Stage IR (Show: Stage IR): the road edges and every gate as the game gets them, the timing
   gates, the stop zone, surface stretches, bridged spans, steep gate steps and the pacenote calls; the panel sums it
   up (timed length, surface mix, gates, terrain size, calls) and lists the calls.
+- GUI layers box: the backgrounds and "Surfaces from OSM" (R and M toggle the route and the placemarks; the drawn
+  line and the all-stages overlay are gone from it); in step 2 it holds Show (centre line or Stage IR) and Colour
+  by (road width, grade, road bed), which left the toolbar.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).

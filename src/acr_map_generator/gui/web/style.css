@@ -320,3 +320,10 @@ aside > section { flex: none; }
 .calls li { font-size: 12px; }
 .call-label { display: inline-block; white-space: nowrap; background: rgba(17, 17, 17, .8); color: #fff; font: 600 11px/1.2 system-ui, sans-serif;
   padding: 1px 4px; border-radius: 3px; transform: translate(6px, -50%); }
+/* the layers box: step 2's choices, and no OSM surfaces there */
+.lc-build { display: none; }
+.step2 .lc-build { display: block; }
+.step2 .leaflet-control-layers-overlays, .step2 .leaflet-control-layers-list > .leaflet-control-layers-separator { display: none; }
+.lc-head { font-weight: 600; margin: 4px 0 2px; }
+.lc-build label { display: block; }
+.lc-build input:disabled + span { opacity: .45; }

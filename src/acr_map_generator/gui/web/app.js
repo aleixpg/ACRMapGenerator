@@ -157,15 +157,9 @@ map.on("mousemove", (e) => {
   measure.rubber.setLatLngs([last, q]);
   measure.rubber.bindTooltip(fmtM(map.distance(last, q)), { sticky: true, className: "measure-label" }).openTooltip(q);
 });
-L.control
-  .layers(bases, {
-    "All stages (as drawn)": layers.overview,
-    "Surfaces from OSM": layers.osm,
-    "Route by surface": layers.route,
-    "Drawn line": layers.drawn,
-    Placemarks: layers.marks,
-  })
-  .addTo(map);
+// the layers box: backgrounds and OSM's surfaces (R and M toggle the route and the placemarks); step 2 adds what it
+// shows (build.js)
+const layersControl = L.control.layers(bases, { "Surfaces from OSM": layers.osm }).addTo(map);
 L.control.scale({ imperial: false }).addTo(map);
 new ResizeObserver(() => map.invalidateSize()).observe($("map-wrap"));
 // the legend is a map control: stacked right above the scale, on the same left edge

@@ -61,7 +61,42 @@ function binOf(v) {
 const pct = (g) => `${g >= 0 ? "+" : ""}${(g * 100).toFixed(1)} %`;
 
 // --- entering and leaving the step ---
+// step 2's part of the layers box: what to show, and how the centre line is coloured
+build.box = (() => {
+  const d = L.DomUtil.create("div", "lc-build");
+  const group = (name, title, items) => {
+    const g = el("div", { className: "lc-group" }, el("div", { className: "lc-head", textContent: title }));
+    for (const [value, text, tip] of items) {
+      const input = el("input", { type: "radio", name, value, checked: value === build[name === "build-show" ? "show" : "mode"] });
+      input.className = "leaflet-control-layers-selector";
+      input.onchange = () => {
+        if (name === "build-show") build.show = value;
+        else build.mode = value;
+        if (build.view) drawBuilt(build.view);
+      };
+      g.append(el("label", { title: tip || "" }, el("span", {}, input, el("span", { textContent: ` ${text}` }))));
+    }
+    return g;
+  };
+  d.append(
+    el("div", { className: "leaflet-control-layers-separator" }),
+    group("build-show", "Show", [
+      ["centreline", "Centre line (LiDAR)", "The road's centre line measured from LiDAR"],
+      ["ir", "Stage IR", "What the build made for the game: road edges, gates, timing, calls"],
+    ]),
+    group("build-mode", "Colour by", [
+      ["width", "Road width"],
+      ["grade", "Grade"],
+      ["confidence", "Road bed found"],
+    ])
+  );
+  L.DomEvent.disableClickPropagation(d);
+  layersControl._section.append(d);
+  return d;
+})();
+
 build.enter = function () {
+  layersControl.getContainer().classList.add("step2");
   state.routeStale = true;
   const step1 = [layers.route, layers.marks, layers.osm, layers.drawn, highlight, lineLayer, measure.layer];
   build.saved = step1.filter((g) => map.hasLayer(g));
@@ -76,6 +111,7 @@ build.enter = function () {
   else showBuildNone();
 };
 build.leave = function () {
+  layersControl.getContainer().classList.remove("step2");
   map.removeLayer(build.layer);
   build.saved.forEach((g) => g.addTo(map));
   build.saved = [];
@@ -296,7 +332,7 @@ function drawRouteMarks(o, surfacesOnly) {
 
 // --- the map ---
 function drawBuilt(v) {
-  $("build-mode").disabled = build.show === "ir";
+  for (const r of build.box.querySelectorAll("input[name=build-mode]")) r.disabled = build.show === "ir";
   if (build.show === "ir" && build.ir && build.ir.exists) {
     build.layer.clearLayers();
     build.cursor = null;
@@ -628,14 +664,6 @@ window.addEventListener("pywebviewready", () => {
   $("build-cancel").onclick = async () => {
     await window.pywebview.api.build_cancel();
     pollBuild();
-  };
-  $("build-show").onchange = () => {
-    build.show = $("build-show").value;
-    if (build.view) drawBuilt(build.view);
-  };
-  $("build-mode").onchange = () => {
-    build.mode = $("build-mode").value;
-    if (build.view) drawBuilt(build.view);
   };
 });
 
