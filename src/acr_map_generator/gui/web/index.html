@@ -41,6 +41,12 @@
     <button id="build-cancel" title="Stop after the step that is running" hidden>Cancel</button>
     <label class="row tight" title="Run every step again, even those that are up to date"><input type="checkbox" id="build-force"> Rebuild all steps</label>
     <span class="sep"></span>
+    <label class="row tight" title="The centre line measured from LiDAR, or the Stage IR the build made for the game">Show
+      <select id="build-show">
+        <option value="centreline">centre line</option>
+        <option value="ir">Stage IR</option>
+      </select>
+    </label>
     <label class="row tight">Colour by
       <select id="build-mode">
         <option value="width">road width</option>
@@ -123,6 +129,8 @@
       <div id="build-result"></div>
       <h4>Start</h4>
       <div id="build-start"></div>
+      <h4>Stage IR</h4>
+      <div id="build-ir"></div>
     </section>
 
     <section id="log-box">

@@ -360,6 +360,17 @@ class Api:
         v["route_changed"] = self._route_changed(key, opts)
         return v
 
+    @_safe
+    def ir_view(self, key: str, variant: str | None = None) -> dict:
+        """The stage's Stage IR on the map: road edges from the gates, timing gates, end trigger, surfaces, steep
+        steps, bridges, pacenote calls, and a summary."""
+        from ..builds import ir_view
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        return ir_view(st.stage_id, variant)
+
     def page_error(self, message: str) -> None:
         """A script error in the page, printed to the console (where the GUI was started)."""
         print(f"[page] {message}", flush=True)

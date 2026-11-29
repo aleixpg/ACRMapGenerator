@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 from pyproj import Transformer
@@ -318,3 +319,137 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
 
 def _check_json(c: dict) -> dict:
     return {k: (round(v, 3) if isinstance(v, float) else v) for k, v in c.items()}
+
+
+def _ir_paths(st) -> list[Path]:
+    irc = st.config.export.stage_ir
+    if irc is None:
+        return []
+    return [st.area.data_dir / "stage_ir" / irc.variant_id(v) / "stage.json" for v in irc.variants]
+
+
+def ir_view(stage_id: str, variant: str | None = None) -> dict:
+    """The Stage IR the build made, for the map: the road edges from the gates, the timing gates, the end trigger
+    box, surface stretches, steep gate steps, bridged spans and the pacenote calls (lon, lat), and a summary."""
+    st = load_stage(stage_id)
+    paths = [p for p in _ir_paths(st) if p.exists()]
+    out: dict = {"stage_id": stage_id, "variants": [p.parent.name for p in paths], "exists": bool(paths)}
+    if not paths:
+        return out
+    path = next((p for p in paths if p.parent.name == variant), paths[0])
+    j = json.loads(path.read_text(encoding="utf-8"))
+    o = j["coordinates"]["origin"]
+    inv = Transformer.from_crs(o["crs"], "EPSG:4326", always_xy=True)
+
+    def lonlat(pts) -> list[list[float]]:
+        a = np.asarray(pts, dtype=float).reshape(-1, 3)
+        lon, lat = inv.transform(o["easting"] + a[:, 0], o["northing"] - a[:, 2])
+        return np.column_stack([np.round(lon, 7), np.round(lat, 7)]).tolist()
+
+    gates = j["gates"]
+    gd = np.array([g["distance"] for g in gates])
+    left = lonlat([g["left"] for g in gates])
+    right = lonlat([g["right"] for g in gates])
+    mid = lonlat([g["crossing"] for g in gates])
+    start_d = next((t["distance"] for t in j["timing"] if t["type"] == "start"), 0.0)
+
+    def along(a: float, b: float) -> list[list[float]]:
+        k = np.nonzero((gd >= a - 1e-6) & (gd <= b + 1e-6))[0]
+        return [mid[i] for i in k]
+
+    def point(d: float) -> list[float]:
+        i = int(np.clip(np.searchsorted(gd, d), 0, len(gd) - 1))
+        return mid[i]
+
+    # steep gate steps, joined into stretches (gate steps are ~10 m)
+    steep = []
+    for x in j.get("validation", {}).get("steep_gate_steps", []):
+        if steep and x["distance"] - steep[-1]["to"] <= 15.0:
+            steep[-1]["to"] = x["distance"]
+            steep[-1]["max_grade"] = max(steep[-1]["max_grade"], x["grade"])
+        else:
+            steep.append({"from": x["distance"] - 10.0, "to": x["distance"], "max_grade": x["grade"]})
+    for x in steep:
+        x["coords"] = along(x["from"], x["to"])
+
+    # pacenote calls: the tokens of one call read together ("4 right 110")
+    calls: dict[int, dict] = {}
+    for t in j.get("pacenotes", {}).get("tokens", []):
+        c = calls.setdefault(
+            t["call"], {"call": t["call"], "gate_distance": t["gate_distance"], "words": [], "kinds": []}
+        )
+        if t["kind"] == "corner":
+            word = " ".join([*t.get("modifiers", []), f"{t['severity']} {t['direction']}"])
+        elif t["kind"] == "distance":
+            word = str(int(t["distance_call_m"]))
+        else:
+            word = t["kind"]
+        c["words"].append(word)
+        c["kinds"].append(t["kind"])
+    for c in calls.values():
+        c["text"] = " ".join(c.pop("words"))
+        c["km"] = round((c["gate_distance"] - start_d) / 1000, 3) + 0.0  # no -0.0
+        c["at"] = point(c["gate_distance"])
+
+    triggers = []
+    for t in j.get("triggers", []):
+        p, f = np.asarray(t["position"], float), np.asarray(t["forward"], float)
+        w, _, length = t["size_whl"]
+        side = np.array([-f[2], 0.0, f[0]])  # horizontal, square to forward
+        corners = [p + f * (length / 2) * a + side * (w / 2) * b for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
+        triggers.append(
+            {
+                "name": t["name"],
+                "type": t["type"],
+                "polygon": lonlat(corners),
+                **{k: t[k] for k in ("distance", "distance_from_finish") if k in t},
+            }
+        )
+
+    val = j.get("validation", {})
+    out.update(
+        {
+            "variant": path.parent.name,
+            "path": str(path),
+            "built_at": path.stat().st_mtime,
+            "summary": {
+                "name": j.get("name"),
+                "length_m": j.get("length_m"),
+                "total_distance_m": j.get("total_distance_m"),
+                "track_type": j.get("track_type"),
+                "gates": len(gates),
+                "gate_spacing_m": j.get("respawn", {}).get("median_gate_spacing_m"),
+                "surface_mix": j.get("surface_mix", {}),
+                "max_grade": val.get("max_grade"),
+                "steep_steps": len(val.get("steep_gate_steps", [])),
+                "collision_triangles": j.get("collision", {}).get("triangles"),
+                "ground_tiles": j.get("ground_bake", {}).get("tiles"),
+                "calls": len(calls),
+            },
+            "edges": {"left": left, "right": right},
+            "gates": [[left[i], right[i], round(float(gd[i]), 1)] for i in range(len(gates))],
+            "timing": [
+                {
+                    "type": t["type"],
+                    "split_id": t.get("split_id"),
+                    "km": round(t.get("distance_from_start", 0.0) / 1000, 3),
+                    "line": lonlat([t["left"], t["right"]]),
+                }
+                for t in j["timing"]
+            ],
+            "triggers": triggers,
+            "surfaces": [
+                {
+                    **{k: s[k] for k in ("surface", "code")},
+                    "from_km": round(s["from_start_m"] / 1000, 3),
+                    "to_km": round(s["to_start_m"] / 1000, 3),
+                    "coords": along(s["from"], s["to"]),
+                }
+                for s in j.get("surface_segments", [])
+            ],
+            "steep": steep,
+            "structures": [{**s, "coords": along(s["from_m"], s["to_m"])} for s in j.get("structures", [])],
+            "calls": sorted(calls.values(), key=lambda c: c["call"]),
+        }
+    )
+    return out

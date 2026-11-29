@@ -58,6 +58,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - GUI step 2 shows the stage's placemarks (all before a build; the surfaces after, with the timing on the centre
   line), and "Put the start placemark here" moves the start placemark to where the build starts the stage (or to
   the first straight, level spot when none fits); Build again to use it.
+- GUI step 2 shows the Stage IR (Show: Stage IR): the road edges and every gate as the game gets them, the timing
+  gates, the stop zone, surface stretches, bridged spans, steep gate steps and the pacenote calls; the panel sums it
+  up (timed length, surface mix, gates, terrain size, calls) and lists the calls.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).

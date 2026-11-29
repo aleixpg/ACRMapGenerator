@@ -41,6 +41,8 @@ const build = {
   saved: [], // the Route step's overlays, hidden while this step shows
   cursor: null, // the map marker that follows the profile
   peek: null,
+  show: "centreline", // or "ir": the Stage IR the build made
+  ir: null, // ir_view() of the selected stage
 };
 
 function bins() {
@@ -92,7 +94,8 @@ function showBuildNone() {
   $("build-meta").replaceChildren(
     el("div", { className: "muted", textContent: "Pick a stage in the list or on the map, or build every stage at once (Build all)." })
   );
-  for (const id of ["build-steps", "build-result", "build-start", "build-errors"]) $(id).replaceChildren();
+  build.ir = null;
+  for (const id of ["build-steps", "build-result", "build-start", "build-errors", "build-ir"]) $(id).replaceChildren();
   $("build-progress").hidden = !build.job || !build.job.running;
   updateBuildButtons();
 }
@@ -109,9 +112,11 @@ build.select = async function (o) {
 
 async function loadBuilt(o, fit) {
   try {
-    const v = await api("built_view", o.label, state.opts);
+    const [v, ir] = await Promise.all([api("built_view", o.label, state.opts), api("ir_view", o.label)]);
     if (state.stage !== o || state.stepNo !== 2) return;
     build.view = v;
+    build.ir = ir;
+    renderIr(ir);
     renderBuilt(v, fit);
   } catch (e) {
     reportError(e.message);
@@ -291,6 +296,18 @@ function drawRouteMarks(o, surfacesOnly) {
 
 // --- the map ---
 function drawBuilt(v) {
+  $("build-mode").disabled = build.show === "ir";
+  if (build.show === "ir" && build.ir && build.ir.exists) {
+    build.layer.clearLayers();
+    build.cursor = null;
+    drawIr(build.ir);
+    if (v.built) drawProfile(v);
+    return;
+  }
+  drawCentre(v);
+}
+
+function drawCentre(v) {
   build.layer.clearLayers();
   build.cursor = null;
   if (!v.built) {
@@ -612,8 +629,118 @@ window.addEventListener("pywebviewready", () => {
     await window.pywebview.api.build_cancel();
     pollBuild();
   };
+  $("build-show").onchange = () => {
+    build.show = $("build-show").value;
+    if (build.view) drawBuilt(build.view);
+  };
   $("build-mode").onchange = () => {
     build.mode = $("build-mode").value;
     if (build.view) drawBuilt(build.view);
   };
 });
+
+// --- the Stage IR: what goes to the game ---
+const IR_TIMING = { start: ["S", "#2e9d47"], time: [null, "#e08a00"], finish: ["F", "#d93025"] };
+
+function renderIr(ir) {
+  const box = $("build-ir");
+  if (!ir || !ir.exists) {
+    box.replaceChildren(el("div", { className: "muted", textContent: "Not made yet: the last build step (stage_ir) writes it." }));
+    return;
+  }
+  const s = ir.summary;
+  const mix = Object.entries(s.surface_mix || {}).map(([k, v]) => `${k} ${v} %`).join(" / ");
+  const tiles = s.ground_tiles ? (s.ground_tiles.high || 0) + (s.ground_tiles.low || 0) : 0;
+  const rows = [
+    row("id", ir.variant + (ir.variants.length > 1 ? ` (also: ${ir.variants.filter((x) => x !== ir.variant).join(", ")})` : "")),
+    row("timed", `${(s.length_m / 1000).toFixed(2)} km (${(s.total_distance_m / 1000).toFixed(2)} km of road)`),
+    row("surfaces", mix || "–"),
+    row("gates", `${s.gates}, every ${s.gate_spacing_m} m`),
+    row("terrain", `${(s.collision_triangles / 1e6).toFixed(2)} M triangles; ground colour ${tiles} tiles`),
+    row("calls", `${s.calls} pacenote calls`),
+    row("made", new Date(ir.built_at * 1000).toLocaleString()),
+  ];
+  for (const x of ir.steep) {
+    const bridged = ir.structures.some((b) => b.from_m < x.to && b.to_m > x.from);
+    const d = el("div", {
+      className: "where error",
+      textContent: `Gates climb up to ${(x.max_grade * 100).toFixed(0)} % from ${km(x.from / 1000)} to ${km(x.to / 1000)} (from the line start)${bridged ? ": a bridged span" : ""}`,
+    });
+    d.onclick = () => x.coords.length && map.fitBounds(L.latLngBounds(x.coords.map(ll)).pad(0.3));
+    rows.push(d);
+  }
+  const list = el(
+    "ol",
+    { className: "list calls" },
+    ...ir.calls.map((c) => {
+      const li = el("li", { className: "where" }, el("span", { className: "km", textContent: c.km.toFixed(2) }), el("span", { textContent: c.text }));
+      li.onclick = () => map.setView(ll(c.at), Math.max(map.getZoom(), 17));
+      return li;
+    })
+  );
+  rows.push(el("details", {}, el("summary", { textContent: `Pacenote calls (${ir.calls.length})` }), list));
+  box.replaceChildren(...rows);
+}
+
+function drawIr(ir) {
+  const g = build.layer;
+  // surfaces under the road
+  for (const s of ir.surfaces) {
+    if (s.coords.length > 1) {
+      L.polyline(s.coords.map(ll), { color: surfaceColor(s.surface), weight: 10, opacity: 0.55 })
+        .bindTooltip(`${s.surface} (${s.code}) · ${km(s.from_km)}–${km(s.to_km)}`, { sticky: true })
+        .addTo(g);
+    }
+  }
+  for (const b of ir.structures) {
+    if (b.coords.length > 1) {
+      L.polyline(b.coords.map(ll), { color: "#8e44ad", weight: 18, opacity: 0.3 })
+        .bindTooltip(`bridged span: the terrain dips ${b.depth_m.toFixed(1)} m under the road`, { sticky: true })
+        .addTo(g);
+    }
+  }
+  for (const x of ir.steep) {
+    if (x.coords.length > 1) {
+      L.polyline(x.coords.map(ll), { color: "#ff2fb4", weight: 6, dashArray: "6 6" })
+        .bindTooltip(`steep gate steps: up to ${(x.max_grade * 100).toFixed(0)} %`, { sticky: true })
+        .addTo(g);
+    }
+  }
+  // the road as the game gets it: both edges and every gate
+  for (const side of ["left", "right"]) {
+    L.polyline(ir.edges[side].map(ll), { color: "#ffffff", weight: 2, opacity: 0.95, interactive: false }).addTo(g);
+  }
+  L.polyline(ir.gates.map(([a, b]) => [ll(a), ll(b)]), { color: "#ffffff", weight: 1, opacity: 0.45, interactive: false }).addTo(g);
+  for (const t of ir.timing) {
+    const color = (IR_TIMING[t.type] || [null, "#888"])[1];
+    const what = t.type === "time" ? `split ${t.split_id}` : t.type;
+    L.polyline(t.line.map(ll), { color, weight: 6, opacity: 1 }).bindTooltip(`${what} gate · ${km(t.km)}`).addTo(g);
+    const m = [(t.line[0][0] + t.line[1][0]) / 2, (t.line[0][1] + t.line[1][1]) / 2];
+    mapBadge({ timing: t.type === "time" ? "split" : t.type, lon: m[0], lat: m[1] }, t.type === "time" ? t.split_id : null, {
+      title: `${what} · ${km(t.km)}`,
+    }).addTo(g);
+  }
+  for (const tr of ir.triggers) {
+    L.polygon(tr.polygon.map(ll), { color: "#8e44ad", weight: 2, fillOpacity: 0.3 })
+      .bindTooltip(`${tr.name}: the stop zone${tr.distance_from_finish != null ? `, ${fmtM(tr.distance_from_finish)} after the finish` : ""}`)
+      .addTo(g);
+  }
+  for (const c of ir.calls) {
+    L.marker(ll(c.at), {
+      icon: L.divIcon({ className: "", html: `<div class="call-label">${c.text}</div>`, iconSize: null, iconAnchor: [0, 0] }),
+      zIndexOffset: 500,
+    })
+      .bindTooltip(`call ${c.call} · ${km(c.km)} after the start`, { direction: "top", className: "mark-label" })
+      .addTo(g);
+  }
+  const used = ir.surfaces.map((s) => s.surface).filter((s, i, a) => a.indexOf(s) === i);
+  const sw = (color, text) => el("div", {}, el("span", { className: "swatch", style: `background:${color}` }), el("span", { textContent: text }));
+  $("legend").replaceChildren(
+    el("div", { className: "legend-head", textContent: "Stage IR" }),
+    ...used.map((s) => sw(surfaceColor(s), s)),
+    sw("#fff", "road edges and gates"),
+    sw("#8e44ad", "bridged span, stop zone"),
+    ...(ir.steep.length ? [sw("#ff2fb4", "steep gate steps (> 20 %)")] : [])
+  );
+  $("legend").hidden = false;
+}

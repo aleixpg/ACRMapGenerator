@@ -313,3 +313,10 @@ aside > section { flex: none; }
 #build-start .start-here { font-size: 12px; padding: 3px 10px; margin-top: 2px; }
 #build-start .notice, #build-meta .notice { color: var(--warn); font-weight: 600; margin: 4px 0; }
 .b-changed { color: var(--warn); }
+/* the Stage IR view */
+#build-ir .meta-row span:last-child { word-break: normal; }
+#build-ir details { margin-top: 8px; }
+#build-ir summary { cursor: pointer; color: var(--muted); }
+.calls li { font-size: 12px; }
+.call-label { display: inline-block; white-space: nowrap; background: rgba(17, 17, 17, .8); color: #fff; font: 600 11px/1.2 system-ui, sans-serif;
+  padding: 1px 4px; border-radius: 3px; transform: translate(6px, -50%); }
