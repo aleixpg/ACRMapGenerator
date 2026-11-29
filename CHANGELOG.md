@@ -55,6 +55,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   bridged spans, the timing points on it and the start as built; the panel says why a start does not fit (straight,
   level, wide enough) and where the first straight, level spot is. The elevation profile under the map follows the
   pointer. The tree marks each stage built, out of date or not built.
+- GUI step 2 shows the stage's placemarks (all before a build; the surfaces after, with the timing on the centre
+  line), and "Put the start placemark here" moves the start placemark to where the build starts the stage (or to
+  the first straight, level spot when none fits); Build again to use it.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).

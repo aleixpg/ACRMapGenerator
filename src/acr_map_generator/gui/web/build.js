@@ -214,6 +214,7 @@ function renderStart(v) {
   if (s.at) {
     if (s.moved_m > 0) {
       kids.push(where(s.at, `Built start: ${km(s.at.m / 1000)}, ${fmtM(s.moved_m)} further on. The timed stage is that much shorter.`));
+      kids.push(startHere(s.at, "Put the start placemark here"));
     } else {
       kids.push(el("div", { className: "ok", textContent: "The start stays at the placemark." }));
     }
@@ -222,10 +223,54 @@ function renderStart(v) {
     const alt = s.narrow_alternative;
     if (alt) {
       kids.push(where(alt, `The first straight, level spot is at ${km(alt.m / 1000)}, but only ${alt.check.width_m.toFixed(2)} m wide.`));
+      kids.push(startHere(alt, "Put the start placemark there"));
     }
     kids.push(el("div", { className: "muted", textContent: "Move the start placemark to a straight, level, wide spot (step 1), or start the stage on a wider road." }));
   }
   box.replaceChildren(...kids);
+}
+
+// a button that moves the stage's start placemark to p (a start that is also a surface change leaves the surface
+// where it was); the stage file follows on the next build
+function startHere(p, text) {
+  const b = el("button", { className: "start-here", textContent: text, title: "Moves the start placemark (saved into the KML with Save); Build again to use it" });
+  b.onclick = () => moveStart(state.stage, p);
+  return el("div", {}, b);
+}
+async function moveStart(o, p) {
+  const before = o.marks.map((m) => ({ name: m.name, lat: m.lat, lon: m.lon }));
+  const ms = before.map((m) => ({ ...m }));
+  const i = o.marks.findIndex((m) => m.timing === "start");
+  const word = o.in_folder ? "start" : `${o.code} start`;
+  if (i >= 0 && o.marks[i].surface) {
+    ms[i].name = o.in_folder ? o.marks[i].surface : `${o.code} ${o.marks[i].surface}`;
+    ms.push({ name: word, lat: p.lat, lon: p.lon });
+  } else if (i >= 0) Object.assign(ms[i], { lat: p.lat, lon: p.lon });
+  else ms.push({ name: word, lat: p.lat, lon: p.lon });
+  try {
+    await api("set_marks", o.label, ms);
+    (state.undo[o.label] = state.undo[o.label] || []).push({ marks: before });
+    await refreshOutline(o);
+    state.preview = null;
+    await refreshStates();
+    if (state.stage === o && build.view) {
+      drawBuilt(build.view);
+      $("build-start").prepend(el("div", { className: "ok", textContent: `Start placemark moved to ${km(p.m / 1000)}: Build again to use it (and Save to keep it in the KML).` }));
+    }
+    setStatus(`${shown(o)}: start placemark moved to ${km(p.m / 1000)} · Build again to use it`);
+  } catch (e) {
+    reportError(e.message);
+  }
+}
+
+// the stage's placemarks as drawn: all of them before a build; after, the surfaces (the timing shows on the centre
+// line)
+function drawRouteMarks(o, surfacesOnly) {
+  for (const m of o.marks) {
+    if (surfacesOnly && !m.surface) continue;
+    const mk = surfacesOnly ? { name: m.surface, surface: m.surface, lat: m.lat, lon: m.lon } : m;
+    mapBadge(mk, null, { title: `${markTitle(m)} (placemark)` }).addTo(build.layer);
+  }
 }
 
 // --- the map ---
@@ -235,6 +280,10 @@ function drawBuilt(v) {
   if (!v.built) {
     $("profile").hidden = true;
     $("legend").hidden = true;
+    if (state.stage) {
+      const nums = splitNumbers(state.stage.marks);
+      state.stage.marks.forEach((m, i) => mapBadge(m, nums[i], { title: `${markTitle(m)} (placemark)` }).addTo(build.layer));
+    }
     return;
   }
   const L_ = v.line;
@@ -271,6 +320,7 @@ function drawBuilt(v) {
   });
   hover.on("mouseout", () => profileCursor(null));
 
+  drawRouteMarks(o, true);
   // timing on the centre line
   const t = v.timing || {};
   (t.splits || []).forEach((p, k) => mapBadge({ timing: "split", ...p }, k + 1, { title: `split ${k + 1} · ${km(p.m / 1000)}` }).addTo(build.layer));

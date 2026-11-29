@@ -310,3 +310,4 @@ aside > section { flex: none; }
 #profile .finish { stroke: #d93025; fill: #d93025; }
 #profile .p-cursor { stroke: var(--text); stroke-width: 1; }
 #profile .p-tip { fill: var(--text); font-size: 11px; }
+#build-start .start-here { font-size: 12px; padding: 3px 10px; margin-top: 2px; }
