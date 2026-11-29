@@ -489,7 +489,20 @@ function drawBuildLegend() {
   $("legend").replaceChildren(
     el("div", { className: "legend-head", textContent: head }),
     ...bins().map((b) => el("div", {}, el("span", { className: "swatch", style: `background:${b.color}` }), el("span", { textContent: b.label }))),
-    el("div", {}, el("span", { className: "swatch", style: "background:#fff" }), el("span", { textContent: "OSM route (dashed)" }))
+    el("div", { className: "legend-sep" }),
+    build.view && build.view.route_changed
+      ? el(
+          "div",
+          { title: "The route as it is now in step 1, edited since the last build: Build to use it" },
+          el("span", { className: "dash", style: "border-color:#2e7dff" }),
+          el("span", { textContent: "route now (edited, not built yet)" })
+        )
+      : el(
+          "div",
+          { title: "The OpenStreetMap road the build started from; the coloured line is where the LiDAR terrain puts the road" },
+          el("span", { className: "dash", style: "border-color:#fff" }),
+          el("span", { textContent: "OpenStreetMap road (the build's guide)" })
+        )
   );
   $("legend").hidden = false;
 }
