@@ -341,7 +341,7 @@ aside > section { flex: none; }
 #notes-mapplay svg { width: 20px; height: 20px; }
 /* the calls move up: the call just passed on top, the one being read under it, the next ones coming in from below.
    The one being read stands out to the left instead of growing */
-#np-cards { position: absolute; right: 12px; bottom: 176px; z-index: 660; display: flex; flex-direction: column;
+#np-cards { position: absolute; right: 12px; top: 40%; z-index: 660; display: flex; flex-direction: column;
   align-items: flex-end; gap: 8px; }
 #np-cards[hidden] { display: none; }
 #np-cards .np-row { display: flex; align-items: flex-start; justify-content: flex-end; gap: 4px; }

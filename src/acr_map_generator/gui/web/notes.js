@@ -1000,8 +1000,17 @@ notes.playCards = function () {
         return row;
       })
     );
+    box.hidden = !shown.length;
+    // the call ahead's row in the middle of the map's height (above the timeline): the passed one above it, the next
+    // ones below
+    const at = box.children[past ? 1 : 0];
+    if (at) {
+      const tl = $("notes-timeline");
+      const bottom = tl && !tl.hidden ? tl.offsetHeight : 0;
+      box.style.top = `calc((100% - ${bottom}px) / 2 - ${at.offsetTop + at.offsetHeight / 2}px)`;
+    }
     const last = box.lastElementChild;
-    if (passed && last) box.animate([{ transform: `translateY(${last.getBoundingClientRect().height + 8}px)` }, { transform: "none" }], { duration: 380, easing: "ease-out" });
+    if (passed && last) box.animate([{ transform: `translateY(${(at ? at.offsetHeight : last.getBoundingClientRect().height) + 8}px)` }, { transform: "none" }], { duration: 380, easing: "ease-out" });
   }
   box.hidden = !shown.length;
   const reading = upcoming.length && P.m >= upcoming[0].g.read ? upcoming[0] : null; // its cards lit
