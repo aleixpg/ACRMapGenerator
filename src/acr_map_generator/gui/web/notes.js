@@ -274,9 +274,8 @@ notes.draw = function () {
     notes.draw(); // the map's tags and the list's surface rows
   };
   $("legend").replaceChildren(
-    el("div", { className: "legend-head", textContent: "Pacenotes" }),
+    el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · ✕: removed · ! don't cut · + words after it" }),
     ...SEV_ORDER.map((s) => sw(SEV_COLORS[s], { hairpin: "hairpin", square: "square" }[s] || s)),
-    el("div", { className: "muted", textContent: "dashed label: changed by hand · ✕: removed · ! don't cut" }),
     el("div", { className: "legend-sep" }),
     el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" }))
   );
@@ -395,6 +394,14 @@ notes.cornerAt = function (at) {
   return best;
 };
 
+// clicks inside a popup stay there. Leaflet tells a click inside from one on the map by walking up from what was
+// clicked; a button the click redraws (a word tab) is gone by then, and the map took it for a click outside and closed
+// the popup. Stopping the click at the box keeps it from the map at all
+function keepClicks(box) {
+  L.DomEvent.disableClickPropagation(box);
+  box.addEventListener("click", (e) => e.stopPropagation());
+}
+
 notes.editPopup = function (c) {
   const box = notes.editBox(
     c,
@@ -404,7 +411,7 @@ notes.editPopup = function (c) {
       if (again) notes.editPopup(again);
     }
   );
-  L.DomEvent.disableClickPropagation(box);
+  keepClicks(box);
   L.popup({ closeButton: true, maxWidth: 360 }).setLatLng(ll(c.mid)).setContent(box).openOn(map);
 };
 
@@ -494,7 +501,7 @@ notes.addBox = async function (lonlat, close) {
 
 notes.addPopup = async function (latlng) {
   const box = await notes.addBox([latlng.lng, latlng.lat], () => map.closePopup());
-  L.DomEvent.disableClickPropagation(box);
+  keepClicks(box);
   L.popup({ closeButton: true }).setLatLng(latlng).setContent(box).openOn(map);
 };
 
