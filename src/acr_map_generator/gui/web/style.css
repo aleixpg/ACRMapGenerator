@@ -347,6 +347,10 @@ aside > section { flex: none; }
 /* the corners of one call: as tall as each other, their content in the middle */
 #np-cards .np-row { display: flex; align-items: stretch; justify-content: flex-end; gap: 4px; }
 #np-cards .np-row .v3-card { justify-content: center; }
+/* how far to the next call: a tag outside the card, on its left */
+#np-cards .v3-card { position: relative; }
+#np-cards .v3-card .v3-m { position: absolute; right: calc(100% + 6px); top: 50%; transform: translateY(-50%); white-space: nowrap;
+  background: rgba(20,24,28,.85); color: #fff; opacity: 1; font-size: 12px; font-weight: 600; padding: 2px 7px; border-radius: 10px; }
 #np-cards .v3-card { transform-origin: right center; transition: transform .25s, opacity .25s; }
 #np-cards .v3-card.now { transform: translateX(-16px); }
 #np-cards .v3-card.past { transform: scale(.85); }
