@@ -46,6 +46,8 @@ function init() {
   v3.scene.background = new THREE.Color(SKY);
   v3.scene.fog = new THREE.Fog(SKY, 3000, 9000);
   v3.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 20000);
+  v3.camera.layers.enable(2); // the labels over the road: not on the minimap (layer 1 is the minimap's own)
+  initMinimap();
   v3.scene.add(new THREE.HemisphereLight(0xffffff, 0x556655, 1.6));
   const sun = new THREE.DirectionalLight(0xffffff, 1.6);
   sun.position.set(-1, 2, -0.6);
@@ -123,6 +125,11 @@ async function show(keys) {
     const st = scs[0].timing.find((t) => t.type === "start");
     v3.startS = st ? project([(st.left[0] + st.right[0]) / 2, (st.left[2] + st.right[2]) / 2]) : null;
     v3.drive.s = v3.startS ?? 0;
+    const route = ribbon(0, v3.line.s[v3.line.s.length - 1], "#ffffff", 3.5, 2, 2.5);
+    route.material.opacity = 0.75;
+    route.layers.set(1);
+    route.renderOrder = 4;
+    v3.root.add(route);
     applyNotes();
   }
   const loader = new GLTFLoader();
@@ -298,6 +305,75 @@ function focusAt(e) {
   v3.controls.update();
 }
 
+// --- the minimap: the scene from above around the car, turning with it (the way ahead up), in a corner ---
+const MM = { on: localStorage.getItem("acrmg.minimap") !== "0", R: 180, cam: null, car: null, size: 220 };
+function initMinimap() {
+  MM.cam = new THREE.OrthographicCamera(-MM.R, MM.R, MM.R, -MM.R, 1, 6000);
+  MM.cam.layers.enable(1);
+  const tri = new THREE.Shape([new THREE.Vector2(0, 11), new THREE.Vector2(-7, -8), new THREE.Vector2(0, -4), new THREE.Vector2(7, -8)]);
+  const g = new THREE.ShapeGeometry(tri);
+  g.rotateX(-Math.PI / 2); // flat, the tip towards -z
+  // the car: a red arrow with a white edge, big enough to see at this scale
+  MM.car = new THREE.Group();
+  for (const [color, k, order] of [[0xffffff, 2.7, 10], [0xff2a2a, 2, 11]]) {
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, depthTest: false }));
+    m.scale.setScalar(k);
+    m.position.y = order - 10; // the red one over the white one
+    m.layers.set(1);
+    m.renderOrder = order;
+    MM.car.add(m);
+  }
+  v3.scene.add(MM.car);
+  document.getElementById("v3-minimap").onclick = (e) => {
+    // a click goes there: the point under it, on the road near it
+    const r = e.currentTarget.getBoundingClientRect();
+    const ndc = new THREE.Vector3(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1, 0).unproject(MM.cam);
+    const s = project([ndc.x, ndc.z], v3.drive.s, MM.R * 1.6);
+    v3.drive.s = s;
+    v3.drive.v = 0;
+    placeDriver();
+    catchUp();
+  };
+}
+function drawMinimap() {
+  const s = v3.drive.s;
+  const p = pointAt(s);
+  const d = pointAt(s + 10).sub(pointAt(s - 10));
+  const len = Math.hypot(d.x, d.z) || 1;
+  const fx = d.x / len,
+    fz = d.z / len;
+  // the car low in the square: more of the way ahead shows
+  const cx = p.x + fx * MM.R * 0.45,
+    cz = p.z + fz * MM.R * 0.45;
+  MM.cam.position.set(cx, p.y + 2500, cz);
+  MM.cam.up.set(fx, 0, fz);
+  MM.cam.lookAt(cx, p.y, cz);
+  MM.car.position.set(p.x, p.y + 6, p.z);
+  MM.car.rotation.y = Math.atan2(-fx, -fz);
+  const r = v3.renderer;
+  const w = v3.box.clientWidth,
+    S = MM.size;
+  const x = w - S - 14,
+    y = 72; // from the bottom: above the bar
+  r.setScissorTest(true);
+  r.setScissor(x, y, S, S);
+  r.setViewport(x, y, S, S);
+  const fog = v3.scene.fog;
+  v3.scene.fog = null;
+  r.render(v3.scene, MM.cam);
+  v3.scene.fog = fog;
+  r.setScissorTest(false);
+  r.setViewport(0, 0, w, v3.box.clientHeight);
+}
+function showMinimap() {
+  const frame = document.getElementById("v3-minimap");
+  frame.hidden = !(v3.drive.on && MM.on);
+  frame.style.width = frame.style.height = `${MM.size}px`;
+  const b = document.getElementById("v3-mm");
+  b.classList.toggle("on", MM.on);
+  b.title = `The minimap (the way ahead up; a click on it goes there): ${MM.on ? "on" : "off"}`;
+}
+
 // --- driving along the centre line ---
 function pointAt(s) {
   const { pts, s: d } = v3.line;
@@ -325,6 +401,7 @@ function setDrive(on) {
   document.getElementById("v3-mode-orbit").classList.toggle("on", !v3.drive.on);
   document.getElementById("v3-mode-drive").classList.toggle("on", v3.drive.on);
   document.getElementById("v3-bar").hidden = !v3.drive.on;
+  showMinimap();
   if (v3.drive.on) placeDriver();
   else {
     if (v3.count) stopCountdown();
@@ -490,9 +567,14 @@ function applyNotes() {
       x.s1 = near(c.coords_xz[c.coords_xz.length - 1], c.s1_m);
       if (x.s1 < x.s0) [x.s0, x.s1] = [x.s1, x.s0];
       N.group.add(ribbon(x.s0, x.s1, SEV_COLORS[c.severity] || "#90a4ae"));
+      const wide = ribbon(x.s0, x.s1, SEV_COLORS[c.severity] || "#90a4ae", 5, 2, 3); // on the minimap
+      wide.layers.set(1);
+      wide.renderOrder = 5;
+      N.group.add(wide);
       const label = sprite(`${c.direction === "left" ? "L" : "R"}${sevText(c.severity)}${(c.modifiers || []).includes("dont_cut") ? "!" : ""}`, SEV_COLORS[c.severity]);
       label.position.copy(pointAt(x.s0)).add(new THREE.Vector3(0, 3.2, 0));
       label.userData.s = x.s0;
+      label.layers.set(2);
       N.group.add(label);
     }
     N.calls.push(x);
@@ -511,17 +593,16 @@ function applyNotes() {
 }
 
 // a strip on the road over a corner, in its grade's colour
-function ribbon(s0, s1, color) {
+function ribbon(s0, s1, color, W = 0.7, step = 1, lift = 0.12) {
   const pos = [];
   const idx = [];
-  const W = 0.7;
-  for (let s = s0, k = 0; s <= s1 + 0.01; s += 1, k++) {
+  for (let s = s0, k = 0; s <= s1 + 0.01; s += step, k++) {
     const p = pointAt(s);
     const d = pointAt(s + 0.5).sub(pointAt(s - 0.5));
     const len = Math.hypot(d.x, d.z) || 1;
     const nx = -d.z / len,
       nz = d.x / len;
-    pos.push(p.x + nx * W, p.y + 0.12, p.z + nz * W, p.x - nx * W, p.y + 0.12, p.z - nz * W);
+    pos.push(p.x + nx * W, p.y + lift, p.z + nz * W, p.x - nx * W, p.y + lift, p.z - nz * W);
     if (k) idx.push(2 * k - 2, 2 * k - 1, 2 * k, 2 * k - 1, 2 * k + 1, 2 * k);
   }
   const g = new THREE.BufferGeometry();
@@ -751,6 +832,7 @@ function tick(t) {
     placeDriver();
   } else if (!v3.drive.on) v3.controls.update();
   v3.renderer.render(v3.scene, v3.camera);
+  if (v3.drive.on && MM.on && v3.line) drawMinimap();
 }
 
 // the bar's icons (24 px, stroke in the text colour)
@@ -765,6 +847,8 @@ const ICONS = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 9.5h3.5l5-4v13l-5-4H3.5z" fill="currentColor" stroke="none"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>',
   mute:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 9.5h3.5l5-4v13l-5-4H3.5z" fill="currentColor" stroke="none"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg>',
+  minimap:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M12 7.5l3.5 8-3.5-2-3.5 2z" fill="currentColor" stroke="none"/></svg>',
   recce:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z"/><path d="M14 7l3.5 3.5"/></svg>',
 };
@@ -780,6 +864,12 @@ function wireHud() {
   icon("v3-start", "start");
   icon("v3-countdown", "countdown");
   icon("v3-recce", "recce");
+  icon("v3-mm", "minimap");
+  document.getElementById("v3-mm").onclick = () => {
+    MM.on = !MM.on;
+    localStorage.setItem("acrmg.minimap", MM.on ? "1" : "0");
+    showMinimap();
+  };
   playIcon();
   document.getElementById("v3-start").onclick = () => {
     if (v3.count) stopCountdown();
