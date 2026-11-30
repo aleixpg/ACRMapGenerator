@@ -344,6 +344,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   cells were drawn since the cells were labelled by surface.
 - Centre line drawn by hand: an edit right after another (two stretches sharing one vertex) was dropped, and the
   line went back on leaving the drawing.
+- App wording: Build and Update make the Stage IR, not "the game files", and do not put anything "in the game" (the
+  builder makes the game mod from the Stage IR). A hand-drawn centre line says it is kept in the stage file at once;
+  saved pace notes say Update puts them in the Stage IR.
 
 ## [0.1.0] - Unreleased
 

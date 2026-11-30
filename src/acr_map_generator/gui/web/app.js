@@ -325,7 +325,7 @@ function updateTools() {
     const step2 = state.stepNo === 2;
     lb.classList.toggle("active", step2 ? typeof build !== "undefined" && build.pinEdit : state.lineEdit);
     lb.title = step2
-      ? "Draw the centre line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Build updates the game files."
+      ? "Draw the centre line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Kept in the stage file at once; Update puts it in the Stage IR."
       : "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo";
   }
   const mb = document.getElementById("tool-measure");

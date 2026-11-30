@@ -1,7 +1,7 @@
 // Step 3: the co-driver's calls on the map. Computed from the line the build uses (as the Stage IR export does), with
 // the edits beside the stage file: a click on a call changes its grade, direction, "don't cut" or words, or removes it;
 // a click on the road where a call is missing adds one. Changes wait in a temporary file until Save writes them under
-// a name (stages/<id>.pacenotes.<name>.json); Update (step 2) puts the saved ones in the game. Drive runs the stage in
+// a name (stages/<id>.pacenotes.<name>.json); Update (step 2) puts the saved ones in the Stage IR. Drive runs the stage in
 // 3D with the calls ahead (viewer3d.js), and C there changes the call where the car is (Recce).
 
 const notes = {
@@ -254,7 +254,7 @@ notes.saveAs = async function (name) {
     if (state.stage !== o) return;
     notes.view = v;
     notes.draw();
-    setStatus(`${shown(o)}: pace notes saved as "${name}" (stages/${o.stage_id}.pacenotes.${name}.json) · Update (step 2) puts them in the game`);
+    setStatus(`${shown(o)}: pace notes saved as "${name}" (stages/${o.stage_id}.pacenotes.${name}.json) · Update (step 2) puts them in the Stage IR`);
     notes.versions();
     refreshStates();
   } catch (e) {
@@ -301,7 +301,7 @@ window.addEventListener("pywebviewready", () => {
       notes.view = await api("load_pacenote_version", o.label, name);
       notes.draw();
       notes.versions();
-      setStatus(`${shown(o)}: pace notes "${name}" in use · Update (step 2) puts them in the game`);
+      setStatus(`${shown(o)}: pace notes "${name}" in use · Update (step 2) puts them in the Stage IR`);
       refreshStates();
     } catch (e) {
       notes.undo.pop();
@@ -372,7 +372,7 @@ notes.draw = function () {
   for (const c of v.calls) byCall.set(c.call, [...(byCall.get(c.call) || []), c]);
   $("notes-meta").replaceChildren(
     el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
-    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one; Drive runs it in 3D. Save keeps the changes under a name; Update (step 2) puts the saved ones in the game." })
+    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one; Drive runs it in 3D. Save keeps the changes under a name; Update (step 2) puts the saved ones in the Stage IR." })
   );
   const surfRows = [...(v.surfaces || [])];
   const rows = [];

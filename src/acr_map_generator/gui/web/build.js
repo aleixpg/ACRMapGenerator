@@ -1034,11 +1034,11 @@ function viewNote(v) {
     centreline: "The coloured line is the road the build uses.",
     terrain: "The yellow line is the road the build uses, over the shaded LiDAR terrain.",
     pointcloud: "The yellow line is the road the build uses.",
-    ir: "This is what the game gets (Stage IR), made by the last build.",
+    ir: "This is the Stage IR the last build made: what the builder makes the game mod from.",
   }[build.show];
   const parts = [what];
   if (!v.ir_current) {
-    parts.push(build.show === "ir" ? "It is older than the current centre line: Update to remake it." : "The game files were made from an older line: Update to remake them.");
+    parts.push(build.show === "ir" ? "It is older than the current centre line: Update to remake it." : "The Stage IR was made from an older line: Update to remake it.");
   }
   box.textContent = parts.join(" ");
   box.classList.toggle("warn", !v.ir_current);
@@ -1060,7 +1060,7 @@ function renderChecks(v) {
     ...(n ? [el("button", { id: "manual-clear", textContent: "Back to automatic", title: "Remove every hand-drawn stretch" })] : [])
   );
   const kids = [head];
-  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road (the two ends too: the line then starts or ends there), drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are hand-drawn. The line follows at once; Build updates the game files." }));
+  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road (the two ends too: the line then starts or ends there), drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are hand-drawn. The line follows at once and is kept in the stage file; Update puts it in the Stage IR." }));
   if (v.suggested && v.suggested.length) {
     kids.push(el("div", { className: "muted", textContent: "Where the LiDAR suggestion (blue dashed) differs from the line: check it against the aerial or the terrain view, and use it if it is right." }));
     kids.push(
@@ -1284,9 +1284,9 @@ async function saveManual(stretches) {
     await api("set_manual", o.label, stretches);
     await loadBuilt(o, false);
     await useBuiltLine(o); // step 1 shows the line as drawn here
-    refreshStates(); // the game files are now out of date: the button says Update
+    refreshStates(); // the Stage IR is now out of date: the button says Update
     const n = stretches.length;
-    setStatus(`${shown(o)}: ${n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "no hand-drawn stretch"} · Update to remake the game files`);
+    setStatus(`${shown(o)}: ${n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "no hand-drawn stretch"} · saved in the stage file; Update to remake the Stage IR`);
   } catch (e) {
     reportError(e.message);
   } finally {

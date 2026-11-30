@@ -41,10 +41,10 @@
     <button id="build-stage" class="primary" title="Write the selected stage's file from the route, then build what is out of date: LiDAR terrain, centre line, Stage IR" disabled>Build stage</button>
     <button id="build-all" title="Build every stage of the file, one after the other" disabled>Build all</button>
     <button id="build-cancel" title="Stop after the step that is running" hidden>Cancel</button>
-    <button id="pin-edit-top" title="Draw the centre line by hand (L): drag a vertex, drag a faint middle point to add one, right-click to delete. The line follows at once; Update remakes the game files.">Draw the line</button>
+    <button id="pin-edit-top" title="Draw the centre line by hand (L): drag a vertex, drag a faint middle point to add one, right-click to delete. The line follows at once and is kept in the stage file; Update remakes the Stage IR.">Draw the line</button>
     <label class="row tight" title="Run every step again, even those that are up to date"><input type="checkbox" id="build-force"> Rebuild all steps</label>
   </div>
-  <div class="toolbar" data-step="3" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls. Changes are kept in a temporary file until you Save them under a name (stages/&lt;id&gt;.pacenotes.&lt;name&gt;.json); the saved ones go in the game with Update in step 2. Ctrl+Z undoes.</span></div>
+  <div class="toolbar" data-step="3" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls. Changes are kept in a temporary file until you Save them under a name (stages/&lt;id&gt;.pacenotes.&lt;name&gt;.json); Update in step 2 puts the saved ones in the Stage IR. Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="4" hidden><span class="muted">Menu: coming later</span></div>
   <div class="toolbar" data-step="5" hidden><span class="muted">Install: coming later</span></div>
   <span id="file" class="muted">KML, KMZ, GPX or GeoJSON: one file is a location, one folder a stage</span>
@@ -171,7 +171,7 @@
       <button data-show="centreline" class="on" title="The road's centre line measured from LiDAR, on the map">Centre line</button>
       <button data-show="terrain" title="The LiDAR terrain along the route, shaded: trees and buildings are removed, so road cuts, banks and ditches show, also under trees">Terrain</button>
       <button data-show="canopy" title="Vegetation along the route: the LiDAR canopy height (trees and shrubs above the ground), green by height; the stretches the build treats as road under trees">Canopy</button>
-      <button data-show="ir" title="What the build made for the game, on the map: road edges, gates, timing, calls">Stage IR</button>
+      <button data-show="ir" title="The Stage IR the build made (what the builder makes the game mod from), on the map: road edges, gates, timing, calls">Stage IR</button>
       <button data-show="surface" title="The road surface as an area, grown from the OSM lines over the point cloud (orange), on the point cloud: junction corners and widenings included">Surface</button>
       <button data-show="pointcloud" title="The LiDAR point cloud's ground intensity along the open road: asphalt shows dark, grass and gravel light">Point cloud</button>
       <button data-show="3d" title="The Stage IR's terrain in 3D with the aerial imagery: orbit or drive along">3D</button>

@@ -533,8 +533,8 @@ class Api:
     @_safe
     def set_manual(self, key: str, stretches: list) -> dict:
         """The stage's hand-drawn centre line stretches ([[lon, lat], ...] each), saved in its stage file; the centre
-        line is then computed again at once (no download, about a second), so the map follows. The game files
-        (Stage IR) wait for the next Build."""
+        line is then computed again at once (no download, about a second), so the map follows. The Stage IR
+        waits for the next Update."""
         from .. import pipeline
         from ..builds import _sink_stdout, set_manual
 
