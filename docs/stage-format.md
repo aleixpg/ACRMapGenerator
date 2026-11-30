@@ -256,8 +256,10 @@ is there.
 | `add` | a call where none was found (needs `severity` and `direction`; its corner spans 10 m either side) |
 
 A call moved in the app is a `delete` where it was found and an `add` where it was dropped. **Named versions** sit next
-to it as `stages/<id>.pacenotes.<name>.json` (same format, plus `"name"`): the app keeps the edits in use under a name
-(Save as) and puts one back in use (Load). Edits from the earlier place, `[[pacenotes.edits]]` in the stage file, still
+to it as `stages/<id>.pacenotes.<name>.json` (same format, plus `"name"`). In the app, each change goes to a temporary
+file, `stages/<id>.pacenotes.~draft.json` (git-ignored; the build does not read it). **Save** (or Save as, with a new
+name) writes the edits as the named version and puts them in use: `stages/<id>.pacenotes.json` then holds them, with
+`"based_on": "<name>"`. **Load** puts a version in use, and **Revert** drops the changes not saved. Edits from the earlier place, `[[pacenotes.edits]]` in the stage file, still
 load and move to the JSON file the first time the app saves.
 
 ### `[junctions]` (optional, written by `import-route` and the app)

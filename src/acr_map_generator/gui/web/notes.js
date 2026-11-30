@@ -91,22 +91,61 @@ notes.versions = async function () {
     return reportError(e.message);
   }
   if (state.stage !== o) return;
+  const based = notes.view && notes.view.based_on;
   $("notes-version").replaceChildren(
     el("option", { value: "", textContent: r.versions.length ? "versions…" : "no versions yet" }),
-    ...r.versions.map((x) => el("option", { value: x.name, textContent: `${x.name} (${x.edits ?? "?"} edits)` }))
+    ...r.versions.map((x) => el("option", { value: x.name, textContent: `${x.name} (${x.edits ?? "?"} edits)`, selected: x.name === based }))
   );
+  notes.showSaved();
 };
+// the version in use and whether there are changes not saved (they sit in a temporary file)
+notes.showSaved = function () {
+  const v = notes.view || {};
+  const b = v.based_on;
+  $("notes-based").textContent = `${b ? `version: ${b}` : "no version saved yet"}${v.unsaved ? " · changes not saved" : b ? " · saved" : ""}`;
+  $("notes-based").classList.toggle("warn", !!v.unsaved);
+  $("notes-save").disabled = !v.unsaved;
+  $("notes-save").title = b ? `Save the changes as "${b}" (the build uses them)` : "Save the changes under a name (the build uses them)";
+  $("notes-revert").disabled = !v.unsaved;
+};
+// Save / Save as: the edits shown become the named version, the one the build uses
+notes.saveAs = async function (name) {
+  const o = state.stage;
+  if (!o || !notes.view || !name) return;
+  try {
+    const v = await api("save_pacenote_version", o.label, name);
+    if (state.stage !== o) return;
+    notes.view = v;
+    notes.draw();
+    setStatus(`${shown(o)}: pace notes saved as "${name}" (stages/${o.stage_id}.pacenotes.${name}.json) · Update (step 2) puts them in the game`);
+    notes.versions();
+    refreshStates();
+  } catch (e) {
+    reportError(e.message);
+  }
+};
+const askVersionName = (dflt) => (prompt("Name of the version (letters, digits, _ and -):", dflt || "") || "").trim();
 window.addEventListener("pywebviewready", () => {
-  $("notes-save-as").onclick = async () => {
+  $("notes-save").onclick = () => {
+    if (!notes.view) return;
+    notes.saveAs(notes.view.based_on || askVersionName(""));
+  };
+  $("notes-save-as").onclick = () => {
+    if (!notes.view) return;
+    notes.saveAs(askVersionName(notes.view.based_on));
+  };
+  $("notes-revert").onclick = async () => {
     const o = state.stage;
-    if (!o || !notes.view) return;
-    const name = (prompt("Name of this version (letters, digits, _ and -):", "") || "").trim();
-    if (!name) return;
+    if (!o || !notes.view || !notes.view.unsaved) return;
+    if (!confirm("Drop the changes not saved? (Ctrl+Z brings them back)")) return;
+    notes.undo.push(notes.plain(notes.view.edits));
     try {
-      await api("save_pacenote_version", o.label, name);
-      setStatus(`${shown(o)}: pace notes kept as "${name}"`);
-      notes.versions();
+      notes.view = await api("discard_pacenote_draft", o.label);
+      notes.draw();
+      notes.showSaved();
+      setStatus(`${shown(o)}: pace notes as saved`);
     } catch (e) {
+      notes.undo.pop();
       reportError(e.message);
     }
   };
@@ -114,10 +153,12 @@ window.addEventListener("pywebviewready", () => {
     const o = state.stage,
       name = $("notes-version").value;
     if (!o || !name || !notes.view) return;
+    if (notes.view.unsaved && !confirm(`Load "${name}"? The changes not saved are replaced (Ctrl+Z brings them back).`)) return;
     notes.undo.push(notes.plain(notes.view.edits));
     try {
       notes.view = await api("load_pacenote_version", o.label, name);
       notes.draw();
+      notes.versions();
       setStatus(`${shown(o)}: pace notes "${name}" in use · Update (step 2) puts them in the game`);
       refreshStates();
     } catch (e) {
@@ -264,7 +305,8 @@ notes.setEdits = async function (edits) {
     if (state.stage !== o) return;
     notes.view = v;
     notes.draw();
-    if (state.stepNo === 3) setStatus(`${shown(o)}: pace notes saved (stages/${o.stage_id}.pacenotes.json) · Update (step 2) puts them in the game`);
+    notes.showSaved();
+    if (state.stepNo === 3) setStatus(`${shown(o)}: pace notes changed · not saved yet (Save keeps them)`);
     refreshStates();
   } catch (e) {
     notes.undo.pop();
@@ -278,6 +320,7 @@ notes.undoLast = async function () {
   try {
     notes.view = await api("set_pacenote_edits", state.stage.label, prev);
     notes.draw();
+    notes.showSaved();
     setStatus(`${shown(state.stage)}: pace notes as they were`);
   } catch (e) {
     reportError(e.message);

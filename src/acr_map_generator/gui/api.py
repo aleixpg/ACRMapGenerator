@@ -430,14 +430,22 @@ class Api:
 
     @_safe
     def save_pacenote_version(self, key: str, name: str) -> dict:
-        """The edits in use kept aside as a named version (stages/<id>.pacenotes.<name>.json)."""
-        from ..builds import pacenote_versions, set_pacenote_edits
-        from ..core.stage import load_stage
+        """Save: the edits shown written as a named version (stages/<id>.pacenotes.<name>.json) and put in use (the
+        build reads them); returns the calls again."""
+        from ..builds import pacenote_view, save_pacenotes
 
         sid = self._session.stage(key).stage_id
-        edits = [e.model_dump() for e in load_stage(sid).config.pacenotes.edits]
-        set_pacenote_edits(sid, edits, name=name)
-        return {"versions": pacenote_versions(sid)}
+        save_pacenotes(sid, name)
+        return pacenote_view(sid)
+
+    @_safe
+    def discard_pacenote_draft(self, key: str) -> dict:
+        """The edits not saved dropped; returns the calls again (as saved)."""
+        from ..builds import discard_pacenote_draft, pacenote_view
+
+        sid = self._session.stage(key).stage_id
+        discard_pacenote_draft(sid)
+        return pacenote_view(sid)
 
     @_safe
     def load_pacenote_version(self, key: str, name: str) -> dict:
@@ -457,11 +465,12 @@ class Api:
 
     @_safe
     def set_pacenote_edits(self, key: str, edits: list) -> dict:
-        """The stage's pace-note edits, written to its stage file; returns the calls again."""
-        from ..builds import pacenote_view, set_pacenote_edits
+        """The stage's pace-note edits, written to the draft beside its stage file (Save keeps them); returns the
+        calls again."""
+        from ..builds import change_pacenote_edits, pacenote_view
 
         st = self._session.stage(key)
-        set_pacenote_edits(st.stage_id, edits)
+        change_pacenote_edits(st.stage_id, edits)
         return pacenote_view(st.stage_id)
 
     @_safe

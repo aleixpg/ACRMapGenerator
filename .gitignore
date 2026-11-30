@@ -24,6 +24,9 @@ local/
 # Development notes (to-do lists, follow-ups): never committed
 devnote/
 
+# Pace-note edits not saved yet (the app's step 3)
+stages/*.pacenotes.~draft.json
+
 # Tool caches
 .pytest_cache/
 .ruff_cache/

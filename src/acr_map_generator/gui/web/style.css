@@ -418,3 +418,5 @@ aside > section { flex: none; }
 #notes-list li .n { width: 28px; flex: none; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 #notes-list li.edited span:last-child { color: #ffd400; }
 #notes-list li.surface-row { color: var(--muted); font-style: italic; align-items: center; }
+#notes-based { margin: 2px 0 4px; font-size: 12px; }
+#notes-based.warn { color: var(--warn); }

@@ -40,7 +40,13 @@ def confirm_close(api) -> bool:
     running = bool(job and job.running)
     session = getattr(api, "_session", None)
     edited = bool(session and session.edited)
-    if not running and not edited:
+    try:
+        from ..builds import unsaved_pacenotes
+
+        notes = unsaved_pacenotes()
+    except Exception:  # noqa: BLE001 - never stop the window closing over this
+        notes = []
+    if not running and not edited and not notes:
         return True
     lines = []
     if running:
@@ -50,6 +56,11 @@ def confirm_close(api) -> bool:
         )
     if edited:
         lines.append(f"Edits not saved to the route file: {', '.join(session.edited)}.")
+    if notes:
+        lines.append(
+            f"Pace notes not saved: {', '.join(notes)}. They are kept in a temporary file and show again next time;"
+            " Save in step 3 puts them in the game."
+        )
     lines.append("Close anyway?")
     return ask("ACR Map Generator", "\n\n".join(lines))
 

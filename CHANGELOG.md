@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 3: pace-note changes are not saved at once any more. They wait in a temporary file
+  (`stages/<id>.pacenotes.~draft.json`, git-ignored, kept across restarts) until **Save** writes them under the
+  version's name (or asks for one) and puts them in use; Save as takes a new name, Revert drops them. The panel says
+  which version is in use and whether there are changes not saved; closing the app warns about them.
 - App step 3: the surfaces along the road, as the build uses them: a tag where each starts on the map and a row in the
   list of calls ("GravelHard from here"), shown or hidden with a legend checkbox (kept between runs).
 - Pace-note edits live beside the stage file, `stages/<id>.pacenotes.json` (they change often; the stage file stays

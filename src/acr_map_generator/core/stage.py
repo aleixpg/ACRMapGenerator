@@ -396,17 +396,28 @@ def pacenotes_path(stage_id: str, name: str | None = None) -> Path:
     return STAGES_DIR / f"{stage_id}.pacenotes.{name}.json"
 
 
-def read_pacenote_edits(stage_id: str, name: str | None = None) -> list[dict] | None:
-    """The edits of stages/<id>.pacenotes[.<name>].json, or None without that file."""
+def pacenotes_draft_path(stage_id: str) -> Path:
+    """The pace-note edits not saved yet (the app's step 3 writes each change here; Save turns them into a named
+    version and the ones in use): stages/<id>.pacenotes.~draft.json. The build does not read it."""
+    return STAGES_DIR / f"{stage_id}.pacenotes.~draft.json"
+
+
+def read_pacenotes_file(path: Path) -> dict | None:
+    """A pace-notes file (schema acrmg/pacenotes) as a dict, or None without that file."""
     import json
 
-    path = pacenotes_path(stage_id, name)
     if not path.exists():
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema") != "acrmg/pacenotes":
         raise StageError(f"{path}: not a pace-notes file (schema acrmg/pacenotes)")
-    return data.get("edits", [])
+    return data
+
+
+def read_pacenote_edits(stage_id: str, name: str | None = None) -> list[dict] | None:
+    """The edits of stages/<id>.pacenotes[.<name>].json, or None without that file."""
+    data = read_pacenotes_file(pacenotes_path(stage_id, name))
+    return None if data is None else data.get("edits", [])
 
 
 def list_stages() -> list[str]:

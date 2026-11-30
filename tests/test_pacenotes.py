@@ -169,3 +169,31 @@ def test_edits_live_beside_the_stage_file_with_named_versions(tmp_path, monkeypa
     assert [e.extras for e in stage_mod.load_stage("t").config.pacenotes.edits] == [["AtJunction"]]
     with pytest.raises(stage_mod.StageError):
         builds.set_pacenote_edits("t", edits, name="no spaces")
+
+
+def test_changes_wait_in_a_draft_until_saved_under_a_name(tmp_path, monkeypatch):
+    import shutil
+    from pathlib import Path
+
+    from acr_map_generator import builds
+    from acr_map_generator.core import stage as stage_mod
+
+    stages = tmp_path / "stages"
+    stages.mkdir()
+    shutil.copy(Path(__file__).resolve().parents[1] / "stages" / "lozere_maurines.toml", stages / "t.toml")
+    monkeypatch.setattr(stage_mod, "STAGES_DIR", stages)
+    one = [{"at": [3.09, 44.87], "severity": "3"}]
+    builds.change_pacenote_edits("t", one)
+    assert builds.pacenote_draft("t") == one
+    assert stage_mod.load_stage("t").config.pacenotes.edits == []  # the build does not see the draft
+    assert builds.unsaved_pacenotes() == ["t"] and builds.pacenote_versions("t") == []
+    builds.save_pacenotes("t", "fast")
+    assert builds.pacenote_draft("t") is None and builds.pacenote_based_on("t") == "fast"
+    assert [e.severity for e in stage_mod.load_stage("t").config.pacenotes.edits] == ["3"]
+    assert [v["name"] for v in builds.pacenote_versions("t")] == ["fast"]
+    builds.change_pacenote_edits("t", [])  # a change, then
+    builds.change_pacenote_edits("t", one)  # back to what is saved: no draft
+    assert builds.unsaved_pacenotes() == []
+    builds.change_pacenote_edits("t", [])
+    builds.discard_pacenote_draft("t")
+    assert builds.pacenote_draft("t") is None

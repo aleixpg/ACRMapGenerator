@@ -43,7 +43,7 @@
     <button id="pin-edit-top" title="Draw the centre line by hand (L): drag a vertex, drag a faint middle point to add one, right-click to delete. The line follows at once; Update remakes the game files.">Draw the line</button>
     <label class="row tight" title="Run every step again, even those that are up to date"><input type="checkbox" id="build-force"> Rebuild all steps</label>
   </div>
-  <div class="toolbar" data-step="3" hidden><span class="muted">Click a call to change it, the road to add one. Saved at once beside the stage file (stages/&lt;id&gt;.pacenotes.json); Update in step 2 puts them in the game. Ctrl+Z undoes.</span></div>
+  <div class="toolbar" data-step="3" hidden><span class="muted">Click a call to change it, the road to add one. Changes are kept in a temporary file until you Save them under a name (stages/&lt;id&gt;.pacenotes.&lt;name&gt;.json); the saved ones go in the game with Update in step 2. Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="4" hidden><span class="muted">Menu: coming later</span></div>
   <div class="toolbar" data-step="5" hidden><span class="muted">Install: coming later</span></div>
   <span id="file" class="muted">KML, KMZ, GPX or GeoJSON: one file is a location, one folder a stage</span>
@@ -111,9 +111,12 @@
       <div id="notes-meta"></div>
       <div id="notes-versions" class="row tight" title="Named versions of these edits, kept beside the stage file">
         <select id="notes-version"><option value="">versions…</option></select>
-        <button id="notes-load" title="Use this version's edits (the ones in use are replaced; Ctrl+Z brings them back)">Load</button>
-        <button id="notes-save-as" title="Keep the edits in use aside under a name">Save as…</button>
+        <button id="notes-load" title="Use this version's edits (the ones shown are replaced; Ctrl+Z brings them back)">Load</button>
+        <button id="notes-save" title="Save the changes under the version's name (the build uses them)">Save</button>
+        <button id="notes-save-as" title="Save the changes under a new name (the build uses them)">Save as…</button>
+        <button id="notes-revert" title="Drop the changes not saved">Revert</button>
       </div>
+      <div id="notes-based" class="muted"></div>
       <ol id="notes-list" class="list notes"></ol>
     </section>
     <section id="build-box" hidden>
