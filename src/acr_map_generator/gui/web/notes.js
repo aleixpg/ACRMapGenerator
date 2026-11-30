@@ -801,8 +801,9 @@ notes.playDraw = function () {
   const t = Math.max(0, Math.min(1, P.m / 4 - i));
   const [a, b] = [v.line[i], v.line[i + 1]];
   const at = L.latLng(a[1] + (b[1] - a[1]) * t, a[0] + (b[0] - a[0]) * t);
-  if (!P.marker) P.marker = L.circleMarker(at, { radius: 8, color: "#fff", weight: 3, fillColor: "#ff3b3b", fillOpacity: 1, interactive: false }).addTo(notes.layer);
-  else P.marker.setLatLng(at);
+  if (!P.marker) P.marker = L.circleMarker(at, { radius: 8, color: "#fff", weight: 3, fillColor: "#ff3b3b", fillOpacity: 1, interactive: false });
+  P.marker.setLatLng(at);
+  if (!notes.layer.hasLayer(P.marker)) P.marker.addTo(notes.layer); // a call changed: the calls were drawn again without it
   if (P.on) notes.playFollow(at);
   if (notes.timelineCar) notes.timelineCar(P.m);
   $("np-km").textContent = `${((P.m - v.start_m) / 1000).toFixed(2)} km${P.on ? ` · ${Math.round(P.v * 3.6)} km/h` : ""}`;
@@ -847,6 +848,7 @@ notes.playTick = function (t) {
     v = notes.view;
   if (!P.on || !v || state.stepNo !== 3 || notes.drive) return;
   const dt = Math.max(0, Math.min(0.1, (t - P.last) / 1000));
+  if (P.view !== v) [P.profile, P.groups, P.view, P.cardKey] = [npProfile(v.line), npGroups(v), v, null]; // a call changed
   P.last = t;
   const i = Math.min(P.profile.length - 1, Math.floor(P.m / 4));
   const want = P.m > v.finish_m ? Math.sqrt(2 * 3 * Math.max(0, 4 * (v.line.length - 1) - P.m)) : P.profile[i];
