@@ -173,19 +173,24 @@ def _surface_params(st: Stage) -> dict:
     from .process import surface as s
 
     return {
-        k: getattr(s, k)
-        for k in (
-            "SEED_M",
-            "REF_SIGMA",
-            "K_SPREAD",
-            "MIN_SPREAD",
-            "MAX_MAIN_M",
-            "MAX_SIDE_M",
-            "CLOSE_M",
-            "OPEN_M",
-            "FALLBACK_M",
-            "FEW_POINTS",
-        )
+        # the road cells are labelled with the stage file's surfaces: a surface tag moved or removed labels them again
+        "route_surface": st.config.route.surface,
+        "route_surfaces": [x.model_dump() for x in st.config.route.surfaces],
+        **{
+            k: getattr(s, k)
+            for k in (
+                "SEED_M",
+                "REF_SIGMA",
+                "K_SPREAD",
+                "MIN_SPREAD",
+                "MAX_MAIN_M",
+                "MAX_SIDE_M",
+                "CLOSE_M",
+                "OPEN_M",
+                "FALLBACK_M",
+                "FEW_POINTS",
+            )
+        },
     }
 
 

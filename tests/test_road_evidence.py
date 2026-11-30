@@ -127,3 +127,25 @@ def test_the_route_line_from_the_built_one_keeps_its_bends(monkeypatch):
     assert len(on_straight) <= 3
     monkeypatch.setattr(builds, "built_view", lambda sid: {"built": False})
     assert builds.built_route_line("x") is None
+
+
+def test_a_surface_tag_changes_the_surface_step(tmp_path, monkeypatch):
+    """The surface step labels the road with the stage file's surfaces: changing them makes it stale."""
+    import shutil
+    from pathlib import Path
+
+    from acr_map_generator import pipeline
+    from acr_map_generator.core import stage as stage_mod
+
+    stages = tmp_path / "stages"
+    stages.mkdir()
+    src = Path(__file__).resolve().parents[1] / "stages" / "lozere_maurines.toml"
+    shutil.copy(src, stages / "t.toml")
+    monkeypatch.setattr(stage_mod, "STAGES_DIR", stages)
+    before = pipeline._surface_params(stage_mod.load_stage("t"))
+    text = (stages / "t.toml").read_text(encoding="utf-8")
+    (stages / "t.toml").write_text(
+        text.replace('surface = "GravelFine"', 'surface = "GravelHard"', 1), encoding="utf-8"
+    )
+    after = pipeline._surface_params(stage_mod.load_stage("t"))
+    assert before != after
