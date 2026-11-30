@@ -7,6 +7,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `acr-ref export --out` streams the JSON to the file, so a large package (Sweden Vargåsen's baked collision,
+  1.4 GB of JSON) no longer runs out of memory.
+
 ### Added
 
 - `gen-ir-spec.ps1`: the menu surface (Gravel / Tarmac / Snow) comes from the IR's `location.surface` when the IR gives
