@@ -160,6 +160,7 @@ build.select = async function (o) {
   $("build-title").textContent = shown(o);
   $("build-meta").replaceChildren(el("div", { className: "muted", textContent: `stages/${o.stage_id}.toml` }));
   updateBuildButtons();
+  loadSidePreview(o);
   await loadBuilt(o, true);
 };
 
@@ -1468,8 +1469,29 @@ const suggestionRow = (text) => toggleRow("suggest", SUGGEST_COLOR, text, "Show 
 // junctions: each side road that leaves the route, its first metres from OSM (the junctions step); kept ones solid,
 // paths and the like (off by default) dashed; a dot where the side road stops (the tape)
 const JUNCTION_COLOR = "#ff8a3d";
+// step 2 draws the side roads as they are now (step 1's, edited or not: what the next Update uses), editable like
+// in step 1 (a click: their settings); without them yet, those of the last build
 function drawJunctions(v, g) {
   const jg = toggleGroup("junctions", g);
+  const sr = state.preview && state.stage && state.preview.label === state.stage.label && state.preview.side_roads;
+  if (sr) {
+    sr.roads.forEach((r, i) => {
+      const pts = r.coords.map(ll);
+      const sel = sideSelected() === i;
+      const len = cumulativeKm(r.coords).at(-1) * 1000;
+      if (sel) L.polyline(pts, { color: "#ffffff", weight: 16, opacity: 0.85, interactive: false }).addTo(jg);
+      L.polyline(pts, { color: SIDE_COLOR, weight: sel ? 9 : 7, opacity: 0.9, interactive: false }).addTo(jg);
+      const line = L.polyline(pts, { color: r.surface ? surfaceColor(r.surface) : SIDE_COLOR, weight: sel ? 5 : 3.5, opacity: 1 })
+        .bindTooltip(`Side road: ${r.name || "(no name)"} · ${r.surface || "no surface given"} · ${len.toFixed(0)} m · click for its settings (Update uses them)`, { sticky: true })
+        .addTo(jg);
+      line.on("click", (e) => {
+        L.DomEvent.stop(e);
+        sideRoadPopup(e.latlng, i);
+      });
+      L.circleMarker(pts[pts.length - 1], { radius: 3, color: "#1d2228", weight: 1.5, fillColor: SIDE_COLOR, fillOpacity: 1, interactive: false }).addTo(jg);
+    });
+    return;
+  }
   if (!v || !v.junctions) return;
   for (const r of v.junctions) {
     const pts = r.lat.map((la, i) => [la, r.lon[i]]);
@@ -1485,7 +1507,25 @@ function drawJunctions(v, g) {
     }
   }
 }
+// the junctions layer drawn again in place (a side road changed in step 2)
+function redrawJunctions() {
+  const t = toggles.junctions;
+  if (!t.host) return;
+  if (t.group) t.host.removeLayer(t.group);
+  drawJunctions(build.view, t.host);
+}
+// step 2 edits the session's side roads too: they come with step 1's preview of the stage
+async function loadSidePreview(o) {
+  try {
+    const p = await api("preview", o.label, state.opts);
+    if (state.stage !== o || state.stepNo !== 2) return;
+    state.preview = p;
+    redrawJunctions();
+  } catch (_) {} // the stage's roads not matched (no file yet): the last build's side roads stay
+}
 const junctionRow = (v) => {
+  const sr = state.preview && state.stage && state.preview.label === state.stage.label && state.preview.side_roads;
+  if (sr) return toggleRow("junctions", JUNCTION_COLOR, `side roads: ${sr.roads.length} (click one for its settings; Update uses them)`, "Show or hide the side roads on the map");
   const js = (v && v.junctions) || [];
   const n = new Set(js.map((r) => r.junction)).size;
   return toggleRow("junctions", JUNCTION_COLOR, `side roads at junctions (OSM, first 40 m): ${n} junctions, ${js.filter((r) => r.enabled).length} kept`, "Show or hide the side roads at the junctions on the map. Dashed: paths, found but off.");

@@ -1180,6 +1180,13 @@ function drawSideRoads(p) {
     L.circleMarker(pts[pts.length - 1], { radius: 3, color: "#1d2228", weight: 1.5, fillColor: SIDE_COLOR, fillOpacity: 1, interactive: false }).addTo(layers.side);
   });
 }
+// the side roads drawn again after a change: on step 1's map, or over step 2's view (its junctions layer)
+function redrawSideRoads(p, legend = true) {
+  if (state.stepNo === 2) return redrawJunctions();
+  drawSideRoads(p);
+  if (legend) drawLegend(p);
+}
+
 // the side road chosen in the tree or on the map: it stays marked on both until another is chosen
 let sideSel = null; // {label, i}
 function sideSelected() {
@@ -1190,7 +1197,7 @@ function selectSideRoad(i, zoom) {
     p = state.preview;
   if (!o || !p || !p.side_roads || !p.side_roads.roads[i]) return;
   sideSel = { label: o.label, i };
-  drawSideRoads(p);
+  redrawSideRoads(p, false);
   const li = $("tree").querySelector(`li[data-label="${CSS.escape(o.label)}"]`);
   if (li) {
     // the stage and its sideRoads folder opened, so the row shows
@@ -1477,8 +1484,7 @@ async function sideCall(fn, ...args) {
     const p = await api("preview", o.label, state.opts);
     if (state.stage !== o) return;
     state.preview = p;
-    drawSideRoads(p);
-    drawLegend(p);
+    redrawSideRoads(p);
     await refreshOutline(o);
   } catch (e) {
     reportError(e.message);
@@ -1509,8 +1515,7 @@ async function setSideRoads(roads) {
     return;
   }
   p.side_roads = { source: "edited", roads };
-  drawSideRoads(p);
-  drawLegend(p);
+  redrawSideRoads(p);
   await refreshOutline(o);
 }
 
