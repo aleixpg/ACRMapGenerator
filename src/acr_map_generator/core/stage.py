@@ -448,30 +448,30 @@ PACENOTE_VERSION = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a named version: lett
 
 
 def pacenotes_path(stage_id: str, name: str | None = None) -> Path:
-    """The stage's pace-note edits, beside its stage file: stages/<id>.pacenotes.json, the ones in use (the app's step
+    """The stage's pacenote edits, beside its stage file: stages/<id>.pacenotes.json, the ones in use (the app's step
     3 writes it), or a named version kept aside, stages/<id>.pacenotes.<name>.json."""
     if name is None:
         return STAGES_DIR / f"{stage_id}.pacenotes.json"
     if not PACENOTE_VERSION.match(name):
-        raise StageError(f"pace-note version name {name!r}: letters, digits, _ and - only (40 at most)")
+        raise StageError(f"pacenote version name {name!r}: letters, digits, _ and - only (40 at most)")
     return STAGES_DIR / f"{stage_id}.pacenotes.{name}.json"
 
 
 def pacenotes_draft_path(stage_id: str) -> Path:
-    """The pace-note edits not saved yet (the app's step 3 writes each change here; Save turns them into a named
+    """The pacenote edits not saved yet (the app's step 3 writes each change here; Save turns them into a named
     version and the ones in use): stages/<id>.pacenotes.~draft.json. The build does not read it."""
     return STAGES_DIR / f"{stage_id}.pacenotes.~draft.json"
 
 
 def read_pacenotes_file(path: Path) -> dict | None:
-    """A pace-notes file (schema acrmg/pacenotes) as a dict, or None without that file."""
+    """A pacenotes file (schema acrmg/pacenotes) as a dict, or None without that file."""
     import json
 
     if not path.exists():
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema") != "acrmg/pacenotes":
-        raise StageError(f"{path}: not a pace-notes file (schema acrmg/pacenotes)")
+        raise StageError(f"{path}: not a pacenotes file (schema acrmg/pacenotes)")
     return data
 
 
@@ -526,7 +526,7 @@ def load_stage(name: str) -> Stage:
     if not STAGE_ID.match(path.stem):
         raise StageError(f"stage id {path.stem!r} must match {STAGE_ID.pattern}")
     cfg = parse_stage(path.read_text(encoding="utf-8"), str(path))
-    side = read_pacenote_edits(path.stem)  # the pace-note edits beside the stage file take the place of its own
+    side = read_pacenote_edits(path.stem)  # the pacenote edits beside the stage file take the place of its own
     if side is not None:
         try:
             cfg = cfg.model_copy(update={"pacenotes": PacenotesConfig.model_validate({"edits": side})})

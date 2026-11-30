@@ -50,7 +50,7 @@ A window instead of the command line (preview, work in progress): `uv run --extr
 [rally.kml]` opens a route file as a folder tree and a map of all its stages, matches them to OSM roads, shows the
 surfaces and timing points over OpenStreetMap or IGN aerial imagery, and writes the stage files.
 
-In the window's step 3 (pace notes), Drive runs the stage in 3D with the calls ahead and a co-driver reading them:
+In the window's step 3 (pacenotes), Drive runs the stage in 3D with the calls ahead and a co-driver reading them:
 a Windows voice, or the game's own co-driver once extracted from your install (needs the .NET SDK; the recordings stay
 on your machine, in `data/codriver/`):
 
@@ -72,7 +72,7 @@ blender --python scripts/blender_view_package.py -- data/<stage>/package/<packag
 `builder/` builds a Stage IR into an ACR stage mod on your PC, using your own copy of the game. It is
 [ACR Extra Stages](https://github.com/cherrymcgerry/acr-extrastages) by cherrymcgerry (MIT OR Apache-2.0),
 included from my fork [icq4ever/acr-extrastages](https://github.com/icq4ever/acr-extrastages), which adds building
-from a Stage IR without any DR2 data, menu registration from the IR, pace notes and installing next to other stage
+from a Stage IR without any DR2 data, menu registration from the IR, pacenotes and installing next to other stage
 mods. Its licence files and notices are in `builder/`.
 
 One-time setup (details in [builder/docs/ir-stages.md](builder/docs/ir-stages.md#one-time-setup)): the builder reuses

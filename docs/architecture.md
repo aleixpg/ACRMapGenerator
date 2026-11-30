@@ -66,7 +66,7 @@ src/acr_map_generator/
   codriver.py      the game's co-driver voice for the app's 3D drive: found in the user's own install, extracted by
                    tools/codriver-voice into data/codriver/voiceNN/ (git-ignored; nothing of the game in the repo)
 scripts/blender_view_package.py   Blender viewer (runs inside Blender)
-tools/codriver-voice/   .NET tool (Fmod5Sharp): the pace-note FMOD bank -> .ogg per voice
+tools/codriver-voice/   .NET tool (Fmod5Sharp): the pacenote FMOD bank -> .ogg per voice
 stages/            stage definitions (+ _template.toml, CC BY-SA 4.0)
 tests/             offline tests on synthetic data
 builder/           IR -> ACR stage mod builder (ACR Extra Stages fork, git subtree; own docs in builder/docs/)

@@ -1,6 +1,6 @@
-"""Pace notes from the road geometry, in the Stage IR `pacenotes.tokens` format.
+"""Pacenotes from the road geometry, in the Stage IR `pacenotes.tokens` format.
 
-The builder (acr-extrastages, `stage-build --pacenote-map`) maps each token to an ACR pace-note row. It places the
+The builder (acr-extrastages, `stage-build --pacenote-map`) maps each token to an ACR pacenote row. It places the
 corner's row and length from the built road itself, so a token only needs its kind, direction, severity and the
 point where a co-driver would read it (`gate_distance`, on the IR's gate-distance scale).
 

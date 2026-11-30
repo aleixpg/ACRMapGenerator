@@ -83,7 +83,7 @@ and install: [builder/docs/ir-stages.md](../builder/docs/ir-stages.md), [builder
 
 Status (2026-11-15): the Muracciole–Noceta 10.6 km section builds as `AmgMurNoc01` with all offline checks passing.
 The menu shows location "Corsica" (France flag, Tarmac), the IR name, 10.58 km, elevations 561–910 m and
-generated route map / height profile. It is installed and drove start to finish in game with pace notes.
+generated route map / height profile. It is installed and drove start to finish in game with pacenotes.
 
 ### The producer contract
 
@@ -113,7 +113,7 @@ Summary for this producer:
 Ignored by the build (kept for ACRMG's own use): `structures`, `links`, `validation`, `surface_mix`, `sources` beyond
 `attribution`, `location.id` / `surface` / `archive` / `route_index`.
 
-### Pace notes format
+### Pacenotes format
 
 `pacenotes.tokens[]`, one object per call, in driving order:
 

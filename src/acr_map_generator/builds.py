@@ -903,7 +903,7 @@ def _norm_edits(edits) -> list[dict]:
 
 
 def pacenote_draft(stage_id: str) -> list[dict] | None:
-    """The pace-note edits not saved yet (stages/<id>.pacenotes.~draft.json), or None."""
+    """The pacenote edits not saved yet (stages/<id>.pacenotes.~draft.json), or None."""
     from .core.stage import pacenotes_draft_path, read_pacenotes_file
 
     data = read_pacenotes_file(pacenotes_draft_path(stage_id))
@@ -970,7 +970,7 @@ def save_pacenotes(stage_id: str, name: str) -> Path:
 def set_pacenote_edits(
     stage_id: str, edits: list[dict], name: str | None = None, based_on: str | None = None, draft: bool = False
 ) -> Path:
-    """Write the stage's pace-note edits (each {at: [lon, lat], severity?, direction?, cut?, plus_minus?, extras?, delete?,
+    """Write the stage's pacenote edits (each {at: [lon, lat], severity?, direction?, cut?, plus_minus?, extras?, delete?,
     add?}) to stages/<id>.pacenotes.json beside its stage file, the ones in use (the next Stage IR export applies them;
     based_on names the version they are), or, with a name, to a named version, stages/<id>.pacenotes.<name>.json, or
     with draft, to the edits not saved yet (stages/<id>.pacenotes.~draft.json). Edits still in the stage file
@@ -1012,7 +1012,7 @@ def set_pacenote_edits(
 
 
 def pacenote_versions(stage_id: str) -> list[dict]:
-    """The named versions of a stage's pace-note edits: [{name, edits (count), modified}]."""
+    """The named versions of a stage's pacenote edits: [{name, edits (count), modified}]."""
     from .core.stage import STAGES_DIR
 
     out = []
@@ -1036,14 +1036,14 @@ def load_pacenote_version(stage_id: str, name: str) -> Path:
 
     edits = read_pacenote_edits(stage_id, name)
     if edits is None:
-        raise FileNotFoundError(f"no pace-note version {name!r} for {stage_id}")
+        raise FileNotFoundError(f"no pacenote version {name!r} for {stage_id}")
     out = set_pacenote_edits(stage_id, edits, based_on=name)
     discard_pacenote_draft(stage_id)
     return out
 
 
 def unsaved_pacenotes() -> list[str]:
-    """The stages with pace-note edits not saved (a draft)."""
+    """The stages with pacenote edits not saved (a draft)."""
     from .core.stage import STAGES_DIR
 
     return sorted(f.name[: -len(".pacenotes.~draft.json")] for f in STAGES_DIR.glob("*.pacenotes.~draft.json"))

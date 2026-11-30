@@ -49,7 +49,7 @@ const wordsOf = (c, mine) => (mine ? [...(mine.extras || [])] : [...(c.pre || []
 // a place on the road with a call: a corner, or words alone with no corner (kind "note": "caution, jump")
 const isSpot = (c) => c.kind === "corner" || c.kind === "note";
 const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words.TurnDetails || []).includes(w));
-// --- the written note style (the list, the map's labels): as crews write pace notes, e.g. a club rally's book
+// --- the written note style (the list, the map's labels): as crews write pacenotes, e.g. a club rally's book
 // (6 fastest) and the game's own visual notes (Steam guide): "ᴸᵍ4R → !SqL + 2L<" with landmarks above (@Gate) and the
 // ground below (/bmps). Rules: wiki Pacenotes. into →, and + (on the line), caution ! before, the length (Lg) above
 // before, plus / minus above after the side (4L⁺, so the line's + stays "and"), the corner's change after it
@@ -254,14 +254,14 @@ notes.saveAs = async function (name) {
     if (state.stage !== o) return;
     notes.view = v;
     notes.draw();
-    setStatus(`${shown(o)}: pace notes saved as "${name}" (stages/${o.stage_id}.pacenotes.${name}.json) · Update (step 2) puts them in the Stage IR`);
+    setStatus(`${shown(o)}: pacenotes saved as "${name}" (stages/${o.stage_id}.pacenotes.${name}.json) · Update (step 2) puts them in the Stage IR`);
     notes.versions();
     refreshStates();
   } catch (e) {
     reportError(e.message);
   }
 };
-const askVersionName = (dflt, text = "Save the pace notes as (a name: letters, digits, _ and -; an existing one is overwritten):") =>
+const askVersionName = (dflt, text = "Save the pacenotes as (a name: letters, digits, _ and -; an existing one is overwritten):") =>
   (prompt(text, dflt || "") || "").trim();
 window.addEventListener("pywebviewready", () => {
   $("notes-save").onclick = () => {
@@ -285,7 +285,7 @@ window.addEventListener("pywebviewready", () => {
       notes.view = await api("discard_pacenote_draft", o.label);
       notes.draw();
       notes.showSaved();
-      setStatus(`${shown(o)}: pace notes as saved`);
+      setStatus(`${shown(o)}: pacenotes as saved`);
     } catch (e) {
       notes.undo.pop();
       reportError(e.message);
@@ -301,7 +301,7 @@ window.addEventListener("pywebviewready", () => {
       notes.view = await api("load_pacenote_version", o.label, name);
       notes.draw();
       notes.versions();
-      setStatus(`${shown(o)}: pace notes "${name}" in use · Update (step 2) puts them in the Stage IR`);
+      setStatus(`${shown(o)}: pacenotes "${name}" in use · Update (step 2) puts them in the Stage IR`);
       refreshStates();
     } catch (e) {
       notes.undo.pop();
@@ -462,7 +462,7 @@ notes.setEdits = async function (edits) {
     notes.view = v;
     notes.draw();
     notes.showSaved();
-    if (state.stepNo === 3) setStatus(`${shown(o)}: pace notes changed · not saved yet (Save keeps them)`);
+    if (state.stepNo === 3) setStatus(`${shown(o)}: pacenotes changed · not saved yet (Save keeps them)`);
     refreshStates();
   } catch (e) {
     notes.undo.pop();
@@ -477,7 +477,7 @@ notes.undoLast = async function () {
     notes.view = await api("set_pacenote_edits", state.stage.label, prev);
     notes.draw();
     notes.showSaved();
-    setStatus(`${shown(state.stage)}: pace notes as they were`);
+    setStatus(`${shown(state.stage)}: pacenotes as they were`);
   } catch (e) {
     reportError(e.message);
   }

@@ -1,6 +1,6 @@
 """The words of Assetto Corsa Rally's co-driver (rows of /Game/Data/Pacenote/Config/DT_PacenoteTokens_EA, game
 build 26756580) that can go with a corner call, by the game's own categories. Directions, distances and
-conjunctions are made by the pace-note step itself; pauses, events and numbers are the game's.
+conjunctions are made by the pacenote step itself; pauses, events and numbers are the game's.
 
 A call is the game's tokens one after the other: [conjunction] corner [plus/minus] [corner shape] [cut] [warnings]
 [road / landmarks] ("Into Right3 Minus Tightens DontCut OverCrest"). The game picks the recordings of common pairs

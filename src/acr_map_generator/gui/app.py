@@ -58,7 +58,7 @@ def confirm_close(api) -> bool:
         lines.append(f"Edits not saved to the route file: {', '.join(session.edited)}.")
     if notes:
         lines.append(
-            f"Pace notes not saved: {', '.join(notes)}. They are kept in a temporary file and show again next time;"
+            f"Pacenotes not saved: {', '.join(notes)}. They are kept in a temporary file and show again next time;"
             " Save in step 3 keeps them; Update in step 2 puts the saved ones in the Stage IR."
         )
     lines.append("Close anyway?")

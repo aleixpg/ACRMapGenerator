@@ -46,15 +46,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   grade's colour), the surfaces, start and finish, and the car while driving; move over it to see the place, click
   to go there. Crests and dips before a corner show at a glance.
 - App step 1: the legend's side roads row shows or hides them on the map. The About box shows the app's icon.
-- Pace notes: the corner's shape has its own choices beside the cut: length (short, long, very long) and how it
+- Pacenotes: the corner's shape has its own choices beside the cut: length (short, long, very long) and how it
   changes (tightens, opens, late, tightens to 1-5); said after the grade and before the cut, as in the game's own
   stages ("long, tightens late, don't cut"). They go to the game as modifiers; the shape words leave the word lists
   and earlier edits move over.
-- Pace notes are said in the game's order: caution and brake before the corner, then the corner, its shape (opens,
+- Pacenotes are said in the game's order: caution and brake before the corner, then the corner, its shape (opens,
   tightens, long), the cut, and the other words ("caution, brake, hairpin left, opens, don't cut, slow down"),
   counted in the game's own stages. The grade list goes gentlest to tightest: flat, kink, 6 .. 1, square, open
   hairpin, hairpin, acute hairpin, sudden, then the special ones.
-- Pace notes: how the next corner follows a call can be chosen in its box (into, and, or a call of its own); the
+- Pacenotes: how the next corner follows a call can be chosen in its box (into, and, or a call of its own); the
   builder says the chosen conjunction. Without a choice, linked corners say into or and by the gap (15 m), as
   the builder does. In the game's own stages into, and and separate calls overlap a lot by distance (straight
   medians 4, 8, 24 m), so it is left to the ear.
@@ -62,16 +62,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Assetto Corsa Rally install (tools/codriver-voice, .NET) into data/codriver/; the voice list then offers "ACR 03"..
   and a call plays as the game's recordings, pairs first ("Into-Right2", "Left4-DontCut") by their place in the
   sentence. GO and "stop at the marshals" too.
-- Pace notes: a hairpin as wide as the open hairpins of the game's own stages (13 m or more) is offered as one: "?" on
+- Pacenotes: a hairpin as wide as the open hairpins of the game's own stages (13 m or more) is offered as one: "?" on
   its label and a button in its box. Measured against the stock tables; kinks and flats can't be told from 6s.
-- Pace notes take the game's other corners: flat, kink, acute / open hairpin, sudden, and the special ones with more
+- Pacenotes take the game's other corners: flat, kink, acute / open hairpin, sudden, and the special ones with more
   than one bend (kinks, left-right, chicanes); plus / minus on the grade; and the cut as a choice (DC, cut, small,
   big, cut in) instead of a don't-cut box. The word lists lose the cut words (now the choice), "Dont" and two
   words the game has no recording for; earlier edits move over. Notes on the game's tokens: devnote (local).
 - Calls are written as the game shows and says them: the grade first, then the side ("2R", "HPL", "SQR"), DC for
   don't cut; on the map, in the list, in 3D, in the build view, and read aloud as "two right".
 - App step 3: **Drive** (over the map) runs the stage in 3D with the calls: each corner as a strip on the road in its
-  grade's colour with a label, the next three calls as roadbook cards over the road (visual pace notes; linked
+  grade's colour with a label, the next three calls as roadbook cards over the road (visual pacenotes; linked
   corners show "into", the call being read is lit), the co-driver's voice if wanted (Windows voices through the app,
   or the page's; the voice can be chosen), and an
   auto speed that slows for the bends. C stops and opens the call there to change it, or adds one (Recce); the
@@ -85,13 +85,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   at the end of the road.
 - App step 3: the co-driver's words to add after a corner are picked from tabs by category (warnings, turn, road,
   landmarks) or found by typing; the box stays open while words are added.
-- App step 3: pace-note changes are not saved at once any more. They wait in a temporary file
+- App step 3: pacenote changes are not saved at once any more. They wait in a temporary file
   (`stages/<id>.pacenotes.~draft.json`, git-ignored, kept across restarts) until **Save** writes them under the
   version's name (or asks for one) and puts them in use; Save as takes a new name, Revert drops them. The panel says
   which version is in use and whether there are changes not saved; closing the app warns about them.
 - App step 3: the surfaces along the road, as the build uses them: a tag where each starts on the map and a row in the
   list of calls ("GravelHard from here"), shown or hidden with a legend checkbox (kept between runs).
-- Pace-note edits live beside the stage file, `stages/<id>.pacenotes.json` (they change often; the stage file stays
+- Pacenote edits live beside the stage file, `stages/<id>.pacenotes.json` (they change often; the stage file stays
   as it is), with named versions `stages/<id>.pacenotes.<name>.json`: app step 3 keeps the edits in use under a name
   (Save as) and puts a version back in use (Load, Ctrl+Z undoes). Edits in the stage file move there on the first
   save.
@@ -331,7 +331,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   points. The earlier `acr-map-generator/stage` format, modelled on rally-maps.com pages, is deprecated: such files
   are refused with a conversion table. SS8 Muracciole – Noceta is converted and builds the same route, gates and
   timing.
-- Pace notes in the Stage IR (`pacenotes.tokens`), generated from the smoothed LiDAR centreline. Calibrated against
+- Pacenotes in the Stage IR (`pacenotes.tokens`), generated from the smoothed LiDAR centreline. Calibrated against
   the stock calls of the four ACR tarmac stages, both directions (`scripts/pacenote_calibration.py`): hairpins are
   called (56 of 58, was 3), fast bends from 12° and radii up to 200 m are found (84 % of stock calls, was 66 %), grades
   within one step 89 % (was 75 %); no automatic "square".
@@ -348,7 +348,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   line went back on leaving the drawing.
 - App wording: Build and Update make the Stage IR, not "the game files", and do not put anything "in the game" (the
   builder makes the game mod from the Stage IR). A hand-drawn centre line says it is kept in the stage file at once;
-  saved pace notes say Update puts them in the Stage IR.
+  saved pacenotes say Update puts them in the Stage IR.
 
 ## [0.1.0] - Unreleased
 

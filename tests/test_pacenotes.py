@@ -1,4 +1,4 @@
-"""Pace notes on synthetic roads: corners found, direction and severity, robust to centreline jitter."""
+"""Pacenotes on synthetic roads: corners found, direction and severity, robust to centreline jitter."""
 
 import numpy as np
 import pytest

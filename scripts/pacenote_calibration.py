@@ -1,4 +1,4 @@
-"""Calibrate pace-note severity against stock Assetto Corsa Rally tables.
+"""Calibrate pacenote severity against stock Assetto Corsa Rally tables.
 
 Input: CSVs from the builder's `acr-ref pacenote-survey --legacy <root> --table <table> --cell <cell> --dump <prefix>`,
 named `<Stage>_<Forward|Reverse>_<cell>_rows.csv` / `_spline.csv`, one pair per candidate cell (the CenterSpline of

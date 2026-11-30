@@ -1,4 +1,4 @@
-// The co-driver's recorded calls out of Assetto Corsa Rally's pace-note bank (FMB_Pacenotes.assets.bank, FMOD
+// The co-driver's recorded calls out of Assetto Corsa Rally's pacenote bank (FMB_Pacenotes.assets.bank, FMOD
 // FSB5 inside), as .ogg files, one folder per voice. The bank holds the whole set of calls once per voice (language /
 // co-driver), one after the other in name order, so a voice starts where the names go back to the start of the
 // alphabet. Names: PN_<call>_Any_<Any|Start|Mid|End>_<take>.

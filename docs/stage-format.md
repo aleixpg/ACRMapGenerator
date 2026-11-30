@@ -232,7 +232,7 @@ points = [[3.0995981, 44.8681422], [3.0996540, 44.8685165], [3.1001203, 44.86890
 The ends must lie within 25 m of the line (they join it there). The app's step 2 writes them ("Draw the line", L);
 `import-route` keeps them.
 
-### Pace-note edits: `stages/<id>.pacenotes.json` (optional, written by the app)
+### Pacenote edits: `stages/<id>.pacenotes.json` (optional, written by the app)
 
 The co-driver's calls changed by hand (the app's step 3) live **beside** the stage file, so they can change often
 without touching it. The calls are computed from the line the build uses; each edit applies to the corner at its
