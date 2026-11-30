@@ -1,13 +1,14 @@
-"""LiDAR centreline: locate the road bed in the DTM along the OSM route guide.
+"""Centre line: the OSM route guide, smoothed, with the stretches drawn by hand; its heights, width and crossfall
+from the LiDAR terrain.
 
-The guide only says roughly where to look. At every STEP metres a cross-section of the DTM is
-taken perpendicular to the guide (±HALF metres). Each candidate centre offset is scored by how
-much a road-wide window around it looks like a road bed: nearly level across (low cross slope)
-and planar (low residual). Viterbi then picks the cheapest smooth sequence of offsets along the
-whole stage. The output vertices are measured DTM positions, not OSM vertices.
+The guide is resampled every STEP metres and smoothed (GUIDE_SIGMA); hand-drawn stretches ([[centreline.manual]])
+replace it between their ends. The road edges are measured from that line in the DTM.
 
-Where the terrain gives no clear road bed (low confidence) the result stays close to the guide;
-the share of such samples is reported so they can be reviewed.
+The terrain search for the road bed is kept beside it as a suggestion (shown in the app), never applied by itself: at
+every STEP metres a cross-section of the DTM is taken perpendicular to the guide (±HALF metres), each candidate centre
+offset is scored by how much a road-wide window around it looks like a road bed (nearly level across, planar; the
+point cloud's road strip and the canopy weigh in), and Viterbi picks the cheapest smooth sequence of offsets. Where the
+terrain shows no clear road bed under the line (low confidence) the share of such samples is reported for review.
 """
 
 from __future__ import annotations

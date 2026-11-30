@@ -517,6 +517,35 @@ def document_description(tf: TraceFile) -> str:
     return (el.text or "").strip() if el is not None else ""
 
 
+# what may follow ExtendedData in a KML Document: its schemas and features
+_AFTER_EXTENDED = {"Schema", "Folder", "Document", "Placemark", "NetworkLink", "GroundOverlay", "ScreenOverlay"}
+_AFTER_EXTENDED |= {"PhotoOverlay", "Tour"}
+
+
+def set_generator(root: ET.Element, ns: str = KML_NS) -> None:
+    """The document's ExtendedData names the app that wrote the file (generator, generator_url; see
+    manifest.tool_generator). Other Data entries are kept; Google Earth keeps them too, other readers ignore them."""
+    from .manifest import tool_generator
+
+    doc = _doc_of(root)
+    if doc is None:
+        return
+    k = (lambda t: f"{{{ns}}}{t}") if ns else (lambda t: t)
+    ext = next((c for c in doc if _local(c.tag) == "ExtendedData"), None)
+    if ext is None:
+        ext = ET.Element(k("ExtendedData"))
+        at = next((i for i, c in enumerate(doc) if _local(c.tag) in _AFTER_EXTENDED), len(doc))
+        doc.insert(at, ext)
+    for key, value in tool_generator().items():
+        data = next((c for c in ext if _local(c.tag) == "Data" and c.get("name") == key), None)
+        if data is None:
+            data = ET.SubElement(ext, k("Data"), {"name": key})
+        val = next((c for c in data if _local(c.tag) == "value"), None)
+        if val is None:
+            val = ET.SubElement(data, k("value"))
+        val.text = value
+
+
 def _document(
     tf: TraceFile,
     edits: list[StageEdit],
@@ -533,6 +562,7 @@ def _document(
         _set_document(tree.getroot(), document, description)
     if author is not None:
         _set_author(tree.getroot(), author)
+    set_generator(tree.getroot())
     ET.indent(tree, space="  ")
     buf = io.BytesIO()
     tree.write(buf, encoding="utf-8", xml_declaration=True)

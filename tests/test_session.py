@@ -1,4 +1,5 @@
 import json
+import re
 import tomllib
 
 import numpy as np
@@ -165,6 +166,10 @@ def test_save_writes_the_apps_copy_and_leaves_the_route_file(tmp_path):
     assert s.edited == [] and s.trace_file == copy  # saved: the session works on the copy, edits cleared
     assert [m.timing for m in pick_trace(read_trace(copy), pick="SS1 Test").marks] == ["start", "finish"]
     assert s.save_path == copy  # saved again: into the copy itself
+    s.set_marks("SS1 Test", [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"][:1]])
+    s.save()  # twice: the generator entry is updated, not repeated
+    gen = re.findall(r'<Data name="generator">\s*<value>([^<]*)</value>', copy.read_text(encoding="utf-8"))
+    assert len(gen) == 1 and gen[0].startswith("ACR Map Generator")  # the file names the app that wrote it
 
     # a KMZ stays a KMZ, its other members kept
     kmz = tmp_path / "test.kmz"

@@ -26,24 +26,29 @@ Values ACR shows in the menu are measured at build time from the LiDAR road, not
 
 ## Example: route file to stage file
 
-The route file [`examples/lozere_maurines.kml`](../examples/lozere_maurines.kml) has one folder per stage, as
-drawn in Google Earth: the folder names the stage, the line in it is just `route`, and the placemarks need no stage
-code (shortened):
+The route file [`examples/fr_la_fauge.kml`](../examples/fr_la_fauge.kml) has one folder per stage: the folder
+names the stage, the line in it is just `route`, the placemarks need no stage code, and a `sideRoads` folder holds the
+side roads (shortened):
 
 ```xml
 <Folder><name>SS1 Maurines</name>
-  <Placemark><name>route</name>         <LineString><coordinates>3.1020524,44.8677097,0 ...</coordinates></LineString></Placemark>
-  <Placemark><name>GravelFine</name>    <Point><coordinates>3.1020524,44.8677097,0</coordinates></Point></Placemark>
-  <Placemark><name>start</name>         <Point><coordinates>3.1012628,44.8676445,0</coordinates></Point></Placemark>
-  <Placemark><name>TarmacSmooth</name>  <Point><coordinates>3.0928984,44.8660435,0</coordinates></Point></Placemark>
-  <Placemark><name>split</name>         <Point><coordinates>3.0875086,44.8676926,0</coordinates></Point></Placemark>
-  <Placemark><name>split</name>         <Point><coordinates>3.0850395,44.8782850,0</coordinates></Point></Placemark>
-  <Placemark><name>finish</name>        <Point><coordinates>3.0855985,44.8851119,0</coordinates></Point></Placemark>
-  <Placemark><name>stop</name>          <Point><coordinates>3.0840193,44.8853474,0</coordinates></Point></Placemark>
+  <Placemark><name>route</name>         <LineString><coordinates>3.1069478,44.8680351,0 ...</coordinates></LineString></Placemark>
+  <Placemark><name>start</name>         <Point><coordinates>3.1056605,44.8677550,0</coordinates></Point></Placemark>
+  <Placemark><name>TarmacSmooth</name>  <Point><coordinates>3.0929007,44.8660401,0</coordinates></Point></Placemark>
+  <Placemark><name>split</name>         <Point><coordinates>3.0875168,44.8676995,0</coordinates></Point></Placemark>
+  <Placemark><name>split</name>         <Point><coordinates>3.0850540,44.8782800,0</coordinates></Point></Placemark>
+  <Placemark><name>finish</name>        <Point><coordinates>3.0856004,44.8851241,0</coordinates></Point></Placemark>
+  <Placemark><name>stop</name>          <Point><coordinates>3.0840181,44.8853458,0</coordinates></Point></Placemark>
+  <Placemark><name>GravelHard</name>    <Point><coordinates>3.1034553,44.8690438,0</coordinates></Point></Placemark>
+  <Placemark><name>TarmacSmooth</name>  <Point><coordinates>3.1069478,44.8680351,0</coordinates></Point></Placemark>
+  <Folder><name>sideRoads</name>
+    <Placemark><name>tertiary TarmacSmooth</name> <LineString><coordinates>3.1069478,44.8680351,0 ...</coordinates></LineString></Placemark>
+    ...
+  </Folder>
 </Folder>
 ```
 
-`uv run acr-map-generator import-route lozere_maurines examples/lozere_maurines.kml` turns it into
+`uv run acr-map-generator import-route --pick "SS1 Maurines" lozere_maurines examples/fr_la_fauge.kml` turns it into
 [`stages/lozere_maurines.toml`](../stages/lozere_maurines.toml) (shortened; comments mark who filled in what):
 
 ```toml
@@ -64,38 +69,57 @@ title = "SS1 Maurines (example)"   # import: folder name (edited by hand)
 code = "SS1"                       # import: first word of the folder name
 
 [source]                           # import
-file = "lozere_maurines.kml"
+file = "fr_la_fauge.kml"
 line = "SS1 Maurines"
-imported = 2026-11-29
+imported = 2026-12-01
+author = "Yi donghoon"              # import: the KML's atom:author (with author_email, author_url)
 
 [route]
 roads = ["D 413", "D 13"]          # import: OSM refs along the matched route
-length_km = 4.41                   # by hand: published timed length
-surface = "GravelFine"             # import: 'GravelFine' at the line start
+length_km = 5.16                   # by hand: published timed length
+surface = "TarmacSmooth"           # import: 'TarmacSmooth' at the line start
 
-[[route.waypoints]]                # import: OSM road nodes (line start, line end)
-name = "line start (Chemin des Espagnols)"
-lat = 44.8677097
-lon = 3.1020524
+[[route.waypoints]]                # import: OSM road nodes (line start, the fewest the router needs, line end)
+name = "line start (D 65)"
+lat = 44.8680351
+lon = 3.1069478
+
+[[route.waypoints]]
+name = "via (Chemin des Espagnols)"
+lat = 44.8674169
+lon = 3.0951270
 
 [[route.waypoints]]
 name = "line end (Rue du Champ Grand)"
 lat = 44.8856526
 lon = 3.0831990
 
-[[route.surfaces]]                 # import: 'TarmacSmooth'
+[[route.surfaces]]                 # import: 'GravelHard', 'TarmacSmooth' along the line
+surface = "GravelHard"
+lat = 44.8690471
+lon = 3.1034585
+
+[[route.surfaces]]
 surface = "TarmacSmooth"
 lat = 44.8660435
-lon = 3.0928984
+lon = 3.0928983
 
 [timing]                           # import: 'start' / 'split' x 2 / 'finish' / 'stop'
-start = { lat = 44.8676445, lon = 3.1012628 }
+start = { lat = 44.8677550, lon = 3.1056605 }
 splits = [
   { lat = 44.8676926, lon = 3.0875086 },
-  { lat = 44.8782850, lon = 3.0850395 },
+  { lat = 44.8782850, lon = 3.0850394 },
 ]
 finish = { lat = 44.8851119, lon = 3.0855985 }
 stop = { lat = 44.8853474, lon = 3.0840193 }
+
+[junctions]                        # import: the folder sideRoads
+from_file = true
+
+[[junctions.side_roads]]
+name = "tertiary"
+surface = "TarmacSmooth"
+points = [[3.1069478, 44.8680351], ...]
 
 [terrain]                          # template defaults
 crs = "EPSG:2154"

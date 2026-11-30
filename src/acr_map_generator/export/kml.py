@@ -7,6 +7,8 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from ..core.kml_edit import set_generator
+
 NS = "http://www.opengis.net/kml/2.2"
 LINE_COLOUR = "ff00d4ff"  # aabbggrr: the app's yellow
 POINT_COLOURS = {"start": "ff47a043", "finish": "ff2530d9", "stop": "ff3a3a3a"}  # aabbggrr: green, red, dark grey
@@ -22,6 +24,7 @@ def stages_kml(name: str, stages: list[dict]) -> str:
     _style(doc, "centreline", line=LINE_COLOUR)
     for kind, colour in POINT_COLOURS.items():
         _style(doc, kind, icon=colour)
+    set_generator(kml, ns="")  # after the styles, before the stages (KML's order)
     for st in stages:
         folder = ET.SubElement(doc, "Folder")
         ET.SubElement(folder, "name").text = st["name"]

@@ -19,6 +19,17 @@ TOOL_CREDIT = "Made with ACR Map Generator"
 TOOL_URL = "https://github.com/icq4ever/ACRMapGenerator"
 
 
+def tool_generator() -> dict[str, str]:
+    """The files the app writes (route KMLs) name it: {generator: "ACR Map Generator <version>", generator_url}."""
+    from importlib import metadata
+
+    try:
+        version = metadata.version("acr-map-generator")
+    except metadata.PackageNotFoundError:  # a source tree that is not installed
+        version = ""
+    return {"generator": f"ACR Map Generator {version}".strip(), "generator_url": TOOL_URL}
+
+
 def _path(area: Area) -> Path:
     return area.data_dir / "manifest.json"
 
