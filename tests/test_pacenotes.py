@@ -264,3 +264,17 @@ def test_wide_hairpins_are_offered_as_open_ones():
     assert hairpin_kind(170, 10.0) is None  # a plain hairpin
     assert hairpin_kind(170, 7.0) is None  # acute ones are not offered (too few in the stock tables)
     assert hairpin_kind(60, 15.0) is None  # not a hairpin at all
+
+
+def test_linked_corners_say_into_or_and_as_the_builder_does():
+    from acr_map_generator.export.pacenotes import into_max_m, link_words
+
+    lim = into_max_m()
+    toks = [
+        {"call": 1, "kind": "corner", "corner_start_m": 0.0, "corner_end_m": 20.0},
+        {"call": 1, "kind": "corner", "corner_start_m": 20.0 + lim - 1, "corner_end_m": 60.0},
+        {"call": 1, "kind": "corner", "corner_start_m": 60.0 + lim + 5, "corner_end_m": 100.0},
+        {"call": 2, "kind": "corner", "corner_start_m": 101.0, "corner_end_m": 120.0},
+    ]
+    link_words(toks)
+    assert [t.get("link") for t in toks] == [None, "into", "and", None]

@@ -264,6 +264,29 @@ def make_pacenotes(
     }
 
 
+def into_max_m() -> float:
+    """The builder's rule for corners linked in one call: a gap below this (m) is "Into", else "And"
+    (builder/config/pacenote-map.toml, [layout] into_max_m)."""
+    import tomllib
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[3] / "builder" / "config" / "pacenote-map.toml"
+    try:
+        return float(tomllib.loads(path.read_text(encoding="utf-8"))["layout"]["into_max_m"])
+    except (OSError, KeyError, ValueError):
+        return 15.0
+
+
+def link_words(tokens: list[dict]) -> None:
+    """Each corner linked to the one before it in its call gets "link": "into" or "and", as the builder will say it."""
+    limit = into_max_m()
+    prev = None
+    for tok in tokens:
+        if tok["kind"] == "corner" and prev is not None and prev["call"] == tok["call"] and prev["kind"] == "corner":
+            tok["link"] = "into" if tok["corner_start_m"] - prev["corner_end_m"] < limit else "and"
+        prev = tok
+
+
 def call_label(tok: dict) -> str:
     """A corner as the game shows it: the grade first, then the side ("2R", "HPL", "KinkR"), then plus / minus, the
     cut (DC for don't cut) and the words after it. Other tokens: the distance, or the kind."""

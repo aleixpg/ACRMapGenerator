@@ -757,6 +757,9 @@ def pacenote_view(stage_id: str) -> dict:
         z = -(np.interp(m, s, cl[:, 1]) - origin[1])
         return [[round(float(a), 2), round(float(b), 2)] for a, b in zip(x, z)]
 
+    from .export.pacenotes import link_words
+
+    link_words(pn["tokens"])  # "into" / "and" between the corners of a call, as the builder says them
     calls = []
     for tok in pn["tokens"]:
         c = {k: v for k, v in tok.items() if k not in ("corner_start_gate", "corner_end_gate")}

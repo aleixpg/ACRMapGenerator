@@ -760,7 +760,7 @@ function showCards() {
         if (first) card.oncontextmenu = open(first.c);
         g.xs.forEach(({ c }, i) => {
           if (c.kind === "corner") {
-            if (i && g.xs[i - 1].c.kind === "corner") card.append(el("div", { className: "v3-words", textContent: "into" }));
+            if (c.link) card.append(el("div", { className: "v3-words", textContent: c.link }));
             const a = el("div", { className: "v3-call" });
             a.style.color = SEV_COLORS[c.severity] || "#fff";
             a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), el("b", { textContent: sevText(c) }));
@@ -808,7 +808,7 @@ function speak(g) {
     tokens = [];
   g.xs.forEach(({ c }, i) => {
     if (c.kind === "corner") {
-      if (i && g.xs[i - 1].c.kind === "corner") parts.push("into"), tokens.push("Into");
+      if (c.link) parts.push(c.link), tokens.push(c.link === "into" ? "Into" : "And"); // as the builder links them
       const gr = gradeOf(c.severity);
       parts.push(gr[1].replace("{dir}", c.direction)); // as the game says it: "two right", "kinks"
       tokens.push((gr[2] || `{Dir}${c.severity}`).replace("{Dir}", c.direction === "left" ? "Left" : "Right"));

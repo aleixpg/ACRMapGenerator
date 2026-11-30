@@ -274,7 +274,7 @@ notes.draw = function () {
         "li",
         { className: cs.some((c) => c.edited) ? "edited" : "" },
         el("span", { className: "n", textContent: n }),
-        el("span", { textContent: cs.map((c, i) => (i ? (c.kind === "corner" && cs[i - 1].kind === "corner" ? " into " : " · ") : "") + callText(c)).join("") })
+        el("span", { textContent: cs.map((c, i) => (i ? (c.link ? ` ${c.link} ` : " · ") : "") + callText(c)).join("") })
       );
       li.onclick = () => {
         if (!first) return map.setView(ll(cs[0].read), Math.max(map.getZoom(), 16));
