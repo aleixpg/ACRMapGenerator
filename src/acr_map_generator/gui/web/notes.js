@@ -588,6 +588,7 @@ notes.addPopup = async function (latlng) {
 // --- Drive: the stage in 3D with the calls (viewer3d.js), and Recce: the call there changed while driving ---
 notes.drive = false;
 notes.setDrive = function (on) {
+  const wasDriving = notes.drive;
   notes.drive = !!(on && state.stage && window.viewer3d);
   document.body.classList.toggle("notes-drive", notes.drive);
   for (const b of document.querySelectorAll("#notes-switch button")) b.classList.toggle("on", (b.dataset.nshow === "drive") === notes.drive);
@@ -602,6 +603,12 @@ notes.setDrive = function (on) {
     if (window.viewer3d) window.viewer3d.hide();
     $("legend").hidden = !(notes.view && notes.view.built && state.stepNo === 3);
     map.invalidateSize();
+    // back from the drive: the map where the car is, close in
+    const h = wasDriving && window.viewer3d && window.viewer3d.here();
+    if (h && notes.view && notes.view.line_xz && notes.view.line_xz.length) {
+      const [lon, lat] = notes.lonlatOf(h.xz);
+      map.setView([lat, lon], Math.max(map.getZoom(), 17));
+    }
   }
 };
 notes.show3d = async function () {
