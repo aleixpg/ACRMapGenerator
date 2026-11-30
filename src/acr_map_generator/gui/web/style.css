@@ -443,6 +443,8 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 .v3-card.past:hover { opacity: .8; }
 .v3-card.now { opacity: 1; transform: scale(1.12); box-shadow: 0 0 0 2px #fff; }
 .v3-call { display: flex; align-items: center; gap: 4px; }
+.note-line sup, .note-label sup { font-size: 70%; vertical-align: super; line-height: 0; }
+.note-line sub, .note-label sub { font-size: 70%; vertical-align: sub; line-height: 0; }
 .v3-row { display: grid; grid-template-rows: auto auto auto; justify-items: center; align-items: center; column-gap: 6px; row-gap: 2px; }
 .v3-link { font-size: 11px; font-weight: 700; text-transform: uppercase; opacity: .85; }
 .v3-call svg { width: 44px; height: 44px; }

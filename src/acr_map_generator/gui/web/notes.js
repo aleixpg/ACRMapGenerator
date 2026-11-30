@@ -47,6 +47,44 @@ const cutLabel = (c) => {
 // all the words of a corner, as chosen: the edit's own list, else the call's (said before it, and after it)
 const wordsOf = (c, mine) => (mine ? [...(mine.extras || [])] : [...(c.pre || []), ...(c.extras || [])]);
 const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words.TurnDetails || []).includes(w));
+// --- the written note style (the list, the map's labels): as crews write pace notes, e.g. a club rally's book
+// (6 fastest): "ᴸᵍ4R → !SqL & 2L<" with landmarks above (@Gate) and the ground below (/bmps).
+// Rules: wiki Pace-notes. into →, and &, caution ! before, the length (Lg) above before, plus / minus after the side
+// (4L+), the corner's change after it (> tightens, < opens), the cut, then the words: At... as @..., Over / Into /
+// Through ... as /... below, others above. view.noteStyle false: the game's own words (callText) ---
+const esc = (s) => String(s).replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]);
+const sup = (t) => `<sup>${esc(t)}</sup>`;
+const sub = (t) => `<sub>${esc(t)}</sub>`;
+const NOTE_GRADE = { flat: "Fl", kink: "K", square: "Sq", hairpin: "HP", acute_hairpin: "aHP", open_hairpin: "oHP", sudden: "Sud", kinks: "Kinks", kinks_starting: "Kinks", left_right: "L-R", right_left: "R-L", chicane: "Chic", chicane_entry: "ChicIn" };
+const NOTE_CHANGE = { tightens: ">", tightens_late: ">" + sup("late"), opens: "<", opens_late: "<" + sup("late") };
+const NOTE_LENGTH = { short: "Sh", long: "Lg", very_long: "VLg" };
+const NOTE_PRE = { Caution: "!", Brake: sup("Brake"), HeavyBrake: sup("HvyBrake"), Handbrake: sup("Hbrake") };
+const noteWord = (w) => {
+  if (/^At(The)?[A-Z]/.test(w)) return sup("@" + w.replace(/^At(The)?/, ""));
+  if (/^(Over|Into|Through)[A-Z]/.test(w)) return sub("/" + w.replace(/^(Over|Into|Through)/, ""));
+  return sup(wordLabel(w));
+};
+// one corner in the note style, as HTML
+const noteHTML = (c) => {
+  if (c.kind === "distance") return esc(String(c.distance_call_m));
+  if (c.kind !== "corner") return "Finish";
+  const g = grades()[c.severity];
+  const side = !g || g[3] ? (c.direction === "left" ? "L" : "R") : "";
+  const grade = NOTE_GRADE[c.severity] || c.severity;
+  const pm = { plus: "+", minus: "−" }[pmOf(c)] || ""; // a real minus: "4R−" (a hyphen and > would read as ->)
+  const len = lengthOf(c) ? sup(NOTE_LENGTH[lengthOf(c)] || lengthOf(c)) : "";
+  const ch = changeOf(c);
+  const change = ch ? NOTE_CHANGE[ch] || (/^tighten(\d)(_late)?$/.test(ch) ? ">" + ch.match(/\d/)[0] + (ch.endsWith("_late") ? sup("late") : "") : "") : "";
+  const pre = (c.pre || []).map((w) => NOTE_PRE[w] || sup(wordLabel(w))).join("");
+  const cut = cutLabel(c) ? " " + esc(cutLabel(c)) : "";
+  const words = (c.extras || []).map(noteWord).join(" ");
+  return `${pre}${len}${esc(grade + side + pm)}${pm && change ? " " : ""}${change}${cut}${words ? " " + words : ""}`;
+};
+// a whole call: its corners joined by → (into) and & (and), a distance after a gap
+const noteLine = (cs) =>
+  cs.map((c, i) => (i ? (c.link === "into" ? " → " : c.link === "and" ? " & " : "&nbsp;&nbsp;") : "") + noteHTML(c)).join("");
+const noteStyle = () => view.noteStyle !== false;
+
 const callText = (c) =>
   c.kind === "corner"
     ? [...(c.pre || []), gradeSide(c), ...modLabels(c), ...(c.extras || []).filter(isTurnWord), ...(c.extras || []).filter((w) => !isTurnWord(w))].filter(Boolean).join(" ")
@@ -244,7 +282,10 @@ notes.draw = function () {
     const color = SEV_COLORS[c.severity] || "#90a4ae";
     L.polyline(c.coords.map(ll), { color: "#1d2228", weight: 11, opacity: 0.8, interactive: false }).addTo(notes.layer);
     const seg = L.polyline(c.coords.map(ll), { color, weight: 7, opacity: 1 }).addTo(notes.layer);
-    const short = `${gradeSide(c)}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + cutLabel(c) : ""}${(c.extras && c.extras.length) || (c.pre && c.pre.length) ? " …" : ""}`;
+    const more = (c.extras && c.extras.length) || (c.pre && c.pre.length) ? " …" : "";
+    const short = noteStyle()
+      ? `${(c.pre || []).includes("Caution") ? "!" : ""}${lengthOf(c) ? sup(NOTE_LENGTH[lengthOf(c)] || "") : ""}${esc((NOTE_GRADE[c.severity] || c.severity) + (hasSide(c.severity) ? (c.direction === "left" ? "L" : "R") : "") + ({ plus: "+", minus: "−" }[pmOf(c)] || ""))}${pmOf(c) && changeOf(c) ? " " : ""}${changeOf(c) ? NOTE_CHANGE[changeOf(c)] || ">" + (changeOf(c).match(/\d/) || [""])[0] : ""}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + esc(cutLabel(c)) : ""}${more}`
+      : `${gradeSide(c)}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + cutLabel(c) : ""}${more}`;
     const mark = L.marker(ll(c.mid), {
       draggable: true,
       icon: L.divIcon({ className: `note-label${c.edited ? " edited" : ""}`, html: short, iconSize: null }),
@@ -293,7 +334,9 @@ notes.draw = function () {
         "li",
         { className: cs.some((c) => c.edited) ? "edited" : "" },
         el("span", { className: "n", textContent: n }),
-        el("span", { textContent: cs.map((c, i) => (i ? (c.link ? ` ${c.link} ` : " · ") : "") + callText(c)).join("") })
+        noteStyle()
+          ? el("span", { className: "note-line", innerHTML: noteLine(cs) })
+          : el("span", { textContent: cs.map((c, i) => (i ? (c.link ? ` ${c.link} ` : " · ") : "") + callText(c)).join("") })
       );
       li.onclick = () => {
         if (!first) return map.setView(ll(cs[0].read), Math.max(map.getZoom(), 16));
@@ -305,6 +348,12 @@ notes.draw = function () {
   );
   const sw = (color, text) => el("div", {}, el("span", { className: "swatch", style: `background:${color}` }), el("span", { textContent: text }));
   const surfBox = el("input", { type: "checkbox", id: "legend-note-surfaces", checked: showSurf });
+  const styleBox = el("input", { type: "checkbox", checked: noteStyle() });
+  styleBox.onchange = () => {
+    view.noteStyle = styleBox.checked;
+    saveView();
+    notes.draw();
+  };
   surfBox.onchange = () => {
     view.noteSurfaces = surfBox.checked;
     saveView();
@@ -314,7 +363,8 @@ notes.draw = function () {
     el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · +/-: plus / minus · DC: don't cut · …: words after it · ?: may be an open hairpin · a removed call comes back with a click on the road there" }),
     ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => sw(SEV_COLORS[s], sevName(s))),
     el("div", { className: "legend-sep" }),
-    el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" }))
+    el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" })),
+    el("label", { className: "legend-toggle", title: "Write the calls as crews write pace notes (→ into, & and, ! caution, ᴸᵍ long, > tightens, < opens, @ landmarks, / over); off: the game's words" }, styleBox, el("span", { textContent: "note style (→ & ! < >)" }))
   );
   $("legend").hidden = notes.drive;
   notes.timeline();
