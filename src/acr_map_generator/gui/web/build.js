@@ -98,6 +98,7 @@ build.enter = function () {
     if (b) b.style.display = "none";
   }
   $("view-switch").hidden = false;
+  $("route-views").hidden = true;
   layersControl.getContainer().classList.add("step2");
   state.routeStale = true;
   const step1 = [layers.route, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, lineLayer, measure.layer];
@@ -121,6 +122,7 @@ build.leave = function () {
   map.removeLayer(build.pinLayer);
   $("view-note").hidden = true;
   $("view-switch").hidden = true;
+  $("route-views").hidden = false;
   if (build.show === "3d") set3d(false);
   layersControl.getContainer().classList.remove("step2");
   map.removeLayer(build.layer);

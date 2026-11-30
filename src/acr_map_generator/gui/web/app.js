@@ -200,6 +200,23 @@ function fillAllLidar() {
 const layersControl = L.control
   .layers(bases, { "Surfaces from OSM": layers.osm, ...Object.fromEntries(Object.entries(LIDAR).map(([k, d]) => [d.title, lidarLayers[k]])) })
   .addTo(map);
+// the switch over the map (step 1): one LiDAR picture at a time, or none; the layers menu stays in step with it
+function setRouteView(kind) {
+  for (const k of Object.keys(LIDAR)) {
+    if (k === kind) lidarLayers[k].addTo(map);
+    else map.removeLayer(lidarLayers[k]);
+  }
+  syncRouteViews();
+}
+function syncRouteViews() {
+  for (const b of document.querySelectorAll("#route-views button")) {
+    const k = b.dataset.lidar;
+    b.classList.toggle("on", k ? map.hasLayer(lidarLayers[k]) : !Object.values(lidarLayers).some((g) => map.hasLayer(g)));
+  }
+}
+for (const b of document.querySelectorAll("#route-views button")) b.onclick = () => setRouteView(b.dataset.lidar);
+map.on("overlayremove", syncRouteViews);
+map.on("overlayadd", syncRouteViews);
 map.on("overlayadd", (e) => {
   for (const k of Object.keys(LIDAR)) if (e.layer === lidarLayers[k]) {
     if (!state.stage) setStatus("Select a stage: the LiDAR pictures are its own (built in step 2)");

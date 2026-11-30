@@ -156,6 +156,12 @@
       </div>
     </div>
     <div id="legend" hidden></div>
+    <div id="route-views" class="view-switch" title="The built stage's LiDAR pictures under the route (also in the layers menu)">
+      <button data-lidar="" class="on" title="The background map only">Map</button>
+      <button data-lidar="terrain" title="The LiDAR terrain along the route, shaded (built stages)">Terrain</button>
+      <button data-lidar="canopy" title="Vegetation along the route: canopy height (built stages)">Canopy</button>
+      <button data-lidar="pointcloud" title="The point cloud's ground intensity: asphalt dark, gravel and grass light (built stages)">Point cloud</button>
+    </div>
     <div id="view-switch" hidden>
       <button data-show="centreline" class="on" title="The road's centre line measured from LiDAR, on the map">Centre line</button>
       <button data-show="terrain" title="The LiDAR terrain along the route, shaded: trees and buildings are removed, so road cuts, banks and ditches show, also under trees">Terrain</button>
