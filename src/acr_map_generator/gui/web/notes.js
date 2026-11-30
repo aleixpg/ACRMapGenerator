@@ -61,7 +61,8 @@ notes.enter = function () {
   }
   $("route-views").hidden = true;
   state.routeStale = true;
-  const step1 = [layers.route, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, lineLayer, measure.layer];
+  // the Route step's drawing, hidden here: the overview too (the route file's lines, in the location's colour)
+  const step1 = [layers.route, layers.overview, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, lineLayer, measure.layer];
   notes.saved = step1.filter((g) => map.hasLayer(g));
   notes.saved.forEach((g) => map.removeLayer(g));
   notes.layer.addTo(map);
