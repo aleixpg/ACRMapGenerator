@@ -381,9 +381,11 @@ function stopCountdown() {
 
 function setPlaying(on) {
   v3.drive.playing = on;
-  if (on) v3.drive.v = 0;
   document.getElementById("v3-play").textContent = on ? "Pause" : "Play";
-  if (!on) hush();
+  if (!on) return hush();
+  v3.drive.v = 0;
+  v3.notes.spoken = null;
+  catchUp(); // the call ahead, if its read point is behind the car
 }
 
 // --- the speed the road allows (auto): from the bends' radius, braking before them and pulling away after ---
@@ -612,7 +614,19 @@ function showCards() {
 }
 
 // the co-driver's voice: each call read where the game reads it (speech of the system)
+// after a jump (← →, the slider) or on Play: the call whose read point the car is past but whose corner it has not
+// reached yet is read then (it was jumped over), once
+function catchUp() {
+  if (!v3.drive.playing) return;
+  const s = v3.drive.s;
+  const g = v3.notes.groups.filter((g) => g.read <= s && s < g.at).pop();
+  if (g && g !== v3.notes.spoken) {
+    hush();
+    speak(g);
+  }
+}
 function speak(g) {
+  v3.notes.spoken = g;
   if (!v3.notes.voice) return;
   const parts = [];
   g.xs.forEach(({ c }, i) => {
@@ -723,6 +737,7 @@ function wireHud() {
     v3.drive.v = 0;
     if (v3.drive.on) placeDriver();
   };
+  document.getElementById("v3-pos").onchange = () => catchUp(); // let go of the slider
   const voice = document.getElementById("v3-voice");
   const pick = document.getElementById("v3-voice-pick");
   voice.onchange = () => {
@@ -745,6 +760,7 @@ function step(d) {
   v3.drive.s = Math.max(0, Math.min(v3.line.s[v3.line.s.length - 1], v3.drive.s + d));
   v3.drive.v = 0;
   if (v3.drive.on) placeDriver();
+  catchUp();
 }
 
 window.viewer3d = {
