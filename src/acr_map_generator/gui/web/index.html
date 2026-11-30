@@ -184,17 +184,19 @@
       <div id="v3-hud">
         <button id="v3-mode-orbit" class="on" title="Mouse: left drag turns, right drag moves, wheel zooms; double-click centres on a spot">Orbit</button>
         <button id="v3-mode-drive" title="Ride along the centre line at eye height (Space: play / pause)">Drive</button>
-        <span id="v3-drive" hidden>
-          <button id="v3-play">Play</button>
-          <select id="v3-speed" title="Speed: auto slows for the bends as a driver would"><option value="auto" selected>auto</option><option value="30">30 km/h</option><option value="60">60 km/h</option><option value="100">100 km/h</option><option value="150">150 km/h</option></select>
-          <input id="v3-pos" type="range" min="0" max="1000" value="0" title="Where along the stage">
-          <span id="v3-km">0.00 km</span>
-          <label class="v3-chip" title="Play from the start line counts down first: 3, 2, 1, GO"><input type="checkbox" id="v3-countdown" checked> countdown</label>
-          <label id="v3-voice-box" class="v3-chip" title="The co-driver reads the calls aloud (the system's voice)"><input type="checkbox" id="v3-voice"> voice</label>
-          <select id="v3-voice-pick" title="The co-driver's voice (Windows voices; more in Settings, Time &amp; language, Speech)" hidden></select>
-          <button id="v3-recce" title="Recce: change the call here, or add one (C)" hidden>Call here (C)</button>
-        </span>
         <span id="v3-status"></span>
+      </div>
+      <div id="v3-bar" hidden>
+        <button id="v3-start" class="icon" title="Back to the start line"></button>
+        <button id="v3-play" class="icon big"></button>
+        <input id="v3-pos" type="range" min="0" max="1000" value="0" title="Where along the stage (← →: 50 m)">
+        <span id="v3-km">0.00 km</span>
+        <span class="v3-sep"></span>
+        <select id="v3-speed" title="Speed: auto slows for the bends as a driver would"><option value="auto" selected>auto</option><option value="30">30 km/h</option><option value="60">60 km/h</option><option value="100">100 km/h</option><option value="150">150 km/h</option></select>
+        <button id="v3-countdown" class="icon toggle"></button>
+        <button id="v3-voice" class="icon toggle"></button>
+        <select id="v3-voice-pick" title="The co-driver's voice (Windows voices; more in Settings, Time &amp; language, Speech)" hidden></select>
+        <button id="v3-recce" class="icon" title="Recce: change the call here, or add one (C)" hidden></button>
       </div>
       <div id="v3-notes" hidden></div>
       <div id="v3-count" hidden></div>

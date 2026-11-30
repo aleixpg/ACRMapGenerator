@@ -771,6 +771,7 @@ def pacenote_view(stage_id: str) -> dict:
             span = np.linspace(a, b, max(2, int((b - a) / 2) + 1))
             c["coords"] = ll(span)
             c["coords_xz"] = xz(span)
+            c["s0_m"], c["s1_m"] = round(a, 1), round(b, 1)  # along the line (as gate_distance): the 3D drive's hint
             c["mid"] = ll((a + b) / 2)[0]
             c["at_m"] = round((a + b) / 2, 1)
         else:

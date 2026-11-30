@@ -324,7 +324,7 @@ function setDrive(on) {
   if (v3.controls) v3.controls.enabled = !v3.drive.on;
   document.getElementById("v3-mode-orbit").classList.toggle("on", !v3.drive.on);
   document.getElementById("v3-mode-drive").classList.toggle("on", v3.drive.on);
-  document.getElementById("v3-drive").hidden = !v3.drive.on;
+  document.getElementById("v3-bar").hidden = !v3.drive.on;
   if (v3.drive.on) placeDriver();
   else {
     if (v3.count) stopCountdown();
@@ -352,7 +352,8 @@ function startCountdown() {
   v3.drive.s = v3.startS;
   v3.drive.v = 0;
   placeDriver();
-  document.getElementById("v3-play").textContent = "Stop";
+  v3.count = -1; // counting (the timer follows)
+  playIcon();
   const steps = ["3", "2", "1", "GO"];
   let k = 0;
   const show = () => {
@@ -379,9 +380,10 @@ function stopCountdown() {
   setPlaying(false);
 }
 
+
 function setPlaying(on) {
   v3.drive.playing = on;
-  document.getElementById("v3-play").textContent = on ? "Pause" : "Play";
+  playIcon();
   if (!on) return hush();
   v3.drive.v = 0;
   v3.notes.spoken = null;
@@ -428,12 +430,14 @@ const sevText = (s) => ({ hairpin: "HP", square: "SQ" })[s] || s;
 const sevWord = (s) => ({ hairpin: "hairpin", square: "square" })[s] || s;
 const words = (w) => w.replace(/([a-z])([A-Z0-9])/g, "$1 $2").toLowerCase();
 
-// the distance along the drive's line of a point (x, z): its nearest point
-function project([x, z]) {
+// the distance along the drive's line of a point (x, z): its nearest point, or with a hint (the distance it should be
+// near) the nearest within win m of it: at a hairpin the other leg of the road is as near
+function project([x, z], hint = null, win = 60) {
   const { pts, s } = v3.line;
-  let best = 0,
+  let best = hint ?? 0,
     bd = Infinity;
   for (let i = 1; i < pts.length; i++) {
+    if (hint != null && (s[i] < hint - win || s[i - 1] > hint + win)) continue;
     const a = pts[i - 1],
       b = pts[i];
     const dx = b.x - a.x,
@@ -471,11 +475,19 @@ function applyNotes() {
   if (!view || !view.calls || !v3.line || !v3.root || !(view.line_xz || []).length) return showCards();
   N.group = new THREE.Group();
   v3.root.add(N.group);
+  // the calls' distances are along the line they come from (a point every 4 m in line_xz); the drive's line may start
+  // elsewhere: the shift between the two, from points of the line (the median: hairpins and loops do not count)
+  const lx = view.line_xz;
+  const shifts = [];
+  for (let k = 0; k < lx.length; k += 10) shifts.push(project(lx[k]) - 4 * k);
+  shifts.sort((a, b) => a - b);
+  const shift = shifts[Math.floor(shifts.length / 2)] || 0;
+  const near = (xz, m) => project(xz, m != null ? m + shift : null);
   for (const c of view.calls) {
-    const x = { c, read: c.read_xz ? project(c.read_xz) : null };
+    const x = { c, read: c.read_xz ? near(c.read_xz, c.gate_distance) : null };
     if (c.kind === "corner" && c.coords_xz && c.coords_xz.length) {
-      x.s0 = project(c.coords_xz[0]);
-      x.s1 = project(c.coords_xz[c.coords_xz.length - 1]);
+      x.s0 = near(c.coords_xz[0], c.s0_m);
+      x.s1 = near(c.coords_xz[c.coords_xz.length - 1], c.s1_m);
       if (x.s1 < x.s0) [x.s0, x.s1] = [x.s1, x.s0];
       N.group.add(ribbon(x.s0, x.s1, SEV_COLORS[c.severity] || "#90a4ae"));
       const label = sprite(`${c.direction === "left" ? "L" : "R"}${sevText(c.severity)}${(c.modifiers || []).includes("dont_cut") ? "!" : ""}`, SEV_COLORS[c.severity]);
@@ -548,15 +560,22 @@ function sprite(text, color) {
 
 // a roadbook arrow (SVG): up the stem, then turning left or right by the grade
 function arrow(dir, sev) {
-  const th = ((SEV_TURN[sev] ?? 60) * Math.PI) / 180;
+  const deg = SEV_TURN[sev] ?? 60;
+  const th = (deg * Math.PI) / 180;
   const sg = dir === "left" ? -1 : 1;
+  const R = 15,
+    y0 = 54; // the stem goes up to y0, then turns on a circle of radius R by th
+  const ax = 50 + sg * R * (1 - Math.cos(th)),
+    ay = y0 - R * Math.sin(th);
   const ux = sg * Math.sin(th),
-    uy = -Math.cos(th);
-  const ex = 50 + ux * 26,
-    ey = 46 + uy * 26;
+    uy = -Math.cos(th); // the way out
+  const lead = deg > 120 ? 14 : 20;
+  const ex = ax + ux * lead,
+    ey = ay + uy * lead;
   const px = -uy,
     py = ux;
-  const tip = [ex + ux * 12, ey + uy * 12],
+  const f = (v) => v.toFixed(1);
+  const tip = [ex + ux * 11, ey + uy * 11],
     l = [ex + px * 9, ey + py * 9],
     r = [ex - px * 9, ey - py * 9];
   const NS = "http://www.w3.org/2000/svg";
@@ -564,8 +583,8 @@ function arrow(dir, sev) {
   svg.setAttribute("viewBox", "0 0 100 100");
   svg.innerHTML =
     `<circle cx="50" cy="90" r="5" fill="currentColor"/>` +
-    `<path d="M50 88 L50 46 L${ex.toFixed(1)} ${ey.toFixed(1)}" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>` +
-    `<path d="M${tip.join(" ")} L${l.join(" ")} L${r.join(" ")} Z" fill="currentColor"/>`;
+    `<path d="M50 88 L50 ${y0} A${R} ${R} 0 0 ${sg > 0 ? 1 : 0} ${f(ax)} ${f(ay)} L${f(ex)} ${f(ey)}" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>` +
+    `<path d="M${tip.map(f).join(" ")} L${l.map(f).join(" ")} L${r.map(f).join(" ")} Z" fill="currentColor"/>`;
   return svg;
 }
 
@@ -643,6 +662,7 @@ function speak(g) {
 // the co-driver's voice: one of the system's (through the app, "app:<name>") or of the page ("page:<name>"); the
 // choice is kept. Without a choice: the app's English voice, else the page's (British first)
 let pageSpeech = false; // the app could not speak: the page does
+const liveSpeech = new Set();
 const VOICE_KEY = "acrmg.voice";
 async function fillVoices() {
   const pick = document.getElementById("v3-voice-pick");
@@ -653,11 +673,17 @@ async function fillVoices() {
   } catch (_) {}
   const page = window.speechSynthesis ? speechSynthesis.getVoices() : [];
   const saved = localStorage.getItem(VOICE_KEY) || "";
-  const opt = (value, text) => el("option", { value, textContent: text, selected: value === saved });
+  const opt = (value, text, title) => el("option", { value, textContent: text, title, selected: value === saved });
+  // short names: "Hazel (GB)"; a voice both have is listed once (the app's)
+  const short = (name) => name.replace(/^Microsoft /, "").replace(/ (Desktop|Online.*)$/, "").replace(/ - .*$/, "");
+  const region = (lang) => (lang.split("-")[1] || lang).toUpperCase();
+  const seen = new Set(app.map((v) => short(v.name)));
   pick.replaceChildren(
-    opt("", "voice: default"),
-    ...app.map((v) => opt(`app:${v.name}`, `${v.name.replace(/^Microsoft /, "")} (${v.lang})`)),
-    ...page.filter((v) => /^en/.test(v.lang)).map((v) => opt(`page:${v.name}`, `${v.name.replace(/^Microsoft /, "")} (${v.lang}, page)`))
+    opt("", "default"),
+    ...app.filter((v) => /^en/.test(v.lang)).map((v) => opt(`app:${v.name}`, `${short(v.name)} (${region(v.lang)})`, v.name)),
+    ...page
+      .filter((v) => /^en/.test(v.lang) && !seen.has(short(v.name)))
+      .map((v) => opt(`page:${v.name}`, `${short(v.name)} (${region(v.lang)})`, `${v.name} (the page's voice)`))
   );
 }
 async function say(text) {
@@ -680,6 +706,9 @@ async function say(text) {
     (choice.startsWith("page:") && vs.find((v) => v.name === choice.slice(5))) || vs.find((v) => v.lang === "en-GB") || vs.find((v) => v.lang.startsWith("en")) || null;
   u.lang = u.voice ? u.voice.lang : "en-US";
   u.rate = 1.2;
+  // kept until read: Chromium drops an utterance nothing refers to any more, mid-sentence
+  liveSpeech.add(u);
+  u.onend = u.onerror = () => liveSpeech.delete(u);
   speechSynthesis.speak(u);
 }
 function hush() {
@@ -724,13 +753,55 @@ function tick(t) {
   v3.renderer.render(v3.scene, v3.camera);
 }
 
+// the bar's icons (24 px, stroke in the text colour)
+const ICONS = {
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z" fill="currentColor"/></svg>',
+  stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg>',
+  start: '<svg viewBox="0 0 24 24"><path d="M5 4.5h2.5v15H5zM19.5 4.5v15L9 12z" fill="currentColor"/></svg>',
+  countdown:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M9.5 2.5h5M18.5 6l1.5-1.5"/></svg>',
+  voice:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 9.5h3.5l5-4v13l-5-4H3.5z" fill="currentColor" stroke="none"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>',
+  mute:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 9.5h3.5l5-4v13l-5-4H3.5z" fill="currentColor" stroke="none"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg>',
+  recce:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z"/><path d="M14 7l3.5 3.5"/></svg>',
+};
+function icon(id, name) {
+  document.getElementById(id).innerHTML = ICONS[name];
+}
+function playIcon() {
+  icon("v3-play", v3.count ? "stop" : v3.drive.playing ? "pause" : "play");
+  document.getElementById("v3-play").title = v3.count ? "Stop the countdown (Space)" : v3.drive.playing ? "Pause (Space)" : "Play (Space)";
+}
+
 function wireHud() {
+  icon("v3-start", "start");
+  icon("v3-countdown", "countdown");
+  icon("v3-recce", "recce");
+  playIcon();
+  document.getElementById("v3-start").onclick = () => {
+    if (v3.count) stopCountdown();
+    setPlaying(false);
+    v3.drive.s = v3.startS ?? 0;
+    v3.drive.v = 0;
+    if (v3.drive.on) placeDriver();
+  };
   document.getElementById("v3-mode-orbit").onclick = () => setDrive(false);
   document.getElementById("v3-mode-drive").onclick = () => setDrive(true);
   document.getElementById("v3-play").onclick = () => togglePlay();
   const cd = document.getElementById("v3-countdown");
-  cd.checked = localStorage.getItem(COUNT_KEY) !== "0";
-  cd.onchange = () => localStorage.setItem(COUNT_KEY, cd.checked ? "1" : "0");
+  const cdShow = () => {
+    const on = localStorage.getItem(COUNT_KEY) !== "0";
+    cd.classList.toggle("on", on);
+    cd.title = `Countdown from the start line (3, 2, 1, GO): ${on ? "on" : "off"}`;
+  };
+  cdShow();
+  cd.onclick = () => {
+    localStorage.setItem(COUNT_KEY, localStorage.getItem(COUNT_KEY) === "0" ? "1" : "0");
+    cdShow();
+  };
   document.getElementById("v3-speed").onchange = (e) => (v3.drive.speed = e.target.value === "auto" ? "auto" : +e.target.value);
   document.getElementById("v3-pos").oninput = (e) => {
     v3.drive.s = +e.target.value;
@@ -740,10 +811,17 @@ function wireHud() {
   document.getElementById("v3-pos").onchange = () => catchUp(); // let go of the slider
   const voice = document.getElementById("v3-voice");
   const pick = document.getElementById("v3-voice-pick");
-  voice.onchange = () => {
-    v3.notes.voice = voice.checked;
-    pick.hidden = !voice.checked;
-    if (voice.checked) fillVoices().then(() => say("voice on"));
+  const voiceShow = () => {
+    icon("v3-voice", v3.notes.voice ? "voice" : "mute");
+    voice.classList.toggle("on", v3.notes.voice);
+    voice.title = `The co-driver's voice: ${v3.notes.voice ? "on" : "off"}`;
+    pick.hidden = !v3.notes.voice;
+  };
+  voiceShow();
+  voice.onclick = () => {
+    v3.notes.voice = !v3.notes.voice;
+    voiceShow();
+    if (v3.notes.voice) fillVoices().then(() => say("voice on"));
     else hush();
   };
   pick.onchange = () => {

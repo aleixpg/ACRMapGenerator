@@ -354,12 +354,27 @@ aside > section { flex: none; }
 #v3-hud button, #v3-hud select { background: var(--panel); }
 #v3-hud button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 #v3-hud .sep { width: 1px; height: 20px; background: var(--line); }
-#v3-drive { display: inline-flex; align-items: center; gap: 6px; }
-#v3-drive[hidden] { display: none; }
-#v3-pos { width: min(420px, 40vw); }
+#v3-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
+  background: rgba(20,24,28,.84); color: #fff; border-radius: 12px; padding: 5px 10px; box-shadow: 0 2px 12px rgba(0,0,0,.35); }
+#v3-bar[hidden] { display: none; }
+#v3-bar button.icon { width: 32px; height: 32px; padding: 0; border: none; border-radius: 8px; background: transparent; color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; }
+#v3-bar button.icon:hover { background: rgba(255,255,255,.14); }
+#v3-bar button.icon svg { width: 20px; height: 20px; }
+#v3-bar button.big svg { width: 24px; height: 24px; }
+#v3-bar button.toggle { opacity: .5; }
+#v3-bar button.toggle.on { opacity: 1; color: #7fc4ff; }
+#v3-bar button[hidden], #v3-bar select[hidden] { display: none; }
+#v3-bar select { background: rgba(255,255,255,.1); color: #fff; border: none; border-radius: 6px; font-size: 12px; padding: 3px 4px; }
+#v3-bar select option { color: #000; }
+#v3-voice-pick { max-width: 110px; }
+.v3-sep { width: 1px; height: 20px; background: rgba(255,255,255,.25); margin: 0 4px; }
+#v3-pos { width: min(440px, 34vw); accent-color: #7fc4ff; }
+#v3-bar #v3-km { background: none; color: #fff; min-width: 112px; }
 #v3-km, #v3-status { background: var(--panel); color: var(--text); border-radius: 4px; padding: 2px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
 #v3-status:empty { display: none; }
-#v3-legend { position: absolute; left: 10px; bottom: 10px; background: var(--panel); color: var(--text); border-radius: 6px; padding: 4px 10px;
+body.notes-drive #v3-legend { display: none; }
+#v3-legend { position: absolute; right: 10px; top: 10px; background: var(--panel); color: var(--text); border-radius: 6px; padding: 4px 10px;
   font-size: 12px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 #v3-legend span { display: inline-block; width: 12px; height: 4px; border-radius: 2px; margin-left: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.3); }
 /* a dashed line in the legend */
@@ -374,8 +389,8 @@ aside > section { flex: none; }
 #notes-switch button { border: none; border-radius: 0; background: var(--panel); padding: 6px 14px; }
 #notes-switch button + button { border-left: 1px solid var(--line); }
 #notes-switch button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
-body.notes-drive #v3-hud { top: 48px; }
-#v3-notes { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: none; }
+body.notes-drive #v3-hud { right: auto; }
+#v3-notes { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: none; }
 #v3-notes[hidden] { display: none; }
 .v3-card { min-width: 84px; background: rgba(20,24,28,.78); color: #fff; border-radius: 10px; padding: 6px 10px 4px;
   display: flex; flex-direction: column; align-items: center; gap: 2px; opacity: .72; transition: opacity .15s, transform .15s; }
@@ -392,7 +407,7 @@ body.notes-drive #v3-hud { top: 48px; }
   color: #fff; text-shadow: 0 4px 18px rgba(0,0,0,.6); pointer-events: none; }
 #v3-count.go { color: #4caf50; }
 #v3-count[hidden] { display: none; }
-#v3-recce-box { position: absolute; right: 10px; top: 92px; background: var(--panel); color: var(--text); border-radius: 8px; padding: 8px 10px;
+#v3-recce-box { position: absolute; right: 10px; top: 58px; background: var(--panel); color: var(--text); border-radius: 8px; padding: 8px 10px;
   box-shadow: 0 2px 10px rgba(0,0,0,.35); max-width: 320px; }
 #v3-recce-box[hidden] { display: none; }
 #v3-recce-box .close { float: right; }
