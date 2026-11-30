@@ -41,10 +41,13 @@ def test_clear_web_cache_keeps_settings(tmp_path):
     clear_web_cache(tmp_path / "missing")  # no folder yet: nothing to do
 
 
-def test_closing_asks_only_while_building_or_unsaved(monkeypatch):
+def test_closing_asks_only_while_building_or_unsaved(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
+    from acr_map_generator.core import stage as stage_mod
     from acr_map_generator.gui import app
+
+    monkeypatch.setattr(stage_mod, "STAGES_DIR", tmp_path)  # no pace notes left unsaved there
 
     asked = []
     monkeypatch.setattr(app, "ask", lambda title, text: asked.append(text) or False)

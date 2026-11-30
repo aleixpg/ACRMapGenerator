@@ -128,11 +128,16 @@ notes.saveAs = async function (name) {
     reportError(e.message);
   }
 };
-const askVersionName = (dflt) => (prompt("Name of the version (letters, digits, _ and -):", dflt || "") || "").trim();
+const askVersionName = (dflt, text = "Save the pace notes as (a name: letters, digits, _ and -; an existing one is overwritten):") =>
+  (prompt(text, dflt || "") || "").trim();
 window.addEventListener("pywebviewready", () => {
   $("notes-save").onclick = () => {
     if (!notes.view) return;
-    notes.saveAs(notes.view.based_on || askVersionName(""));
+    if (notes.view.based_on) return notes.saveAs(notes.view.based_on); // over the version in use, no question
+    // no version in use yet: the one chosen in the list (or the latest) is offered, OK overwrites it
+    const sel = $("notes-version");
+    const dflt = sel.value || (sel.options.length > 1 ? sel.options[sel.options.length - 1].value : "");
+    notes.saveAs(askVersionName(dflt, dflt ? `No version is in use yet. Overwrite "${dflt}"? (or type another name)` : undefined));
   };
   $("notes-save-as").onclick = () => {
     if (!notes.view) return;

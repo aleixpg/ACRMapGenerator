@@ -837,14 +837,26 @@ def pacenote_draft(stage_id: str) -> list[dict] | None:
 
 
 def pacenote_based_on(stage_id: str) -> str | None:
-    """The named version the edits in use are (saved or loaded last), or None."""
-    from .core.stage import pacenotes_path, read_pacenotes_file
+    """The named version the edits in use are (saved or loaded last), or None. A file written before versions were
+    tracked says none: then the version with the same edits, if one has them."""
+    from .core.stage import pacenotes_path, read_pacenote_edits, read_pacenotes_file
 
     try:
         data = read_pacenotes_file(pacenotes_path(stage_id))
     except ValueError:
         return None
-    return (data or {}).get("based_on")
+    if data is None:
+        return None
+    if data.get("based_on"):
+        return data["based_on"]
+    mine = _norm_edits(data.get("edits"))
+    for v in sorted(pacenote_versions(stage_id), key=lambda v: -v["modified"]):
+        try:
+            if _norm_edits(read_pacenote_edits(stage_id, v["name"])) == mine:
+                return v["name"]
+        except ValueError:
+            continue
+    return None
 
 
 def change_pacenote_edits(stage_id: str, edits: list[dict]) -> Path | None:

@@ -197,3 +197,25 @@ def test_changes_wait_in_a_draft_until_saved_under_a_name(tmp_path, monkeypatch)
     builds.change_pacenote_edits("t", [])
     builds.discard_pacenote_draft("t")
     assert builds.pacenote_draft("t") is None
+
+
+def test_edits_from_before_versions_find_their_version(tmp_path, monkeypatch):
+    import json
+    import shutil
+    from pathlib import Path
+
+    from acr_map_generator import builds
+    from acr_map_generator.core import stage as stage_mod
+
+    stages = tmp_path / "stages"
+    stages.mkdir()
+    shutil.copy(Path(__file__).resolve().parents[1] / "stages" / "lozere_maurines.toml", stages / "t.toml")
+    monkeypatch.setattr(stage_mod, "STAGES_DIR", stages)
+    one = [{"at": [3.09, 44.87], "severity": "3"}]
+    builds.set_pacenote_edits("t", one, name="fast")
+    head = {"schema": "acrmg/pacenotes", "version": 1, "stage": "t", "edits": one}  # no based_on: written earlier
+    (stages / "t.pacenotes.json").write_text(json.dumps(head), encoding="utf-8")
+    assert builds.pacenote_based_on("t") == "fast"  # the version with the same edits
+    head["edits"] = []
+    (stages / "t.pacenotes.json").write_text(json.dumps(head), encoding="utf-8")
+    assert builds.pacenote_based_on("t") is None
