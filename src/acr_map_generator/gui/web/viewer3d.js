@@ -722,13 +722,22 @@ function showCards() {
     N.key = key;
     box.replaceChildren(
       ...next.map((g) => {
-        const card = el("div", { className: "v3-card" });
+        const card = el("div", { className: "v3-card", title: "Right-click a corner to change it" });
+        // a right-click on a corner opens it to change (on the card elsewhere: its first corner)
+        const open = (c) => (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (window.viewer3d.onCall) window.viewer3d.onCall(c);
+        };
+        const first = g.xs.find((x) => x.c.kind === "corner");
+        if (first) card.oncontextmenu = open(first.c);
         g.xs.forEach(({ c }, i) => {
           if (c.kind === "corner") {
             if (i && g.xs[i - 1].c.kind === "corner") card.append(el("div", { className: "v3-words", textContent: "into" }));
             const a = el("div", { className: "v3-call" });
             a.style.color = SEV_COLORS[c.severity] || "#fff";
             a.append(arrow(c.direction, c.severity), el("b", { textContent: sevText(c.severity) }));
+            a.oncontextmenu = open(c);
             card.append(a);
             const extra = [...((c.modifiers || []).includes("dont_cut") ? ["don't cut"] : []), ...(c.extras || []).map(words)];
             if (extra.length) card.append(el("div", { className: "v3-words", textContent: extra.join(" · ") }));
