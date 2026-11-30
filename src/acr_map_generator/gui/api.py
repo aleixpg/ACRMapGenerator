@@ -585,6 +585,21 @@ class Api:
             sc["ground"]["url"] = self._files.file_url(sc["ground"].pop("path"))
         return sc
 
+    @_safe
+    def codriver_voices(self) -> dict:
+        """The game's co-driver voices extracted so far (acr-map-generator codriver-voice): each with the URL its
+        clips are served under and their index {call: {position: [file, ...]}}."""
+        from .. import codriver
+        from .files import FileServer
+
+        if self._files is None:
+            self._files = FileServer()
+        return {
+            "voices": [
+                {"voice": d.name, "url": self._files.url(d), "clips": codriver.clip_index(d)} for d in codriver.voices()
+            ]
+        }
+
     def speak(self, text: str, voice: str | None = None) -> dict:
         """The 3D drive's co-driver: text read aloud with the system's voice (one by name, if given)."""
         from .speech import speak

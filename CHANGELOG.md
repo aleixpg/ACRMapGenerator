@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The game's own co-driver in the 3D drive: `acr-map-generator codriver-voice` extracts the recorded calls from your
+  Assetto Corsa Rally install (tools/codriver-voice, .NET) into data/codriver/; the voice list then offers "ACR 03"..
+  and a call plays as the game's recordings, pairs first ("Into-Right2", "Left4-DontCut") by their place in the
+  sentence. GO and "stop at the marshals" too.
 - Pace notes: a hairpin as wide as the open hairpins of the game's own stages (13 m or more) is offered as one: "?" on
   its label and a button in its box. Measured against the stock tables; kinks and flats can't be told from 6s.
 - Pace notes take the game's other corners: flat, kink, acute / open hairpin, sudden, and the special ones with more

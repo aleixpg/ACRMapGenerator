@@ -462,7 +462,8 @@ function startCountdown() {
     box.textContent = t;
     box.className = t === "GO" ? "go" : "";
     box.hidden = false;
-    if (v3.notes.voice) say(t === "GO" ? "go" : t);
+    // the game's co-driver says only the go (its countdown recording is a longer one)
+    if (v3.notes.voice) say(t === "GO" ? "go" : t, t === "GO" ? ["EventCountdownGo"] : []);
     if (t === "GO") {
       setTimeout(() => box.className === "go" && (box.hidden = true), 800);
       v3.count = null;
@@ -481,7 +482,7 @@ function finished() {
   box.className = "finish";
   box.hidden = false;
   setTimeout(() => box.className === "finish" && (box.hidden = true), 2500);
-  if (v3.notes.voice) say("Stop at the marshal");
+  if (v3.notes.voice) say("Stop at the marshal", ["StopAtMarshals"]);
 }
 function stopCountdown() {
   clearTimeout(v3.count);
@@ -548,7 +549,7 @@ const pmOf = (c) => (c.modifiers || []).find((m) => PM[m]);
 const cutOf = (c) => {
   const k = (c.modifiers || []).find((m) => !PM[m]);
   const cuts = (v3.notes.view && v3.notes.view.cuts) || {};
-  return k ? cuts[k] || [k, k] : null; // [label, spoken]
+  return k ? cuts[k] || [k, k, k] : null; // [label, spoken, game token]
 };
 // "2R-", "KinkL", "Kinks": the grade first, then the side, then plus / minus
 const gradeLabel = (c) => {
@@ -803,18 +804,88 @@ function catchUp() {
 function speak(g) {
   v3.notes.spoken = g;
   if (!v3.notes.voice) return;
-  const parts = [];
+  const parts = [],
+    tokens = [];
   g.xs.forEach(({ c }, i) => {
     if (c.kind === "corner") {
-      if (i && g.xs[i - 1].c.kind === "corner") parts.push("into");
-      parts.push(gradeOf(c.severity)[1].replace("{dir}", c.direction)); // as the game says it: "two right", "kinks"
-      if (pmOf(c)) parts.push(PM[pmOf(c)][1]);
-      if (cutOf(c)) parts.push(cutOf(c)[1]);
+      if (i && g.xs[i - 1].c.kind === "corner") parts.push("into"), tokens.push("Into");
+      const gr = gradeOf(c.severity);
+      parts.push(gr[1].replace("{dir}", c.direction)); // as the game says it: "two right", "kinks"
+      tokens.push((gr[2] || `{Dir}${c.severity}`).replace("{Dir}", c.direction === "left" ? "Left" : "Right"));
+      if (pmOf(c)) parts.push(PM[pmOf(c)][1]), tokens.push(pmOf(c) === "plus" ? "Plus" : "Minus");
+      if (cutOf(c)) parts.push(cutOf(c)[1]), tokens.push(cutOf(c)[2]);
       parts.push(...(c.extras || []).map(words));
-    } else if (c.kind === "distance") parts.push(`${c.distance_call_m}`);
-    else parts.push("finish");
+      tokens.push(...(c.extras || []));
+    } else if (c.kind === "distance") parts.push(`${c.distance_call_m}`), tokens.push(distToken(c.distance_call_m));
+    else parts.push("finish"), tokens.push("Finish");
   });
-  say(parts.join(", "));
+  say(parts.join(", "), tokens);
+}
+
+// --- the game's own co-driver (clips extracted from the user's install: acr-map-generator codriver-voice) ---
+// A call is the game's tokens; the recordings are per token, and per common pair ("Into-Right2", "Right2-DontCut"),
+// each by its place in the sentence (Any alone, else Start, Mid, End) in a few takes. Pairs first, then single
+// tokens; a token with no recording is skipped.
+const ACR = { voices: {}, queue: [], playing: null };
+const DISTS = [40, 50, 60, 70, 80, 90, 100, 130, 150, 170, 200, 250, 300, 350, 400];
+function distToken(m) {
+  const d = DISTS.reduce((a, b) => (Math.abs(b - m) < Math.abs(a - m) ? b : a));
+  return `Dist${d}`;
+}
+function acrClips(voice, tokens) {
+  const v = ACR.voices[voice];
+  if (!v) return [];
+  const has = (name) => v.lower[name.toLowerCase()];
+  const seq = [];
+  for (let i = 0; i < tokens.length; ) {
+    const pair = i + 1 < tokens.length && has(`${tokens[i]}-${tokens[i + 1]}`);
+    if (pair) {
+      seq.push(pair);
+      i += 2;
+      continue;
+    }
+    if (has(tokens[i])) seq.push(has(tokens[i]));
+    i++;
+  }
+  return seq.map((name, k) => {
+    const pos = seq.length === 1 ? "Any" : k === 0 ? "Start" : k === seq.length - 1 ? "End" : "Mid";
+    // a place with no recording: the nearest that sounds right there (not an ending at the start)
+    const order = { Any: ["Any", "End", "Start", "Mid"], Start: ["Start", "Any", "Mid", "End"], Mid: ["Mid", "Any", "Start", "End"], End: ["End", "Any", "Mid", "Start"] }[pos];
+    const takes = v.clips[name][order.find((o) => v.clips[name][o])];
+    return v.url + takes[Math.floor(Math.random() * takes.length)];
+  });
+}
+// one after the other; a new call waits for the one being read (as the game does)
+function acrPlay(urls) {
+  ACR.queue.push(...urls.map((u) => Object.assign(new Audio(u), { preload: "auto" })));
+  if (!ACR.playing) acrNext();
+}
+function acrNext() {
+  const a = ACR.queue.shift();
+  ACR.playing = a || null;
+  if (!a) return;
+  a.onended = a.onerror = () => acrNext();
+  a.play().catch(() => acrNext());
+}
+function acrHush() {
+  ACR.queue = [];
+  if (ACR.playing) ACR.playing.pause();
+  ACR.playing = null;
+}
+async function loadAcrVoices() {
+  const api = window.pywebview && window.pywebview.api;
+  if (!api || !api.codriver_voices) return [];
+  try {
+    const r = await api.codriver_voices();
+    for (const v of r.voices || []) {
+      const lower = {};
+      for (const name of Object.keys(v.clips)) lower[name.toLowerCase()] = name;
+      ACR.voices[v.voice] = { url: v.url, clips: v.clips, lower };
+    }
+    return r.voices || [];
+  } catch (_) {
+    return [];
+  }
 }
 // the co-driver's voice: one of the system's (through the app, "app:<name>") or of the page ("page:<name>"); the
 // choice is kept. Without a choice: the app's English voice, else the page's (British first)
@@ -829,13 +900,17 @@ async function fillVoices() {
     app = api && api.voices ? (await api.voices()).voices || [] : [];
   } catch (_) {}
   const page = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  const acr = await loadAcrVoices();
   const saved = localStorage.getItem(VOICE_KEY) || "";
   const opt = (value, text, title) => el("option", { value, textContent: text, title, selected: value === saved });
   // short names: "Hazel (GB)"; a voice both have is listed once (the app's)
   const short = (name) => name.replace(/^Microsoft /, "").replace(/ (Desktop|Online.*)$/, "").replace(/ - .*$/, "");
   const region = (lang) => (lang.split("-")[1] || lang).toUpperCase();
   const seen = new Set(app.map((v) => short(v.name)));
+  const game = el("optgroup", { label: acr.length ? "the game's co-driver" : "the game's co-driver: acr-map-generator codriver-voice" });
+  game.append(...acr.map((v) => opt(`acr:${v.voice}`, `ACR ${v.voice.replace("voice", "")}`, `Assetto Corsa Rally's co-driver (${v.voice}), from your install`)));
   pick.replaceChildren(
+    game,
     opt("", "default"),
     ...app.filter((v) => /^en/.test(v.lang)).map((v) => opt(`app:${v.name}`, `${short(v.name)} (${region(v.lang)})`, v.name)),
     ...page
@@ -843,8 +918,14 @@ async function fillVoices() {
       .map((v) => opt(`page:${v.name}`, `${short(v.name)} (${region(v.lang)})`, `${v.name} (the page's voice)`))
   );
 }
-async function say(text) {
+// text for the system's voice; tokens (the game's), when the game's co-driver is chosen and has recordings for them
+async function say(text, tokens = null) {
   const choice = localStorage.getItem(VOICE_KEY) || "";
+  if (choice.startsWith("acr:") && tokens) {
+    const urls = acrClips(choice.slice(4), tokens);
+    if (urls.length) acrPlay(urls);
+    return; // the game's co-driver only: a token with no recording stays silent
+  }
   const api = window.pywebview && window.pywebview.api;
   if (api && api.speak && !choice.startsWith("page:") && !(pageSpeech && !choice)) {
     try {
@@ -869,6 +950,7 @@ async function say(text) {
   speechSynthesis.speak(u);
 }
 function hush() {
+  acrHush();
   const api = window.pywebview && window.pywebview.api;
   if (api && api.stop_speaking) api.stop_speaking().catch(() => {});
   if (window.speechSynthesis) speechSynthesis.cancel();
@@ -991,13 +1073,13 @@ function wireHud() {
   voice.onclick = () => {
     v3.notes.voice = !v3.notes.voice;
     voiceShow();
-    if (v3.notes.voice) fillVoices().then(() => say("voice on"));
+    if (v3.notes.voice) fillVoices().then(() => say("voice on", ["Left4", "DontCut"]));
     else hush();
   };
   pick.onchange = () => {
     localStorage.setItem(VOICE_KEY, pick.value);
     hush();
-    say("four left, don't cut");
+    say("four left, don't cut", ["Left4", "DontCut"]);
   };
   if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => v3.notes.voice && fillVoices();
 }
@@ -1022,4 +1104,5 @@ window.viewer3d = {
   clear: () => ((v3.key = null), clear()),
   space: () => (v3.drive.on ? togglePlay() : setDrive(true)),
   state: v3, // for checks
+  acr: { voices: ACR.voices, clips: acrClips }, // for checks
 };

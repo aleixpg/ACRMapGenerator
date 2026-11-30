@@ -30,3 +30,7 @@ stages/*.pacenotes.~draft.json
 # Tool caches
 .pytest_cache/
 .ruff_cache/
+
+# Build output of the small .NET tools
+tools/**/bin/
+tools/**/obj/
