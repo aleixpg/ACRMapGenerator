@@ -237,9 +237,14 @@ at = [3.0875622, 44.8883906]
 severity = "3"          # "6" (fastest) .. "1", "square", "hairpin"
 direction = "left"      # optional
 dont_cut = true         # optional
+extras = ["AtJunction", "Tightens"]   # optional: more of the game's co-driver words after the corner, in order
 # delete = true         # no call here
 # add = true            # a call where none was found (needs severity and direction; its corner spans 10 m either side)
 ```
+
+The words in `extras` are rows of the game's `DT_PacenoteTokens_EA` (warnings, turn details, road details, landmarks:
+`Caution`, `Tightens`, `OverCrest`, `AtJunction`, `OnGravel`, ...); the full list is `src/acr_map_generator/core/pacenote_words.py`.
+A call moved in the app is a `delete` where it was found and an `add` where it was dropped.
 
 ### `[junctions]` (optional, written by `import-route` and the app)
 

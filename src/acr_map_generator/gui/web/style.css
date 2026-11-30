@@ -409,6 +409,9 @@ aside > section { flex: none; }
 .note-tf { background: #1d2228; color: #fff; border-radius: 50%; text-align: center; font: 700 11px/18px system-ui, sans-serif; }
 .note-popup { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .note-popup .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.note-words-box { display: flex; flex-direction: column; gap: 4px; }
+.note-words { display: flex; flex-wrap: wrap; gap: 4px; }
+.note-words .chip { font-size: 11px; padding: 0 6px; border-radius: 10px; }
 #notes-list { margin: 8px 0 0; padding: 0; list-style: none; max-height: 50vh; overflow-y: auto; font-size: 12px; }
 #notes-list li { display: flex; gap: 8px; padding: 2px 4px; cursor: pointer; border-radius: 3px; }
 #notes-list li:hover { background: var(--sel); }

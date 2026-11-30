@@ -180,6 +180,7 @@ def make_pacenotes(
                     "direction": ed.get("direction") or ("left" if turn > 0 else "right"),
                     "severity": ed.get("severity") or severity(turn, rmin),
                     "modifiers": ["dont_cut"] if ed.get("dont_cut") else [],
+                    **({"extras": list(ed["extras"])} if ed.get("extras") else {}),
                     "edited": bool(ed),
                     **({"edit_index": ed["index"]} if "index" in ed else {}),
                     **({"added": True} if ed.get("add") else {}),

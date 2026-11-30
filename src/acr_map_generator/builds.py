@@ -710,6 +710,7 @@ def pacenote_view(stage_id: str) -> dict:
     """The co-driver's calls for the map (the app's step 3): computed from the line the build uses, as the Stage IR
     export does, with the stage file's edits. Each corner with its span (lon, lat), its middle point and the point
     where it is read; the edits themselves (the deleted calls show there)."""
+    from .core.pacenote_words import PACENOTE_WORDS
     from .core.placement import PlacementError, place_timing
     from .export import stage_ir as ir
     from .export.pacenotes import make_pacenotes
@@ -763,6 +764,7 @@ def pacenote_view(stage_id: str) -> dict:
         "finish": ll(finish)[0],
         "calls": calls,
         "edits": [{**e.model_dump(), "index": k} for k, e in enumerate(st.config.pacenotes.edits)],
+        "words": PACENOTE_WORDS,
     }
 
 
@@ -790,6 +792,8 @@ def set_pacenote_edits(stage_id: str, edits: list[dict]) -> Path:
                 block += f'direction = "{e.direction}"\n'
             if e.dont_cut is not None:
                 block += f"dont_cut = {'true' if e.dont_cut else 'false'}\n"
+            if e.extras:
+                block += "extras = [" + ", ".join(f'"{w}"' for w in e.extras) + "]\n"
             block += "\n"
     new = replace_blocks(text, {"pacenotes": block}).rstrip("\n") + "\n"
     parse_stage(new, str(path))  # a broken file is never written

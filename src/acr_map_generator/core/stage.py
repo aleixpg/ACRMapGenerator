@@ -165,8 +165,19 @@ class PacenoteEdit(_Strict):
     severity: Literal["1", "2", "3", "4", "5", "6", "square", "hairpin"] | None = None
     direction: Literal["left", "right"] | None = None
     dont_cut: bool | None = None
+    extras: list[str] = []  # more of the co-driver's words after the corner, in order (core/pacenote_words.py)
     delete: bool = False
     add: bool = False  # a call where the detection found no corner (needs severity and direction)
+
+    @field_validator("extras")
+    @classmethod
+    def _known_words(cls, v):
+        from .pacenote_words import ALL_WORDS
+
+        unknown = [w for w in v if w not in ALL_WORDS]
+        if unknown:
+            raise ValueError(f"not words of the game's co-driver: {unknown} (see core/pacenote_words.py)")
+        return v
 
     @model_validator(mode="after")
     def _added_is_whole(self) -> PacenoteEdit:

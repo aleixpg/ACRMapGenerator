@@ -15,7 +15,7 @@ const SEV_ORDER = ["6", "5", "4", "3", "2", "1", "square", "hairpin"];
 const sevLabel = (s) => ({ hairpin: "HP", square: "SQ" })[s] || s;
 const callText = (c) =>
   c.kind === "corner"
-    ? `${c.direction === "left" ? "L" : "R"}${sevLabel(c.severity)}${c.modifiers && c.modifiers.includes("dont_cut") ? " don't cut" : ""}`
+    ? `${c.direction === "left" ? "L" : "R"}${sevLabel(c.severity)}${c.modifiers && c.modifiers.includes("dont_cut") ? " don't cut" : ""}${(c.extras || []).map((w) => " " + w).join("")}`
     : c.kind === "distance"
       ? `${c.distance_call_m}`
       : "finish";
@@ -106,11 +106,14 @@ notes.draw = function () {
     const color = SEV_COLORS[c.severity] || "#90a4ae";
     L.polyline(c.coords.map(ll), { color: "#1d2228", weight: 11, opacity: 0.8, interactive: false }).addTo(notes.layer);
     const seg = L.polyline(c.coords.map(ll), { color, weight: 7, opacity: 1 }).addTo(notes.layer);
+    const short = `${c.direction === "left" ? "L" : "R"}${sevLabel(c.severity)}${c.modifiers && c.modifiers.includes("dont_cut") ? "!" : ""}${c.extras && c.extras.length ? "+" : ""}`;
     const mark = L.marker(ll(c.mid), {
-      icon: L.divIcon({ className: `note-label${c.edited ? " edited" : ""}`, html: callText(c).replace(" don't cut", "!"), iconSize: null }),
+      draggable: true,
+      icon: L.divIcon({ className: `note-label${c.edited ? " edited" : ""}`, html: short, iconSize: null }),
     }).addTo(notes.layer);
+    mark.on("dragend", () => notes.move(c, notes.snap(mark.getLatLng())));
     for (const x of [seg, mark]) {
-      x.bindTooltip(`call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}: ${callText(c)} · ${c.angle}°${c.edited ? " · changed by hand" : ""}`, { sticky: true });
+      x.bindTooltip(`call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}: ${callText(c)} · ${c.angle}°${c.edited ? " · changed by hand" : ""} · drag the label to move it`, { sticky: true });
       x.on("click", (e) => {
         L.DomEvent.stop(e);
         notes.editPopup(c);
@@ -229,6 +232,7 @@ notes.editPopup = function (c) {
   sev.onchange = () => change({ severity: sev.value });
   dir.onchange = () => change({ direction: dir.value });
   cut.onchange = () => change({ dont_cut: cut.checked });
+  const words = wordsPicker([...(c.extras || [])], (extras) => change({ extras }));
   const remove = el("button", { className: "danger", textContent: c.added ? "Remove this call" : "Remove the call" });
   remove.onclick = () => {
     map.closePopup();
@@ -245,11 +249,49 @@ notes.editPopup = function (c) {
     { className: "note-popup" },
     el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · turns ${c.angle}°${c.min_radius_m ? `, radius ${c.min_radius_m} m` : ""}${c.added ? " · added by hand" : c.edited ? " · changed by hand" : ""}` }),
     el("div", { className: "row" }, dir, sev, el("label", {}, cut, " don't cut")),
+    words,
     el("div", { className: "row" }, remove, mine && !c.added ? back : "")
   );
   L.DomEvent.disableClickPropagation(box);
   L.popup({ closeButton: true }).setLatLng(ll(c.mid)).setContent(box).openOn(map);
 };
+
+// a call moved along the road: an added one just moves; a found one is removed where it was and added where it is
+// dropped, with its grade, direction and words
+notes.move = function (c, latlng) {
+  const v = notes.view;
+  const mine = c.edit_index != null ? v.edits.find((e) => e.index === c.edit_index) : null;
+  const at = [latlng.lng, latlng.lat];
+  if (c.added && mine) return notes.setEdits(v.edits.map((e) => (e.index === mine.index ? { ...e, at } : e)));
+  const rest = v.edits.filter((e) => !mine || e.index !== mine.index);
+  const moved = { at, add: true, severity: c.severity, direction: c.direction };
+  if (c.modifiers && c.modifiers.includes("dont_cut")) moved.dont_cut = true;
+  if (c.extras && c.extras.length) moved.extras = [...c.extras];
+  notes.setEdits([...rest, { at: c.mid, delete: true }, moved]); // the removal first: it goes to the found corner
+};
+
+// the game's words to add after a corner: a choice by category, the chosen ones as chips (x removes)
+function wordsPicker(chosen, onChange) {
+  const words = (notes.view && notes.view.words) || {};
+  const chips = el("div", { className: "note-words" });
+  const draw = () =>
+    chips.replaceChildren(
+      ...chosen.map((w, i) => {
+        const x = el("button", { className: "chip", textContent: `${w} ×`, title: "Remove this word" });
+        x.onclick = () => onChange(chosen.filter((_, j) => j !== i));
+        return x;
+      })
+    );
+  draw();
+  const pick = el("select", { title: "Add a word of the co-driver after the corner" }, el("option", { value: "", textContent: "add a word…" }));
+  for (const [cat, ws] of Object.entries(words)) {
+    const g = el("optgroup", { label: cat });
+    for (const w of ws) g.append(el("option", { value: w, textContent: w }));
+    pick.append(g);
+  }
+  pick.onchange = () => pick.value && onChange([...chosen, pick.value]);
+  return el("div", { className: "note-words-box" }, chips, pick);
+}
 
 notes.addPopup = function (latlng) {
   const sev = sevSelect("4"),

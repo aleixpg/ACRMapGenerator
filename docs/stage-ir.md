@@ -127,6 +127,7 @@ Ignored by the build (kept for our own use): `structures`, `links`, `validation`
 | `modifiers` | optional, only `"dont_cut"` is mapped |
 | `distance_m` | optional, metres from the start line (report only) |
 | `corner_start_gate`, `corner_end_gate` | corners: the corner's span on the gate scale. The fork places the row there instead of searching the geometry; without them it walks the road from the read point |
+| `extras` | corners, optional: more of the game's co-driver words after the corner (`DT_PacenoteTokens_EA` row names, from `[[pacenotes.edits]] extras`). Not mapped by the builder yet: the fork's `config/pacenote-map.toml` has to pass them on |
 | `corner_start_m`, `corner_end_m`, `angle`, `min_radius_m` | corners: the same span from the start line, and the measured turn and radius (report only) |
 
 Without spans, the builder finds each corner by walking the built road from the read point. A corner it doesn't see

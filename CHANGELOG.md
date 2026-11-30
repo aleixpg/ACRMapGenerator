@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 3: a call's label can be dragged along the road to move the call (grade, direction and words go with
+  it); the popup adds the game's own co-driver words after a corner (warnings, turn and road details, landmarks:
+  `AtJunction`, `Tightens`, `OverCrest`, `OnGravel`, ... from `DT_PacenoteTokens_EA`), saved as `extras` and written
+  to the IR's tokens (the builder does not say them yet).
 - App step 3, Pacenotes: the co-driver's calls on the map, computed from the line the build uses, coloured by
   grade and labelled (L4, R2, HP), with the list of calls. A click on a call changes its grade, direction or don't
   cut, or removes it; a click on the road adds a call where none was found. Each change is saved in the stage file

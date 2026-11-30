@@ -109,3 +109,28 @@ def test_hand_edits_change_delete_and_add_calls():
         ("left", auto[0]["severity"]),
     ]  # in road order
     assert added[0]["added"] and abs(added[0]["corner_start_m"] - 190.0) <= 2.0
+
+
+def test_words_after_a_corner_and_a_moved_call():
+    import pytest
+    from pydantic import ValidationError
+
+    from acr_map_generator.core.stage import PacenoteEdit
+    from acr_map_generator.export.pacenotes import make_pacenotes
+
+    plan, s = _bend_road()
+    bend = (421.0, 9.0)
+    toks = [
+        t
+        for t in make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=[{"xy": bend, "extras": ["AtJunction", "Tightens"]}])[
+            "tokens"
+        ]
+        if t["kind"] == "corner"
+    ]
+    assert toks[0]["extras"] == ["AtJunction", "Tightens"]  # in order, the game's own words
+    with pytest.raises(ValidationError):
+        PacenoteEdit(at=(3.0, 44.0), extras=["Banana"])
+    # a moved call: removed where it was found, added where it was dropped, with its grade
+    moved = [{"xy": bend, "delete": True}, {"xy": (200.0, 0.0), "add": True, "severity": "3", "direction": "left"}]
+    toks = [t for t in make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=moved)["tokens"] if t["kind"] == "corner"]
+    assert [(t["severity"], round(t["corner_start_m"])) for t in toks] == [("3", 190)]
