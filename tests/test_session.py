@@ -149,7 +149,7 @@ def test_edit_line_and_save_kml(tmp_path):
     assert len(pick_trace(tf, pick="SS1 Test").marks) == 3  # placemarks untouched
 
 
-def test_save_into_the_open_file_with_a_backup(tmp_path):
+def test_save_writes_the_apps_copy_and_leaves_the_route_file(tmp_path):
     import zipfile
 
     from acr_map_generator.core.trace import pick_trace, read_trace
@@ -159,10 +159,12 @@ def test_save_into_the_open_file_with_a_backup(tmp_path):
     s = Session(kml, roads_file=roads)
     o = s.outline("SS1 Test")
     s.set_marks("SS1 Test", [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"][:2]])  # no stop
-    assert s.save() == kml
-    assert (tmp_path / "test.kml.bak").read_bytes() == original  # the file as it was
-    assert s.edited == [] and s.trace_file == kml  # saved: the session works on the file, edits cleared
-    assert [m.timing for m in pick_trace(read_trace(kml), pick="SS1 Test").marks] == ["start", "finish"]
+    copy = tmp_path / "test.acrmg.kml"
+    assert s.save() == copy
+    assert kml.read_bytes() == original  # the route file opened is only read
+    assert s.edited == [] and s.trace_file == copy  # saved: the session works on the copy, edits cleared
+    assert [m.timing for m in pick_trace(read_trace(copy), pick="SS1 Test").marks] == ["start", "finish"]
+    assert s.save_path == copy  # saved again: into the copy itself
 
     # a KMZ stays a KMZ, its other members kept
     kmz = tmp_path / "test.kmz"
@@ -171,10 +173,10 @@ def test_save_into_the_open_file_with_a_backup(tmp_path):
         z.writestr("files/icon.png", b"png")
     s = Session(kmz, roads_file=roads)
     s.set_marks("SS1 Test", [{"name": "start", "lon": o["marks"][0]["lon"], "lat": o["marks"][0]["lat"]}])
-    s.save()
-    with zipfile.ZipFile(kmz) as z:
+    assert s.save() == tmp_path / "test.acrmg.kmz"
+    with zipfile.ZipFile(tmp_path / "test.acrmg.kmz") as z:
         assert sorted(z.namelist()) == ["doc.kml", "files/icon.png"]
-    assert [m.timing for m in pick_trace(read_trace(kmz), pick="SS1 Test").marks] == ["start"]
+    assert [m.timing for m in pick_trace(read_trace(tmp_path / "test.acrmg.kmz"), pick="SS1 Test").marks] == ["start"]
 
 
 def test_a_repeated_surface_is_left_out_quietly(tmp_path):
@@ -194,8 +196,8 @@ def test_line_colour_read_and_saved(tmp_path):
     s.set_color("SS1 Test", "#FBC02D")
     assert s.outline("SS1 Test")["color"] == "#fbc02d" and s.edited == ["SS1 Test"]
     s.save()
-    assert line_colors(read_trace(kml)) == {"SS1 Test": "#fbc02d"}  # as a KML LineStyle (aabbggrr: ff2dc0fb)
-    assert "ff2dc0fb" in kml.read_text(encoding="utf-8")
+    assert line_colors(read_trace(s.trace_file)) == {"SS1 Test": "#fbc02d"}  # as a KML LineStyle (aabbggrr: ff2dc0fb)
+    assert "ff2dc0fb" in s.trace_file.read_text(encoding="utf-8")
 
 
 def test_rename_a_stage(tmp_path):
@@ -208,7 +210,7 @@ def test_rename_a_stage(tmp_path):
     assert o["name"] == "SS3 Test" and o["stage_id"] == "testville_ss3" and o["edited"]
     assert "SS3 Test" in s.stage_text("SS1 Test")  # [stage] title / [source] use the new name
     s.save()
-    tf = read_trace(kml)
+    tf = read_trace(s.trace_file)
     assert stage_labels(tf) == ["SS3 Test"] and len(pick_trace(tf, pick="SS3 Test").marks) == 3
 
     # a stage that is a named line: its line and its placemarks' stage code change
@@ -229,7 +231,7 @@ def test_rename_a_stage(tmp_path):
         s.rename("SS1 Somewhere", "  ")
     s.rename("SS1 Somewhere", "SS4 Somewhere")
     s.save()
-    tf = read_trace(named)
+    tf = read_trace(s.trace_file)
     assert stage_labels(tf) == ["SS4 Somewhere"]
     assert sorted(m.name for m in pick_trace(tf, pick="SS4 Somewhere").marks) == ["SS4 finish", "SS4 start"]
 
@@ -252,7 +254,7 @@ def test_add_a_new_stage_and_save(tmp_path):
     assert p["errors"] == [] and [m["timing"] for m in p["marks"]] == ["start", "finish"]
 
     s.save()
-    tf = read_trace(kml)
+    tf = read_trace(s.trace_file)
     assert stage_labels(tf) == ["SS1 Test", "SS2 Return"]
     assert sorted(m.name for m in pick_trace(tf, pick="SS2 Return").marks) == ["finish", "start"]
     assert len(pick_trace(tf, pick="SS1 Test").marks) == 3  # the other stage untouched
@@ -279,7 +281,7 @@ def test_rename_the_location(tmp_path):
     assert s.location["name"] == "Lozère" and s.location["id"] == "lozere" and s.location_edited
     assert [st.stage_id for st in s.stages] == ["lozere_ss1"]
     s.save()
-    assert read_trace(kml).document == "Lozère" and not s.location_edited and s.location["id"] == "lozere"
+    assert read_trace(s.trace_file).document == "Lozère" and not s.location_edited and s.location["id"] == "lozere"
     assert s.location_description == "Roads of the Margeride, between Saint-Chély and the Truyère."
 
 
@@ -304,7 +306,7 @@ def test_stage_place_is_the_folder_description(tmp_path):
     s.set_place("SS1", "Elsewhere")
     assert s.outline("SS1")["place"] == "Elsewhere" and s.edited == ["SS1"]
     s.save()
-    assert stage_entries(read_trace(kml))[0].place == "Elsewhere"
+    assert stage_entries(read_trace(s.trace_file))[0].place == "Elsewhere"
 
 
 def test_author_in_the_kml_and_the_stage_file(tmp_path):
@@ -321,7 +323,7 @@ def test_author_in_the_kml_and_the_stage_file(tmp_path):
     assert 'author = "Rally Mapper"' in s.stage_text("SS1 Test") and "author_email" not in s.stage_text("SS1 Test")
     s.edit_author("Rally Mapper", "mapper@example.org", "https://example.org/rally")
     s.save()
-    assert read_author(read_trace(kml)) == {
+    assert read_author(read_trace(s.trace_file)) == {
         "name": "Rally Mapper",
         "email": "mapper@example.org",
         "url": "https://example.org/rally",
@@ -502,3 +504,15 @@ def test_lengthening_a_side_road_follows_every_branch(tmp_path):
     k = next(i for i, r in enumerate(s.preview("SS1 Test")["side_roads"]["roads"]) if r["name"] == "Chemin")
     s.set_side_road_length("SS1 Test", k, 120)
     assert got() == {"Rue": (20, "TarmacSmooth"), "Impasse": (18, "GravelFine"), "Chemin": (120, "TarmacSmooth")}
+
+
+def test_the_apps_copy_of_a_route_file():
+    from pathlib import Path
+
+    from acr_map_generator.session import work_path
+
+    assert work_path(Path("d/La Fauge.kml")) == Path("d/La Fauge.acrmg.kml")
+    assert work_path(Path("d/La Fauge.acrmg.kml")) == Path("d/La Fauge.acrmg.kml")  # already the app's
+    assert work_path(Path("d/route.gpx")) == Path("d/route.acrmg.kml")
+    assert work_path(Path("d/route.kmz"), kmz=True) == Path("d/route.acrmg.kmz")
+    assert work_path(Path("d/route.acrmg.kmz"), kmz=True) == Path("d/route.acrmg.kmz")

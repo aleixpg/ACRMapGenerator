@@ -12,7 +12,6 @@ Each stage is analysed once per set of options; the OSM roads are fetched once p
 from __future__ import annotations
 
 import json
-import shutil
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -628,21 +627,14 @@ class Session:
         return out
 
     @property
-    def can_save(self) -> bool:
-        """The file can take the edits itself (KML or KMZ); a GPX or GeoJSON is saved as a new KML."""
-        return self._parsed().format in ("kml", "kmz")
+    def save_path(self) -> Path:
+        """Where Save writes: the open file when it is already the app's (<name>.acrmg.kml); else <name>.acrmg.kml
+        beside it (.acrmg.kmz for a KMZ). A route file opened is only read."""
+        return work_path(self.trace_file, kmz=self._parsed().format == "kmz")
 
-    def save(self, backup: bool = True) -> Path:
-        """The edits written into the open file itself. With `backup`, the file as it was is first copied to
-        "<name>.bak" (once: an existing backup is kept)."""
-        if not self.can_save:
-            raise TraceError(
-                f"{self.trace_file.name}: save it as a .kml (a {self._parsed().format} file cannot hold the edits)"
-            )
-        bak = self.trace_file.with_name(self.trace_file.name + ".bak")
-        if backup and not bak.exists():
-            shutil.copy2(self.trace_file, bak)
-        return self.save_kml(self.trace_file)
+    def save(self) -> Path:
+        """The edits written to save_path; the session then works on that file."""
+        return self.save_kml(self.save_path)
 
     def _reload(self, path: Path) -> None:
         """Work on `path` (just written with the edits): edits cleared, the roads kept."""
@@ -751,6 +743,19 @@ class Session:
             dry_run=dry_run,
             log=log,
         )
+
+
+WORK_SUFFIX = ".acrmg"  # the app's own copy of a route file: "<name>.acrmg.kml"
+
+
+def work_path(path: str | Path, kmz: bool = False) -> Path:
+    """The app's file for a route file: itself when it is one already, else "<name>.acrmg.kml" beside it (.kmz)."""
+    path = Path(path)
+    ext = ".kmz" if kmz else ".kml"
+    if path.name.lower().endswith(WORK_SUFFIX + path.suffix.lower()) and path.suffix.lower() == ext:
+        return path
+    stem = path.stem[: -len(WORK_SUFFIX)] if path.stem.lower().endswith(WORK_SUFFIX) else path.stem
+    return path.with_name(f"{stem}{WORK_SUFFIX}{ext}")
 
 
 def _zone_at(zones, lonlat) -> float | None:

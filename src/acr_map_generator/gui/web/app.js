@@ -2050,15 +2050,20 @@ async function afterSave(r, what) {
   const o = name && state.outlines.find((x) => x.label === name);
   if (o) await selectStage(o);
   map.setView(view.center, view.zoom, { animate: false });
-  setStatus(`${what} ${r.path}` + (r.backup ? ` (the file as it was: ${r.backup})` : ""));
+  setStatus(`${what} ${r.path}` + (r.from ? " (the file opened stays as it was; the app now works on this copy)" : ""));
 }
 
 async function saveFile() {
   if (!state.file || !(await applyLocation())) return;
   if (!anyEdits()) return;
   try {
-    const r = await api("save");
-    if (r.save_as) return saveAs();
+    let r = await api("save");
+    if (r.confirm_overwrite) {
+      if (!confirm(`${r.confirm_overwrite} is there from an earlier save.
+
+Replace it with these edits? (Cancel: keep it; Save as… writes elsewhere)`)) return;
+      r = await api("save", true);
+    }
     await afterSave(r, "Saved");
   } catch (e) {
     reportError(e.message);

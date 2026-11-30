@@ -261,15 +261,17 @@ class Api:
         return {"edited": self._session.edited}
 
     @_safe
-    def save(self) -> dict:
-        """The edits into the open file (a KML or KMZ; the first time a backup "<name>.bak" is made)."""
+    def save(self, overwrite: bool = False) -> dict:
+        """The edits into the app's own copy of the route file, "<name>.acrmg.kml" beside it (the file opened is only
+        read; once saved, the app works on the copy). overwrite: replace a copy saved from before; without it, such a
+        copy is reported (confirm_overwrite) and nothing is written."""
         s = self._session
-        if not s.can_save:
-            return {"save_as": True}
-        bak = s.trace_file.with_name(s.trace_file.name + ".bak")
-        had_backup = bak.exists()
+        out = s.save_path
+        if out.exists() and out.resolve() != s.trace_file.resolve() and not overwrite:
+            return {"confirm_overwrite": str(out)}
+        first = out.resolve() != s.trace_file.resolve()
         path = s.save()
-        return {"path": str(path), "backup": None if had_backup else str(bak), "file": self._file_info()}
+        return {"path": str(path), "from": str(s.trace_file) if first else None, "file": self._file_info()}
 
     @_safe
     def export_kml(self) -> dict | None:
