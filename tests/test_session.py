@@ -160,7 +160,7 @@ def test_save_into_the_open_file_with_a_backup(tmp_path):
     o = s.outline("SS1 Test")
     s.set_marks("SS1 Test", [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"][:2]])  # no stop
     assert s.save() == kml
-    assert (tmp_path / "test.kml.bak").read_bytes() == original  # the file as it was
+    assert (tmp_path / "test-original.kml").read_bytes() == original  # the file as it was
     assert s.edited == [] and s.trace_file == kml  # saved: the session works on the file, edits cleared
     assert [m.timing for m in pick_trace(read_trace(kml), pick="SS1 Test").marks] == ["start", "finish"]
 
@@ -502,3 +502,15 @@ def test_lengthening_a_side_road_follows_every_branch(tmp_path):
     k = next(i for i, r in enumerate(s.preview("SS1 Test")["side_roads"]["roads"]) if r["name"] == "Chemin")
     s.set_side_road_length("SS1 Test", k, 120)
     assert got() == {"Rue": (20, "TarmacSmooth"), "Impasse": (18, "GravelFine"), "Chemin": (120, "TarmacSmooth")}
+
+
+def test_an_earlier_bak_backup_becomes_the_original(tmp_path):
+    kml, roads = _files(tmp_path)
+    first = kml.read_bytes()
+    (tmp_path / "test.kml.bak").write_bytes(first)  # made by a Save of before
+    kml.write_bytes(first.replace(b"</Document>", b"<!-- edited --></Document>"))
+    s = Session(kml, roads_file=roads)
+    o = s.outline("SS1 Test")
+    s.set_marks("SS1 Test", [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"]])
+    s.save()
+    assert (tmp_path / "test-original.kml").read_bytes() == first and not (tmp_path / "test.kml.bak").exists()

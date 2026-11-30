@@ -262,11 +262,14 @@ class Api:
 
     @_safe
     def save(self) -> dict:
-        """The edits into the open file (a KML or KMZ; the first time a backup "<name>.bak" is made)."""
+        """The edits into the open file (a KML or KMZ; the first time the file as it was is kept as
+        "<name>-original.kml")."""
+        from ..session import original_path
+
         s = self._session
         if not s.can_save:
             return {"save_as": True}
-        bak = s.trace_file.with_name(s.trace_file.name + ".bak")
+        bak = original_path(s.trace_file)
         had_backup = bak.exists()
         path = s.save()
         return {"path": str(path), "backup": None if had_backup else str(bak), "file": self._file_info()}

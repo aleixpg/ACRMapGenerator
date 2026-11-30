@@ -634,14 +634,18 @@ class Session:
 
     def save(self, backup: bool = True) -> Path:
         """The edits written into the open file itself. With `backup`, the file as it was is first copied to
-        "<name>.bak" (once: an existing backup is kept)."""
+        "<name>-original.kml" (or .kmz; once: an existing one is kept, so it stays the file as first opened)."""
         if not self.can_save:
             raise TraceError(
                 f"{self.trace_file.name}: save it as a .kml (a {self._parsed().format} file cannot hold the edits)"
             )
-        bak = self.trace_file.with_name(self.trace_file.name + ".bak")
+        bak = original_path(self.trace_file)
         if backup and not bak.exists():
-            shutil.copy2(self.trace_file, bak)
+            old = self.trace_file.with_name(self.trace_file.name + ".bak")  # the backup's name before
+            if old.exists():
+                old.replace(bak)
+            else:
+                shutil.copy2(self.trace_file, bak)
         return self.save_kml(self.trace_file)
 
     def _reload(self, path: Path) -> None:
@@ -751,6 +755,13 @@ class Session:
             dry_run=dry_run,
             log=log,
         )
+
+
+def original_path(path: Path) -> Path:
+    """Where the route file as first opened is kept on the first Save: "<name>-original.kml" beside it (the app
+    makes the route's line the built centre line, so the drawn one stays there)."""
+    path = Path(path)
+    return path.with_name(f"{path.stem}-original{path.suffix}")
 
 
 def _zone_at(zones, lonlat) -> float | None:
