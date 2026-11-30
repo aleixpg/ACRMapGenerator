@@ -364,10 +364,20 @@ function sevSelect(value) {
   s.append(corners, more);
   return s;
 }
+// left / right; a grade with no side (kinks, left-right, right-left) shows "no side" and keeps the last side chosen
 function dirSelect(value, severity) {
   const s = el("select", { title: "Direction" });
   for (const v of ["left", "right"]) s.append(el("option", { value: v, textContent: v, selected: v === value }));
-  s.disabled = !hasSide(severity); // kinks, left-right, right-left: no side
+  s.side = value === "right" ? "right" : "left";
+  s.onchange = () => (s.side = s.value);
+  s.sideless = (none) => {
+    const keep = [...s.options].find((o) => o.value === "");
+    if (none && !keep) s.prepend(el("option", { value: "", textContent: "no side" }));
+    if (!none && keep) keep.remove();
+    s.value = none ? "" : s.side;
+    s.disabled = none;
+  };
+  s.sideless(!hasSide(severity));
   return s;
 }
 function pmSelect(value) {
@@ -398,7 +408,7 @@ notes.editBox = function (c, close, reopen) {
     await notes.setEdits([...rest, ed]);
     if (keep && reopen) reopen();
   };
-  sev.onchange = () => change(hasSide(sev.value) ? { severity: sev.value, direction: dir.value } : { severity: sev.value });
+  sev.onchange = () => change(hasSide(sev.value) ? { severity: sev.value, direction: dir.side } : { severity: sev.value, direction: null });
   dir.onchange = () => change({ direction: dir.value });
   pm.onchange = () => change({ plus_minus: pm.value || null });
   const next = el("select", { title: "How the next corner follows this one: in the same call (into / and), or a call of its own" });
@@ -542,11 +552,12 @@ notes.addBox = async function (lonlat, close) {
   } catch (_) {}
   const sev = sevSelect(g.severity || "4"),
     dir = dirSelect(g.direction || "left", g.severity || "4");
-  sev.onchange = () => (dir.disabled = !hasSide(sev.value));
+  sev.onchange = () => dir.sideless(!hasSide(sev.value));
   const add = el("button", { className: "primary", textContent: "Add the call" });
   add.onclick = () => {
     close();
-    notes.setEdits([...notes.view.edits, { at: lonlat, add: true, severity: sev.value, direction: dir.value }]);
+    const side = hasSide(sev.value) ? { direction: dir.side } : {};
+    notes.setEdits([...notes.view.edits, { at: lonlat, add: true, severity: sev.value, ...side }]);
   };
   // a call removed by hand near here (within 40 m): it can come back instead
   const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180), (a[1] - b[1]) * 110540);
