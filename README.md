@@ -46,20 +46,32 @@ uv run acr-map-generator status my_stage     # what is built, what is out of dat
 uv run acr-map-generator list                # all stages
 ```
 
-A window instead of the command line (preview, work in progress): `uv run --extra gui acr-map-generator-gui
-[rally.kml]` opens a route file as a folder tree and a map of all its stages, matches them to OSM roads, shows the
-surfaces and timing points over OpenStreetMap or IGN aerial imagery, and writes the stage files.
+### The app
 
-In the window's step 3 (pacenotes), Drive runs the stage in 3D with the calls ahead and a co-driver reading them:
-a Windows voice, or the game's own co-driver once extracted from your install (needs the .NET SDK; the recordings stay
-on your machine, in `data/codriver/`):
+A window instead of the command line (work in progress): `uv run --extra gui acr-map-generator-gui [rally.kml]`.
+It works on all the stages of a route file, in three steps:
+
+1. **Route.** Open a route file (KML, KMZ, GPX, GeoJSON) as a folder tree and a map of its stages, or draw stages on
+   the map (clicks joined along the roads). Set start, splits, finish, stop, surface changes and side roads over
+   OpenStreetMap or IGN aerial imagery. The file opened is only read: Save writes `<name>.acrmg.kml` beside it.
+   Export KML writes a clean map to share (each stage's centre line with its start, finish and stop).
+2. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
+   The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
+   elevation profile. The centre line can be drawn by hand over them, and the surface tags moved along it.
+3. **Pacenotes.** The co-driver's calls computed from the centre line, on the map and a height timeline: change, add
+   or remove calls, add words only a person knows (caution, jump, over crest), or a call of words alone. Saved under
+   a name; the next Update puts them in the Stage IR.
+
+In step 3, Drive runs the stage in 3D with the calls ahead and a co-driver reading them: a Windows voice, or the
+game's own co-driver once extracted from your install (needs the .NET SDK; the recordings stay on your machine, in
+`data/codriver/`):
 
 ```
 uv run acr-map-generator codriver-voice            # the English co-drivers; --list shows every voice in the bank
 ```
 
 `build` only reruns what changed. Editing a waypoint rebuilds the route and everything after it.
-Editing a road-surface stretch rebuilds only the exports.
+Editing a road-surface stretch reruns the road surface and the exports.
 
 Look at the result in Blender, with a drive-through camera (press Space to play):
 
@@ -112,7 +124,7 @@ Everything goes to `data/<stage>/` (not versioned):
 |---|---|
 | `stage_ir/<id>/` | **Stage IR** for acr-extrastages: `stage.json`, `collision.glb`, `render/vista.glb` |
 | `package/<id>/` | Stage package: tiled terrain glb, spline, metadata, menu images (Blender viewer) |
-| `centreline/centreline.geojson` | 3D road centreline measured from LiDAR, with width, crossfall, bridges |
+| `centreline/centreline.geojson` | 3D road centre line: the OSM route smoothed, with the stretches drawn by hand; heights, width, crossfall and bridges from LiDAR; the LiDAR's own road-bed search as a suggestion |
 | `terrain*/`, `roads/`, `route/` | Downloaded data and intermediate layers |
 | `manifest.json` | Where every layer came from, licences, build state |
 
@@ -121,6 +133,8 @@ Everything goes to `data/<stage>/` (not versioned):
 | Data | Source | Licence |
 |---|---|---|
 | Terrain (0.5–25 m) | IGN LiDAR HD (France incl. Corsica) | Etalab Licence Ouverte 2.0 |
+| Road surface area, side roads (~34 points/m²) | IGN LiDAR HD classified point clouds | Etalab Licence Ouverte 2.0 |
+| Vegetation height (50 cm) | IGN LiDAR HD canopy height model (MNH) | Etalab Licence Ouverte 2.0 |
 | Roads (route finding only) | OpenStreetMap via Overpass | ODbL |
 | Ground colour (20 cm) | IGN BD ORTHO aerial imagery | Etalab Licence Ouverte 2.0 |
 

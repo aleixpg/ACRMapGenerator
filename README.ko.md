@@ -45,12 +45,31 @@ uv run acr-map-generator status my_stage     # 무엇이 만들어졌고 무엇�
 uv run acr-map-generator list                # 전체 스테이지 목록
 ```
 
-명령줄 대신 창으로 쓸 수도 있습니다(미리보기, 개발 중): `uv run --extra gui acr-map-generator-gui [rally.kml]`은
-경로 파일을 폴더 트리와 전체 스테이지 지도로 열고, OSM 도로에 맞춘 뒤 OpenStreetMap이나 IGN 항공사진 위에 노면과
-계측 지점을 보여 주며, 스테이지 파일을 씁니다.
+### 앱
+
+명령줄 대신 창으로 쓸 수도 있습니다(개발 중): `uv run --extra gui acr-map-generator-gui [rally.kml]`.
+경로 파일 하나의 모든 스테이지를 세 단계로 다룹니다.
+
+1. **경로.** 경로 파일(KML, KMZ, GPX, GeoJSON)을 폴더 트리와 스테이지 지도로 열거나, 지도에 스테이지를 그립니다
+   (클릭한 점을 도로를 따라 잇습니다). OpenStreetMap이나 IGN 항공사진 위에서 출발, 구간, 도착, 정지 지점과 노면
+   변화, 사이드로드를 정합니다. 연 파일은 읽기만 하고, Save는 그 옆에 `<이름>.acrmg.kml`로 저장합니다. Export KML은
+   공유용 지도(스테이지마다 중심선과 출발, 도착, 정지 지점만)를 씁니다.
+2. **빌드.** 스테이지 파일을 쓰고 스테이지별로 진행 상황을 보며 빌드합니다. Update는 낡은 단계만 다시 돌립니다.
+   LiDAR 지형, 포인트클라우드, 식생 높이, 노면, Stage IR을 지도에서 보고, 3D 보기와 고도 그래프도 있습니다. 그 위에서
+   중심선을 손으로 고치고 노면 태그를 옮길 수 있습니다.
+3. **페이스노트.** 중심선에서 계산한 콜을 지도와 고도 타임라인에서 봅니다. 콜을 바꾸고, 더하고, 지우고, 사람만 아는
+   말(caution, jump, over crest)을 붙이거나 말만 있는 콜을 넣을 수 있습니다. 이름을 붙여 저장하면 다음 Update 때
+   Stage IR에 들어갑니다.
+
+3단계의 Drive는 앞쪽 콜을 보여 주고 코드라이버가 읽어 주며 스테이지를 3D로 달립니다. 목소리는 Windows 음성이나,
+설치된 게임에서 뽑아낸 게임 코드라이버입니다(.NET SDK 필요, 녹음은 본인 PC의 `data/codriver/`에만 남습니다).
+
+```
+uv run acr-map-generator codriver-voice            # 영어 코드라이버; --list로 뱅크의 모든 목소리 보기
+```
 
 `build`는 바뀐 부분만 다시 실행합니다. 경유 지점을 고치면 경로부터 그 뒤 단계가 다시 만들어지고,
-노면 구간만 고치면 내보내기 단계만 다시 실행됩니다.
+노면 구간을 고치면 노면 단계와 내보내기 단계가 다시 실행됩니다.
 
 Blender에서 결과를 볼 수 있습니다. 차 시점으로 스테이지를 따라가는 카메라가 들어 있습니다(Space로 재생).
 
@@ -103,7 +122,7 @@ producers"), [docs/stage-ir.md](docs/stage-ir.md#building-with-acr-extrastages).
 |---|---|
 | `stage_ir/<id>/` | acr-extrastages에 넘길 **Stage IR**: `stage.json`, `collision.glb`, `render/vista.glb` |
 | `package/<id>/` | 스테이지 패키지: 타일별 지형 glb, 주행 경로, 메타데이터, 메뉴 이미지 (Blender 뷰어용) |
-| `centreline/centreline.geojson` | LiDAR로 측정한 3D 도로 중심선 (폭, 좌우 기울기, 다리 정보 포함) |
+| `centreline/centreline.geojson` | 3D 도로 중심선: OSM 경로를 부드럽게 한 선과 손으로 그린 구간, 높이·폭·좌우 기울기·다리는 LiDAR에서, LiDAR가 찾은 노반은 제안선으로 |
 | `terrain*/`, `roads/`, `route/` | 내려받은 데이터와 중간 결과 |
 | `manifest.json` | 각 데이터의 출처, 라이선스, 빌드 상태 |
 
@@ -112,6 +131,8 @@ producers"), [docs/stage-ir.md](docs/stage-ir.md#building-with-acr-extrastages).
 | 데이터 | 출처 | 라이선스 |
 |---|---|---|
 | 지형 (0.5–25 m) | IGN LiDAR HD (프랑스, 코르시카 포함) | Etalab Licence Ouverte 2.0 |
+| 노면 영역, 사이드로드 (~34 점/m²) | IGN LiDAR HD 분류 포인트클라우드 | Etalab Licence Ouverte 2.0 |
+| 식생 높이 (50 cm) | IGN LiDAR HD 수관 높이 모델 (MNH) | Etalab Licence Ouverte 2.0 |
 | 도로 (경로 찾기에만 사용) | OpenStreetMap (Overpass API) | ODbL |
 | 지면 색 (20 cm) | IGN BD ORTHO 항공사진 | Etalab Licence Ouverte 2.0 |
 
