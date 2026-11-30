@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Side roads that fork within their length: each branch is followed on to the length (one side road per branch,
+  from the route's junction; at most 8 per road). La Fauge SS1: 35 side roads at 22 junctions (24 before) (#20).
 - GUI step 2, Canopy view: the vegetation along the route from the canopy step (IGN LiDAR HD canopy height), green
   by height (shrubs light, trees darker, nothing under 0.5 m), with the line and the stretches the build treats as
   road under trees.
@@ -28,7 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   to the tape) and a `route` sub-folder (its line and placemarks). The side roads go to the stage file's new
   `[junctions]` (`from_file`, `[[junctions.side_roads]]`) and the junctions step uses them instead of OSM (#20).
 - Junctions: a junctions step finds where an OSM road leaves the route and keeps that side road's first 40 m
-  (to the tape; shorter where it forks or ends). Paths and bridleways are found but off. The point cloud is read
+  (to the tape; shorter where it ends). Paths and bridleways are found but off. The point cloud is read
   along the kept side roads too. GUI step 2 draws them (orange; paths dashed grey; a dot at the tape) with a
   legend checkbox. La Fauge SS1 has 22 junctions, SS2 26, SS3 11. Not in the Stage IR yet.
 - App icon: a folded map (forest, river, roads) with a roadbook tulip and the call R3 (`assets/icon/`: SVG

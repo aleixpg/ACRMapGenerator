@@ -687,13 +687,24 @@ def _retrace(a: RouteAnalysis, coords, length_m: float):
 
     xy = np.column_stack(a.t.transform(*np.array(coords, dtype=float).T))
     d = xy[1] - xy[0]
-    for r in find_side_roads(a.features, np.array(a.plan.path, dtype=float), stub_m=length_m):
+    # the OSM side roads from the same junction the same way; of their branches, the one the road's end lies on
+    best, best_d = None, 5.0
+    for r in find_side_roads(a.features, np.array(a.plan.path, dtype=float), stub_m=max(length_m, 1.0)):
         c = np.array(r["coords"], dtype=float)
         e = c[1] - c[0]
         cos = float(d @ e) / max(float(np.linalg.norm(d) * np.linalg.norm(e)), 1e-9)
-        if np.hypot(*(c[0] - xy[0])) <= 3.0 and cos > 0.9:
-            lon, lat = a.inv.transform(*c.T)
-            return [(float(x), float(y)) for x, y in zip(lon, lat)]
+        if np.hypot(*(c[0] - xy[0])) > 3.0 or cos <= 0.9:
+            continue
+        far = (
+            _to_polyline(xy[-1], c)
+            if np.hypot(*np.diff(xy, axis=0).T).sum() <= np.hypot(*np.diff(c, axis=0).T).sum()
+            else _to_polyline(c[-1], xy)
+        )
+        if far < best_d:
+            best, best_d = c, far
+    if best is not None:
+        lon, lat = a.inv.transform(*best.T)
+        return [(float(x), float(y)) for x, y in zip(lon, lat)]
     seg = np.hypot(*np.diff(xy, axis=0).T)
     if seg.sum() <= length_m:
         return None
@@ -702,6 +713,14 @@ def _retrace(a: RouteAnalysis, coords, length_m: float):
     cut = xy[k - 1] + (xy[k] - xy[k - 1]) * ((length_m - s[k - 1]) / max(seg[k - 1], 1e-9))
     lon, lat = a.inv.transform(*np.vstack([xy[:k], cut]).T)
     return [(float(x), float(y)) for x, y in zip(lon, lat)]
+
+
+def _to_polyline(p: np.ndarray, line: np.ndarray) -> float:
+    """Distance from p to a polyline (working CRS, m)."""
+    a, b = line[:-1], line[1:]
+    ab = b - a
+    t = np.clip(((p - a) * ab).sum(axis=1) / np.maximum((ab * ab).sum(axis=1), 1e-12), 0, 1)
+    return float(np.hypot(*(a + ab * t[:, None] - p).T).min())
 
 
 def _surface_json(sp: SurfacePlan) -> dict:

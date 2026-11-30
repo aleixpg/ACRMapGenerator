@@ -2,7 +2,8 @@
 
 A rally closes the side roads with tape a little way in, so the stage needs each one's start, not the whole road.
 A side road is an OSM way at a route node that the route does not take. It is followed from the junction until
-STUB_M m, another junction (a node with more than two roads), the end of the road or the route again.
+STUB_M m, the end of the road or the route again; where it forks within STUB_M m, each branch is followed on (one
+side road per branch, each from the route's junction, so they share their first metres).
 
 Output: data/<stage>/junctions/junctions.geojson, one LineString per side road (from the junction outward, working
 CRS), with where it joins the route (m along the OSM route guide), which side, the angle to the direction of travel,
@@ -61,30 +62,30 @@ def find_side_roads(features: list[dict], guide: np.ndarray, stub_m: float = STU
             continue
         travel = along(min(s[i] + DIR_M, s[-1])) - along(max(s[i] - DIR_M, 0.0))
         for v in starts:
-            line, stop = _follow(adj, u, v, on_route, stub_m)
-            arr = np.array(line)
-            seg = np.hypot(*np.diff(arr, axis=0).T)
-            ls = np.r_[0, np.cumsum(seg)]
-            angle = _angle(travel, arr, ls)
-            p = tags[(u, v)]
-            hw = p.get("highway", "")
-            out.append(
-                {
-                    "junction": junction,
-                    "m": round(float(s[i]), 1),
-                    "side": "left" if angle > 0 else "right",
-                    "angle_deg": round(angle, 1),  # 0 = straight on, +90 = square to the left, ±180 = back
-                    "highway": hw,
-                    "surface": p.get("surface"),  # OSM's tag
-                    "acr_surface": acr_surface(p),
-                    "name": p.get("name"),
-                    "osm_id": p.get("osm_id"),
-                    "length_m": round(float(ls[-1]), 1),
-                    "stop": stop,
-                    "enabled": hw not in OFF_BY_DEFAULT,
-                    "coords": arr.tolist(),
-                }
-            )
+            for line, stop, edge in _follow(adj, u, v, on_route, stub_m):
+                arr = np.array(line)
+                seg = np.hypot(*np.diff(arr, axis=0).T)
+                ls = np.r_[0, np.cumsum(seg)]
+                angle = _angle(travel, arr, ls)
+                p = tags[edge]  # the branch's own road (after the last fork)
+                hw = p.get("highway", "")
+                out.append(
+                    {
+                        "junction": junction,
+                        "m": round(float(s[i]), 1),
+                        "side": "left" if angle > 0 else "right",
+                        "angle_deg": round(angle, 1),  # 0 = straight on, +90 = square to the left, ±180 = back
+                        "highway": hw,
+                        "surface": p.get("surface"),  # OSM's tag
+                        "acr_surface": acr_surface(p),
+                        "name": p.get("name"),
+                        "osm_id": p.get("osm_id"),
+                        "length_m": round(float(ls[-1]), 1),
+                        "stop": stop,
+                        "enabled": hw not in OFF_BY_DEFAULT,
+                        "coords": arr.tolist(),
+                    }
+                )
         junction += 1
     return out
 
@@ -163,33 +164,43 @@ def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0
     return rows
 
 
-def _follow(adj, u, v, on_route: set, stub_m: float) -> tuple[list, str]:
-    """The road from u through v, cut at stub_m: its points and why it stops (length, junction, end, route)."""
-    line = [u, v]
-    total = float(np.hypot(v[0] - u[0], v[1] - u[1]))
-    prev, cur = u, v
-    stop = "length"
-    while total < stub_m:
-        if cur in on_route:
-            stop = "route"
-            break
-        nxt = [w for w in adj[cur] if w != prev]
-        if not nxt:
-            stop = "end"
-            break
-        if len(nxt) > 1:
-            stop = "junction"
-            break
-        prev, cur = cur, nxt[0]
-        line.append(cur)
-        total += float(np.hypot(cur[0] - prev[0], cur[1] - prev[1]))
-    if total > stub_m:  # cut the last segment at stub_m
-        a, b = np.array(line[-2]), np.array(line[-1])
-        over = total - stub_m
-        seg = float(np.hypot(*(b - a)))
-        line[-1] = tuple(b - (b - a) * (over / seg))
+MAX_BRANCHES = 8  # side roads one junction road may fork into within its length (a dense lane network stops there)
+
+
+def _follow(adj, u, v, on_route: set, stub_m: float) -> list[tuple[list, str, tuple]]:
+    """The road from u through v to stub_m, branch by branch where it forks: per branch its points (from u), why it
+    stops (length, end, route, or branches when there are too many) and the edge after its last fork (its tags)."""
+    out: list[tuple[list, str, tuple]] = []
+    todo = [([u, v], float(np.hypot(v[0] - u[0], v[1] - u[1])), (u, v))]
+    while todo:
+        line, total, edge = todo.pop()
         stop = "length"
-    return [list(p) for p in line], stop
+        while total < stub_m:
+            prev, cur = line[-2], line[-1]
+            if cur in on_route:
+                stop = "route"
+                break
+            nxt = sorted(w for w in adj[cur] if w != prev and w not in line)
+            if not nxt:
+                stop = "end"
+                break
+            if len(nxt) > 1:
+                if len(out) + len(todo) + len(nxt) > MAX_BRANCHES:
+                    stop = "branches"
+                    break
+                for w in nxt[1:]:  # the other branches go on later, from this fork
+                    todo.append((line + [w], total + float(np.hypot(w[0] - cur[0], w[1] - cur[1])), (cur, w)))
+                edge = (cur, nxt[0])
+            line = line + [nxt[0]]
+            total += float(np.hypot(nxt[0][0] - cur[0], nxt[0][1] - cur[1]))
+        if total > stub_m:  # cut the last segment at stub_m
+            a, b = np.array(line[-2]), np.array(line[-1])
+            over = total - stub_m
+            seg = float(np.hypot(*(b - a)))
+            line = line[:-1] + [tuple(b - (b - a) * (over / seg))]
+            stop = "length"
+        out.append(([list(p) for p in line], stop, edge))
+    return out
 
 
 def build_junctions(stage: Stage) -> Path:

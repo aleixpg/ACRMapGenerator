@@ -17,14 +17,14 @@ def test_side_roads_are_found_cut_and_told_apart():
         way(ROUTE, ref="D1"),
         way([[100.0, 0.0], [100.0, 100.0]], name="Chemin"),  # crossroads, left: cut at 40 m
         way([[100.0, 0.0], [100.0, -30.0]], surface="gravel"),  # crossroads, right: ends at 30 m
-        way([[50.0, 0.0], [50.0, 20.0], [40.0, 30.0]]),  # left, forks at 20 m
-        way([[50.0, 20.0], [60.0, 30.0]]),
+        way([[50.0, 0.0], [50.0, 20.0], [40.0, 30.0]]),  # left, forks at 20 m into two lanes
+        way([[50.0, 20.0], [60.0, 30.0], [60.0, 60.0]], name="Impasse"),
         way([[150.0, 0.0], [150.0, 50.0]], highway="path"),  # a footpath: found, off
     ]
     side = find_side_roads(features, np.array(ROUTE))
-    by = {(r["m"], r["side"]): r for r in side}
-    assert len(side) == 4
-    assert [r["junction"] for r in side] == [0, 1, 1, 2]  # route order; the crossroads is one junction
+    by = {(r["m"], r["side"]): r for r in side if r["m"] != 50.0}
+    assert len(side) == 5
+    assert [r["junction"] for r in side] == [0, 0, 1, 1, 2]  # route order; a crossroads or a fork is one junction
 
     left = by[(100.0, "left")]
     assert left["length_m"] == 40.0 and left["stop"] == "length" and left["name"] == "Chemin"
@@ -36,8 +36,11 @@ def test_side_roads_are_found_cut_and_told_apart():
     assert right["acr_surface"] == "GravelHard" and left["acr_surface"] == "TarmacSmooth"  # OSM tag, else road type
     assert round(right["angle_deg"]) == -90
 
-    fork = by[(50.0, "left")]
-    assert fork["stop"] == "junction" and fork["length_m"] == 20.0
+    # the fork: one side road per branch, both from the route's junction, each to 40 m or its end
+    fork = sorted((r for r in side if r["m"] == 50.0), key=lambda r: r["coords"][-1][0])
+    assert [r["coords"][1] for r in fork] == [[50.0, 20.0], [50.0, 20.0]]  # the shared first 20 m
+    assert fork[0]["stop"] == "end" and round(fork[0]["length_m"], 1) == 34.1  # 20 m + the 14 m lane that ends
+    assert fork[1]["stop"] == "length" and fork[1]["length_m"] == 40.0 and fork[1]["name"] == "Impasse"
 
     path = by[(150.0, "left")]
     assert path["highway"] == "path" and not path["enabled"]
