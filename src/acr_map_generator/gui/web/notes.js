@@ -93,6 +93,22 @@ const noteHTML = (c) => {
 const noteLine = (cs) =>
   cs.map((c, i) => (i ? (c.link === "into" ? " → " : c.link === "and" ? " + " : "&nbsp;&nbsp;") : "") + noteHTML(c)).join("");
 const noteStyle = () => view.noteStyle !== false;
+// the cards (map and drive) in the notation: the arrow shows the side, so the grade is written without it
+const NOTE_CARD = {
+  link: (c) => (c.link === "into" ? "→" : "+"),
+  pre: (c) => (c.pre || []).map((w) => NOTE_PRE[w] || sup(wordLabel(w))).join(""),
+  grade: (c) => {
+    const len = lengthOf(c) ? sup(NOTE_LENGTH[lengthOf(c)] || "") : "";
+    const pm = { plus: sup("+"), minus: sup("−") }[pmOf(c)] || "";
+    return `${len}${esc(NOTE_GRADE[c.severity] || c.severity)}${pm}`;
+  },
+  post: (c) => {
+    const ch = changeOf(c);
+    const change = ch ? NOTE_CHANGE[ch] || (/^tighten(\d)(_late)?$/.test(ch) ? ">" + ch.match(/\d/)[0] + (ch.endsWith("_late") ? sup("late") : "") : "") : "";
+    return [change, cutLabel(c) ? esc(cutLabel(c)) : "", ...(c.extras || []).map(noteWord)].filter(Boolean).join(" ");
+  },
+};
+notes.cardFormat = () => window.viewer3d && window.viewer3d.setCardFormat(noteStyle() ? NOTE_CARD : null);
 // spelled out (for newcomers): the call as the co-driver says it, "caution, four right minus, long, into square left,
 // don't cut, over crest, and five right, 100 m"
 const spokenCorner = (c) => {
@@ -280,6 +296,7 @@ window.addEventListener("pywebviewready", () => {
 });
 
 notes.draw = function () {
+  notes.listCall = null; // the list is made again: its current call is marked again on the next move
   const v = notes.view;
   notes.layer.clearLayers();
   if (!v || !v.built) {
@@ -363,6 +380,7 @@ notes.draw = function () {
           ? el("span", { className: "note-line", innerHTML: noteLine(cs) })
           : el("span", { className: "spoken-line", textContent: spokenLine(cs) })
       );
+      li.dataset.call = n; // the player marks the call it is at
       li.onclick = () => {
         if (!first) return map.setView(ll(cs[0].read), Math.max(map.getZoom(), 16));
         map.setView(ll(first.mid), Math.max(map.getZoom(), 17));
@@ -377,6 +395,8 @@ notes.draw = function () {
   styleBox.onchange = () => {
     view.noteStyle = !styleBox.checked; // spelled out when ticked
     saveView();
+    notes.cardFormat();
+    notes.play.cardKey = null; // the map's cards drawn again
     notes.draw();
   };
   surfBox.onchange = () => {
@@ -883,6 +903,7 @@ notes.playDraw = function () {
   if (notes.timelineCar) notes.timelineCar(P.m);
   $("np-km").textContent = `${((P.m - v.start_m) / 1000).toFixed(2)} km${P.on ? ` · ${Math.round(P.v * 3.6)} km/h` : ""}`;
   notes.playCards();
+  notes.listAt(P.m);
 };
 // the car stays in the middle and the map slides under it, a little every frame. The end of a move (tiles, the lines'
 // drawing area) is done only every 0.3 s: each one every frame is what made it stutter
@@ -986,6 +1007,27 @@ notes.playCards = function () {
     card.lastChild.textContent = x === past ? "passed" : d > 0 ? `${Math.round(d)} m` : "now";
   });
 };
+// the list follows the car: the call ahead (or being read) marked, scrolled into view when it is out of it
+notes.listAt = function (m) {
+  const v = notes.view;
+  if (!v || !v.calls || m == null) return;
+  if (notes.listGroups !== v) {
+    notes.listGroups = v;
+    notes.listEnds = npGroups(v).map((g) => ({ call: g.cs[0].call, end: Math.max(...g.cs.map((c) => c.s1_m ?? c.gate_distance)) }));
+  }
+  const g = notes.listEnds.find((x) => x.end > m - 2);
+  const call = g ? String(g.call) : null;
+  if (call === notes.listCall) return;
+  notes.listCall = call;
+  for (const li of $("notes-list").querySelectorAll("li.current")) li.classList.remove("current");
+  const li = call && $("notes-list").querySelector(`li[data-call="${call}"]`);
+  if (!li) return;
+  li.classList.add("current");
+  const box = $("notes-list"),
+    r = li.getBoundingClientRect(),
+    b = box.getBoundingClientRect();
+  if (r.top < b.top || r.bottom > b.bottom) li.scrollIntoView({ block: "center", behavior: "smooth" });
+};
 notes.playStop = function () {
   $("np-cards").hidden = true;
   notes.play.cardKey = null;
@@ -1063,7 +1105,10 @@ notes.show3d = async function () {
   const from = notes.mapSpot(); // the map zoomed in on a place: the drive starts there
   const want = notes.mode; // loading the scene resets the 3D view to orbiting: what was asked comes after
   window.viewer3d.onCall = notes.openCall; // a click on a corner's label (or a card) opens it
-  window.viewer3d.onMove = (m) => notes.timelineCar && notes.timelineCar(m); // the car on the timeline
+  window.viewer3d.onMove = (m) => {
+    if (notes.timelineCar) notes.timelineCar(m); // the car on the timeline
+    notes.listAt(m); // and its call in the list
+  };
   window.viewer3d.setNotes(notes.view);
   window.viewer3d.onMode = (m) => {
     if (!notes.drive) return;
@@ -1155,6 +1200,7 @@ window.addEventListener("pywebviewready", () => {
   for (const b of document.querySelectorAll("#notes-switch button")) b.onclick = () => notes.setMode(b.dataset.nshow);
   $("v3-recce").onclick = () => notes.recce();
   if (window.viewer3d) window.viewer3d.onCall = notes.openCall;
+  notes.cardFormat();
   $("np-play").innerHTML = NP_ICONS.play;
   $("np-voice").innerHTML = NP_ICONS.voice;
   $("np-play").onclick = () => notes.playToggle();

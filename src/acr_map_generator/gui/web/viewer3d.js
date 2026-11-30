@@ -793,7 +793,11 @@ function showCards() {
 }
 
 // one call's card (its corners as roadbook arrows, its words, the distance under them); also the map player's
+// how the cards write a corner's words: null, the co-driver's words (BRAKE, AT JUNCTION); or the page's notation,
+// {link(c), pre(c), grade(c), post(c)} giving HTML (step 3 sets it from its legend)
+let cardFormat = null;
 function makeCard(calls) {
+  const f = cardFormat;
   const g = { xs: calls.map((c) => ({ c })) };
   const card = el("div", { className: "v3-card", title: "Right-click a corner to change it" });
   // a right-click on a corner opens it to change (on the card elsewhere: its first corner)
@@ -819,17 +823,23 @@ function makeCard(calls) {
     if (c.kind === "corner") {
       if (c.link) {
         col++;
-        put(el("div", { className: "v3-link", textContent: c.link }), 2);
+        put(f ? el("div", { className: "v3-link note", innerHTML: f.link(c) }) : el("div", { className: "v3-link", textContent: c.link }), 2);
       }
       col++;
-      if (c.pre && c.pre.length) put(el("div", { className: "v3-words pre", textContent: c.pre.map(words).join(" · ") }), 1);
+      if (c.pre && c.pre.length)
+        put(f ? el("div", { className: "v3-words pre note", innerHTML: f.pre(c) }) : el("div", { className: "v3-words pre", textContent: c.pre.map(words).join(" · ") }), 1);
       const a = el("div", { className: "v3-call" });
       a.style.color = SEV_COLORS[c.severity] || "#fff";
-      a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), el("b", { textContent: sevText(c) }));
+      a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), f ? el("b", { innerHTML: f.grade(c) }) : el("b", { textContent: sevText(c) }));
       a.oncontextmenu = open(c);
       put(a, 2);
-      const extra = [...modsAfter(c).map((m) => m[1]), ...[...turnWords(c), ...restWords(c)].map(words)];
-      if (extra.length) put(el("div", { className: "v3-words", textContent: extra.join(" · ") }), 3);
+      if (f) {
+        const post = f.post(c);
+        if (post) put(el("div", { className: "v3-words note", innerHTML: post }), 3);
+      } else {
+        const extra = [...modsAfter(c).map((m) => m[1]), ...[...turnWords(c), ...restWords(c)].map(words)];
+        if (extra.length) put(el("div", { className: "v3-words", textContent: extra.join(" · ") }), 3);
+      }
     } else if (c.kind === "distance") card.append(el("div", { className: "v3-dist", textContent: `${c.distance_call_m}` }));
     else card.append(el("div", { className: "v3-dist", textContent: "FINISH" }));
   });
@@ -1206,6 +1216,11 @@ window.viewer3d = {
   voiceOn: () => v3.notes.voice,
   pickVoice: (value) => pickVoice(value),
   makeCard: (calls) => makeCard(calls),
+  setCardFormat: (f) => {
+    cardFormat = f;
+    v3.notes.key = ""; // the drive's cards drawn again
+    showCards();
+  },
   fillVoices: () => fillVoices(),
   // where the drive is (the calls' line distance) and whether it runs: the map's player goes on from there
   lineM: () => v3.drive.s - (v3.notes.shift || 0),

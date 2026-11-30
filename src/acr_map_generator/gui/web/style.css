@@ -445,6 +445,10 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 .v3-call { display: flex; align-items: center; gap: 4px; }
 .note-line sup, .note-label sup { font-size: 70%; vertical-align: super; line-height: 0; }
 .note-line sub, .note-label sub { font-size: 70%; vertical-align: sub; line-height: 0; }
+.v3-card sup { font-size: 62%; vertical-align: super; line-height: 0; }
+.v3-card sub { font-size: 62%; vertical-align: sub; line-height: 0; }
+.v3-words.note { text-transform: none; font-size: 15px; }
+.v3-link.note { font-size: 18px; }
 .v3-row { display: grid; grid-template-rows: auto auto auto; justify-items: center; align-items: center; column-gap: 6px; row-gap: 2px; }
 .v3-link { font-size: 11px; font-weight: 700; text-transform: uppercase; opacity: .85; }
 .v3-call svg { width: 44px; height: 44px; }
@@ -521,6 +525,7 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 #notes-list li:hover { background: var(--sel); }
 #notes-list li .n { width: 28px; flex: none; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 #notes-list li.edited span:last-child { color: #ffd400; }
+#notes-list li.current { background: rgba(127,196,255,.22); box-shadow: inset 3px 0 0 #7fc4ff; }
 #notes-list li.surface-row { color: var(--muted); font-style: italic; align-items: center; }
 #notes-based { margin: 2px 0 4px; font-size: 12px; }
 #notes-based.warn { color: var(--warn); }

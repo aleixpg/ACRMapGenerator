@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 3: the call cards (map and drive) follow the legend too: the notation (→ +, ᴸᵍ4⁻, > DC @Jct /Cr) or the
+  words. While playing, the list marks the call the car is at and scrolls to it.
 - App step 3: the calls are written in the pacenote notation by default (`!ᴸᵍ4R⁻ → SqL DC /Cr + 5R  100`: → into,
   + and, ⁺ ⁻ plus / minus above, @ places, / ground, short names such as Jct, Cr, KpL; the wiki's Pacenotes page
   explains it). "Spell out (for newcomers)" in the legend writes them as the co-driver says them instead.
