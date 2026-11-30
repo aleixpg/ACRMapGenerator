@@ -803,6 +803,7 @@ notes.playDraw = function () {
   if (P.on) notes.playFollow(at);
   if (notes.timelineCar) notes.timelineCar(P.m);
   $("np-km").textContent = `${((P.m - v.start_m) / 1000).toFixed(2)} km${P.on ? ` · ${Math.round(P.v * 3.6)} km/h` : ""}`;
+  notes.playCards();
 };
 // the map follows the car without moving every frame (each move redraws every line on it): when the car leaves the
 // middle of the view, one smooth glide puts it back in the middle
@@ -852,7 +853,44 @@ notes.playTick = function (t) {
   notes.playDraw();
   requestAnimationFrame(notes.playTick);
 };
+// the map player's voice button and list, as the shared voice is
+notes.voiceShow = function () {
+  const on = !!(window.viewer3d && window.viewer3d.voiceOn());
+  $("np-voice").classList.toggle("on", on);
+  $("np-voice-pick").hidden = !on;
+  if (on && window.viewer3d && !$("np-voice-pick").options.length) window.viewer3d.fillVoices();
+};
+// the cards of the calls, bottom right, as in Drive: the one just passed (faded), the next ones, the one being read lit
+notes.playCards = function () {
+  const P = notes.play,
+    box = $("np-cards");
+  if (!P.groups || P.m == null || !window.viewer3d) return (box.hidden = true);
+  const span = (g) => {
+    const corners = g.cs.filter((c) => c.s0_m != null);
+    return { at: corners.length ? corners[0].s0_m : g.read, end: Math.max(...g.cs.map((c) => c.s1_m ?? c.gate_distance)) };
+  };
+  const all = P.groups.map((g) => ({ g, ...span(g) }));
+  const upcoming = all.filter((x) => x.end > P.m - 2).slice(0, 2); // two ahead: the stack stays on the map
+  const past = all.filter((x) => x.end <= P.m - 2).pop();
+  const shown = past ? [past, ...upcoming] : upcoming;
+  const key = shown.map((x) => x.at).join(",");
+  if (key !== P.cardKey) {
+    P.cardKey = key;
+    box.replaceChildren(...shown.map((x) => window.viewer3d.makeCard(x.g.cs)));
+  }
+  box.hidden = !shown.length;
+  [...box.children].forEach((card, i) => {
+    const x = shown[i],
+      d = x.at - P.m;
+    card.classList.toggle("past", x === past);
+    card.classList.toggle("next", x === upcoming[0]);
+    card.classList.toggle("now", x !== past && x === upcoming[0] && P.m >= x.g.read);
+    card.lastChild.textContent = x === past ? "passed" : d > 0 ? `${Math.round(d)} m` : "now";
+  });
+};
 notes.playStop = function () {
+  $("np-cards").hidden = true;
+  notes.play.cardKey = null;
   if (notes.play.on) notes.playToggle(false);
   if (notes.play.marker) notes.layer.removeLayer(notes.play.marker);
   notes.play.marker = null;
@@ -892,7 +930,7 @@ notes.setMode = function (mode) {
   notes.drive = in3d;
   if (in3d) notes.playStop(); // the map's player gives way to the 3D view (its place goes along: notes.carry)
   $("notes-mapplay").hidden = in3d || state.stepNo !== 3;
-  if (!in3d && window.viewer3d) $("np-voice").classList.toggle("on", window.viewer3d.voiceOn());
+  if (!in3d) notes.voiceShow();
   document.body.classList.toggle("notes-drive", notes.drive);
   $("map").style.visibility = notes.drive ? "hidden" : "";
   $("v3-recce").hidden = !notes.drive;
@@ -925,7 +963,7 @@ notes.show3d = async function () {
   if (!o || !window.viewer3d) return;
   const from = notes.mapSpot(); // the map zoomed in on a place: the drive starts there
   const want = notes.mode; // loading the scene resets the 3D view to orbiting: what was asked comes after
-  window.viewer3d.onCall = (c) => notes.recceCall(c); // a click on a corner's label opens it
+  window.viewer3d.onCall = notes.openCall; // a click on a corner's label (or a card) opens it
   window.viewer3d.onMove = (m) => notes.timelineCar && notes.timelineCar(m); // the car on the timeline
   window.viewer3d.setNotes(notes.view);
   window.viewer3d.onMode = (m) => {
@@ -986,6 +1024,13 @@ notes.recce = async function () {
   const close = () => notes.closeRecce();
   notes.recceShow("No call here", await notes.addBox(notes.lonlatOf(h.xz), close));
 };
+// a call to change from a card or a label: in 3D the Recce box, on the map its popup (the player stops)
+notes.openCall = function (c) {
+  if (notes.drive) return notes.recceCall(c);
+  if (notes.play.on) notes.playToggle(false);
+  map.setView(ll(c.mid), Math.max(map.getZoom(), 17));
+  notes.editPopup(c);
+};
 // a call to change while driving (C there, or a click on its label): stop, and its box on the right
 notes.recceCall = function (c) {
   if (!notes.drive || !c) return;
@@ -1010,15 +1055,17 @@ notes.closeRecce = function () {
 window.addEventListener("pywebviewready", () => {
   for (const b of document.querySelectorAll("#notes-switch button")) b.onclick = () => notes.setMode(b.dataset.nshow);
   $("v3-recce").onclick = () => notes.recce();
+  if (window.viewer3d) window.viewer3d.onCall = notes.openCall;
   $("np-play").innerHTML = NP_ICONS.play;
   $("np-voice").innerHTML = NP_ICONS.voice;
   $("np-play").onclick = () => notes.playToggle();
   $("np-voice").onclick = () => {
     if (!window.viewer3d) return;
     window.viewer3d.setVoice(!window.viewer3d.voiceOn()); // the same voice as Drive's
-    $("np-voice").classList.toggle("on", window.viewer3d.voiceOn());
+    notes.voiceShow();
   };
-  if (window.viewer3d) $("np-voice").classList.toggle("on", window.viewer3d.voiceOn());
+  $("np-voice-pick").onchange = () => window.viewer3d && window.viewer3d.pickVoice($("np-voice-pick").value);
+  notes.voiceShow();
   $("notes-export-kml").onclick = async () => {
     try {
       const r = await api("export_kml");

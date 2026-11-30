@@ -337,6 +337,14 @@ aside > section { flex: none; }
 #notes-mapplay button.toggle { opacity: .5; }
 #notes-mapplay button.toggle.on { opacity: 1; color: #7fc4ff; }
 #notes-mapplay svg { width: 20px; height: 20px; }
+/* stacked from the bottom up: the call just passed lowest, then the one being read, the next ones above */
+#np-cards { position: absolute; right: 12px; bottom: 176px; z-index: 660; display: flex; flex-direction: column-reverse;
+  align-items: flex-end; gap: 8px; }
+#np-cards[hidden] { display: none; }
+#np-cards .v3-card { transform-origin: bottom right; }
+#np-voice-pick { background: rgba(255,255,255,.1); color: #fff; border: none; border-radius: 6px; font-size: 12px; padding: 3px 4px; max-width: 110px; }
+#np-voice-pick option { color: #000; }
+#np-voice-pick[hidden] { display: none; }
 #np-km { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 120px; }
 #notes-timeline .t-area { fill: var(--accent); fill-opacity: .14; }
 #notes-timeline .t-line { fill: none; stroke: var(--accent); stroke-width: 1.5; }

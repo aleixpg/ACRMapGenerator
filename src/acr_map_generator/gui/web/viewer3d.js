@@ -777,35 +777,7 @@ function showCards() {
     const gone = passed && box.firstElementChild ? box.firstElementChild.getBoundingClientRect().width + 10 : 0;
     N.key = key;
     N.shown = next;
-    box.replaceChildren(
-      ...next.map((g) => {
-        const card = el("div", { className: "v3-card", title: "Right-click a corner to change it" });
-        // a right-click on a corner opens it to change (on the card elsewhere: its first corner)
-        const open = (c) => (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (window.viewer3d.onCall) window.viewer3d.onCall(c);
-        };
-        const first = g.xs.find((x) => x.c.kind === "corner");
-        if (first) card.oncontextmenu = open(first.c);
-        g.xs.forEach(({ c }, i) => {
-          if (c.kind === "corner") {
-            if (c.link) card.append(el("div", { className: "v3-words", textContent: c.link }));
-            if (c.pre && c.pre.length) card.append(el("div", { className: "v3-words pre", textContent: c.pre.map(words).join(" · ") }));
-            const a = el("div", { className: "v3-call" });
-            a.style.color = SEV_COLORS[c.severity] || "#fff";
-            a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), el("b", { textContent: sevText(c) }));
-            a.oncontextmenu = open(c);
-            card.append(a);
-            const extra = [...modsAfter(c).map((m) => m[1]), ...[...turnWords(c), ...restWords(c)].map(words)];
-            if (extra.length) card.append(el("div", { className: "v3-words", textContent: extra.join(" · ") }));
-          } else if (c.kind === "distance") card.append(el("div", { className: "v3-dist", textContent: `${c.distance_call_m}` }));
-          else card.append(el("div", { className: "v3-dist", textContent: "FINISH" }));
-        });
-        card.append(el("div", { className: "v3-m" }));
-        return card;
-      })
-    );
+    box.replaceChildren(...next.map((g) => makeCard(g.xs.map((x) => x.c))));
     if (gone) box.animate([{ transform: `translateX(calc(-50% + ${gone}px))` }, { transform: "translateX(-50%)" }], { duration: 380, easing: "ease-out" });
   }
   box.hidden = !next.length;
@@ -818,6 +790,36 @@ function showCards() {
     card.classList.toggle("now", !isPast && g === upcoming[0] && s >= g.read); // the call being read
     card.lastChild.textContent = isPast ? "passed" : d > 0 ? `${Math.round(d)} m` : "now";
   });
+}
+
+// one call's card (its corners as roadbook arrows, its words, the distance under them); also the map player's
+function makeCard(calls) {
+  const g = { xs: calls.map((c) => ({ c })) };
+  const card = el("div", { className: "v3-card", title: "Right-click a corner to change it" });
+  // a right-click on a corner opens it to change (on the card elsewhere: its first corner)
+  const open = (c) => (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (window.viewer3d.onCall) window.viewer3d.onCall(c);
+  };
+  const first = g.xs.find((x) => x.c.kind === "corner");
+  if (first) card.oncontextmenu = open(first.c);
+  g.xs.forEach(({ c }, i) => {
+    if (c.kind === "corner") {
+      if (c.link) card.append(el("div", { className: "v3-words", textContent: c.link }));
+      if (c.pre && c.pre.length) card.append(el("div", { className: "v3-words pre", textContent: c.pre.map(words).join(" · ") }));
+      const a = el("div", { className: "v3-call" });
+      a.style.color = SEV_COLORS[c.severity] || "#fff";
+      a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), el("b", { textContent: sevText(c) }));
+      a.oncontextmenu = open(c);
+      card.append(a);
+      const extra = [...modsAfter(c).map((m) => m[1]), ...[...turnWords(c), ...restWords(c)].map(words)];
+      if (extra.length) card.append(el("div", { className: "v3-words", textContent: extra.join(" · ") }));
+    } else if (c.kind === "distance") card.append(el("div", { className: "v3-dist", textContent: `${c.distance_call_m}` }));
+    else card.append(el("div", { className: "v3-dist", textContent: "FINISH" }));
+  });
+  card.append(el("div", { className: "v3-m" }));
+  return card;
 }
 
 // the co-driver's voice: each call read where the game reads it (speech of the system)
@@ -941,14 +943,27 @@ async function fillVoices() {
   const seen = new Set(app.map((v) => short(v.name)));
   const game = el("optgroup", { label: acr.length ? "the game's co-driver" : "the game's co-driver: acr-map-generator codriver-voice" });
   game.append(...acr.map((v) => opt(`acr:${v.voice}`, `ACR ${v.voice.replace("voice", "")}`, `Assetto Corsa Rally's co-driver (${v.voice}), from your install`)));
-  pick.replaceChildren(
-    game,
+  const options = () => [
+    (() => {
+      const g = game.cloneNode(true);
+      for (const o of g.querySelectorAll("option")) o.selected = o.value === saved;
+      return g;
+    })(),
     opt("", "default"),
     ...app.filter((v) => /^en/.test(v.lang)).map((v) => opt(`app:${v.name}`, `${short(v.name)} (${region(v.lang)})`, v.name)),
     ...page
       .filter((v) => /^en/.test(v.lang) && !seen.has(short(v.name)))
-      .map((v) => opt(`page:${v.name}`, `${short(v.name)} (${region(v.lang)})`, `${v.name} (the page's voice)`))
-  );
+      .map((v) => opt(`page:${v.name}`, `${short(v.name)} (${region(v.lang)})`, `${v.name} (the page's voice)`)),
+  ];
+  // the same list in the drive's bar and in the map's player
+  for (const sel of document.querySelectorAll("#v3-voice-pick, #np-voice-pick")) sel.replaceChildren(...options());
+}
+// a voice chosen in either list: kept, both lists show it, and a call is read with it
+function pickVoice(value) {
+  localStorage.setItem(VOICE_KEY, value);
+  for (const sel of document.querySelectorAll("#v3-voice-pick, #np-voice-pick")) sel.value = value;
+  hush();
+  say("four left, don't cut", ["Left4", "DontCut"]);
 }
 // text for the system's voice; tokens (the game's), when the game's co-driver is chosen and has recordings for them
 async function say(text, tokens = null) {
@@ -1114,11 +1129,7 @@ function wireHud() {
     if (v3.notes.voice) fillVoices().then(() => say("voice on", ["Left4", "DontCut"]));
     else hush();
   };
-  pick.onchange = () => {
-    localStorage.setItem(VOICE_KEY, pick.value);
-    hush();
-    say("four left, don't cut", ["Left4", "DontCut"]);
-  };
+  pick.onchange = () => pickVoice(pick.value);
   if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => v3.notes.voice && fillVoices();
 }
 
@@ -1178,6 +1189,9 @@ window.viewer3d = {
     voiceShow();
   },
   voiceOn: () => v3.notes.voice,
+  pickVoice: (value) => pickVoice(value),
+  makeCard: (calls) => makeCard(calls),
+  fillVoices: () => fillVoices(),
   // where the drive is (the calls' line distance) and whether it runs: the map's player goes on from there
   lineM: () => v3.drive.s - (v3.notes.shift || 0),
   isPlaying: () => v3.drive.playing || !!v3.count,

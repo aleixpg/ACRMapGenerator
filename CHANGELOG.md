@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 3, Map: while the calls play, their cards stack bottom right (the one just passed, the one being read,
+  the next two), as Drive's; a right-click opens one. The voice list is in the map's player too, the same as Drive's.
 - App step 3: the calls play on the map too (Space or the play button): a car marker goes along the road at the speed of
   its bends, the map follows, and the co-driver reads them. Map and Drive share the voice, the place and the playing:
   switching while it runs goes on from there. On the timeline the car shows on the height line with its height and
