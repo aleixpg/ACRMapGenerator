@@ -1012,7 +1012,7 @@ notes.playCards = function () {
       card.classList.toggle("past", r === past);
       card.classList.toggle("next", r === upcoming[0]);
       card.classList.toggle("now", r === reading);
-      card.lastChild.textContent = r === past ? "passed" : d > 0 ? `${Math.round(d)} m` : "now";
+      card.lastChild.textContent = r === upcoming[0] && k === 0 && d > 0 ? `${Math.round(d)} m` : ""; // only the next call: how far
     });
   });
 };

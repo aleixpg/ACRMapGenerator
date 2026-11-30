@@ -788,7 +788,7 @@ function showCards() {
     card.classList.toggle("past", isPast);
     card.classList.toggle("next", g === upcoming[0]);
     card.classList.toggle("now", !isPast && g === upcoming[0] && s >= g.read); // the call being read
-    card.lastChild.textContent = isPast ? "passed" : d > 0 ? `${Math.round(d)} m` : "now";
+    card.lastChild.textContent = g === upcoming[0] && d > 0 ? `${Math.round(d)} m` : ""; // only the next call: how far
   });
 }
 
@@ -833,7 +833,11 @@ function makeCard(calls) {
   };
   g.xs.forEach(({ c }) => {
     if (c.kind === "corner") {
-      if (c.link) {
+      if (c.link && c === g.xs[0].c) {
+        // the card starts with it (one card per corner): → / + in a column of its own, the rest centred beside it
+        card.classList.add("linked");
+        card.prepend(f ? el("div", { className: "v3-lead-link note", innerHTML: f.link(c) }) : el("div", { className: "v3-lead-link", textContent: c.link }));
+      } else if (c.link) {
         col++;
         put(f ? el("div", { className: "v3-link note", innerHTML: f.link(c) }) : el("div", { className: "v3-link", textContent: c.link }), 2);
       }
