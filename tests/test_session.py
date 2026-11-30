@@ -329,3 +329,25 @@ def test_author_in_the_kml_and_the_stage_file(tmp_path):
     t = s.stage_text("SS1 Test")  # read back from the file
     assert 'author_email = "mapper@example.org"' in t and 'author_url = "https://example.org/rally"' in t
     tomllib.loads(t)
+
+
+def test_line_in_a_route_folder_is_edited_and_side_roads_stay(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    text = kml.read_text(encoding="utf-8")
+    side = f"<Placemark><name>Chemin</name><LineString><coordinates>{_ll(1000, 0)} {_ll(1000, 30)}</coordinates></LineString></Placemark>"
+    text = text.replace("<Placemark><name>route</name>", "<Folder><name>route</name><Placemark><name>route</name>", 1)
+    text = text.replace(
+        "</LineString></Placemark>\n",
+        f"</LineString></Placemark></Folder>\n<Folder><name>sideRoads</name>{side}</Folder>\n",
+        1,
+    )
+    kml.write_text(text, encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+    assert [st.label for st in s.stages] == ["SS1 Test"]
+    line = [[float(v) for v in _ll(x, 0).split(",")] for x in np.arange(0, 2001, 250.0)]
+    s.set_line("SS1 Test", line)
+    t = pick_trace(read_trace(s.save_kml(tmp_path / "out.kml")), pick="SS1 Test")
+    assert len(t.coords) == 9  # the route folder's line was the one replaced
+    assert [sr.name for sr in t.side_roads] == ["Chemin"]  # and the side road is still there

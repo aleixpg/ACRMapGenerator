@@ -15,7 +15,18 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from .trace import Mark, StageEntry, TraceError, TraceFile, _base, pick_trace, stage_code, stage_entries
+from .trace import (
+    Mark,
+    StageEntry,
+    TraceError,
+    TraceFile,
+    _base,
+    _route_owner,
+    _side_owner,
+    pick_trace,
+    stage_code,
+    stage_entries,
+)
 
 KML_NS = "http://www.opengis.net/kml/2.2"
 for _prefix, _uri in {
@@ -99,10 +110,13 @@ LINE_TAGS = ("LineString", "Track", "MultiGeometry", "MultiTrack")
 
 
 def _line_placemarks(root: ET.Element, entry: StageEntry) -> list[ET.Element]:
-    """The placemark(s) holding a stage's line (a line split in parts has several)."""
+    """The placemark(s) holding a stage's line (a line split in parts has several); in its folder or its "route"
+    sub-folder, never in its sideRoads folder."""
     found = []
     for pm, folder in _placemarks(root):
-        if folder != entry.line.folder or not any(_local(g.tag) in ("LineString", "Track") for g in pm.iter()):
+        if _side_owner(folder) is not None or _route_owner(folder) != entry.line.folder:
+            continue
+        if not any(_local(g.tag) in ("LineString", "Track") for g in pm.iter()):
             continue
         if entry.alone or _base(_name(pm)) == _base(entry.line.name):
             found.append(pm)
