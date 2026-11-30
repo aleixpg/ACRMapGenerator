@@ -67,7 +67,7 @@ def _to_ir(v: np.ndarray) -> np.ndarray:
 
 
 def _pacenote_edits(stage: Stage, frame) -> list[dict]:
-    """The stage file's pace-note edits with their point in the plan frame (stage X, -Y)."""
+    """The stage file's pacenote edits with their point in the plan frame (stage X, -Y)."""
     from pyproj import Transformer
 
     edits = stage.config.pacenotes.edits
@@ -182,11 +182,11 @@ def export_stage_ir(
 
     gd = d - s0  # gate distances from the first gate
 
-    # Pace notes from the full-resolution centreline (plan = east, north)
+    # Pacenotes from the full-resolution centreline (plan = east, north)
     pacenotes = make_pacenotes(
         np.column_stack([st[:, 0], -st[:, 1]]), s, start, finish, s0, edits=_pacenote_edits(stage, frame)
     )
-    print(f"  pace notes: {pacenote_summary(pacenotes)}")
+    print(f"  pacenotes: {pacenote_summary(pacenotes)}")
 
     # Grade audit on the exported road (IR y = up): flag anything steeper than MAX_GRADE over 10 m
     zz = crossing[:, 1]

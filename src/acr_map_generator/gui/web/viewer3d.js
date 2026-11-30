@@ -1,7 +1,7 @@
 // The 3D view of a Stage IR (step 2, Show: 3D): the collision mesh (terrain and road, what the car drives on) with
 // the aerial imagery draped over it, the distant scenery, the centre line, gates, timing gates and steep stretches.
 // Orbit with the mouse, or drive along the centre line. Coordinates are the IR's: x east, y up, z south (metres).
-// Step 3 drives with the co-driver's calls: the corners on the road and as cards ahead (visual pace notes), read
+// Step 3 drives with the co-driver's calls: the corners on the road and as cards ahead (visual pacenotes), read
 // aloud if wanted, at a speed the bends allow (auto).
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -758,7 +758,7 @@ function arrow(dir, sev) {
   return svg;
 }
 
-// the cards of the next calls, over the road (visual pace notes); the one being read is lit
+// the cards of the next calls, over the road (visual pacenotes); the one being read is lit
 function showCards() {
   const box = document.getElementById("v3-notes");
   if (!box) return;

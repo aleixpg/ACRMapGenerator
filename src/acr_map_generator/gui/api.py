@@ -463,7 +463,7 @@ class Api:
 
     @_safe
     def pacenote_versions(self, key: str) -> dict:
-        """The named versions of the stage's pace-note edits."""
+        """The named versions of the stage's pacenote edits."""
         from ..builds import pacenote_versions
 
         return {"versions": pacenote_versions(self._session.stage(key).stage_id)}
@@ -505,7 +505,7 @@ class Api:
 
     @_safe
     def set_pacenote_edits(self, key: str, edits: list) -> dict:
-        """The stage's pace-note edits, written to the draft beside its stage file (Save keeps them); returns the
+        """The stage's pacenote edits, written to the draft beside its stage file (Save keeps them); returns the
         calls again."""
         from ..builds import change_pacenote_edits, pacenote_view
 

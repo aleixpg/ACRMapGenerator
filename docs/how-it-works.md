@@ -116,7 +116,7 @@ road there is not plain). Without one, exports move the start forward to the fir
 side that is straight (≤ 0.75 m off the 60 m chord), level (< 5%) and wide (≥ 4.5 m), with at least 80 m of run-up
 behind it.
 
-## Pace notes
+## Pacenotes
 
 Corners come from the centreline, smoothed with an 8 m Gaussian first: the LiDAR line's ±0.2 m jitter otherwise reads
 as extra corners. Runs with a radius under 140 m over a ±5 m window that turn at least 20° become corners. Severity

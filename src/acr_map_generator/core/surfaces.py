@@ -9,7 +9,7 @@ double tyre wear), `Cobblestones` has the snow surface type and little else set,
 
 For each surface:
 - `category`: the game's menu category (Tarmac / Gravel / Snow);
-- `call`: the co-driver's pace-note token for driving onto it (the stock Greece stage calls its fine gravel
+- `call`: the co-driver's pacenote token for driving onto it (the stock Greece stage calls its fine gravel
   `OnGravel`, so both gravels use it);
 - `code`: the IR surface code, the name of the collision mesh's material in collision.glb. The three surfaces the
   first stages used keep their DR2-style codes, which the builder's configs also use; the others use the surface name.
@@ -27,7 +27,7 @@ PHYSICAL_MATERIALS = "/Game/Data/Gameplay/PhysicalMaterials/"
 class SurfaceInfo:
     name: str
     category: str  # Tarmac, Gravel or Snow
-    call: str  # pace-note token
+    call: str  # pacenote token
     code: str  # IR surface code (collision mesh material)
 
     @property
