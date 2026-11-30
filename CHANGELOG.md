@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 2, drawing the centre line: its two ends can be moved too (the line then starts or ends where they
+  are dropped).
 - App step 3: a call of words alone, with no corner ("caution, jump", "keep middle"): "words only" when
   adding a call; in the Stage IR a `note` token (not passed to the game by the builder yet). On the cards the words
   before and after a corner are plain (not raised or lowered), and their lines stay even when empty.
@@ -325,6 +327,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tool credit in every export (`sources.credit` / `sources.url` in the Stage IR, `producer.credit` / `producer.url`
   in the package), shown in the ACR location info box; README asks users to keep it.
 - Docs: IGN BD ORTHO attribution in the README and `docs/licensing.md`.
+
+### Fixed
+
+- Centre line drawn by hand: an edit right after another (two stretches sharing one vertex) was dropped, and the
+  line went back on leaving the drawing.
 
 ## [0.1.0] - Unreleased
 

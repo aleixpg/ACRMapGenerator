@@ -1004,7 +1004,7 @@ function renderChecks(v) {
     ...(n ? [el("button", { id: "manual-clear", textContent: "Back to automatic", title: "Remove every hand-drawn stretch" })] : [])
   );
   const kids = [head];
-  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road, drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are hand-drawn. The line follows at once; Build updates the game files." }));
+  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road (the two ends too: the line then starts or ends there), drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are hand-drawn. The line follows at once; Build updates the game files." }));
   if (v.suggested && v.suggested.length) {
     kids.push(el("div", { className: "muted", textContent: "Where the LiDAR suggestion (blue dashed) differs from the line: check it against the aerial or the terrain view, and use it if it is right." }));
     kids.push(
@@ -1151,10 +1151,12 @@ function editVertices(v) {
     return simplify(run);
   };
   for (const st of stretches) {
-    if (st.a < cur) continue;
+    if (st.a < cur - 1) continue; // overlaps the one before (the build ignores it too)
+    const joined = cur > 0 && st.a === cur - 1; // starts on the last point of the one before: that point once
     if (st.a > cur) out.push(...auto(cur, st.a).slice(0, -1));
     // hand-drawn points that lie on a straight line between their neighbours add nothing: dropped
-    out.push(...simplify(st.pts.map(([lon, lat]) => ({ lat, lon, touched: true })), DRAWN_TOL, Infinity));
+    const drawn = simplify(st.pts.map(([lon, lat]) => ({ lat, lon, touched: true })), DRAWN_TOL, Infinity);
+    out.push(...(joined ? drawn.slice(1) : drawn));
     cur = st.b + 1;
   }
   if (cur < n) out.push(...auto(cur, n - 1));
@@ -1171,7 +1173,8 @@ function stretchesOf(verts) {
       continue;
     }
     let j = i;
-    while (j + 1 < verts.length && verts[j + 1].touched) j++;
+    // touched runs one untouched vertex apart: one stretch (two would share that vertex)
+    while (j + 1 < verts.length && (verts[j + 1].touched || (j + 2 < verts.length && verts[j + 2].touched))) j++;
     const a = Math.max(0, i - 1),
       b = Math.min(verts.length - 1, j + 1);
     out.push(simplify(verts.slice(a, b + 1), DRAWN_TOL, Infinity).map((p) => [p.lon, p.lat]));
@@ -1266,15 +1269,15 @@ function drawPins(v) {
     if (!view.contains([p.lat, p.lon])) return;
     const end = i === 0 || i === verts.length - 1;
     const m = L.marker([p.lat, p.lon], {
-      draggable: !end,
+      draggable: true, // the ends too: the line then starts or ends where they are dropped
       zIndexOffset: 2000,
       icon: L.divIcon({ className: "", html: `<div class="cl-vtx${p.touched ? " touched" : ""}${end ? " end" : ""}"></div>`, iconSize: [12, 12], iconAnchor: [6, 6] }),
     }).addTo(build.pinLayer);
-    if (end) return;
     m.on("dragend", () => {
       const q = m.getLatLng();
       editVerts((vs) => Object.assign(vs[i], { lat: q.lat, lon: q.lng, touched: true }));
     });
+    if (end) return; // an end stays (it can be moved, not removed)
     m.on("contextmenu", (e) => {
       L.DomEvent.preventDefault(e.originalEvent);
       editVerts((vs) => {

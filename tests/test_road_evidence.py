@@ -65,3 +65,42 @@ def test_catmull_rom_passes_through_the_points():
         assert np.hypot(*(curve - p).T).min() < 1e-6
     # smooth: no step longer than a fraction of a segment
     assert np.hypot(*np.diff(curve, axis=0).T).max() < 2.0
+
+
+def test_hand_drawn_stretches_may_share_a_point():
+    """Two edits either side of one vertex make two stretches joined at that vertex: both are used."""
+    from types import SimpleNamespace
+
+    from pyproj import Transformer
+
+    inv = Transformer.from_crs("EPSG:2154", "EPSG:4326", always_xy=True)
+    x0, y0 = 700000.0, 6420000.0
+    xy = np.column_stack([x0 + np.arange(0, 400, 1.0), np.full(400, y0)])
+    ll = lambda x, y: inv.transform(x0 + x, y0 + y)  # noqa: E731
+    first = SimpleNamespace(points=[ll(100, 0), ll(150, 3), ll(200, 0)])
+    second = SimpleNamespace(points=[ll(200, 0), ll(250, -3), ll(300, 0)])  # starts where the first ends
+    stage = SimpleNamespace(
+        config=SimpleNamespace(centreline=SimpleNamespace(manual=[first, second])),
+        area=SimpleNamespace(crs="EPSG:2154"),
+    )
+    out, src, man = c._manual(stage, xy)
+    assert np.isclose(out[man][:, 1] - y0, 3, atol=0.3).any() and np.isclose(out[man][:, 1] - y0, -3, atol=0.3).any()
+    assert np.all(np.diff(src) >= 0)  # in road order, no step back
+
+
+def test_a_moved_end_of_the_line_is_its_end():
+    """The app's last vertex dragged back and aside: the line ends where it was dropped, with nothing after it."""
+    from types import SimpleNamespace
+
+    from pyproj import Transformer
+
+    inv = Transformer.from_crs("EPSG:2154", "EPSG:4326", always_xy=True)
+    x0, y0 = 700000.0, 6420000.0
+    xy = np.column_stack([x0 + np.arange(0, 400, 1.0), np.full(400, y0)])
+    ll = lambda x, y: inv.transform(x0 + x, y0 + y)  # noqa: E731
+    end = SimpleNamespace(points=[ll(300, 0), ll(350, 1), ll(390, 4)])  # was (399, 0)
+    stage = SimpleNamespace(
+        config=SimpleNamespace(centreline=SimpleNamespace(manual=[end])), area=SimpleNamespace(crs="EPSG:2154")
+    )
+    out, _, man = c._manual(stage, xy)
+    assert man[-1] and np.allclose(out[-1] - [x0, y0], [390, 4], atol=0.5)

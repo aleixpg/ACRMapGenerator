@@ -201,6 +201,7 @@ def _manual(stage: Stage, xy: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nd
 
     fwd = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
     pieces = []
+    along = np.r_[0.0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
     for k, m in enumerate(stretches):
         pts = np.array([fwd.transform(lon, lat) for lon, lat in m.points])
         d0, d1 = np.hypot(*(xy - pts[0]).T), np.hypot(*(xy - pts[-1]).T)
@@ -210,15 +211,24 @@ def _manual(stage: Stage, xy: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nd
             continue
         if a > b:
             pts, a, b = pts[::-1], b, a
+        # a moved end of the line (the app's first or last vertex, off the line now, near its end): the line ends there
+        if along[a] <= MANUAL_ENDS and np.hypot(*(xy[a] - pts[0])) > 1.0:
+            a = 0
+        if along[-1] - along[b] <= MANUAL_ENDS and np.hypot(*(xy[b] - pts[-1])) > 1.0:
+            b = len(xy) - 1
         if a == b:
             continue
         pieces.append((a, b, _resample(_catmull_rom(pts), STEP)))
     pieces.sort(key=lambda q: q[0])
     out, src, man, cur = [], [], [], 0
     for a, b, curve in pieces:
-        if a < cur:
+        if a < cur - 1:
             print("  hand-drawn stretches overlap: the later one is ignored")
             continue
+        if a == cur - 1:  # it starts where the one before ends (the app's two edits either side of one vertex)
+            curve, a = curve[1:], cur
+            if not len(curve):
+                continue
         out.append(xy[cur:a])
         src.append(np.arange(cur, a))
         man.append(np.zeros(a - cur, dtype=bool))
