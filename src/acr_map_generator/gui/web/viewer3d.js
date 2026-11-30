@@ -10,6 +10,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 const SKY = 0xbfd4e6;
 const EYE = 1.4; // m above the road when driving
 const AHEAD = 18; // m the camera looks ahead when driving
+const LABEL_AHEAD = 350; // m: corner labels over the road show this far ahead
 
 const v3 = {
   box: null,
@@ -393,8 +394,14 @@ function placeDriver() {
   document.getElementById("v3-pos").value = Math.round(v3.drive.s);
   const kmh = v3.drive.playing ? ` · ${Math.round(v3.drive.v * 3.6)} km/h` : "";
   document.getElementById("v3-km").textContent = `${(v3.drive.s / 1000).toFixed(2)} km${kmh}`;
-  // a corner's label over the road shows from afar; close by it would fill the view
-  if (v3.notes.group) for (const o of v3.notes.group.children) if (o.isSprite) o.visible = o.userData.s - v3.drive.s > 25;
+  // the labels of the corners ahead along the road (25 .. LABEL_AHEAD m): close by one would fill the view, the ones
+  // further on or passed are clutter
+  if (v3.notes.group)
+    for (const o of v3.notes.group.children) {
+      if (!o.isSprite) continue;
+      const d = o.userData.s - v3.drive.s;
+      o.visible = d > 25 && d < LABEL_AHEAD;
+    }
   showCards();
 }
 function setDrive(on) {
@@ -644,7 +651,7 @@ function sprite(text, color) {
   x.fillText(text, 128, 58);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex })); // hidden behind the terrain, as the road is
   s.scale.set(3.2, 1.6, 1);
   s.renderOrder = 3;
   return s;
