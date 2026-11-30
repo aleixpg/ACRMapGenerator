@@ -771,7 +771,7 @@ async function openFile(result) {
   state.outlines = (await api("outlines")).stages;
   state.visible = new Set(state.outlines.map((o) => o.label));
   state.matched = {};
-  for (const id of ["save-as", "new-stage", "show-all"]) $(id).disabled = false;
+  for (const id of ["save-as", "export-kml", "new-stage", "show-all"]) $(id).disabled = false;
   updateSave();
   buildTree();
   showAll();
