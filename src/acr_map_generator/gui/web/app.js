@@ -38,20 +38,24 @@ const STAGE_COLORS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#4
 
 // --- map ---
 const map = L.map("map", { zoomControl: true }).setView([46.5, 2.5], 6);
+const MAX_ZOOM = 22; // closer than the tiles go (19): to place points on a hairpin; the tiles are enlarged
 const IGN = (layer) =>
   "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&STYLE=normal&TILEMATRIXSET=PM" +
   `&LAYER=${layer}&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg`;
 const bases = {
   OpenStreetMap: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
+    maxNativeZoom: 19, // the last level the server has; past it the tiles are enlarged
+    maxZoom: MAX_ZOOM,
     attribution: "© OpenStreetMap contributors",
   }),
   "IGN aerial (France)": L.tileLayer(IGN("ORTHOIMAGERY.ORTHOPHOTOS"), {
-    maxZoom: 19,
+    maxNativeZoom: 19, // the last level the server has; past it the tiles are enlarged
+    maxZoom: MAX_ZOOM,
     attribution: "© IGN – BD ORTHO (Etalab 2.0)",
   }),
   "IGN infrared (France)": L.tileLayer(IGN("ORTHOIMAGERY.ORTHOPHOTOS.IRC"), {
-    maxZoom: 19,
+    maxNativeZoom: 19, // the last level the server has; past it the tiles are enlarged
+    maxZoom: MAX_ZOOM,
     attribution: "© IGN – BD ORTHO IRC (Etalab 2.0)",
   }),
 };
