@@ -174,6 +174,12 @@ class Api:
         return {"edited": self._session.edited}
 
     @_safe
+    def restore_side_roads(self, key: str, roads: list, zones: list) -> dict:
+        """The stage's side roads and zones put back as they were (undo)."""
+        self._session.restore_side_roads(key, roads, zones)
+        return {"edited": self._session.edited}
+
+    @_safe
     def refill_side_roads(self, key: str) -> dict:
         """The stage's side roads replaced by OSM's (zones kept)."""
         n = self._session.refill_side_roads(key)

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- GUI: Ctrl+Z undoes side-road edits too (remove, surface, length, zones, +OSM, Refill), in step 1 and step 2 (#20).
 - GUI step 1: a switch over the map (Map / Terrain / Canopy / Point cloud) shows the built stage's LiDAR pictures
   under the route, one at a time, like step 2's; in step with the layers menu.
 - GUI step 2: the side roads shown are the ones the next Update uses (step 1's, edited or not), drawn like in step 1

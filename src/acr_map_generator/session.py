@@ -303,6 +303,15 @@ class Session:
             self._side[st.label] = roads
             self._side_auto.discard(st.label)
 
+    def restore_side_roads(self, key: str, roads: list[dict], zones: list[dict]) -> None:
+        """Put a stage's side roads and zones back exactly as given (undo): nothing traced again."""
+        self.set_side_roads(key, roads)
+        st = self.stage(key)
+        with self._lock:
+            self._zones[st.label] = [
+                (float(z["length_m"]), [(float(x), float(y)) for x, y in z["coords"]]) for z in zones
+            ]
+
     def set_side_roads(self, key: str, roads: list[dict]) -> None:
         """Replace a stage's side roads: [{name, surface, coords: [[lon, lat], ...]}], each from the junction to the
         tape; surface an ACR surface name or empty. Until saved, only this session sees them."""

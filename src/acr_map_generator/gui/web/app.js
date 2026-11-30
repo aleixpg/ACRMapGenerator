@@ -312,6 +312,7 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (state.stepNo === 2) {
       if (build.pinEdit) undoManual();
+      else undoEdit(); // e.g. a side road changed in step 2
       return;
     }
     undoEdit();
@@ -1308,9 +1309,13 @@ function addOsmButton(o) {
     e.stopPropagation();
     if (state.stage !== o) return setStatus(`Select ${shown(o)} first`);
     try {
+      const before = state.preview && state.preview.side_roads;
       const r = await api("add_missing_side_roads", o.label);
       setStatus(r.added ? `${shown(o)}: ${r.added} side road${r.added > 1 ? "s" : ""} added from OSM (Save writes them)` : `${shown(o)}: no side road missing`);
-      if (r.added) await sideCall("set_side_zones", (state.preview.side_roads && state.preview.side_roads.zones) || []);
+      if (r.added) {
+        if (before) (state.undo[o.label] = state.undo[o.label] || []).push({ side: JSON.parse(JSON.stringify({ roads: before.roads, zones: before.zones || [] })) });
+        await sideCall("set_side_zones", (before && before.zones) || [], { remember: false });
+      }
     } catch (err) {
       reportError(err.message);
     }
@@ -1326,9 +1331,10 @@ function refillButton(o) {
     if (state.stage !== o) return setStatus(`Select ${shown(o)} first`);
     if (!confirm(`Replace the side roads of ${shown(o)} with OSM's? (the zones stay; your edits to the side roads are lost)`)) return;
     try {
+      rememberSide();
       const r = await api("refill_side_roads", o.label);
       sideSel = null;
-      await sideCall("set_side_zones", (state.preview.side_roads && state.preview.side_roads.zones) || []);
+      await sideCall("set_side_zones", (state.preview.side_roads && state.preview.side_roads.zones) || [], { remember: false });
       setStatus(`${shown(o)}: ${r.count} side roads from OSM (Save writes them)`);
     } catch (err) {
       reportError(err.message);
@@ -1492,10 +1498,26 @@ async function removeZone(i) {
   if (!confirm("Remove this side-road zone? (its side roads keep their length)")) return;
   await sideCall("set_side_zones", state.preview.side_roads.zones.filter((_, j) => j !== i));
 }
-// a side-road change in the session, then the stage drawn again from it
+// the side roads and zones as they are, kept for Ctrl+Z before a change
+function rememberSide() {
+  const o = state.stage,
+    sr = state.preview && state.preview.side_roads;
+  if (!o || !sr) return;
+  const copy = JSON.parse(JSON.stringify({ roads: sr.roads, zones: sr.zones || [] }));
+  (state.undo[o.label] = state.undo[o.label] || []).push({ side: copy });
+}
+async function restoreSide(o, side) {
+  if (state.stage !== o) return;
+  sideSel = null;
+  await sideCall("restore_side_roads", side.roads, side.zones, { remember: false });
+  setStatus(`${shown(o)}: side roads as they were`);
+}
+// a side-road change in the session, then the stage drawn again from it (an options object last: {remember})
 async function sideCall(fn, ...args) {
   const o = state.stage;
   if (!o) return;
+  const opts = args.length && args[args.length - 1] && typeof args[args.length - 1] === "object" && "remember" in args[args.length - 1] ? args.pop() : {};
+  if (opts.remember !== false) rememberSide();
   try {
     await api(fn, o.label, ...args);
     const p = await api("preview", o.label, state.opts);
@@ -1525,6 +1547,7 @@ async function setSideRoads(roads) {
   const o = state.stage,
     p = state.preview;
   if (!o || !p) return;
+  rememberSide();
   try {
     await api("set_side_roads", o.label, roads);
   } catch (e) {
@@ -1711,7 +1734,8 @@ async function undoEdit() {
   const stack = o && state.undo[o.label];
   if (!stack || !stack.length) return;
   const last = stack.pop();
-  if (last.line) await commitLine(o, last.line);
+  if (last.side) await restoreSide(o, last.side);
+  else if (last.line) await commitLine(o, last.line);
   else await commitMarks(o, last.marks);
 }
 
