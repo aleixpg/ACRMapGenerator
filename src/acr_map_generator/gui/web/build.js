@@ -1385,7 +1385,7 @@ async function drawSurface(v) {
   $("legend").replaceChildren(
     el("div", { className: "legend-head", textContent: "Road surface (first cut)" }),
     el("div", { className: "muted", textContent: `grown from the OSM lines over the point cloud · ${((sf.road_m2 || 0) / 10000).toFixed(2)} ha` }),
-    sw("rgba(255,138,61,0.6)", "road surface"),
+    ...(sf.surfaces || [{ surface: "road surface", color: "rgba(255,138,61,0.6)" }]).map((s) => sw(s.color, s.surface)),
     el("div", { className: "muted", textContent: "under trees (few ground points): a band along the line" }),
     el("div", { className: "legend-sep" }),
     osmRow("OpenStreetMap road"),

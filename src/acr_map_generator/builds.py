@@ -1098,8 +1098,8 @@ CANOPY_FULL_M = 20.0  # the darkest green from this height on
 
 
 def surface_view(stage_id: str) -> dict:
-    """The road surface (process/surface.py) for the map: one PNG per tile, orange where road, transparent elsewhere
-    (made once into data/<stage>/viewer/), with its corners in lon/lat."""
+    """The road surface (process/surface.py) for the map: one PNG per tile, each road cell in its surface's colour (the
+    route's colours), transparent elsewhere (made once into data/<stage>/viewer/), with its corners in lon/lat."""
     import rasterio
     from PIL import Image
 
@@ -1108,24 +1108,36 @@ def surface_view(stage_id: str) -> dict:
     if index is None or not index.exists():
         return {"stage_id": stage_id, "exists": False}
     meta = json.loads(index.read_text(encoding="utf-8"))
+    from .preview import surface_color
+
+    # a cell holds 1 + the index of its surface in meta["surfaces"] (0: not road); an index from before has no names
+    names = meta.get("surfaces") or ["road"]
+    lut = np.zeros((256, 4), np.uint8)
+    for k, name in enumerate(names, start=1):
+        hexc = surface_color(name) if name != "road" else "#ff8a3d"
+        lut[k] = (int(hexc[1:3], 16), int(hexc[3:5], 16), int(hexc[5:7], 16), 170)
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
     out_dir = st.area.data_dir / "viewer"
     out_dir.mkdir(parents=True, exist_ok=True)
     tiles = []
     for t in meta["tiles"]:
         src = index.parent / t["file"]
-        png = out_dir / f"sf_{t['ix']}_{t['iy']}.png"
-        if not png.exists() or png.stat().st_mtime < src.stat().st_mtime:
+        png = out_dir / f"sf2_{t['ix']}_{t['iy']}.png"  # sf2: by surface (sf_ were one colour)
+        if not png.exists() or png.stat().st_mtime < max(src.stat().st_mtime, index.stat().st_mtime):
             with rasterio.open(src) as r:
-                m = r.read(1) == 1
-            rgba = np.zeros((*m.shape, 4), np.uint8)
-            rgba[m] = (255, 138, 61, 150)
+                rgba = lut[r.read(1)]
             Image.fromarray(rgba, "RGBA").save(png)
         x0, y0 = t["ix"] * meta["tile_m"], t["iy"] * meta["tile_m"]
         lon0, lat0 = inv.transform(x0, y0)
         lon1, lat1 = inv.transform(x0 + meta["tile_m"], y0 + meta["tile_m"])
         tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
-    return {"stage_id": stage_id, "exists": True, "tiles": tiles, "road_m2": meta.get("road_m2")}
+    return {
+        "stage_id": stage_id,
+        "exists": True,
+        "tiles": tiles,
+        "road_m2": meta.get("road_m2"),
+        "surfaces": [{"surface": n, "color": surface_color(n) if n != "road" else "#ff8a3d"} for n in names],
+    }
 
 
 def canopy_colours(h: np.ndarray) -> np.ndarray:

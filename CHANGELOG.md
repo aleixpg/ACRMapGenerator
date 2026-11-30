@@ -330,6 +330,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- App step 2, Surface view: every road cell drawn, in its surface's colour (with a legend); only the first surface's
+  cells were drawn since the cells were labelled by surface.
 - Centre line drawn by hand: an edit right after another (two stretches sharing one vertex) was dropped, and the
   line went back on leaving the drawing.
 
