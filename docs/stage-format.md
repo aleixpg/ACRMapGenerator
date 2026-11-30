@@ -251,6 +251,8 @@ is there.
 | `severity` | the game's corners: `"6"` (fastest) .. `"1"`, `"flat"`, `"kink"`, `"square"`, `"hairpin"`, `"acute_hairpin"`, `"open_hairpin"`, `"sudden"`; more than one bend: `"kinks"`, `"kinks_starting"`, `"left_right"`, `"right_left"`, `"chicane"`, `"chicane_entry"` (list in `core/pacenote_words.py`, `GRADES`) |
 | `direction` | `left` / `right` (not for `kinks`, `left_right`, `right_left`) |
 | `plus_minus` | `plus` / `minus` on the grade ("three minus") |
+| `length` | the corner's length: `short`, `long`, `very_long` |
+| `change` | how it changes: `tightens`, `tightens_late`, `opens`, `opens_late`, `tighten1`..`tighten5` ("tightens two"), `tighten1_late`..`tighten5_late`. Earlier files' shape words among the `extras` move here |
 | `link_next` | how the next corner follows: `into` / `and` (in the same call, said so), `none` (a call of its own); not set: by the distance between them |
 | `cut` | `dont_cut` (DC), `cut`, `small_cut`, `big_cut`, `cut_in`. Earlier files' `dont_cut: true` reads as `cut: "dont_cut"` |
 | `extras` | more of the game's co-driver words after the corner, in order: rows of its `DT_PacenoteTokens_EA` (`Caution`, `Tightens`, `OverCrest`, `AtJunction`, `OnGravel`, ...; list in `src/acr_map_generator/core/pacenote_words.py`) |

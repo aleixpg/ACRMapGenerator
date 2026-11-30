@@ -166,6 +166,8 @@ class PacenoteEdit(_Strict):
     direction: Literal["left", "right"] | None = None
     cut: Literal["dont_cut", "cut", "small_cut", "big_cut", "cut_in"] | None = None
     plus_minus: Literal["plus", "minus"] | None = None
+    length: str | None = None  # the corner's length: core/pacenote_words.LENGTHS ("long")
+    change: str | None = None  # how it changes: CHANGES ("tightens", "tighten2_late")
     # how the next corner follows this one: in the same call with "into" / "and", or a call of its own ("none");
     # not set: by the distance between them (export/pacenotes.py)
     link_next: Literal["into", "and", "none"] | None = None
@@ -180,19 +182,37 @@ class PacenoteEdit(_Strict):
         the lists go."""
         if not isinstance(v, dict):
             return v
-        from .pacenote_words import DROPPED_WORDS, MOVED_WORDS
+        from .pacenote_words import CHANGE_WORDS, DROPPED_WORDS, LENGTH_WORDS, MOVED_WORDS
 
         v = dict(v)
         if v.pop("dont_cut", None) and not v.get("cut"):
             v["cut"] = "dont_cut"
         extras = []
-        for w in v.get("extras") or []:
+        words = list(v.get("extras") or [])
+        for w in words:
             if w in MOVED_WORDS:
                 v.setdefault("cut", MOVED_WORDS[w])
+            elif w in LENGTH_WORDS:
+                v.setdefault("length", LENGTH_WORDS[w])
+            elif w in CHANGE_WORDS:
+                late = CHANGE_WORDS[w].startswith("tighten") and CHANGE_WORDS[w][-1].isdigit() and "Late" in words
+                v.setdefault("change", CHANGE_WORDS[w] + ("_late" if late else ""))
+            elif w == "Late" and any(x in CHANGE_WORDS for x in words if x.startswith("Tighten") and x[-1].isdigit()):
+                continue  # went with "TightenN" into the change
             elif w not in DROPPED_WORDS:
                 extras.append(w)
         if "extras" in v:
             v["extras"] = extras
+        return v
+
+    @field_validator("length", "change")
+    @classmethod
+    def _known_shape(cls, v, info):
+        from .pacenote_words import CHANGES, LENGTHS
+
+        known = LENGTHS if info.field_name == "length" else CHANGES
+        if v is not None and v not in known:
+            raise ValueError(f"not a corner {info.field_name}: {v!r} (one of {', '.join(known)})")
         return v
 
     @field_validator("severity")

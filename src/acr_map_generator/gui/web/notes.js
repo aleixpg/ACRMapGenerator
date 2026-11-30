@@ -23,7 +23,16 @@ const sevName = (s) => SEV_NAMES[s] || s;
 const hasSide = (s) => (grades()[s] ? grades()[s][3] : true);
 const modsOf = (c) => c.modifiers || [];
 const pmOf = (c) => modsOf(c).find((m) => m === "plus" || m === "minus") || "";
-const cutOf = (c) => modsOf(c).find((m) => m !== "plus" && m !== "minus") || "";
+const viewOf = (k) => (notes.view && notes.view[k]) || {};
+const cutOf = (c) => modsOf(c).find((m) => viewOf("cuts")[m]) || "";
+const lengthOf = (c) => modsOf(c).find((m) => viewOf("lengths")[m]) || "";
+// the change: "tighten2" + "late" on the token is the one choice "tighten2_late"
+const changeOf = (c) => {
+  const m = modsOf(c).find((x) => viewOf("changes")[x]) || "";
+  return m && /^tighten\d$/.test(m) && modsOf(c).includes("late") ? `${m}_late` : m;
+};
+// the modifiers after the grade and its plus / minus, as the game shows them: length, change, cut ("Long TightensLate DC")
+const modLabels = (c) => modsOf(c).filter((m) => m !== "plus" && m !== "minus").map((m) => (viewOf("mods")[m] || [m])[0]);
 // a corner as the game shows it: the grade first, then the side ("2R", "HPL", "Kinks"), plus / minus, the cut (DC)
 const gradeSide = (c) => {
   const g = grades()[c.severity];
@@ -40,7 +49,7 @@ const wordsOf = (c, mine) => (mine ? [...(mine.extras || [])] : [...(c.pre || []
 const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words.TurnDetails || []).includes(w));
 const callText = (c) =>
   c.kind === "corner"
-    ? [...(c.pre || []), gradeSide(c), ...(c.extras || []).filter(isTurnWord), cutLabel(c), ...(c.extras || []).filter((w) => !isTurnWord(w))].filter(Boolean).join(" ")
+    ? [...(c.pre || []), gradeSide(c), ...modLabels(c), ...(c.extras || []).filter(isTurnWord), ...(c.extras || []).filter((w) => !isTurnWord(w))].filter(Boolean).join(" ")
     : c.kind === "distance"
       ? `→ ${c.distance_call_m} m`
       : "finish";
@@ -385,6 +394,19 @@ function pmSelect(value) {
   for (const [v, t] of [["", "±"], ["plus", "+ plus"], ["minus", "- minus"]]) s.append(el("option", { value: v, textContent: t, selected: v === (value || "") }));
   return s;
 }
+// the corner's shape: its length, and how it changes
+function lengthSelect(value) {
+  const s = el("select", { title: "The corner's length" });
+  s.append(el("option", { value: "", textContent: "length", selected: !value }));
+  for (const [v, [, spoken]] of Object.entries(viewOf("lengths"))) s.append(el("option", { value: v, textContent: spoken, selected: v === value }));
+  return s;
+}
+function changeSelect(value) {
+  const s = el("select", { title: "How the corner changes" });
+  s.append(el("option", { value: "", textContent: "opens / tightens", selected: !value }));
+  for (const [v, [, spoken]] of Object.entries(viewOf("changes"))) s.append(el("option", { value: v, textContent: spoken, selected: v === value }));
+  return s;
+}
 function cutSelect(value) {
   const s = el("select", { title: "Cut" });
   s.append(el("option", { value: "", textContent: "no cut call", selected: !value }));
@@ -400,6 +422,8 @@ notes.editBox = function (c, close, reopen) {
   const sev = sevSelect(c.severity),
     dir = dirSelect(c.direction, c.severity),
     pm = pmSelect(pmOf(c)),
+    len = lengthSelect(mine ? mine.length : lengthOf(c)),
+    chg = changeSelect(mine ? mine.change : changeOf(c)),
     cut = cutSelect(cutOf(c));
   const change = async (patch, keep = false) => {
     const ed = mine ? { ...mine, ...patch } : { at: c.mid, ...patch };
@@ -411,6 +435,8 @@ notes.editBox = function (c, close, reopen) {
   sev.onchange = () => change(hasSide(sev.value) ? { severity: sev.value, direction: dir.side } : { severity: sev.value, direction: null });
   dir.onchange = () => change({ direction: dir.value });
   pm.onchange = () => change({ plus_minus: pm.value || null });
+  len.onchange = () => change({ length: len.value || null });
+  chg.onchange = () => change({ change: chg.value || null });
   const next = el("select", { title: "How the next corner follows this one: in the same call (into / and), or a call of its own" });
   for (const [val, text] of [["", "next: auto"], ["into", "→ into next"], ["and", "→ and next"], ["none", "next: own call"]]) next.append(el("option", { value: val, textContent: text, selected: val === ((mine && mine.link_next) || "") }));
   next.onchange = () => change({ link_next: next.value || null });
@@ -437,7 +463,8 @@ notes.editBox = function (c, close, reopen) {
     "div",
     { className: "note-popup" },
     el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · turns ${c.angle}°${c.min_radius_m ? `, radius ${c.min_radius_m} m` : ""}${c.added ? " · added by hand" : c.edited ? " · changed by hand" : ""}` }),
-    el("div", { className: "row" }, sev, dir, pm, cut),
+    el("div", { className: "row" }, sev, dir, pm),
+    el("div", { className: "row" }, len, chg, cut),
     el("div", { className: "row" }, next),
     suggest ? el("div", { className: "row" }, el("span", { className: "muted", textContent: "may be:" }), suggest) : "",
     words,
@@ -488,6 +515,8 @@ notes.move = function (c, latlng) {
   const rest = v.edits.filter((e) => !mine || e.index !== mine.index);
   const moved = { at, add: true, severity: c.severity, direction: c.direction };
   if (cutOf(c)) moved.cut = cutOf(c);
+  if (lengthOf(c)) moved.length = lengthOf(c);
+  if (changeOf(c)) moved.change = changeOf(c);
   if (pmOf(c)) moved.plus_minus = pmOf(c);
   if (mine && mine.link_next) moved.link_next = mine.link_next;
   const all = wordsOf(c, mine);

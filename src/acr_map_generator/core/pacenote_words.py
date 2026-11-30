@@ -52,6 +52,30 @@ CUTS: dict[str, tuple[str, str, str]] = {
 }
 # Plus / minus on the grade, right after the corner ("3 minus")
 PLUS_MINUS: dict[str, tuple[str, str, str]] = {"plus": ("+", "plus", "Plus"), "minus": ("-", "minus", "Minus")}
+# The corner's shape, after the grade and before the cut (the game's own stages: "Long DontCut" 24, "Tightens
+# DontCut" 22, never the other way): its length, then how it changes ("Long Opens" 30, "Long TightensLate" 24,
+# "Long Tighten2 Late" 10). value -> (label, spoken, game tokens)
+LENGTHS: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "short": ("Short", "short", ("Short",)),
+    "long": ("Long", "long", ("Long",)),
+    "very_long": ("VeryLong", "very long", ("VeryLong",)),
+}
+CHANGES: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "tightens": ("Tightens", "tightens", ("Tightens",)),
+    "tightens_late": ("TightensLate", "tightens late", ("TightensLate",)),
+    "opens": ("Opens", "opens", ("Opens",)),
+    "opens_late": ("OpensLate", "opens late", ("OpensLate",)),
+    "tighten1": ("Tighten1", "tightens one", ("Tighten1",)),
+    "tighten2": ("Tighten2", "tightens two", ("Tighten2",)),
+    "tighten3": ("Tighten3", "tightens three", ("Tighten3",)),
+    "tighten4": ("Tighten4", "tightens four", ("Tighten4",)),
+    "tighten5": ("Tighten5", "tightens five", ("Tighten5",)),
+    "tighten1_late": ("Tighten1 Late", "tightens one late", ("Tighten1", "Late")),
+    "tighten2_late": ("Tighten2 Late", "tightens two late", ("Tighten2", "Late")),
+    "tighten3_late": ("Tighten3 Late", "tightens three late", ("Tighten3", "Late")),
+    "tighten4_late": ("Tighten4 Late", "tightens four late", ("Tighten4", "Late")),
+    "tighten5_late": ("Tighten5 Late", "tightens five late", ("Tighten5", "Late")),
+}
 
 PACENOTE_WORDS: dict[str, tuple[str, ...]] = {
     "Warnings": (
@@ -74,20 +98,13 @@ PACENOTE_WORDS: dict[str, tuple[str, ...]] = {
         "CautionOutside",
         "Sudden",
         "Immediate",
-        "TightensLate",
-        "OpensLate",
         "Late",
         "Early",
         "SlowDown",
     ),
     "TurnDetails": (
-        "Long",
-        "VeryLong",
-        "Short",
         "ShortMale",
         "LongMale",
-        "Tightens",
-        "Opens",
         "Narrows",
         "NarrowsOutside",
         "NarrowsInside",
@@ -98,11 +115,6 @@ PACENOTE_WORDS: dict[str, tuple[str, ...]] = {
         "WidensInside",
         "WidensLeft",
         "WidensRight",
-        "Tighten1",
-        "Tighten2",
-        "Tighten3",
-        "Tighten4",
-        "Tighten5",
     ),
     "RoadDetails": (
         "SmallCrest",
@@ -248,6 +260,22 @@ def order_words(words: list[str]) -> tuple[list[str], list[str], list[str]]:
 
 
 MOVED_WORDS = {"DontCut": "dont_cut", "Cut": "cut", "SmallCut": "small_cut", "BigCut": "big_cut", "CutIn": "cut_in"}
+# words that are the corner's shape now (length / change), for edits written before
+LENGTH_WORDS = {v[2][0]: k for k, v in LENGTHS.items()}
+CHANGE_WORDS = {v[2][0]: k for k, v in CHANGES.items() if len(v[2]) == 1}
+
+
+def modifier_words() -> dict[str, tuple[str, str, tuple[str, ...]]]:
+    """Every modifier of a corner token, in the order they go after it: plus / minus, length, change, cut.
+    value -> (label, spoken, game tokens)."""
+    return {
+        **{k: (v[0], v[1], (v[2],)) for k, v in PLUS_MINUS.items()},
+        **LENGTHS,
+        **CHANGES,
+        **{k: (v[0], v[1], (v[2],)) for k, v in CUTS.items()},
+    }
+
+
 DROPPED_WORDS = frozenset({"Dont", "Pole", "AroundPole"})
 
 

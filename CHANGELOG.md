@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Pace notes: the corner's shape has its own choices beside the cut: length (short, long, very long) and how it
+  changes (tightens, opens, late, tightens to 1-5); said after the grade and before the cut, as in the game's own
+  stages ("long, tightens late, don't cut"). They go to the game as modifiers; the shape words leave the word lists
+  and earlier edits move over.
 - Pace notes are said in the game's order: caution and brake before the corner, then the corner, its shape (opens,
   tightens, long), the cut, and the other words ("caution, brake, hairpin left, opens, don't cut, slow down"),
   counted in the game's own stages. The grade list goes gentlest to tightest: flat, kink, 6 .. 1, square, open

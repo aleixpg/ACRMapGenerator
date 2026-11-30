@@ -707,13 +707,16 @@ def pacenote_view(stage_id: str) -> dict:
     export does, with the stage file's edits. Each corner with its span (lon, lat), its middle point and the point
     where it is read; the edits themselves (the deleted calls show there)."""
     from .core.pacenote_words import (
+        CHANGES,
         CUTS,
         GRADE_ORDER,
         GRADES,
+        LENGTHS,
         PACENOTE_WORDS,
         PLUS_MINUS,
         PRE_WORDS,
         SPECIAL_GRADES,
+        modifier_words,
     )
     from .core.placement import PlacementError, place_timing
     from .core.stage import PacenoteEdit
@@ -805,6 +808,10 @@ def pacenote_view(stage_id: str) -> dict:
         "special_grades": SPECIAL_GRADES,
         "grade_order": GRADE_ORDER,
         "pre_words": PRE_WORDS,
+        # every corner modifier in the order said: value -> [label, spoken, game tokens]; and the shape choices
+        "mods": {**modifier_words(), "late": ("Late", "late", ("Late",))},
+        "lengths": LENGTHS,
+        "changes": CHANGES,
         "cuts": CUTS,
         "plus_minus": PLUS_MINUS,
         "surfaces": surfaces,

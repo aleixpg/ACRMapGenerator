@@ -566,10 +566,13 @@ const SEV_TURN = { 6: 18, 5: 32, 4: 50, 3: 70, 2: 95, 1: 120, flat: 8, kink: 25,
 const gradeOf = (s) => (v3.notes.view && v3.notes.view.grades && v3.notes.view.grades[s]) || [s, `${s} {dir}`, "", true];
 const PM = { plus: ["+", "plus"], minus: ["-", "minus"] };
 const pmOf = (c) => (c.modifiers || []).find((m) => PM[m]);
+// the modifiers after the grade and its plus / minus (length, change, cut): [label, spoken, game tokens] each
+const modsAfter = (c) =>
+  (c.modifiers || []).filter((m) => !PM[m]).map((m) => (v3.notes.view && v3.notes.view.mods && v3.notes.view.mods[m]) || [m, m, [m]]);
 const cutOf = (c) => {
-  const k = (c.modifiers || []).find((m) => !PM[m]);
   const cuts = (v3.notes.view && v3.notes.view.cuts) || {};
-  return k ? cuts[k] || [k, k, k] : null; // [label, spoken, game token]
+  const k = (c.modifiers || []).find((m) => cuts[m]);
+  return k ? cuts[k] : null; // [label, spoken, game token]
 };
 // "2R-", "KinkL", "Kinks": the grade first, then the side, then plus / minus
 const gradeLabel = (c) => {
@@ -790,7 +793,7 @@ function showCards() {
             a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), el("b", { textContent: sevText(c) }));
             a.oncontextmenu = open(c);
             card.append(a);
-            const extra = [...turnWords(c), ...(cutOf(c) ? [cutOf(c)[0]] : []), ...restWords(c)].map((w) => (w === (cutOf(c) || [])[0] ? w : words(w)));
+            const extra = [...modsAfter(c).map((m) => m[1]), ...[...turnWords(c), ...restWords(c)].map(words)];
             if (extra.length) card.append(el("div", { className: "v3-words", textContent: extra.join(" · ") }));
           } else if (c.kind === "distance") card.append(el("div", { className: "v3-dist", textContent: `${c.distance_call_m}` }));
           else card.append(el("div", { className: "v3-dist", textContent: "FINISH" }));
@@ -838,8 +841,8 @@ function speak(g) {
       parts.push(gr[1].replace("{dir}", c.direction)); // as the game says it: "two right", "kinks"
       tokens.push((gr[2] || `{Dir}${c.severity}`).replace("{Dir}", c.direction === "left" ? "Left" : "Right"));
       if (pmOf(c)) parts.push(PM[pmOf(c)][1]), tokens.push(pmOf(c) === "plus" ? "Plus" : "Minus");
-      parts.push(...turnWords(c).map(words)), tokens.push(...turnWords(c)); // its shape, then the cut, then the rest
-      if (cutOf(c)) parts.push(cutOf(c)[1]), tokens.push(cutOf(c)[2]);
+      for (const [, spoken, toks] of modsAfter(c)) parts.push(spoken), tokens.push(...toks); // length, change, cut
+      parts.push(...turnWords(c).map(words)), tokens.push(...turnWords(c)); // then the rest
       parts.push(...restWords(c).map(words)), tokens.push(...restWords(c));
     } else if (c.kind === "distance") parts.push(`${c.distance_call_m}`), tokens.push(distToken(c.distance_call_m));
     else parts.push("finish"), tokens.push("Finish");

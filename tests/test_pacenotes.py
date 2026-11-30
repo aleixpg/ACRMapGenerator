@@ -130,12 +130,26 @@ def test_words_after_a_corner_and_a_moved_call():
     bend = (421.0, 9.0)
     toks = [
         t
-        for t in make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=[{"xy": bend, "extras": ["AtJunction", "Tightens"]}])[
-            "tokens"
-        ]
+        for t in make_pacenotes(
+            plan,
+            s,
+            0.0,
+            s[-1],
+            0.0,
+            edits=[
+                {
+                    "xy": bend,
+                    "extras": ["AtJunction", "Narrows"],
+                    "length": "long",
+                    "change": "tighten2_late",
+                    "cut": "dont_cut",
+                }
+            ],
+        )["tokens"]
         if t["kind"] == "corner"
     ]
-    assert toks[0]["extras"] == ["Tightens", "AtJunction"]  # the game's order: the corner's shape first
+    assert toks[0]["extras"] == ["Narrows", "AtJunction"]  # the game's order: the corner's details first
+    assert toks[0]["modifiers"] == ["long", "tighten2", "late", "dont_cut"]  # its shape, then the cut
     with pytest.raises(ValidationError):
         PacenoteEdit(at=(3.0, 44.0), extras=["Banana"])
     # a moved call: removed where it was found, added where it was dropped, with its grade
@@ -320,10 +334,23 @@ def test_the_link_to_the_next_corner_can_be_chosen():
 def test_words_go_where_the_game_says_them():
     from acr_map_generator.export.pacenotes import _words, call_label
 
-    w = _words(["Opens", "SlowDown", "Brake", "Caution"])
-    assert w == {"pre": ["Caution", "Brake"], "extras": ["Opens", "SlowDown"]}
-    tok = {"kind": "corner", "severity": "hairpin", "direction": "left", "modifiers": ["dont_cut"], **w}
-    assert call_label(tok) == "Caution Brake HPL Opens DC SlowDown"
+    w = _words(["SlowDown", "Brake", "Caution"])
+    assert w == {"pre": ["Caution", "Brake"], "extras": ["SlowDown"]}
+    tok = {
+        "kind": "corner",
+        "severity": "hairpin",
+        "direction": "left",
+        "modifiers": ["long", "opens", "dont_cut"],
+        **w,
+    }
+    assert call_label(tok) == "Caution Brake HPL Long Opens DC SlowDown"
+
+
+def test_shape_words_of_before_become_the_shape():
+    from acr_map_generator.core.stage import PacenoteEdit
+
+    e = PacenoteEdit.model_validate({"at": [3.0, 44.0], "extras": ["Long", "Tighten2", "Late", "AtJunction", "Opens"]})
+    assert (e.length, e.change, e.extras) == ("long", "tighten2_late", ["AtJunction"])
 
 
 def test_every_grade_is_listed_once_in_order():

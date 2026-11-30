@@ -239,8 +239,8 @@ def make_pacenotes(
                         if not ed.get("severity") and not ed.get("add") and (k := hairpin_kind(turn, rmin))
                         else {}
                     ),
-                    # after the corner, in the game's order: plus / minus on the grade, then the cut
-                    "modifiers": [m for m in (ed.get("plus_minus"), ed.get("cut")) if m],
+                    # after the corner, in the game's order: plus / minus, its length, how it changes, the cut
+                    "modifiers": _modifiers(ed),
                     # the words: "pre" said before the corner, "extras" after it (its shape first), as the game does
                     **_words(ed.get("extras") or []),
                     # the conjunction chosen on the corner before (the builder says it instead of its own rule)
@@ -279,6 +279,14 @@ def make_pacenotes(
     }
 
 
+def _modifiers(ed: dict) -> list[str]:
+    """The corner token's modifiers (builder: [modifiers] in config/pacenote-map.toml), in the order they are said."""
+    change = ed.get("change")
+    late = bool(change) and change[:7] == "tighten" and change[7:8].isdigit() and change.endswith("_late")
+    change_mods = [change[: -len("_late")], "late"] if late else ([change] if change else [])
+    return [m for m in (ed.get("plus_minus"), ed.get("length"), *change_mods, ed.get("cut")) if m]
+
+
 def _words(extras: list[str]) -> dict:
     from ..core.pacenote_words import order_words
 
@@ -315,16 +323,17 @@ def link_words(tokens: list[dict]) -> None:
 def call_label(tok: dict) -> str:
     """A corner as the game shows it: the grade first, then the side ("2R", "HPL", "KinkR"), then plus / minus, the
     cut (DC for don't cut) and the words after it. Other tokens: the distance, or the kind."""
-    from ..core.pacenote_words import CUTS, PLUS_MINUS, grade_label
+    from ..core.pacenote_words import PLUS_MINUS, grade_label, modifier_words
 
     if tok["kind"] == "corner":
         mods = tok.get("modifiers", [])
+        words = {**modifier_words(), "late": ("Late", "late", ("Late",))}
         pm = "".join(PLUS_MINUS[m][0] for m in mods if m in PLUS_MINUS)
-        cut = [CUTS[m][0] for m in mods if m in CUTS]
+        cut = [words[m][0] for m in mods if m in words and m not in PLUS_MINUS]
         from ..core.pacenote_words import order_words
 
         _, turn, rest = order_words(tok.get("extras", []))
-        return " ".join([*tok.get("pre", []), grade_label(tok["severity"], tok["direction"]) + pm, *turn, *cut, *rest])
+        return " ".join([*tok.get("pre", []), grade_label(tok["severity"], tok["direction"]) + pm, *cut, *turn, *rest])
     if tok["kind"] == "distance":
         return str(int(tok["distance_call_m"]))
     return tok["kind"]
