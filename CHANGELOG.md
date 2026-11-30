@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The KML files the app writes (Save's `<name>.acrmg.kml`, Export KML) name it in the document's `ExtendedData`:
+  `generator` ("ACR Map Generator <version>") and `generator_url`. Other `Data` entries are kept.
 - App, Save: the route file opened is only read; Save writes `<name>.acrmg.kml` beside it (`.acrmg.kmz` for a KMZ,
   a GPX or GeoJSON too) and the app then works on that copy. A copy from an earlier save is replaced only when
   confirmed. (Was: the file itself, with a `.bak`.)

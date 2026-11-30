@@ -20,5 +20,7 @@ def test_built_stages_go_out_as_kml(tmp_path):
     assert folder.find(f"{k}name").text == "SS1"
     names = [pm.find(f"{k}name").text for pm in folder.iter(f"{k}Placemark")]
     assert names == ["SS1", "start", "finish", "stop"]  # the line and the timing points, nothing else
+    gen = root.find(f"{k}Document/{k}ExtendedData/{k}Data[@name='generator']/{k}value").text
+    assert gen.startswith("ACR Map Generator")  # the file names the app that wrote it
     coords = folder.find(f"{k}Placemark/{k}LineString/{k}coordinates").text.split()
     assert len(coords) == 3 and coords[0] == "3.1000000,44.8000000"
