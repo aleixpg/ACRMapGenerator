@@ -59,7 +59,10 @@ const NOTE_GRADE = { flat: "Fl", kink: "K", square: "Sq", hairpin: "HP", acute_h
 const NOTE_CHANGE = { tightens: ">", tightens_late: ">" + sup("late"), opens: "<", opens_late: "<" + sup("late") };
 const NOTE_LENGTH = { short: "Sh", long: "Lg", very_long: "VLg" };
 const NOTE_PRE = { Caution: "!", Brake: sup("Brake"), HeavyBrake: sup("HvyBrake"), Handbrake: sup("Hbrake") };
+// short forms where the word is long or its initial would clash (KL is a kink left, so keep left is KpL)
+const NOTE_WORD = { KeepLeft: "KpL", KeepRight: "KpR", KeepMiddle: "KpM", KeepIn: "KpIn", KeepOut: "KpOut", Caution: "!", DontCut: "DC", Slippery: "Slpy", Narrows: "Nrw", Widens: "Wdn", Hidden: "Hid", Blind: "Blnd", Late: "late" };
 const noteWord = (w) => {
+  if (NOTE_WORD[w]) return sup(NOTE_WORD[w]);
   if (/^At(The)?[A-Z]/.test(w)) return sup("@" + w.replace(/^At(The)?/, ""));
   if (/^(Over|Into|Through)[A-Z]/.test(w)) return sub("/" + w.replace(/^(Over|Into|Through)/, ""));
   return sup(wordLabel(w));
