@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Side roads and junction corners in the game (#20): the surface step labels each road cell with the surface of
+  the nearest line (the route's at that point, a side road's own), and the Stage IR's collision mesh makes the road
+  found as an area road too, with the 1 m grid around it. No IR or builder change: it is the same mesh with more
+  road. La Fauge SS2: 1.12 M triangles (tarmac 65 k, gravel 35 k).
 - Side roads as long as they can be seen (#20): a side_candidates step takes OSM's side roads to 200 m, the canopy
   is fetched around them, and the junctions step keeps the first 40 m of each and then cuts where the road goes
   into the woods (trees over 3 m on half its width, 4 m either side) or out of sight of a driver at the junction

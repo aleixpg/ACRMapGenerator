@@ -13,7 +13,11 @@ says how far the surface goes. Per tile (with a margin from its neighbours):
 Junction corners, widenings and lay-bys come out as they are, with no rule of their own. A first cut (issue #20): the
 result is for seeing in the app (Surface view); paved yards next to the road can come with it.
 
-Output: data/<stage>/surface/mask_<ix>_<iy>.tif (uint8, 1 = road; the point cloud's tile grid) + index.json.
+Each road cell takes the surface of the nearest line: the route's at that point (route.surface and its changes),
+a side road's own (its name's last word / OSM's).
+
+Output: data/<stage>/surface/mask_<ix>_<iy>.tif (uint8: 0 = not road, k = surfaces[k - 1] in index.json; the point
+cloud's tile grid) + index.json.
 """
 
 from __future__ import annotations
@@ -29,7 +33,6 @@ from scipy import ndimage
 
 from ..core import manifest
 from ..core.stage import Stage
-from .junctions import side_road_lines
 
 SEED_M = 1.0  # m either side of a line: surely road
 REF_SIGMA = 8.0  # m: the local road intensity is a Gaussian average of the seeds this wide
@@ -44,13 +47,45 @@ FEW_POINTS = 0.3  # share of cells with ground points (locally) under which the 
 MARGIN = 32  # cells taken from the neighbouring tiles (16 m: more than the furthest growth)
 
 
-def _lines(stage: Stage) -> tuple[list[np.ndarray], list[np.ndarray]]:
+def _lines(stage: Stage) -> tuple[list[np.ndarray], list[np.ndarray], list[tuple[np.ndarray, str]]]:
+    """The route, the side roads, and every line with its surface (the route cut into its surface runs)."""
     area = stage.area
     guide = manifest.layer_path(area, "route")
     if guide is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
     main = np.array(json.loads(guide.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
-    return [main], side_road_lines(stage)
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(main, axis=0).T))]
+    surf = stage.surface_at(s, main, s)
+    labelled: list[tuple[np.ndarray, str]] = []
+    a = 0
+    for i in range(1, len(main) + 1):
+        if i == len(main) or surf[i] != surf[a]:
+            labelled.append((main[a : min(i + 1, len(main))], str(surf[a])))
+            a = i
+    side = []
+    path = manifest.layer_path(area, "junctions")
+    if path is not None and path.exists():
+        for f in json.loads(path.read_text(encoding="utf-8"))["features"]:
+            c = np.array(f["geometry"]["coordinates"], dtype=float)[:, :2]
+            if not f["properties"].get("enabled", True) or len(c) < 2:
+                continue
+            side.append(c)
+            labelled.append((c, f["properties"].get("acr_surface") or stage.config.route.surface))
+    return [main], side, labelled
+
+
+def _labels(labelled: list, names: list[str], x0: float, y1: float, shape, res: float) -> np.ndarray:
+    """Per cell: 1 + the index in names of the nearest line's surface."""
+    shapes = [
+        ({"type": "LineString", "coordinates": ln.tolist()}, names.index(name) + 1)
+        for ln, name in labelled
+        if len(ln) > 1
+    ]
+    lab = rasterize(shapes, out_shape=shape, transform=from_origin(x0, y1, res, res), fill=0, all_touched=True)
+    if not lab.any():
+        return lab.astype(np.uint8)
+    _, (ri, ci) = ndimage.distance_transform_edt(lab == 0, return_indices=True)
+    return lab[ri, ci].astype(np.uint8)
 
 
 def _canvas(index: dict, folder: Path, ix: int, iy: int, n: int, m: int) -> np.ndarray:
@@ -100,6 +135,44 @@ def road_mask(inten: np.ndarray, d_main: np.ndarray, d_side: np.ndarray, res: fl
     return road & ((d_main <= MAX_MAIN_M + CLOSE_M) | (d_side <= MAX_SIDE_M + CLOSE_M))
 
 
+class SurfaceLabels:
+    """The surface step's tiles for lookups: name_at(e, n) -> the ACR surface there, or None (not road)."""
+
+    def __init__(self, area):
+        index = manifest.layer_path(area, "surface")
+        self.ok = index is not None and index.exists()
+        self.tiles: dict[tuple[int, int], np.ndarray] = {}
+        if not self.ok:
+            return
+        meta = json.loads(index.read_text(encoding="utf-8"))
+        self.res, self.tile = float(meta["res"]), float(meta["tile_m"])
+        self.names = np.array([None, *meta.get("surfaces", ["road"])], dtype=object)
+        for t in meta["tiles"]:
+            with rasterio.open(index.parent / t["file"]) as r:
+                self.tiles[(t["ix"], t["iy"])] = r.read(1)
+
+    def label_at(self, e: np.ndarray, n: np.ndarray) -> np.ndarray:
+        """Label per point (0: not road), nearest cell."""
+        e, n = np.asarray(e, float), np.asarray(n, float)
+        out = np.zeros(e.shape, np.uint8)
+        if not self.ok:
+            return out
+        ix, iy = np.floor(e / self.tile).astype(np.int64), np.floor(n / self.tile).astype(np.int64)
+        k = int(round(self.tile / self.res))
+        for key in set(zip(ix.ravel().tolist(), iy.ravel().tolist())):
+            a = self.tiles.get(key)
+            if a is None:
+                continue
+            sel = (ix == key[0]) & (iy == key[1])
+            col = np.clip(((e[sel] - key[0] * self.tile) / self.res).astype(np.int64), 0, k - 1)
+            row = np.clip((((key[1] + 1) * self.tile - n[sel]) / self.res).astype(np.int64), 0, k - 1)
+            out[sel] = a[row, col]
+        return out
+
+    def name_at(self, e: np.ndarray, n: np.ndarray) -> np.ndarray:
+        return self.names[self.label_at(e, n)]
+
+
 def _distance(lines: list[np.ndarray], x0: float, y1: float, shape: tuple[int, int], res: float) -> np.ndarray:
     """Distance (m) from each cell to the nearest of the lines (inf without any)."""
     if not lines:
@@ -121,7 +194,8 @@ def build_surface(stage: Stage) -> Path:
     index = json.loads(pc_index.read_text(encoding="utf-8"))
     res, tile = float(index["res"]), float(index["tile_m"])
     n = int(round(tile / res))
-    main, side = _lines(stage)
+    main, side, labelled = _lines(stage)
+    names = sorted({name for _, name in labelled})
     out_dir = area.kind_dir("surface")
     tiles, cells = [], 0
     m = MARGIN
@@ -134,9 +208,10 @@ def build_surface(stage: Stage) -> Path:
         d_side = _distance(side, x0, y1, shape, res)
         if np.minimum(d_main, d_side).min() > MAX_MAIN_M + m * res:
             continue
-        road = road_mask(inten, d_main, d_side, res)[m : m + n, m : m + n]
-        if not road.any():
+        road = road_mask(inten, d_main, d_side, res)
+        if not road[m : m + n, m : m + n].any():
             continue
+        road = np.where(road, _labels(labelled, names, x0, y1, shape, res), 0)[m : m + n, m : m + n]
         f = out_dir / f"mask_{ix}_{iy}.tif"
         part = f.with_name(f.name + ".part")
         with rasterio.open(
@@ -155,10 +230,10 @@ def build_surface(stage: Stage) -> Path:
             dst.write(road.astype(np.uint8), 1)
         part.replace(f)
         tiles.append({"file": f.name, "ix": ix, "iy": iy})
-        cells += int(road.sum())
+        cells += int((road > 0).sum())
     stats = {"res": res, "tile_m": tile, "road_m2": round(cells * res * res), "tiles": len(tiles)}
     out = out_dir / "index.json"
-    out.write_text(json.dumps({**stats, "tiles": tiles}, indent=1), encoding="utf-8")
+    out.write_text(json.dumps({**stats, "surfaces": names, "tiles": tiles}, indent=1), encoding="utf-8")
     manifest.record_derived(
         area, "surface", out, inputs=["pointcloud", "route", "junctions"], osm_derived=False, stats=stats
     )

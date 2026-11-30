@@ -26,7 +26,7 @@ per point, `timing` (type, gate, distance), optional `triggers`, and `collision`
 | `centreline`, `gates[]` | LiDAR centreline every 10 m (plus exact timing points). `left`/`right` from the measured width and crossfall; `right` = cross(forward, +Y), checked on export |
 | `timing[]` | start (moved to a plain stretch, see below), two splits at thirds, finish |
 | `respawn` | gate based (`method: gates`) |
-| `collision.glb` | the terrain mesh (light spacing) within 250 m of the exported centreline, positions only, one primitive per surface code |
+| `collision.glb` | the terrain mesh (light spacing) within 250 m of the exported centreline, positions only, one primitive per surface code. Road is the route's band plus the road found as an area (side roads, junction corners, widenings: the surface step), each with its surface |
 | `render/vista.glb` | distant scenery ring (when the `vista` step has run), listed in `render[]` as kind `vista` |
 | `render/ground_bake/` | ground colour from aerial imagery (when the `imagery` step has run): `manifest.json` (schema `ground_bake/1`) and one BC1 DDS per tile. High tier 25 cm/px within 100 m of the road, low tier 1 m/px over the corridor. `stage.json` `ground_bake` has the summary |
 | `pacenotes` | `null` for now (generated on the builder side from geometry) |

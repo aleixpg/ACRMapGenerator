@@ -246,8 +246,22 @@ def export_stage_ir(
     ]
     menu_surface = stage.menu_surface(timed)  # ACR menu category and mix over the timed length
     surface = stage.surface_at(s, cl[:, :2], s)  # per centreline vertex (mixed stages)
+    from ..process.surface import SurfaceLabels
+
+    labels = SurfaceLabels(area)  # road found as an area (side roads, junction corners): road in the mesh too
+    extra = (lambda x, y: labels.name_at(*frame.to_proj(x, y))) if labels.ok else None
     tiles = build_tiles(
-        dtm, frame, st[:, :2], hw, surface, zcorr, road_z=cl[:, 2], crossfall=cf, verbose=False, zones=ZONES_LIGHT
+        dtm,
+        frame,
+        st[:, :2],
+        hw,
+        surface,
+        zcorr,
+        road_z=cl[:, 2],
+        crossfall=cf,
+        verbose=False,
+        zones=ZONES_LIGHT,
+        extra_road=extra,
     )
     tree = cKDTree(c3[:, :2])
     verts, prims, offset = [], {}, 0
