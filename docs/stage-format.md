@@ -251,6 +251,7 @@ is there.
 | `severity` | the game's corners: `"6"` (fastest) .. `"1"`, `"flat"`, `"kink"`, `"square"`, `"hairpin"`, `"acute_hairpin"`, `"open_hairpin"`, `"sudden"`; more than one bend: `"kinks"`, `"kinks_starting"`, `"left_right"`, `"right_left"`, `"chicane"`, `"chicane_entry"` (list in `core/pacenote_words.py`, `GRADES`) |
 | `direction` | `left` / `right` (not for `kinks`, `left_right`, `right_left`) |
 | `plus_minus` | `plus` / `minus` on the grade ("three minus") |
+| `link_next` | how the next corner follows: `into` / `and` (in the same call, said so), `none` (a call of its own); not set: by the distance between them |
 | `cut` | `dont_cut` (DC), `cut`, `small_cut`, `big_cut`, `cut_in`. Earlier files' `dont_cut: true` reads as `cut: "dont_cut"` |
 | `extras` | more of the game's co-driver words after the corner, in order: rows of its `DT_PacenoteTokens_EA` (`Caution`, `Tightens`, `OverCrest`, `AtJunction`, `OnGravel`, ...; list in `src/acr_map_generator/core/pacenote_words.py`) |
 | `delete` | no call here |

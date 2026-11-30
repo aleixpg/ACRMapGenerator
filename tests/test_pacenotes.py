@@ -278,3 +278,40 @@ def test_linked_corners_say_into_or_and_as_the_builder_does():
     ]
     link_words(toks)
     assert [t.get("link") for t in toks] == [None, "into", "and", None]
+
+
+def _two_bends(gap):
+    # 300 m straight, a 90° left bend (r 30 m), gap m straight, a 90° right bend (r 30 m), 300 m straight
+    pts, h, p = [], 0.0, np.zeros(2)
+
+    def go(length, turn=0.0, r=30.0):
+        nonlocal h, p
+        n = int(length / 2)
+        for _ in range(n):
+            if turn:
+                h += turn / n
+            p = p + 2.0 * np.array([np.cos(h), np.sin(h)])
+            pts.append(p.copy())
+
+    go(300)
+    go(np.pi / 2 * 30, np.pi / 2)
+    go(gap)
+    go(np.pi / 2 * 30, -np.pi / 2)
+    go(300)
+    plan = np.array(pts)
+    return plan, np.r_[0, np.cumsum(np.hypot(*np.diff(plan, axis=0).T))]
+
+
+def test_the_link_to_the_next_corner_can_be_chosen():
+    plan, s = _two_bends(70.0)
+    base = make_pacenotes(plan, s, 0.0, s[-1], 0.0)
+    corners = [tk for tk in base["tokens"] if tk["kind"] == "corner"]
+    assert len(corners) >= 2
+    first = corners[0]
+    k = int(round((first["corner_start_m"] + first["corner_end_m"]) / 2 / 2.0))
+    xy = (float(np.interp(k * 2.0, s, plan[:, 0])), float(np.interp(k * 2.0, s, plan[:, 1])))
+    linked = make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=[{"xy": xy, "link_next": "and", "index": 0}])
+    second = [tk for tk in linked["tokens"] if tk["kind"] == "corner"][1]
+    assert second["call"] == 1 and second["subcall"] == 2 and second["link"] == "and"
+    apart = make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=[{"xy": xy, "link_next": "none", "index": 0}])
+    assert [tk for tk in apart["tokens"] if tk["kind"] == "corner"][1]["call"] == 2

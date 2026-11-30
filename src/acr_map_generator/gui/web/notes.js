@@ -396,6 +396,9 @@ notes.editBox = function (c, close, reopen) {
   sev.onchange = () => change(hasSide(sev.value) ? { severity: sev.value, direction: dir.value } : { severity: sev.value });
   dir.onchange = () => change({ direction: dir.value });
   pm.onchange = () => change({ plus_minus: pm.value || null });
+  const next = el("select", { title: "How the next corner follows this one: in the same call (into / and), or a call of its own" });
+  for (const [val, text] of [["", "next: auto"], ["into", "→ into next"], ["and", "→ and next"], ["none", "next: own call"]]) next.append(el("option", { value: val, textContent: text, selected: val === ((mine && mine.link_next) || "") }));
+  next.onchange = () => change({ link_next: next.value || null });
   cut.onchange = () => change({ cut: cut.value || null });
   const words = wordsPicker([...(c.extras || [])], (extras) => change({ extras }, true));
   // the road's radius says this hairpin may be an open (or acute) one: one click makes it so
@@ -420,6 +423,7 @@ notes.editBox = function (c, close, reopen) {
     { className: "note-popup" },
     el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · turns ${c.angle}°${c.min_radius_m ? `, radius ${c.min_radius_m} m` : ""}${c.added ? " · added by hand" : c.edited ? " · changed by hand" : ""}` }),
     el("div", { className: "row" }, sev, dir, pm, cut),
+    el("div", { className: "row" }, next),
     suggest ? el("div", { className: "row" }, el("span", { className: "muted", textContent: "may be:" }), suggest) : "",
     words,
     el("div", { className: "row" }, remove, mine && !c.added ? back : "")
@@ -470,6 +474,7 @@ notes.move = function (c, latlng) {
   const moved = { at, add: true, severity: c.severity, direction: c.direction };
   if (cutOf(c)) moved.cut = cutOf(c);
   if (pmOf(c)) moved.plus_minus = pmOf(c);
+  if (mine && mine.link_next) moved.link_next = mine.link_next;
   if (c.extras && c.extras.length) moved.extras = [...c.extras];
   notes.setEdits([...rest, { at: c.mid, delete: true }, moved]); // the removal first: it goes to the found corner
 };

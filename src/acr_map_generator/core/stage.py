@@ -166,6 +166,9 @@ class PacenoteEdit(_Strict):
     direction: Literal["left", "right"] | None = None
     cut: Literal["dont_cut", "cut", "small_cut", "big_cut", "cut_in"] | None = None
     plus_minus: Literal["plus", "minus"] | None = None
+    # how the next corner follows this one: in the same call with "into" / "and", or a call of its own ("none");
+    # not set: by the distance between them (export/pacenotes.py)
+    link_next: Literal["into", "and", "none"] | None = None
     extras: list[str] = []  # more of the co-driver's words after the corner, in order (core/pacenote_words.py)
     delete: bool = False
     add: bool = False  # a call where the detection found no corner (needs severity and direction)

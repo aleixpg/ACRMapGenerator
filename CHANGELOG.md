@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Pace notes: how the next corner follows a call can be chosen in its box (into, and, or a call of its own); the
+  builder says the chosen conjunction. Without a choice, linked corners say into or and by the gap (15 m), as
+  the builder does. In the game's own stages into, and and separate calls overlap a lot by distance (straight
+  medians 4, 8, 24 m), so it is left to the ear.
 - The game's own co-driver in the 3D drive: `acr-map-generator codriver-voice` extracts the recorded calls from your
   Assetto Corsa Rally install (tools/codriver-voice, .NET) into data/codriver/; the voice list then offers "ACR 03"..
   and a call plays as the game's recordings, pairs first ("Into-Right2", "Left4-DontCut") by their place in the

@@ -193,7 +193,16 @@ def make_pacenotes(
     # or extra bend shifts every later subcall. Keep calls short and within reach of their read point.
     for c in corners:
         g = groups[-1] if groups else None
-        if g and t[c[0]] - t[g[-1][1]] < LINK and len(g) < MAX_LINKED and t[c[0]] - (t[g[0][0]] - LEAD) <= CALL_REACH:
+        asked = ((g[-1][4] or {}).get("link_next")) if g else None  # chosen by hand on the corner before
+        if g and asked in ("into", "and") and len(g) < MAX_LINKED:
+            groups[-1].append(c)
+        elif (
+            g
+            and asked != "none"
+            and t[c[0]] - t[g[-1][1]] < LINK
+            and len(g) < MAX_LINKED
+            and t[c[0]] - (t[g[0][0]] - LEAD) <= CALL_REACH
+        ):
             groups[-1].append(c)
         else:
             groups.append([c])
@@ -211,9 +220,12 @@ def make_pacenotes(
             "modifiers": [],
         }
         sub = 0
+        before: dict = {}
         for i, j, turn, rmin, ed in g:
             sub += 1
             ed = ed or {}
+            asked_link = before.get("link_next") if sub > 1 else None
+            before = ed
             tokens.append(
                 {
                     **base,
@@ -230,6 +242,8 @@ def make_pacenotes(
                     # after the corner, in the game's order: plus / minus on the grade, then the cut
                     "modifiers": [m for m in (ed.get("plus_minus"), ed.get("cut")) if m],
                     **({"extras": list(ed["extras"])} if ed.get("extras") else {}),
+                    # the conjunction chosen on the corner before (the builder says it instead of its own rule)
+                    **({"link": asked_link} if asked_link in ("into", "and") else {}),
                     "edited": bool(ed),
                     **({"edit_index": ed["index"]} if "index" in ed else {}),
                     **({"added": True} if ed.get("add") else {}),
@@ -282,7 +296,10 @@ def link_words(tokens: list[dict]) -> None:
     limit = into_max_m()
     prev = None
     for tok in tokens:
-        if tok["kind"] == "corner" and prev is not None and prev["call"] == tok["call"] and prev["kind"] == "corner":
+        linked = (
+            tok["kind"] == "corner" and prev is not None and prev["call"] == tok["call"] and prev["kind"] == "corner"
+        )
+        if linked and "link" not in tok:  # a link chosen by hand stays
             tok["link"] = "into" if tok["corner_start_m"] - prev["corner_end_m"] < limit else "and"
         prev = tok
 
