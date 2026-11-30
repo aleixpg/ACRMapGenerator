@@ -66,6 +66,7 @@ const layers = {
   route: L.layerGroup().addTo(map), // the selected stage's route by surface
   marks: L.layerGroup().addTo(map), // the selected stage's placemarks
   drawn: L.layerGroup(), // the selected stage's line as drawn (off by default)
+  side: L.layerGroup().addTo(map), // the selected stage's side roads (its sideRoads folder, or filled in from OSM)
 };
 const highlight = L.layerGroup().addTo(map); // the stretch a clicked warning is about (not a toggle)
 const lineLayer = L.layerGroup().addTo(map); // the drawn line with its handles while it is edited
@@ -189,7 +190,7 @@ function nextBase() {
 const routeOn = { value: true };
 function setRoute(on) {
   routeOn.value = on;
-  for (const g of [layers.route, layers.overview]) on ? g.addTo(map) : map.removeLayer(g);
+  for (const g of [layers.route, layers.overview, layers.side]) on ? g.addTo(map) : map.removeLayer(g);
   if (!on) map.removeLayer(layers.osm);
   updateTools();
 }
@@ -705,6 +706,22 @@ function stageNode(o) {
   );
   line.onclick = () => map.fitBounds(L.latLngBounds(o.trace.map(ll)).pad(0.08));
   kids.append(el("li", {}, line));
+  if (o.side_roads) {
+    const sr = o.side_roads;
+    const node = el(
+      "div",
+      { className: "node", title: `sideRoads: ${SIDE_SOURCE[sr.source]}` },
+      el("span", { className: "twisty" }),
+      el("span", { className: "lineicon", style: `background:${SIDE_COLOR}` }),
+      el("span", { className: "name", textContent: `sideRoads · ${sr.roads.length}` }),
+      el("span", { className: "info", textContent: sr.source === "file" ? "" : sr.source === "osm" ? "from OSM" : "edited" })
+    );
+    node.onclick = () => {
+      const pts = sr.roads.flatMap((r) => r.coords.map(ll));
+      if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.1));
+    };
+    kids.append(el("li", {}, node));
+  }
   const nums = splitNumbers(o.marks);
   o.marks.forEach((m, i) => {
     const what = [m.timing, m.surface].filter(Boolean).join(" + ");
@@ -853,6 +870,7 @@ function showAll() {
   layers.drawn.clearLayers();
   layers.marks.clearLayers();
   layers.osm.clearLayers();
+  layers.side.clearLayers();
   $("legend").hidden = true;
   $("stage-box").hidden = true;
   $("toml-panel").hidden = true;
@@ -883,6 +901,7 @@ async function selectStage(o) {
   layers.drawn.clearLayers();
   layers.marks.clearLayers();
   layers.osm.clearLayers();
+  layers.side.clearLayers();
   $("legend").hidden = true;
   drawOverview();
   drawStageMarks();
@@ -906,6 +925,7 @@ async function loadPreview() {
     state.preview = p;
     render(p);
     setStatus("");
+    if (p.edited !== o.edited) await refreshOutline(o); // side roads filled in from OSM: an edit to save
   } catch (e) {
     if (state.stage !== o) return;
     setStatus("");
@@ -1032,6 +1052,7 @@ function drawDetail(p) {
   layers.drawn.clearLayers();
   layers.marks.clearLayers();
   layers.osm.clearLayers();
+  layers.side.clearLayers();
   drawOverview(); // the other stages, dimmed
 
   const cum = cumulativeKm(p.route);
@@ -1076,7 +1097,49 @@ function drawDetail(p) {
   });
 
   drawStageMarks();
+  drawSideRoads(p);
   drawLegend(p);
+}
+
+// --- side roads: the stage folder's sideRoads sub-folder (filled in from OSM until the file has one) ---
+const SIDE_COLOR = "#ff8a3d";
+const SIDE_SOURCE = {
+  file: "from the route file",
+  osm: "filled in from OSM: Save writes them into the file (sideRoads folder)",
+  edited: "edited: Save writes them into the file",
+};
+function drawSideRoads(p) {
+  layers.side.clearLayers();
+  const sr = p && p.side_roads;
+  if (!sr) return;
+  sr.roads.forEach((r, i) => {
+    const pts = r.coords.map(ll);
+    const len = cumulativeKm(r.coords).at(-1) * 1000;
+    const tip = `Side road: ${r.name || "(no name)"} · ${len.toFixed(0)} m to the tape · ${SIDE_SOURCE[sr.source]}<br><b>right-click to remove it</b>`;
+    L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(layers.side);
+    const line = L.polyline(pts, { color: SIDE_COLOR, weight: 3.5, opacity: 1 }).bindTooltip(tip, { sticky: true }).addTo(layers.side);
+    line.on("contextmenu", (e) => {
+      L.DomEvent.stop(e);
+      removeSideRoad(i);
+    });
+    L.circleMarker(pts[pts.length - 1], { radius: 3, color: "#1d2228", weight: 1.5, fillColor: SIDE_COLOR, fillOpacity: 1, interactive: false }).addTo(layers.side);
+  });
+}
+async function removeSideRoad(i) {
+  const o = state.stage,
+    p = state.preview;
+  if (!o || !p || !p.side_roads) return;
+  const roads = p.side_roads.roads.filter((_, j) => j !== i);
+  try {
+    await api("set_side_roads", o.label, roads);
+  } catch (e) {
+    reportError(e.message);
+    return;
+  }
+  p.side_roads = { source: "edited", roads };
+  drawSideRoads(p);
+  drawLegend(p);
+  await refreshOutline(o);
 }
 
 function drawLegend(p) {
@@ -1092,6 +1155,18 @@ function drawLegend(p) {
       );
     })
   );
+  const sr = p.side_roads;
+  if (sr) {
+    $("legend").append(
+      el("div", { className: "legend-sep" }),
+      el(
+        "div",
+        { title: SIDE_SOURCE[sr.source] },
+        el("span", { className: "swatch", style: `background:${SIDE_COLOR}` }),
+        el("span", { textContent: `side roads: ${sr.roads.length}${sr.source === "file" ? "" : sr.source === "osm" ? " (from OSM, not saved)" : " (edited, not saved)"}` })
+      )
+    );
+  }
   $("legend").hidden = false;
 }
 

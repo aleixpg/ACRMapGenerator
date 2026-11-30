@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- GUI step 1: side roads. A stage without a sideRoads folder is filled in from OSM (roads a car can use, first
+  40 m) when its roads are matched; they show on the map (orange, a dot at the tape) and in the tree, right-click
+  removes one, and Save writes them into the stage's folder as `sideRoads`. Until saved they still go to the stage
+  file (#20).
 - Route files: a stage folder may hold a `sideRoads` sub-folder (side roads at its junctions, each from the junction
   to the tape) and a `route` sub-folder (its line and placemarks). The side roads go to the stage file's new
   `[junctions]` (`from_file`, `[[junctions.side_roads]]`) and the junctions step uses them instead of OSM (#20).

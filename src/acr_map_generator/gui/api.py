@@ -168,6 +168,12 @@ class Api:
         return {"edited": self._session.edited}
 
     @_safe
+    def set_side_roads(self, key: str, roads: list) -> dict:
+        """The stage's side roads as edited on the map: [{name, coords: [[lon, lat], ...]}], junction to tape."""
+        self._session.set_side_roads(key, roads)
+        return {"edited": self._session.edited}
+
+    @_safe
     def set_color(self, key: str, color: str) -> dict:
         """A stage's line colour ("#rrggbb"), written into the KML when saved."""
         self._session.set_color(key, color)

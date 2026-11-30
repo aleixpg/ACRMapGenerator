@@ -351,3 +351,40 @@ def test_line_in_a_route_folder_is_edited_and_side_roads_stay(tmp_path):
     t = pick_trace(read_trace(s.save_kml(tmp_path / "out.kml")), pick="SS1 Test")
     assert len(t.coords) == 9  # the route folder's line was the one replaced
     assert [sr.name for sr in t.side_roads] == ["Chemin"]  # and the side road is still there
+
+
+def test_side_roads_filled_from_osm_then_saved_into_a_sideroads_folder(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    fc = json.loads(roads.read_text(encoding="utf-8"))
+    fc["features"] += [
+        {
+            "type": "Feature",
+            "properties": {"highway": "unclassified", "name": "Chemin du Col"},
+            "geometry": {"type": "LineString", "coordinates": [[X0 + 500, Y0], [X0 + 500, Y0 + 60]]},
+        },
+        {
+            "type": "Feature",
+            "properties": {"highway": "path"},
+            "geometry": {"type": "LineString", "coordinates": [[X0 + 700, Y0], [X0 + 700, Y0 - 50]]},
+        },
+    ]
+    # (D 1 has a node every 50 m, so both side roads start on a route node)
+    roads.write_text(json.dumps(fc), encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+    assert s.outline("SS1 Test")["side_roads"] is None  # not known before the roads are matched
+    p = s.preview("SS1 Test")
+    sr = p["side_roads"]
+    assert sr["source"] == "osm" and [r["name"] for r in sr["roads"]] == ["Chemin du Col"]  # the path is left out
+    assert "SS1 Test" in s.edited  # filled in: an edit to save
+
+    text = s.stage_text("SS1 Test")
+    assert tomllib.loads(text)["junctions"]["from_file"] is True  # the stage file gets them before any save
+
+    t = pick_trace(read_trace(s.save_kml(tmp_path / "out.kml")), pick="SS1 Test")
+    assert [r.name for r in t.side_roads] == ["Chemin du Col"]
+    assert abs(t.side_roads[0].length_m - 40.0) < 0.5  # the first 40 m
+    s.set_side_roads("SS1 Test", [])  # all removed: an empty folder, no side roads
+    t = pick_trace(read_trace(s.save_kml(tmp_path / "none.kml")), pick="SS1 Test")
+    assert t.side_roads == []

@@ -81,7 +81,8 @@ styles are ignored. Files over 64 MB are refused.
   stage folder itself. `sideRoads` holds the **side roads** at its junctions, one line each from the junction to
   where the road is taped off (the drawn length is the tape; either direction). They are not stages; they go to the
   stage file's `[junctions]`. Folder names are matched ignoring case, spaces, `_` and `-`. A stage without a
-  `sideRoads` folder gets its side roads from OSM at build time.
+  `sideRoads` folder gets its side roads from OSM at build time. The app (step 1) fills a stage without the folder
+  from OSM and shows them; Save writes the folder into the file.
 - **No line, or `--points`:** the points in file order are the route (start, via points, finish). The roads
   between them are the shortest, so put a point wherever the route could go two ways.
 - `--reverse` drives the line the other way. Surface placemarks mean "from here on" in the drawn direction, so a
