@@ -130,6 +130,7 @@ PACENOTE_WORDS: dict[str, tuple[str, ...]] = {
         "AtJunction",
         "Junction",
         "AfterJunction",
+        "GoStraight",  # straight on at a junction (stock: "And Left5 OverCrest GoStraight")
         "AtTheRoundabout",
         "Roundabout",
         "LogsOutside",
