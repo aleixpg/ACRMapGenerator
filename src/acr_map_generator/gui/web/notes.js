@@ -800,9 +800,22 @@ notes.playDraw = function () {
   const at = ll(v.line[i]);
   if (!P.marker) P.marker = L.circleMarker(at, { radius: 8, color: "#fff", weight: 3, fillColor: "#ff3b3b", fillOpacity: 1, interactive: false }).addTo(notes.layer);
   else P.marker.setLatLng(at);
-  if (P.on) map.panTo(at, { animate: false });
+  if (P.on) notes.playFollow(at);
   if (notes.timelineCar) notes.timelineCar(P.m);
   $("np-km").textContent = `${((P.m - v.start_m) / 1000).toFixed(2)} km${P.on ? ` · ${Math.round(P.v * 3.6)} km/h` : ""}`;
+};
+// the map follows the car without moving every frame (each move redraws every line on it): when the car leaves the
+// middle of the view, one smooth glide puts it back in the middle
+notes.playFollow = function (at) {
+  const P = notes.play;
+  if (P.gliding) return;
+  const size = map.getSize(),
+    p = map.latLngToContainerPoint(at);
+  const inner = 0.3; // the middle 40 % of the view, each way
+  if (Math.abs(p.x - size.x / 2) < size.x * (0.5 - inner) && Math.abs(p.y - size.y / 2) < size.y * (0.5 - inner)) return;
+  P.gliding = true;
+  map.once("moveend", () => (P.gliding = false));
+  map.panTo(at, { animate: true, duration: 0.8, easeLinearity: 1 });
 };
 notes.playToggle = function (on = !notes.play.on) {
   const v = notes.view,
