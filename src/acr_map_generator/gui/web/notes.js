@@ -48,10 +48,11 @@ const cutLabel = (c) => {
 const wordsOf = (c, mine) => (mine ? [...(mine.extras || [])] : [...(c.pre || []), ...(c.extras || [])]);
 const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words.TurnDetails || []).includes(w));
 // --- the written note style (the list, the map's labels): as crews write pace notes, e.g. a club rally's book
-// (6 fastest): "ᴸᵍ4R → !SqL & 2L<" with landmarks above (@Gate) and the ground below (/bmps).
-// Rules: wiki Pace-notes. into →, and &, caution ! before, the length (Lg) above before, plus / minus after the side
-// (4L+), the corner's change after it (> tightens, < opens), the cut, then the words: At... as @..., Over / Into /
-// Through ... as /... below, others above. view.noteStyle false: the game's own words (callText) ---
+// (6 fastest) and the game's own visual notes (Steam guide): "ᴸᵍ4R → !SqL + 2L<" with landmarks above (@Gate) and the
+// ground below (/bmps). Rules: wiki Pacenotes. into →, and + (on the line), caution ! before, the length (Lg) above
+// before, plus / minus above after the side (4L⁺, so the line's + stays "and"), the corner's change after it
+// (> tightens, < opens), the cut, then the words: At... as @..., Over / Into / Through ... as /... below, others above.
+// view.noteStyle false: the game's own words (callText) ---
 const esc = (s) => String(s).replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]);
 const sup = (t) => `<sup>${esc(t)}</sup>`;
 const sub = (t) => `<sub>${esc(t)}</sub>`;
@@ -74,18 +75,18 @@ const noteHTML = (c) => {
   const g = grades()[c.severity];
   const side = !g || g[3] ? (c.direction === "left" ? "L" : "R") : "";
   const grade = NOTE_GRADE[c.severity] || c.severity;
-  const pm = { plus: "+", minus: "−" }[pmOf(c)] || ""; // a real minus: "4R−" (a hyphen and > would read as ->)
+  const pm = { plus: sup("+"), minus: sup("−") }[pmOf(c)] || ""; // above: 4L⁺ (a + on the line is "and")
   const len = lengthOf(c) ? sup(NOTE_LENGTH[lengthOf(c)] || lengthOf(c)) : "";
   const ch = changeOf(c);
   const change = ch ? NOTE_CHANGE[ch] || (/^tighten(\d)(_late)?$/.test(ch) ? ">" + ch.match(/\d/)[0] + (ch.endsWith("_late") ? sup("late") : "") : "") : "";
   const pre = (c.pre || []).map((w) => NOTE_PRE[w] || sup(wordLabel(w))).join("");
   const cut = cutLabel(c) ? " " + esc(cutLabel(c)) : "";
   const words = (c.extras || []).map(noteWord).join(" ");
-  return `${pre}${len}${esc(grade + side + pm)}${pm && change ? " " : ""}${change}${cut}${words ? " " + words : ""}`;
+  return `${pre}${len}${esc(grade + side)}${pm}${change}${cut}${words ? " " + words : ""}`;
 };
 // a whole call: its corners joined by → (into) and & (and), a distance after a gap
 const noteLine = (cs) =>
-  cs.map((c, i) => (i ? (c.link === "into" ? " → " : c.link === "and" ? " & " : "&nbsp;&nbsp;") : "") + noteHTML(c)).join("");
+  cs.map((c, i) => (i ? (c.link === "into" ? " → " : c.link === "and" ? " + " : "&nbsp;&nbsp;") : "") + noteHTML(c)).join("");
 const noteStyle = () => view.noteStyle !== false;
 
 const callText = (c) =>
@@ -287,7 +288,7 @@ notes.draw = function () {
     const seg = L.polyline(c.coords.map(ll), { color, weight: 7, opacity: 1 }).addTo(notes.layer);
     const more = (c.extras && c.extras.length) || (c.pre && c.pre.length) ? " …" : "";
     const short = noteStyle()
-      ? `${(c.pre || []).includes("Caution") ? "!" : ""}${lengthOf(c) ? sup(NOTE_LENGTH[lengthOf(c)] || "") : ""}${esc((NOTE_GRADE[c.severity] || c.severity) + (hasSide(c.severity) ? (c.direction === "left" ? "L" : "R") : "") + ({ plus: "+", minus: "−" }[pmOf(c)] || ""))}${pmOf(c) && changeOf(c) ? " " : ""}${changeOf(c) ? NOTE_CHANGE[changeOf(c)] || ">" + (changeOf(c).match(/\d/) || [""])[0] : ""}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + esc(cutLabel(c)) : ""}${more}`
+      ? `${(c.pre || []).includes("Caution") ? "!" : ""}${lengthOf(c) ? sup(NOTE_LENGTH[lengthOf(c)] || "") : ""}${esc((NOTE_GRADE[c.severity] || c.severity) + (hasSide(c.severity) ? (c.direction === "left" ? "L" : "R") : ""))}${{ plus: sup("+"), minus: sup("−") }[pmOf(c)] || ""}${changeOf(c) ? NOTE_CHANGE[changeOf(c)] || ">" + (changeOf(c).match(/\d/) || [""])[0] : ""}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + esc(cutLabel(c)) : ""}${more}`
       : `${gradeSide(c)}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + cutLabel(c) : ""}${more}`;
     const mark = L.marker(ll(c.mid), {
       draggable: true,
@@ -367,7 +368,7 @@ notes.draw = function () {
     ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => sw(SEV_COLORS[s], sevName(s))),
     el("div", { className: "legend-sep" }),
     el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" })),
-    el("label", { className: "legend-toggle", title: "Write the calls as crews write pace notes (→ into, & and, ! caution, ᴸᵍ long, > tightens, < opens, @ landmarks, / over); off: the game's words" }, styleBox, el("span", { textContent: "note style (→ & ! < >)" }))
+    el("label", { className: "legend-toggle", title: "Write the calls as crews write pacenotes (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, > tightens, < opens, @ landmarks, / over); off: the game's words" }, styleBox, el("span", { textContent: "note style (→ + ! < >)" }))
   );
   $("legend").hidden = notes.drive;
   notes.timeline();
