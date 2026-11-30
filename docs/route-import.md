@@ -75,6 +75,9 @@ styles are ignored. Files over 64 MB are refused.
   Surface names are exactly the stage file's (ACR's physical materials); there are no aliases such as `tarmac` or
   `loose`.
 
+  Surface placemarks are optional: without any, the surfaces come from OSM (tarmac and gravel, see step 6 below).
+  Mark them where OSM is wrong or where you want the other gravel.
+
   A timing word and a surface word can share a name (`SS1 start GravelHard`). Other placemarks are listed as
   "not used" and ignored, so notes on the map are fine.
 - **No line, or `--points`:** the points in file order are the route (start, via points, finish). The roads
@@ -98,10 +101,18 @@ styles are ignored. Files over 64 MB are refused.
    (`process/route.py`, same graph, same costs) give exactly the matched route. They are read back at the precision
    they are written (7 decimals) and routed again as a check.
 5. **Placemarks.** Each one is projected onto the matched route and checked (below). Timing points go to
-   `[timing]`. A surface placemark within 25 m of the line start sets `route.surface`. Without one, `--surface`
-   (default `GravelHard`) does. The others become `[[route.surfaces]]`. The stage file stores the points on the
-   OSM route, not where they were drawn.
-6. **Stage file.** `[route]` (with its waypoints and surfaces), `[timing]` and `[source]` are replaced, together
+   `[timing]`. The stage file stores the points on the OSM route, not where they were drawn.
+6. **Surfaces**, in this order:
+   - **Surface placemarks**, if the stage has any: they decide everything. One within 25 m of the line start sets
+     `route.surface` (without one it is `GravelHard`); the others become `[[route.surfaces]]`. Where they say
+     tarmac and OSM says gravel (or the other way round) for 50 m or more, the import warns, for a second look.
+   - Else **`--surface`**: one surface for the whole stage.
+   - Else **OSM**: each road's `surface` tag (asphalt, concrete, sett … → tarmac; gravel, compacted, unpaved,
+     dirt … → gravel), or without one its type (`track`, `path`, `bridleway`, `footway` → gravel, unless
+     `tracktype=grade1`; every other road → tarmac). Tarmac is `TarmacSmooth`, gravel `--gravel` (default
+     `GravelHard`). Stretches under 50 m join the one before; stretches with no OSM road keep the surface before
+     them. Each change is written with its reason, e.g. `note = "OSM: Chemin des Espagnols (highway=track), 0.00 km"`.
+7. **Stage file.** `[route]` (with its waypoints and surfaces), `[timing]` and `[source]` are replaced, together
    with the comments right above them. The `length_km` line and the rest of the file are kept. If
    `stages/<id>.toml` doesn't exist it is made from the template: `[stage] name` and `title` and `[event] code`
    come from the line name; the working CRS is Lambert-93 in France and the UTM zone elsewhere (or `--crs`); the
