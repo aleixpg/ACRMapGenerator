@@ -91,6 +91,12 @@ short_max_wish_m = 60
 finish = "Finish"
 
 # Row layout.
+# A corner token's "link" (ACRMG: how it follows the corner before it in its call, chosen by hand): the conjunction
+# said, instead of the [layout] into_max_m rule.
+[conjunction]
+into = "Into"
+and = "And"
+
 [layout]
 # Rows of corners from the same DR2 call (one recorded phrase) are linked (LinkToNext) and the later ones get a
 # conjunction, like the host's 2-3 row chains. Between calls, straights (corner end -> next corner start) of at
