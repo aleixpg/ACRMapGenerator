@@ -324,7 +324,17 @@ function focusAt(e) {
 }
 
 // --- the minimap: the scene from above around the car, turning with it (the way ahead up), in a corner ---
-const MM = { on: localStorage.getItem("acrmg.minimap") !== "0", R: 180, cam: null, car: null, size: 220 };
+// R: half its width (m), changed with the mouse wheel over it (kept)
+const MM = { on: localStorage.getItem("acrmg.minimap") !== "0", R: +localStorage.getItem("acrmg.minimap.r") || 180, cam: null, car: null, size: 220 };
+const MM_R = [40, 1500]; // m: the closest and the widest
+function minimapZoom(factor) {
+  MM.R = Math.min(MM_R[1], Math.max(MM_R[0], MM.R * factor));
+  localStorage.setItem("acrmg.minimap.r", String(Math.round(MM.R)));
+  Object.assign(MM.cam, { left: -MM.R, right: MM.R, top: MM.R, bottom: -MM.R });
+  MM.cam.updateProjectionMatrix();
+  // the car's arrow keeps its size on the screen
+  if (MM.car) MM.car.scale.setScalar(MM.R / 180);
+}
 function initMinimap() {
   MM.cam = new THREE.OrthographicCamera(-MM.R, MM.R, MM.R, -MM.R, 1, 6000);
   MM.cam.layers.enable(1);
@@ -342,6 +352,15 @@ function initMinimap() {
     MM.car.add(m);
   }
   v3.scene.add(MM.car);
+  minimapZoom(1);
+  document.getElementById("v3-minimap").addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      minimapZoom(e.deltaY > 0 ? 1.2 : 1 / 1.2);
+    },
+    { passive: false }
+  );
   document.getElementById("v3-minimap").onclick = (e) => {
     // a click goes there: the point under it, on the road near it
     const r = e.currentTarget.getBoundingClientRect();
@@ -389,7 +408,7 @@ function showMinimap() {
   frame.style.width = frame.style.height = `${MM.size}px`;
   const b = document.getElementById("v3-mm");
   b.classList.toggle("on", MM.on);
-  b.title = `The minimap (the way ahead up; a click on it goes there): ${MM.on ? "on" : "off"}`;
+  b.title = `The minimap (the way ahead up; the wheel zooms it, a click on it goes there): ${MM.on ? "on" : "off"}`;
 }
 
 // --- driving along the centre line ---
