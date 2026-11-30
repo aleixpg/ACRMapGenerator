@@ -1818,9 +1818,11 @@ async function revertStage() {
 
 async function afterSave(r, what) {
   const name = state.stage && shown(state.stage); // a renamed stage is found by its new name
+  const view = { center: map.getCenter(), zoom: map.getZoom() }; // the map stays where it was
   await openFile(r.file);
   const o = name && state.outlines.find((x) => x.label === name);
   if (o) await selectStage(o);
+  map.setView(view.center, view.zoom, { animate: false });
   setStatus(`${what} ${r.path}` + (r.backup ? ` (the file as it was: ${r.backup})` : ""));
 }
 

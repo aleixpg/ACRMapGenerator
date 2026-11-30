@@ -22,6 +22,7 @@ def main() -> None:
         "ACR Map Generator", str(WEB / "index.html"), js_api=api, width=1400, height=900, min_size=(900, 600)
     )
     api._window = window
+    window.events.closing += lambda: confirm_close(api)
     clear_web_cache(storage_dir())
     webview.start(
         http_server=True,
@@ -30,6 +31,37 @@ def main() -> None:
         private_mode=False,  # keeps per-viewer settings (panel width) between runs
         storage_path=str(storage_dir()),  # the app's own browser data: not shared with other WebView2 windows
     )
+
+
+def confirm_close(api) -> bool:
+    """On closing: ask first while a build runs (it stops where it is; what it fetched so far stays, and the next
+    Update goes on from there) or while edits are not saved. False keeps the window open."""
+    job = getattr(api, "_job", None)
+    running = bool(job and job.running)
+    session = getattr(api, "_session", None)
+    edited = bool(session and session.edited)
+    if not running and not edited:
+        return True
+    lines = []
+    if running:
+        lines.append(
+            "A build is running. Closing stops it where it is: what it fetched so far is kept, and the next Update"
+            " goes on from there."
+        )
+    if edited:
+        lines.append(f"Edits not saved to the route file: {', '.join(session.edited)}.")
+    lines.append("Close anyway?")
+    return ask("ACR Map Generator", "\n\n".join(lines))
+
+
+def ask(title: str, text: str) -> bool:
+    """OK / Cancel, as a native message box (Windows); elsewhere always OK."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+
+    MB_OKCANCEL, MB_ICONWARNING, MB_TOPMOST, IDOK = 0x1, 0x30, 0x40000, 1
+    return ctypes.windll.user32.MessageBoxW(None, text, title, MB_OKCANCEL | MB_ICONWARNING | MB_TOPMOST) == IDOK
 
 
 def storage_dir() -> Path:

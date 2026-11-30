@@ -173,6 +173,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Downloads stopped half-way leave nothing broken: terrain, canopy and imagery tiles are written beside the file
+  and swapped in whole (the point cloud cache already was). GUI: closing the window while a build runs or with
+  unsaved edits asks first. Saving keeps the map where it was (it zoomed out to the whole file).
 - The fine terrain (corridor) and the canopy are fetched 25 m around the side roads too (the point cloud already
   was), so long side roads (zones) can be measured and seen; the junctions step runs before them (#20).
 - GUI start: a web cache folder another window still has open is left whole instead of half deleted (that

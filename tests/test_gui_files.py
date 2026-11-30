@@ -39,3 +39,17 @@ def test_clear_web_cache_keeps_settings(tmp_path):
     assert not (d / "Cache").exists() and not (d / "Code Cache").exists()
     assert (d / "Local Storage" / "f").exists()
     clear_web_cache(tmp_path / "missing")  # no folder yet: nothing to do
+
+
+def test_closing_asks_only_while_building_or_unsaved(monkeypatch):
+    from types import SimpleNamespace
+
+    from acr_map_generator.gui import app
+
+    asked = []
+    monkeypatch.setattr(app, "ask", lambda title, text: asked.append(text) or False)
+    idle = SimpleNamespace(_job=None, _session=SimpleNamespace(edited=[]))
+    assert app.confirm_close(idle) is True and not asked  # nothing to lose: closes
+    building = SimpleNamespace(_job=SimpleNamespace(running=True), _session=SimpleNamespace(edited=["SS1"]))
+    assert app.confirm_close(building) is False  # the user said Cancel: stays open
+    assert "build is running" in asked[0] and "SS1" in asked[0]
