@@ -342,16 +342,16 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (state.stepNo === 2) {
-    // the build view: B for the background, P to correct the line (pins), hold Space to hide the lines: over the
-    // terrain or the point cloud all of them (the picture stays), in the centre line view the centre line alone
+    // the build view: B for the background, P to correct the line (pins), hold Space to hide the lines: over a
+    // picture (terrain, canopy, point cloud) all of them, in the centre line view the centre line and the side roads
     if (!e.repeat && k === "b") nextBase();
     else if (!e.repeat && k === "l") togglePins();
     else if (!e.repeat && k === "escape" && build.pinEdit) togglePins(false);
     else if (k === " ") {
       e.preventDefault();
       if (!peek) {
-        const pg = peekGroup();
-        if (pg && build.layer.hasLayer(pg)) peek = [[pg, build.layer]];
+        const pg = peekGroups().filter((g) => build.layer.hasLayer(g));
+        if (pg.length) peek = pg.map((g) => [g, build.layer]);
         else peek = map.hasLayer(build.layer) ? [[build.layer, map]] : [];
         peek.forEach(([g, from]) => from.removeLayer(g));
       }
@@ -403,7 +403,7 @@ document.addEventListener("keyup", (e) => {
   if (e.key === " ") e.preventDefault();
   if (e.key === " " && peek) {
     // a group goes back only while its view still shows (a redraw meanwhile draws it anew)
-    for (const [g, from] of peek) if (from === map || (peekGroup() === g && !from.hasLayer(g))) from.addLayer(g);
+    for (const [g, from] of peek) if (from === map || (peekGroups().includes(g) && !from.hasLayer(g))) from.addLayer(g);
     peek = null;
   }
 });

@@ -1329,9 +1329,12 @@ function linesOver(g) {
 }
 const pictureView = () => build.show === "terrain" || build.show === "pointcloud" || build.show === "canopy";
 build.centre = L.layerGroup(); // the centre line view's coloured line and bridges (drawCentre)
-// what holding Space hides in this view: the lines over a picture, the centre line alone, else (null) the whole layer
-function peekGroup() {
-  return pictureView() ? build.lines : build.show === "centreline" ? build.centre : null;
+// what holding Space hides in this view: the lines over a picture; the centre line and the side roads; else
+// (empty) the whole layer
+function peekGroups() {
+  if (pictureView()) return [build.lines];
+  if (build.show === "centreline") return [build.centre, toggles.junctions.group].filter(Boolean);
+  return [];
 }
 
 // --- the canopy: vegetation height along the route, with the stretches the build treats as road under trees ---
