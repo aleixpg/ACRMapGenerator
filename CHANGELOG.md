@@ -9,8 +9,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- App, Save: the route file as first opened is kept as `<name>-original.kml` (was `<name>.kml.bak`; an earlier
-  .bak becomes it), as the route's line now becomes the built centre line.
 - App: after a build, and after each hand edit of the centre line in step 2, the stage's line in the route (step 1;
   the KML on Save) becomes the built centre line, simplified (0.5 m). The stage file does not change with it, so
   nothing needs building again.
