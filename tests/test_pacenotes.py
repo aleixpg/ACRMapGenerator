@@ -135,7 +135,7 @@ def test_words_after_a_corner_and_a_moved_call():
         ]
         if t["kind"] == "corner"
     ]
-    assert toks[0]["extras"] == ["AtJunction", "Tightens"]  # in order, the game's own words
+    assert toks[0]["extras"] == ["Tightens", "AtJunction"]  # the game's order: the corner's shape first
     with pytest.raises(ValidationError):
         PacenoteEdit(at=(3.0, 44.0), extras=["Banana"])
     # a moved call: removed where it was found, added where it was dropped, with its grade
@@ -315,3 +315,18 @@ def test_the_link_to_the_next_corner_can_be_chosen():
     assert second["call"] == 1 and second["subcall"] == 2 and second["link"] == "and"
     apart = make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=[{"xy": xy, "link_next": "none", "index": 0}])
     assert [tk for tk in apart["tokens"] if tk["kind"] == "corner"][1]["call"] == 2
+
+
+def test_words_go_where_the_game_says_them():
+    from acr_map_generator.export.pacenotes import _words, call_label
+
+    w = _words(["Opens", "SlowDown", "Brake", "Caution"])
+    assert w == {"pre": ["Caution", "Brake"], "extras": ["Opens", "SlowDown"]}
+    tok = {"kind": "corner", "severity": "hairpin", "direction": "left", "modifiers": ["dont_cut"], **w}
+    assert call_label(tok) == "Caution Brake HPL Opens DC SlowDown"
+
+
+def test_every_grade_is_listed_once_in_order():
+    from acr_map_generator.core.pacenote_words import GRADE_ORDER, GRADES
+
+    assert sorted(GRADE_ORDER) == sorted(GRADES) and GRADE_ORDER[:3] == ("flat", "kink", "6")

@@ -124,6 +124,7 @@ Ignored by the build (kept for our own use): `structures`, `links`, `validation`
 | `kind` | `corner`, `distance` or `finish` |
 | `direction`, `severity` | corners: `left` / `right`; `"6"` (fastest) … `"1"`, `"square"`, `"hairpin"` |
 | `distance_call_m` | distances: the spoken distance (20 / 30 become "And", 40+ become DistNN) |
+| `pre` | corners, optional: words the co-driver says before the corner (`Caution`, `Brake`, `HeavyBrake`, `Handbrake`, as in the game's own stages); `extras` then holds the words after it, the corner's shape first. Not mapped by the builder yet |
 | `link` | corners, optional: the conjunction chosen for this corner after the one before it in its call (`into` / `and`); the builder says it instead of its own rule (`[conjunction]` in `config/pacenote-map.toml`) |
 | `modifiers` | optional, after the corner in this order: `plus` / `minus`, then a cut (`dont_cut`, `cut`, `small_cut`, `big_cut`, `cut_in`); the builder's `config/pacenote-map.toml` maps them |
 | `distance_m` | optional, metres from the start line (report only) |

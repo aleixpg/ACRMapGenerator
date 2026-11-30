@@ -34,6 +34,12 @@ GRADES: dict[str, tuple[str, str, str, bool]] = {
     "chicane": ("Chic", "{dir} chicane", "{Dir}Chicane", True),
     "chicane_entry": ("ChicIn", "{dir} chicane entry", "{Dir}ChicaneEntry", True),
 }
+# the order the app lists them in: gentlest to tightest, then sudden, then the special ones (a JSON object with "1".."6"
+# keys loses its order in the page, so the list goes with it)
+GRADE_ORDER = (
+    "flat", "kink", "6", "5", "4", "3", "2", "1", "square", "open_hairpin", "hairpin", "acute_hairpin", "sudden",
+    "kinks", "kinks_starting", "left_right", "right_left", "chicane", "chicane_entry",
+)  # fmt: skip
 SPECIAL_GRADES = ("kinks", "kinks_starting", "left_right", "right_left", "chicane", "chicane_entry")
 
 # Cut (one per corner, after its shape): value -> (label, spoken, game token)
@@ -224,6 +230,23 @@ PACENOTE_WORDS: dict[str, tuple[str, ...]] = {
 ALL_WORDS: frozenset[str] = frozenset(w for ws in PACENOTE_WORDS.values() for w in ws)
 # words that used to be in the lists: the cut ones have their own choice now; the others were a fragment ("Dont") or
 # have no recording ("Pole", "AroundPole": only "Poles" / "AroundPoles" are recorded)
+# Where the game says a word (its own stages: Caution 114 before the corner / 14 after, Brake 78 / 42, every other
+# word after): these before the corner, the rest after it, the corner's shape (TurnDetails) first, then the cut,
+# then the others in the order they were chosen ("caution, brake, hairpin left, opens, don't cut, slow down"). The
+# ones before go in this order.
+PRE_WORDS = ("Caution", "Brake", "HeavyBrake", "Handbrake")
+
+
+def order_words(words: list[str]) -> tuple[list[str], list[str], list[str]]:
+    """The words of a corner as the game says them: (before it, its shape after it, the others after the cut)."""
+    turn = set(PACENOTE_WORDS["TurnDetails"])
+    return (
+        sorted((w for w in words if w in PRE_WORDS), key=PRE_WORDS.index),  # "caution, brake" (18 times in the game)
+        [w for w in words if w in turn],
+        [w for w in words if w not in PRE_WORDS and w not in turn],
+    )
+
+
 MOVED_WORDS = {"DontCut": "dont_cut", "Cut": "cut", "SmallCut": "small_cut", "BigCut": "big_cut", "CutIn": "cut_in"}
 DROPPED_WORDS = frozenset({"Dont", "Pole", "AroundPole"})
 

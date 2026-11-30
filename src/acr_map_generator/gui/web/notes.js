@@ -34,9 +34,11 @@ const cutLabel = (c) => {
   const k = cutOf(c);
   return k ? ((notes.view && notes.view.cuts && notes.view.cuts[k]) || [k])[0] : "";
 };
+// as the game says it: the warnings before the corner (pre), its shape after it, then the cut, then the other words
+const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words.TurnDetails || []).includes(w));
 const callText = (c) =>
   c.kind === "corner"
-    ? `${gradeSide(c)}${cutLabel(c) ? " " + cutLabel(c) : ""}${(c.extras || []).map((w) => " " + w).join("")}`
+    ? [...(c.pre || []), gradeSide(c), ...(c.extras || []).filter(isTurnWord), cutLabel(c), ...(c.extras || []).filter((w) => !isTurnWord(w))].filter(Boolean).join(" ")
     : c.kind === "distance"
       ? `→ ${c.distance_call_m} m`
       : "finish";
@@ -355,7 +357,8 @@ function sevSelect(value) {
   const special = (notes.view && notes.view.special_grades) || [];
   const corners = el("optgroup", { label: "corner" }),
     more = el("optgroup", { label: "special" });
-  for (const v of Object.keys(grades())) (special.includes(v) ? more : corners).append(el("option", { value: v, textContent: sevName(v), selected: v === value }));
+  const order = (notes.view && notes.view.grade_order) || Object.keys(grades());
+  for (const v of order.filter((g) => grades()[g])) (special.includes(v) ? more : corners).append(el("option", { value: v, textContent: sevName(v), selected: v === value }));
   s.append(corners, more);
   return s;
 }

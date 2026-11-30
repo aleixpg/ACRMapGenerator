@@ -403,6 +403,7 @@ body.notes-drive #v3-hud { right: auto; }
 .v3-call b { font-size: 30px; line-height: 1; }
 .v3-words, .v3-dist { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
 .v3-dist { font-size: 18px; }
+.v3-words.pre { color: #ffcc80; }
 .v3-m { font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }
 .v3-chip { background: var(--panel); color: var(--text); border-radius: 4px; padding: 2px 8px; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
 #v3-minimap { position: absolute; right: 14px; bottom: 72px; border-radius: 10px; cursor: pointer;

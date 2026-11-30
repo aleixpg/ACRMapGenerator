@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Pace notes are said in the game's order: caution and brake before the corner, then the corner, its shape (opens,
+  tightens, long), the cut, and the other words ("caution, brake, hairpin left, opens, don't cut, slow down"),
+  counted in the game's own stages. The grade list goes gentlest to tightest: flat, kink, 6 .. 1, square, open
+  hairpin, hairpin, acute hairpin, sudden, then the special ones.
 - Pace notes: how the next corner follows a call can be chosen in its box (into, and, or a call of its own); the
   builder says the chosen conjunction. Without a choice, linked corners say into or and by the gap (15 m), as
   the builder does. In the game's own stages into, and and separate calls overlap a lot by distance (straight

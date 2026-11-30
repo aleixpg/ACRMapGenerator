@@ -706,7 +706,15 @@ def pacenote_view(stage_id: str) -> dict:
     """The co-driver's calls for the map (the app's step 3): computed from the line the build uses, as the Stage IR
     export does, with the stage file's edits. Each corner with its span (lon, lat), its middle point and the point
     where it is read; the edits themselves (the deleted calls show there)."""
-    from .core.pacenote_words import CUTS, GRADES, PACENOTE_WORDS, PLUS_MINUS, SPECIAL_GRADES
+    from .core.pacenote_words import (
+        CUTS,
+        GRADE_ORDER,
+        GRADES,
+        PACENOTE_WORDS,
+        PLUS_MINUS,
+        PRE_WORDS,
+        SPECIAL_GRADES,
+    )
     from .core.placement import PlacementError, place_timing
     from .core.stage import PacenoteEdit
     from .export import stage_ir as ir
@@ -795,6 +803,8 @@ def pacenote_view(stage_id: str) -> dict:
         # the grades (value: [label, spoken, game token, has a side]), cuts and plus / minus, as the game has them
         "grades": GRADES,
         "special_grades": SPECIAL_GRADES,
+        "grade_order": GRADE_ORDER,
+        "pre_words": PRE_WORDS,
         "cuts": CUTS,
         "plus_minus": PLUS_MINUS,
         "surfaces": surfaces,
