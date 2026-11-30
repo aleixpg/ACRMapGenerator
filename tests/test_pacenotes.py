@@ -134,3 +134,13 @@ def test_words_after_a_corner_and_a_moved_call():
     moved = [{"xy": bend, "delete": True}, {"xy": (200.0, 0.0), "add": True, "severity": "3", "direction": "left"}]
     toks = [t for t in make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=moved)["tokens"] if t["kind"] == "corner"]
     assert [(t["severity"], round(t["corner_start_m"])) for t in toks] == [("3", 190)]
+
+
+def test_a_call_added_by_hand_gets_the_bend_there():
+    from acr_map_generator.export.pacenotes import guess_corner
+
+    plan, s = _bend_road()
+    g = guess_corner(plan, s, (421.0, 9.0))  # on the 90° left bend, radius 30 m
+    assert g["direction"] == "left" and 40 <= g["angle"] <= 100 and g["severity"] in ("2", "3")
+    mirrored = plan * [1, -1]  # the same road turning right
+    assert guess_corner(mirrored, s, (421.0, -9.0))["direction"] == "right"

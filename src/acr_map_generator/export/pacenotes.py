@@ -108,6 +108,34 @@ def find_corners(plan: np.ndarray, s: np.ndarray, i0: int, i1: int) -> list[tupl
     return out
 
 
+GUESS_HALF = 20.0  # m either side of a point: the bend that guesses a new call's direction and grade
+
+
+def guess_corner(plan: np.ndarray, s: np.ndarray, xy: tuple[float, float]) -> dict:
+    """The bend of the road at a point (a call added by hand): direction from the heading change over GUESS_HALF m
+    either side, grade as the detection would give it (severity()), the turn and the tightest radius there."""
+    t = np.arange(0.0, s[-1] + 1e-6, STEP_M)
+    p = _smooth(np.column_stack([np.interp(t, s, plan[:, 0]), np.interp(t, s, plan[:, 1])]), SMOOTH_M / STEP_M)
+    k = int(np.argmin(np.hypot(p[:, 0] - xy[0], p[:, 1] - xy[1])))
+    h = int(round(GUESS_HALF / STEP_M))
+    a, b = max(k - h, 1), min(k + h, len(t) - 2)
+    head = np.unwrap(np.arctan2(np.gradient(p[:, 1]), np.gradient(p[:, 0])))
+    turn = float(np.degrees(head[b] - head[a]))
+    w = max(1, int(round(WINDOW_M / STEP_M)))
+    radii = [
+        (t[min(i + w, len(t) - 1)] - t[max(i - w, 0)])
+        / max(abs(head[min(i + w, len(t) - 1)] - head[max(i - w, 0)]), 1e-6)
+        for i in range(a, b + 1)
+    ]
+    rmin = float(min(radii)) if radii else 1e6
+    return {
+        "direction": "left" if turn > 0 else "right",
+        "severity": severity(turn, rmin),
+        "angle": int(round(abs(turn))),
+        "min_radius_m": round(min(rmin, 9999.0), 1),
+    }
+
+
 def apply_edits(corners: list, t: np.ndarray, p: np.ndarray, edits: list[dict]) -> list:
     """Hand edits (dicts with "xy" in the plan's frame, and severity / direction / dont_cut / delete) on the detected
     corners: each goes to the corner whose span [start, end] along the road is nearest its point (within EDIT_SNAP).

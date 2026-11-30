@@ -768,6 +768,20 @@ def pacenote_view(stage_id: str) -> dict:
     }
 
 
+def pacenote_guess(stage_id: str, lonlat: tuple[float, float]) -> dict:
+    """The bend of the line the build uses at a point: a new call's direction and grade (export/pacenotes.guess_corner)."""
+    from .export.pacenotes import guess_corner
+
+    st = load_stage(stage_id)
+    path = manifest.layer_path(st.area, "centreline")
+    if path is None or not path.exists():
+        return {}
+    cl = np.array(json.loads(path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"], dtype=float)
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+    x, y = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True).transform(*lonlat)
+    return guess_corner(cl[:, :2], s, (float(x), float(y)))
+
+
 def set_pacenote_edits(stage_id: str, edits: list[dict]) -> Path:
     """Write the stage file's [[pacenotes.edits]] (each {at: [lon, lat], severity?, direction?, dont_cut?, delete?,
     add?}); the next Stage IR export applies them."""

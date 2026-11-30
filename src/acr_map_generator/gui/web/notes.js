@@ -293,9 +293,14 @@ function wordsPicker(chosen, onChange) {
   return el("div", { className: "note-words-box" }, chips, pick);
 }
 
-notes.addPopup = function (latlng) {
-  const sev = sevSelect("4"),
-    dir = dirSelect("left");
+notes.addPopup = async function (latlng) {
+  // the road's bend there sets the direction and the grade (they can be changed)
+  let g = {};
+  try {
+    g = await api("pacenote_guess", state.stage.label, [latlng.lng, latlng.lat]);
+  } catch (_) {}
+  const sev = sevSelect(g.severity || "4"),
+    dir = dirSelect(g.direction || "left");
   const add = el("button", { className: "primary", textContent: "Add the call" });
   add.onclick = () => {
     map.closePopup();
@@ -304,7 +309,7 @@ notes.addPopup = function (latlng) {
   const box = el(
     "div",
     { className: "note-popup" },
-    el("div", { className: "muted", textContent: "A call here, where none was found (its corner: 10 m either side)" }),
+    el("div", { className: "muted", textContent: `A call here, where none was found (its corner: 10 m either side)${g.direction ? ` · the road turns ${g.angle}° ${g.direction} here, radius ${g.min_radius_m} m` : ""}` }),
     el("div", { className: "row" }, dir, sev, add)
   );
   L.DomEvent.disableClickPropagation(box);

@@ -422,6 +422,13 @@ class Api:
         return pacenote_view(st.stage_id)
 
     @_safe
+    def pacenote_guess(self, key: str, lonlat: list) -> dict:
+        """A new call's direction and grade from the bend of the road at a point."""
+        from ..builds import pacenote_guess
+
+        return pacenote_guess(self._session.stage(key).stage_id, tuple(lonlat))
+
+    @_safe
     def set_pacenote_edits(self, key: str, edits: list) -> dict:
         """The stage's pace-note edits, written to its stage file; returns the calls again."""
         from ..builds import pacenote_view, set_pacenote_edits
