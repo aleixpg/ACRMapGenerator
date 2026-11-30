@@ -187,7 +187,7 @@ notes.draw = function () {
   for (const c of v.calls) byCall.set(c.call, [...(byCall.get(c.call) || []), c]);
   $("notes-meta").replaceChildren(
     el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
-    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one. Saved in the stage file; Update (step 2) puts them in the game." })
+    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one. Saved at once beside the stage file (.pacenotes.json); Update (step 2) puts them in the game." })
   );
   const surfRows = [...(v.surfaces || [])];
   const rows = [];
@@ -263,7 +263,7 @@ notes.setEdits = async function (edits) {
     if (state.stage !== o) return;
     notes.view = v;
     notes.draw();
-    if (state.stepNo === 3) setStatus(`${shown(o)}: pace notes saved in the stage file · Update (step 2) puts them in the game`);
+    if (state.stepNo === 3) setStatus(`${shown(o)}: pace notes saved (stages/${o.stage_id}.pacenotes.json) · Update (step 2) puts them in the game`);
     refreshStates();
   } catch (e) {
     notes.undo.pop();
