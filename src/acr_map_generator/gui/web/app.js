@@ -706,22 +706,7 @@ function stageNode(o) {
   );
   line.onclick = () => map.fitBounds(L.latLngBounds(o.trace.map(ll)).pad(0.08));
   kids.append(el("li", {}, line));
-  if (o.side_roads) {
-    const sr = o.side_roads;
-    const node = el(
-      "div",
-      { className: "node", title: `sideRoads: ${SIDE_SOURCE[sr.source]}` },
-      el("span", { className: "twisty" }),
-      el("span", { className: "lineicon", style: `background:${SIDE_COLOR}` }),
-      el("span", { className: "name", textContent: `sideRoads · ${sr.roads.length}` }),
-      el("span", { className: "info", textContent: sr.source === "file" ? "" : sr.source === "osm" ? "from OSM" : "edited" })
-    );
-    node.onclick = () => {
-      const pts = sr.roads.flatMap((r) => r.coords.map(ll));
-      if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.1));
-    };
-    kids.append(el("li", {}, node));
-  }
+  if (o.side_roads) kids.append(sideRoadsNode(o));
   const nums = splitNumbers(o.marks);
   o.marks.forEach((m, i) => {
     const what = [m.timing, m.surface].filter(Boolean).join(" + ");
@@ -1124,6 +1109,63 @@ function drawSideRoads(p) {
     });
     L.circleMarker(pts[pts.length - 1], { radius: 3, color: "#1d2228", weight: 1.5, fillColor: SIDE_COLOR, fillOpacity: 1, interactive: false }).addTo(layers.side);
   });
+}
+// the stage's sideRoads folder in the tree: opens like a folder, one item per side road (click: show it on the map;
+// right-click: remove it). Which stages have it open is kept while the tree is redrawn.
+const sideOpen = new Set();
+function sideRoadsNode(o) {
+  const sr = o.side_roads;
+  const li = el("li", { className: sideOpen.has(o.label) ? "" : "collapsed" });
+  const twisty = el("span", { className: "twisty", textContent: sideOpen.has(o.label) ? "▼" : "▶" });
+  const head = el(
+    "div",
+    { className: "node", title: `sideRoads: ${SIDE_SOURCE[sr.source]}` },
+    twisty,
+    el("span", { className: "icon", textContent: "📁" }),
+    el("span", { className: "name", textContent: `sideRoads · ${sr.roads.length}` }),
+    el("span", { className: "info", textContent: sr.source === "file" ? "" : sr.source === "osm" ? "from OSM" : "edited" })
+  );
+  const toggle = () => {
+    li.classList.toggle("collapsed");
+    const open = !li.classList.contains("collapsed");
+    open ? sideOpen.add(o.label) : sideOpen.delete(o.label);
+    twisty.textContent = open ? "▼" : "▶";
+  };
+  twisty.onclick = (e) => {
+    e.stopPropagation();
+    toggle();
+  };
+  head.onclick = () => {
+    toggle();
+    const pts = sr.roads.flatMap((r) => r.coords.map(ll));
+    if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.1));
+  };
+  li.append(head);
+  const items = el("ul");
+  sr.roads.forEach((r, i) => {
+    const m = cumulativeKm(r.coords).at(-1) * 1000;
+    const node = el(
+      "div",
+      { className: "node", title: `${r.name || "(no name)"}: ${m.toFixed(0)} m from the junction to the tape · right-click to remove` },
+      el("span", { className: "twisty" }),
+      el("span", { className: "lineicon", style: `background:${SIDE_COLOR}` }),
+      el("span", { className: "name", textContent: r.name || "(no name)" }),
+      el("span", { className: "info", textContent: `${m.toFixed(0)} m` })
+    );
+    node.onclick = () => {
+      highlight.clearLayers();
+      L.polyline(r.coords.map(ll), { color: "#ffffff", weight: 12, opacity: 0.6, interactive: false }).addTo(highlight);
+      map.fitBounds(L.latLngBounds(r.coords.map(ll)).pad(1.5), { maxZoom: 18 });
+    };
+    node.oncontextmenu = (e) => {
+      e.preventDefault();
+      if (state.stage === o) removeSideRoad(i);
+      else setStatus(`Select ${shown(o)} first to remove its side roads`);
+    };
+    items.append(el("li", {}, node));
+  });
+  li.append(items);
+  return li;
 }
 async function removeSideRoad(i) {
   const o = state.stage,
