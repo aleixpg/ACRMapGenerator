@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Calls are written as the game shows and says them: the grade first, then the side ("2R", "HPL", "SQR"), DC for
+  don't cut; on the map, in the list, in 3D, in the build view, and read aloud as "two right".
 - App step 3: **Drive** (over the map) runs the stage in 3D with the calls: each corner as a strip on the road in its
   grade's colour with a label, the next three calls as roadbook cards over the road (visual pace notes; linked
   corners show "into", the call being read is lit), the co-driver's voice if wanted (Windows voices through the app,

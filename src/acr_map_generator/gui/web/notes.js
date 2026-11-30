@@ -14,9 +14,12 @@ const notes = {
 const SEV_COLORS = { 1: "#d32f2f", 2: "#f4511e", 3: "#fb8c00", 4: "#fdd835", 5: "#9ccc65", 6: "#43a047", hairpin: "#8e24aa", square: "#5e35b1" };
 const SEV_ORDER = ["6", "5", "4", "3", "2", "1", "square", "hairpin"];
 const sevLabel = (s) => ({ hairpin: "HP", square: "SQ" })[s] || s;
+// a corner as the game shows it: the grade first, then the side ("2R", "HPL"); DC for don't cut
+const gradeSide = (c) => `${sevLabel(c.severity)}${c.direction === "left" ? "L" : "R"}`;
+const isDC = (c) => !!(c.modifiers && c.modifiers.includes("dont_cut"));
 const callText = (c) =>
   c.kind === "corner"
-    ? `${c.direction === "left" ? "L" : "R"}${sevLabel(c.severity)}${c.modifiers && c.modifiers.includes("dont_cut") ? " don't cut" : ""}${(c.extras || []).map((w) => " " + w).join("")}`
+    ? `${gradeSide(c)}${isDC(c) ? " DC" : ""}${(c.extras || []).map((w) => " " + w).join("")}`
     : c.kind === "distance"
       ? `→ ${c.distance_call_m} m`
       : "finish";
@@ -205,7 +208,7 @@ notes.draw = function () {
     const color = SEV_COLORS[c.severity] || "#90a4ae";
     L.polyline(c.coords.map(ll), { color: "#1d2228", weight: 11, opacity: 0.8, interactive: false }).addTo(notes.layer);
     const seg = L.polyline(c.coords.map(ll), { color, weight: 7, opacity: 1 }).addTo(notes.layer);
-    const short = `${c.direction === "left" ? "L" : "R"}${sevLabel(c.severity)}${c.modifiers && c.modifiers.includes("dont_cut") ? "!" : ""}${c.extras && c.extras.length ? "+" : ""}`;
+    const short = `${gradeSide(c)}${isDC(c) ? " DC" : ""}${c.extras && c.extras.length ? "+" : ""}`;
     const mark = L.marker(ll(c.mid), {
       draggable: true,
       icon: L.divIcon({ className: `note-label${c.edited ? " edited" : ""}`, html: short, iconSize: null }),
@@ -272,7 +275,7 @@ notes.draw = function () {
     notes.draw(); // the map's tags and the list's surface rows
   };
   $("legend").replaceChildren(
-    el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · ! don't cut · + words after it · a removed call comes back with a click on the road there" }),
+    el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · DC: don't cut · + words after it · a removed call comes back with a click on the road there" }),
     ...SEV_ORDER.map((s) => sw(SEV_COLORS[s], { hairpin: "hairpin", square: "square" }[s] || s)),
     el("div", { className: "legend-sep" }),
     el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" }))
@@ -374,7 +377,7 @@ notes.editBox = function (c, close, reopen) {
     "div",
     { className: "note-popup" },
     el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · turns ${c.angle}°${c.min_radius_m ? `, radius ${c.min_radius_m} m` : ""}${c.added ? " · added by hand" : c.edited ? " · changed by hand" : ""}` }),
-    el("div", { className: "row" }, dir, sev, el("label", {}, cut, " don't cut")),
+    el("div", { className: "row" }, sev, dir, el("label", { title: "don't cut" }, cut, " DC")),
     words,
     el("div", { className: "row" }, remove, mine && !c.added ? back : "")
   );
@@ -505,7 +508,7 @@ notes.addBox = async function (lonlat, close) {
     { className: "note-popup" },
     back ? el("div", { className: "row" }, back) : "",
     el("div", { className: "muted", textContent: `A call here, where none was found (its corner: 10 m either side)${g.direction ? ` · the road turns ${g.angle}° ${g.direction} here, radius ${g.min_radius_m} m` : ""}` }),
-    el("div", { className: "row" }, dir, sev, add)
+    el("div", { className: "row" }, sev, dir, add)
   );
 };
 

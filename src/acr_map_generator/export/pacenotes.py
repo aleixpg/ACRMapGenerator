@@ -243,10 +243,23 @@ def make_pacenotes(
     }
 
 
+def call_label(tok: dict) -> str:
+    """A corner as the game shows it: the grade first, then the side ("2R", "HPL", "SQR"), then DC for don't cut and
+    the words after it. Other tokens: the distance, or the kind."""
+    if tok["kind"] == "corner":
+        grade = {"hairpin": "HP", "square": "SQ"}.get(tok["severity"], tok["severity"])
+        side = "L" if tok["direction"] == "left" else "R"
+        dc = ["DC"] if "dont_cut" in tok.get("modifiers", []) else []
+        return " ".join([f"{grade}{side}", *dc, *tok.get("extras", [])])
+    if tok["kind"] == "distance":
+        return str(int(tok["distance_call_m"]))
+    return tok["kind"]
+
+
 def summary(p: dict) -> str:
     kinds: dict[str, int] = {}
     for tok in p["tokens"]:
-        key = f"{tok['direction']}{tok['severity']}" if tok["kind"] == "corner" else tok["kind"]
+        key = call_label({**tok, "modifiers": [], "extras": []}) if tok["kind"] == "corner" else tok["kind"]
         kinds[key] = kinds.get(key, 0) + 1
     calls = len({tok["call"] for tok in p["tokens"]})
     linked = sum(1 for tok in p["tokens"] if tok["kind"] == "corner" and tok["subcall"] > 1)

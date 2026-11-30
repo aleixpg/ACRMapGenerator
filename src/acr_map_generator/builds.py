@@ -483,19 +483,15 @@ def ir_view(stage_id: str, variant: str | None = None) -> dict:
     for x in steep:
         x["coords"] = along(x["from"], x["to"])
 
-    # pacenote calls: the tokens of one call read together ("4 right 110")
+    # pacenote calls: the tokens of one call read together ("4R DC 110"), as the game shows them
+    from .export.pacenotes import call_label
+
     calls: dict[int, dict] = {}
     for t in j.get("pacenotes", {}).get("tokens", []):
         c = calls.setdefault(
             t["call"], {"call": t["call"], "gate_distance": t["gate_distance"], "words": [], "kinds": []}
         )
-        if t["kind"] == "corner":
-            word = " ".join([*t.get("modifiers", []), f"{t['severity']} {t['direction']}"])
-        elif t["kind"] == "distance":
-            word = str(int(t["distance_call_m"]))
-        else:
-            word = t["kind"]
-        c["words"].append(word)
+        c["words"].append(call_label(t))
         c["kinds"].append(t["kind"])
     for c in calls.values():
         c["text"] = " ".join(c.pop("words"))

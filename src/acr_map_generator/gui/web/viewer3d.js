@@ -606,7 +606,7 @@ function applyNotes() {
       wide.layers.set(1);
       wide.renderOrder = 5;
       N.group.add(wide);
-      const label = sprite(`${c.direction === "left" ? "L" : "R"}${sevText(c.severity)}${(c.modifiers || []).includes("dont_cut") ? "!" : ""}`, SEV_COLORS[c.severity]);
+      const label = sprite(`${sevText(c.severity)}${c.direction === "left" ? "L" : "R"}${(c.modifiers || []).includes("dont_cut") ? " DC" : ""}`, SEV_COLORS[c.severity]);
       label.position.copy(pointAt(x.s0)).add(new THREE.Vector3(0, 3.2, 0));
       label.userData.s = x.s0;
       label.userData.call = c;
@@ -747,7 +747,7 @@ function showCards() {
             a.append(arrow(c.direction, c.severity), el("b", { textContent: sevText(c.severity) }));
             a.oncontextmenu = open(c);
             card.append(a);
-            const extra = [...((c.modifiers || []).includes("dont_cut") ? ["don't cut"] : []), ...(c.extras || []).map(words)];
+            const extra = [...((c.modifiers || []).includes("dont_cut") ? ["DC"] : []), ...(c.extras || []).map(words)];
             if (extra.length) card.append(el("div", { className: "v3-words", textContent: extra.join(" · ") }));
           } else if (c.kind === "distance") card.append(el("div", { className: "v3-dist", textContent: `${c.distance_call_m}` }));
           else card.append(el("div", { className: "v3-dist", textContent: "FINISH" }));
@@ -789,7 +789,7 @@ function speak(g) {
   g.xs.forEach(({ c }, i) => {
     if (c.kind === "corner") {
       if (i && g.xs[i - 1].c.kind === "corner") parts.push("into");
-      parts.push(`${c.direction} ${sevWord(c.severity)}`);
+      parts.push(`${sevWord(c.severity)} ${c.direction}`); // as the game says it: "two right", "hairpin left"
       if ((c.modifiers || []).includes("dont_cut")) parts.push("don't cut");
       parts.push(...(c.extras || []).map(words));
     } else if (c.kind === "distance") parts.push(`${c.distance_call_m}`);
@@ -978,7 +978,7 @@ function wireHud() {
   pick.onchange = () => {
     localStorage.setItem(VOICE_KEY, pick.value);
     hush();
-    say("left four, don't cut");
+    say("four left, don't cut");
   };
   if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => v3.notes.voice && fillVoices();
 }
