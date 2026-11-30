@@ -103,7 +103,9 @@ def fetch_imagery(stage: Stage) -> Path:
                 todo.append((tier, i, j, f))
     print(f"  imagery: {len(index['tiles'])} tiles ({len(todo)} to download) from {provider.info.id}")
     for k, (tier, i, j, f) in enumerate(todo, 1):
-        (out_dir / f).write_bytes(provider.fetch_jpeg(tier.bounds(i, j), tier.px))
+        part = out_dir / (f + ".part")  # swapped in whole: a stopped build leaves no half tile behind
+        part.write_bytes(provider.fetch_jpeg(tier.bounds(i, j), tier.px))
+        part.replace(out_dir / f)
         if k % 20 == 0 or k == len(todo):
             print(f"    {k}/{len(todo)}")
     path = out_dir / "index.json"
