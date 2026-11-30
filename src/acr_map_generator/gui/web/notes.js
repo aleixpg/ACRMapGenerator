@@ -35,6 +35,8 @@ const cutLabel = (c) => {
   return k ? ((notes.view && notes.view.cuts && notes.view.cuts[k]) || [k])[0] : "";
 };
 // as the game says it: the warnings before the corner (pre), its shape after it, then the cut, then the other words
+// all the words of a corner, as chosen: the edit's own list, else the call's (said before it, and after it)
+const wordsOf = (c, mine) => (mine ? [...(mine.extras || [])] : [...(c.pre || []), ...(c.extras || [])]);
 const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words.TurnDetails || []).includes(w));
 const callText = (c) =>
   c.kind === "corner"
@@ -227,7 +229,7 @@ notes.draw = function () {
     const color = SEV_COLORS[c.severity] || "#90a4ae";
     L.polyline(c.coords.map(ll), { color: "#1d2228", weight: 11, opacity: 0.8, interactive: false }).addTo(notes.layer);
     const seg = L.polyline(c.coords.map(ll), { color, weight: 7, opacity: 1 }).addTo(notes.layer);
-    const short = `${gradeSide(c)}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + cutLabel(c) : ""}${c.extras && c.extras.length ? " …" : ""}`;
+    const short = `${gradeSide(c)}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + cutLabel(c) : ""}${(c.extras && c.extras.length) || (c.pre && c.pre.length) ? " …" : ""}`;
     const mark = L.marker(ll(c.mid), {
       draggable: true,
       icon: L.divIcon({ className: `note-label${c.edited ? " edited" : ""}`, html: short, iconSize: null }),
@@ -403,7 +405,7 @@ notes.editBox = function (c, close, reopen) {
   for (const [val, text] of [["", "next: auto"], ["into", "→ into next"], ["and", "→ and next"], ["none", "next: own call"]]) next.append(el("option", { value: val, textContent: text, selected: val === ((mine && mine.link_next) || "") }));
   next.onchange = () => change({ link_next: next.value || null });
   cut.onchange = () => change({ cut: cut.value || null });
-  const words = wordsPicker([...(c.extras || [])], (extras) => change({ extras }, true));
+  const words = wordsPicker(wordsOf(c, mine), (extras) => change({ extras }, true));
   // the road's radius says this hairpin may be an open (or acute) one: one click makes it so
   let suggest = "";
   if (c.suggest) {
@@ -478,7 +480,8 @@ notes.move = function (c, latlng) {
   if (cutOf(c)) moved.cut = cutOf(c);
   if (pmOf(c)) moved.plus_minus = pmOf(c);
   if (mine && mine.link_next) moved.link_next = mine.link_next;
-  if (c.extras && c.extras.length) moved.extras = [...c.extras];
+  const all = wordsOf(c, mine);
+  if (all.length) moved.extras = all;
   notes.setEdits([...rest, { at: c.mid, delete: true }, moved]); // the removal first: it goes to the found corner
 };
 
