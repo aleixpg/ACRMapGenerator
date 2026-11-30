@@ -429,7 +429,7 @@ notes.move = function (c, latlng) {
 
 // the game's words to add after a corner, one tab per category (and a filter over all of them); a click adds one,
 // the chosen ones show above in order (a click removes one). The game reads them after the corner, in that order.
-const WORD_TABS = { Warnings: "Warnings", TurnDetails: "Turn", RoadDetails: "Road", Landmarks: "Landmarks" };
+const WORD_TABS = { Warnings: "Warnings", TurnDetails: "Turn", RoadDetails: "Road", Landmarks: "Landmarks", Directions: "Go" };
 let wordTab = "Warnings"; // the tab last used
 const wordLabel = (w) => w.replace(/([a-z])([A-Z0-9])/g, "$1 $2");
 function wordsPicker(chosen, onChange) {

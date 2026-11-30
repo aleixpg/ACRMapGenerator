@@ -130,7 +130,6 @@ PACENOTE_WORDS: dict[str, tuple[str, ...]] = {
         "AtJunction",
         "Junction",
         "AfterJunction",
-        "GoStraight",  # straight on at a junction (stock: "And Left5 OverCrest GoStraight")
         "AtTheRoundabout",
         "Roundabout",
         "LogsOutside",
@@ -179,6 +178,12 @@ PACENOTE_WORDS: dict[str, tuple[str, ...]] = {
         "AtTheSign",
         "Sign",
         "AfterTheSign",
+    ),
+    # the way to take at a junction (the game files them under Directions; stock: "And Left5 OverCrest GoStraight")
+    "Directions": (
+        "GoLeft",
+        "GoRight",
+        "GoStraight",
     ),
 }
 ALL_WORDS: frozenset[str] = frozenset(w for ws in PACENOTE_WORDS.values() for w in ws)
