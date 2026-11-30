@@ -349,7 +349,9 @@ class Api:
 
     def _route_changed(self, label: str, opts: dict | None = None) -> bool | None:
         """The route or placemarks were edited since the stage file was written (None: cannot tell, e.g. the route
-        has errors). The import date line is left out of the comparison."""
+        has errors). [source] (the route file's name, the import date, the author) and comment lines are left out of
+        the comparison: the build uses neither, and the file's name (in both) changes when the app saves its copy
+        (<name>.acrmg.kml)."""
         st = self._session.stage(label)
         path = STAGES_DIR / f"{st.stage_id}.toml"
         if not path.exists():
@@ -359,8 +361,11 @@ class Api:
         except Exception:  # noqa: BLE001 - an analysis error shows in step 1
             return None
 
+        from ..process.route_import import replace_blocks
+
         def norm(text: str) -> str:
-            return "".join(ln for ln in text.splitlines(keepends=True) if not ln.startswith("imported = "))
+            kept = replace_blocks(text, {"source": ""}).splitlines()
+            return "\n".join(ln for ln in kept if ln.strip() and not ln.lstrip().startswith("#"))
 
         return norm(now) != norm(path.read_text(encoding="utf-8"))
 
