@@ -793,6 +793,13 @@ function showCards() {
 }
 
 // one call's card (its corners as roadbook arrows, its words, the distance under them); also the map player's
+// a corner's card in its grade's colour, as the game's visual notes paint them (its content black)
+const CARD_COLORS = {
+  flat: "#5fd32f", kink: "#5fd32f", kinks: "#5fd32f", kinks_starting: "#5fd32f", 6: "#4cc72b", 5: "#93d94a",
+  4: "#f2e124", 3: "#f2a43c", 2: "#ef6f35", 1: "#ec3434", square: "#ec3b3b", sudden: "#ec3434",
+  hairpin: "#c9343f", acute_hairpin: "#b32a35", open_hairpin: "#d7454f",
+  left_right: "#f2a43c", right_left: "#f2a43c", chicane: "#f2a43c", chicane_entry: "#f2a43c",
+}; // fmt: skip
 // how the cards write a corner's words: null, the co-driver's words (BRAKE, AT JUNCTION); or the page's notation,
 // {link(c), pre(c), grade(c), post(c)} giving HTML (step 3 sets it from its legend)
 let cardFormat = null;
@@ -800,6 +807,11 @@ function makeCard(calls) {
   const f = cardFormat;
   const g = { xs: calls.map((c) => ({ c })) };
   const card = el("div", { className: "v3-card", title: "Right-click a corner to change it" });
+  const lead = calls.find((c) => c.kind === "corner");
+  if (lead && CARD_COLORS[lead.severity]) {
+    card.classList.add("graded");
+    card.style.background = CARD_COLORS[lead.severity];
+  }
   // a right-click on a corner opens it to change (on the card elsewhere: its first corner)
   const open = (c) => (e) => {
     e.preventDefault();
@@ -829,7 +841,7 @@ function makeCard(calls) {
       if (c.pre && c.pre.length)
         put(f ? el("div", { className: "v3-words pre note", innerHTML: f.pre(c) }) : el("div", { className: "v3-words pre", textContent: c.pre.map(words).join(" · ") }), 1);
       const a = el("div", { className: "v3-call" });
-      a.style.color = SEV_COLORS[c.severity] || "#fff";
+      if (!card.classList.contains("graded")) a.style.color = SEV_COLORS[c.severity] || "#fff";
       // the notation writes the corner (side included) in its grade's colour; the words draw its arrow
       if (f) a.append(el("b", { innerHTML: f.grade(c) }));
       else a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), el("b", { textContent: sevText(c) }));
