@@ -407,6 +407,7 @@ body.notes-drive #v3-legend { display: none; }
 #notes-switch button + button { border-left: 1px solid var(--line); }
 #notes-switch button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
 body.notes-drive #v3-hud { right: auto; }
+body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none; } /* the Map | 3D | Drive switch does it */
 /* each card as tall as its calls (not the tallest one's), below the Map / Drive switch; grown cards grow downwards */
 #v3-notes { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); display: flex; align-items: flex-start; gap: 10px; pointer-events: none; }
 #v3-notes .v3-card { transform-origin: top center; }

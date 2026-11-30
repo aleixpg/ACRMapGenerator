@@ -737,11 +737,20 @@ new ResizeObserver(() => {
   if (state.stepNo === 3 && notes.view && notes.view.built) notes.timeline();
 }).observe($("map-wrap"));
 
-notes.setDrive = function (on) {
+// the view of step 3: "map", "3d" (the stage from above, orbiting) or "drive"; notes.drive: a 3D one shows
+notes.mode = "map";
+notes.setDrive = (on) => notes.setMode(on ? "drive" : "map");
+notes.markMode = () => {
+  for (const b of document.querySelectorAll("#notes-switch button")) b.classList.toggle("on", b.dataset.nshow === notes.mode);
+};
+notes.setMode = function (mode) {
   const wasDriving = notes.drive;
-  notes.drive = !!(on && state.stage && window.viewer3d);
+  const in3d = mode !== "map" && !!(state.stage && window.viewer3d);
+  notes.mode = in3d ? mode : "map";
+  notes.markMode();
+  if (in3d && wasDriving) return window.viewer3d.drive(mode === "drive"); // from 3D to the drive, or back
+  notes.drive = in3d;
   document.body.classList.toggle("notes-drive", notes.drive);
-  for (const b of document.querySelectorAll("#notes-switch button")) b.classList.toggle("on", (b.dataset.nshow === "drive") === notes.drive);
   $("map").style.visibility = notes.drive ? "hidden" : "";
   $("v3-recce").hidden = !notes.drive;
   if (notes.drive) {
@@ -766,13 +775,19 @@ notes.show3d = async function () {
   const o = state.stage;
   if (!o || !window.viewer3d) return;
   const from = notes.mapSpot(); // the map zoomed in on a place: the drive starts there
+  const want = notes.mode; // loading the scene resets the 3D view to orbiting: what was asked comes after
   window.viewer3d.onCall = (c) => notes.recceCall(c); // a click on a corner's label opens it
   window.viewer3d.onMove = (m) => notes.timelineCar && notes.timelineCar(m); // the car on the timeline
   window.viewer3d.setNotes(notes.view);
+  window.viewer3d.onMode = (m) => {
+    if (!notes.drive) return;
+    notes.mode = m; // the 3D view's own Orbit / Drive
+    notes.markMode();
+  };
   await window.viewer3d.show(o.label);
   if (!notes.drive || state.stage !== o) return;
-  window.viewer3d.drive(true);
   if (from) window.viewer3d.goTo(from);
+  if (notes.mode !== "map") window.viewer3d.drive(want === "drive");
 };
 // the point of the line (Stage IR x, z) nearest the map's centre, when the map is zoomed in (15+) on the road
 // (within 300 m of it); else null
@@ -841,6 +856,6 @@ notes.closeRecce = function () {
   $("v3-recce-box").replaceChildren();
 };
 window.addEventListener("pywebviewready", () => {
-  for (const b of document.querySelectorAll("#notes-switch button")) b.onclick = () => notes.setDrive(b.dataset.nshow === "drive");
+  for (const b of document.querySelectorAll("#notes-switch button")) b.onclick = () => notes.setMode(b.dataset.nshow);
   $("v3-recce").onclick = () => notes.recce();
 });

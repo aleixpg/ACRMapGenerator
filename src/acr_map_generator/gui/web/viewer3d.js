@@ -446,6 +446,7 @@ function setDrive(on) {
   document.getElementById("v3-mode-orbit").classList.toggle("on", !v3.drive.on);
   document.getElementById("v3-mode-drive").classList.toggle("on", v3.drive.on);
   document.getElementById("v3-bar").hidden = !v3.drive.on;
+  if (window.viewer3d && window.viewer3d.onMode) window.viewer3d.onMode(v3.drive.on ? "drive" : "3d");
   showMinimap();
   if (v3.drive.on) placeDriver();
   else {
@@ -1134,6 +1135,13 @@ function goToM(m) {
   v3.drive.s = Math.max(0, Math.min(v3.line.s[v3.line.s.length - 1], m + (v3.notes.shift || 0)));
   v3.drive.v = 0;
   if (v3.drive.on) placeDriver();
+  else if (v3.controls) {
+    // orbiting: the view moves over there, at the same distance
+    const shift = pointAt(v3.drive.s).sub(v3.controls.target);
+    v3.controls.target.add(shift);
+    v3.camera.position.add(shift);
+    v3.controls.update();
+  }
 }
 
 function step(d) {

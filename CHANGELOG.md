@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 3: Map | 3D | Drive: 3D shows the stage from above with every call on the road (orbit with the mouse);
+  the timeline moves the view there; Space starts driving from where it looks.
 - App step 3: a timeline under the map and the drive: the stage's height from start to finish with its calls (in their
   grade's colour), the surfaces, start and finish, and the car while driving; move over it to see the place, click
   to go there. Crests and dips before a corner show at a glance.
