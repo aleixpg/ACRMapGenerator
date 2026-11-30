@@ -62,10 +62,15 @@ const NOTE_LENGTH = { short: "Sh", long: "Lg", very_long: "VLg" };
 const NOTE_PRE = { Caution: "!", Brake: sup("Brake"), HeavyBrake: sup("HvyBrake"), Handbrake: sup("Hbrake") };
 // short forms where the word is long or its initial would clash (KL is a kink left, so keep left is KpL)
 const NOTE_WORD = { KeepLeft: "KpL", KeepRight: "KpR", KeepMiddle: "KpM", KeepIn: "KpIn", KeepOut: "KpOut", Caution: "!", DontCut: "DC", Slippery: "Slpy", Narrows: "Nrw", Widens: "Wdn", Hidden: "Hid", Blind: "Blnd", Late: "late" };
+// the place or thing a word names, short (Junction: Jct), after @ (at), / (over, into, through) or alone
+const NOTE_THING = { Junction: "Jct", Crossroad: "Xrd", Roundabout: "Rbt", Bridge: "Br", Tunnel: "Tnl", Water: "Wtr", Crest: "Cr", BigCrest: "BigCr", SmallCrest: "SmCr", FlatCrest: "FlCr", Jump: "Jmp", BigJump: "BigJmp", JumpSmall: "SmJmp", JumpBig: "BigJmp", JumpMaybe: "Jmp?", Bump: "Bmp", Bumps: "Bmps", Dip: "Dip", Gate: "Gate", Sign: "Sign", Signs: "Signs", House: "House", Tyres: "Tyres", Rail: "Rail", Barrel: "Barrel", Bale: "Bale", Poles: "Poles" };
+const thing = (t) => NOTE_THING[t] || NOTE_THING[t.replace(/^The/, "")] || wordLabel(t);
 const noteWord = (w) => {
   if (NOTE_WORD[w]) return sup(NOTE_WORD[w]);
-  if (/^At(The)?[A-Z]/.test(w)) return sup("@" + w.replace(/^At(The)?/, ""));
-  if (/^(Over|Into|Through)[A-Z]/.test(w)) return sub("/" + w.replace(/^(Over|Into|Through)/, ""));
+  if (/^At(The)?[A-Z]/.test(w)) return sup("@" + thing(w.replace(/^At(The)?/, "")));
+  if (/^After(The)?[A-Z]/.test(w)) return sup("after " + thing(w.replace(/^After(The)?/, "")));
+  if (/^(Over|Into|Through)[A-Z]/.test(w)) return sub("/" + thing(w.replace(/^(Over|Into|Through)/, "")));
+  if (NOTE_THING[w]) return sup(NOTE_THING[w]);
   return sup(wordLabel(w));
 };
 // one corner in the note style, as HTML
