@@ -1303,12 +1303,4 @@ window.addEventListener("pywebviewready", () => {
   };
   $("np-voice-pick").onchange = () => window.viewer3d && window.viewer3d.pickVoice($("np-voice-pick").value);
   notes.voiceShow();
-  $("export-kml").onclick = async () => {
-    try {
-      const r = await api("export_kml");
-      if (r) setStatus(`${r.stages} built stage${r.stages > 1 ? "s" : ""} written to ${r.path}`);
-    } catch (e) {
-      reportError(e.message);
-    }
-  };
 });

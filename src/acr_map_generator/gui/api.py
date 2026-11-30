@@ -274,39 +274,6 @@ class Api:
         return {"path": str(path), "from": str(s.trace_file) if first else None, "file": self._file_info()}
 
     @_safe
-    def export_kml(self) -> dict | None:
-        """The built stages of the file as a new KML (their refined centre lines, start, finish and calls), where the
-        user chooses; the route file stays as it is."""
-        import webview
-
-        from ..builds import stage_for_kml
-        from ..export.kml import write_stages_kml
-
-        s = self._session
-        stages = [
-            x
-            for st in s.stages
-            if (STAGES_DIR / f"{st.stage_id}.toml").exists()
-            for x in [stage_for_kml(st.stage_id, st.label)]
-            if x
-        ]
-        if not stages:
-            return {"error": "No stage is built yet: build one in step 2 first."}
-        chosen = self._window.create_file_dialog(
-            webview.FileDialog.SAVE,
-            directory=str(s.trace_file.parent),
-            save_filename=f"{s.trace_file.stem} (built).kml",
-            file_types=("KML (*.kml)",),
-        )
-        if not chosen:
-            return None
-        path = chosen if isinstance(chosen, str) else chosen[0]
-        if not path.lower().endswith(".kml"):
-            path += ".kml"
-        out = write_stages_kml(path, f"{s.location.get('name') or s.trace_file.stem} (built)", stages)
-        return {"path": str(out), "stages": len(stages)}
-
-    @_safe
     def save_as(self) -> dict | None:
         """The route file with the edits as a new file chosen by the user; the window then works on it."""
         import webview

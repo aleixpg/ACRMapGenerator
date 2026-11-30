@@ -833,22 +833,6 @@ def _ir_origin(st) -> tuple[float, float] | None:
     return None
 
 
-def stage_for_kml(stage_id: str, name: str) -> dict | None:
-    """A built stage for export/kml.py: its refined centre line, start, finish and calls (lon, lat); None if not
-    built."""
-    from .export.pacenotes import call_label
-
-    v = pacenote_view(stage_id)
-    if not v.get("built") or v.get("error"):
-        return None
-    calls = [
-        {"label": call_label(c), "at": c["mid"], "severity": c.get("severity")}
-        for c in v["calls"]
-        if c["kind"] in ("corner", "note")
-    ]
-    return {"name": name, "line": v["line"], "start": v["start"], "finish": v["finish"], "calls": calls}
-
-
 ROUTE_LINE_TOL_M = 0.5  # m: how far the route line made from the built centre line may stray from it
 
 
