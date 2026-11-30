@@ -226,13 +226,6 @@ notes.draw = function () {
     mapBadge({ lat: r.at[1], lon: r.at[0], surface: r.surface }, null, { title: `${r.surface} from here (${km(r.from_m / 1000)})` }).addTo(notes.surfLayer);
   }
   if (showSurf) notes.surfLayer.addTo(notes.layer);
-  // removed calls stay visible where they were, to bring back
-  for (const ed of v.edits.filter((e) => e.delete)) {
-    L.marker(ll(ed.at), { icon: L.divIcon({ className: "note-label removed", html: "✕", iconSize: null }) })
-      .bindTooltip("a call removed by hand: click to bring it back", { sticky: true })
-      .on("click", () => notes.setEdits(v.edits.filter((x) => x.index !== ed.index)))
-      .addTo(notes.layer);
-  }
   // the list, call by call in driving order
   const byCall = new Map();
   for (const c of v.calls) byCall.set(c.call, [...(byCall.get(c.call) || []), c]);
@@ -279,7 +272,7 @@ notes.draw = function () {
     notes.draw(); // the map's tags and the list's surface rows
   };
   $("legend").replaceChildren(
-    el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · ✕: removed · ! don't cut · + words after it" }),
+    el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · ! don't cut · + words after it · a removed call comes back with a click on the road there" }),
     ...SEV_ORDER.map((s) => sw(SEV_COLORS[s], { hairpin: "hairpin", square: "square" }[s] || s)),
     el("div", { className: "legend-sep" }),
     el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" }))
@@ -496,9 +489,21 @@ notes.addBox = async function (lonlat, close) {
     close();
     notes.setEdits([...notes.view.edits, { at: lonlat, add: true, severity: sev.value, direction: dir.value }]);
   };
+  // a call removed by hand near here (within 40 m): it can come back instead
+  const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180), (a[1] - b[1]) * 110540);
+  const removed = notes.view.edits.filter((e) => e.delete).sort((a, b) => metres(a.at, lonlat) - metres(b.at, lonlat))[0];
+  let back = "";
+  if (removed && metres(removed.at, lonlat) < 40) {
+    back = el("button", { textContent: "Bring back the call removed here", title: "Undo the removal: the call found here shows again" });
+    back.onclick = () => {
+      close();
+      notes.setEdits(notes.view.edits.filter((e) => e.index !== removed.index));
+    };
+  }
   return el(
     "div",
     { className: "note-popup" },
+    back ? el("div", { className: "row" }, back) : "",
     el("div", { className: "muted", textContent: `A call here, where none was found (its corner: 10 m either side)${g.direction ? ` · the road turns ${g.angle}° ${g.direction} here, radius ${g.min_radius_m} m` : ""}` }),
     el("div", { className: "row" }, dir, sev, add)
   );
