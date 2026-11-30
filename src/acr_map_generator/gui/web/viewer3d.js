@@ -427,7 +427,8 @@ function placeDriver() {
   v3.camera.lookAt(q);
   document.getElementById("v3-pos").value = Math.round(v3.drive.s);
   const kmh = v3.drive.playing ? ` · ${Math.round(v3.drive.v * 3.6)} km/h` : "";
-  document.getElementById("v3-km").textContent = `${(v3.drive.s / 1000).toFixed(2)} km${kmh}`;
+  const total = v3.line.s[v3.line.s.length - 1] / 1000;
+  document.getElementById("v3-km").textContent = `${(v3.drive.s / 1000).toFixed(2)} / ${total.toFixed(2)} km${kmh}`;
   // the labels of the corners ahead along the road (25 .. LABEL_AHEAD m): close by one would fill the view, the ones
   // further on or passed are clutter
   if (v3.notes.group)

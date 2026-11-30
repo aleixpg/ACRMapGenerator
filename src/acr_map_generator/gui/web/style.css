@@ -369,8 +369,8 @@ aside > section { flex: none; }
 #v3-bar select option { color: #000; }
 #v3-voice-pick { max-width: 110px; }
 .v3-sep { width: 1px; height: 20px; background: rgba(255,255,255,.25); margin: 0 4px; }
-#v3-pos { width: min(440px, 34vw); accent-color: #7fc4ff; }
-#v3-bar #v3-km { background: none; color: #fff; min-width: 112px; }
+#v3-pos { width: min(640px, 44vw); accent-color: #7fc4ff; }
+#v3-bar #v3-km { background: none; color: #fff; min-width: 190px; white-space: nowrap; }
 #v3-km, #v3-status { background: var(--panel); color: var(--text); border-radius: 4px; padding: 2px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
 #v3-status:empty { display: none; }
 body.notes-drive #v3-legend { display: none; }
