@@ -114,6 +114,18 @@ def _canopy_params(st: Stage) -> dict:
     }
 
 
+def _side_candidates(st: Stage):
+    from .process.junctions import build_side_candidates
+
+    return build_side_candidates(st)
+
+
+def _side_candidates_params(st: Stage) -> dict:
+    from .process import junctions as j
+
+    return {"max_m": j.MAX_REACH_M, "off": j.OFF_BY_DEFAULT, "junctions": st.config.junctions.model_dump()}
+
+
 def _junctions(st: Stage):
     from .process.junctions import build_junctions
 
@@ -123,7 +135,10 @@ def _junctions(st: Stage):
 def _junctions_params(st: Stage) -> dict:
     from .process import junctions as j
 
-    return {"stub_m": j.STUB_M, "off": j.OFF_BY_DEFAULT, "junctions": st.config.junctions.model_dump()}
+    return {
+        k: getattr(j, k)
+        for k in ("STUB_M", "MAX_REACH_M", "REACH_STEP", "TREES_ACROSS", "TREES_SHARE", "EYE_M", "TARGET_M")
+    }
 
 
 def _pointcloud(st: Stage):
@@ -258,13 +273,31 @@ STEPS: list[Step] = [
         doc="OSM route guide through the waypoints",
     ),
     Step(
-        "junctions",
+        "side_candidates",
         ("route",),
+        _side_candidates_params,
+        _side_candidates,
+        _layer("side_candidates"),
+        code=("process/junctions.py",),
+        doc="side roads that may be kept (the route file's, or OSM's to 200 m)",
+    ),
+    Step(
+        "canopy",
+        ("route", "side_candidates"),
+        _canopy_params,
+        _canopy,
+        _layer("canopy"),
+        doc="canopy height along the route and the side roads (road under trees)",
+        optional=lambda st: _provider(st, "canopy") is not None,
+    ),
+    Step(
+        "junctions",
+        ("terrain", "route", "side_candidates", "canopy"),
         _junctions_params,
         _junctions,
         _layer("junctions"),
-        code=("process/junctions.py",),
-        doc="junctions along the route and their side roads (OSM or the route file)",
+        code=("process/junctions.py", "core/raster.py"),
+        doc="the side roads kept: as far as they can be seen (into the woods or out of sight: cut)",
     ),
     Step(
         "corridor",
@@ -273,15 +306,6 @@ STEPS: list[Step] = [
         _corridor,
         _layer("terrain_fine"),
         doc="0.5 m DTM around the route and its side roads",
-    ),
-    Step(
-        "canopy",
-        ("route", "junctions"),
-        _canopy_params,
-        _canopy,
-        _layer("canopy"),
-        doc="canopy height along the route (road under trees)",
-        optional=lambda st: _provider(st, "canopy") is not None,
     ),
     Step(
         "pointcloud",

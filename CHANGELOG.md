@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Side roads as long as they can be seen (#20): a side_candidates step takes OSM's side roads to 200 m, the canopy
+  is fetched around them, and the junctions step keeps the first 40 m of each and then cuts where the road goes
+  into the woods (trees over 3 m on half its width, 4 m either side) or out of sight of a driver at the junction
+  (the terrain in the way). Open, flat country gets long side roads, the woods short ones, with no zone drawn. App
+  step 1 fills side roads from the last build's lengths (zones and the route file's own still win).
 - GUI: a side road drawn by hand (A, the map's A tool or +Draw on the sideRoads folder), in step 1 and step 2: it
   starts on the route or on a side road (snapped there), then its points; its settings open when it is done.
   Ctrl+Z takes it back (#20).

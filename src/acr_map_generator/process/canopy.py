@@ -52,7 +52,7 @@ def fetch_canopy(stage: Stage) -> Path:
     from .junctions import SIDE_BUFFER, side_road_lines
 
     keys = set(route_tiles(line, BUFFER, TILE))
-    for side in side_road_lines(stage):  # and around the side roads
+    for side in side_road_lines(stage, "side_candidates"):  # and around the side roads that may be kept
         keys |= set(route_tiles(side, SIDE_BUFFER, TILE))
     keys = sorted(keys)
     out_dir = area.kind_dir("canopy")

@@ -130,9 +130,10 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 | terrain | – | base DTM for the stage area |
 | roads | – | OSM roads for the stage area |
 | route | roads | OSM route guide (`route/guide.geojson`) |
-| junctions | route | side roads at the route's junctions, cut at forks (the route file's sideRoads folder, else OSM: first 40 m; paths off) |
+| side_candidates | route | side roads that may be kept: the route file's sideRoads folder, else OSM's to 200 m, cut at forks; paths off |
+| canopy | route, side_candidates | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) and 25 m around the side roads |
+| junctions | terrain, route, side_candidates, canopy | the side roads kept: the route file's as drawn; OSM's from 40 m on cut where they go into the woods (canopy) or out of sight of the junction (terrain) |
 | corridor | route, junctions | 0.5 m DTM tiles within 60 m of the route and 25 m around the side roads |
-| canopy | route, junctions | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) and 25 m around the side roads |
 | pointcloud | route, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open) |
 | surface | route, junctions, pointcloud | road surface as an area (0.5 m mask tiles): grown from the route and side roads over the ground intensity; a band along the line where there are few ground points |
 | vista | route | 25 m DTM ~5 km around the route |
