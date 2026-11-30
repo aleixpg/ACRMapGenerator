@@ -706,6 +706,99 @@ def _block_fill(v: np.ndarray, k: int) -> np.ndarray:
     return np.where(np.isfinite(v), v, m).astype(np.float32)
 
 
+def pacenote_view(stage_id: str) -> dict:
+    """The co-driver's calls for the map (the app's step 3): computed from the line the build uses, as the Stage IR
+    export does, with the stage file's edits. Each corner with its span (lon, lat), its middle point and the point
+    where it is read; the edits themselves (the deleted calls show there)."""
+    from .core.placement import PlacementError, place_timing
+    from .export import stage_ir as ir
+    from .export.pacenotes import make_pacenotes
+
+    st = load_stage(stage_id)
+    path = manifest.layer_path(st.area, "centreline")
+    if path is None or not path.exists():
+        return {"stage_id": stage_id, "built": False}
+    feat = json.loads(path.read_text(encoding="utf-8"))["features"][0]
+    cl = np.array(feat["geometry"]["coordinates"], dtype=float)
+    n = len(cl)
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+    hw = np.array(feat["properties"].get("half_width_m", np.full(n, 3.0)), dtype=float)
+    try:
+        plan = place_timing(st, cl[:, :2], s)
+    except PlacementError as e:
+        return {"stage_id": stage_id, "built": True, "error": str(e)}
+    requested = plan.start if plan.start is not None else 0.0
+    start, _ = ir.place_start(s, cl, hw, requested, plan.start is not None)
+    if plan.finish is not None:
+        finish = plan.finish
+    else:
+        finish = float(s[-1]) - ir.RUN_OUT if s[-1] - ir.RUN_OUT > requested + ir.RUN_OUT else float(s[-1])
+    fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    edits = []
+    for k, e in enumerate(st.config.pacenotes.edits):
+        x, y = fwd.transform(*e.at)
+        edits.append({**e.model_dump(exclude={"at"}), "xy": (float(x), float(y)), "index": k})
+    pn = make_pacenotes(cl[:, :2], s, start, finish, 0.0, edits=edits)
+
+    def ll(m) -> list[float]:
+        m = np.atleast_1d(np.asarray(m, dtype=float))
+        lon, lat = inv.transform(np.interp(m, s, cl[:, 0]), np.interp(m, s, cl[:, 1]))
+        return [[round(float(a), 7), round(float(b), 7)] for a, b in zip(lon, lat)]
+
+    calls = []
+    for tok in pn["tokens"]:
+        c = {k: v for k, v in tok.items() if k not in ("corner_start_gate", "corner_end_gate")}
+        c["read"] = ll(tok["gate_distance"])[0]
+        if tok["kind"] == "corner":
+            a, b = start + tok["corner_start_m"], start + tok["corner_end_m"]
+            c["coords"] = ll(np.linspace(a, b, max(2, int((b - a) / 2) + 1)))
+            c["mid"] = ll((a + b) / 2)[0]
+        calls.append(c)
+    return {
+        "stage_id": stage_id,
+        "built": True,
+        "line": ll(np.arange(0, s[-1], 4.0)),
+        "start": ll(start)[0],
+        "finish": ll(finish)[0],
+        "calls": calls,
+        "edits": [{**e.model_dump(), "index": k} for k, e in enumerate(st.config.pacenotes.edits)],
+    }
+
+
+def set_pacenote_edits(stage_id: str, edits: list[dict]) -> Path:
+    """Write the stage file's [[pacenotes.edits]] (each {at: [lon, lat], severity?, direction?, dont_cut?, delete?,
+    add?}); the next Stage IR export applies them."""
+    from .core.stage import STAGES_DIR, PacenoteEdit, parse_stage
+    from .process.route_import import replace_blocks
+
+    checked = [PacenoteEdit.model_validate(e) for e in edits]
+    path = STAGES_DIR / f"{stage_id}.toml"
+    text = path.read_text(encoding="utf-8")
+    block = ""
+    if checked:
+        block = "# The co-driver's calls changed by hand (the app's step 3): the corner at each point.\n"
+        for e in checked:
+            block += f"[[pacenotes.edits]]\nat = [{e.at[0]:.7f}, {e.at[1]:.7f}]\n"
+            if e.add:
+                block += "add = true\n"
+            if e.delete:
+                block += "delete = true\n"
+            if e.severity is not None:
+                block += f'severity = "{e.severity}"\n'
+            if e.direction is not None:
+                block += f'direction = "{e.direction}"\n'
+            if e.dont_cut is not None:
+                block += f"dont_cut = {'true' if e.dont_cut else 'false'}\n"
+            block += "\n"
+    new = replace_blocks(text, {"pacenotes": block}).rstrip("\n") + "\n"
+    parse_stage(new, str(path))  # a broken file is never written
+    from .core.files import write_atomic
+
+    write_atomic(path, new)
+    return path
+
+
 def set_manual(stage_id: str, stretches: list[list[list[float]]]) -> Path:
     """Write the stage file's [[centreline.manual]] (each a list of [lon, lat]); the centre line follows them."""
     from .core.stage import STAGES_DIR, parse_stage

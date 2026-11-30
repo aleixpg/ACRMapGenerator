@@ -157,6 +157,36 @@ class CentrelineConfig(_Strict):
     manual: list[ManualStretch] = []
 
 
+class PacenoteEdit(_Strict):
+    """A change to the co-driver's call of the corner at a point (the app's step 3): its grade, its direction, don't
+    cut, or no call at all. The point ([lon, lat], on the corner) finds the corner again after a new build."""
+
+    at: tuple[float, float]
+    severity: Literal["1", "2", "3", "4", "5", "6", "square", "hairpin"] | None = None
+    direction: Literal["left", "right"] | None = None
+    dont_cut: bool | None = None
+    delete: bool = False
+    add: bool = False  # a call where the detection found no corner (needs severity and direction)
+
+    @model_validator(mode="after")
+    def _added_is_whole(self) -> PacenoteEdit:
+        if self.add and (self.severity is None or self.direction is None):
+            raise ValueError("an added call needs its severity and direction")
+        return self
+
+    @field_validator("at")
+    @classmethod
+    def _lon_lat(cls, v):
+        lon, lat = v
+        if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+            raise ValueError(f"[{lon}, {lat}] is not [lon, lat]")
+        return v
+
+
+class PacenotesConfig(_Strict):
+    edits: list[PacenoteEdit] = []
+
+
 class SideRoad(_Strict):
     """A side road at a junction, from the route file's sideRoads folder: points [lon, lat] from the junction to
     where the road is taped off (either way round: the end nearer the route is the junction)."""
@@ -230,6 +260,7 @@ class StageConfig(_Strict):
     terrain: TerrainConfig = TerrainConfig()
     centreline: CentrelineConfig = CentrelineConfig()  # stretches of the LiDAR centre line drawn by hand
     junctions: JunctionsConfig = JunctionsConfig()  # side roads at the junctions (route file's sideRoads folder)
+    pacenotes: PacenotesConfig = PacenotesConfig()  # the co-driver's calls changed by hand (the app's step 3)
     links: list[Link] = []  # reference pages, carried into the exports
     notes: str = ""  # free text about the real stage; never used for geometry
     export: ExportConfig = ExportConfig()

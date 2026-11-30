@@ -255,6 +255,7 @@ def _stage_params(st: Stage) -> dict:
         "surface": c.route.surface,
         "surfaces": [x.model_dump() for x in c.route.surfaces],
         "timing": c.timing.model_dump(),
+        "pacenotes": c.pacenotes.model_dump(),
     }
 
 

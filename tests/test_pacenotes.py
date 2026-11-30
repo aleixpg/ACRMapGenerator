@@ -69,3 +69,43 @@ def test_long_chains_are_split():
         per_call.setdefault(c["call"], []).append(c)
     assert len(corners) >= 6
     assert max(len(v) for v in per_call.values()) <= 4
+
+
+def _bend_road():
+    # 400 m straight, a 90° left bend of radius 30 m, then 400 m straight (east/north plan)
+    a = np.column_stack([np.arange(0, 400, 2.0), np.zeros(200)])
+    th = np.linspace(0, np.pi / 2, 30)
+    b = np.column_stack([400 + 30 * np.sin(th), 30 - 30 * np.cos(th)])
+    c = np.column_stack([np.full(200, 430.0), 30 + np.arange(2, 402, 2.0)])
+    plan = np.vstack([a, b, c])
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(plan, axis=0).T))]
+    return plan, s
+
+
+def test_hand_edits_change_delete_and_add_calls():
+    from acr_map_generator.export.pacenotes import make_pacenotes
+
+    plan, s = _bend_road()
+    corners = lambda pn: [t for t in pn["tokens"] if t["kind"] == "corner"]  # noqa: E731
+    auto = corners(make_pacenotes(plan, s, 0.0, s[-1], 0.0))
+    assert len(auto) == 1 and auto[0]["direction"] == "left" and not auto[0]["edited"]
+    bend = (421.0, 9.0)  # a point on the bend
+    edited = corners(
+        make_pacenotes(
+            plan, s, 0.0, s[-1], 0.0, edits=[{"xy": bend, "severity": "hairpin", "dont_cut": True, "index": 0}]
+        )
+    )
+    assert (
+        edited[0]["severity"] == "hairpin" and edited[0]["modifiers"] == ["dont_cut"] and edited[0]["edit_index"] == 0
+    )
+    assert corners(make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=[{"xy": bend, "delete": True}])) == []
+    added = corners(
+        make_pacenotes(
+            plan, s, 0.0, s[-1], 0.0, edits=[{"xy": (200.0, 0.0), "add": True, "severity": "6", "direction": "right"}]
+        )
+    )
+    assert [(t["direction"], t["severity"]) for t in added] == [
+        ("right", "6"),
+        ("left", auto[0]["severity"]),
+    ]  # in road order
+    assert added[0]["added"] and abs(added[0]["corner_start_m"] - 190.0) <= 2.0

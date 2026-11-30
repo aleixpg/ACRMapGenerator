@@ -51,6 +51,8 @@ MAX_LINKED = 4  # corners per call at most
 CALL_REACH = 150.0  # m: a call ends before a corner that starts further than this past its read point
 MIN_DISTANCE_CALL = 40.0  # m: shorter straights are not called
 FINISH_LEAD = 50.0  # m
+EDIT_SNAP = 15.0  # m: a hand edit applies to the corner whose span is within this of its point (along the road)
+ADDED_HALF = 10.0  # m: an added call's corner spans this either side of its point
 
 
 def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
@@ -106,15 +108,43 @@ def find_corners(plan: np.ndarray, s: np.ndarray, i0: int, i1: int) -> list[tupl
     return out
 
 
-def make_pacenotes(plan: np.ndarray, s: np.ndarray, start_m: float, finish_m: float, gate_origin_m: float) -> dict:
+def apply_edits(corners: list, t: np.ndarray, p: np.ndarray, edits: list[dict]) -> list:
+    """Hand edits (dicts with "xy" in the plan's frame, and severity / direction / dont_cut / delete) on the detected
+    corners: each goes to the corner whose span [start, end] along the road is nearest its point (within EDIT_SNAP).
+    Returns [(i, j, turn, rmin, edit or None)], deleted corners left out."""
+    out = [(*c, None) for c in corners]
+    for e in edits:
+        x, y = e["xy"]
+        k = int(np.argmin(np.hypot(p[:, 0] - x, p[:, 1] - y)))
+        se = t[k]
+        if e.get("add"):  # a corner the detection missed, ADDED_HALF m either side of the point
+            h = int(round(ADDED_HALF / STEP_M))
+            turn = 1.0 if e.get("direction") == "left" else -1.0
+            out.append((max(k - h, 0), min(k + h, len(t) - 1), turn, 0.0, e))
+            continue
+        best, bd = None, EDIT_SNAP
+        for n, (i, j, *_rest) in enumerate(out):
+            d = 0.0 if t[i] <= se <= t[j] else min(abs(se - t[i]), abs(se - t[j]))
+            if d <= bd:
+                best, bd = n, d
+        if best is not None:
+            i, j, turn, rmin, _ = out[best]
+            out[best] = (i, j, turn, rmin, e)
+    return sorted((c for c in out if not (c[4] and c[4].get("delete"))), key=lambda c: c[0])
+
+
+def make_pacenotes(
+    plan: np.ndarray, s: np.ndarray, start_m: float, finish_m: float, gate_origin_m: float, edits: list | None = None
+) -> dict:
     """plan: (n, 2) centreline east/north; s: its distances (m along the stage).
     start_m / finish_m: the start and finish lines (m along the stage); gate_origin_m: the stage distance of gate 0,
-    so that gate_distance = stage distance − gate_origin_m. Returns the IR `pacenotes` object."""
+    so that gate_distance = stage distance − gate_origin_m. edits: hand changes, see apply_edits. Returns the IR
+    `pacenotes` object."""
     t = np.arange(0.0, s[-1] + 1e-6, STEP_M)
     p = _smooth(np.column_stack([np.interp(t, s, plan[:, 0]), np.interp(t, s, plan[:, 1])]), SMOOTH_M / STEP_M)
     i0 = int(np.searchsorted(t, start_m))
     i1 = int(np.searchsorted(t, finish_m, side="right") - 1)
-    corners = find_corners(p, t, i0, i1)
+    corners = apply_edits(find_corners(p, t, i0, i1), t, p, edits or [])
 
     groups: list[list] = []
     # The builder places a call's corners by walking the road from the read point, so long chains drift: one missed
@@ -139,15 +169,20 @@ def make_pacenotes(plan: np.ndarray, s: np.ndarray, start_m: float, finish_m: fl
             "modifiers": [],
         }
         sub = 0
-        for i, j, turn, rmin in g:
+        for i, j, turn, rmin, ed in g:
             sub += 1
+            ed = ed or {}
             tokens.append(
                 {
                     **base,
                     "subcall": sub,
                     "kind": "corner",
-                    "direction": "left" if turn > 0 else "right",
-                    "severity": severity(turn, rmin),
+                    "direction": ed.get("direction") or ("left" if turn > 0 else "right"),
+                    "severity": ed.get("severity") or severity(turn, rmin),
+                    "modifiers": ["dont_cut"] if ed.get("dont_cut") else [],
+                    "edited": bool(ed),
+                    **({"edit_index": ed["index"]} if "index" in ed else {}),
+                    **({"added": True} if ed.get("add") else {}),
                     "angle": int(round(abs(turn))),
                     "corner_start_m": round(float(t[i] - start_m), 1),
                     "corner_end_m": round(float(t[j] - start_m), 1),

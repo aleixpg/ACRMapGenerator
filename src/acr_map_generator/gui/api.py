@@ -412,6 +412,25 @@ class Api:
         return ir_view(st.stage_id, variant)
 
     @_safe
+    def pacenote_view(self, key: str) -> dict:
+        """The co-driver's calls of a built stage, with the stage file's edits (step 3)."""
+        from ..builds import pacenote_view
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "built": False}
+        return pacenote_view(st.stage_id)
+
+    @_safe
+    def set_pacenote_edits(self, key: str, edits: list) -> dict:
+        """The stage's pace-note edits, written to its stage file; returns the calls again."""
+        from ..builds import pacenote_view, set_pacenote_edits
+
+        st = self._session.stage(key)
+        set_pacenote_edits(st.stage_id, edits)
+        return pacenote_view(st.stage_id)
+
+    @_safe
     def set_manual(self, key: str, stretches: list) -> dict:
         """The stage's hand-drawn centre line stretches ([[lon, lat], ...] each), saved in its stage file; the centre
         line is then computed again at once (no download, about a second), so the map follows. The game files
