@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Junctions: a junctions step finds where an OSM road leaves the route and keeps that side road's first 40 m
+  (to the tape; shorter where it forks or ends). Paths and bridleways are found but off. The point cloud is read
+  along the kept side roads too. GUI step 2 draws them (orange; paths dashed grey; a dot at the tape) with a
+  legend checkbox. La Fauge SS1 has 22 junctions, SS2 26, SS3 11. Not in the Stage IR yet.
 - App icon: a folded map (forest, river, roads) with a roadbook tulip and the call R3 (`assets/icon/`: SVG
   sources and PNGs); the GUI window and its page use it, and the README shows it.
 - GUI (preview, `uv run --extra gui acr-map-generator-gui [file]`): a route file as a folder tree (location,

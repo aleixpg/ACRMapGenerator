@@ -106,6 +106,18 @@ def _canopy_params(st: Stage) -> dict:
     return {"res": c.RES, "tile": c.TILE, "buffer": c.BUFFER, "provider": _provider(st, "canopy")}
 
 
+def _junctions(st: Stage):
+    from .process.junctions import build_junctions
+
+    return build_junctions(st)
+
+
+def _junctions_params(st: Stage) -> dict:
+    from .process import junctions as j
+
+    return {"stub_m": j.STUB_M, "off": j.OFF_BY_DEFAULT}
+
+
 def _pointcloud(st: Stage):
     from .process.pointcloud import fetch_pointcloud
 
@@ -213,6 +225,15 @@ STEPS: list[Step] = [
     ),
     Step("corridor", ("route",), _corridor_params, _corridor, _layer("terrain_fine"), doc="0.5 m DTM around the route"),
     Step(
+        "junctions",
+        ("route",),
+        _junctions_params,
+        _junctions,
+        _layer("junctions"),
+        code=("process/junctions.py",),
+        doc="junctions along the route and their side roads (OSM, first 40 m)",
+    ),
+    Step(
         "canopy",
         ("route",),
         _canopy_params,
@@ -223,11 +244,11 @@ STEPS: list[Step] = [
     ),
     Step(
         "pointcloud",
-        ("route", "canopy"),
+        ("route", "canopy", "junctions"),
         _pointcloud_params,
         _pointcloud,
         _layer("pointcloud"),
-        code=("process/pointcloud.py", "sources/pointcloud/ign_lidarhd_copc.py"),
+        code=("process/pointcloud.py", "sources/pointcloud/ign_lidarhd_copc.py", "process/junctions.py"),
         doc="LiDAR ground intensity along the route (where the road shows)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
     ),

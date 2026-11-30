@@ -1,0 +1,177 @@
+"""Junctions along the route: where an OSM road leaves it, and that side road's first STUB_M metres.
+
+A rally closes the side roads with tape a little way in, so the stage needs each one's start, not the whole road.
+A side road is an OSM way at a route node that the route does not take. It is followed from the junction until
+STUB_M m, another junction (a node with more than two roads), the end of the road or the route again.
+
+Output: data/<stage>/junctions/junctions.geojson, one LineString per side road (from the junction outward, working
+CRS), with where it joins the route (m along the OSM route guide), which side, the angle to the direction of travel,
+OSM's road class, surface and name, its length and why it stops. Paths and bridleways are found but off by default
+(not roads for cars). OSM-derived (ODbL): used to measure and draw, never exported as is.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+from ..core import manifest
+from ..core.stage import Stage
+from .route import _key
+
+STUB_M = 40.0  # m of each side road kept (the tape is a little way in)
+OFF_BY_DEFAULT = ("path", "bridleway", "footway", "cycleway", "steps")  # found, but not roads for cars
+DIR_M = 10.0  # m of road either way that give the directions at a junction
+
+
+def find_side_roads(features: list[dict], guide: np.ndarray, stub_m: float = STUB_M) -> list[dict]:
+    """The side roads along guide (the route's OSM nodes, working CRS): one dict per side road, see the module doc.
+    Junctions are numbered in route order; a junction with two side roads (a crossroads) has two entries."""
+    adj: dict[tuple, set] = defaultdict(set)
+    tags: dict[tuple, dict] = {}
+    for f in features:
+        p = f["properties"]
+        pts = [_key(*c[:2]) for c in f["geometry"]["coordinates"]]
+        for a, b in zip(pts, pts[1:]):
+            if a == b:
+                continue
+            adj[a].add(b)
+            adj[b].add(a)
+            tags[(a, b)] = tags[(b, a)] = p
+    path = [_key(*c[:2]) for c in guide]
+    on_route = set(path)
+    xy = np.asarray(guide, dtype=float)[:, :2]
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+
+    def along(m: float) -> np.ndarray:
+        return np.array([np.interp(m, s, xy[:, 0]), np.interp(m, s, xy[:, 1])])
+
+    out: list[dict] = []
+    junction = 0
+    for i, u in enumerate(path):
+        nb = {path[j] for j in (i - 1, i + 1) if 0 <= j < len(path)}
+        starts = sorted(v for v in adj.get(u, ()) if v not in nb and v not in on_route)
+        if not starts:
+            continue
+        travel = along(min(s[i] + DIR_M, s[-1])) - along(max(s[i] - DIR_M, 0.0))
+        for v in starts:
+            line, stop = _follow(adj, u, v, on_route, stub_m)
+            arr = np.array(line)
+            seg = np.hypot(*np.diff(arr, axis=0).T)
+            ls = np.r_[0, np.cumsum(seg)]
+            out_dir = np.array(
+                [np.interp(min(DIR_M, ls[-1]), ls, arr[:, 0]), np.interp(min(DIR_M, ls[-1]), ls, arr[:, 1])]
+            )
+            out_dir -= arr[0]
+            cross = travel[0] * out_dir[1] - travel[1] * out_dir[0]
+            angle = float(np.degrees(np.arctan2(cross, float(travel @ out_dir))))
+            p = tags[(u, v)]
+            hw = p.get("highway", "")
+            out.append(
+                {
+                    "junction": junction,
+                    "m": round(float(s[i]), 1),
+                    "side": "left" if angle > 0 else "right",
+                    "angle_deg": round(angle, 1),  # 0 = straight on, +90 = square to the left, ±180 = back
+                    "highway": hw,
+                    "surface": p.get("surface"),
+                    "name": p.get("name"),
+                    "osm_id": p.get("osm_id"),
+                    "length_m": round(float(ls[-1]), 1),
+                    "stop": stop,
+                    "enabled": hw not in OFF_BY_DEFAULT,
+                    "coords": arr.tolist(),
+                }
+            )
+        junction += 1
+    return out
+
+
+def _follow(adj, u, v, on_route: set, stub_m: float) -> tuple[list, str]:
+    """The road from u through v, cut at stub_m: its points and why it stops (length, junction, end, route)."""
+    line = [u, v]
+    total = float(np.hypot(v[0] - u[0], v[1] - u[1]))
+    prev, cur = u, v
+    stop = "length"
+    while total < stub_m:
+        if cur in on_route:
+            stop = "route"
+            break
+        nxt = [w for w in adj[cur] if w != prev]
+        if not nxt:
+            stop = "end"
+            break
+        if len(nxt) > 1:
+            stop = "junction"
+            break
+        prev, cur = cur, nxt[0]
+        line.append(cur)
+        total += float(np.hypot(cur[0] - prev[0], cur[1] - prev[1]))
+    if total > stub_m:  # cut the last segment at stub_m
+        a, b = np.array(line[-2]), np.array(line[-1])
+        over = total - stub_m
+        seg = float(np.hypot(*(b - a)))
+        line[-1] = tuple(b - (b - a) * (over / seg))
+        stop = "length"
+    return [list(p) for p in line], stop
+
+
+def build_junctions(stage: Stage) -> Path:
+    area = stage.area
+    roads = manifest.layer_path(area, "roads")
+    guide_path = manifest.layer_path(area, "route")
+    if roads is None or guide_path is None:
+        raise FileNotFoundError(f"needs the roads and the route guide first; run: build {stage.name}")
+    features = json.loads(roads.read_text(encoding="utf-8"))["features"]
+    guide = np.array(json.loads(guide_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])
+    side = find_side_roads(features, guide)
+    n_j = len({r["junction"] for r in side})
+    kinds: dict[str, int] = defaultdict(int)
+    for r in side:
+        kinds[r["highway"]] += 1
+    stats = {
+        "junctions": n_j,
+        "side_roads": len(side),
+        "enabled": sum(r["enabled"] for r in side),
+        "by_highway": dict(sorted(kinds.items(), key=lambda kv: -kv[1])),
+        "stub_m": STUB_M,
+    }
+    print(
+        f"  {n_j} junctions, {len(side)} side roads ({stats['enabled']} kept): "
+        + ", ".join(f"{k} {v}" for k, v in stats["by_highway"].items())
+    )
+    out = area.kind_dir("junctions") / "junctions.geojson"
+    fc = {
+        "type": "FeatureCollection",
+        "crs": {"type": "name", "properties": {"name": area.crs}},
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {k: v for k, v in r.items() if k != "coords"},
+                "geometry": {"type": "LineString", "coordinates": r["coords"]},
+            }
+            for r in side
+        ],
+    }
+    out.write_text(json.dumps(fc), encoding="utf-8")
+    manifest.record_derived(area, "junctions", out, inputs=["roads", "route"], osm_derived=True, stats=stats)
+    return out
+
+
+def side_road_points(stage: Stage, step: float) -> np.ndarray:
+    """Points every step m along the kept side roads (working CRS), for the point cloud; empty when none."""
+    path = manifest.layer_path(stage.area, "junctions")
+    if path is None or not path.exists():
+        return np.empty((0, 2))
+    pts = []
+    for f in json.loads(path.read_text(encoding="utf-8"))["features"]:
+        if not f["properties"].get("enabled", True):
+            continue
+        a = np.array(f["geometry"]["coordinates"], dtype=float)[:, :2]
+        ls = np.r_[0, np.cumsum(np.hypot(*np.diff(a, axis=0).T))]
+        t = np.arange(0, ls[-1] + 1e-9, step)
+        pts.append(np.column_stack([np.interp(t, ls, a[:, 0]), np.interp(t, ls, a[:, 1])]))
+    return np.vstack(pts) if pts else np.empty((0, 2))

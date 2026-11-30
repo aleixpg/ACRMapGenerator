@@ -382,6 +382,15 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                 }
             )
 
+    # junctions: the side roads that leave the route (OSM, first metres), to see and check on the map
+    junctions = []
+    jpath = manifest.layer_path(st.area, "junctions")
+    if jpath is not None and jpath.exists():
+        for f in json.loads(jpath.read_text(encoding="utf-8"))["features"]:
+            a = np.array(f["geometry"]["coordinates"], dtype=float)
+            jlon, jlat = inv.transform(a[:, 0], a[:, 1])
+            junctions.append({**f["properties"], "lon": np.round(jlon, 7).tolist(), "lat": np.round(jlat, 7).tolist()})
+
     # what the game gets: the Stage IR, if it was made from this centre line
     steps = {r["step"]: r for r in out["status"]}
     ir_paths = [q for q in _ir_paths(st) if q.exists()]
@@ -397,6 +406,7 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
             "checks": checks,
             "suggestion": suggestion,
             "suggested": suggested,
+            "junctions": junctions,
             "stats": {k: v for k, v in props.items() if not isinstance(v, list) or k == "elevation_m"},
             "structures": props.get("structures", []),
             "line": {

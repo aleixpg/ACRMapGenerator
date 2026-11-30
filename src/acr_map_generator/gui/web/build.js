@@ -452,6 +452,7 @@ function drawCentre(v) {
     }
   }
   drawSuggestion(v, build.layer);
+  drawJunctions(v, build.layer);
   const hover = L.polyline(pts, { weight: 20, opacity: 0 }).addTo(build.layer);
   hover.bindTooltip("", { sticky: true });
   hover.on("mousemove", (e) => {
@@ -532,6 +533,7 @@ function drawBuildLegend() {
     ...bins().map((b) => el("div", {}, el("span", { className: "swatch", style: `background:${b.color}` }), el("span", { textContent: b.label }))),
     el("div", { className: "legend-sep" }),
     suggestionRow("LiDAR suggestion"),
+    junctionRow(build.view),
     build.view && build.view.route_changed
       ? toggleRow("osm", "#4c9aff", "route now (edited, not built yet)", "The route as it is now in step 1, edited since the last build: Update to use it. Click to show or hide it.")
       : toggleRow(
@@ -919,6 +921,7 @@ async function drawPointcloud(v) {
   const osm = state.matched[o.label];
   const og = toggleGroup("osm", ln);
   if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
+  drawJunctions(v, ln);
   if (v.built) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
     if (!build.pinEdit) L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("LiDAR centre line", { sticky: true }).addTo(ln);
@@ -932,6 +935,7 @@ async function drawPointcloud(v) {
     el("div", { className: "legend-sep" }),
     sw("#ffd400", "LiDAR centre line"),
     osmRow("OpenStreetMap road"),
+    junctionRow(v),
     el("div", { className: "muted", textContent: `${s.route_km != null ? `${s.route_km} km of road, ${s.open_km} km open` : `${s.open_km} km of open road`} · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
   );
   $("legend").hidden = false;
@@ -1352,6 +1356,7 @@ async function drawTerrain(v) {
     L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
   }
   drawSuggestion(v, ln);
+  drawJunctions(v, ln);
   if (v.built && !build.pinEdit) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
     L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(ln);
@@ -1363,7 +1368,8 @@ async function drawTerrain(v) {
     el("div", { className: "legend-sep" }),
     sw("#ffd400", "the road the build uses"),
     osmRow("OpenStreetMap road"),
-    suggestionRow("LiDAR suggestion (where the terrain finds the road bed)")
+    suggestionRow("LiDAR suggestion (where the terrain finds the road bed)"),
+    junctionRow(v)
   );
   $("legend").hidden = false;
 }
@@ -1379,9 +1385,35 @@ function drawSuggestion(v, g) {
 }
 const suggestionRow = (text) => toggleRow("suggest", SUGGEST_COLOR, text, "Show or hide the LiDAR suggestion on the map");
 
+// junctions: each side road that leaves the route, its first metres from OSM (the junctions step); kept ones solid,
+// paths and the like (off by default) dashed; a dot where the side road stops (the tape)
+const JUNCTION_COLOR = "#ff8a3d";
+function drawJunctions(v, g) {
+  const jg = toggleGroup("junctions", g);
+  if (!v || !v.junctions) return;
+  for (const r of v.junctions) {
+    const pts = r.lat.map((la, i) => [la, r.lon[i]]);
+    const name = r.name ? ` "${r.name}"` : "";
+    const stop = { length: `taped ${r.length_m} m in`, junction: `${r.length_m} m, to the next junction`, end: `${r.length_m} m, where the road ends`, route: `${r.length_m} m, back to the route` }[r.stop];
+    const tip = `Junction at ${km(r.m / 1000)}, ${r.side}: ${r.highway}${name}${r.surface ? ` (${r.surface})` : ""} · ${stop}${r.enabled ? "" : " · off (not a road for cars)"}`;
+    L.polyline(pts, { color: "#1d2228", weight: r.enabled ? 6 : 4, opacity: 0.6, interactive: false }).addTo(jg);
+    L.polyline(pts, { color: r.enabled ? JUNCTION_COLOR : "#c8c8c8", weight: r.enabled ? 3.5 : 2, dashArray: r.enabled ? null : "3 4", opacity: 1 })
+      .bindTooltip(tip, { sticky: true })
+      .addTo(jg);
+    if (r.enabled && r.stop === "length") {
+      L.circleMarker(pts[pts.length - 1], { radius: 3, color: "#1d2228", weight: 1.5, fillColor: JUNCTION_COLOR, fillOpacity: 1 }).bindTooltip(tip).addTo(jg);
+    }
+  }
+}
+const junctionRow = (v) => {
+  const js = (v && v.junctions) || [];
+  const n = new Set(js.map((r) => r.junction)).size;
+  return toggleRow("junctions", JUNCTION_COLOR, `side roads at junctions (OSM, first 40 m): ${n} junctions, ${js.filter((r) => r.enabled).length} kept`, "Show or hide the side roads at the junctions on the map. Dashed: paths, found but off.");
+};
+
 // lines the legend shows or hides with a checkbox, without a redraw: each in its own group; view[key] is kept
 // between runs (suggest: the LiDAR suggestion, osm: the OpenStreetMap road)
-const toggles = { suggest: { group: null, host: null }, osm: { group: null, host: null } };
+const toggles = { suggest: { group: null, host: null }, osm: { group: null, host: null }, junctions: { group: null, host: null } };
 function toggleGroup(key, host) {
   const t = toggles[key];
   t.group = L.layerGroup();
