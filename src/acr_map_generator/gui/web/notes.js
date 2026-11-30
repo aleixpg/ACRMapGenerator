@@ -527,6 +527,7 @@ notes.setDrive = function (on) {
 notes.show3d = async function () {
   const o = state.stage;
   if (!o || !window.viewer3d) return;
+  window.viewer3d.onCall = (c) => notes.recceCall(c); // a click on a corner's label opens it
   window.viewer3d.setNotes(notes.view);
   await window.viewer3d.show(o.label);
   if (notes.drive && state.stage === o) window.viewer3d.drive(true);
@@ -557,14 +558,26 @@ notes.recce = async function () {
   if (!notes.drive || !notes.view || !notes.view.line_xz || !notes.view.line_xz.length) return;
   const h = window.viewer3d.here();
   if (!h) return;
+  if (h.call) return notes.recceCall(h.call);
   window.viewer3d.play(false);
   const close = () => notes.closeRecce();
-  const box = h.call
-    ? notes.editBox(h.call, close, () => notes.drive && notes.recce())
-    : await notes.addBox(notes.lonlatOf(h.xz), close);
+  notes.recceShow("No call here", await notes.addBox(notes.lonlatOf(h.xz), close));
+};
+// a call to change while driving (C there, or a click on its label): stop, and its box on the right
+notes.recceCall = function (c) {
+  if (!notes.drive || !c) return;
+  window.viewer3d.play(false);
+  const close = () => notes.closeRecce();
+  const reopen = () => {
+    const again = notes.cornerAt(c.mid);
+    if (notes.drive && again) notes.recceCall(again);
+  };
+  notes.recceShow(`Call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}`, notes.editBox(c, close, reopen));
+};
+notes.recceShow = function (title, box) {
   const x = el("button", { className: "close", textContent: "×", title: "Close (Esc)" });
-  x.onclick = close;
-  $("v3-recce-box").replaceChildren(x, el("b", { textContent: h.call ? "This call" : "No call here" }), box);
+  x.onclick = () => notes.closeRecce();
+  $("v3-recce-box").replaceChildren(x, el("b", { textContent: title }), box);
   $("v3-recce-box").hidden = false;
 };
 notes.closeRecce = function () {

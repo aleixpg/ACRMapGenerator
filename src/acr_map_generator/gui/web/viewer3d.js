@@ -58,6 +58,7 @@ function init() {
   v3.controls.maxPolarAngle = Math.PI * 0.495;
   v3.controls.screenSpacePanning = false;
   canvas.addEventListener("dblclick", (e) => focusAt(e));
+  canvas.addEventListener("click", (e) => pickCall(e));
   new ResizeObserver(resize).observe(v3.box);
   wireHud();
   requestAnimationFrame(tick);
@@ -291,6 +292,20 @@ function placeCamera(scs, groups) {
   v3.camera.position.set(c.x - r * 0.3, c.y + r * 0.8, c.z + r * 0.9);
   v3.controls.target.copy(c);
   v3.controls.update();
+}
+
+// driving, a click on a corner's label (or its strip on the road) hands the call to whoever listens (step 3 opens it
+// to change)
+function pickCall(e) {
+  if (!v3.drive.on || !v3.notes.group || !window.viewer3d.onCall) return;
+  const r = v3.renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  const ray = new THREE.Raycaster();
+  ray.layers.enable(2); // the labels
+  ray.setFromCamera(ndc, v3.camera);
+  const objs = v3.notes.group.children.filter((o) => o.userData.call && o.visible !== false && (o.isSprite || o.layers.isEnabled(0)));
+  const hit = ray.intersectObjects(objs, false)[0];
+  if (hit) window.viewer3d.onCall(hit.object.userData.call);
 }
 
 // a double click puts the orbit centre on the ground there
@@ -584,7 +599,9 @@ function applyNotes() {
       x.s0 = near(c.coords_xz[0], c.s0_m);
       x.s1 = near(c.coords_xz[c.coords_xz.length - 1], c.s1_m);
       if (x.s1 < x.s0) [x.s0, x.s1] = [x.s1, x.s0];
-      N.group.add(ribbon(x.s0, x.s1, SEV_COLORS[c.severity] || "#90a4ae"));
+      const strip = ribbon(x.s0, x.s1, SEV_COLORS[c.severity] || "#90a4ae");
+      strip.userData.call = c;
+      N.group.add(strip);
       const wide = ribbon(x.s0, x.s1, SEV_COLORS[c.severity] || "#90a4ae", 5, 2, 3); // on the minimap
       wide.layers.set(1);
       wide.renderOrder = 5;
@@ -592,6 +609,7 @@ function applyNotes() {
       const label = sprite(`${c.direction === "left" ? "L" : "R"}${sevText(c.severity)}${(c.modifiers || []).includes("dont_cut") ? "!" : ""}`, SEV_COLORS[c.severity]);
       label.position.copy(pointAt(x.s0)).add(new THREE.Vector3(0, 3.2, 0));
       label.userData.s = x.s0;
+      label.userData.call = c;
       label.layers.set(2);
       N.group.add(label);
     }
