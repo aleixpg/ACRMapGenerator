@@ -1110,6 +1110,16 @@ function wireHud() {
 }
 
 // a jump along the stage (← →)
+// to the road nearest a point (x, z), stopped there
+function goTo(xz) {
+  if (!v3.line) return;
+  if (v3.count) stopCountdown();
+  setPlaying(false);
+  v3.drive.s = project(xz);
+  v3.drive.v = 0;
+  if (v3.drive.on) placeDriver();
+}
+
 function step(d) {
   if (!v3.line) return;
   v3.drive.s = Math.max(0, Math.min(v3.line.s[v3.line.s.length - 1], v3.drive.s + d));
@@ -1126,6 +1136,7 @@ window.viewer3d = {
   setNotes,
   here,
   step,
+  goTo,
   clear: () => ((v3.key = null), clear()),
   space: () => (v3.drive.on ? togglePlay() : setDrive(true)),
   state: v3, // for checks

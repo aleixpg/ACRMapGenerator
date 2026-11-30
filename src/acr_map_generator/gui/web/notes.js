@@ -614,10 +614,27 @@ notes.setDrive = function (on) {
 notes.show3d = async function () {
   const o = state.stage;
   if (!o || !window.viewer3d) return;
+  const from = notes.mapSpot(); // the map zoomed in on a place: the drive starts there
   window.viewer3d.onCall = (c) => notes.recceCall(c); // a click on a corner's label opens it
   window.viewer3d.setNotes(notes.view);
   await window.viewer3d.show(o.label);
-  if (notes.drive && state.stage === o) window.viewer3d.drive(true);
+  if (!notes.drive || state.stage !== o) return;
+  window.viewer3d.drive(true);
+  if (from) window.viewer3d.goTo(from);
+};
+// the point of the line (Stage IR x, z) nearest the map's centre, when the map is zoomed in (15+) on the road
+// (within 300 m of it); else null
+notes.mapSpot = function () {
+  const v = notes.view;
+  if (!v || !v.line_xz || !v.line_xz.length || map.getZoom() < 15) return null;
+  const c = map.getCenter();
+  let best = -1,
+    bd = Infinity;
+  v.line.forEach(([lon, lat], i) => {
+    const d = Math.hypot((lon - c.lng) * 111320 * Math.cos((c.lat * Math.PI) / 180), (lat - c.lat) * 110540);
+    if (d < bd) [bd, best] = [d, i];
+  });
+  return bd < 300 ? v.line_xz[best] : null;
 };
 // a point of the drive (Stage IR x, z) as [lon, lat]: along the line the calls come from
 notes.lonlatOf = function ([x, z]) {
