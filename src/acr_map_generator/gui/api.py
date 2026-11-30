@@ -275,8 +275,8 @@ class Api:
 
     @_safe
     def export_kml(self) -> dict | None:
-        """The built stages of the file as a new KML (their refined centre lines, start, finish and calls), where the
-        user chooses; the route file stays as it is."""
+        """The built stages of the file as a new KML to share (their refined centre lines, start, finish and stop only),
+        where the user chooses; the route file stays as it is."""
         import webview
 
         from ..builds import stage_for_kml

@@ -38,8 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   its bends, the map follows, and the co-driver reads them. Map and Drive share the voice, the place and the playing:
   switching while it runs goes on from there. On the timeline the car shows on the height line with its height and
   grade.
-- App step 3: Export KML writes the file's built stages to a new KML for Google Earth: each stage's centre line as
-  the build refined it, its start and finish, and its calls. The route file is left as it is: it stays the input.
+- App: Export KML (beside Save) writes the file's built stages to a clean KML to share (Google Earth, My Maps): each
+  stage's centre line as the build refined it, with its start, finish and stop only (no calls, no surface tags).
 - App step 3: Map | 3D | Drive: 3D shows the stage from above with every call on the road (orbit with the mouse);
   the timeline moves the view there; Space starts driving from where it looks.
 - App step 3: a timeline under the map and the drive: the stage's height from start to finish with its calls (in their

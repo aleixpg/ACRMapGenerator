@@ -834,19 +834,20 @@ def _ir_origin(st) -> tuple[float, float] | None:
 
 
 def stage_for_kml(stage_id: str, name: str) -> dict | None:
-    """A built stage for export/kml.py: its refined centre line, start, finish and calls (lon, lat); None if not
-    built."""
-    from .export.pacenotes import call_label
-
-    v = pacenote_view(stage_id)
-    if not v.get("built") or v.get("error"):
+    """A built stage for export/kml.py: its centre line (simplified, as built_route_line) and its start, finish and
+    stop ([lon, lat]; start where the build starts it); None if not built. Nothing else: no calls, no surfaces."""
+    v = built_view(stage_id)
+    if not v.get("built"):
         return None
-    calls = [
-        {"label": call_label(c), "at": c["mid"], "severity": c.get("severity")}
-        for c in v["calls"]
-        if c["kind"] in ("corner", "note")
-    ]
-    return {"name": name, "line": v["line"], "start": v["start"], "finish": v["finish"], "calls": calls}
+    t, s = v.get("timing") or {}, v.get("start") or {}
+    pt = lambda p: [p["lon"], p["lat"]] if p else None  # noqa: E731
+    return {
+        "name": name,
+        "line": built_route_line(stage_id),
+        "start": pt(s.get("at") or s.get("requested")),
+        "finish": pt(t.get("finish")),
+        "stop": pt(t.get("stop")),
+    }
 
 
 ROUTE_LINE_TOL_M = 0.5  # m: how far the route line made from the built centre line may stray from it
