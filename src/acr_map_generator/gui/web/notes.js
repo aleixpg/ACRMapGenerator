@@ -1,8 +1,8 @@
 // Step 3: the co-driver's calls on the map. Computed from the line the build uses (as the Stage IR export does), with
-// the stage file's edits ([[pacenotes.edits]]): a click on a call changes its grade, direction or "don't cut", or
-// removes it; a click on the road where a call is missing adds one. Each change is saved at once beside the stage file
-// (stages/<id>.pacenotes.json);
-// Update (step 2) puts them in the game.
+// the edits beside the stage file: a click on a call changes its grade, direction, "don't cut" or words, or removes it;
+// a click on the road where a call is missing adds one. Changes wait in a temporary file until Save writes them under
+// a name (stages/<id>.pacenotes.<name>.json); Update (step 2) puts the saved ones in the game. Drive runs the stage in
+// 3D with the calls ahead (viewer3d.js), and C there changes the call where the car is (Recce).
 
 const notes = {
   layer: L.layerGroup(),
@@ -35,12 +35,15 @@ notes.enter = function () {
   for (const id of ["stage-box", "location-edit", "toml-panel"]) $(id).hidden = true;
   $("legend").hidden = true;
   $("notes-box").hidden = false;
+  $("notes-switch").hidden = false;
   map.invalidateSize();
   if (state.stage) notes.select(state.stage, true);
   else notes.none();
 };
 
 notes.leave = function () {
+  notes.setDrive(false);
+  $("notes-switch").hidden = true;
   for (const id of ["tools-view", "tools-edit"]) {
     const b = document.getElementById(id);
     if (b) b.style.display = "";
@@ -77,6 +80,7 @@ notes.select = async function (o, keepView = false) {
   notes.view = v;
   notes.draw();
   notes.versions();
+  if (notes.drive) notes.show3d();
   if (!keepView && v.line && v.line.length) map.fitBounds(L.latLngBounds(v.line.map(ll)).pad(0.08));
 };
 
@@ -229,7 +233,7 @@ notes.draw = function () {
   for (const c of v.calls) byCall.set(c.call, [...(byCall.get(c.call) || []), c]);
   $("notes-meta").replaceChildren(
     el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
-    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one. Saved at once beside the stage file (.pacenotes.json); Update (step 2) puts them in the game." })
+    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one; Drive runs it in 3D. Save keeps the changes under a name; Update (step 2) puts the saved ones in the game." })
   );
   const surfRows = [...(v.surfaces || [])];
   const rows = [];
@@ -252,7 +256,7 @@ notes.draw = function () {
         "li",
         { className: cs.some((c) => c.edited) ? "edited" : "" },
         el("span", { className: "n", textContent: n }),
-        el("span", { textContent: cs.map(callText).join(" · ") })
+        el("span", { textContent: cs.map((c, i) => (i ? (c.kind === "corner" && cs[i - 1].kind === "corner" ? " into " : " · ") : "") + callText(c)).join("") })
       );
       li.onclick = () => {
         if (!first) return map.setView(ll(cs[0].read), Math.max(map.getZoom(), 16));
@@ -276,7 +280,8 @@ notes.draw = function () {
     el("div", { className: "legend-sep" }),
     el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" }))
   );
-  $("legend").hidden = false;
+  $("legend").hidden = notes.drive;
+  if (notes.drive && window.viewer3d) window.viewer3d.setNotes(v);
 };
 
 // the nearest point of the line the build uses
@@ -338,34 +343,37 @@ function dirSelect(value) {
   return s;
 }
 
-notes.editPopup = function (c) {
+// the box to change a call: in a map popup, or in the 3D drive's Recce panel. close() closes it; reopen() opens
+// it again on the same call after a word is added (the picker stays at hand)
+notes.editBox = function (c, close, reopen) {
   const v = notes.view;
   const mine = c.edit_index != null ? v.edits.find((e) => e.index === c.edit_index) : null;
   const sev = sevSelect(c.severity),
     dir = dirSelect(c.direction);
   const cut = el("input", { type: "checkbox", checked: !!(c.modifiers && c.modifiers.includes("dont_cut")) });
-  const change = (patch) => {
+  const change = async (patch, keep = false) => {
     const ed = mine ? { ...mine, ...patch } : { at: c.mid, ...patch };
     const rest = v.edits.filter((e) => !mine || e.index !== mine.index);
-    map.closePopup();
-    notes.setEdits([...rest, ed]);
+    close();
+    await notes.setEdits([...rest, ed]);
+    if (keep && reopen) reopen();
   };
   sev.onchange = () => change({ severity: sev.value });
   dir.onchange = () => change({ direction: dir.value });
   cut.onchange = () => change({ dont_cut: cut.checked });
-  const words = wordsPicker([...(c.extras || [])], (extras) => change({ extras }));
+  const words = wordsPicker([...(c.extras || [])], (extras) => change({ extras }, true));
   const remove = el("button", { className: "danger", textContent: c.added ? "Remove this call" : "Remove the call" });
   remove.onclick = () => {
-    map.closePopup();
+    close();
     if (c.added) notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
     else change({ delete: true });
   };
   const back = el("button", { textContent: "Back to automatic", title: "Forget the changes to this call" });
   back.onclick = () => {
-    map.closePopup();
+    close();
     notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
   };
-  const box = el(
+  return el(
     "div",
     { className: "note-popup" },
     el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · turns ${c.angle}°${c.min_radius_m ? `, radius ${c.min_radius_m} m` : ""}${c.added ? " · added by hand" : c.edited ? " · changed by hand" : ""}` }),
@@ -373,8 +381,31 @@ notes.editPopup = function (c) {
     words,
     el("div", { className: "row" }, remove, mine && !c.added ? back : "")
   );
+};
+
+// the corner nearest a point [lon, lat] (after a change the calls are new objects)
+notes.cornerAt = function (at) {
+  let best = null,
+    bd = Infinity;
+  for (const c of (notes.view && notes.view.calls) || []) {
+    if (c.kind !== "corner") continue;
+    const d = (c.mid[0] - at[0]) ** 2 + (c.mid[1] - at[1]) ** 2;
+    if (d < bd) [bd, best] = [d, c];
+  }
+  return best;
+};
+
+notes.editPopup = function (c) {
+  const box = notes.editBox(
+    c,
+    () => map.closePopup(),
+    () => {
+      const again = notes.cornerAt(c.mid);
+      if (again) notes.editPopup(again);
+    }
+  );
   L.DomEvent.disableClickPropagation(box);
-  L.popup({ closeButton: true }).setLatLng(ll(c.mid)).setContent(box).openOn(map);
+  L.popup({ closeButton: true, maxWidth: 360 }).setLatLng(ll(c.mid)).setContent(box).openOn(map);
 };
 
 // a call moved along the road: an added one just moves; a found one is removed where it was and added where it is
@@ -391,48 +422,149 @@ notes.move = function (c, latlng) {
   notes.setEdits([...rest, { at: c.mid, delete: true }, moved]); // the removal first: it goes to the found corner
 };
 
-// the game's words to add after a corner: a choice by category, the chosen ones as chips (x removes)
+// the game's words to add after a corner, one tab per category (and a filter over all of them); a click adds one,
+// the chosen ones show above in order (a click removes one). The game reads them after the corner, in that order.
+const WORD_TABS = { Warnings: "Warnings", TurnDetails: "Turn", RoadDetails: "Road", Landmarks: "Landmarks" };
+let wordTab = "Warnings"; // the tab last used
+const wordLabel = (w) => w.replace(/([a-z])([A-Z0-9])/g, "$1 $2");
 function wordsPicker(chosen, onChange) {
   const words = (notes.view && notes.view.words) || {};
-  const chips = el("div", { className: "note-words" });
-  const draw = () =>
-    chips.replaceChildren(
-      ...chosen.map((w, i) => {
-        const x = el("button", { className: "chip", textContent: `${w} ×`, title: "Remove this word" });
-        x.onclick = () => onChange(chosen.filter((_, j) => j !== i));
-        return x;
+  const picked = el(
+    "div",
+    { className: "note-words" },
+    ...(chosen.length
+      ? chosen.map((w, i) => {
+          const x = el("button", { className: "chip on", textContent: `${wordLabel(w)} ×`, title: "Remove this word" });
+          x.onclick = () => onChange(chosen.filter((_, j) => j !== i));
+          return x;
+        })
+      : [el("span", { className: "muted", textContent: "no words after the corner" })])
+  );
+  const filter = el("input", { type: "search", placeholder: "find a word…", className: "word-filter" });
+  const tabs = el("div", { className: "word-tabs" });
+  const grid = el("div", { className: "word-grid" });
+  const draw = () => {
+    const q = filter.value.trim().toLowerCase().replace(/\s+/g, "");
+    tabs.replaceChildren(
+      ...Object.keys(words).map((cat) => {
+        const b = el("button", { textContent: WORD_TABS[cat] || cat, className: !q && cat === wordTab ? "on" : "" });
+        b.onclick = () => {
+          wordTab = cat;
+          filter.value = "";
+          draw();
+        };
+        return b;
       })
     );
+    const list = q ? Object.values(words).flat().filter((w) => w.toLowerCase().includes(q)) : words[wordTab] || [];
+    grid.replaceChildren(
+      ...list.map((w) => {
+        const b = el("button", { className: "chip", textContent: wordLabel(w), title: `Add "${wordLabel(w)}" after the corner` });
+        b.onclick = () => onChange([...chosen, w]);
+        return b;
+      })
+    );
+    if (!list.length) grid.append(el("span", { className: "muted", textContent: "no such word" }));
+  };
+  filter.oninput = draw;
   draw();
-  const pick = el("select", { title: "Add a word of the co-driver after the corner" }, el("option", { value: "", textContent: "add a word…" }));
-  for (const [cat, ws] of Object.entries(words)) {
-    const g = el("optgroup", { label: cat });
-    for (const w of ws) g.append(el("option", { value: w, textContent: w }));
-    pick.append(g);
-  }
-  pick.onchange = () => pick.value && onChange([...chosen, pick.value]);
-  return el("div", { className: "note-words-box" }, chips, pick);
+  return el("div", { className: "note-words-box" }, picked, el("div", { className: "row tight" }, tabs, filter), grid);
 }
 
-notes.addPopup = async function (latlng) {
-  // the road's bend there sets the direction and the grade (they can be changed)
+// the box to add a call at [lon, lat]: the road's bend there sets the direction and the grade (they can be changed)
+notes.addBox = async function (lonlat, close) {
   let g = {};
   try {
-    g = await api("pacenote_guess", state.stage.label, [latlng.lng, latlng.lat]);
+    g = await api("pacenote_guess", state.stage.label, lonlat);
   } catch (_) {}
   const sev = sevSelect(g.severity || "4"),
     dir = dirSelect(g.direction || "left");
   const add = el("button", { className: "primary", textContent: "Add the call" });
   add.onclick = () => {
-    map.closePopup();
-    notes.setEdits([...notes.view.edits, { at: [latlng.lng, latlng.lat], add: true, severity: sev.value, direction: dir.value }]);
+    close();
+    notes.setEdits([...notes.view.edits, { at: lonlat, add: true, severity: sev.value, direction: dir.value }]);
   };
-  const box = el(
+  return el(
     "div",
     { className: "note-popup" },
     el("div", { className: "muted", textContent: `A call here, where none was found (its corner: 10 m either side)${g.direction ? ` · the road turns ${g.angle}° ${g.direction} here, radius ${g.min_radius_m} m` : ""}` }),
     el("div", { className: "row" }, dir, sev, add)
   );
+};
+
+notes.addPopup = async function (latlng) {
+  const box = await notes.addBox([latlng.lng, latlng.lat], () => map.closePopup());
   L.DomEvent.disableClickPropagation(box);
   L.popup({ closeButton: true }).setLatLng(latlng).setContent(box).openOn(map);
 };
+
+// --- Drive: the stage in 3D with the calls (viewer3d.js), and Recce: the call there changed while driving ---
+notes.drive = false;
+notes.setDrive = function (on) {
+  notes.drive = !!(on && state.stage && window.viewer3d);
+  document.body.classList.toggle("notes-drive", notes.drive);
+  for (const b of document.querySelectorAll("#notes-switch button")) b.classList.toggle("on", (b.dataset.nshow === "drive") === notes.drive);
+  $("map").style.visibility = notes.drive ? "hidden" : "";
+  $("v3-recce").hidden = !notes.drive;
+  if (notes.drive) {
+    map.closePopup();
+    $("legend").hidden = true;
+    notes.show3d();
+  } else {
+    notes.closeRecce();
+    if (window.viewer3d) window.viewer3d.hide();
+    $("legend").hidden = !(notes.view && notes.view.built && state.stepNo === 3);
+    map.invalidateSize();
+  }
+};
+notes.show3d = async function () {
+  const o = state.stage;
+  if (!o || !window.viewer3d) return;
+  window.viewer3d.setNotes(notes.view);
+  await window.viewer3d.show(o.label);
+  if (notes.drive && state.stage === o) window.viewer3d.drive(true);
+};
+// a point of the drive (Stage IR x, z) as [lon, lat]: along the line the calls come from
+notes.lonlatOf = function ([x, z]) {
+  const v = notes.view,
+    p = v.line_xz;
+  let best = v.line[0],
+    bd = Infinity;
+  for (let i = 1; i < p.length; i++) {
+    const [ax, az] = p[i - 1],
+      [bx, bz] = p[i];
+    const dx = bx - ax,
+      dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    const d = (ax + t * dx - x) ** 2 + (az + t * dz - z) ** 2;
+    if (d < bd) {
+      bd = d;
+      const [a, b] = [v.line[i - 1], v.line[i]];
+      best = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    }
+  }
+  return best;
+};
+// Recce (C): stop, and change the call the car is in (or the next within 60 m), or add one where it is
+notes.recce = async function () {
+  if (!notes.drive || !notes.view || !notes.view.line_xz || !notes.view.line_xz.length) return;
+  const h = window.viewer3d.here();
+  if (!h) return;
+  window.viewer3d.play(false);
+  const close = () => notes.closeRecce();
+  const box = h.call
+    ? notes.editBox(h.call, close, () => notes.drive && notes.recce())
+    : await notes.addBox(notes.lonlatOf(h.xz), close);
+  const x = el("button", { className: "close", textContent: "×", title: "Close (Esc)" });
+  x.onclick = close;
+  $("v3-recce-box").replaceChildren(x, el("b", { textContent: h.call ? "This call" : "No call here" }), box);
+  $("v3-recce-box").hidden = false;
+};
+notes.closeRecce = function () {
+  $("v3-recce-box").hidden = true;
+  $("v3-recce-box").replaceChildren();
+};
+window.addEventListener("pywebviewready", () => {
+  for (const b of document.querySelectorAll("#notes-switch button")) b.onclick = () => notes.setDrive(b.dataset.nshow === "drive");
+  $("v3-recce").onclick = () => notes.recce();
+});

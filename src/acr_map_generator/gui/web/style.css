@@ -368,6 +368,30 @@ aside > section { flex: none; }
 #legend .legend-toggle input { margin: 0; }
 #legend .legend-sep { height: 1px; background: var(--line); margin: 4px 0; }
 /* step 2's view switch, over the map and the 3D view alike */
+#notes-switch { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 660; display: flex;
+  border: 1px solid var(--line); border-radius: 6px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+#notes-switch[hidden] { display: none; }
+#notes-switch button { border: none; border-radius: 0; background: var(--panel); padding: 6px 14px; }
+#notes-switch button + button { border-left: 1px solid var(--line); }
+#notes-switch button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+body.notes-drive #v3-hud { top: 48px; }
+#v3-notes { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: none; }
+#v3-notes[hidden] { display: none; }
+.v3-card { min-width: 84px; background: rgba(20,24,28,.78); color: #fff; border-radius: 10px; padding: 6px 10px 4px;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; opacity: .72; transition: opacity .15s, transform .15s; }
+.v3-card:first-child { opacity: .95; }
+.v3-card.now { opacity: 1; transform: scale(1.12); box-shadow: 0 0 0 2px #fff; }
+.v3-call { display: flex; align-items: center; gap: 4px; }
+.v3-call svg { width: 44px; height: 44px; }
+.v3-call b { font-size: 30px; line-height: 1; }
+.v3-words, .v3-dist { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+.v3-dist { font-size: 18px; }
+.v3-m { font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }
+.v3-chip { background: var(--panel); color: var(--text); border-radius: 4px; padding: 2px 8px; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
+#v3-recce-box { position: absolute; right: 10px; top: 92px; background: var(--panel); color: var(--text); border-radius: 8px; padding: 8px 10px;
+  box-shadow: 0 2px 10px rgba(0,0,0,.35); max-width: 320px; }
+#v3-recce-box[hidden] { display: none; }
+#v3-recce-box .close { float: right; }
 #view-switch, #route-views { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 660; display: flex;
   border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 #view-switch[hidden], #route-views[hidden] { display: none; }
@@ -411,7 +435,14 @@ aside > section { flex: none; }
 .note-popup .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .note-words-box { display: flex; flex-direction: column; gap: 4px; }
 .note-words { display: flex; flex-wrap: wrap; gap: 4px; }
-.note-words .chip { font-size: 11px; padding: 0 6px; border-radius: 10px; }
+.note-words .chip, .word-grid .chip { font-size: 11px; padding: 1px 7px; border-radius: 10px; }
+.note-words .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.word-tabs { display: flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.word-tabs button { border: none; border-radius: 0; padding: 2px 8px; font-size: 12px; }
+.word-tabs button + button { border-left: 1px solid var(--line); }
+.word-tabs button.on { background: var(--accent); color: var(--accent-text); }
+.word-filter { width: 110px; font-size: 12px; }
+.word-grid { display: flex; flex-wrap: wrap; gap: 3px; max-height: 150px; overflow-y: auto; width: 320px; }
 #notes-list { margin: 8px 0 0; padding: 0; list-style: none; max-height: 50vh; overflow-y: auto; font-size: 12px; }
 #notes-list li { display: flex; gap: 8px; padding: 2px 4px; cursor: pointer; border-radius: 3px; }
 #notes-list li:hover { background: var(--sel); }

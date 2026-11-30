@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 3: **Drive** (over the map) runs the stage in 3D with the calls: each corner as a strip on the road in its
+  grade's colour with a label, the next three calls as roadbook cards over the road (visual pace notes; linked
+  corners show "into", the call being read is lit), the co-driver's voice if wanted (the system's speech), and an
+  auto speed that slows for the bends. C stops and opens the call there to change it, or adds one (Recce); the
+  change goes to the same edits as the map's. Space plays / pauses, ← → jump 50 m.
+- App step 3: the co-driver's words to add after a corner are picked from tabs by category (warnings, turn, road,
+  landmarks) or found by typing; the box stays open while words are added.
 - App step 3: pace-note changes are not saved at once any more. They wait in a temporary file
   (`stages/<id>.pacenotes.~draft.json`, git-ignored, kept across restarts) until **Save** writes them under the
   version's name (or asks for one) and puts them in use; Save as takes a new name, Revert drops them. The panel says

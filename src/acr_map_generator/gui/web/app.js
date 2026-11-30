@@ -394,6 +394,19 @@ document.addEventListener("keydown", (e) => {
   }
   if (inField || e.ctrlKey || e.altKey || e.metaKey) return;
   const k = e.key.toLowerCase();
+  if (state.stepNo === 3 && notes.drive) {
+    // Drive: Space plays / pauses, C changes the call there (Recce), ← → 50 m back / on, Esc closes the call's box
+    if (k === " " && !e.repeat) {
+      e.preventDefault();
+      window.viewer3d.space();
+    } else if (k === "c" && !e.repeat) notes.recce();
+    else if (k === "escape") notes.closeRecce();
+    else if (k === "arrowleft" || k === "arrowright") {
+      e.preventDefault();
+      window.viewer3d.step(k === "arrowleft" ? -50 : 50);
+    }
+    return;
+  }
   if (state.stepNo === 2 && build.show === "3d") {
     if (k === " " && !e.repeat) {
       e.preventDefault();

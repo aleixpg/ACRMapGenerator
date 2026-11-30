@@ -1,6 +1,8 @@
 // The 3D view of a Stage IR (step 2, Show: 3D): the collision mesh (terrain and road, what the car drives on) with
 // the aerial imagery draped over it, the distant scenery, the centre line, gates, timing gates and steep stretches.
 // Orbit with the mouse, or drive along the centre line. Coordinates are the IR's: x east, y up, z south (metres).
+// Step 3 drives with the co-driver's calls: the corners on the road and as cards ahead (visual pace notes), read
+// aloud if wanted, at a speed the bends allow (auto).
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -19,7 +21,9 @@ const v3 = {
   root: null, // this stage's objects
   scene3d: null,
   line: null, // { pts: Vector3[], s: number[] } the centre line with distances
-  drive: { on: false, playing: false, s: 0, speed: 60 }, // speed in km/h
+  drive: { on: false, playing: false, s: 0, speed: "auto", v: 0 }, // speed: km/h, or "auto" (the bends'); v: m/s now
+  profile: null, // auto: the speed the road allows at each centre-line point (m/s)
+  notes: { view: null, group: null, calls: [], groups: [], key: "", voice: false }, // the calls (step 3)
   last: 0,
   visible: false,
   loading: 0,
@@ -113,6 +117,10 @@ async function show(keys) {
   });
   placeCamera(scs, groups);
   document.getElementById("v3-mode-drive").disabled = scs.length !== 1;
+  if (v3.line) {
+    v3.profile = speedProfile(v3.line);
+    applyNotes();
+  }
   const loader = new GLTFLoader();
   for (let i = 0; i < scs.length; i++) {
     const sc = scs[i];
@@ -191,6 +199,11 @@ function clear() {
   }
   v3.root = null;
   v3.line = null;
+  v3.profile = null;
+  v3.notes.group = null;
+  v3.notes.calls = [];
+  v3.notes.groups = [];
+  showCards();
   setDrive(false);
 }
 
@@ -296,7 +309,11 @@ function placeDriver() {
   v3.camera.position.copy(p);
   v3.camera.lookAt(q);
   document.getElementById("v3-pos").value = Math.round(v3.drive.s);
-  document.getElementById("v3-km").textContent = `${(v3.drive.s / 1000).toFixed(2)} km`;
+  const kmh = v3.drive.playing ? ` · ${Math.round(v3.drive.v * 3.6)} km/h` : "";
+  document.getElementById("v3-km").textContent = `${(v3.drive.s / 1000).toFixed(2)} km${kmh}`;
+  // a corner's label over the road shows from afar; close by it would fill the view
+  if (v3.notes.group) for (const o of v3.notes.group.children) if (o.isSprite) o.visible = o.userData.s - v3.drive.s > 25;
+  showCards();
 }
 function setDrive(on) {
   v3.drive.on = on && !!v3.line;
@@ -306,6 +323,8 @@ function setDrive(on) {
   document.getElementById("v3-drive").hidden = !v3.drive.on;
   if (v3.drive.on) placeDriver();
   else {
+    showCards();
+    if (v3.notes.group) for (const o of v3.notes.group.children) if (o.isSprite) o.visible = true;
     setPlaying(false);
     if (v3.line && v3.controls) {
       v3.controls.target.copy(pointAt(v3.drive.s));
@@ -316,7 +335,266 @@ function setDrive(on) {
 }
 function setPlaying(on) {
   v3.drive.playing = on;
+  if (on) v3.drive.v = 0;
   document.getElementById("v3-play").textContent = on ? "Pause" : "Play";
+  if (!on && window.speechSynthesis) speechSynthesis.cancel();
+}
+
+// --- the speed the road allows (auto): from the bends' radius, braking before them and pulling away after ---
+const A_LAT = 6.5; // m/s² in a bend
+const A_BRAKE = 7; // m/s²
+const A_GO = 3.2; // m/s²
+const V_TOP = 150 / 3.6;
+function speedProfile({ pts, s }) {
+  const n = pts.length;
+  const v = new Float64Array(n).fill(V_TOP);
+  const k = 2; // the bend over the points either side (~ 20 m)
+  for (let i = k; i < n - k; i++) {
+    const a = pts[i - k],
+      b = pts[i],
+      c = pts[i + k];
+    const ab = Math.hypot(b.x - a.x, b.z - a.z),
+      bc = Math.hypot(c.x - b.x, c.z - b.z),
+      ca = Math.hypot(a.x - c.x, a.z - c.z);
+    const cross = Math.abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x));
+    const r = cross > 1e-6 ? (ab * bc * ca) / (2 * cross) : Infinity;
+    v[i] = Math.min(V_TOP, Math.sqrt(A_LAT * r));
+  }
+  for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * A_BRAKE * (s[i + 1] - s[i])));
+  v[0] = Math.min(v[0], 8);
+  for (let i = 1; i < n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * A_GO * (s[i] - s[i - 1])));
+  return v;
+}
+function speedAt(s) {
+  const d = v3.line.s;
+  let i = d.findIndex((x) => x >= s);
+  if (i <= 0) return v3.profile[0];
+  const t = (s - d[i - 1]) / (d[i] - d[i - 1] || 1);
+  return v3.profile[i - 1] + (v3.profile[i] - v3.profile[i - 1]) * t;
+}
+
+// --- the co-driver's calls (step 3): pacenote_view() with the places in the IR frame (x, z) ---
+const SEV_COLORS = { 1: "#d32f2f", 2: "#f4511e", 3: "#fb8c00", 4: "#fdd835", 5: "#9ccc65", 6: "#43a047", hairpin: "#8e24aa", square: "#5e35b1" };
+const SEV_TURN = { 6: 18, 5: 32, 4: 50, 3: 70, 2: 95, 1: 120, square: 90, hairpin: 165 }; // the arrow's turn, degrees
+const sevText = (s) => ({ hairpin: "HP", square: "SQ" })[s] || s;
+const sevWord = (s) => ({ hairpin: "hairpin", square: "square" })[s] || s;
+const words = (w) => w.replace(/([a-z])([A-Z0-9])/g, "$1 $2").toLowerCase();
+
+// the distance along the drive's line of a point (x, z): its nearest point
+function project([x, z]) {
+  const { pts, s } = v3.line;
+  let best = 0,
+    bd = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1],
+      b = pts[i];
+    const dx = b.x - a.x,
+      dz = b.z - a.z;
+    const L2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2));
+    const d = (a.x + t * dx - x) ** 2 + (a.z + t * dz - z) ** 2;
+    if (d < bd) [bd, best] = [d, s[i - 1] + t * (s[i] - s[i - 1])];
+  }
+  return best;
+}
+
+function setNotes(view) {
+  v3.notes.view = view;
+  applyNotes();
+}
+
+function applyNotes() {
+  const N = v3.notes;
+  if (N.group) {
+    N.group.parent && N.group.parent.remove(N.group);
+    N.group.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) {
+        if (o.material.map) o.material.map.dispose();
+        o.material.dispose();
+      }
+    });
+  }
+  N.group = null;
+  N.calls = [];
+  N.groups = [];
+  N.key = "";
+  const view = N.view;
+  if (!view || !view.calls || !v3.line || !v3.root || !(view.line_xz || []).length) return showCards();
+  N.group = new THREE.Group();
+  v3.root.add(N.group);
+  for (const c of view.calls) {
+    const x = { c, read: c.read_xz ? project(c.read_xz) : null };
+    if (c.kind === "corner" && c.coords_xz && c.coords_xz.length) {
+      x.s0 = project(c.coords_xz[0]);
+      x.s1 = project(c.coords_xz[c.coords_xz.length - 1]);
+      if (x.s1 < x.s0) [x.s0, x.s1] = [x.s1, x.s0];
+      N.group.add(ribbon(x.s0, x.s1, SEV_COLORS[c.severity] || "#90a4ae"));
+      const label = sprite(`${c.direction === "left" ? "L" : "R"}${sevText(c.severity)}${(c.modifiers || []).includes("dont_cut") ? "!" : ""}`, SEV_COLORS[c.severity]);
+      label.position.copy(pointAt(x.s0)).add(new THREE.Vector3(0, 3.2, 0));
+      label.userData.s = x.s0;
+      N.group.add(label);
+    }
+    N.calls.push(x);
+  }
+  // one call (number) is read at once: its corners and words, at the first one's read point
+  const byCall = new Map();
+  for (const x of N.calls) byCall.set(x.c.call, [...(byCall.get(x.c.call) || []), x]);
+  N.groups = [...byCall.values()].map((xs) => {
+    const corner = xs.find((x) => x.s0 != null);
+    const read = xs.find((x) => x.read != null);
+    const at = corner ? corner.s0 : read ? read.read : 0;
+    return { xs, at, read: read ? Math.min(read.read, at) : at, end: Math.max(...xs.map((x) => x.s1 ?? x.read ?? at)) };
+  });
+  N.groups.sort((a, b) => a.at - b.at);
+  showCards();
+}
+
+// a strip on the road over a corner, in its grade's colour
+function ribbon(s0, s1, color) {
+  const pos = [];
+  const idx = [];
+  const W = 0.7;
+  for (let s = s0, k = 0; s <= s1 + 0.01; s += 1, k++) {
+    const p = pointAt(s);
+    const d = pointAt(s + 0.5).sub(pointAt(s - 0.5));
+    const len = Math.hypot(d.x, d.z) || 1;
+    const nx = -d.z / len,
+      nz = d.x / len;
+    pos.push(p.x + nx * W, p.y + 0.12, p.z + nz * W, p.x - nx * W, p.y + 0.12, p.z - nz * W);
+    if (k) idx.push(2 * k - 2, 2 * k - 1, 2 * k, 2 * k - 1, 2 * k + 1, 2 * k);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, depthWrite: false });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
+// a label over the road where a corner starts
+function sprite(text, color) {
+  const cv = document.createElement("canvas");
+  cv.width = 256;
+  cv.height = 128;
+  const x = cv.getContext("2d");
+  x.fillStyle = "rgba(20,24,28,0.82)";
+  x.beginPath();
+  x.roundRect(8, 8, 240, 112, 22);
+  x.fill();
+  x.fillStyle = color || "#fff";
+  x.fillRect(8, 104, 240, 16);
+  x.fillStyle = "#fff";
+  x.font = "bold 72px sans-serif";
+  x.textAlign = "center";
+  x.textBaseline = "middle";
+  x.fillText(text, 128, 58);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  s.scale.set(3.2, 1.6, 1);
+  s.renderOrder = 3;
+  return s;
+}
+
+// a roadbook arrow (SVG): up the stem, then turning left or right by the grade
+function arrow(dir, sev) {
+  const th = ((SEV_TURN[sev] ?? 60) * Math.PI) / 180;
+  const sg = dir === "left" ? -1 : 1;
+  const ux = sg * Math.sin(th),
+    uy = -Math.cos(th);
+  const ex = 50 + ux * 26,
+    ey = 46 + uy * 26;
+  const px = -uy,
+    py = ux;
+  const tip = [ex + ux * 12, ey + uy * 12],
+    l = [ex + px * 9, ey + py * 9],
+    r = [ex - px * 9, ey - py * 9];
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.innerHTML =
+    `<circle cx="50" cy="90" r="5" fill="currentColor"/>` +
+    `<path d="M50 88 L50 46 L${ex.toFixed(1)} ${ey.toFixed(1)}" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>` +
+    `<path d="M${tip.join(" ")} L${l.join(" ")} L${r.join(" ")} Z" fill="currentColor"/>`;
+  return svg;
+}
+
+// the cards of the next calls, over the road (visual pace notes); the one being read is lit
+function showCards() {
+  const box = document.getElementById("v3-notes");
+  if (!box) return;
+  const N = v3.notes;
+  if (!v3.drive.on || !N.groups.length) {
+    box.hidden = true;
+    N.key = "";
+    return;
+  }
+  const s = v3.drive.s;
+  const next = N.groups.filter((g) => g.end > s - 2).slice(0, 3);
+  const key = next.map((g) => g.at).join(",");
+  if (key !== N.key) {
+    N.key = key;
+    box.replaceChildren(
+      ...next.map((g) => {
+        const card = el("div", { className: "v3-card" });
+        g.xs.forEach(({ c }, i) => {
+          if (c.kind === "corner") {
+            if (i && g.xs[i - 1].c.kind === "corner") card.append(el("div", { className: "v3-words", textContent: "into" }));
+            const a = el("div", { className: "v3-call" });
+            a.style.color = SEV_COLORS[c.severity] || "#fff";
+            a.append(arrow(c.direction, c.severity), el("b", { textContent: sevText(c.severity) }));
+            card.append(a);
+            const extra = [...((c.modifiers || []).includes("dont_cut") ? ["don't cut"] : []), ...(c.extras || []).map(words)];
+            if (extra.length) card.append(el("div", { className: "v3-words", textContent: extra.join(" · ") }));
+          } else if (c.kind === "distance") card.append(el("div", { className: "v3-dist", textContent: `${c.distance_call_m}` }));
+          else card.append(el("div", { className: "v3-dist", textContent: "FINISH" }));
+        });
+        card.append(el("div", { className: "v3-m" }));
+        return card;
+      })
+    );
+  }
+  box.hidden = !next.length;
+  [...box.children].forEach((card, i) => {
+    const g = next[i];
+    const d = g.at - s;
+    card.classList.toggle("now", i === 0 && s >= g.read); // the call being read
+    card.lastChild.textContent = d > 0 ? `${Math.round(d)} m` : "now";
+  });
+}
+
+// the co-driver's voice: each call read where the game reads it (speech of the system)
+function speak(g) {
+  if (!v3.notes.voice || !window.speechSynthesis) return;
+  const parts = [];
+  g.xs.forEach(({ c }, i) => {
+    if (c.kind === "corner") {
+      if (i && g.xs[i - 1].c.kind === "corner") parts.push("into");
+      parts.push(`${c.direction} ${sevWord(c.severity)}`);
+      if ((c.modifiers || []).includes("dont_cut")) parts.push("don't cut");
+      parts.push(...(c.extras || []).map(words));
+    } else if (c.kind === "distance") parts.push(`${c.distance_call_m}`);
+    else parts.push("finish");
+  });
+  const u = new SpeechSynthesisUtterance(parts.join(", "));
+  u.lang = "en-GB";
+  u.rate = 1.2;
+  speechSynthesis.speak(u);
+}
+
+// where the car is: its distance and point (x, z), and the call there (Recce): a corner it is in, or the next one
+// starting within 60 m
+function here() {
+  if (!v3.line) return null;
+  const s = v3.drive.s;
+  const p = pointAt(s);
+  const corners = v3.notes.calls.filter((x) => x.s0 != null);
+  const inside = corners.find((x) => x.s0 - 5 <= s && s <= x.s1 + 5);
+  const ahead = corners.filter((x) => x.s0 > s && x.s0 - s < 60).sort((a, b) => a.s0 - b.s0)[0];
+  const call = inside || ahead;
+  return { s, xz: [p.x, p.z], call: call ? call.c : null };
 }
 
 function tick(t) {
@@ -325,7 +603,13 @@ function tick(t) {
   v3.last = t;
   if (!v3.visible) return;
   if (v3.drive.on && v3.drive.playing && v3.line) {
-    v3.drive.s += ((v3.drive.speed * 1000) / 3600) * dt;
+    const want = v3.drive.speed === "auto" && v3.profile ? speedAt(v3.drive.s) : (+v3.drive.speed * 1000) / 3600;
+    const dv = want - v3.drive.v; // towards it, as a car would
+    v3.drive.v += Math.max(-A_BRAKE * dt, Math.min(A_GO * 1.5 * dt, dv));
+    if (v3.drive.speed === "auto") v3.drive.v = Math.min(v3.drive.v, want + 0.5);
+    const before = v3.drive.s;
+    v3.drive.s += Math.max(0.5, v3.drive.v) * dt;
+    for (const g of v3.notes.groups) if (g.read > before && g.read <= v3.drive.s) speak(g);
     const end = v3.line.s[v3.line.s.length - 1];
     if (v3.drive.s >= end) {
       v3.drive.s = end;
@@ -340,16 +624,36 @@ function wireHud() {
   document.getElementById("v3-mode-orbit").onclick = () => setDrive(false);
   document.getElementById("v3-mode-drive").onclick = () => setDrive(true);
   document.getElementById("v3-play").onclick = () => setPlaying(!v3.drive.playing);
-  document.getElementById("v3-speed").onchange = (e) => (v3.drive.speed = +e.target.value);
+  document.getElementById("v3-speed").onchange = (e) => (v3.drive.speed = e.target.value === "auto" ? "auto" : +e.target.value);
   document.getElementById("v3-pos").oninput = (e) => {
     v3.drive.s = +e.target.value;
+    v3.drive.v = 0;
     if (v3.drive.on) placeDriver();
   };
+  const voice = document.getElementById("v3-voice");
+  voice.disabled = !window.speechSynthesis;
+  voice.onchange = () => {
+    v3.notes.voice = voice.checked;
+    if (!voice.checked && window.speechSynthesis) speechSynthesis.cancel();
+  };
+}
+
+// a jump along the stage (← →)
+function step(d) {
+  if (!v3.line) return;
+  v3.drive.s = Math.max(0, Math.min(v3.line.s[v3.line.s.length - 1], v3.drive.s + d));
+  v3.drive.v = 0;
+  if (v3.drive.on) placeDriver();
 }
 
 window.viewer3d = {
   show,
   hide,
+  drive: (on) => setDrive(on),
+  play: (on) => setPlaying(on),
+  setNotes,
+  here,
+  step,
   clear: () => ((v3.key = null), clear()),
   space: () => (v3.drive.on ? setPlaying(!v3.drive.playing) : setDrive(true)),
   state: v3, // for checks

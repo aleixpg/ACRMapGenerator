@@ -750,13 +750,27 @@ def pacenote_view(stage_id: str) -> dict:
         lon, lat = inv.transform(np.interp(m, s, cl[:, 0]), np.interp(m, s, cl[:, 1]))
         return [[round(float(a), 7), round(float(b), 7)] for a, b in zip(lon, lat)]
 
+    # the same places in the Stage IR's frame (x east, z south, metres from its origin), for the 3D drive
+    origin = _ir_origin(st)
+
+    def xz(m) -> list[list[float]]:
+        if origin is None:
+            return []
+        m = np.atleast_1d(np.asarray(m, dtype=float))
+        x = np.interp(m, s, cl[:, 0]) - origin[0]
+        z = -(np.interp(m, s, cl[:, 1]) - origin[1])
+        return [[round(float(a), 2), round(float(b), 2)] for a, b in zip(x, z)]
+
     calls = []
     for tok in pn["tokens"]:
         c = {k: v for k, v in tok.items() if k not in ("corner_start_gate", "corner_end_gate")}
         c["read"] = ll(tok["gate_distance"])[0]
+        c["read_xz"] = (xz(tok["gate_distance"]) or [None])[0]
         if tok["kind"] == "corner":
             a, b = start + tok["corner_start_m"], start + tok["corner_end_m"]
-            c["coords"] = ll(np.linspace(a, b, max(2, int((b - a) / 2) + 1)))
+            span = np.linspace(a, b, max(2, int((b - a) / 2) + 1))
+            c["coords"] = ll(span)
+            c["coords_xz"] = xz(span)
             c["mid"] = ll((a + b) / 2)[0]
             c["at_m"] = round((a + b) / 2, 1)
         else:
@@ -767,10 +781,12 @@ def pacenote_view(stage_id: str) -> dict:
         {"from_m": round(r["from_m"], 1), "surface": r["surface"], "at": ll(r["from_m"])[0]}
         for r in st.surface_runs(0.0, float(s[-1]), cl[:, :2], s)
     ]
+    along = np.arange(0, s[-1], 4.0)
     return {
         "stage_id": stage_id,
         "built": True,
-        "line": ll(np.arange(0, s[-1], 4.0)),
+        "line": ll(along),
+        "line_xz": xz(along),  # empty without a Stage IR
         "start": ll(start)[0],
         "finish": ll(finish)[0],
         "calls": calls,
@@ -780,6 +796,15 @@ def pacenote_view(stage_id: str) -> dict:
         "based_on": pacenote_based_on(stage_id),  # the named version the saved edits are
         "unsaved": draft is not None,
     }
+
+
+def _ir_origin(st) -> tuple[float, float] | None:
+    """The first Stage IR's origin (easting, northing) in the stage's CRS, or None before one is built."""
+    for p in _ir_paths(st):
+        if p.exists():
+            o = json.loads(p.read_text(encoding="utf-8"))["coordinates"]["origin"]
+            return float(o["easting"]), float(o["northing"])
+    return None
 
 
 def pacenote_guess(stage_id: str, lonlat: tuple[float, float]) -> dict:
