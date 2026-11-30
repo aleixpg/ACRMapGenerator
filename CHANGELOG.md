@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- GUI step 1: the layers menu has the built stage's LiDAR pictures (terrain shaded, vegetation, point cloud) under
+  the route, to draw the line and the side roads against them; a stage not built yet says to build it first.
 - Side roads that fork within their length: each branch is followed on to the length (one side road per branch,
   from the route's junction; at most 8 per road). La Fauge SS1: 35 side roads at 22 junctions (24 before) (#20).
 - GUI step 2, Canopy view: the vegetation along the route from the canopy step (IGN LiDAR HD canopy height), green

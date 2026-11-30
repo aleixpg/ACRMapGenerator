@@ -164,7 +164,48 @@ map.on("mousemove", (e) => {
 });
 // the layers box: backgrounds and OSM's surfaces (R and M toggle the route and the placemarks); step 2 adds what it
 // shows (build.js)
-const layersControl = L.control.layers(bases, { "Surfaces from OSM": layers.osm }).addTo(map);
+// the built stage's LiDAR pictures under the route (step 1): what step 2 shows, once the stage was built
+map.createPane("lidar").style.zIndex = 350; // above the background (200), under the lines (overlayPane 400)
+const LIDAR = {
+  terrain: { title: "LiDAR terrain (shaded)", api: "terrain_view", opacity: 1 },
+  canopy: { title: "Vegetation (canopy height)", api: "canopy_view", opacity: 1 },
+  pointcloud: { title: "Point cloud (ground intensity)", api: "pointcloud_view", opacity: 0.9 },
+};
+const lidarLayers = Object.fromEntries(Object.keys(LIDAR).map((k) => [k, L.layerGroup()]));
+const lidarCache = {}; // "kind|label" -> the view (tiles)
+async function fillLidar(kind) {
+  const g = lidarLayers[kind];
+  g.clearLayers();
+  const o = state.stage;
+  if (!o || !map.hasLayer(g)) return;
+  const key = `${kind}|${o.label}`;
+  try {
+    if (!lidarCache[key]) {
+      setStatus(`${shown(o)}: ${LIDAR[kind].title.toLowerCase()}…`);
+      lidarCache[key] = await api(LIDAR[kind].api, o.label);
+      setStatus("");
+    }
+  } catch (e) {
+    reportError(e.message);
+    return;
+  }
+  const v = lidarCache[key];
+  if (state.stage !== o || !map.hasLayer(g)) return;
+  if (!v.exists) return setStatus(`${shown(o)}: no ${LIDAR[kind].title.toLowerCase()} yet. Build the stage first (step 2)`);
+  for (const t of v.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: LIDAR[kind].opacity, interactive: false, pane: "lidar" }).addTo(g);
+}
+function fillAllLidar() {
+  for (const k of Object.keys(LIDAR)) if (map.hasLayer(lidarLayers[k])) fillLidar(k);
+}
+const layersControl = L.control
+  .layers(bases, { "Surfaces from OSM": layers.osm, ...Object.fromEntries(Object.entries(LIDAR).map(([k, d]) => [d.title, lidarLayers[k]])) })
+  .addTo(map);
+map.on("overlayadd", (e) => {
+  for (const k of Object.keys(LIDAR)) if (e.layer === lidarLayers[k]) {
+    if (!state.stage) setStatus("Select a stage: the LiDAR pictures are its own (built in step 2)");
+    fillLidar(k);
+  }
+});
 L.control.scale({ imperial: false }).addTo(map);
 new ResizeObserver(() => map.invalidateSize()).observe($("map-wrap"));
 // the legend is a map control: stacked right above the scale, on the same left edge
@@ -899,6 +940,7 @@ async function selectStage(o) {
   drawOverview();
   drawStageMarks();
   map.fitBounds(L.latLngBounds(o.trace.map(ll)).pad(0.08));
+  fillAllLidar();
   await loadPreview();
 }
 

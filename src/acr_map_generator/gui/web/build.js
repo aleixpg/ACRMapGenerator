@@ -100,7 +100,7 @@ build.enter = function () {
   $("view-switch").hidden = false;
   layersControl.getContainer().classList.add("step2");
   state.routeStale = true;
-  const step1 = [layers.route, layers.marks, layers.osm, layers.drawn, layers.side, highlight, lineLayer, measure.layer];
+  const step1 = [layers.route, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, lineLayer, measure.layer];
   build.saved = step1.filter((g) => map.hasLayer(g));
   build.saved.forEach((g) => map.removeLayer(g));
   build.layer.addTo(map);
@@ -126,6 +126,7 @@ build.leave = function () {
   map.removeLayer(build.layer);
   build.saved.forEach((g) => g.addTo(map));
   build.saved = [];
+  fillAllLidar(); // the stage may have changed in step 2
   $("build-box").hidden = true;
   $("profile").hidden = true;
   $("legend").hidden = true;
@@ -738,6 +739,7 @@ async function pollBuild() {
     setStatus(`${word} in ${j.seconds} s${errs.length ? `: ${errs.map(([k, v]) => `${k}: ${v}`).join("; ")}` : ""}`);
     $("build-errors").replaceChildren(...errs.map(([k, v]) => el("div", { textContent: `${k}: ${v}` })));
     await refreshStates();
+    for (const k of Object.keys(lidarCache)) delete lidarCache[k]; // remade by the build
     if (state.stepNo === 2 && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
   }
 }
