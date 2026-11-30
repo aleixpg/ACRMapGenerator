@@ -90,8 +90,9 @@ def _corridor(st: Stage):
 
 def _corridor_params(st: Stage) -> dict:
     from .process import corridor as c
+    from .process.junctions import SIDE_BUFFER
 
-    return {"res": c.FINE_RES, "tile": c.TILE, "buffer": c.BUFFER, "overlap": c.OVERLAP}
+    return {"res": c.FINE_RES, "tile": c.TILE, "buffer": c.BUFFER, "overlap": c.OVERLAP, "side_buffer": SIDE_BUFFER}
 
 
 def _canopy(st: Stage):
@@ -102,8 +103,15 @@ def _canopy(st: Stage):
 
 def _canopy_params(st: Stage) -> dict:
     from .process import canopy as c
+    from .process.junctions import SIDE_BUFFER
 
-    return {"res": c.RES, "tile": c.TILE, "buffer": c.BUFFER, "provider": _provider(st, "canopy")}
+    return {
+        "res": c.RES,
+        "tile": c.TILE,
+        "buffer": c.BUFFER,
+        "provider": _provider(st, "canopy"),
+        "side_buffer": SIDE_BUFFER,
+    }
 
 
 def _junctions(st: Stage):
@@ -223,7 +231,6 @@ STEPS: list[Step] = [
         code=("process/route.py",),
         doc="OSM route guide through the waypoints",
     ),
-    Step("corridor", ("route",), _corridor_params, _corridor, _layer("terrain_fine"), doc="0.5 m DTM around the route"),
     Step(
         "junctions",
         ("route",),
@@ -231,11 +238,19 @@ STEPS: list[Step] = [
         _junctions,
         _layer("junctions"),
         code=("process/junctions.py",),
-        doc="junctions along the route and their side roads (OSM, first 40 m)",
+        doc="junctions along the route and their side roads (OSM or the route file)",
+    ),
+    Step(
+        "corridor",
+        ("route", "junctions"),
+        _corridor_params,
+        _corridor,
+        _layer("terrain_fine"),
+        doc="0.5 m DTM around the route and its side roads",
     ),
     Step(
         "canopy",
-        ("route",),
+        ("route", "junctions"),
         _canopy_params,
         _canopy,
         _layer("canopy"),

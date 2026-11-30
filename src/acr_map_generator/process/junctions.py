@@ -345,6 +345,21 @@ def build_junctions(stage: Stage) -> Path:
     return out
 
 
+SIDE_BUFFER = 25.0  # m either side of a side road: the fine terrain and the canopy fetched around it too
+
+
+def side_road_lines(stage: Stage) -> list[np.ndarray]:
+    """The kept side roads (working CRS), from the junctions step; empty when there is none."""
+    path = manifest.layer_path(stage.area, "junctions")
+    if path is None or not path.exists():
+        return []
+    return [
+        np.array(f["geometry"]["coordinates"], dtype=float)[:, :2]
+        for f in json.loads(path.read_text(encoding="utf-8"))["features"]
+        if f["properties"].get("enabled", True) and len(f["geometry"]["coordinates"]) > 1
+    ]
+
+
 def side_road_points(stage: Stage, step: float) -> np.ndarray:
     """Points every step m along the kept side roads (working CRS), for the point cloud; empty when none."""
     path = manifest.layer_path(stage.area, "junctions")

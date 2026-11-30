@@ -129,9 +129,9 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 | terrain | – | base DTM for the stage area |
 | roads | – | OSM roads for the stage area |
 | route | roads | OSM route guide (`route/guide.geojson`) |
-| corridor | route | 0.5 m DTM tiles within 60 m of the route |
-| junctions | route | side roads at the route's junctions, first 40 m (OSM-derived, for measuring and the app; paths off) |
-| canopy | route | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) |
+| junctions | route | side roads at the route's junctions, cut at forks (the route file's sideRoads folder, else OSM: first 40 m; paths off) |
+| corridor | route, junctions | 0.5 m DTM tiles within 60 m of the route and 25 m around the side roads |
+| canopy | route, junctions | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) and 25 m around the side roads |
 | pointcloud | route, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open) |
 | vista | route | 25 m DTM ~5 km around the route |
 | centreline | terrain, route, corridor, canopy, pointcloud | LiDAR centreline with width, crossfall, bridges |

@@ -173,6 +173,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The fine terrain (corridor) and the canopy are fetched 25 m around the side roads too (the point cloud already
+  was), so long side roads (zones) can be measured and seen; the junctions step runs before them (#20).
 - GUI start: a web cache folder another window still has open is left whole instead of half deleted (that
   corrupted it, and the page could not load its own scripts: nothing responded). Each folder is moved aside in one
   step, then deleted.
