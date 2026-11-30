@@ -804,22 +804,32 @@ function makeCard(calls) {
   };
   const first = g.xs.find((x) => x.c.kind === "corner");
   if (first) card.oncontextmenu = open(first.c);
-  // the corners side by side, as they are read ("4R into 3L and 5R"); a distance or the finish under them
+  // the corners side by side, as they are read ("4R into 3L and 5R"), on three lines: the words before them, the
+  // arrows (and into / and between them), the words after them. Whatever words a corner has, the arrows stay in line.
+  // A distance or the finish under them
   const row = el("div", { className: "v3-row" });
   card.append(row);
+  let col = 0;
+  const put = (node, r) => {
+    node.style.gridColumn = String(col);
+    node.style.gridRow = String(r);
+    row.append(node);
+  };
   g.xs.forEach(({ c }) => {
     if (c.kind === "corner") {
-      if (c.link) row.append(el("div", { className: "v3-link", textContent: c.link }));
-      const seg = el("div", { className: "v3-seg" });
-      if (c.pre && c.pre.length) seg.append(el("div", { className: "v3-words pre", textContent: c.pre.map(words).join(" · ") }));
+      if (c.link) {
+        col++;
+        put(el("div", { className: "v3-link", textContent: c.link }), 2);
+      }
+      col++;
+      if (c.pre && c.pre.length) put(el("div", { className: "v3-words pre", textContent: c.pre.map(words).join(" · ") }), 1);
       const a = el("div", { className: "v3-call" });
       a.style.color = SEV_COLORS[c.severity] || "#fff";
       a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), el("b", { textContent: sevText(c) }));
       a.oncontextmenu = open(c);
-      seg.append(a);
+      put(a, 2);
       const extra = [...modsAfter(c).map((m) => m[1]), ...[...turnWords(c), ...restWords(c)].map(words)];
-      if (extra.length) seg.append(el("div", { className: "v3-words", textContent: extra.join(" · ") }));
-      row.append(seg);
+      if (extra.length) put(el("div", { className: "v3-words", textContent: extra.join(" · ") }), 3);
     } else if (c.kind === "distance") card.append(el("div", { className: "v3-dist", textContent: `${c.distance_call_m}` }));
     else card.append(el("div", { className: "v3-dist", textContent: "FINISH" }));
   });
