@@ -7,6 +7,7 @@ from __future__ import annotations
 import sys
 
 _ASSEMBLY = "System.Speech, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35"
+LEAD_MS = 350  # silence before a call when nothing is being read (the audio device wakes up on it)
 _synth = None  # SpeechSynthesizer, made on first use
 _failed: str | None = None
 
@@ -59,7 +60,16 @@ def speak(text: str, voice: str | None = None) -> dict:
             s.SelectVoice(voice)
         except Exception as e:  # noqa: BLE001 - a voice gone since
             return {"ok": False, "error": f"speech: {e}"}
-    s.SpeakAsync(str(text))
+    from System import TimeSpan  # type: ignore[import-not-found]
+    from System.Speech.Synthesis import PromptBuilder  # type: ignore[import-not-found]
+
+    p = PromptBuilder()
+    if str(s.State) == "Ready":
+        # silent first: an audio device that sleeps between sounds (Bluetooth, HDMI, power saving) wakes up on the
+        # silence, not on the first word. Not needed while it is reading already
+        p.AppendBreak(TimeSpan.FromMilliseconds(LEAD_MS))
+    p.AppendText(str(text))
+    s.SpeakAsync(p)
     return {"ok": True, "voice": s.Voice.Name}
 
 
