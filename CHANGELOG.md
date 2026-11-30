@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 3: the surfaces along the road, as the build uses them: a tag where each starts on the map and a row in the
+  list of calls ("GravelHard from here"), shown or hidden with a legend checkbox (kept between runs).
 - Pace-note edits live beside the stage file, `stages/<id>.pacenotes.json` (they change often; the stage file stays
   as it is), with named versions `stages/<id>.pacenotes.<name>.json`: app step 3 keeps the edits in use under a name
   (Save as) and puts a version back in use (Load, Ctrl+Z undoes). Edits in the stage file move there on the first

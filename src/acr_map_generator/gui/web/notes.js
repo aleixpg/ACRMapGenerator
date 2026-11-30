@@ -168,6 +168,13 @@ notes.draw = function () {
       });
     }
   }
+  // the surface tags where each surface starts (a legend checkbox shows or hides them, and the list's surface rows)
+  const showSurf = view.noteSurfaces !== false;
+  notes.surfLayer = L.layerGroup();
+  for (const r of v.surfaces || []) {
+    mapBadge({ lat: r.at[1], lon: r.at[0], surface: r.surface }, null, { title: `${r.surface} from here (${km(r.from_m / 1000)})` }).addTo(notes.surfLayer);
+  }
+  if (showSurf) notes.surfLayer.addTo(notes.layer);
   // removed calls stay visible where they were, to bring back
   for (const ed of v.edits.filter((e) => e.delete)) {
     L.marker(ll(ed.at), { icon: L.divIcon({ className: "note-label removed", html: "✕", iconSize: null }) })
@@ -182,8 +189,22 @@ notes.draw = function () {
     el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
     el("div", { className: "muted", textContent: "Click a call to change it, the road to add one. Saved in the stage file; Update (step 2) puts them in the game." })
   );
+  const surfRows = [...(v.surfaces || [])];
+  const rows = [];
+  for (const [n, cs] of byCall.entries()) {
+    const at = cs[0].at_m ?? 0;
+    while (showSurf && surfRows.length && surfRows[0].from_m <= at) {
+      const r = surfRows.shift();
+      const li = el("li", { className: "surface-row" }, el("span", { className: "n" }), treeBadge({ surface: r.surface }), el("span", { textContent: ` ${r.surface} from here` }));
+      li.onclick = () => map.setView(ll(r.at), Math.max(map.getZoom(), 16));
+      rows.push(li);
+    }
+    rows.push([n, cs]);
+  }
   $("notes-list").replaceChildren(
-    ...[...byCall.entries()].map(([n, cs]) => {
+    ...rows.map((row) => {
+      if (!Array.isArray(row)) return row;
+      const [n, cs] = row;
       const first = cs.find((c) => c.kind === "corner");
       const li = el(
         "li",
@@ -200,10 +221,18 @@ notes.draw = function () {
     })
   );
   const sw = (color, text) => el("div", {}, el("span", { className: "swatch", style: `background:${color}` }), el("span", { textContent: text }));
+  const surfBox = el("input", { type: "checkbox", id: "legend-note-surfaces", checked: showSurf });
+  surfBox.onchange = () => {
+    view.noteSurfaces = surfBox.checked;
+    saveView();
+    notes.draw(); // the map's tags and the list's surface rows
+  };
   $("legend").replaceChildren(
     el("div", { className: "legend-head", textContent: "Pacenotes" }),
     ...SEV_ORDER.map((s) => sw(SEV_COLORS[s], { hairpin: "hairpin", square: "square" }[s] || s)),
-    el("div", { className: "muted", textContent: "dashed label: changed by hand · ✕: removed · ! don't cut" })
+    el("div", { className: "muted", textContent: "dashed label: changed by hand · ✕: removed · ! don't cut" }),
+    el("div", { className: "legend-sep" }),
+    el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" }))
   );
   $("legend").hidden = false;
 };

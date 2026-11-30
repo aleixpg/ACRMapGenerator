@@ -417,3 +417,4 @@ aside > section { flex: none; }
 #notes-list li:hover { background: var(--sel); }
 #notes-list li .n { width: 28px; flex: none; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 #notes-list li.edited span:last-child { color: #ffd400; }
+#notes-list li.surface-row { color: var(--muted); font-style: italic; align-items: center; }

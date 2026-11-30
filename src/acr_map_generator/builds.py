@@ -755,7 +755,15 @@ def pacenote_view(stage_id: str) -> dict:
             a, b = start + tok["corner_start_m"], start + tok["corner_end_m"]
             c["coords"] = ll(np.linspace(a, b, max(2, int((b - a) / 2) + 1)))
             c["mid"] = ll((a + b) / 2)[0]
+            c["at_m"] = round((a + b) / 2, 1)
+        else:
+            c["at_m"] = round(float(tok["gate_distance"]), 1)
         calls.append(c)
+    # the surface along the road (route.surface and its changes, as the build uses them): one tag where each starts
+    surfaces = [
+        {"from_m": round(r["from_m"], 1), "surface": r["surface"], "at": ll(r["from_m"])[0]}
+        for r in st.surface_runs(0.0, float(s[-1]), cl[:, :2], s)
+    ]
     return {
         "stage_id": stage_id,
         "built": True,
@@ -765,6 +773,7 @@ def pacenote_view(stage_id: str) -> dict:
         "calls": calls,
         "edits": [{**e.model_dump(), "index": k} for k, e in enumerate(st.config.pacenotes.edits)],
         "words": PACENOTE_WORDS,
+        "surfaces": surfaces,
     }
 
 
