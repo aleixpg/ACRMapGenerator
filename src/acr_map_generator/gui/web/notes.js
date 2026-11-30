@@ -56,7 +56,7 @@ const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words
 const esc = (s) => String(s).replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]);
 const sup = (t) => `<sup>${esc(t)}</sup>`;
 const sub = (t) => `<sub>${esc(t)}</sub>`;
-const NOTE_GRADE = { flat: "Fl", kink: "K", square: "Sq", hairpin: "HP", acute_hairpin: "aHP", open_hairpin: "oHP", sudden: "Sud", kinks: "Kinks", kinks_starting: "Kinks", left_right: "L-R", right_left: "R-L", chicane: "Chic", chicane_entry: "ChicIn" };
+const NOTE_GRADE = { flat: "F", kink: "K", square: "Sq", hairpin: "HP", acute_hairpin: "aHP", open_hairpin: "oHP", sudden: "Sud", kinks: "Kinks", kinks_starting: "Kinks", left_right: "L-R", right_left: "R-L", chicane: "Chic", chicane_entry: "ChicIn" };
 const NOTE_CHANGE = { tightens: ">", tightens_late: ">" + sup("late"), opens: "<", opens_late: "<" + sup("late") };
 const NOTE_LENGTH = { short: "Sh", long: "Lg", very_long: "VLg" };
 const NOTE_PRE = { Caution: "!", Brake: sup("Brake"), HeavyBrake: sup("HvyBrake"), Handbrake: sup("Hbrake") };
