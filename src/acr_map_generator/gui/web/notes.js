@@ -94,6 +94,12 @@ const noteLine = (cs) =>
   cs.map((c, i) => (i ? (c.link === "into" ? " → " : c.link === "and" ? " + " : "&nbsp;&nbsp;") : "") + noteHTML(c)).join("");
 const noteStyle = () => view.noteStyle !== false;
 // the cards (map and drive) in the notation: text only, the corner with its side (ᴸᵍ4R⁻)
+const noteChange = (c) => {
+  const ch = changeOf(c);
+  if (!ch) return "";
+  return NOTE_CHANGE[ch] || (/^tighten(\d)(_late)?$/.test(ch) ? ">" + ch.match(/\d/)[0] + (ch.endsWith("_late") ? sup("late") : "") : "");
+};
+// the cards: the corner's change right beside it (HPL<, 6L>5), as the game puts its badge by the tile
 const NOTE_CARD = {
   link: (c) => (c.link === "into" ? "→" : "+"),
   pre: (c) => (c.pre || []).map((w) => NOTE_PRE[w] || sup(wordLabel(w))).join(""),
@@ -101,13 +107,9 @@ const NOTE_CARD = {
     const len = lengthOf(c) ? sup(NOTE_LENGTH[lengthOf(c)] || "") : "";
     const pm = { plus: sup("+"), minus: sup("−") }[pmOf(c)] || "";
     const side = hasSide(c.severity) ? (c.direction === "left" ? "L" : "R") : "";
-    return `${len}${esc((NOTE_GRADE[c.severity] || c.severity) + side)}${pm}`;
+    return `${len}${esc((NOTE_GRADE[c.severity] || c.severity) + side)}${pm}${noteChange(c)}`;
   },
-  post: (c) => {
-    const ch = changeOf(c);
-    const change = ch ? NOTE_CHANGE[ch] || (/^tighten(\d)(_late)?$/.test(ch) ? ">" + ch.match(/\d/)[0] + (ch.endsWith("_late") ? sup("late") : "") : "") : "";
-    return [change, cutLabel(c) ? esc(cutLabel(c)) : "", ...(c.extras || []).map(noteWord)].filter(Boolean).join(" ");
-  },
+  post: (c) => [cutLabel(c) ? esc(cutLabel(c)) : "", ...(c.extras || []).map(noteWord)].filter(Boolean).join(" "),
 };
 notes.cardFormat = () => window.viewer3d && window.viewer3d.setCardFormat(noteStyle() ? NOTE_CARD : null);
 // spelled out (for newcomers): the call as the co-driver says it, "caution, four right minus, long, into square left,
