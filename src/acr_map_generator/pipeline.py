@@ -49,6 +49,16 @@ def _layer(kind: str) -> Callable[[Stage], list[Path | None]]:
     return lambda st: [manifest.layer_path(st.area, kind)]
 
 
+def _surface_out(st: Stage) -> list[Path | None]:
+    """The surface step's index, or None (built again) when it has no surface names: made by the code before the road
+    cells were labelled with their surface (an app still running that code can record it as up to date)."""
+    p = manifest.layer_path(st.area, "surface")
+    try:
+        return [p if p is None or "surfaces" in json.loads(p.read_text(encoding="utf-8")) else None]
+    except (OSError, ValueError):
+        return [p]
+
+
 def _fetch(kind: str) -> Callable[[Stage], Path]:
     def run(st: Stage) -> Path:
         p = registry.select(kind, st.area)
@@ -90,8 +100,98 @@ def _corridor(st: Stage):
 
 def _corridor_params(st: Stage) -> dict:
     from .process import corridor as c
+    from .process.junctions import SIDE_BUFFER
 
-    return {"res": c.FINE_RES, "tile": c.TILE, "buffer": c.BUFFER, "overlap": c.OVERLAP}
+    return {"res": c.FINE_RES, "tile": c.TILE, "buffer": c.BUFFER, "overlap": c.OVERLAP, "side_buffer": SIDE_BUFFER}
+
+
+def _canopy(st: Stage):
+    from .process.canopy import fetch_canopy
+
+    return fetch_canopy(st)
+
+
+def _canopy_params(st: Stage) -> dict:
+    from .process import canopy as c
+    from .process.junctions import SIDE_BUFFER
+
+    return {
+        "res": c.RES,
+        "tile": c.TILE,
+        "buffer": c.BUFFER,
+        "provider": _provider(st, "canopy"),
+        "side_buffer": SIDE_BUFFER,
+    }
+
+
+def _side_candidates(st: Stage):
+    from .process.junctions import build_side_candidates
+
+    return build_side_candidates(st)
+
+
+def _side_candidates_params(st: Stage) -> dict:
+    from .process import junctions as j
+
+    return {"max_m": j.MAX_REACH_M, "off": j.OFF_BY_DEFAULT, "junctions": st.config.junctions.model_dump()}
+
+
+def _junctions(st: Stage):
+    from .process.junctions import build_junctions
+
+    return build_junctions(st)
+
+
+def _junctions_params(st: Stage) -> dict:
+    from .process import junctions as j
+
+    return {
+        k: getattr(j, k)
+        for k in ("STUB_M", "MAX_REACH_M", "REACH_STEP", "TREES_ACROSS", "TREES_SHARE", "EYE_M", "TARGET_M")
+    }
+
+
+def _pointcloud(st: Stage):
+    from .process.pointcloud import fetch_pointcloud
+
+    return fetch_pointcloud(st)
+
+
+def _pointcloud_params(st: Stage) -> dict:
+    from .process import pointcloud as pc
+
+    return {"res": pc.RES, "tile": pc.TILE, "band": pc.BAND, "provider": _provider(st, "pointcloud")}
+
+
+def _surface(st: Stage):
+    from .process.surface import build_surface
+
+    return build_surface(st)
+
+
+def _surface_params(st: Stage) -> dict:
+    from .process import surface as s
+
+    return {
+        # the road cells are labelled with the stage file's surfaces: a surface tag moved or removed labels them again
+        "route_surface": st.config.route.surface,
+        "route_surfaces": [x.model_dump() for x in st.config.route.surfaces],
+        **{
+            k: getattr(s, k)
+            for k in (
+                "SEED_M",
+                "REF_SIGMA",
+                "K_SPREAD",
+                "MIN_SPREAD",
+                "MAX_MAIN_M",
+                "MAX_SIDE_M",
+                "CLOSE_M",
+                "OPEN_M",
+                "FALLBACK_M",
+                "FEW_POINTS",
+            )
+        },
+    }
 
 
 def _vista(st: Stage):
@@ -170,6 +270,7 @@ def _stage_params(st: Stage) -> dict:
         "surface": c.route.surface,
         "surfaces": [x.model_dump() for x in c.route.surfaces],
         "timing": c.timing.model_dump(),
+        "pacenotes": c.pacenotes.model_dump(),
     }
 
 
@@ -187,7 +288,61 @@ STEPS: list[Step] = [
         code=("process/route.py",),
         doc="OSM route guide through the waypoints",
     ),
-    Step("corridor", ("route",), _corridor_params, _corridor, _layer("terrain_fine"), doc="0.5 m DTM around the route"),
+    Step(
+        "side_candidates",
+        ("route",),
+        _side_candidates_params,
+        _side_candidates,
+        _layer("side_candidates"),
+        code=("process/junctions.py",),
+        doc="side roads that may be kept (the route file's, or OSM's to 200 m)",
+    ),
+    Step(
+        "canopy",
+        ("route", "side_candidates"),
+        _canopy_params,
+        _canopy,
+        _layer("canopy"),
+        doc="canopy height along the route and the side roads (road under trees)",
+        optional=lambda st: _provider(st, "canopy") is not None,
+    ),
+    Step(
+        "junctions",
+        ("terrain", "route", "side_candidates", "canopy"),
+        _junctions_params,
+        _junctions,
+        _layer("junctions"),
+        code=("process/junctions.py", "core/raster.py"),
+        doc="the side roads kept: as far as they can be seen (into the woods or out of sight: cut)",
+    ),
+    Step(
+        "corridor",
+        ("route", "junctions"),
+        _corridor_params,
+        _corridor,
+        _layer("terrain_fine"),
+        doc="0.5 m DTM around the route and its side roads",
+    ),
+    Step(
+        "pointcloud",
+        ("route", "canopy", "junctions"),
+        _pointcloud_params,
+        _pointcloud,
+        _layer("pointcloud"),
+        code=("process/pointcloud.py", "sources/pointcloud/ign_lidarhd_copc.py", "process/junctions.py"),
+        doc="LiDAR ground intensity along the route (where the road shows)",
+        optional=lambda st: _provider(st, "pointcloud") is not None,
+    ),
+    Step(
+        "surface",
+        ("route", "junctions", "pointcloud"),
+        _surface_params,
+        _surface,
+        _surface_out,
+        code=("process/surface.py",),
+        doc="road surface as an area, grown from the OSM lines over the point cloud (first cut)",
+        optional=lambda st: _provider(st, "pointcloud") is not None,
+    ),
     Step("vista", ("route",), _vista_params, _vista, _layer("terrain_vista"), doc="25 m DTM ~5 km around the route"),
     Step(
         "imagery",
@@ -200,8 +355,8 @@ STEPS: list[Step] = [
     ),
     Step(
         "centreline",
-        ("terrain", "route", "corridor"),
-        lambda st: {},
+        ("terrain", "route", "corridor", "canopy", "pointcloud"),
+        lambda st: {"manual": [m.model_dump() for m in st.config.centreline.manual]},
         _centreline,
         _layer("centreline"),
         code=("process/centreline.py", "core/raster.py"),
@@ -223,7 +378,7 @@ STEPS: list[Step] = [
     ),
     Step(
         "stage_ir",
-        ("terrain", "corridor", "vista", "imagery", "centreline"),
+        ("terrain", "corridor", "vista", "imagery", "centreline", "surface"),
         lambda st: {
             **_stage_params(st),
             "links": [x.model_dump() for x in st.config.links],
@@ -235,6 +390,7 @@ STEPS: list[Step] = [
         code=(
             "export/stage_ir.py",
             "export/pacenotes.py",
+            "process/surface.py",
             "export/terrain_mesh.py",
             "export/gltf.py",
             "export/vista.py",
@@ -250,12 +406,20 @@ STEPS: list[Step] = [
 BY_NAME = {s.name: s for s in STEPS}
 
 
+_AST_CACHE: dict[tuple[str, float], str] = {}
+
+
 def _code_hash(files: tuple[str, ...]) -> str:
-    """Hash of the modules' syntax trees: formatting and comments do not invalidate a step, code does."""
+    """Hash of the modules' syntax trees: formatting and comments do not invalidate a step, code does. Each module's
+    tree is hashed once per file version."""
     h = hashlib.sha256()
     for f in files:
+        path = PKG / f
+        key = (f, path.stat().st_mtime)
+        if key not in _AST_CACHE:
+            _AST_CACHE[key] = hashlib.sha256(ast.dump(ast.parse(path.read_text(encoding="utf-8"))).encode()).hexdigest()
         h.update(f.encode())
-        h.update(ast.dump(ast.parse((PKG / f).read_text(encoding="utf-8"))).encode())
+        h.update(_AST_CACHE[key].encode())
     return h.hexdigest()[:16]
 
 

@@ -9,6 +9,245 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App, Save: the route file opened is only read; Save writes `<name>.acrmg.kml` beside it (`.acrmg.kmz` for a KMZ,
+  a GPX or GeoJSON too) and the app then works on that copy. A copy from an earlier save is replaced only when
+  confirmed. (Was: the file itself, with a `.bak`.)
+- App: after a build, and after each hand edit of the centre line in step 2, the stage's line in the route (step 1;
+  the KML on Save) becomes the built centre line, simplified (0.5 m). The stage file does not change with it, so
+  nothing needs building again.
+- App step 2: the surface tags can be moved along the built line (drag) or removed (right-click), as in step 1:
+  into the route (Save writes the KML), used by the next Update.
+- App step 2, Surface view: the centre line the build uses, in yellow over the surface; holding Space hides the lines,
+  the surface stays.
+- App step 2, drawing the centre line: its two ends can be moved too (the line then starts or ends where they
+  are dropped).
+- App step 3: a call of words alone, with no corner ("caution, jump", "keep middle"): "words only" when
+  adding a call; in the Stage IR a `note` token (not passed to the game by the builder yet). On the cards the words
+  before and after a corner are plain (not raised or lowered), and their lines stay even when empty.
+- App step 3: the call cards (map and drive) follow the legend too: the notation (→ +, ᴸᵍ4⁻, > DC @Jct /Cr) or the
+  words. While playing, the list marks the call the car is at and scrolls to it.
+- App step 3: the calls are written in the pacenote notation by default (`!ᴸᵍ4R⁻ → SqL DC /Cr + 5R  100`: → into,
+  + and, ⁺ ⁻ plus / minus above, @ places, / ground, short names such as Jct, Cr, KpL; the wiki's Pacenotes page
+  explains it). "Spell out (for newcomers)" in the legend writes them as the co-driver says them instead.
+- App step 3: while the calls play on the map the car stays in the middle and the map slides under it, smoothly (the
+  car moves between the line's points; a move's end only every 0.3 s). Linked corners sit side by side in their card
+  ("4R into 3L and 5R").
+- App step 3, Map: while the calls play, their cards stack bottom right (the one just passed, the one being read,
+  the next two), as Drive's; a right-click opens one. The voice list is in the map's player too, the same as Drive's.
+- App step 3: the calls play on the map too (Space or the play button): a car marker goes along the road at the speed of
+  its bends, the map follows, and the co-driver reads them. Map and Drive share the voice, the place and the playing:
+  switching while it runs goes on from there. On the timeline the car shows on the height line with its height and
+  grade.
+- App: Export KML (beside Save) writes the file's built stages to a clean KML to share (Google Earth, My Maps): each
+  stage's centre line as the build refined it, with its start, finish and stop only (no calls, no surface tags).
+- App step 3: Map | 3D | Drive: 3D shows the stage from above with every call on the road (orbit with the mouse);
+  the timeline moves the view there; Space starts driving from where it looks.
+- App step 3: a timeline under the map and the drive: the stage's height from start to finish with its calls (in their
+  grade's colour), the surfaces, start and finish, and the car while driving; move over it to see the place, click
+  to go there. Crests and dips before a corner show at a glance.
+- App step 1: the legend's side roads row shows or hides them on the map. The About box shows the app's icon.
+- Pace notes: the corner's shape has its own choices beside the cut: length (short, long, very long) and how it
+  changes (tightens, opens, late, tightens to 1-5); said after the grade and before the cut, as in the game's own
+  stages ("long, tightens late, don't cut"). They go to the game as modifiers; the shape words leave the word lists
+  and earlier edits move over.
+- Pace notes are said in the game's order: caution and brake before the corner, then the corner, its shape (opens,
+  tightens, long), the cut, and the other words ("caution, brake, hairpin left, opens, don't cut, slow down"),
+  counted in the game's own stages. The grade list goes gentlest to tightest: flat, kink, 6 .. 1, square, open
+  hairpin, hairpin, acute hairpin, sudden, then the special ones.
+- Pace notes: how the next corner follows a call can be chosen in its box (into, and, or a call of its own); the
+  builder says the chosen conjunction. Without a choice, linked corners say into or and by the gap (15 m), as
+  the builder does. In the game's own stages into, and and separate calls overlap a lot by distance (straight
+  medians 4, 8, 24 m), so it is left to the ear.
+- The game's own co-driver in the 3D drive: `acr-map-generator codriver-voice` extracts the recorded calls from your
+  Assetto Corsa Rally install (tools/codriver-voice, .NET) into data/codriver/; the voice list then offers "ACR 03"..
+  and a call plays as the game's recordings, pairs first ("Into-Right2", "Left4-DontCut") by their place in the
+  sentence. GO and "stop at the marshals" too.
+- Pace notes: a hairpin as wide as the open hairpins of the game's own stages (13 m or more) is offered as one: "?" on
+  its label and a button in its box. Measured against the stock tables; kinks and flats can't be told from 6s.
+- Pace notes take the game's other corners: flat, kink, acute / open hairpin, sudden, and the special ones with more
+  than one bend (kinks, left-right, chicanes); plus / minus on the grade; and the cut as a choice (DC, cut, small,
+  big, cut in) instead of a don't-cut box. The word lists lose the cut words (now the choice), "Dont" and two
+  words the game has no recording for; earlier edits move over. Notes on the game's tokens: devnote (local).
+- Calls are written as the game shows and says them: the grade first, then the side ("2R", "HPL", "SQR"), DC for
+  don't cut; on the map, in the list, in 3D, in the build view, and read aloud as "two right".
+- App step 3: **Drive** (over the map) runs the stage in 3D with the calls: each corner as a strip on the road in its
+  grade's colour with a label, the next three calls as roadbook cards over the road (visual pace notes; linked
+  corners show "into", the call being read is lit), the co-driver's voice if wanted (Windows voices through the app,
+  or the page's; the voice can be chosen), and an
+  auto speed that slows for the bends. C stops and opens the call there to change it, or adds one (Recce); the
+  change goes to the same edits as the map's. Space plays / pauses, ← → jump 50 m.
+  The drive starts on the start line; Play there counts down first (3, 2, 1, GO; an option, kept).
+  The drive's controls sit in one bar at the bottom, with icons; the roadbook arrows turn on an arc (a hairpin
+  comes back beside its stem).
+  A minimap in the corner: the stage from above (the aerial imagery, the road, the corners in their colours) around
+  the car, turning with it so the way ahead is up; a click on it goes there; it can be turned off.
+  Over the finish line: FINISH on the screen, "stop at the marshal" from the co-driver, and the car slows to a stop
+  at the end of the road.
+- App step 3: the co-driver's words to add after a corner are picked from tabs by category (warnings, turn, road,
+  landmarks) or found by typing; the box stays open while words are added.
+- App step 3: pace-note changes are not saved at once any more. They wait in a temporary file
+  (`stages/<id>.pacenotes.~draft.json`, git-ignored, kept across restarts) until **Save** writes them under the
+  version's name (or asks for one) and puts them in use; Save as takes a new name, Revert drops them. The panel says
+  which version is in use and whether there are changes not saved; closing the app warns about them.
+- App step 3: the surfaces along the road, as the build uses them: a tag where each starts on the map and a row in the
+  list of calls ("GravelHard from here"), shown or hidden with a legend checkbox (kept between runs).
+- Pace-note edits live beside the stage file, `stages/<id>.pacenotes.json` (they change often; the stage file stays
+  as it is), with named versions `stages/<id>.pacenotes.<name>.json`: app step 3 keeps the edits in use under a name
+  (Save as) and puts a version back in use (Load, Ctrl+Z undoes). Edits in the stage file move there on the first
+  save.
+- App step 3: a call's label can be dragged along the road to move the call (grade, direction and words go with
+  it); the popup adds the game's own co-driver words after a corner (warnings, turn and road details, landmarks:
+  `AtJunction`, `Tightens`, `OverCrest`, `OnGravel`, ... from `DT_PacenoteTokens_EA`), saved as `extras` and written
+  to the IR's tokens (the builder does not say them yet).
+- App step 3, Pacenotes: the co-driver's calls on the map, computed from the line the build uses, coloured by
+  grade and labelled (L4, R2, HP), with the list of calls. A click on a call changes its grade, direction or don't
+  cut, or removes it; a click on the road adds a call where none was found. Each change is saved in the stage file
+  at once (`[[pacenotes.edits]]`, by the corner's point, so it holds after a new build) and goes into the game
+  with the next Update; Ctrl+Z undoes.
+- Side roads and junction corners in the game (#20): the surface step labels each road cell with the surface of
+  the nearest line (the route's at that point, a side road's own), and the Stage IR's collision mesh makes the road
+  found as an area road too, with the 1 m grid around it. No IR or builder change: it is the same mesh with more
+  road. La Fauge SS2: 1.12 M triangles (tarmac 65 k, gravel 35 k).
+- Side roads as long as they can be seen (#20): a side_candidates step takes OSM's side roads to 200 m, the canopy
+  is fetched around them, and the junctions step keeps the first 40 m of each and then cuts where the road goes
+  into the woods (trees over 3 m on half its width, 4 m either side) or out of sight of a driver at the junction
+  (the terrain in the way). Open, flat country gets long side roads, the woods short ones, with no zone drawn. App
+  step 1 fills side roads from the last build's lengths (zones and the route file's own still win).
+- GUI: a side road drawn by hand (A, the map's A tool or +Draw on the sideRoads folder), in step 1 and step 2: it
+  starts on the route or on a side road (snapped there), then its points; its settings open when it is done.
+  Ctrl+Z takes it back (#20).
+- Road surface as an area (first cut, #20): a surface step grows the road from the OSM lines (route and side roads)
+  over the point cloud's ground intensity, so junction corners, widenings and lay-bys come out as they are; under
+  trees (few ground points) a band along the line. GUI: a Surface view in step 2 (on the point cloud) and in step
+  1's switch. Switching between step 1 and step 2 keeps the map where it is.
+- Side roads are cut where they fork: the piece to the fork, then each branch as a side road of its own from the
+  fork, with its own name and surface (a track off a lane gets gravel, the lane keeps tarmac). In the route file a
+  line starting on another side road is a branch of it. Lengthening a piece that forks takes its branches on (its
+  length is then the reach from its start); a surface set by hand stays on its piece. The settings popup stays
+  open after a change (#20). La Fauge SS1: 44 pieces at 22 junctions.
+- GUI: Ctrl+Z undoes side-road edits too (remove, surface, length, zones, +OSM, Refill), in step 1 and step 2 (#20).
+- GUI step 1: a switch over the map (Map / Terrain / Canopy / Point cloud) shows the built stage's LiDAR pictures
+  under the route, one at a time, like step 2's; in step with the layers menu.
+- GUI step 2: the side roads shown are the ones the next Update uses (step 1's, edited or not), drawn like in step 1
+  and editable the same way: a click opens their settings (surface, length, remove). Without them yet, those of
+  the last build show (#20).
+- GUI step 1: a click on a side road on the map opens its settings there (surface, length, remove), for every
+  side road under the pointer at a fork; the tree opens to it and marks it (#20).
+- Lengthening a side road (its length in the tree, or a zone) grows every branch from its junction going its way,
+  not just the one it was on: a road that forks into a spur and the road straight on gets both, in place of the
+  old ones; a surface set by hand stays (#20).
+- Side roads that meet (a triangle junction, two lanes into one road): the road they share is drawn once and the
+  later one stops where it joins it; a leg that only leads back to the route over covered roads is dropped. Zones
+  set the length when the side roads are found. App step 1: +OSM on the sideRoads folder adds the side roads OSM
+  has that the list lacks; Refill fills it again from OSM (zones kept) (#20).
+- GUI step 1: the layers menu has the built stage's LiDAR pictures (terrain shaded, vegetation, point cloud) under
+  the route, to draw the line and the side roads against them; a stage not built yet says to build it first.
+- Side roads that fork within their length: each branch is followed on to the length (one side road per branch,
+  from the route's junction; at most 8 per road). La Fauge SS1: 35 side roads at 22 junctions (24 before) (#20).
+- GUI step 2, Canopy view: the vegetation along the route from the canopy step (IGN LiDAR HD canopy height), green
+  by height (shrubs light, trees darker, nothing under 0.5 m), with the line and the stretches the build treats as
+  road under trees.
+- Side-road zones and lengths: a polygon in the sideRoads folder named with a length (`150 m`) makes the side
+  roads whose junction is in it reach that length, traced again along OSM (open, flat country shows them far). App
+  step 1: Z draws a zone (click the corners, close it, give the length), click a zone to change its length,
+  right-click to remove it; each side road has its own length in the tree (a hand-drawn one is only cut) (#20).
+- Side road surfaces: the last word of a side road's name in the route file (`Chemin du Col GravelHard`), filled in
+  from OSM like the route's (surface tag, else the road type); `surface` in `[[junctions.side_roads]]`. The app
+  draws each side road in its surface's colour inside an orange casing and has a surface choice per side road in
+  the tree (#20).
+- GUI step 1: side roads. A stage without a sideRoads folder is filled in from OSM (roads a car can use, first
+  40 m) when its roads are matched; they show on the map (orange, a dot at the tape) and in the tree, right-click
+  removes one, and Save writes them into the stage's folder as `sideRoads`. Until saved they still go to the stage
+  file (#20).
+- Route files: a stage folder may hold a `sideRoads` sub-folder (side roads at its junctions, each from the junction
+  to the tape) and a `route` sub-folder (its line and placemarks). The side roads go to the stage file's new
+  `[junctions]` (`from_file`, `[[junctions.side_roads]]`) and the junctions step uses them instead of OSM (#20).
+- Junctions: a junctions step finds where an OSM road leaves the route and keeps that side road's first 40 m
+  (to the tape; shorter where it ends). Paths and bridleways are found but off. The point cloud is read
+  along the kept side roads too. GUI step 2 draws them (orange; paths dashed grey; a dot at the tape) with a
+  legend checkbox. La Fauge SS1 has 22 junctions, SS2 26, SS3 11. Not in the Stage IR yet.
+- App icon: a folded map (forest, river, roads) with a roadbook tulip and the call R3 (`assets/icon/`: SVG
+  sources and PNGs); the GUI window and its page use it, and the README shows it.
+- GUI (preview, `uv run --extra gui acr-map-generator-gui [file]`): a route file as a folder tree (location,
+  stages, line and placemarks) and a map of all its stages, matched to OSM roads in the background; per stage the
+  route coloured by surface, OSM's surfaces, timing badges (S, 1, 2, F, STOP) and surface tags, warnings, the
+  stage file preview and writing it. OpenStreetMap, IGN aerial and IGN infrared backgrounds; keys R (route),
+  M (marks), B (background), Space held (hide the overlays), D (tape measure, snapping to the route and giving the
+  distance along it). Warnings and errors that know their place show it on the map when clicked. Resizable side
+  panel.
+- GUI editing: E edits a stage's placemarks (drag to move, right-click to delete, click the map to add start,
+  split, finish, stop or a surface), L its line (drag points, drag the middle points to add one, right-click to
+  delete); every change is matched to the roads again; Ctrl+Z undoes. "Save KML…" writes the route file with the
+  edits (`core/kml_edit.py`: from a KML or KMZ only the edited stages' placemarks and line change; folders, styles
+  and notes stay), "Write stage file" uses them too. Surface colours close to the real surface (dark grey tarmac,
+  dark / light brown gravel, pale grey snow) on a contrasting casing; the drawn line as an optional layer.
+- GUI saving: "Save" (Ctrl+S) writes the edits into the open KML or KMZ (the first time the file as it was is
+  kept as `<name>.bak`), "Save as…" to a new file, which the window then works on. A click on a placemark while
+  editing changes its kind (timing or surface) or deletes it. The browser's own right-click menu and reload keys
+  are off (they would lose unsaved edits). The window keeps its own browser data in
+  `%LOCALAPPDATA%/ACRMapGenerator/webview` (settings such as the panel width persist).
+- GUI stage colours: all stages in one colour (default Google Earth's yellow, a view setting), or each in its own:
+  the line colour from the KML's styles, changed with a picker in the tree and saved as the line's `LineStyle`.
+- GUI stage names: double-click a stage in the tree (or F2) to rename it; saved into the KML (the folder, or the
+  line and its placemarks' stage code) and giving the stage file id of the new name.
+- GUI new stages: "New stage" (N) asks for a name, then each click on the map adds a point and the leg from the last
+  one follows the OSM roads (F: straight lines; Backspace takes a leg back, Enter or a double-click finishes, Esc
+  cancels; `process/draw.py`). The new stage is matched like the others and saved into the KML as a new folder.
+- GUI surfaces from OSM as placemarks: "Add as placemarks" turns all of OSM's surface changes into placemarks; while
+  editing (E), OSM's changes without a placemark show faint and a click adds one. Without a surface placemark at the
+  line start, the start surface is OSM's there.
+- GUI location: the route file is the location; a click on it in the tree edits its name (the KML document's name;
+  the location id and every stage file id follow) and description (the document's description), saved into the file.
+- Stage places: a stage folder may be named with the stage code only and give the place in its description
+  (folder `SS1`, description `Maurines`). The GUI shows the code in bold and the place light, edits the place in the
+  stage panel (saved as the folder's description), and asks a new stage for its code and place.
+- Route file author: a name or nickname, and optionally an email and a website, edited in the GUI's location
+  panel; saved as the KML document's `atom:author` / `atom:link` and written into the stage files' `[source]`
+  (`author`, `author_email`, `author_url`).
+- GUI: the app's name and version, a GitHub link (opened in the system browser) and an About box (author,
+  repository, licences, data credits) at the top right; a toolbar; a status bar.
+- GUI steps: 1 Route, 2 Build, 3 Pacenotes, 4 Menu, 5 Install on the top line (Ctrl+1–5), each with its own toolbar
+  below; the stage tree stays. Only Route is there yet; the others say what they will do.
+- GUI step 2, Build: "Build stage" / "Build all" write the stage file from the route and run the build in the
+  background (progress per step and of the downloads in the status bar and the panel, Cancel stops before the next
+  step). The map shows the LiDAR centre line coloured by road width, grade or road bed found, the OSM route dashed,
+  bridged spans, the timing points on it and the start as built; the panel says why a start does not fit (straight,
+  level, wide enough) and where the first straight, level spot is. The elevation profile under the map follows the
+  pointer. The tree marks each stage built, out of date or not built.
+- GUI step 2 shows the stage's placemarks (all before a build; the surfaces after, with the timing on the centre
+  line), and "Put the start placemark here" moves the start placemark to where the build starts the stage (or to
+  the first straight, level spot when none fits); Build again to use it.
+- GUI step 2 shows the Stage IR (Show: Stage IR): the road edges and every gate as the game gets them, the timing
+  gates, the stop zone, surface stretches, bridged spans, steep gate steps and the pacenote calls; the panel sums it
+  up (timed length, surface mix, gates, terrain size, calls) and lists the calls.
+- GUI layers box: the backgrounds and "Surfaces from OSM" (R and M toggle the route and the placemarks; the drawn
+  line and the all-stages overlay are gone from it); in step 2 it holds Colour by (road width, grade, road bed).
+  Step 2's view (Centre line, Stage IR, 3D) is a switch at the top of the map, the same over the 3D view.
+- GUI step 2, Show: 3D: the Stage IR's terrain and road (collision mesh) with the aerial imagery draped over it, the
+  distant terrain around, the centre line, gates, timing gates and steep gate steps. Orbit with the mouse
+  (double-click centres on a spot) or Drive along the centre line at eye height (Space plays / pauses, speed,
+  position). The ground texture is made once from the imagery tiles (`data/<stage>/viewer/`). three.js 0.160.0 is
+  bundled (MIT). With no stage selected, 3D shows every built stage of the file together.
+- GUI step 2, Point cloud view: the ground intensity along the open road over the map, with the LiDAR centre line
+  and the OSM road, to see where the road really is.
+- GUI step 2, Terrain view: the 0.5 m LiDAR terrain along the route, shaded (ground only: road cuts, banks and
+  ditches show), with the line the build uses and the OSM road. Under a closed canopy the terrain is interpolated
+  (large triangles) and shows no road.
+- GUI step 2, LiDAR suggestion: the line the terrain search finds, blue dashed on the Centre line and Terrain
+  views; the Line panel lists the stretches where it differs from the line by more than 1.5 m, and "Use" makes one
+  a hand-drawn stretch.
+- GUI step 2, Line: the stretches worth checking (off OSM with no road seen, no road bed, under trees; click to see
+  them) and "Draw the line" (L, also in the toolbar): the centre line as vertices, edited like the route line in
+  every 2D view (drag a vertex, drag a faint middle point to add one, right-click to delete, Ctrl+Z, "Back to
+  automatic"). Each change is saved as hand-drawn stretches and the centre line is computed again at once (about a
+  second); Build updates the game files. A note over the map says which line the build uses and when the game files
+  (Stage IR) are older than it. R, M and E are hidden in step 2.
+- GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
+  end) to there, along the roads (F: straight).
+- import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).
+- Overpass: when a server cannot be reached (10 s) or stays busy, the next public instance is tried
+  (overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee, overpass.kumi.systems);
+  `ACRMG_OVERPASS_URL` replaces the list.
 - import-route takes the surfaces from OSM when the route file has no surface placemark: the `surface` tag, else
   the road type (tracks and paths gravel, other roads tarmac). Tarmac is `TarmacSmooth`, gravel `--gravel`
   (default `GravelHard`); each change notes its reason. With surface placemarks, stretches where they and OSM
@@ -47,6 +286,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- GUI map tools in three groups (View: route, placemarks; Edit: placemarks, line, add a side road, zone; Tools:
+  measure, background), as icons with their key in the corner. While a mode takes the map's clicks a band at the
+  bottom of the map says which and how to finish or leave it.
+- Downloads stopped half-way leave nothing broken: terrain, canopy and imagery tiles are written beside the file
+  and swapped in whole (the point cloud cache already was). GUI: closing the window while a build runs or with
+  unsaved edits asks first. Saving keeps the map where it was (it zoomed out to the whole file).
+- The fine terrain (corridor) and the canopy are fetched 25 m around the side roads too (the point cloud already
+  was), so long side roads (zones) can be measured and seen; the junctions step runs before them (#20).
+- GUI start: a web cache folder another window still has open is left whole instead of half deleted (that
+  corrupted it, and the page could not load its own scripts: nothing responded). Each folder is moved aside in one
+  step, then deleted.
+- GUI step 2: the build button says what it does: Build (not built yet), Update (built, something changed since;
+  the tooltip lists the steps that will run) or up to date (disabled unless Rebuild all steps is ticked). Build all
+  becomes Update all and runs only the stages with something to do.
+- The pointcloud step reads the whole route, under trees too (for reference: few ground points reach the ground
+  there, and the centre line search still uses the intensity only where the road is open). The Point cloud view
+  fills empty cells under trees from 2 m blocks, faintly.
+- The centre line follows the OSM route (smoothed) and the hand-drawn stretches; the LiDAR search no longer moves
+  it. Its result is kept as a suggestion (a second feature, `lidar_suggestion`, in the centre line file), and the
+  terrain still gives the heights, width, crossfall and bridges along the line.
+- Centre line under trees: a canopy step fetches the canopy height (IGN LiDAR HD MNH) along the route; where trees
+  cover the road, the centre line search stays within 4 m of the OSM line, since the terrain there is interpolated
+  from few ground points (issue #17). The centre line marks those samples (`under_trees`).
+- Centre line in the open: a pointcloud step reads the LiDAR point cloud (IGN LiDAR HD COPC) near the open road only
+  (HTTP ranges, 1 request per second, cached) and keeps the ground intensity in 0.5 m tiles; the search favours a
+  road-wide strip darker or lighter than both sides. La Fauge SS1: 14.3 % → 2.9 % of the line more than 4 m off OSM;
+  the field of issue #17 is fixed. lazrs (MIT) is a new dependency.
+- Hand-drawn centre line: `[[centreline.manual]]` stretches in the stage file (points [lon, lat]) replace the
+  automatic line between their ends with a smooth curve (centripetal Catmull-Rom) through the points; heights,
+  width and crossfall still come from the terrain. For tight hairpins and roads under trees.
+- The manifest and the stage file are written atomically (retried while Windows holds the file for a reader).
+- Start rule: a `start` placemark is used where it is, with a warning when the road there is not straight, level
+  and wide (the build used to move it forward, and failed when no such spot came within 1 km). Without a placemark
+  the start still moves to the first plain spot. Wide now means 4.5 m (was 5 m).
 - Surfaces: the terrain mesh's road materials are named `road_<surface>` (`road_TarmacSmooth`, was
   `road_asphalt`). The IR codes of the first three surfaces (`TSD+`, `GD0+`, `GM0+`) are unchanged.
 - Docs: the stock-stage examples for the gravels were swapped. From the game files (0.7): Wales uses `GravelHard`,
@@ -66,6 +339,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tool credit in every export (`sources.credit` / `sources.url` in the Stage IR, `producer.credit` / `producer.url`
   in the package), shown in the ACR location info box; README asks users to keep it.
 - Docs: IGN BD ORTHO attribution in the README and `docs/licensing.md`.
+
+### Fixed
+
+- App step 2, Surface view: every road cell drawn, in its surface's colour (with a legend); only the first surface's
+  cells were drawn since the cells were labelled by surface.
+- Centre line drawn by hand: an edit right after another (two stretches sharing one vertex) was dropped, and the
+  line went back on leaving the drawing.
+- App wording: Build and Update make the Stage IR, not "the game files", and do not put anything "in the game" (the
+  builder makes the game mod from the Stage IR). A hand-drawn centre line says it is kept in the stage file at once;
+  saved pace notes say Update puts them in the Stage IR.
 
 ## [0.1.0] - Unreleased
 

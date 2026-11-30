@@ -112,3 +112,25 @@ def test_bridge_profile_fills_dip():
     assert len(spans) == 1
     assert spans[0]["depth_m"] == pytest.approx(8.0, abs=0.5)
     assert np.abs(np.diff(zf) / np.diff(s)).max() < 0.1
+
+
+def test_road_areas_beyond_the_band_are_road_and_finely_meshed(dtm):
+    # a side road 6 m wide going south from the route at X = 0 (the stage frame's Y is south), gravel
+    frame = Frame(OX, OY)
+    x = np.arange(-300.0, 300.0, 2.0)
+    centre = np.column_stack([x, np.zeros(len(x))])
+
+    def side(xs, ys):
+        out = np.full(np.shape(xs), None, dtype=object)
+        out[(np.abs(xs) <= 3.0) & (ys > 3.0) & (ys < 150.0)] = "GravelHard"
+        return out
+
+    ts = build_tiles(dtm, frame, centre, 3.0, "TarmacSmooth", verbose=False, zones=ZONES_LIGHT, extra_road=side)
+    gravel = [
+        t.positions[tri].mean(axis=1) for t in ts for name, tri in t.materials.items() if name == "road_GravelHard"
+    ]
+    cen = np.vstack(gravel)
+    assert len(cen) > 500 and (np.abs(cen[:, 0]) <= 3.5).all() and cen[:, 1].max() > 120  # the side road, to its end
+    far = np.vstack([t.positions for t in ts])
+    near_side = far[(np.abs(far[:, 0]) < 12) & (far[:, 1] > 60) & (far[:, 1] < 100)]
+    assert np.diff(np.unique(np.round(near_side[:, 1]))).max() <= 1.0  # the 1 m grid around it, 60 m off the route

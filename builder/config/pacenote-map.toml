@@ -30,11 +30,45 @@ right = "Right"
 "1" = "{Dir}1"
 square = "{Dir}Square"
 hairpin = "{Dir}HP"
+# More of the game's corners (DT_PacenoteTokens_EA, category Directions), chosen by hand in ACRMG's step 3. A value
+# without {Dir} is a call with no side (the token's direction is ignored).
+flat = "{Dir}Flat"
+kink = "{Dir}Kink"
+acute_hairpin = "{Dir}AcuteHP"
+open_hairpin = "{Dir}OpenHP"
+sudden = "Sudden{Dir}"
+kinks = "Kinks"
+kinks_starting = "KinksStarting{Dir}"
+left_right = "LeftRight"
+right_left = "RightLeft"
+chicane = "{Dir}Chicane"
+chicane_entry = "{Dir}ChicaneEntry"
 
 # Appended after the corner token. DR2's raw modifier_a_<n> / modifier_b_<n> codes other than dont_cut are not
 # decoded (docs/dr2-formats.md), so they stay unmapped.
 [modifiers]
 dont_cut = "DontCut"
+# ACRMG's step 3: plus / minus on the grade (first), then the cut, in the order they come in the token
+plus = "Plus"
+minus = "Minus"
+# ... then the corner's length and how it changes ("tighten2" + "late" for "tightens two late")
+short = "Short"
+long = "Long"
+very_long = "VeryLong"
+tightens = "Tightens"
+tightens_late = "TightensLate"
+opens = "Opens"
+opens_late = "OpensLate"
+tighten1 = "Tighten1"
+tighten2 = "Tighten2"
+tighten3 = "Tighten3"
+tighten4 = "Tighten4"
+tighten5 = "Tighten5"
+late = "Late"
+cut = "Cut"
+small_cut = "SmallCut"
+big_cut = "BigCut"
+cut_in = "CutIn"
 
 # DR2 spoken distances between linked corners. ACR has no call below Dist40; its own tables use a conjunction for
 # such short gaps, so these become "And" on the following corner (and link the two rows).
@@ -71,6 +105,12 @@ short_max_wish_m = 60
 finish = "Finish"
 
 # Row layout.
+# A corner token's "link" (ACRMG: how it follows the corner before it in its call, chosen by hand): the conjunction
+# said, instead of the [layout] into_max_m rule.
+[conjunction]
+into = "Into"
+and = "And"
+
 [layout]
 # Rows of corners from the same DR2 call (one recorded phrase) are linked (LinkToNext) and the later ones get a
 # conjunction, like the host's 2-3 row chains. Between calls, straights (corner end -> next corner start) of at

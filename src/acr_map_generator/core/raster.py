@@ -47,6 +47,22 @@ class Raster:
         return np.where(inside, v, np.nan)
 
 
+_CACHE: dict[tuple[str, float], Raster] = {}
+_CACHE_MAX = 400  # rasters kept (a stage's terrain is ~100 tiles of 1–3 MB)
+
+
+def open_raster(path: Path) -> Raster:
+    """A Raster, read once per file version (path and modification time) and shared: callers must not change z."""
+    path = Path(path)
+    key = (str(path.resolve()), path.stat().st_mtime)
+    r = _CACHE.get(key)
+    if r is None:
+        if len(_CACHE) >= _CACHE_MAX:
+            _CACHE.clear()
+        r = _CACHE[key] = Raster(path)
+    return r
+
+
 class LayeredRaster:
     """A base raster with finer overlay tiles on top: sample() takes the overlay value where one
     covers the point and the base value elsewhere. Other attributes (z, x0, res, ...) are the base's."""
@@ -90,9 +106,42 @@ def load_terrain(area) -> Raster | LayeredRaster:
     base_path = manifest.layer_path(area, "terrain")
     if base_path is None:
         raise FileNotFoundError(f"no terrain layer for {area.name!r}")
-    base = Raster(base_path)
+    base = open_raster(base_path)
     fine_index = manifest.layer_path(area, "terrain_fine")
     if fine_index is None:
         return base
     tiles = json.loads(fine_index.read_text(encoding="utf-8"))["tiles"]
-    return LayeredRaster(base, [Raster(fine_index.parent / t["file"]) for t in tiles])
+    return LayeredRaster(base, [open_raster(fine_index.parent / t["file"]) for t in tiles])
+
+
+class TiledRaster:
+    """Tiles without a base: sample() is NaN where no tile covers the point."""
+
+    def __init__(self, tiles: list[Raster]):
+        self.tiles = tiles
+
+    def sample(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        v = np.full(np.broadcast(x, y).shape, np.nan)
+        x, y = np.broadcast_to(x, v.shape), np.broadcast_to(y, v.shape)
+        for o in self.tiles:
+            x0, x1 = o.x0, o.x0 + o.z.shape[1] * o.dx
+            y1, y0 = o.y0, o.y0 + o.z.shape[0] * o.dy
+            k = (x >= x0) & (x <= x1) & (y >= y0) & (y <= y1) & np.isnan(v)
+            if k.any():
+                v[k] = o.sample(x[k], y[k])
+        return v
+
+
+def load_tiles(area, kind: str) -> TiledRaster | None:
+    """A tiled layer (index.json with "tiles": [{"file": ...}]) such as the canopy, or None when not fetched."""
+    import json
+
+    from . import manifest
+
+    index = manifest.layer_path(area, kind)
+    if index is None or not index.exists():
+        return None
+    tiles = json.loads(index.read_text(encoding="utf-8"))["tiles"]
+    return TiledRaster([open_raster(index.parent / t["file"]) for t in tiles])

@@ -38,6 +38,10 @@ src/acr_map_generator/
                      analyse_route() computes (RouteAnalysis), report() / stage_text() / write_views() print and
                      write; surfaces from OSM tags when the file has no surface placemark
     corridor.py    0.5 m DTM tiles around the route
+    junctions.py   junctions along the route: the side roads that leave it, their first 40 m (OSM)
+    canopy.py      canopy height tiles along the route (road under trees)
+    pointcloud.py  ground intensity of the LiDAR point cloud along the route (0.5 m tiles)
+    surface.py     road surface as an area: grown from the OSM lines over the point cloud (first cut)
     vista.py       25 m DTM ~5 km around the route
     imagery.py     aerial imagery tiles around the route (two tiers, projected grid, cached JPEG)
     centreline.py  LiDAR road centreline, width, crossfall, bridges
@@ -47,12 +51,22 @@ src/acr_map_generator/
     vista.py         distant scenery mesh
     ground_bake.py   ground colour tiles for the IR (render/ground_bake, schema ground_bake/1); dds.py BC1 writer
     package.py       stage package; images.py menu images; gltf.py minimal glb writer
+    kml.py           the built stages out to a clean KML (refined centre lines, start, finish, stop) to share
   pipeline.py      ordered build steps with fingerprints (the API for the CLI and a future web UI)
-  session.py       a route file being turned into stage files (stages, per-stage preview data, write), shared by
-                   the CLI and the planned GUI; analyses and OSM roads cached per stage
+  builds.py        the GUI's builds: BuildJob (pipeline.build in a background thread, progress, cancel) and
+                   built_view (LiDAR centre line, width, grade, timing, where the start goes)
+  session.py       a route file being turned into stage files (stages, outlines, per-stage preview data, write),
+                   shared by the CLI and the GUI; analyses and OSM roads cached per stage
   cli.py           command line
+  gui/             desktop GUI (optional extra `gui`): app.py opens a pywebview window on web/index.html,
+                   api.py is what the page calls (plain data in and out, errors as {"error": ...});
+                   web/ is plain HTML/CSS/JS with Leaflet and three.js vendored in web/vendor/ (no build step);
+                   files.py serves a Stage IR's files to the page's 3D view (127.0.0.1, registered folders only)
   preview.py       hillshade preview PNG
+  codriver.py      the game's co-driver voice for the app's 3D drive: found in the user's own install, extracted by
+                   tools/codriver-voice into data/codriver/voiceNN/ (git-ignored; nothing of the game in the repo)
 scripts/blender_view_package.py   Blender viewer (runs inside Blender)
+tools/codriver-voice/   .NET tool (Fmod5Sharp): the pace-note FMOD bank -> .ogg per voice
 stages/            stage definitions (+ _template.toml, CC BY-SA 4.0)
 tests/             offline tests on synthetic data
 builder/           IR -> ACR stage mod builder (ACR Extra Stages fork, git subtree; own docs in builder/docs/)
@@ -102,6 +116,7 @@ files fit the same model:
 | `[event]`, `[source]` | the real event; where the route came from |
 | `[route]` | road refs, published timed length, surface at the line start, waypoints (line start to line end), `[[route.surfaces]]` changes |
 | `[timing]` | start, two splits, finish, stop (ACR `RaceSector0..3` and the stop zone), as points |
+| `[centreline]`, `[junctions]` | hand-drawn stretches of the centre line (app); side roads from the route file's `sideRoads` folder |
 | `[terrain]` | CRS, base resolution, margin, provider pins |
 | `[export.package]` | package id, fallback road width |
 | `[export.stage_ir]` | IR id, surface-code overrides, `[[variants]]` (e.g. full and host-fit) |
@@ -119,11 +134,16 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 | terrain | – | base DTM for the stage area |
 | roads | – | OSM roads for the stage area |
 | route | roads | OSM route guide (`route/guide.geojson`) |
-| corridor | route | 0.5 m DTM tiles within 60 m of the route |
+| side_candidates | route | side roads that may be kept: the route file's sideRoads folder, else OSM's to 200 m, cut at forks; paths off |
+| canopy | route, side_candidates | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) and 25 m around the side roads |
+| junctions | terrain, route, side_candidates, canopy | the side roads kept: the route file's as drawn; OSM's from 40 m on cut where they go into the woods (canopy) or out of sight of the junction (terrain) |
+| corridor | route, junctions | 0.5 m DTM tiles within 60 m of the route and 25 m around the side roads |
+| pointcloud | route, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open) |
+| surface | route, junctions, pointcloud | road surface as an area (0.5 m mask tiles): grown from the route and side roads over the ground intensity; a band along the line where there are few ground points |
 | vista | route | 25 m DTM ~5 km around the route |
-| centreline | terrain, route, corridor | LiDAR centreline with width, crossfall, bridges |
+| centreline | terrain, route, corridor, canopy, pointcloud | LiDAR centreline with width, crossfall, bridges |
 | package | terrain, corridor, centreline | stage package |
-| stage_ir | terrain, corridor, vista, centreline | Stage IR, one folder per variant |
+| stage_ir | terrain, corridor, vista, imagery, centreline, surface | Stage IR, one folder per variant |
 
 Each step's **fingerprint** hashes its parameters (stage-file sections and module constants), the fingerprints
 of its dependencies, and, for processing steps, the source of the modules that compute it. A step is skipped

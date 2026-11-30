@@ -1,0 +1,687 @@
+"""What the GUI page calls (window.pywebview.api.<name> in web/app.js). Every call returns plain data; errors
+come back as {"error": message} so the page can show them."""
+
+from __future__ import annotations
+
+import os
+import threading
+import traceback
+from pathlib import Path
+
+from ..core.stage import STAGES_DIR
+from ..core.surfaces import SURFACES
+from ..session import Session
+
+ROUTE_FILES = ("Route files (*.kml;*.kmz;*.gpx;*.geojson;*.json)", "All files (*.*)")
+
+# the map's surface colours, close to what the surface looks like (the lines get a casing that contrasts with
+# them, so pale ones such as snow still read on a pale map)
+GUI_COLORS = {
+    "TarmacSmooth": "#45484d",  # dark grey
+    "Concrete": "#b4b7bb",  # light grey
+    "Cobblestones": "#7d7266",  # grey-brown stone
+    "GravelFine": "#6b4423",  # dark brown
+    "GravelHard": "#c2955a",  # light brown
+    "Rock": "#8a8a8a",
+    "Sand": "#e2c48a",
+    "Grass": "#5f9e3a",
+    "GrassGreece": "#8aa04a",
+    "GrassWales": "#4f8f3a",
+    "GrassFinland": "#5d8f4f",
+    "SnowSweden": "#eef2f6",  # very light grey
+    "DeepSnowSweden": "#d3dde7",
+    "SnowBankSweden": "#c3d0dc",
+    "DeepSnowLivigno": "#d3dde7",
+    "IceLivigno": "#a9d9f2",  # pale blue
+}
+GUI_CATEGORY_COLORS = {"Tarmac": "#45484d", "Gravel": "#a0703a", "Snow": "#e6ecf2"}
+
+
+def gui_color(name: str) -> str:
+    if name in GUI_COLORS:
+        return GUI_COLORS[name]
+    s = SURFACES.get(name)
+    return GUI_CATEGORY_COLORS.get(s.category, "#2e7dff") if s else "#2e7dff"
+
+
+def _safe(fn):
+    def call(self, *args):
+        try:
+            return fn(self, *args)
+        except Exception as e:  # shown in the page; the traceback goes to the console
+            traceback.print_exc()
+            msg = e.args[0] if isinstance(e, KeyError) and e.args else str(e)
+            return {"error": msg or type(e).__name__}
+
+    call.__name__ = fn.__name__
+    call.__doc__ = fn.__doc__
+    return call
+
+
+def _app_info() -> dict:
+    """Name, version, summary, author (no email), repository and licence, from the package's metadata."""
+    from importlib import metadata
+
+    try:
+        md = metadata.metadata("acr-map-generator")
+        version = metadata.version("acr-map-generator")
+    except metadata.PackageNotFoundError:  # running from a source tree that is not installed
+        return {"name": "ACR Map Generator", "version": "", "repository": REPOSITORY}
+    urls = dict(u.split(", ", 1) for u in md.get_all("Project-URL") or [] if ", " in u)
+    author = md.get("Author") or (md.get("Author-email") or "").split("<")[0].strip()
+    return {
+        "name": "ACR Map Generator",
+        "version": version,
+        "summary": md.get("Summary", ""),
+        "author": author,
+        "repository": urls.get("Repository", REPOSITORY),
+        "license": md.get("License-Expression") or md.get("License", ""),
+    }
+
+
+REPOSITORY = "https://github.com/icq4ever/ACRMapGenerator"
+
+
+class Api:
+    def __init__(self, initial_file: str | None = None):
+        self._window = None  # set by app.py; underscore: not exposed to the page
+        self._session: Session | None = None
+        self._initial = initial_file
+        self._job = None  # the running or last BuildJob
+        self._files = None  # FileServer for the 3D view, started when first needed
+        self._draw_lock = threading.Lock()
+
+    def _opts(self, opts: dict | None) -> dict:
+        opts = opts or {}
+        return {"gravel": opts.get("gravel") or "GravelHard"}
+
+    @_safe
+    def info(self) -> dict:
+        return {
+            "surfaces": [
+                {"name": s.name, "category": s.category, "color": gui_color(s.name)} for s in SURFACES.values()
+            ],
+            "gravels": [n for n in SURFACES if n.startswith("Gravel")],
+            "initial_file": self._initial,
+            "app": _app_info(),
+            "debug": os.environ.get("ACRMG_GUI_DEBUG") == "1",
+        }
+
+    def open_url(self, url: str) -> None:
+        """A web link in the system browser (not in the app's window); http(s) only."""
+        import webbrowser
+
+        if str(url).startswith(("https://", "http://")):
+            webbrowser.open(url)
+
+    @_safe
+    def choose_file(self) -> dict | None:
+        import webview
+
+        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=ROUTE_FILES)
+        return self.open_file(paths[0]) if paths else None
+
+    @_safe
+    def open_file(self, path: str) -> dict:
+        self._session = Session(path)
+        return self._file_info()
+
+    def _file_info(self) -> dict:
+        s = self._session
+        return {
+            "file": str(s.trace_file),
+            "name": s.trace_file.name,
+            "location": s.location,
+            "location_edited": s.location_edited,
+            "description": s.location_description,
+            "author": s.author,
+            "stages": [
+                {
+                    "label": st.label,
+                    "stage_id": st.stage_id,
+                    "marks": st.marks,
+                    "exists": (STAGES_DIR / f"{st.stage_id}.toml").exists(),
+                }
+                for st in s.stages
+            ],
+        }
+
+    @_safe
+    def outline(self, key: str) -> dict:
+        return self._session.outline(key)
+
+    @_safe
+    def outlines(self) -> dict:
+        """Every stage as drawn (line and placemarks): the file tree and the overview map, with no download."""
+        return {"stages": [self._session.outline(st.label) for st in self._session.stages]}
+
+    @_safe
+    def set_marks(self, key: str, marks: list) -> dict:
+        """The stage's placemarks as edited on the map: [{name, lon, lat}]."""
+        self._session.set_marks(key, marks)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def set_line(self, key: str, coords: list) -> dict:
+        """The stage's line as edited on the map: [[lon, lat], ...]."""
+        self._session.set_line(key, coords)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def set_side_roads(self, key: str, roads: list) -> dict:
+        """The stage's side roads as edited on the map: [{name, coords: [[lon, lat], ...]}], junction to tape."""
+        self._session.set_side_roads(key, roads)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def restore_side_roads(self, key: str, roads: list, zones: list) -> dict:
+        """The stage's side roads and zones put back as they were (undo)."""
+        self._session.restore_side_roads(key, roads, zones)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def refill_side_roads(self, key: str) -> dict:
+        """The stage's side roads replaced by OSM's (zones kept)."""
+        n = self._session.refill_side_roads(key)
+        return {"count": n, "edited": self._session.edited}
+
+    @_safe
+    def add_missing_side_roads(self, key: str) -> dict:
+        """Add the side roads OSM has that the stage's list lacks; the others stay as they are."""
+        n = self._session.add_missing_side_roads(key)
+        return {"added": n, "edited": self._session.edited}
+
+    @_safe
+    def set_side_zones(self, key: str, zones: list) -> dict:
+        """The stage's side-road zones: [{length_m, coords: [[lon, lat], ...]}]; its side roads follow."""
+        self._session.set_side_zones(key, zones)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def set_side_road_length(self, key: str, index: int, length_m: float) -> dict:
+        """One side road traced again to length_m (along OSM; a hand-drawn one is only cut)."""
+        self._session.set_side_road_length(key, index, length_m)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def set_color(self, key: str, color: str) -> dict:
+        """A stage's line colour ("#rrggbb"), written into the KML when saved."""
+        self._session.set_color(key, color)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def set_place(self, key: str, place: str) -> dict:
+        """A stage's place, its menu name (saved as its KML folder's description)."""
+        self._session.set_place(key, place)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def rename(self, key: str, name: str) -> dict:
+        """A stage's new name (saved into the KML), e.g. "SS3 Maurines"."""
+        self._session.rename(key, name)
+        return {"edited": self._session.edited}
+
+    # --- drawing a new stage ---
+
+    @_safe
+    def draw_snap(self, lonlat: list) -> dict:
+        """The first point of a new line, on the nearest road when there is one."""
+        return self._session.drawer().snap(lonlat)
+
+    @_safe
+    def draw_leg(self, a: list, b: list, follow_roads: bool = True) -> dict:
+        """The way from a to b ([lon, lat]) along the roads, or straight."""
+        return self._session.drawer().leg(a, b, follow_roads)
+
+    @_safe
+    def add_stage(self, name: str, coords: list, place: str = "") -> dict:
+        label = self._session.add_stage(name, coords, place)
+        return {"label": label, "file": self._file_info()}
+
+    @_safe
+    def remove_stage(self, key: str) -> dict:
+        self._session.remove_stage(key)
+        return {"file": self._file_info()}
+
+    @_safe
+    def edit_location(self, name: str | None = None, description: str | None = None) -> dict:
+        """The location's name and description (saved as the KML document's); the stage ids follow the name."""
+        self._session.edit_location(name, description)
+        return {"file": self._file_info()}
+
+    @_safe
+    def edit_author(self, name: str = "", email: str = "", url: str = "") -> dict:
+        """The route file's author (email and url optional), saved into the KML and the stage files."""
+        self._session.edit_author(name, email, url)
+        return {"file": self._file_info()}
+
+    @_safe
+    def revert(self, key: str) -> dict:
+        self._session.revert(key)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def save(self, overwrite: bool = False) -> dict:
+        """The edits into the app's own copy of the route file, "<name>.acrmg.kml" beside it (the file opened is only
+        read; once saved, the app works on the copy). overwrite: replace a copy saved from before; without it, such a
+        copy is reported (confirm_overwrite) and nothing is written."""
+        s = self._session
+        out = s.save_path
+        if out.exists() and out.resolve() != s.trace_file.resolve() and not overwrite:
+            return {"confirm_overwrite": str(out)}
+        first = out.resolve() != s.trace_file.resolve()
+        path = s.save()
+        return {"path": str(path), "from": str(s.trace_file) if first else None, "file": self._file_info()}
+
+    @_safe
+    def export_kml(self) -> dict | None:
+        """The built stages of the file as a new KML to share (their refined centre lines, start, finish and stop only),
+        where the user chooses; the route file stays as it is."""
+        import webview
+
+        from ..builds import stage_for_kml
+        from ..export.kml import write_stages_kml
+
+        s = self._session
+        stages = [
+            x
+            for st in s.stages
+            if (STAGES_DIR / f"{st.stage_id}.toml").exists()
+            for x in [stage_for_kml(st.stage_id, st.label)]
+            if x
+        ]
+        if not stages:
+            return {"error": "No stage is built yet: build one in step 2 first."}
+        chosen = self._window.create_file_dialog(
+            webview.FileDialog.SAVE,
+            directory=str(s.trace_file.parent),
+            save_filename=f"{s.trace_file.stem} (built).kml",
+            file_types=("KML (*.kml)",),
+        )
+        if not chosen:
+            return None
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        if not path.lower().endswith(".kml"):
+            path += ".kml"
+        out = write_stages_kml(path, f"{s.location.get('name') or s.trace_file.stem} (built)", stages)
+        return {"path": str(out), "stages": len(stages)}
+
+    @_safe
+    def save_as(self) -> dict | None:
+        """The route file with the edits as a new file chosen by the user; the window then works on it."""
+        import webview
+
+        s = self._session
+        kmz = s.trace_file.suffix.lower() == ".kmz"
+        chosen = self._window.create_file_dialog(
+            webview.FileDialog.SAVE,
+            directory=str(s.trace_file.parent),
+            save_filename=f"{s.trace_file.stem} (edited).kml",
+            file_types=("KML (*.kml)", "KMZ (*.kmz)") if kmz else ("KML (*.kml)",),
+        )
+        if not chosen:
+            return None
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        if not path.lower().endswith((".kml", ".kmz")):
+            path += ".kml"
+        return {"path": str(s.save_kml(path)), "file": self._file_info()}
+
+    @_safe
+    def preview(self, key: str, opts: dict | None = None) -> dict:
+        return self._session.preview(key, **self._opts(opts))
+
+    @_safe
+    def stage_text(self, key: str, opts: dict | None = None) -> dict:
+        return {"text": self._session.stage_text(key, **self._opts(opts))}
+
+    @_safe
+    def write(self, key: str, opts: dict | None = None) -> dict:
+        res = self._session.write(key, **self._opts(opts))
+        return {"path": str(Path(res.stage_path).resolve()), "created": res.created}
+
+    # --- step 2: build ---
+
+    def _stage_by_id(self, stage_id: str):
+        for st in self._session.stages:
+            if st.stage_id == stage_id:
+                return st
+        raise KeyError(f"no stage {stage_id!r} in the open file")
+
+    def _route_changed(self, label: str, opts: dict | None = None) -> bool | None:
+        """The route or placemarks were edited since the stage file was written (None: cannot tell, e.g. the route
+        has errors). [source] (the route file's name, the import date, the author) and comment lines are left out of
+        the comparison: the build uses neither, and the file's name (in both) changes when the app saves its copy
+        (<name>.acrmg.kml)."""
+        st = self._session.stage(label)
+        path = STAGES_DIR / f"{st.stage_id}.toml"
+        if not path.exists():
+            return None
+        try:
+            now = self._session.stage_text(label, **self._opts(opts))
+        except Exception:  # noqa: BLE001 - an analysis error shows in step 1
+            return None
+
+        from ..process.route_import import replace_blocks
+
+        def norm(text: str) -> str:
+            kept = replace_blocks(text, {"source": ""}).splitlines()
+            return "\n".join(ln for ln in kept if ln.strip() and not ln.lstrip().startswith("#"))
+
+        return norm(now) != norm(path.read_text(encoding="utf-8"))
+
+    @_safe
+    def build_states(self, opts: dict | None = None) -> dict:
+        """Per stage of the open file: its stage file and how far it is built (none / stale / built)."""
+        from .. import pipeline
+
+        out = {}
+        for st in self._session.stages:
+            row = {"stage_id": st.stage_id, "file": (STAGES_DIR / f"{st.stage_id}.toml").exists()}
+            if row["file"]:
+                try:
+                    steps = {r["step"]: r["state"] for r in pipeline.status(st.stage_id)}
+                    built = [v for v in steps.values() if v != "n/a"]
+                    row["state"] = (
+                        "built"
+                        if all(v == "ok" for v in built)
+                        else "none"
+                        if all(v == "missing" for v in built)
+                        else "stale"
+                    )
+                    row["centreline"] = steps.get("centreline")
+                    row["todo"] = [k for k, v in steps.items() if v not in ("ok", "n/a")]  # what a build would run
+                except Exception as e:  # noqa: BLE001 - a stage file that does not load
+                    row["state"], row["error"] = "error", str(e)
+            else:
+                row["state"] = "none"
+            row["route_changed"] = self._route_changed(st.label, opts)
+            out[st.label] = row
+        return {"stages": out, "job": self._job.snapshot() if self._job else None}
+
+    @_safe
+    def build(self, keys: list, opts: dict | None = None, force: bool = False) -> dict:
+        """Write each stage's file from the route, then build it (in the background; see build_status)."""
+        from ..builds import BuildJob
+
+        if self._job and self._job.running:
+            raise RuntimeError("a build is running")
+        s = self._session
+        by_id = {s.stage(k).stage_id: s.stage(k).label for k in keys}
+        o = self._opts(opts)
+
+        def prepare(stage_id: str) -> None:
+            res = s.write(by_id[stage_id], **o)
+            s.log.append(f"{stage_id}: stage file {'created' if res.created else 'updated'}")
+
+        self._job = BuildJob(list(by_id), force=bool(force), prepare=prepare, log=s.log.append).start()
+        return self._job.snapshot()
+
+    def build_status(self) -> dict | None:
+        """The build's progress: stage, step, download progress [n, total], per-step results."""
+        return self._job.snapshot() if self._job else None
+
+    def build_cancel(self) -> None:
+        """Stop the build before its next step."""
+        if self._job:
+            self._job.cancel()
+
+    @_safe
+    def built_view(self, key: str, opts: dict | None = None) -> dict:
+        """The built stage on the map: LiDAR centre line, width, grade, timing points, where the start goes."""
+        from ..builds import built_view
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "built": False, "no_file": True}
+        # the start placemark as it is now: a start moved in the app is judged before the next build
+        marks = self._session.outline(key)["marks"]
+        sm = next((m for m in marks if m.get("timing") == "start"), None)
+        v = built_view(st.stage_id, (sm["lon"], sm["lat"]) if sm else None)
+        v["route_changed"] = self._route_changed(key, opts)
+        return v
+
+    @_safe
+    def ir_view(self, key: str, variant: str | None = None) -> dict:
+        """The stage's Stage IR on the map: road edges from the gates, timing gates, end trigger, surfaces, steep
+        steps, bridges, pacenote calls, and a summary."""
+        from ..builds import ir_view
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        return ir_view(st.stage_id, variant)
+
+    @_safe
+    def pacenote_view(self, key: str) -> dict:
+        """The co-driver's calls of a built stage, with the stage file's edits (step 3)."""
+        from ..builds import pacenote_view
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "built": False}
+        return pacenote_view(st.stage_id)
+
+    @_safe
+    def pacenote_versions(self, key: str) -> dict:
+        """The named versions of the stage's pace-note edits."""
+        from ..builds import pacenote_versions
+
+        return {"versions": pacenote_versions(self._session.stage(key).stage_id)}
+
+    @_safe
+    def save_pacenote_version(self, key: str, name: str) -> dict:
+        """Save: the edits shown written as a named version (stages/<id>.pacenotes.<name>.json) and put in use (the
+        build reads them); returns the calls again."""
+        from ..builds import pacenote_view, save_pacenotes
+
+        sid = self._session.stage(key).stage_id
+        save_pacenotes(sid, name)
+        return pacenote_view(sid)
+
+    @_safe
+    def discard_pacenote_draft(self, key: str) -> dict:
+        """The edits not saved dropped; returns the calls again (as saved)."""
+        from ..builds import discard_pacenote_draft, pacenote_view
+
+        sid = self._session.stage(key).stage_id
+        discard_pacenote_draft(sid)
+        return pacenote_view(sid)
+
+    @_safe
+    def load_pacenote_version(self, key: str, name: str) -> dict:
+        """A named version put in use; returns the calls again."""
+        from ..builds import load_pacenote_version, pacenote_view
+
+        sid = self._session.stage(key).stage_id
+        load_pacenote_version(sid, name)
+        return pacenote_view(sid)
+
+    @_safe
+    def pacenote_guess(self, key: str, lonlat: list) -> dict:
+        """A new call's direction and grade from the bend of the road at a point."""
+        from ..builds import pacenote_guess
+
+        return pacenote_guess(self._session.stage(key).stage_id, tuple(lonlat))
+
+    @_safe
+    def set_pacenote_edits(self, key: str, edits: list) -> dict:
+        """The stage's pace-note edits, written to the draft beside its stage file (Save keeps them); returns the
+        calls again."""
+        from ..builds import change_pacenote_edits, pacenote_view
+
+        st = self._session.stage(key)
+        change_pacenote_edits(st.stage_id, edits)
+        return pacenote_view(st.stage_id)
+
+    @_safe
+    def use_built_line(self, key: str) -> dict:
+        """The stage's line in the route (step 1, the KML on Save) made the built centre line, refined by the build
+        and drawn by hand in step 2. The stage file does not change with it (its waypoints come from the roads), so
+        nothing needs building again. changed: false when the line was that already."""
+        from ..builds import built_route_line
+
+        st = self._session.stage(key)
+        line = built_route_line(st.stage_id)
+        if line is None:
+            return {"changed": False, "edited": self._session.edited}
+        now = [[round(lon, 7), round(lat, 7)] for lon, lat in self._session.outline(st.label)["trace"]]
+        if now == line:
+            return {"changed": False, "edited": self._session.edited}
+        self._session.set_line(st.label, line)
+        return {"changed": True, "points": len(line), "edited": self._session.edited}
+
+    @_safe
+    def set_manual(self, key: str, stretches: list) -> dict:
+        """The stage's hand-drawn centre line stretches ([[lon, lat], ...] each), saved in its stage file; the centre
+        line is then computed again at once (no download, about a second), so the map follows. The Stage IR
+        waits for the next Update."""
+        from .. import pipeline
+        from ..builds import _sink_stdout, set_manual
+
+        if self._job and self._job.running:
+            raise RuntimeError("a build is running: draw the line when it has finished")
+        st = self._session.stage(key)
+        with self._draw_lock:  # one save and centre line at a time
+            path = set_manual(st.stage_id, stretches)
+            _sink_stdout(self._session.log.append)  # the centre line step's report goes to the log
+            try:
+                res = pipeline.build(st.stage_id, only=["centreline"])
+            finally:
+                _sink_stdout(None)
+        failed = [r for r in res if r["status"] == "failed"]
+        if failed:
+            raise RuntimeError(f"centre line: {failed[0]['error']}")
+        return {"path": str(path), "stretches": len(stretches)}
+
+    @_safe
+    def terrain_view(self, key: str) -> dict:
+        """The LiDAR terrain along the route, shaded, as map overlays (served locally)."""
+        from ..builds import terrain_view
+        from .files import FileServer
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        v = terrain_view(st.stage_id)
+        if v.get("exists"):
+            if self._files is None:
+                self._files = FileServer()
+            for t in v["tiles"]:
+                t["url"] = self._files.file_url(t.pop("path"))
+        return v
+
+    @_safe
+    def surface_view(self, key: str) -> dict:
+        """The road surface found from the point cloud, as map overlays (served locally)."""
+        from ..builds import surface_view
+        from .files import FileServer
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        v = surface_view(st.stage_id)
+        if v.get("exists"):
+            if self._files is None:
+                self._files = FileServer()
+            for t in v["tiles"]:
+                t["url"] = self._files.file_url(t.pop("path"))
+        return v
+
+    @_safe
+    def canopy_view(self, key: str) -> dict:
+        """The canopy height (vegetation) along the route, as map overlays (served locally)."""
+        from ..builds import canopy_view
+        from .files import FileServer
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        v = canopy_view(st.stage_id)
+        if v.get("exists"):
+            if self._files is None:
+                self._files = FileServer()
+            for t in v["tiles"]:
+                t["url"] = self._files.file_url(t.pop("path"))
+        return v
+
+    @_safe
+    def pointcloud_view(self, key: str) -> dict:
+        """The point cloud's ground intensity along the route, as map overlays (served locally)."""
+        from ..builds import pointcloud_view
+        from .files import FileServer
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        v = pointcloud_view(st.stage_id)
+        if v.get("exists"):
+            if self._files is None:
+                self._files = FileServer()
+            for t in v["tiles"]:
+                t["url"] = self._files.file_url(t.pop("path"))
+        return v
+
+    @_safe
+    def scene3d(self, key: str, variant: str | None = None) -> dict:
+        """The 3D view of the stage's Stage IR: file URLs (served locally) and the lines to draw."""
+        from ..builds import ir_scene
+        from .files import FileServer
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        sc = ir_scene(st.stage_id, variant)
+        if not sc.get("exists"):
+            return sc
+        if self._files is None:
+            self._files = FileServer()
+        base = self._files.url(sc.pop("dir"))
+        sc["collision"] = base + sc["collision"]
+        sc["vista"] = base + sc["vista"] if sc["vista"] else None
+        if sc["ground"]:
+            sc["ground"]["url"] = self._files.file_url(sc["ground"].pop("path"))
+        return sc
+
+    @_safe
+    def codriver_voices(self) -> dict:
+        """The game's co-driver voices extracted so far (acr-map-generator codriver-voice): each with the URL its
+        clips are served under and their index {call: {position: [file, ...]}}."""
+        from .. import codriver
+        from .files import FileServer
+
+        if self._files is None:
+            self._files = FileServer()
+        return {
+            "voices": [
+                {"voice": d.name, "url": self._files.url(d), "clips": codriver.clip_index(d)} for d in codriver.voices()
+            ]
+        }
+
+    def speak(self, text: str, voice: str | None = None) -> dict:
+        """The 3D drive's co-driver: text read aloud with the system's voice (one by name, if given)."""
+        from .speech import speak
+
+        return speak(text, voice)
+
+    def voices(self) -> dict:
+        """The system's voices for the co-driver."""
+        from .speech import voices
+
+        return {"voices": voices()}
+
+    def stop_speaking(self) -> None:
+        from .speech import stop
+
+        stop()
+
+    def page_error(self, message: str) -> None:
+        """A script error in the page, printed to the console (where the GUI was started)."""
+        print(f"[page] {message}", flush=True)
+
+    @_safe
+    def log(self) -> dict:
+        """Log lines since the last call (OSM download, matching)."""
+        if not self._session:
+            return {"lines": []}
+        lines, self._session.log[:] = list(self._session.log), []
+        return {"lines": lines}

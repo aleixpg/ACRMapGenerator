@@ -30,6 +30,38 @@ fixed width. The centreline then moves to the middle of the measured road.
 
 SS8: median 5.8 m (4.7–7.0 m). Road edges more than 20 cm off the 0.5 m DTM: 18% with a fixed 6 m, 2.9% measured.
 
+**Road under trees.** Under a closed canopy few laser pulses reach the ground (on La Fauge SS1, 0.2 ground points
+per m² on the road against 26 in the open), so the DTM there is interpolated and its flattest strip can be well off
+the road. Where the canopy height model (IGN LiDAR HD MNH) shows trees over 3 m on at least half of the 6 m across
+the OSM line, the search stays within 4 m of it with a stronger pull towards it. On the three La Fauge stages the
+mean offset from OSM under trees went from 2.0–3.4 m to 0.5–0.8 m, and no covered sample is more than 4 m off.
+The centreline file marks these samples (`under_trees`).
+
+**Road seen in the point cloud.** In the open the terrain can be ambiguous too: a mown field beside the road is as
+flat as the road. The classified point cloud (IGN LiDAR HD, COPC) has each point's laser **intensity**, and asphalt
+reflects much less than grass. Along the whole route the build reads the chunks within 20 m of the road
+(about 30 MB per km of road, at the service's 1 request per second; cached) and averages the intensity of ground,
+last-return points into 0.5 m tiles. The search then favours a road-wide strip that is darker than *both* sides
+(asphalt) or lighter than both (gravel); a field edge differs from one side only and earns nothing. On La Fauge SS1
+the share of the centreline more than 4 m from OSM went from 14.3 % to 2.9 %, and at the field of issue #17 the
+line moved from 6.3 m off onto the asphalt (0.7 m from OSM). The road showed in the intensity on 54 % of SS1; under
+trees there are too few ground points (0.2 per m² against 26 in the open): the search ignores the intensity there,
+and the app's Point cloud view fills those stretches from 2 m blocks, faintly, for reference only.
+
+**Drawn by hand.** Where neither source settles it (a road under trees, gravel next to dry grass) or the search
+cannot follow the road at all (in a tight hairpin the cross-sections across the OSM line overlap), the line is drawn
+by hand: `[[centreline.manual]]` stretches replace the automatic line between their ends with a smooth curve
+through their points, and heights, width and crossfall are measured along it as elsewhere. The app lists the
+stretches worth a look (more than 4 m off OSM with no road in the point cloud, no road bed, under trees) and edits
+the line like the route line.
+
+**Since 2026-11-30 the search above only advises.** The line itself is the OSM route, smoothed, with the
+hand-drawn stretches; the LiDAR search (terrain, canopy, point cloud as described above) is kept as a suggestion,
+shown in the app as a blue dashed line with the stretches where it differs by more than 1.5 m. "Use" turns such a
+stretch into a hand-drawn one. The terrain still gives the heights, width, crossfall and bridges along the line.
+Reason: on La Fauge SS1 the terrain search moved the line off a correct OSM road onto a mown field (issue #17), and
+a wrong automatic move is harder to notice than a wrong OSM line.
+
 ## Road profile: planar deck
 
 The road surface is a plane per cross-section: **centre height + crossfall × lateral offset**.
@@ -79,8 +111,10 @@ peaks up to 2,196 m. The builder drops it where the drawn corridor is.
 ## Start line
 
 ACR's start procedure (countdown, start trigger) failed on a start placed in a 20° bend on a 4.3 m wide road.
-Exports move the start forward to the first spot with 30 m of road on either side that is straight (≤ 0.75 m off
-the 60 m chord), level (< 5%) and wide (≥ 5 m), with at least 80 m of run-up behind it.
+Later starts without these conditions worked, so a `start` placemark is used where it is (the build warns when the
+road there is not plain). Without one, exports move the start forward to the first spot with 30 m of road on either
+side that is straight (≤ 0.75 m off the 60 m chord), level (< 5%) and wide (≥ 4.5 m), with at least 80 m of run-up
+behind it.
 
 ## Pace notes
 

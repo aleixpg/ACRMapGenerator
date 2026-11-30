@@ -18,8 +18,9 @@ from pathlib import Path
 import numpy as np
 
 from ..core import manifest
-from ..core.raster import Raster, load_terrain
+from ..core.raster import Raster, load_terrain, load_tiles
 from ..core.stage import Stage
+from .canopy import covered_along
 
 STEP = 2.0  # m between cross-sections
 HALF = 12.0  # m search half-width either side of the guide
@@ -47,6 +48,20 @@ EDGE_STEP = 0.25  # m lateral sampling
 EDGE_DEV = 0.10  # m off the road deck = cut slope, ditch or drop-off
 EDGE_INNER = 1.0  # m: edges are searched beyond this offset
 HALF_MIN, HALF_MAX = 2.0, 4.5  # m per side (4-9 m road)
+# Road under trees: few laser pulses reach the ground there, so the terrain model is interpolated and its flattest
+# strip may be anywhere. Where the canopy model shows trees over the road, the search stays near the OSM guide.
+COVERED_HALF = 4.0  # m: search half-width under trees
+COVERED_PRIOR = 1.0  # cost at |offset| = COVERED_HALF under trees (vs PRIOR at HALF in the open)
+# Road seen in the point cloud (open road only): a strip WINDOW wide whose ground intensity differs in the same
+# direction from both sides (asphalt darker than grass on both sides, gravel lighter). A field edge differs from one
+# side only and does not count. The bonus is the smaller of the two side contrasts, capped.
+INT_SIDE = (1.5, 4.5)  # m beyond the window's edges: the sides
+INT_MIN_SHARE = 0.5  # share of cells with ground points needed in the window and in each side
+INT_CAP = 0.3  # relative contrast that earns the full bonus
+# Hand-drawn stretches ([[centreline.manual]] in the stage file) replace the automatic line between their first and
+# last point: a smooth curve (centripetal Catmull-Rom) through the points, resampled every STEP m.
+MANUAL_ENDS = 25.0  # m: a stretch's first and last points must be this close to the line (they join it there)
+K_INT = 0.3  # the full bonus, in cost units (a flat window costs ~0.05, PRIOR at HALF is 0.15)
 HALF_DEFAULT = 2.75  # m per side when no edge is found on either side
 WIDTH_WINDOW = 21.0  # m along the road for the low-percentile filter
 WIDTH_PCT = 25  # percentile: a road is only as wide as its narrow spots (a median spills over them)
@@ -119,6 +134,112 @@ def _window_costs(z: np.ndarray, offs: np.ndarray) -> tuple[np.ndarray, np.ndarr
     cost[~np.isfinite(cost)] = np.inf  # NaN windows (nodata) are never chosen
     cost += PRIOR * (offs / HALF) ** 2
     return cost, slope
+
+
+def _strip_mean(v: np.ndarray, a: int, b: int) -> tuple[np.ndarray, np.ndarray]:
+    """Per cross-section and column j: mean and share of valid cells of v[:, j + a : j + b + 1] (NaN = no data)."""
+    n, m = v.shape
+    ok = np.isfinite(v)
+    cs = np.concatenate([np.zeros((n, 1)), np.cumsum(np.where(ok, v, 0.0), axis=1)], axis=1)
+    cn = np.concatenate([np.zeros((n, 1)), np.cumsum(ok, axis=1)], axis=1)
+    j = np.arange(m)
+    lo, hi = np.clip(j + a, 0, m), np.clip(j + b + 1, 0, m)
+    width = b - a + 1
+    total, count = cs[:, hi] - cs[:, lo], cn[:, hi] - cn[:, lo]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = np.where(count > 0, total / count, np.nan)
+    return mean, count / width
+
+
+def _intensity_bonus(inten: np.ndarray) -> np.ndarray:
+    """Per cross-section and offset: 0..1, how clearly a road-wide strip there stands out from both sides."""
+    hw = int(round(WINDOW / 2 / D_OFF))
+    s0, s1 = (int(round(x / D_OFF)) for x in INT_SIDE)
+    win, wok = _strip_mean(inten, -hw, hw)
+    left, lok = _strip_mean(inten, hw + s0, hw + s1)
+    right, rok = _strip_mean(inten, -hw - s1, -hw - s0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        dark = np.minimum(left - win, right - win) / win  # road darker than both sides
+        light = np.minimum(win - left, win - right) / np.minimum(left, right)  # road lighter than both
+    c = np.fmax(dark, light)
+    ok = (wok >= INT_MIN_SHARE) & (lok >= INT_MIN_SHARE) & (rok >= INT_MIN_SHARE) & np.isfinite(c)
+    return np.where(ok, np.clip(c / INT_CAP, 0, 1), 0.0)
+
+
+def _catmull_rom(pts: np.ndarray, per_seg: int = 24) -> np.ndarray:
+    """A smooth curve through the points (centripetal Catmull-Rom), densely sampled."""
+    pts = np.asarray(pts, dtype=float)
+    keep = np.r_[True, np.hypot(*np.diff(pts, axis=0).T) > 1e-6]
+    pts = pts[keep]
+    if len(pts) < 3:
+        return pts
+    p = np.vstack([2 * pts[0] - pts[1], pts, 2 * pts[-1] - pts[-2]])
+    out = [pts[0]]
+    for i in range(1, len(p) - 2):
+        p0, p1, p2, p3 = p[i - 1], p[i], p[i + 1], p[i + 2]
+        t0 = 0.0
+        t1 = t0 + np.linalg.norm(p1 - p0) ** 0.5 + 1e-9
+        t2 = t1 + np.linalg.norm(p2 - p1) ** 0.5 + 1e-9
+        t3 = t2 + np.linalg.norm(p3 - p2) ** 0.5 + 1e-9
+        for t in np.linspace(t1, t2, per_seg + 1)[1:]:
+            a1 = (t1 - t) / (t1 - t0) * p0 + (t - t0) / (t1 - t0) * p1
+            a2 = (t2 - t) / (t2 - t1) * p1 + (t - t1) / (t2 - t1) * p2
+            a3 = (t3 - t) / (t3 - t2) * p2 + (t - t2) / (t3 - t2) * p3
+            b1 = (t2 - t) / (t2 - t0) * a1 + (t - t0) / (t2 - t0) * a2
+            b2 = (t3 - t) / (t3 - t1) * a2 + (t - t1) / (t3 - t1) * a3
+            out.append((t2 - t) / (t2 - t1) * b1 + (t - t1) / (t2 - t1) * b2)
+    return np.array(out)
+
+
+def _manual(stage: Stage, xy: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The line with the hand-drawn stretches spliced in: (xy, source index of each sample in the input, hand-drawn
+    mask)."""
+    stretches = stage.config.centreline.manual
+    if not stretches:
+        return xy, np.arange(len(xy)), np.zeros(len(xy), dtype=bool)
+    from pyproj import Transformer
+
+    fwd = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
+    pieces = []
+    along = np.r_[0.0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+    for k, m in enumerate(stretches):
+        pts = np.array([fwd.transform(lon, lat) for lon, lat in m.points])
+        d0, d1 = np.hypot(*(xy - pts[0]).T), np.hypot(*(xy - pts[-1]).T)
+        a, b = int(d0.argmin()), int(d1.argmin())
+        if min(d0[a], d1[b]) > MANUAL_ENDS:
+            print(f"  hand-drawn stretch {k + 1}: its ends are not on the line ({d0[a]:.0f} / {d1[b]:.0f} m), ignored")
+            continue
+        if a > b:
+            pts, a, b = pts[::-1], b, a
+        # a moved end of the line (the app's first or last vertex, off the line now, near its end): the line ends there
+        if along[a] <= MANUAL_ENDS and np.hypot(*(xy[a] - pts[0])) > 1.0:
+            a = 0
+        if along[-1] - along[b] <= MANUAL_ENDS and np.hypot(*(xy[b] - pts[-1])) > 1.0:
+            b = len(xy) - 1
+        if a == b:
+            continue
+        pieces.append((a, b, _resample(_catmull_rom(pts), STEP)))
+    pieces.sort(key=lambda q: q[0])
+    out, src, man, cur = [], [], [], 0
+    for a, b, curve in pieces:
+        if a < cur - 1:
+            print("  hand-drawn stretches overlap: the later one is ignored")
+            continue
+        if a == cur - 1:  # it starts where the one before ends (the app's two edits either side of one vertex)
+            curve, a = curve[1:], cur
+            if not len(curve):
+                continue
+        out.append(xy[cur:a])
+        src.append(np.arange(cur, a))
+        man.append(np.zeros(a - cur, dtype=bool))
+        out.append(curve)
+        src.append(np.round(np.linspace(a, b, len(curve))).astype(int))
+        man.append(np.ones(len(curve), dtype=bool))
+        cur = b + 1
+    out.append(xy[cur:])
+    src.append(np.arange(cur, len(xy)))
+    man.append(np.zeros(len(xy) - cur, dtype=bool))
+    return np.vstack(out), np.concatenate(src), np.concatenate(man)
 
 
 def _viterbi(cost: np.ndarray, offs: np.ndarray) -> np.ndarray:
@@ -215,23 +336,43 @@ def extract_centreline(stage: Stage) -> Path:
     z = dtm.sample(px, py)
 
     cost, slope = _window_costs(z, offs)
+    covered = covered_along(stage.area, base, nrm, STEP)
+    seen = np.zeros(len(base), dtype=bool)
+    intensity = load_tiles(stage.area, "pointcloud")
+    if intensity is not None:
+        bonus = _intensity_bonus(intensity.sample(px, py))
+        bonus[covered] = 0.0
+        cost -= K_INT * bonus
+        seen = bonus.max(axis=1) >= 0.5  # a clear strip somewhere across
+    if covered.any():
+        far = np.abs(offs) > COVERED_HALF + 1e-9
+        covered &= np.isfinite(cost[:, ~far]).any(axis=1)  # keep a choice in every cross-section
+        cost[np.ix_(covered, far)] = np.inf
+        cost[covered] += COVERED_PRIOR * (offs / COVERED_HALF) ** 2
+    # The line is the OSM route (smoothed) and the hand-drawn stretches. The LiDAR search above is kept as a
+    # suggestion only (a second feature in the file, shown in the app), never applied by itself.
     path = _viterbi(cost, offs)
-    off = offs[path]
-    best_slope = slope[np.arange(len(path)), path]
-    low = best_slope > LOW_CONF_SLOPE
+    off = offs[path]  # how far the LiDAR suggestion is from the OSM line
+    j0 = int(np.abs(offs).argmin())
+    low = slope[:, j0] > LOW_CONF_SLOPE  # no clear road bed under the line itself
+    if intensity is not None:
+        seen = bonus[:, j0] >= 0.5  # the point cloud shows a road strip under the line itself
+    suggestion = _smooth(base + nrm * off[:, None], OUT_SIGMA / STEP)
 
-    xy = _smooth(base + nrm * off[:, None], OUT_SIGMA / STEP)
+    xy = base.copy()
+    # hand-drawn stretches replace the OSM line there; the per-sample diagnostics follow
+    xy, src, manual = _manual(stage, xy)
+    off, low, covered, seen = off[src].copy(), low[src].copy(), covered[src].copy(), seen[src].copy()
+    low[manual] = covered[manual] = False
 
-    # Road width: measure both edges, move the centreline to the middle of the road bed
+    # Road width: both edges measured from the line (the line is not moved)
     s0 = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
     _, pre_structures = _bridge_profile(s0, dtm.sample(xy[:, 0], xy[:, 1]))
     wl, wr = _road_edges(dtm, xy, pre_structures, s0)
-    shift = (wl - wr) / 2
-    xy = xy + _normals(xy) * shift[:, None]
     half_width = (wl + wr) / 2
     print(
         f"  road width median {np.median(half_width) * 2:.1f} m (p5 {np.percentile(half_width, 5) * 2:.1f}, "
-        f"p95 {np.percentile(half_width, 95) * 2:.1f}), centre moved mean {np.abs(shift).mean():.2f} m"
+        f"p95 {np.percentile(half_width, 95) * 2:.1f}); the LiDAR suggestion is {np.abs(off).mean():.2f} m from the line on average"
     )
 
     zc = dtm.sample(xy[:, 0], xy[:, 1])
@@ -255,6 +396,9 @@ def extract_centreline(stage: Stage) -> Path:
         "offset_mean_abs_m": round(float(np.abs(off).mean()), 2),
         "offset_p95_abs_m": round(float(np.percentile(np.abs(off), 95)), 2),
         "low_confidence_pct": round(float(low.mean() * 100), 1),
+        "under_trees_pct": round(float(covered.mean() * 100), 1),
+        "road_seen_pct": round(float(seen.mean() * 100), 1),
+        "manual_pct": round(float(manual.mean() * 100), 1),
         "elevation_m": [round(float(zc.min()), 1), round(float(zc.max()), 1)],
         "start_elevation_m": round(float(zc[0]), 1),
         "finish_elevation_m": round(float(zc[-1]), 1),
@@ -287,16 +431,24 @@ def extract_centreline(stage: Stage) -> Path:
                     "role": "lidar_centreline",
                     **stats,
                     # per-vertex diagnostics, same order as the coordinates
-                    "offset_m": off.round(2).tolist(),
+                    "offset_m": off.round(2).tolist(),  # where the LiDAR suggestion is, left of the line
                     "z_correction_m": (zc - z_dtm).round(3).tolist(),  # road height minus DTM (bridge fill + smoothing)
                     # road surface rise per metre towards the LEFT of the driving direction:
                     # z(offset_left) = z_centre + crossfall * offset_left
                     "crossfall": crossfall.round(4).tolist(),
                     "low_confidence": low.astype(int).tolist(),
+                    "under_trees": covered.astype(int).tolist(),  # canopy over the road: search kept near OSM
+                    "road_seen": seen.astype(int).tolist(),  # the point cloud shows a road strip under the line
+                    "manual": manual.astype(int).tolist(),  # drawn by hand ([[centreline.manual]])
                     "half_width_m": half_width.round(2).tolist(),  # road half width (centred, symmetric)
                 },
                 "geometry": {"type": "LineString", "coordinates": coords.tolist()},
-            }
+            },
+            {
+                "type": "Feature",
+                "properties": {"role": "lidar_suggestion"},  # the road bed the terrain search finds: advice only
+                "geometry": {"type": "LineString", "coordinates": suggestion.round(3).tolist()},
+            },
         ],
     }
     out.write_text(json.dumps(fc), encoding="utf-8")

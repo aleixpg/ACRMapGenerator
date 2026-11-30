@@ -26,7 +26,7 @@ per point, `timing` (type, gate, distance), optional `triggers`, and `collision`
 | `centreline`, `gates[]` | LiDAR centreline every 10 m (plus exact timing points). `left`/`right` from the measured width and crossfall; `right` = cross(forward, +Y), checked on export |
 | `timing[]` | start (moved to a plain stretch, see below), two splits at thirds, finish |
 | `respawn` | gate based (`method: gates`) |
-| `collision.glb` | the terrain mesh (light spacing) within 250 m of the exported centreline, positions only, one primitive per surface code |
+| `collision.glb` | the terrain mesh (light spacing) within 250 m of the exported centreline, positions only, one primitive per surface code. Road is the route's band plus the road found as an area (side roads, junction corners, widenings: the surface step), each with its surface |
 | `render/vista.glb` | distant scenery ring (when the `vista` step has run), listed in `render[]` as kind `vista` |
 | `render/ground_bake/` | ground colour from aerial imagery (when the `imagery` step has run): `manifest.json` (schema `ground_bake/1`) and one BC1 DDS per tile. High tier 25 cm/px within 100 m of the road, low tier 1 m/px over the corridor. `stage.json` `ground_bake` has the summary |
 | `pacenotes` | `null` for now (generated on the builder side from geometry) |
@@ -121,12 +121,15 @@ Ignored by the build (kept for ACRMG's own use): `structures`, `links`, `validat
 |---|---|
 | `call`, `subcall` | ordering: `call` increases along the route, `subcall` orders the parts of one call (from 1) |
 | `gate_distance` | where the call is read, on the **`gates[].distance` scale** (not from the start line), typically 50–150 m before the corner |
-| `kind` | `corner`, `distance` or `finish` |
+| `kind` | `corner`, `note`, `distance` or `finish`. A `note` is words alone with no corner (`pre` / `extras`, e.g. "caution, jump", "keep middle"), added by hand; it has the span fields and may carry a `link`, but no `direction`, `severity` or `modifiers`. Not mapped by the builder yet |
 | `direction`, `severity` | corners: `left` / `right`; `"6"` (fastest) … `"1"`, `"square"`, `"hairpin"` |
 | `distance_call_m` | distances: the spoken distance (20 / 30 become "And", 40+ become DistNN) |
-| `modifiers` | optional, only `"dont_cut"` is mapped |
+| `pre` | corners, optional: words the co-driver says before the corner (`Caution`, `Brake`, `HeavyBrake`, `Handbrake`, as in the game's own stages); `extras` then holds the words after it, the corner's shape first. Not mapped by the builder yet |
+| `link` | corners, optional: the conjunction chosen for this corner after the one before it in its call (`into` / `and`); the builder says it instead of its own rule (`[conjunction]` in `config/pacenote-map.toml`) |
+| `modifiers` | optional, after the corner in this order: `plus` / `minus`, its length (`short`, `long`, `very_long`), how it changes (`tightens`, `tightens_late`, `opens`, `opens_late`, `tighten1`..`tighten5`, then `late` for "tightens two late"), then a cut (`dont_cut`, `cut`, `small_cut`, `big_cut`, `cut_in`); the builder's `config/pacenote-map.toml` maps them |
 | `distance_m` | optional, metres from the start line (report only) |
 | `corner_start_gate`, `corner_end_gate` | corners: the corner's span on the gate scale. The fork places the row there instead of searching the geometry; without them it walks the road from the read point |
+| `extras` | corners, optional: more of the game's co-driver words after the corner (`DT_PacenoteTokens_EA` row names, from `[[pacenotes.edits]] extras`). Not mapped by the builder yet: the fork's `config/pacenote-map.toml` has to pass them on |
 | `corner_start_m`, `corner_end_m`, `angle`, `min_radius_m` | corners: the same span from the start line, and the measured turn and radius (report only) |
 
 Without spans, the builder finds each corner by walking the built road from the read point. A corner it doesn't see
@@ -154,6 +157,7 @@ that wrapper.
 
 ## Start line rule
 
-ACR's start procedure did not trigger on a start placed in a 20° bend on a 4.3 m road. The export moves the start
-forward to the first spot with 30 m of straight (≤ 0.75 m off the 60 m chord), level (< 5%), wide (≥ 5 m) road on
+ACR's start procedure did not trigger on a start placed in a 20° bend on a 4.3 m road; later starts without these
+conditions worked. A `start` placemark is used where it is (with a warning when the road is not plain); without one,
+the export moves the start forward to the first spot with 30 m of straight (≤ 0.75 m off the 60 m chord), level (< 5%), wide (≥ 4.5 m) road on
 either side, after at least 80 m of run-up. SS8: full stage start 0 → 210 m; section start 5150 → 5370 m.

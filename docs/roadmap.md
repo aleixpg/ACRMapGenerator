@@ -23,16 +23,16 @@ Each step also has a command-line form, so stages can be made and rebuilt withou
 - **Stage file format** `acrmg/stage` v1, modelled on the game's tables ([stage-format.md](stage-format.md)).
 - **Route files** (KML, KMZ, GPX, GeoJSON): one file is a location, one folder a stage; placemarks for start,
   splits, finish, stop and surface changes; `import-route --all` ([route-import.md](route-import.md)).
-- **Surfaces** from the game's own physical materials (wiki: Surfaces). Without surface placemarks they will come
-  from OSM's tags (PR #14).
+- **Surfaces** from the game's own physical materials (wiki: Surfaces); without surface placemarks they come from
+  OSM's tags.
 
 ## Now: the app
 
 | Step | What it does | State |
 |---|---|---|
-| **1. Route** | Open a route file or draw stages on the map (clicks joined along the roads), set start / splits / finish / stop, surfaces and side roads, match to OSM, check, save the KML and write the stage files. Location name, description and author live in the KML. | working, not merged yet |
-| **2. Build** | Run the build per stage with progress; LiDAR terrain, canopy, point cloud, surface and Stage IR on the map, a 3D view and the elevation profile; refine the centre line by hand. | working, not merged yet |
-| **3. Pacenotes** | The co-driver's calls computed from the centre line, on the map: change, add or remove calls, words only a person knows (caution, jump, over crest), surface calls; saved under a name; drive the stage top-down or in 3D with the calls. | working, not merged yet |
+| **1. Route** | Open a route file or draw stages on the map (clicks joined along the roads), set start / splits / finish / stop, surfaces and side roads, match to OSM, check, save the KML and write the stage files. Location name, description and author live in the KML. | done |
+| **2. Build** | Run the build per stage with progress; LiDAR terrain, canopy, point cloud, surface and Stage IR on the map, a 3D view and the elevation profile; refine the centre line by hand. | done |
+| **3. Pacenotes** | The co-driver's calls computed from the centre line, on the map: change, add or remove calls, words only a person knows (caution, jump, over crest), surface calls; saved under a name; drive the stage top-down or in 3D with the calls. | done |
 | **4. Menu** | Location logo and tile, stage artwork, descriptions and credits ([menu-images.md](menu-images.md)). The build already makes the menu images; no app step yet. | planned |
 | **5. Install** | Build the mod with the builder, install it, show what is installed. For now with the builder's scripts, outside the app. | planned |
 

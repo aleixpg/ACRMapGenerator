@@ -1,0 +1,132 @@
+"""Road evidence from the LiDAR point cloud: ground-return intensity along the whole route.
+
+Asphalt reflects the laser much less than grass or a ploughed field, so in open country the road shows as a band of
+distinct intensity where the terrain alone (a flat field next to a flat road) is ambiguous (issue #17). Under trees
+few pulses reach the ground (about 0.2 ground points per m2 against 26 in the open): those stretches are read too, for
+reference in the app only. The centre line search uses the intensity where the road is open (canopy step). The kept
+side roads at junctions (junctions step) are read too, to measure them.
+
+Output: 0.5 m tiles of the mean intensity of ground, last-return points within BAND m of the route (NaN where
+there is none), data/<stage>/pointcloud/int_<ix>_<iy>.tif + index.json, in the corridor's tile grid. The raw
+responses are cached in data/<stage>/pointcloud/cache/ so a rebuild downloads nothing.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import rasterio
+from rasterio.transform import from_origin
+from scipy.spatial import cKDTree
+
+from ..core import manifest, registry
+from ..core.stage import Stage
+from .canopy import covered_along
+from .corridor import route_tiles
+from .junctions import side_road_points
+
+RES = 0.5  # m
+TILE = 256.0  # m
+BAND = 20.0  # m either side of the route guide
+STEP = 2.0  # m between route samples
+
+
+def _route_samples(stage: Stage) -> tuple[np.ndarray, np.ndarray]:
+    """The OSM route guide every STEP m and its left normals."""
+    guide = manifest.layer_path(stage.area, "route")
+    if guide is None:
+        raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
+    line = np.array(json.loads(guide.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
+    t = np.arange(0, s[-1] + 1e-9, STEP)
+    pts = np.column_stack([np.interp(t, s, line[:, 0]), np.interp(t, s, line[:, 1])])
+    d = np.gradient(pts, axis=0)
+    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    return pts, np.column_stack([-d[:, 1], d[:, 0]])
+
+
+def fetch_pointcloud(stage: Stage) -> Path:
+    area = stage.area
+    provider = registry.select("pointcloud", area)
+    pts, nrm = _route_samples(stage)
+    open_ = ~covered_along(area, pts, nrm)
+    # the whole route (under trees for reference: few ground points; in the open as road evidence) and the side roads
+    side = side_road_points(stage, STEP)
+    near = np.vstack([pts, side]) if len(side) else pts
+    out_dir = area.kind_dir("pointcloud")
+    cache = out_dir / "cache"
+    print(
+        f"  point cloud: {len(pts) * STEP / 1000:.2f} km of road, {open_.sum() * STEP / 1000:.2f} km of it open,"
+        f" and {len(side) * STEP / 1000:.2f} km of side roads"
+    )
+    cost = {"tiles": 0, "chunks": 0, "requests": 0, "bytes": 0}
+    xs, ys, ints = [], [], []
+    if len(near):
+        lo, hi = near.min(axis=0) - BAND, near.max(axis=0) + BAND
+        tiles = provider.tiles((lo[0], lo[1], hi[0], hi[1]), cache)
+        for k, t in enumerate(tiles, 1):
+            p, c = provider.read_near(t["url"], near, BAND, cache)
+            for key in ("chunks", "requests", "bytes"):
+                cost[key] += c[key]
+            cost["tiles"] += 1
+            g = (p.classification == 2) & p.last_return
+            if g.any():
+                d, _ = cKDTree(near).query(np.column_stack([p.x[g], p.y[g]]), distance_upper_bound=BAND)
+                k_ = np.isfinite(d)
+                xs.append(p.x[g][k_])
+                ys.append(p.y[g][k_])
+                ints.append(p.intensity[g][k_].astype(np.float32))
+            print(f"  tile {t['name']} ({k}/{len(tiles)}): {c['requests']} requests, {c['bytes'] / 1e6:.1f} MB")
+    x = np.concatenate(xs) if xs else np.empty(0)
+    y = np.concatenate(ys) if ys else np.empty(0)
+    v = np.concatenate(ints) if ints else np.empty(0, np.float32)
+
+    # mean intensity on the corridor's tile grid
+    keys = route_tiles(near, BAND, TILE) if len(near) > 1 else []
+    n_px = int(round(TILE / RES))
+    files = []
+    for ix, iy in keys:
+        x0, y1 = ix * TILE, (iy + 1) * TILE
+        col = np.floor((x - x0) / RES).astype(np.int64)
+        row = np.floor((y1 - y) / RES).astype(np.int64)
+        k = (col >= 0) & (col < n_px) & (row >= 0) & (row < n_px)
+        if not k.any():
+            continue
+        idx = row[k] * n_px + col[k]
+        total = np.bincount(idx, v[k], minlength=n_px * n_px)
+        count = np.bincount(idx, minlength=n_px * n_px)
+        img = np.where(count > 0, total / np.maximum(count, 1), np.nan).astype(np.float32).reshape(n_px, n_px)
+        f = out_dir / f"int_{ix}_{iy}.tif"
+        with rasterio.open(
+            f,
+            "w",
+            driver="GTiff",
+            width=n_px,
+            height=n_px,
+            count=1,
+            dtype="float32",
+            crs=area.crs,
+            transform=from_origin(x0, y1, RES, RES),
+            nodata=np.nan,
+            compress="deflate",
+        ) as dst:
+            dst.write(img, 1)
+        files.append({"file": f.name, "ix": ix, "iy": iy})
+    index = out_dir / "index.json"
+    stats = {
+        "res": RES,
+        "tile_m": TILE,
+        "band_m": BAND,
+        "route_km": round(float(len(pts) * STEP / 1000), 3),
+        "open_km": round(float(open_.sum() * STEP / 1000), 3),
+        "side_km": round(float(len(side) * STEP / 1000), 3),
+        "ground_points": int(len(v)),
+        "intensity_p5_p95": [round(float(q), 1) for q in np.percentile(v, [5, 95])] if len(v) else None,
+        **cost,
+    }
+    index.write_text(json.dumps({**stats, "tiles": files}, indent=1), encoding="utf-8")
+    manifest.record(area, provider, index, extra=stats)
+    print(f"  {len(v):,} ground points, {cost['requests']} requests, {cost['bytes'] / 1e6:.1f} MB")
+    return index

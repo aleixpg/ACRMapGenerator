@@ -15,6 +15,7 @@ from acr_map_generator.process.route_import import (
     length_line,
     match_trace,
     minimal_waypoints,
+    package_id,
     plan_route,
     plan_waypoints,
     replace_blocks,
@@ -149,6 +150,12 @@ def test_set_keys_keeps_comments():
     new = set_keys(text, "stage", {"name": "Maurines", "title": "SS1 Maurines"})
     assert new.startswith('[stage]\nname = "Maurines"             # menu name\ntitle = "SS1 Maurines"\n')
     assert new.endswith('[event]\ncode = ""\n')
+
+
+def test_package_id():
+    assert package_id("fr_la_fauge_ss1") == "FrLaFaugeSs1"
+    assert package_id("lozere_maurines") == "LozereMaurines"
+    assert package_id("__") == "Stage"
 
 
 def _mark(name, timing=None, surface=None, s=0.0, off=1.0):

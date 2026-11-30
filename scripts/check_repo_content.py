@@ -20,8 +20,16 @@ FORBIDDEN_EXT = {
 }  # fmt: skip
 FORBIDDEN_NAME_PARTS = ("oo2core",)  # Oodle libraries
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-IMAGE_DIRS = ("assets/", "docs/media/", "locations/", "stages/", "builder/docs/media/")  # images allowed only here
-# (no game art; builder/docs/media holds the upstream builder's three menu screenshots)
+IMAGE_DIRS = (  # images allowed only here
+    "assets/",
+    "docs/media/",
+    "locations/",
+    "stages/",
+    "builder/docs/media/",
+    "src/acr_map_generator/gui/web/vendor/",
+)
+# (no game art; builder/docs/media holds the upstream builder's three menu screenshots; gui/web/vendor holds the
+# icons of the bundled Leaflet)
 FORBIDDEN_DIRS = ("data/", "private/", "local/")
 TEXT_EXT = {".md", ".py", ".toml", ".yml", ".yaml", ".txt", ".json", ".ps1", ".cfg", ".ini", ".kml", ".gpx", ".geojson"}
 ALLOWED_CONTROL = {9, 10, 13}  # tab, newline, carriage return

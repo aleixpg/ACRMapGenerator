@@ -81,7 +81,8 @@ def test_placemarks_decide_and_osm_differences_are_reported(tmp_path):
     assert p["surfaces"]["source"] == "placemarks" and p["surfaces"]["start"] == "GravelFine"
     assert p["surfaces"]["changes"] == []
     assert p["osm_surfaces"]["start"] == "TarmacSmooth"  # still there to compare
-    assert any("placemarks say GravelFine, OSM says tarmac" in w for w in p["warnings"])
+    (w,) = [w for w in p["warnings"] if "placemarks say GravelFine, OSM says tarmac" in w["text"]]
+    assert w["from_km"] < 0.1 and abs(w["to_km"] - 1.0) < 0.02  # the stretch: the tarmac road, 0-1 km
 
 
 def test_write_stage_file(tmp_path, monkeypatch):
@@ -100,3 +101,418 @@ def test_unknown_stage(tmp_path):
     kml, roads = _files(tmp_path)
     with pytest.raises(KeyError):
         Session(kml, roads_file=roads).stage("SS9")
+
+
+def test_edit_marks_and_save_kml(tmp_path):
+    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    before = s.preview("SS1 Test")
+    assert [m["timing"] for m in before["marks"]] == ["start", "finish", "stop"]
+
+    o = s.outline("SS1 Test")
+    marks = [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"]]
+    lon, lat = (float(v) for v in _ll(600, 0).split(","))
+    marks.append({"name": "GravelFine", "lon": lon, "lat": lat})  # a surface change at 600 m
+    s.set_marks("SS1 Test", marks)
+    assert s.outline("SS1 Test")["edited"] and s.edited == ["SS1 Test"]
+    p = s.preview("SS1 Test")
+    assert p["surfaces"]["source"] == "placemarks"
+    assert [c["surface"] for c in p["surfaces"]["changes"]] == ["GravelFine"]
+
+    with pytest.raises(TraceError):
+        s.set_marks("SS1 Test", [{"name": "tarmac", "lon": lon, "lat": lat}])
+
+    out = s.save_kml(tmp_path / "edited.kml")
+    tf = read_trace(out)
+    assert tf.document == "Testville"  # the rest of the document is kept
+    again = pick_trace(tf, pick="SS1 Test")
+    assert sorted(m.name for m in again.marks) == ["GravelFine", "finish", "start", "stop"]
+    assert len(again.coords) == 21  # the line is untouched
+
+
+def test_edit_line_and_save_kml(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    line = [[float(v) for v in _ll(x, 0).split(",")] for x in np.arange(0, 2001, 250.0)]  # 9 points, same road
+    line.insert(5, [float(v) for v in _ll(1100, 0).split(",")])  # a point added between 1000 and 1250 m
+    s.set_line("SS1 Test", line)
+    o = s.outline("SS1 Test")
+    assert o["edited"] and len(o["trace"]) == 10 and abs(o["length_km"] - 2.0) < 0.01
+    assert s.preview("SS1 Test")["errors"] == []  # matched again from the new line
+
+    tf = read_trace(s.save_kml(tmp_path / "line.kml"))
+    assert len(pick_trace(tf, pick="SS1 Test").coords) == 10
+    assert len(pick_trace(tf, pick="SS1 Test").marks) == 3  # placemarks untouched
+
+
+def test_save_writes_the_apps_copy_and_leaves_the_route_file(tmp_path):
+    import zipfile
+
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    original = kml.read_bytes()
+    s = Session(kml, roads_file=roads)
+    o = s.outline("SS1 Test")
+    s.set_marks("SS1 Test", [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"][:2]])  # no stop
+    copy = tmp_path / "test.acrmg.kml"
+    assert s.save() == copy
+    assert kml.read_bytes() == original  # the route file opened is only read
+    assert s.edited == [] and s.trace_file == copy  # saved: the session works on the copy, edits cleared
+    assert [m.timing for m in pick_trace(read_trace(copy), pick="SS1 Test").marks] == ["start", "finish"]
+    assert s.save_path == copy  # saved again: into the copy itself
+
+    # a KMZ stays a KMZ, its other members kept
+    kmz = tmp_path / "test.kmz"
+    with zipfile.ZipFile(kmz, "w") as z:
+        z.writestr("doc.kml", original)
+        z.writestr("files/icon.png", b"png")
+    s = Session(kmz, roads_file=roads)
+    s.set_marks("SS1 Test", [{"name": "start", "lon": o["marks"][0]["lon"], "lat": o["marks"][0]["lat"]}])
+    assert s.save() == tmp_path / "test.acrmg.kmz"
+    with zipfile.ZipFile(tmp_path / "test.acrmg.kmz") as z:
+        assert sorted(z.namelist()) == ["doc.kml", "files/icon.png"]
+    assert [m.timing for m in pick_trace(read_trace(tmp_path / "test.acrmg.kmz"), pick="SS1 Test").marks] == ["start"]
+
+
+def test_a_repeated_surface_is_left_out_quietly(tmp_path):
+    kml, roads = _files(tmp_path, surface_marks=[("GravelFine", 0), ("GravelHard", 500), ("GravelHard", 530)])
+    p = Session(kml, roads_file=roads).preview("SS1 Test")
+    assert [c["surface"] for c in p["surfaces"]["changes"]] == ["GravelHard"]  # one change, the repeat left out
+    assert not any("repeats" in w["text"] or "surface stretch" in w["text"] for w in p["warnings"])
+
+
+def test_line_colour_read_and_saved(tmp_path):
+    from acr_map_generator.core.kml_edit import line_colors
+    from acr_map_generator.core.trace import read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    assert s.outline("SS1 Test")["color"] is None  # no style in the file
+    s.set_color("SS1 Test", "#FBC02D")
+    assert s.outline("SS1 Test")["color"] == "#fbc02d" and s.edited == ["SS1 Test"]
+    s.save()
+    assert line_colors(read_trace(s.trace_file)) == {"SS1 Test": "#fbc02d"}  # as a KML LineStyle (aabbggrr: ff2dc0fb)
+    assert "ff2dc0fb" in s.trace_file.read_text(encoding="utf-8")
+
+
+def test_rename_a_stage(tmp_path):
+    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace, stage_labels
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    s.rename("SS1 Test", "SS3 Test")
+    o = s.outline("SS1 Test")  # the label stays the file's until saved
+    assert o["name"] == "SS3 Test" and o["stage_id"] == "testville_ss3" and o["edited"]
+    assert "SS3 Test" in s.stage_text("SS1 Test")  # [stage] title / [source] use the new name
+    s.save()
+    tf = read_trace(s.trace_file)
+    assert stage_labels(tf) == ["SS3 Test"] and len(pick_trace(tf, pick="SS3 Test").marks) == 3
+
+    # a stage that is a named line: its line and its placemarks' stage code change
+    pts = "".join(
+        f"<Placemark><name>SS1 {n}</name><Point><coordinates>{_ll(x, 0)}</coordinates></Point></Placemark>"
+        for n, x in (("start", 200), ("finish", 1800))
+    )
+    line = " ".join(_ll(x, 0) for x in np.arange(0, 2001, 100.0))
+    named = tmp_path / "named.kml"
+    named.write_text(
+        '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Testville</name>'
+        f"<Placemark><name>SS1 Somewhere</name><LineString><coordinates>{line}</coordinates></LineString></Placemark>"
+        f"{pts}</Document></kml>",
+        encoding="utf-8",
+    )
+    s = Session(named, roads_file=roads)
+    with pytest.raises(TraceError):
+        s.rename("SS1 Somewhere", "  ")
+    s.rename("SS1 Somewhere", "SS4 Somewhere")
+    s.save()
+    tf = read_trace(s.trace_file)
+    assert stage_labels(tf) == ["SS4 Somewhere"]
+    assert sorted(m.name for m in pick_trace(tf, pick="SS4 Somewhere").marks) == ["SS4 finish", "SS4 start"]
+
+
+def test_add_a_new_stage_and_save(tmp_path):
+    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace, stage_labels
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    line = [[float(v) for v in _ll(x, 0).split(",")] for x in np.arange(0, 2001, 200.0)]
+    with pytest.raises(TraceError):
+        s.add_stage("SS1 Test", line)  # the name is taken
+    label = s.add_stage("SS2 Return", line)
+    assert [st.stage_id for st in s.stages] == ["testville_ss1", "testville_ss2"]
+    o = s.outline(label)
+    assert o["new"] and o["in_folder"] and o["marks"] == [] and o["edited"]
+    pts = {n: [float(v) for v in _ll(x, 0).split(",")] for n, x in (("start", 300), ("finish", 1700))}
+    s.set_marks(label, [{"name": n, "lon": lon, "lat": lat} for n, (lon, lat) in pts.items()])
+    p = s.preview(label)
+    assert p["errors"] == [] and [m["timing"] for m in p["marks"]] == ["start", "finish"]
+
+    s.save()
+    tf = read_trace(s.trace_file)
+    assert stage_labels(tf) == ["SS1 Test", "SS2 Return"]
+    assert sorted(m.name for m in pick_trace(tf, pick="SS2 Return").marks) == ["finish", "start"]
+    assert len(pick_trace(tf, pick="SS1 Test").marks) == 3  # the other stage untouched
+
+    s.add_stage("SS3 Gone", line)
+    s.remove_stage("SS3 Gone")
+    assert [st.label for st in s.stages] == ["SS1 Test", "SS2 Return"] and s.edited == []
+
+
+def test_without_a_start_placemark_the_start_surface_is_osms(tmp_path):
+    kml, roads = _files(tmp_path, surface_marks=[("GravelFine", 1500)])  # only a change, on the track
+    p = Session(kml, roads_file=roads).preview("SS1 Test")
+    sp = p["surfaces"]
+    assert sp["source"] == "placemarks" and sp["start"] == "TarmacSmooth" and "OSM" in sp["start_note"]
+    assert [c["surface"] for c in sp["changes"]] == ["GravelFine"]
+
+
+def test_rename_the_location(tmp_path):
+    from acr_map_generator.core.trace import read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    s.edit_location("Lozère", "Roads of the Margeride, between Saint-Chély and the Truyère.")
+    assert s.location["name"] == "Lozère" and s.location["id"] == "lozere" and s.location_edited
+    assert [st.stage_id for st in s.stages] == ["lozere_ss1"]
+    s.save()
+    assert read_trace(s.trace_file).document == "Lozère" and not s.location_edited and s.location["id"] == "lozere"
+    assert s.location_description == "Roads of the Margeride, between Saint-Chély and the Truyère."
+
+
+def test_stage_place_is_the_folder_description(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace, stage_entries
+
+    kml, roads = _files(tmp_path)
+    text = kml.read_text(encoding="utf-8").replace(
+        "<Folder><name>SS1 Test</name>", "<Folder><name>SS1</name><description>Testplace</description>"
+    )
+    kml.write_text(text, encoding="utf-8")
+    tf = read_trace(kml)
+    (e,) = stage_entries(tf)
+    assert (e.label, e.code, e.place) == ("SS1", "SS1", "Testplace")
+    assert pick_trace(tf, pick="SS1").place == "Testplace"
+
+    s = Session(kml, roads_file=roads)
+    assert s.outline("SS1")["place"] == "Testplace"
+    t = s.stage_text("SS1")
+    assert 'name = "Testplace"' in t and 'title = "SS1 Testplace"' in t
+
+    s.set_place("SS1", "Elsewhere")
+    assert s.outline("SS1")["place"] == "Elsewhere" and s.edited == ["SS1"]
+    s.save()
+    assert stage_entries(read_trace(s.trace_file))[0].place == "Elsewhere"
+
+
+def test_author_in_the_kml_and_the_stage_file(tmp_path):
+    from acr_map_generator.core.kml_edit import read_author
+    from acr_map_generator.core.trace import TraceError, read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    assert s.author == {}
+    with pytest.raises(TraceError):
+        s.edit_author("", "a@b.c")  # an email without a name
+    s.edit_author("Rally Mapper")  # email and website are optional
+    assert s.author == {"name": "Rally Mapper"} and s.location_edited
+    assert 'author = "Rally Mapper"' in s.stage_text("SS1 Test") and "author_email" not in s.stage_text("SS1 Test")
+    s.edit_author("Rally Mapper", "mapper@example.org", "https://example.org/rally")
+    s.save()
+    assert read_author(read_trace(s.trace_file)) == {
+        "name": "Rally Mapper",
+        "email": "mapper@example.org",
+        "url": "https://example.org/rally",
+    }
+    t = s.stage_text("SS1 Test")  # read back from the file
+    assert 'author_email = "mapper@example.org"' in t and 'author_url = "https://example.org/rally"' in t
+    tomllib.loads(t)
+
+
+def test_line_in_a_route_folder_is_edited_and_side_roads_stay(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    text = kml.read_text(encoding="utf-8")
+    side = f"<Placemark><name>Chemin</name><LineString><coordinates>{_ll(1000, 0)} {_ll(1000, 30)}</coordinates></LineString></Placemark>"
+    text = text.replace("<Placemark><name>route</name>", "<Folder><name>route</name><Placemark><name>route</name>", 1)
+    text = text.replace(
+        "</LineString></Placemark>\n",
+        f"</LineString></Placemark></Folder>\n<Folder><name>sideRoads</name>{side}</Folder>\n",
+        1,
+    )
+    kml.write_text(text, encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+    assert [st.label for st in s.stages] == ["SS1 Test"]
+    line = [[float(v) for v in _ll(x, 0).split(",")] for x in np.arange(0, 2001, 250.0)]
+    s.set_line("SS1 Test", line)
+    t = pick_trace(read_trace(s.save_kml(tmp_path / "out.kml")), pick="SS1 Test")
+    assert len(t.coords) == 9  # the route folder's line was the one replaced
+    assert [sr.name for sr in t.side_roads] == ["Chemin"]  # and the side road is still there
+
+
+def test_side_roads_filled_from_osm_then_saved_into_a_sideroads_folder(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    fc = json.loads(roads.read_text(encoding="utf-8"))
+    fc["features"] += [
+        {
+            "type": "Feature",
+            "properties": {"highway": "unclassified", "name": "Chemin du Col"},
+            "geometry": {"type": "LineString", "coordinates": [[X0 + 500, Y0], [X0 + 500, Y0 + 60]]},
+        },
+        {
+            "type": "Feature",
+            "properties": {"highway": "path"},
+            "geometry": {"type": "LineString", "coordinates": [[X0 + 700, Y0], [X0 + 700, Y0 - 50]]},
+        },
+    ]
+    # (D 1 has a node every 50 m, so both side roads start on a route node)
+    roads.write_text(json.dumps(fc), encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+    assert s.outline("SS1 Test")["side_roads"] is None  # not known before the roads are matched
+    p = s.preview("SS1 Test")
+    sr = p["side_roads"]
+    assert sr["source"] == "osm" and [r["name"] for r in sr["roads"]] == ["Chemin du Col"]  # the path is left out
+    assert sr["roads"][0]["surface"] == "TarmacSmooth"  # an unclassified road with no surface tag: paved
+    assert "SS1 Test" in s.edited  # filled in: an edit to save
+
+    text = s.stage_text("SS1 Test")
+    j = tomllib.loads(text)["junctions"]
+    assert j["from_file"] is True  # the stage file gets them before any save
+    assert j["side_roads"][0]["name"] == "Chemin du Col" and j["side_roads"][0]["surface"] == "TarmacSmooth"
+
+    t = pick_trace(read_trace(s.save_kml(tmp_path / "out.kml")), pick="SS1 Test")
+    assert [r.name for r in t.side_roads] == ["Chemin du Col TarmacSmooth"]  # the surface as the name's last word
+    assert abs(t.side_roads[0].length_m - 40.0) < 0.5  # the first 40 m
+    road = p["side_roads"]["roads"][0]
+    s.set_side_roads("SS1 Test", [{**road, "surface": "gravelfine"}])  # surface changed in the app
+    assert s.preview("SS1 Test")["side_roads"]["roads"][0]["surface"] == "GravelFine"
+    s.set_side_roads("SS1 Test", [])  # all removed: an empty folder, no side roads
+    t = pick_trace(read_trace(s.save_kml(tmp_path / "none.kml")), pick="SS1 Test")
+    assert t.side_roads == []
+
+
+def test_side_road_zones_and_lengths(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    fc = json.loads(roads.read_text(encoding="utf-8"))
+    fc["features"].append(
+        {
+            "type": "Feature",
+            "properties": {"highway": "unclassified", "name": "Chemin du Col"},
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [[X0 + 500, Y0], [X0 + 500, Y0 + 30], [X0 + 500, Y0 + 90]],
+            },
+        }
+    )
+    roads.write_text(json.dumps(fc), encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+
+    def lengths():
+        return [
+            round(sum(distance(a, b) for a, b in zip(r["coords"], r["coords"][1:])))
+            for r in s.preview("SS1 Test")["side_roads"]["roads"]
+        ]
+
+    def distance(a, b):
+        from acr_map_generator.core.trace import distance_m
+
+        return distance_m(tuple(a), tuple(b))
+
+    assert lengths() == [40]
+    ring = [[float(v) for v in _ll(x, y).split(",")] for x, y in ((450, -50), (550, -50), (550, 50), (450, 50))]
+    s.set_side_zones("SS1 Test", [{"length_m": 75, "coords": ring}])
+    assert lengths() == [75]  # traced again along OSM to the zone's length
+    s.set_side_road_length("SS1 Test", 0, 20)
+    assert lengths() == [20]  # one road set by hand
+
+    t = pick_trace(read_trace(s.save_kml(tmp_path / "zones.kml")), pick="SS1 Test")
+    assert [z.length_m for z in t.side_zones] == [75.0] and len(t.side_zones[0].coords) == 4  # a polygon "75 m"
+    assert round(t.side_roads[0].length_m) == 20
+
+
+def test_missing_side_road_branches_are_added_from_osm(tmp_path):
+    kml, roads = _files(tmp_path)
+    fc = json.loads(roads.read_text(encoding="utf-8"))
+    for coords, name in (
+        ([[X0 + 500, Y0], [X0 + 500, Y0 + 15]], "Trunk"),  # a side road that forks 15 m in
+        ([[X0 + 500, Y0 + 15], [X0 + 470, Y0 + 45]], "West"),
+        ([[X0 + 500, Y0 + 15], [X0 + 530, Y0 + 45]], "East"),
+    ):
+        fc["features"].append(
+            {
+                "type": "Feature",
+                "properties": {"highway": "unclassified", "name": name},
+                "geometry": {"type": "LineString", "coordinates": coords},
+            }
+        )
+    roads.write_text(json.dumps(fc), encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+    sr = s.preview("SS1 Test")["side_roads"]["roads"]
+    assert sorted(r["name"] for r in sr) == ["East", "Trunk", "West"]  # cut at the fork: each piece its own road
+    s.set_side_roads("SS1 Test", [r for r in sr if r["name"] == "West"])  # a list missing the rest
+    assert s.add_missing_side_roads("SS1 Test") == 2
+    assert sorted(r["name"] for r in s.preview("SS1 Test")["side_roads"]["roads"]) == ["East", "Trunk", "West"]
+    assert s.add_missing_side_roads("SS1 Test") == 0  # nothing more
+
+
+def test_lengthening_a_side_road_follows_every_branch(tmp_path):
+    from acr_map_generator.core.trace import distance_m
+
+    kml, roads = _files(tmp_path)
+    fc = json.loads(roads.read_text(encoding="utf-8"))
+    for coords, name in (
+        ([[X0 + 500, Y0], [X0 + 500, Y0 + 20]], "Rue"),  # forks 20 m in: a short spur left, the road straight on
+        ([[X0 + 500, Y0 + 20], [X0 + 485, Y0 + 30]], "Impasse"),
+        ([[X0 + 500, Y0 + 20], [X0 + 500, Y0 + 300]], "Chemin"),
+    ):
+        fc["features"].append(
+            {
+                "type": "Feature",
+                "properties": {"highway": "unclassified", "name": name},
+                "geometry": {"type": "LineString", "coordinates": coords},
+            }
+        )
+    roads.write_text(json.dumps(fc), encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+    pieces = {r["name"]: r for r in s.preview("SS1 Test")["side_roads"]["roads"]}
+    assert set(pieces) == {"Rue", "Impasse", "Chemin"}  # cut at the fork: Rue to it, then each branch from it
+
+    def got():
+        return {
+            r["name"]: (
+                round(sum(distance_m(tuple(p), tuple(q)) for p, q in zip(r["coords"], r["coords"][1:]))),
+                r["surface"],
+            )
+            for r in s.preview("SS1 Test")["side_roads"]["roads"]
+        }
+
+    # a list missing Chemin, the spur set to gravel by hand. Rue's length is the reach from its start: 60 m takes its
+    # branches (back from OSM) 40 m on past the fork; the spur keeps its surface, on its piece only
+    s.set_side_roads("SS1 Test", [pieces["Rue"], {**pieces["Impasse"], "surface": "GravelFine"}])
+    s.set_side_road_length("SS1 Test", 0, 60)
+    assert got() == {"Rue": (20, "TarmacSmooth"), "Impasse": (18, "GravelFine"), "Chemin": (40, "TarmacSmooth")}
+    # one branch lengthened: that piece only (its own length), the spur and its surface untouched
+    k = next(i for i, r in enumerate(s.preview("SS1 Test")["side_roads"]["roads"]) if r["name"] == "Chemin")
+    s.set_side_road_length("SS1 Test", k, 120)
+    assert got() == {"Rue": (20, "TarmacSmooth"), "Impasse": (18, "GravelFine"), "Chemin": (120, "TarmacSmooth")}
+
+
+def test_the_apps_copy_of_a_route_file():
+    from pathlib import Path
+
+    from acr_map_generator.session import work_path
+
+    assert work_path(Path("d/La Fauge.kml")) == Path("d/La Fauge.acrmg.kml")
+    assert work_path(Path("d/La Fauge.acrmg.kml")) == Path("d/La Fauge.acrmg.kml")  # already the app's
+    assert work_path(Path("d/route.gpx")) == Path("d/route.acrmg.kml")
+    assert work_path(Path("d/route.kmz"), kmz=True) == Path("d/route.acrmg.kmz")
+    assert work_path(Path("d/route.acrmg.kmz"), kmz=True) == Path("d/route.acrmg.kmz")

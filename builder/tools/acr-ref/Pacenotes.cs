@@ -289,7 +289,7 @@ internal static class Pacenotes
     /// gates[].distance scale. When a corner token has both, its row is placed on that span instead of being searched for.
     public sealed record Dr2Token(int Call, int Subcall, double GateDistance, string Kind, string? Direction, string? Severity,
                                   double? DistanceCall, string[] Modifiers, double DistanceM = 0, int Angle = 0, int DelayMs = 0,
-                                  double? CornerStartGate = null, double? CornerEndGate = null);
+                                  double? CornerStartGate = null, double? CornerEndGate = null, string? Link = null);
 
     public static List<Dr2Token> LoadTokens(string stageJson)
     {
@@ -300,7 +300,8 @@ internal static class Pacenotes
             t["distance_call_m"]?.GetValue<double>(),
             t["modifiers"]?.AsArray().Select(m => m!.GetValue<string>()).ToArray() ?? [],
             t["distance_m"]?.GetValue<double>() ?? 0, (int)Math.Round(t["angle"]?.GetValue<double>() ?? 0), t["delay_ms"]?.GetValue<int>() ?? 0,
-            t["corner_start_gate"]?.GetValue<double>(), t["corner_end_gate"]?.GetValue<double>())).ToList();
+            t["corner_start_gate"]?.GetValue<double>(), t["corner_end_gate"]?.GetValue<double>(),
+            t["link"]?.GetValue<string>())).ToList();
     }
 
     /// Median min radius (m) per severity on the host stage (pacenote-survey on Hafren South): the yardstick for the
@@ -578,7 +579,9 @@ internal static class Pacenotes
                     var dir = t.Direction is null ? null : Map("direction", t.Direction);
                     var sev = t.Severity is null ? null : Map("severity", t.Severity);
                     if (dir is null || sev is null) { Unmapped($"corner {t.Direction} {t.Severity}"); break; }
-                    var p = new Placed { Tokens = { sev.Replace("{Dir}", dir) }, Conj = pendingConj, Call = t.Call, Subcall = t.Subcall,
+                    // the conjunction: a DR2 short distance before it, or the one asked for on the token (ACRMG's "link": into / and)
+                    var conjAsked = pendingConj ?? (t.Link is { } lk ? Map("conjunction", lk) : null);
+                    var p = new Placed { Tokens = { sev.Replace("{Dir}", dir) }, Conj = conjAsked, Call = t.Call, Subcall = t.Subcall,
                                          Angle = t.Angle, Read = read, Want = t.Direction == "right" ? 1 : -1,
                                          PrevInSeq = lastSeq, WishBefore = pendingGap };
                     if (t.CornerStartGate is { } csg && t.CornerEndGate is { } ceg)

@@ -50,8 +50,8 @@ styles are ignored. Files over 64 MB are refused.
 - **Placemarks** belong to the line whose stage code they start with: `SS1 start`, `SS1 TarmacSmooth`. When the file has
   one line, names without the code count too, and so do names in a **KML folder** that holds a single line (one
   folder per stage in Google Earth; Google My Maps layers are folders). Then the **folder** names the stage
-  (`SS1 Maurines`: stage code `SS1`, name `Maurines`) and the line can be called anything, e.g. `route`. `--pick`
-  also takes the folder name. Every word after the code must be one of these (case does not
+  (`SS1 Maurines`: stage code `SS1`, name `Maurines`; or the folder `SS1` with the description `Maurines`) and the
+  line can be called anything, e.g. `route`. `--pick` also takes the folder name. Every word after the code must be one of these (case does not
   matter):
 
   | Words | Meaning |
@@ -80,6 +80,14 @@ styles are ignored. Files over 64 MB are refused.
 
   A timing word and a surface word can share a name (`SS1 start GravelHard`). Other placemarks are listed as
   "not used" and ignored, so notes on the map are fine.
+- **Sub-folders of a stage folder (KML):** `route` holds the stage's line and placemarks, as if they were in the
+  stage folder itself. `sideRoads` holds the **side roads** at its junctions, one line each from the junction to
+  where the road is taped off (the drawn length is the tape; either direction). They are not stages; they go to the
+  stage file's `[junctions]`. Folder names are matched ignoring case, spaces, `_` and `-`. A stage without a
+  `sideRoads` folder gets its side roads from OSM at build time. The app (step 1) fills a stage without the folder
+  from OSM and shows them; Save writes the folder into the file. A side road's surface is the last word of its
+  name (`Chemin du Col GravelHard`). A **polygon** in `sideRoads` named with a length (`150 m`) is a zone: the side
+  roads whose junction is in it reach that length (the app traces them along OSM; Z draws one).
 - **No line, or `--points`:** the points in file order are the route (start, via points, finish). The roads
   between them are the shortest, so put a point wherever the route could go two ways.
 - `--reverse` drives the line the other way. Surface placemarks mean "from here on" in the drawn direction, so a
@@ -104,7 +112,8 @@ styles are ignored. Files over 64 MB are refused.
    `[timing]`. The stage file stores the points on the OSM route, not where they were drawn.
 6. **Surfaces**, in this order:
    - **Surface placemarks**, if the stage has any: they decide everything. One within 25 m of the line start sets
-     `route.surface` (without one it is `GravelHard`); the others become `[[route.surfaces]]`. Where they say
+     `route.surface` (without one, OSM's surface at the line start, see below; with `--surface`, that one); the
+     others become `[[route.surfaces]]`. Where they say
      tarmac and OSM says gravel (or the other way round) for 50 m or more, the import warns, for a second look.
    - Else **`--surface`**: one surface for the whole stage.
    - Else **OSM**: each road's `surface` tag (asphalt, concrete, sett … → tarmac; gravel, compacted, unpaved,
@@ -145,8 +154,9 @@ It fixes, with a warning:
 - **No OSM road** along a stretch of the line: the route follows the drawn line there (see Matching).
 - **One `split`:** ignored; the build puts two at 1/3 and 2/3 (ACR has three sectors).
 
-It also warns about surface stretches shorter than 50 m, a surface placemark that repeats the surface before it,
-and a placemark with the stage's code but an unknown name. The build checks the timing again on the LiDAR
+It also warns about surface stretches shorter than 50 m and a placemark with the stage's code but an unknown
+name. A surface placemark that repeats the surface before it changes nothing and is left out, without a warning
+(handy when you are not sure where a surface starts). The build checks the timing again on the LiDAR
 centreline and moves the start forward to a straight, level spot.
 
 Other things to look at:

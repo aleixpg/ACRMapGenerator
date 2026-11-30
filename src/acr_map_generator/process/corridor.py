@@ -22,6 +22,17 @@ BUFFER = 60.0  # m either side of the centreline
 OVERLAP = 2.0  # m fetched beyond each tile edge
 
 
+def route_tiles(line: np.ndarray, buffer: float, tile: float) -> list[tuple[int, int]]:
+    """Grid tiles (ix, iy) of `tile` m touched by the line buffered by `buffer` m."""
+    seg = np.hypot(*np.diff(line, axis=0).T)
+    s = np.r_[0, np.cumsum(seg)]
+    t = np.arange(0, s[-1], 10.0)
+    pts = np.column_stack([np.interp(t, s, line[:, 0]), np.interp(t, s, line[:, 1])])
+    ring = np.array([[dx, dy] for dx in (-buffer, 0, buffer) for dy in (-buffer, 0, buffer)])
+    cloud = (pts[:, None, :] + ring[None, :, :]).reshape(-1, 2)
+    return sorted({(int(k[0]), int(k[1])) for k in np.floor(cloud / tile)})
+
+
 def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
     area = stage.area
     # The OSM route guide, not the centreline: the centreline is within a few metres of it (well inside BUFFER),
@@ -35,14 +46,12 @@ def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
     if not hasattr(provider, "fetch_bbox"):
         raise NotImplementedError(f"terrain provider {provider.info.id!r} cannot fetch a bbox")
 
-    # Tiles touched by the buffered centreline: sample the buffer as a dense point cloud
-    seg = np.hypot(*np.diff(cl, axis=0).T)
-    s = np.r_[0, np.cumsum(seg)]
-    t = np.arange(0, s[-1], 10.0)
-    pts = np.column_stack([np.interp(t, s, cl[:, 0]), np.interp(t, s, cl[:, 1])])
-    ring = np.array([[dx, dy] for dx in (-BUFFER, 0, BUFFER) for dy in (-BUFFER, 0, BUFFER)])
-    cloud = (pts[:, None, :] + ring[None, :, :]).reshape(-1, 2)
-    keys = sorted({(int(k[0]), int(k[1])) for k in np.floor(cloud / TILE)})
+    from .junctions import SIDE_BUFFER, side_road_lines
+
+    keys = set(route_tiles(cl, BUFFER, TILE))
+    for line in side_road_lines(stage):  # and around the side roads (they are measured on it too)
+        keys |= set(route_tiles(line, SIDE_BUFFER, TILE))
+    keys = sorted(keys)
 
     out_dir = area.kind_dir("terrain_fine")
     tiles = []

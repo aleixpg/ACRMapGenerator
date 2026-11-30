@@ -10,6 +10,8 @@ Vertices:
 
 Triangles: 2D Delaunay per tile (joggled so every point is used). Material per triangle by centroid
 distance to the centreline: road_<surface> / verge / terrain. The road surface can vary along the stage.
+Beyond the route's band, road found as an area (side roads, junction corners, widenings: extra_road) is road too,
+and the fine grid spacing reaches around it.
 """
 
 from __future__ import annotations
@@ -87,6 +89,7 @@ def build_tiles(
     crossfall: np.ndarray | None = None,
     verbose: bool = True,
     zones=ZONES,
+    extra_road=None,
 ) -> list[Tile]:
     """centre_xy: centreline in the stage frame (X, Y). half_width: road half width per centreline
     vertex (or one value). Per-centreline-vertex road profile:
@@ -96,6 +99,8 @@ def build_tiles(
     the surface flat where the DTM edge is cut slope or drop-off. Without them the DTM is used.
     z_corr: road height minus DTM at the centre (bridge fill), added to verge vertices at the same
     distance along the road so verges follow bridges too.
+    extra_road: (x, y) in the stage frame -> the road surface name there, or None (not road): road beyond the
+    route's band (process/surface.py). Its triangles get road_<name>; the grid is as fine around it as by the route.
     """
     # Dense centreline for distances
     seg = np.hypot(*np.diff(centre_xy, axis=0).T)
@@ -194,7 +199,14 @@ def build_tiles(
             near = dd < band_max + 2.0  # the raster distance is ±0.7 m; use exact distances near the band
             if near.any():
                 dd[near], near_i[near] = tree.query(np.column_stack([gx[near], gy[near]]).astype(np.float64))
-            sp = _spacing(dd, zones)
+            if extra_road is not None:  # the grid as fine around road areas as along the route
+                ex = extra_road(gx.astype(np.float64), gy.astype(np.float64))
+                ex_mask = np.zeros((H, W), dtype=bool)
+                ex_mask[gy - oy, gx - ox] = ex != None  # noqa: E711 (object array)
+                d_ex = distance_transform_edt(~ex_mask) if ex_mask.any() else np.full((H, W), np.inf)
+                sp = _spacing(np.minimum(dd, d_ex[gy - oy, gx - ox]), zones)
+            else:
+                sp = _spacing(dd, zones)
             on_edge = (gx % TILE == 0) | (gy % TILE == 0) | (gx == x_lo) | (gx == x_hi) | (gy == y_lo) | (gy == y_hi)
             band_here = np.where(near, band_d[near_i], 0.0)
             keep = (gx % sp == 0) & (gy % sp == 0) & ((dd > band_here + 0.5) | on_edge)
@@ -234,8 +246,18 @@ def build_tiles(
             mats = {}
             for name in np.unique(surf_d[jc[on_road]]) if on_road.any() else []:
                 mats[f"road_{name}"] = tri[on_road & (surf_d[jc] == name)]
-            mats["verge"] = tri[(dc >= hc) & (dc < hc + VERGE)]
-            mats["terrain"] = tri[dc >= hc + VERGE]
+            off = ~on_road
+            if extra_road is not None and off.any():  # road areas beyond the band: side roads, corners, widenings
+                ex = np.full(len(tri), None, dtype=object)
+                ex[off] = extra_road(cen[off, 0], cen[off, 1])
+                for name in {n for n in ex[off] if n is not None}:
+                    k = off & (ex == name)
+                    mats[f"road_{name}"] = (
+                        np.vstack([mats[f"road_{name}"], tri[k]]) if f"road_{name}" in mats else tri[k]
+                    )
+                off &= ex == None  # noqa: E711
+            mats["verge"] = tri[off & (dc < hc + VERGE)]
+            mats["terrain"] = tri[off & (dc >= hc + VERGE)]
             tiles.append(Tile(ix, iy, pts, _face_normal_sums(pts, tri), mats))
             if verbose:
                 n_road = sum(len(v) for k, v in mats.items() if k.startswith("road_"))

@@ -1,3 +1,5 @@
+<img src="assets/icon/acrmg.svg" alt="" width="96" align="right">
+
 # ACR Map Generator
 
 **English** | [한국어](README.ko.md)
@@ -42,6 +44,18 @@ uv run acr-map-generator validate my_stage   # check the file
 uv run acr-map-generator build my_stage      # download data and run every step
 uv run acr-map-generator status my_stage     # what is built, what is out of date
 uv run acr-map-generator list                # all stages
+```
+
+A window instead of the command line (preview, work in progress): `uv run --extra gui acr-map-generator-gui
+[rally.kml]` opens a route file as a folder tree and a map of all its stages, matches them to OSM roads, shows the
+surfaces and timing points over OpenStreetMap or IGN aerial imagery, and writes the stage files.
+
+In the window's step 3 (pace notes), Drive runs the stage in 3D with the calls ahead and a co-driver reading them:
+a Windows voice, or the game's own co-driver once extracted from your install (needs the .NET SDK; the recordings stay
+on your machine, in `data/codriver/`):
+
+```
+uv run acr-map-generator codriver-voice            # the English co-drivers; --list shows every voice in the bank
 ```
 
 `build` only reruns what changed. Editing a waypoint rebuilds the route and everything after it.

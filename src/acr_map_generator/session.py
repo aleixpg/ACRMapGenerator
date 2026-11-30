@@ -11,21 +11,43 @@ Each stage is analysed once per set of options; the OSM roads are fetched once p
 
 from __future__ import annotations
 
+import json
+import threading
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
+from .core.kml_edit import StageEdit, document_description, line_colors, read_author, save_kml
+from .core.stage import STAGES_DIR
+from .core.trace import (
+    Mark,
+    Trace,
+    TraceError,
+    TraceLine,
+    classify,
+    distance_m,
+    pick_trace,
+    read_trace,
+    stage_code,
+    stage_entries,
+)
 from .process.route_import import (
     DEFAULT_SURFACE,
     FilePlan,
     FileStage,
     ImportResult,
     RouteAnalysis,
+    RouteImportError,
     SurfacePlan,
     analyse_route,
+    check_waypoints,
     import_route,
+    load_stage,
     plan_file,
     route_segments,
+    stage_id_for,
+    stage_text,
 )
 
 
@@ -45,14 +67,41 @@ class Session:
     ):
         self.trace_file = Path(trace_file)
         self.roads_file = roads_file
-        self.plan: FilePlan = plan_file(self.trace_file, location=location, prefix=prefix, country=country)
-        self._features: dict[str, list[dict]] = {}  # stage id -> OSM roads
+        self._plan_args = {"location": location, "prefix": prefix, "country": country}
+        self.plan: FilePlan = plan_file(self.trace_file, **self._plan_args)
+        self._features: dict[str, list[dict]] = {}  # stage label -> OSM roads
         self._analyses: dict[tuple, RouteAnalysis] = {}
         self.log: list[str] = []
+        self._file = None  # the parsed route file, for outlines
+        self._edits: dict[str, list[Mark]] = {}  # stage label -> its placemarks as edited (GUI)
+        self._lines: dict[str, list[tuple[float, float]]] = {}  # stage label -> its line as edited (GUI)
+        self._colors: dict[str, str] = {}  # stage label -> its line colour as edited, "#rrggbb" (GUI)
+        self._names: dict[str, str] = {}  # stage label -> its new name (GUI)
+        self._places: dict[str, str] = {}  # stage label -> its place (menu name) as edited (GUI)
+        self._location_name: str | None = None  # the location's new name (the KML document's), GUI
+        self._location_description: str | None = None  # its new description (the KML document's), GUI
+        self._author: dict | None = None  # the route file's author as edited: {name, email, url}, GUI
+        self._new: dict[str, list[tuple[float, float]]] = {}  # new stages (GUI): label -> line as drawn
+        # side roads (GUI): label -> [(name, [(lon, lat), ...]), ...], as edited or filled in from OSM (not saved yet)
+        self._side: dict[str, list[tuple[str, list[tuple[float, float]]]]] = {}
+        self._side_auto: set[str] = set()  # stages whose side roads were filled in from OSM, not edited since
+        # side-road zones (GUI): label -> [(length m, ring [(lon, lat), ...]), ...], as edited
+        self._zones: dict[str, list[tuple[float, list[tuple[float, float]]]]] = {}
+        self._drawer = None  # draws new lines along the roads (process/draw.py)
+        self._file_colors: dict[str, str] | None = None  # the line colours in the file
+        self._lock = threading.Lock()  # the GUI calls from several threads
 
     @property
     def stages(self) -> list[FileStage]:
-        return self.plan.stages
+        """The file's stages; a renamed one has the stage id of its new name (its label stays the file's)."""
+        names = getattr(self, "_names", {})
+        out = [
+            replace(st, stage_id=stage_id_for(self.location["id"], names[st.label])) if st.label in names else st
+            for st in self.plan.stages
+        ]
+        for label in getattr(self, "_new", {}):
+            out.append(FileStage(label, stage_id_for(self.location["id"], names.get(label, label)), 0))
+        return out
 
     @property
     def location(self) -> dict[str, str]:
@@ -70,6 +119,10 @@ class Session:
     ) -> RouteAnalysis:
         st = self.stage(key)
         k = (st.stage_id, surface, gravel, reverse)
+        with self._lock:
+            return self._analyse(st, k, surface, gravel, reverse)
+
+    def _analyse(self, st: FileStage, k: tuple, surface, gravel, reverse) -> RouteAnalysis:
         if k not in self._analyses:
             a = analyse_route(
                 st.stage_id,
@@ -79,17 +132,542 @@ class Session:
                 surface=surface,
                 gravel=gravel,
                 roads_file=self.roads_file,
-                features=self._features.get(st.stage_id),
+                features=self._features.get(st.label),
+                marks=self._edits.get(st.label, [] if st.label in self._new else None),
+                coords=self._lines.get(st.label, self._new.get(st.label)),
+                use_trace=self._trace(st.label) if st.label in self._new else None,
                 log=self.log.append,
             )
-            self._features[st.stage_id] = a.features
+            self._features[st.label] = a.features
             self._analyses[k] = a
         return self._analyses[k]
+
+    def outline(self, key: str) -> dict:
+        """The stage as drawn in the file (line and placemarks), with no download: the file tree, the overview map,
+        and what is shown while the roads load."""
+        st = self.stage(key)
+        tr = self._trace(st.label)
+        marks = self._edits.get(st.label, tr.marks)
+        coords = self._lines.get(st.label, tr.coords)
+        length = sum(distance_m(a, b) for a, b in zip(coords, coords[1:]))
+        return {
+            "label": st.label,
+            "stage_id": st.stage_id,
+            "exists": (STAGES_DIR / f"{st.stage_id}.toml").exists(),
+            "line": tr.name or tr.description,
+            "length_km": round(length / 1000, 2),
+            "trace": [[round(lon, 7), round(lat, 7)] for lon, lat in coords],
+            "marks": [
+                {"name": m.name, "timing": m.timing, "surface": m.surface, "lon": m.lon, "lat": m.lat} for m in marks
+            ],
+            "edited": st.label in self.edited,
+            "name": self._names.get(st.label, st.label),
+            "place": self._places.get(st.label, tr.place),
+            "color": self._colors.get(st.label) or self._colours_in_file().get(st.label),
+            "in_folder": self._in_folder(st.label),  # placemark names need no stage code
+            "code": self._code(st.label),
+            "new": st.label in self._new,
+            "unknown": tr.unknown,  # placemarks with this stage's code but no known name
+            "side_roads": self._side_json(st.label, tr),  # None until known (filled in from OSM by preview)
+        }
+
+    # --- side roads (GUI): the stage folder's sideRoads sub-folder ---
+
+    def _zones_of(self, label: str, tr: Trace) -> list[tuple[float, list[tuple[float, float]]]]:
+        if label in self._zones:
+            return self._zones[label]
+        return [(z.length_m, list(z.coords)) for z in tr.side_zones]
+
+    def _side_json(self, label: str, tr: Trace) -> dict | None:
+        if label in self._side:
+            roads, source = self._side[label], "osm" if label in self._side_auto else "edited"
+        elif tr.side_roads is not None:
+            roads, source = [(sr.name, sr.coords) for sr in tr.side_roads], "file"
+        else:
+            return None
+        from .core.trace import split_surface
+
+        out = []
+        for n, c in roads:
+            name, surface = split_surface(n)
+            out.append({"name": name, "surface": surface, "coords": [[round(x, 7), round(y, 7)] for x, y in c]})
+        zones = [
+            {"length_m": n, "coords": [[round(x, 7), round(y, 7)] for x, y in c]} for n, c in self._zones_of(label, tr)
+        ]
+        # source: file (the route file), osm (filled in, not saved), edited
+        return {"source": source, "roads": out, "zones": zones}
+
+    def _fill_side_roads(self, st: FileStage, a: RouteAnalysis) -> None:
+        """A stage without a sideRoads folder (and not edited) gets its side roads from OSM: those a car can use,
+        their first 40 m (process/junctions.py), as an edit not saved yet. Only for a stage in a folder of its own
+        (the side roads go in it)."""
+        if st.label in self._side or a.trace.side_roads is not None or not self._in_folder(st.label):
+            return
+        self._side[st.label] = self._osm_side_roads(st, a)
+        self._side_auto.add(st.label)
+
+    def _osm_side_roads(self, st: FileStage, a: RouteAnalysis) -> list[tuple[str, list[tuple[float, float]]]]:
+        """The side roads OSM has (those a car can use, every branch, cut at forks): as far as the last build found
+        them seen (open country, in sight of the route; process/junctions.trim_by_view), else STUB_M m; in a zone,
+        to the zone's length."""
+        from .process.junctions import STUB_M, find_side_roads
+
+        zones = self._zones_of(st.label, a.trace)
+
+        def zone_at(xy) -> float | None:
+            return _zone_at(zones, a.inv.transform(*xy[:2])) if zones else None
+
+        def as_road(r, coords_lonlat) -> tuple[str, list[tuple[float, float]]]:
+            return (f"{r['name'] or r['highway']} {r['acr_surface']}", coords_lonlat)  # surface: the last word
+
+        def ll(c) -> list[tuple[float, float]]:
+            lon, lat = a.inv.transform(*np.array(c, dtype=float)[:, :2].T)
+            return [(float(x), float(y)) for x, y in zip(lon, lat)]
+
+        built = self._built_side_roads(st)
+        found = find_side_roads(a.features, np.array(a.plan.path, dtype=float), stub_m=lambda u: zone_at(u) or STUB_M)
+        roads = []
+        for r in found:
+            if r["enabled"] and (built is None or zone_at(r["at"])):
+                roads.append(as_road(r, ll(r["coords"])))
+        for r, coords in built or []:
+            if r.get("enabled", True) and not zone_at(r["at"]):
+                roads.append(as_road(r, coords))
+        return roads
+
+    def _built_side_roads(self, st: FileStage) -> list[tuple[dict, list[tuple[float, float]]]] | None:
+        """The side roads the last build kept from OSM (seen as far as they go), lon / lat; None without one."""
+        from .core import manifest
+        from .core.stage import load_stage as load_stage_file
+
+        try:
+            area = load_stage_file(st.stage_id).area
+        except Exception:  # noqa: BLE001 - no stage file yet, or one that does not load
+            return None
+        layer = manifest.load(area)["layers"].get("junctions") or {}
+        path = manifest.layer_path(area, "junctions")
+        if path is None or (layer.get("stats") or {}).get("source") != "osm":
+            return None
+        from pyproj import Transformer
+
+        inv = Transformer.from_crs(area.crs, "EPSG:4326", always_xy=True)
+        out = []
+        for f in json.loads(path.read_text(encoding="utf-8"))["features"]:
+            p = f["properties"]
+            if "at" not in p:
+                return None  # a build from before side roads were cut by sight: not used
+            c = np.array(f["geometry"]["coordinates"], dtype=float)[:, :2]
+            lon, lat = inv.transform(c[:, 0], c[:, 1])
+            out.append((p, [(float(x), float(y)) for x, y in zip(lon, lat)]))  # "at": the stage's CRS
+        return out
+
+    def refill_side_roads(self, key: str) -> int:
+        """The stage's side roads replaced by OSM's (every branch, roads that meet drawn once, zone lengths; the
+        zones stay). Edits to the side roads are lost. Returns how many there are now."""
+        st = self.stage(key)
+        a = self._analysis_of(st)
+        with self._lock:
+            roads = self._osm_side_roads(st, a)
+            self._side[st.label] = roads
+            self._side_auto.discard(st.label)
+        return len(roads)
+
+    def add_missing_side_roads(self, key: str) -> int:
+        """Add the side roads OSM has that the stage's list lacks (a branch not followed before, one removed by
+        mistake); the others stay as they are. Returns how many were added."""
+        st = self.stage(key)
+        a = self._analysis_of(st)
+        with self._lock:
+            roads = self._current_side(st, a)
+            have = [np.column_stack(a.t.transform(*np.array(c, dtype=float).T)) for _, c in roads]
+            added = 0
+            for n, c in self._osm_side_roads(st, a):
+                xy = np.column_stack(a.t.transform(*np.array(c, dtype=float).T))
+                if not any(_same_branch(xy, h) for h in have):
+                    roads.append((n, c))
+                    have.append(xy)
+                    added += 1
+            self._side[st.label] = roads
+            self._side_auto.discard(st.label)
+        return added
+
+    def _analysis_of(self, st: FileStage) -> RouteAnalysis:
+        a = next((v for k, v in self._analyses.items() if k[0] == st.stage_id), None)
+        if a is None:
+            raise TraceError(f"{st.label}: match the roads first (select the stage)")
+        return a
+
+    def _current_side(self, st: FileStage, a: RouteAnalysis) -> list[tuple[str, list[tuple[float, float]]]]:
+        if st.label in self._side:
+            return list(self._side[st.label])
+        return [(sr.name, list(sr.coords)) for sr in a.trace.side_roads or []]
+
+    def set_side_zones(self, key: str, zones: list[dict]) -> None:
+        """Replace a stage's side-road zones: [{length_m, coords: [[lon, lat], ...]}]. The side roads whose junction
+        is in a zone are traced again along OSM to its length (hand-drawn ones are cut, never lengthened)."""
+        st = self.stage(key)
+        new = []
+        for z in zones:
+            ring = [(float(lon), float(lat)) for lon, lat in z["coords"]]
+            length = float(z["length_m"])
+            if len(ring) < 3 or not 1 <= length <= 2000:
+                raise TraceError("a zone needs three points and a length of 1 to 2000 m")
+            new.append((length, ring))
+        a = self._analysis_of(st)
+        with self._lock:
+            roads = self._current_side(st, a)
+            i = 0
+            while i < len(roads):  # each junction's side roads once (with their branches), to its zone's length
+                length = _zone_at(new, roads[i][1][0])
+                root = not any(
+                    distance_m(tuple(r[1][-1]), tuple(roads[i][1][0])) <= 1.0 for k, r in enumerate(roads) if k != i
+                )  # a branch (starting at a fork) grows with its parent
+                if length and root:
+                    roads, i = _regrow(a, roads, i, length)
+                else:
+                    i += 1
+            self._zones[st.label] = new
+            self._side[st.label] = roads
+            self._side_auto.discard(st.label)
+
+    def set_side_road_length(self, key: str, index: int, length_m: float) -> None:
+        """A side road traced again to length_m along OSM, with every branch it forks into on the way (they replace
+        the side roads of the same junction going the same way); a hand-drawn road is only cut."""
+        st = self.stage(key)
+        if not 1 <= float(length_m) <= 2000:
+            raise TraceError("a side road's length is 1 to 2000 m")
+        a = self._analysis_of(st)
+        with self._lock:
+            roads, _ = _regrow(a, self._current_side(st, a), int(index), float(length_m))
+            self._side[st.label] = roads
+            self._side_auto.discard(st.label)
+
+    def restore_side_roads(self, key: str, roads: list[dict], zones: list[dict]) -> None:
+        """Put a stage's side roads and zones back exactly as given (undo): nothing traced again."""
+        self.set_side_roads(key, roads)
+        st = self.stage(key)
+        with self._lock:
+            self._zones[st.label] = [
+                (float(z["length_m"]), [(float(x), float(y)) for x, y in z["coords"]]) for z in zones
+            ]
+
+    def set_side_roads(self, key: str, roads: list[dict]) -> None:
+        """Replace a stage's side roads: [{name, surface, coords: [[lon, lat], ...]}], each from the junction to the
+        tape; surface an ACR surface name or empty. Until saved, only this session sees them."""
+        from .core.trace import SURFACE_WORDS
+
+        st = self.stage(key)
+        new = []
+        for r in roads:
+            coords = [(float(lon), float(lat)) for lon, lat in r["coords"]]
+            if len(coords) < 2:
+                raise TraceError("a side road needs at least two points")
+            surface = str(r.get("surface") or "")
+            if surface and surface.casefold() not in SURFACE_WORDS:
+                raise TraceError(f"{surface!r} is not a surface name")
+            name = " ".join(
+                x for x in (str(r.get("name") or "").strip(), SURFACE_WORDS.get(surface.casefold(), "")) if x
+            )
+            new.append((name, coords))
+        with self._lock:
+            self._side[st.label] = new
+            self._side_auto.discard(st.label)
+
+    def _with_side_roads(self, label: str, a: RouteAnalysis) -> RouteAnalysis:
+        """The analysis with the stage's side roads as the session has them (for the stage file's [junctions])."""
+        if label not in self._side:
+            return a
+        side = [TraceLine(n, list(c), "") for n, c in self._side[label]]
+        return replace(a, trace=replace(a.trace, side_roads=side))
+
+    # --- editing the placemarks (GUI) ---
+
+    def set_marks(self, key: str, marks: list[dict]) -> None:
+        """Replace a stage's placemarks: [{name, lon, lat}], names as in a route file ("start", "split",
+        "TarmacSmooth", "start GravelHard"; a leading stage code is allowed). Until saved, only this session sees
+        them."""
+        st = self.stage(key)
+        code = self._code(st.label)
+        new = []
+        for m in marks:
+            name = " ".join(str(m["name"]).split())
+            words = name.split()
+            plain = " ".join(words[1:]) if len(words) > 1 and words[0].casefold() == code.casefold() else name
+            got = classify(plain)
+            if got is None:
+                raise TraceError(f"{name!r} is not a placemark name (start, split, finish, stop or a surface)")
+            new.append(Mark(name, float(m["lon"]), float(m["lat"]), *got))
+        with self._lock:
+            self._edits[st.label] = new
+            for k in [k for k in self._analyses if k[0] == st.stage_id]:
+                del self._analyses[k]
+
+    def set_line(self, key: str, coords: list) -> None:
+        """Replace a stage's line: [[lon, lat], ...] in driving order."""
+        st = self.stage(key)
+        line = [(float(lon), float(lat)) for lon, lat in coords]
+        if len(line) < 2:
+            raise TraceError("the line needs at least two points")
+        with self._lock:
+            self._lines[st.label] = line
+            for k in [k for k in self._analyses if k[0] == st.stage_id]:
+                del self._analyses[k]
+
+    def set_color(self, key: str, color: str) -> None:
+        """A stage's line colour ("#rrggbb"), saved into the KML as the line's style."""
+        from .core.kml_edit import _hex_to_kml
+
+        st = self.stage(key)
+        _hex_to_kml(color)  # checks it
+        self._colors[st.label] = color.lower()
+
+    # --- new stages (GUI): drawn on the map, written into the file as a new folder when saved ---
+
+    def _trace(self, label: str) -> Trace:
+        if label in self._new:
+            return Trace(list(self._new[label]), "line", f"new stage {label!r}", label, [], [], [], "")
+        return pick_trace(self._parsed(), pick=label)
+
+    def _code(self, label: str) -> str:
+        if label in self._new:
+            return stage_code(label)
+        return next(e.code for e in stage_entries(self._parsed()) if e.label == label)
+
+    def _in_folder(self, label: str) -> bool:
+        return label in self._new or next(e.alone for e in stage_entries(self._parsed()) if e.label == label)
+
+    def _check_name(self, name: str, label: str | None = None) -> str:
+        name = " ".join(str(name).split())
+        if not name:
+            raise TraceError("a stage needs a name")
+        for other in self.stages:
+            if other.label == label:
+                continue
+            if self._names.get(other.label, other.label).casefold() == name.casefold():
+                raise TraceError(f"another stage is called {name!r}")
+            if other.stage_id == stage_id_for(self.location["id"], name):
+                raise TraceError(
+                    f"{name!r} would share the stage file of {self._names.get(other.label, other.label)!r}"
+                )
+        return name
+
+    def drawer(self):
+        from .process.draw import Drawer
+
+        if self._drawer is None:
+            self._drawer = Drawer(f"{self.location['id']}_draw", log=self.log.append)
+        return self._drawer
+
+    def add_stage(self, name: str, coords: list, place: str = "") -> str:
+        """A new stage with a drawn line ([[lon, lat], ...]) and its place (menu name, the folder's description);
+        returns its label (its name, e.g. "SS3")."""
+        name = self._check_name(name)
+        line = [(float(lon), float(lat)) for lon, lat in coords]
+        if len(line) < 2:
+            raise TraceError("the line needs at least two points")
+        with self._lock:
+            self._new[name] = line
+            if " ".join(place.split()):
+                self._places[name] = " ".join(place.split())
+        return name
+
+    def remove_stage(self, key: str) -> None:
+        """Drop a new stage (one that is not in the file yet)."""
+        st = self.stage(key)
+        if st.label not in self._new:
+            raise TraceError(f"{st.label!r} is in the file; edit it there or revert its edits")
+        with self._lock:
+            for d in (self._new, self._edits, self._lines, self._colors, self._names, self._places, self._features):
+                d.pop(st.label, None)
+            for k in [k for k in self._analyses if k[0] == st.stage_id]:
+                del self._analyses[k]
+
+    def edit_location(self, name: str | None = None, description: str | None = None) -> None:
+        """The location is the route file: its name is the KML document's name (the location id, and so every stage
+        file id, follow it), its description the document's description. Written into the file when saved."""
+        if name is not None:
+            name = " ".join(str(name).split())
+            if not name:
+                raise TraceError("the location needs a name")
+        with self._lock:
+            if name is not None and name != self.location.get("name"):
+                self._location_name = name
+                self.plan = plan_file(self.trace_file, **{**self._plan_args, "location": name})
+                self._analyses.clear()  # the stage ids changed
+            if description is not None and description.strip() != self.location_description:
+                self._location_description = description.strip()
+
+    @property
+    def location_description(self) -> str:
+        if self._location_description is not None:
+            return self._location_description
+        return document_description(self._parsed())
+
+    @property
+    def location_edited(self) -> bool:
+        return self._location_name is not None or self._location_description is not None or self._author is not None
+
+    @property
+    def author(self) -> dict:
+        """Who made the route file: {name, email, url} (email and url optional), from the KML or as edited."""
+        return dict(self._author) if self._author is not None else read_author(self._parsed())
+
+    def edit_author(self, name: str = "", email: str = "", url: str = "") -> None:
+        """The route file's author, saved as the KML document's atom:author (and atom:link for the url); the
+        stage files' [source] get it too."""
+        author = {k: " ".join(str(v).split()) for k, v in (("name", name), ("email", email), ("url", url))}
+        author = {k: v for k, v in author.items() if v}
+        if (author.get("email") or author.get("url")) and not author.get("name"):
+            raise TraceError("give the author's name (or nickname) too")
+        if author.get("email") and "@" not in author["email"]:
+            raise TraceError(f"{author['email']!r} is not an email address")
+        with self._lock:
+            self._author = None if author == read_author(self._parsed()) else author
+
+    def set_place(self, key: str, place: str) -> None:
+        """A stage's place, its menu name (e.g. "Maurines"): saved as its KML folder's description."""
+        st = self.stage(key)
+        place = " ".join(str(place).split())
+        with self._lock:
+            if place == self._trace(st.label).place:
+                self._places.pop(st.label, None)
+            else:
+                self._places[st.label] = place
+
+    def rename(self, key: str, name: str) -> None:
+        """A stage's new name, e.g. "SS3 Maurines": its folder (or line) in the KML when saved, and its stage file id
+        (<location>_<stage code>)."""
+        st = self.stage(key)
+        name = self._check_name(name, st.label)
+        with self._lock:
+            if name == st.label:
+                self._names.pop(st.label, None)
+            else:
+                self._names[st.label] = name
+            self._analyses.clear()  # stage ids may have changed
+
+    def _colours_in_file(self) -> dict[str, str]:
+        if self._file_colors is None:
+            self._file_colors = line_colors(self._parsed())
+        return self._file_colors
+
+    def revert(self, key: str) -> None:
+        """Back to the file's placemarks and line."""
+        st = self.stage(key)
+        with self._lock:
+            self._edits.pop(st.label, None)
+            self._lines.pop(st.label, None)
+            self._colors.pop(st.label, None)
+            self._names.pop(st.label, None)
+            self._places.pop(st.label, None)
+            self._side.pop(st.label, None)
+            self._side_auto.discard(st.label)
+            self._zones.pop(st.label, None)
+            for k in [k for k in self._analyses if k[0] == st.stage_id]:
+                del self._analyses[k]
+
+    @property
+    def edited(self) -> list[str]:
+        return list(
+            dict.fromkeys(
+                [
+                    *self._new,
+                    *self._edits,
+                    *self._lines,
+                    *self._colors,
+                    *self._names,
+                    *self._places,
+                    *self._side,
+                    *self._zones,
+                ]
+            )
+        )
+
+    def save_kml(self, out: str | Path) -> Path:
+        """The route file with the edits written to `out` (.kml, or .kmz for a KMZ; see core/kml_edit.py). The
+        session then works on `out`, with the edits saved."""
+        edits = []
+        for k in self.edited:
+            if k in self._new:
+                edits.append(
+                    StageEdit(
+                        k,
+                        self._edits.get(k, []),
+                        self._lines.get(k, self._new[k]),
+                        self._colors.get(k),
+                        self._names.get(k),
+                        self._places.get(k),
+                        new=True,
+                        side_roads=self._side.get(k),
+                        side_zones=self._zones.get(k),
+                    )
+                )
+            else:
+                edits.append(
+                    StageEdit(
+                        k,
+                        self._edits.get(k),
+                        self._lines.get(k),
+                        self._colors.get(k),
+                        self._names.get(k),
+                        self._places.get(k),
+                        side_roads=self._side.get(k),
+                        side_zones=self._zones.get(k),
+                    )
+                )
+        out = save_kml(
+            self._parsed(),
+            edits,
+            out,
+            document=self._location_name,
+            description=self._location_description,
+            author=self._author,
+        )
+        self._reload(out)
+        return out
+
+    @property
+    def save_path(self) -> Path:
+        """Where Save writes: the open file when it is already the app's (<name>.acrmg.kml); else <name>.acrmg.kml
+        beside it (.acrmg.kmz for a KMZ). A route file opened is only read."""
+        return work_path(self.trace_file, kmz=self._parsed().format == "kmz")
+
+    def save(self) -> Path:
+        """The edits written to save_path; the session then works on that file."""
+        return self.save_kml(self.save_path)
+
+    def _reload(self, path: Path) -> None:
+        """Work on `path` (just written with the edits): edits cleared, the roads kept."""
+        with self._lock:
+            self.trace_file = Path(path)
+            self._location_name = None  # now the file's own name and description
+            self._location_description = None
+            self._author = None
+            self.plan = plan_file(self.trace_file, **self._plan_args)
+            self._file = None
+            self._edits.clear()
+            self._lines.clear()
+            self._colors.clear()
+            self._names.clear()
+            self._places.clear()
+            self._new.clear()
+            self._side.clear()
+            self._side_auto.clear()
+            self._zones.clear()
+            self._file_colors = None
+            self._analyses.clear()
+
+    def _parsed(self):
+        if self._file is None:
+            self._file = read_trace(self.trace_file)
+        return self._file
 
     def preview(self, key: str, **opts) -> dict:
         """One stage as plain data for a map view."""
         st = self.stage(key)
         a = self.analyse(key, **opts)
+        with self._lock:
+            self._fill_side_roads(st, a)
 
         def ll(x: float, y: float) -> list[float]:
             lon, lat = a.inv.transform(x, y)
@@ -125,17 +703,201 @@ class Session:
                 {"style": style, "coords": [ll(x, y) for x, y in xy]}
                 for xy, style in route_segments(a.plan.path, a.surfaces, a.placed)
             ],
-            "warnings": a.warnings,
-            "errors": a.errors,
+            "warnings": [_note_json(w) for w in a.warnings],
+            "errors": [_note_json(e) for e in a.errors],
+            "side_roads": self._side_json(st.label, a.trace),
+            "edited": st.label in self.edited,
         }
+
+    def stage_text(self, key: str, **opts) -> str:
+        """The stage file as it would be written (no check views; raises on the analysis' errors)."""
+        st = self.stage(key)
+        a = self.analyse(key, **opts)
+        if a.errors:
+            raise RouteImportError(f"{a.desc}:\n  " + "\n  ".join(a.errors))
+        check_waypoints(a)
+        with self._lock:
+            self._fill_side_roads(st, a)
+        a = self._with_side_roads(st.label, a)
+        path, created, text = load_stage(st.stage_id)
+        return stage_text(
+            a, text, created, self.location, path, self._names.get(st.label), self._places.get(st.label), self.author
+        )
 
     def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:
         """Write stages/<stage id>.toml from the analysis (and the check views)."""
         st = self.stage(key)
         a = self.analyse(key, **opts)
+        with self._lock:
+            self._fill_side_roads(st, a)
+        a = self._with_side_roads(st.label, a)
         return import_route(
-            st.stage_id, self.trace_file, pick=st.label, location=self.location, analysis=a, dry_run=dry_run, log=log
+            st.stage_id,
+            self.trace_file,
+            pick=st.label,
+            location=self.location,
+            analysis=a,
+            title=self._names.get(st.label),
+            place=self._places.get(st.label),
+            author=self.author,
+            dry_run=dry_run,
+            log=log,
         )
+
+
+WORK_SUFFIX = ".acrmg"  # the app's own copy of a route file: "<name>.acrmg.kml"
+
+
+def work_path(path: str | Path, kmz: bool = False) -> Path:
+    """The app's file for a route file: itself when it is one already, else "<name>.acrmg.kml" beside it (.kmz)."""
+    path = Path(path)
+    ext = ".kmz" if kmz else ".kml"
+    if path.name.lower().endswith(WORK_SUFFIX + path.suffix.lower()) and path.suffix.lower() == ext:
+        return path
+    stem = path.stem[: -len(WORK_SUFFIX)] if path.stem.lower().endswith(WORK_SUFFIX) else path.stem
+    return path.with_name(f"{stem}{WORK_SUFFIX}{ext}")
+
+
+def _zone_at(zones, lonlat) -> float | None:
+    """The length of the (first) zone that holds lonlat, or None."""
+    from matplotlib.path import Path as MplPath
+
+    for length, ring in zones:
+        if MplPath(np.array(ring)).contains_point(lonlat):
+            return length
+    return None
+
+
+def _retrace(a: RouteAnalysis, coords, length_m: float):
+    """A side road ([(lon, lat), ...] from its junction) to length_m: the OSM road it follows from its junction
+    (same start node, same direction), traced that far; a road with no such OSM road is cut when longer, else kept
+    (None)."""
+    from .process.junctions import find_side_roads
+
+    xy = np.column_stack(a.t.transform(*np.array(coords, dtype=float).T))
+    d = xy[1] - xy[0]
+    # the OSM side roads from the same junction the same way; of their branches, the one the road's end lies on
+    best, best_d = None, 5.0
+    for r in find_side_roads(a.features, np.array(a.plan.path, dtype=float), stub_m=max(length_m, 1.0)):
+        c = np.array(r["coords"], dtype=float)
+        e = c[1] - c[0]
+        cos = float(d @ e) / max(float(np.linalg.norm(d) * np.linalg.norm(e)), 1e-9)
+        if np.hypot(*(c[0] - xy[0])) > 3.0 or cos <= 0.9:
+            continue
+        far = (
+            _to_polyline(xy[-1], c)
+            if np.hypot(*np.diff(xy, axis=0).T).sum() <= np.hypot(*np.diff(c, axis=0).T).sum()
+            else _to_polyline(c[-1], xy)
+        )
+        if far < best_d:
+            best, best_d = c, far
+    if best is not None:
+        lon, lat = a.inv.transform(*best.T)
+        return [(float(x), float(y)) for x, y in zip(lon, lat)]
+    seg = np.hypot(*np.diff(xy, axis=0).T)
+    if seg.sum() <= length_m:
+        return None
+    s = np.r_[0, np.cumsum(seg)]
+    k = int(np.searchsorted(s, length_m))
+    cut = xy[k - 1] + (xy[k] - xy[k - 1]) * ((length_m - s[k - 1]) / max(seg[k - 1], 1e-9))
+    lon, lat = a.inv.transform(*np.vstack([xy[:k], cut]).T)
+    return [(float(x), float(y)) for x, y in zip(lon, lat)]
+
+
+def _regrow(a: RouteAnalysis, roads: list, i: int, length_m: float) -> tuple[list, int]:
+    """roads with road i grown or cut to length_m (its own length) along OSM, with every branch it forks into on the
+    way (OSM's side roads there, cut at the forks), in place of it, of the others from the same place going the same
+    way and of their branches. Each new piece keeps the surface of the old piece in its place, else takes OSM's. A
+    road with no OSM road under it is cut (never lengthened). Returns the roads and the index after the ones put in."""
+    from .core.trace import split_surface
+    from .process.junctions import find_side_roads
+
+    def proj(road) -> np.ndarray:
+        return np.column_stack(a.t.transform(*np.array(road[1], dtype=float).T))
+
+    def length(xy: np.ndarray) -> float:
+        return float(np.hypot(*np.diff(xy, axis=0).T).sum())
+
+    def same_start(xy: np.ndarray, c: np.ndarray) -> bool:
+        d, e = xy[1] - xy[0], c[1] - c[0]
+        cos = float(d @ e) / max(float(np.linalg.norm(d) * np.linalg.norm(e)), 1e-9)
+        return bool(np.hypot(*(c[0] - xy[0])) <= 3.0 and cos > 0.9)
+
+    name, coords = roads[i]
+    xy = proj(roads[i])
+    # a branch starts at a fork: how far that is from the junction (its parents' lengths), the stub counts from there
+    offset, start, guard = 0.0, xy[0], 0
+    while guard < 20:
+        parent = next((proj(r) for r in roads if np.hypot(*(proj(r)[-1] - start)) <= 1.0), None)
+        if parent is None:
+            break
+        offset += length(parent)
+        start, guard = parent[0], guard + 1
+    rows = [
+        r
+        for r in find_side_roads(a.features, np.array(a.plan.path, dtype=float), stub_m=offset + length_m)
+        if r["enabled"]
+    ]
+    found = [r for r in rows if same_start(xy, np.array(r["coords"], dtype=float))]
+    found += _branches_of(
+        [np.array(r["coords"], dtype=float) for r in found], rows, key=lambda r: np.array(r["coords"], dtype=float)
+    )
+    if not found:
+        out = list(roads)
+        out[i] = (name, _retrace(a, coords, length_m) or coords)
+        return out, i + 1
+    gone = [k for k, road in enumerate(roads) if k == i or same_start(xy, proj(road))]
+    for road in _branches_of(
+        [proj(roads[k]) for k in gone], [r for k, r in enumerate(roads) if k not in gone], key=proj
+    ):
+        gone.append(roads.index(road))
+    old = [(proj(roads[k]), split_surface(roads[k][0])[1]) for k in gone]
+    grown = []
+    for r in found:
+        c = np.array(r["coords"], dtype=float)
+        kept = next((srf for oxy, srf in old if srf and same_start(oxy, c)), None)  # the surface set there before
+        lon, lat = a.inv.transform(*c.T)
+        grown.append((f"{r['name'] or r['highway']} {kept or r['acr_surface']}", list(zip(lon.tolist(), lat.tolist()))))
+    keep = [(k, road) for k, road in enumerate(roads) if k not in gone]
+    before = [road for k, road in keep if k < i]
+    after = [road for k, road in keep if k > i]
+    return before + grown + after, len(before) + len(grown)
+
+
+def _branches_of(parents: list[np.ndarray], items: list, key) -> list:
+    """The items (side roads, key: their points in the working CRS) that branch off the parents' far ends, and
+    theirs, and so on."""
+    ends = [p[-1] for p in parents]
+    out, rest = [], list(items)
+    grew = True
+    while grew:
+        grew = False
+        for it in list(rest):
+            xy = key(it)
+            if any(np.hypot(*(xy[0] - e)) <= 1.0 for e in ends):
+                out.append(it)
+                rest.remove(it)
+                ends.append(xy[-1])
+                grew = True
+    return out
+
+
+def _same_branch(a: np.ndarray, b: np.ndarray, tol: float = 3.0) -> bool:
+    """Two side roads (working CRS) from the same junction along the same road: same start, and the shorter one's
+    end on the longer one."""
+    if np.hypot(*(a[0] - b[0])) > tol:
+        return False
+    la, lb = np.hypot(*np.diff(a, axis=0).T).sum(), np.hypot(*np.diff(b, axis=0).T).sum()
+    short, long_ = (a, b) if la <= lb else (b, a)
+    return _to_polyline(short[-1], long_) <= tol and _to_polyline(short[len(short) // 2], long_) <= tol
+
+
+def _to_polyline(p: np.ndarray, line: np.ndarray) -> float:
+    """Distance from p to a polyline (working CRS, m)."""
+    a, b = line[:-1], line[1:]
+    ab = b - a
+    t = np.clip(((p - a) * ab).sum(axis=1) / np.maximum((ab * ab).sum(axis=1), 1e-12), 0, 1)
+    return float(np.hypot(*(a + ab * t[:, None] - p).T).min())
 
 
 def _surface_json(sp: SurfacePlan) -> dict:
@@ -154,3 +916,12 @@ def _surface_json(sp: SurfacePlan) -> dict:
             for c in sp.changes
         ],
     }
+
+
+def _note_json(n: str) -> dict:
+    """A message with the stretch of the route it is about, when known (km from the line start)."""
+    span = getattr(n, "span", None)
+    out = {"text": str(n)}
+    if span:
+        out["from_km"], out["to_km"] = round(span[0] / 1000, 3), round(span[1] / 1000, 3)
+    return out
