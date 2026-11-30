@@ -322,6 +322,20 @@ aside > section { flex: none; }
   border-top: 1px solid var(--line); cursor: crosshair; }
 #map-wrap:has(#profile:not([hidden])) #map { bottom: 130px; }
 #profile svg { display: block; }
+/* step 3: the timeline under the map and the drive (height, calls, surfaces, where you are) */
+#notes-timeline { position: absolute; left: 0; right: 0; bottom: 0; height: 118px; z-index: 670; background: var(--panel);
+  border-top: 1px solid var(--line); cursor: crosshair; }
+#map-wrap:has(#notes-timeline:not([hidden])) #map, #map-wrap:has(#notes-timeline:not([hidden])) #view3d { bottom: 118px; }
+#notes-timeline svg { display: block; }
+#notes-timeline .t-area { fill: var(--accent); fill-opacity: .14; }
+#notes-timeline .t-line { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+#notes-timeline .t-axis { fill: var(--muted); font-size: 10px; }
+#notes-timeline .t-sf { stroke-width: 1; stroke-dasharray: 3 3; }
+#notes-timeline .t-label { font-size: 10px; font-weight: 700; }
+#notes-timeline .t-surf { fill: var(--muted); font-size: 9px; }
+#notes-timeline .t-cursor { stroke: var(--text); stroke-width: 1; }
+#notes-timeline .t-car { stroke: #ff3b3b; stroke-width: 2; }
+#notes-timeline .t-tip { fill: var(--text); font-size: 11px; }
 #profile .p-area { fill: var(--accent); fill-opacity: .15; }
 #profile .p-line { fill: none; stroke: var(--accent); stroke-width: 1.5; }
 #profile .p-axis { fill: var(--muted); font-size: 10px; }

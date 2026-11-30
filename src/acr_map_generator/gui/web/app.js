@@ -249,7 +249,8 @@ function nextBase() {
 const routeOn = { value: true };
 function setRoute(on) {
   routeOn.value = on;
-  for (const g of [layers.route, layers.overview, layers.side]) on ? g.addTo(map) : map.removeLayer(g);
+  for (const g of [layers.route, layers.overview]) on ? g.addTo(map) : map.removeLayer(g);
+  on && view.sideRoads !== false ? layers.side.addTo(map) : map.removeLayer(layers.side); // the legend can hide them
   if (!on) map.removeLayer(layers.osm);
   updateTools();
 }
@@ -1805,15 +1806,24 @@ function drawLegend(p) {
   );
   const sr = p.side_roads;
   if (sr) {
+    // a toggle: the side roads shown or hidden on the map (kept)
+    const box = el("input", { type: "checkbox", checked: view.sideRoads !== false });
+    box.onchange = () => {
+      view.sideRoads = box.checked;
+      saveView();
+      box.checked && routeOn.value ? layers.side.addTo(map) : map.removeLayer(layers.side);
+    };
     $("legend").append(
       el("div", { className: "legend-sep" }),
       el(
-        "div",
-        { title: SIDE_SOURCE[sr.source] },
+        "label",
+        { className: "legend-toggle", title: `${SIDE_SOURCE[sr.source]} · show or hide them on the map` },
+        box,
         el("span", { className: "swatch", style: `background:${SIDE_COLOR}` }),
         el("span", { textContent: `side roads: ${sr.roads.length}${sr.source === "file" ? "" : sr.source === "osm" ? " (from OSM, not saved)" : " (edited, not saved)"}` })
       )
     );
+    if (view.sideRoads === false) map.removeLayer(layers.side);
   }
   $("legend").hidden = false;
 }

@@ -421,6 +421,7 @@ function pointAt(s) {
   return pts[i - 1].clone().lerp(pts[i], t);
 }
 function placeDriver() {
+  if (window.viewer3d.onMove) window.viewer3d.onMove(v3.drive.s - (v3.notes.shift || 0)); // the timeline follows
   const p = pointAt(v3.drive.s).add(new THREE.Vector3(0, EYE, 0));
   const q = pointAt(v3.drive.s + AHEAD).add(new THREE.Vector3(0, EYE * 0.7, 0));
   v3.camera.position.copy(p);
@@ -638,6 +639,7 @@ function applyNotes() {
   for (let k = 0; k < lx.length; k += 10) shifts.push(project(lx[k]) - 4 * k);
   shifts.sort((a, b) => a - b);
   const shift = shifts[Math.floor(shifts.length / 2)] || 0;
+  N.shift = shift; // the drive's distance = the calls' line distance + shift
   const near = (xz, m) => project(xz, m != null ? m + shift : null);
   for (const c of view.calls) {
     const x = { c, read: c.read_xz ? near(c.read_xz, c.gate_distance) : null };
@@ -1124,6 +1126,16 @@ function goTo(xz) {
   if (v3.drive.on) placeDriver();
 }
 
+// to a distance along the calls' line (the timeline), stopped there
+function goToM(m) {
+  if (!v3.line) return;
+  if (v3.count) stopCountdown();
+  setPlaying(false);
+  v3.drive.s = Math.max(0, Math.min(v3.line.s[v3.line.s.length - 1], m + (v3.notes.shift || 0)));
+  v3.drive.v = 0;
+  if (v3.drive.on) placeDriver();
+}
+
 function step(d) {
   if (!v3.line) return;
   v3.drive.s = Math.max(0, Math.min(v3.line.s[v3.line.s.length - 1], v3.drive.s + d));
@@ -1141,6 +1153,7 @@ window.viewer3d = {
   here,
   step,
   goTo,
+  goToM,
   clear: () => ((v3.key = null), clear()),
   space: () => (v3.drive.on ? togglePlay() : setDrive(true)),
   state: v3, // for checks

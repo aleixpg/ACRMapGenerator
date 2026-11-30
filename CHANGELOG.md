@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 3: a timeline under the map and the drive: the stage's height from start to finish with its calls (in their
+  grade's colour), the surfaces, start and finish, and the car while driving; move over it to see the place, click
+  to go there. Crests and dips before a corner show at a glance.
+- App step 1: the legend's side roads row shows or hides them on the map. The About box shows the app's icon.
 - Pace notes: the corner's shape has its own choices beside the cut: length (short, long, very long) and how it
   changes (tightens, opens, late, tightens to 1-5); said after the grade and before the cut, as in the game's own
   stages ("long, tightens late, don't cut"). They go to the game as modifiers; the shape words leave the word lists

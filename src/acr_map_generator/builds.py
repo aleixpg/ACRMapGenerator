@@ -798,6 +798,10 @@ def pacenote_view(stage_id: str) -> dict:
         "built": True,
         "line": ll(along),
         "line_xz": xz(along),  # empty without a Stage IR
+        # the timeline under the map: heights of those points (m) and where the stage starts and ends on it (m)
+        "line_z": [round(float(z), 1) for z in np.interp(along, s, cl[:, 2])],
+        "start_m": round(float(start), 1),
+        "finish_m": round(float(finish), 1),
         "start": ll(start)[0],
         "finish": ll(finish)[0],
         "calls": calls,

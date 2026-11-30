@@ -76,6 +76,8 @@ notes.enter = function () {
 
 notes.leave = function () {
   notes.setDrive(false);
+  $("notes-timeline").hidden = true;
+  notes.timelineMark(null);
   $("notes-switch").hidden = true;
   for (const id of ["tools-view", "tools-edit"]) {
     const b = document.getElementById(id);
@@ -311,6 +313,7 @@ notes.draw = function () {
     el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" }))
   );
   $("legend").hidden = notes.drive;
+  notes.timeline();
   if (notes.drive && window.viewer3d) window.viewer3d.setNotes(v);
 };
 
@@ -616,6 +619,124 @@ notes.addPopup = async function (latlng) {
 
 // --- Drive: the stage in 3D with the calls (viewer3d.js), and Recce: the call there changed while driving ---
 notes.drive = false;
+// --- the timeline under the map and the drive: the stage's height from start to finish, its calls (in their grade's
+// colour), the surfaces, start and finish; the car's place while driving. Move over it: the place on the map; click:
+// go there (the drive jumps, the map pans) ---
+notes.timeline = function () {
+  const box = $("notes-timeline");
+  const v = notes.view;
+  if (!v || !v.built || !v.line_z || !v.line_z.length || state.stepNo !== 3) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  map.invalidateSize();
+  const W = Math.max(200, box.clientWidth),
+    H = box.clientHeight || 118;
+  const pad = { l: 44, r: 12, t: 22, b: 18 };
+  const m0 = Math.max(0, v.start_m - 30),
+    m1 = Math.min(4 * (v.line_z.length - 1), v.finish_m + 30); // the stage, and a little either side
+  const i0 = Math.floor(m0 / 4),
+    i1 = Math.ceil(m1 / 4);
+  const zs = v.line_z.slice(i0, i1 + 1);
+  const zmin = Math.min(...zs),
+    zmax = Math.max(...zs);
+  const zr = Math.max(10, zmax - zmin);
+  const x = (m) => pad.l + ((W - pad.l - pad.r) * (m - m0)) / (m1 - m0);
+  const y = (z) => H - pad.b - ((H - pad.t - pad.b) * (z - zmin)) / zr;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", W);
+  svg.setAttribute("height", H);
+  const add = (tag, attrs, text) => {
+    const n = document.createElementNS(ns, tag);
+    for (const [k, val] of Object.entries(attrs)) n.setAttribute(k, val);
+    if (text != null) n.textContent = text;
+    svg.append(n);
+    return n;
+  };
+  let d = "";
+  const step = Math.max(1, Math.floor((i1 - i0) / (W - pad.l - pad.r)));
+  for (let i = i0; i <= i1; i += step) d += `${d ? "L" : "M"}${x(i * 4).toFixed(1)},${y(v.line_z[i]).toFixed(1)}`;
+  add("path", { d: `${d}L${x(i1 * 4).toFixed(1)},${H - pad.b}L${x(i0 * 4).toFixed(1)},${H - pad.b}Z`, class: "t-area" });
+  add("path", { d, class: "t-line" });
+  for (const z of [zmin, zmax]) add("text", { x: pad.l - 6, y: y(z) + 4, class: "t-axis", "text-anchor": "end" }, `${z.toFixed(0)} m`);
+  for (let k = 0; k <= (v.finish_m - v.start_m) / 1000; k++) add("text", { x: x(v.start_m + k * 1000), y: H - 4, class: "t-axis", "text-anchor": "middle" }, `${k} km`);
+  for (const [m, cls, label, color] of [[v.start_m, "start", "S", "#2e9d47"], [v.finish_m, "finish", "F", "#d93025"]]) {
+    add("line", { x1: x(m), x2: x(m), y1: pad.t - 14, y2: H - pad.b, class: "t-sf", stroke: color });
+    add("text", { x: x(m) + 3, y: H - pad.b - 3, class: "t-label", fill: color }, label);
+  }
+  // the calls: a bar in its grade's colour over each corner, at the top; distances as a thin tick
+  for (const c of v.calls) {
+    if (c.kind === "corner" && c.s0_m != null) {
+      const r = add("rect", { x: x(c.s0_m), y: 4, width: Math.max(2, x(c.s1_m) - x(c.s0_m)), height: 12, rx: 2, fill: SEV_COLORS[c.severity] || "#90a4ae" });
+      const t = document.createElementNS(ns, "title");
+      t.textContent = `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}: ${callText(c)}`;
+      r.append(t);
+    }
+  }
+  // the surfaces where each starts: a second row when the one before is too close to read
+  let lastX = -Infinity,
+    row = 0;
+  for (const r of v.surfaces || []) {
+    const px = x(r.from_m);
+    row = px - lastX < 90 ? 1 - row : 0;
+    lastX = px;
+    add("text", { x: px + 2, y: pad.t + 8 + row * 11, class: "t-surf" }, r.surface);
+  }
+  const cur = add("line", { y1: pad.t - 4, y2: H - pad.b, class: "t-cursor", visibility: "hidden" });
+  const tip = add("text", { y: pad.t + 20, class: "t-tip", visibility: "hidden" }, "");
+  const car = add("line", { y1: 2, y2: H - pad.b, class: "t-car", visibility: "hidden" });
+  const mAt = (e) => {
+    const r = svg.getBoundingClientRect();
+    return Math.max(m0, Math.min(m1, m0 + ((e.clientX - r.left - pad.l) / (W - pad.l - pad.r)) * (m1 - m0)));
+  };
+  notes.timelineCar = (m) => {
+    notes.tlCarM = m; // kept: a redraw puts it back
+    if (m == null || m < m0 || m > m1) return car.setAttribute("visibility", "hidden");
+    car.setAttribute("x1", x(m));
+    car.setAttribute("x2", x(m));
+    car.setAttribute("visibility", "visible");
+  };
+  svg.onmousemove = (e) => {
+    const m = mAt(e);
+    const i = Math.round(m / 4);
+    const g = i > 0 && i < v.line_z.length - 1 ? ((v.line_z[i + 1] - v.line_z[i - 1]) / 8) * 100 : 0;
+    cur.setAttribute("x1", x(m));
+    cur.setAttribute("x2", x(m));
+    cur.setAttribute("visibility", "visible");
+    tip.textContent = `${((m - v.start_m) / 1000).toFixed(2)} km · ${v.line_z[i].toFixed(0)} m · ${g >= 0 ? "+" : ""}${g.toFixed(1)} %`;
+    tip.setAttribute("x", Math.min(x(m) + 6, W - 200));
+    tip.setAttribute("visibility", "visible");
+    notes.timelineMark(i);
+  };
+  svg.onmouseleave = () => {
+    cur.setAttribute("visibility", "hidden");
+    tip.setAttribute("visibility", "hidden");
+    notes.timelineMark(null);
+  };
+  svg.onclick = (e) => {
+    const m = mAt(e);
+    if (notes.drive && window.viewer3d) window.viewer3d.goToM(m);
+    else {
+      const p = v.line[Math.round(m / 4)];
+      if (p) map.setView(ll(p), Math.max(map.getZoom(), 16));
+    }
+  };
+  box.replaceChildren(svg);
+  if (notes.drive) notes.timelineCar(notes.tlCarM);
+};
+// the place under the timeline's cursor, on the map (not while driving)
+notes.timelineMark = function (i) {
+  if (notes.tlMark) notes.layer.removeLayer(notes.tlMark);
+  notes.tlMark = null;
+  if (i == null || notes.drive || !notes.view || !notes.view.line[i]) return;
+  notes.tlMark = L.circleMarker(ll(notes.view.line[i]), { radius: 7, color: "#fff", weight: 3, fillColor: "#111", fillOpacity: 1, interactive: false }).addTo(notes.layer);
+};
+new ResizeObserver(() => {
+  if (state.stepNo === 3 && notes.view && notes.view.built) notes.timeline();
+}).observe($("map-wrap"));
+
 notes.setDrive = function (on) {
   const wasDriving = notes.drive;
   notes.drive = !!(on && state.stage && window.viewer3d);
@@ -629,6 +750,7 @@ notes.setDrive = function (on) {
     notes.show3d();
   } else {
     notes.closeRecce();
+    if (notes.timelineCar) notes.timelineCar(null);
     if (window.viewer3d) window.viewer3d.hide();
     $("legend").hidden = !(notes.view && notes.view.built && state.stepNo === 3);
     map.invalidateSize();
@@ -645,6 +767,7 @@ notes.show3d = async function () {
   if (!o || !window.viewer3d) return;
   const from = notes.mapSpot(); // the map zoomed in on a place: the drive starts there
   window.viewer3d.onCall = (c) => notes.recceCall(c); // a click on a corner's label opens it
+  window.viewer3d.onMove = (m) => notes.timelineCar && notes.timelineCar(m); // the car on the timeline
   window.viewer3d.setNotes(notes.view);
   await window.viewer3d.show(o.label);
   if (!notes.drive || state.stage !== o) return;
