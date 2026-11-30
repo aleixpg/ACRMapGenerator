@@ -635,8 +635,9 @@ def _ground_texture(st, area: list[float], out: Path, newer_than: float) -> Path
 
 
 def pointcloud_view(stage_id: str) -> dict:
-    """The point cloud's ground intensity for the map: one grey PNG per tile (transparent where no ground point;
-    made once into data/<stage>/viewer/), with its corners in lon/lat, and how much was read."""
+    """The point cloud's ground intensity for the map: one grey PNG per tile (made once into data/<stage>/viewer/),
+    with its corners in lon/lat, and how much was read. A cell with no ground point (under trees: few reach the
+    ground) takes the mean of its GAP_BLOCK x GAP_BLOCK block, half transparent; transparent where that is empty too."""
     from PIL import Image
 
     st = load_stage(stage_id)
@@ -657,10 +658,11 @@ def pointcloud_view(stage_id: str) -> dict:
 
             with rasterio.open(src) as r:
                 v = r.read(1)
-            g = np.clip((v - lo) / max(hi - lo, 1e-6), 0, 1)
+            filled = _block_fill(v, GAP_BLOCK)
+            g = np.clip((filled - lo) / max(hi - lo, 1e-6), 0, 1)
             rgba = np.zeros((*v.shape, 4), np.uint8)
             rgba[..., :3] = (np.nan_to_num(g) * 255).astype(np.uint8)[..., None]
-            rgba[..., 3] = np.where(np.isfinite(v), 255, 0)
+            rgba[..., 3] = np.where(np.isfinite(v), 255, np.where(np.isfinite(filled), 150, 0))
             Image.fromarray(rgba, "RGBA").save(png)
         x0, y0 = t["ix"] * meta["tile_m"], t["iy"] * meta["tile_m"]
         lon0, lat0 = inv.transform(x0, y0)
@@ -670,8 +672,28 @@ def pointcloud_view(stage_id: str) -> dict:
         "stage_id": stage_id,
         "exists": True,
         "tiles": tiles,
-        "stats": {k: meta.get(k) for k in ("open_km", "ground_points", "tiles", "requests", "bytes", "band_m", "res")},
+        "stats": {
+            k: meta.get(k)
+            for k in ("route_km", "open_km", "ground_points", "tiles", "requests", "bytes", "band_m", "res")
+        },
     }
+
+
+GAP_BLOCK = 4  # cells (2 m at 0.5 m): the block whose mean fills an empty cell in the point cloud view
+
+
+def _block_fill(v: np.ndarray, k: int) -> np.ndarray:
+    """v with each NaN cell set to the mean of the finite cells in its k x k block (NaN where there are none)."""
+    h, w = v.shape
+    hp, wp = -(-h // k) * k, -(-w // k) * k
+    p = np.full((hp, wp), np.nan, np.float32)
+    p[:h, :w] = v
+    b = p.reshape(hp // k, k, wp // k, k)
+    ok = np.isfinite(b)
+    n = ok.sum(axis=(1, 3))
+    mean = np.where(n > 0, np.where(ok, b, 0).sum(axis=(1, 3)) / np.maximum(n, 1), np.nan)
+    m = np.repeat(np.repeat(mean, k, axis=0), k, axis=1)[:h, :w]
+    return np.where(np.isfinite(v), v, m).astype(np.float32)
 
 
 def set_manual(stage_id: str, stretches: list[list[list[float]]]) -> Path:

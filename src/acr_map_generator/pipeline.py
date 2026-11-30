@@ -228,7 +228,7 @@ STEPS: list[Step] = [
         _pointcloud,
         _layer("pointcloud"),
         code=("process/pointcloud.py", "sources/pointcloud/ign_lidarhd_copc.py"),
-        doc="LiDAR ground intensity along the open road (where the road shows)",
+        doc="LiDAR ground intensity along the route (where the road shows)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
     ),
     Step("vista", ("route",), _vista_params, _vista, _layer("terrain_vista"), doc="25 m DTM ~5 km around the route"),

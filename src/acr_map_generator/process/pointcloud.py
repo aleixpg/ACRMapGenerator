@@ -1,10 +1,11 @@
-"""Road evidence from the LiDAR point cloud: ground-return intensity along the open stretches of the route.
+"""Road evidence from the LiDAR point cloud: ground-return intensity along the whole route.
 
 Asphalt reflects the laser much less than grass or a ploughed field, so in open country the road shows as a band of
 distinct intensity where the terrain alone (a flat field next to a flat road) is ambiguous (issue #17). Under trees
-few pulses reach the ground, so covered stretches (canopy step) are skipped: nothing to see and nothing to download.
+few pulses reach the ground (about 0.2 ground points per m2 against 26 in the open): those stretches are read too, for
+reference in the app only. The centre line search uses the intensity where the road is open (canopy step).
 
-Output: 0.5 m tiles of the mean intensity of ground, last-return points within BAND m of the open route (NaN where
+Output: 0.5 m tiles of the mean intensity of ground, last-return points within BAND m of the route (NaN where
 there is none), data/<stage>/pointcloud/int_<ix>_<iy>.tif + index.json, in the corridor's tile grid. The raw
 responses are cached in data/<stage>/pointcloud/cache/ so a rebuild downloads nothing.
 """
@@ -49,10 +50,10 @@ def fetch_pointcloud(stage: Stage) -> Path:
     provider = registry.select("pointcloud", area)
     pts, nrm = _route_samples(stage)
     open_ = ~covered_along(area, pts, nrm)
-    near = pts[open_]
+    near = pts  # the whole route: under trees for reference (few ground points), in the open as road evidence
     out_dir = area.kind_dir("pointcloud")
     cache = out_dir / "cache"
-    print(f"  point cloud: {open_.sum() * STEP / 1000:.2f} km of open road (of {len(pts) * STEP / 1000:.2f} km)")
+    print(f"  point cloud: {len(pts) * STEP / 1000:.2f} km of road, {open_.sum() * STEP / 1000:.2f} km of it open")
     cost = {"tiles": 0, "chunks": 0, "requests": 0, "bytes": 0}
     xs, ys, ints = [], [], []
     if len(near):
@@ -111,6 +112,7 @@ def fetch_pointcloud(stage: Stage) -> Path:
         "res": RES,
         "tile_m": TILE,
         "band_m": BAND,
+        "route_km": round(float(len(pts) * STEP / 1000), 3),
         "open_km": round(float(open_.sum() * STEP / 1000), 3),
         "ground_points": int(len(v)),
         "intensity_p5_p95": [round(float(q), 1) for q in np.percentile(v, [5, 95])] if len(v) else None,

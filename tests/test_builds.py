@@ -116,3 +116,15 @@ def test_place_start_keeps_a_placemark_and_moves_otherwise():
     narrow = np.full(len(s), 2.0)  # 4 m everywhere: no plain spot, the requested point stays
     start, note = place_start(s, cl, narrow, 150.0, given=False)
     assert start == 150.0 and note.startswith("WARNING")
+
+
+def test_block_fill_fills_empty_cells_from_their_block_only():
+    from acr_map_generator.builds import _block_fill
+
+    v = np.full((6, 6), np.nan, np.float32)
+    v[0, 0], v[1, 1], v[5, 5] = 10.0, 20.0, 2.0
+    f = _block_fill(v, 4)
+    assert f[0, 0] == 10.0 and f[1, 1] == 20.0  # measured cells keep their value
+    assert f[3, 3] == 15.0  # the mean of its 4 x 4 block
+    assert f[4, 4] == 2.0  # the partial block at the edge
+    assert np.isnan(f[0, 5])  # a block with no ground point stays empty

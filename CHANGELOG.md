@@ -127,6 +127,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The pointcloud step reads the whole route, under trees too (for reference: few ground points reach the ground
+  there, and the centre line search still uses the intensity only where the road is open). The Point cloud view
+  fills empty cells under trees from 2 m blocks, faintly.
 - The centre line follows the OSM route (smoothed) and the hand-drawn stretches; the LiDAR search no longer moves
   it. Its result is kept as a suggestion (a second feature, `lidar_suggestion`, in the centre line file), and the
   terrain still gives the heights, width, crossfall and bridges along the line.

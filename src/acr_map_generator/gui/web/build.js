@@ -855,7 +855,7 @@ function drawIr(ir) {
   $("legend").hidden = false;
 }
 
-// --- the point cloud: ground intensity along the open road, with the centre line over it ---
+// --- the point cloud: ground intensity along the route, with the centre line over it ---
 async function drawPointcloud(v) {
   const o = state.stage;
   if (!o) return;
@@ -876,7 +876,7 @@ async function drawPointcloud(v) {
   if (!pc.exists) {
     $("legend").replaceChildren(
       el("div", { className: "legend-head", textContent: "Point cloud" }),
-      el("div", { textContent: "Not read yet: Build reads it for the open stretches (the pointcloud step)." })
+      el("div", { textContent: "Not read yet: Build reads it along the route (the pointcloud step)." })
     );
     $("legend").hidden = false;
     return;
@@ -895,11 +895,11 @@ async function drawPointcloud(v) {
     el("div", { className: "legend-head", textContent: "Ground intensity (LiDAR)" }),
     sw("#222", "dark: asphalt"),
     sw("#ddd", "light: grass, gravel, fields"),
-    el("div", { className: "muted", textContent: "none: under trees, or not read" }),
+    el("div", { className: "muted", textContent: "faint: under trees, from few ground points (2 m blocks); none: no ground point" }),
     el("div", { className: "legend-sep" }),
     sw("#ffd400", "LiDAR centre line"),
     osmRow("OpenStreetMap road"),
-    el("div", { className: "muted", textContent: `${s.open_km} km of open road · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
+    el("div", { className: "muted", textContent: `${s.route_km != null ? `${s.route_km} km of road, ${s.open_km} km open` : `${s.open_km} km of open road`} · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
   );
   $("legend").hidden = false;
 }

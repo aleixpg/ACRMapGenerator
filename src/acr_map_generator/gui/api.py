@@ -416,7 +416,7 @@ class Api:
 
     @_safe
     def pointcloud_view(self, key: str) -> dict:
-        """The point cloud's ground intensity along the open road, as map overlays (served locally)."""
+        """The point cloud's ground intensity along the route, as map overlays (served locally)."""
         from ..builds import pointcloud_view
         from .files import FileServer
 
