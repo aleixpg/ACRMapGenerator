@@ -17,7 +17,7 @@ const callText = (c) =>
   c.kind === "corner"
     ? `${c.direction === "left" ? "L" : "R"}${sevLabel(c.severity)}${c.modifiers && c.modifiers.includes("dont_cut") ? " don't cut" : ""}${(c.extras || []).map((w) => " " + w).join("")}`
     : c.kind === "distance"
-      ? `${c.distance_call_m}`
+      ? `→ ${c.distance_call_m} m`
       : "finish";
 
 notes.enter = function () {
