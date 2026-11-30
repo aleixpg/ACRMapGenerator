@@ -22,7 +22,8 @@ The second writes `[route]`, `[timing]`, `[junctions]`, `[source]` and the stage
 filled in by hand. Which field comes from where: [docs/stage-format.md](../docs/stage-format.md#who-fills-in-what).
 How to draw such a file: the wiki page [Route files](https://github.com/icq4ever/ACRMapGenerator/wiki/Route-files).
 
-The lines and points follow OpenStreetMap roads and IGN LiDAR data, so this file is © OpenStreetMap contributors,
+It was drawn in ACR Map Generator: the lines and points follow OpenStreetMap roads and IGN LiDAR data (terrain,
+point cloud, aerial imagery), so this file is © OpenStreetMap contributors,
 under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), with data from © IGN (Etalab 2.0). A route
 file you draw yourself over Google imagery should stay on your computer: only the stage file it produces goes into
 the repository.
