@@ -386,6 +386,13 @@ function drawBuilt(v) {
     if (v.built) drawProfile(v);
     return;
   }
+  if (build.show === "canopy") {
+    build.layer.clearLayers();
+    build.cursor = null;
+    drawCanopy(v);
+    if (v.built) drawProfile(v);
+    return;
+  }
   if (build.show === "ir" && build.ir && build.ir.exists) {
     build.layer.clearLayers();
     build.cursor = null;
@@ -1315,11 +1322,82 @@ function linesOver(g) {
   build.lines.addTo(g);
   return build.lines;
 }
-const pictureView = () => build.show === "terrain" || build.show === "pointcloud";
+const pictureView = () => build.show === "terrain" || build.show === "pointcloud" || build.show === "canopy";
 build.centre = L.layerGroup(); // the centre line view's coloured line and bridges (drawCentre)
 // what holding Space hides in this view: the lines over a picture, the centre line alone, else (null) the whole layer
 function peekGroup() {
   return pictureView() ? build.lines : build.show === "centreline" ? build.centre : null;
+}
+
+// --- the canopy: vegetation height along the route, with the stretches the build treats as road under trees ---
+async function drawCanopy(v) {
+  const o = state.stage;
+  if (!o) return;
+  if (!build.cv || build.cv.key !== o.label) {
+    try {
+      setStatus(`${shown(o)}: drawing the vegetation…`);
+      build.cv = { key: o.label, data: await api("canopy_view", o.label) };
+      setStatus("");
+    } catch (e) {
+      reportError(e.message);
+      return;
+    }
+  }
+  if (state.stage !== o || build.show !== "canopy") return;
+  const cv = build.cv.data;
+  const g = build.layer;
+  g.clearLayers();
+  const sw = (color, text, dash) =>
+    el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
+  if (!cv.exists) {
+    $("legend").replaceChildren(el("div", { className: "legend-head", textContent: "Canopy" }), el("div", { textContent: "Not fetched yet: Build fetches it (the canopy step; IGN LiDAR HD, France)." }));
+    $("legend").hidden = false;
+    return;
+  }
+  for (const t of cv.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
+  const ln = linesOver(g);
+  const osm = state.matched[o.label];
+  const og = toggleGroup("osm", ln);
+  if (osm) {
+    L.polyline(osm.map(ll), { color: "#1d2228", weight: 5, opacity: 0.6, interactive: false }).addTo(og);
+    L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
+  }
+  drawJunctions(v, ln);
+  let underKm = 0;
+  if (v.built && !build.pinEdit) {
+    const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
+    L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(ln);
+    L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("the road the build uses", { sticky: true }).addTo(ln);
+    // the stretches under trees (the centre line keeps near OSM there; the point cloud sees little)
+    let a = -1;
+    for (let i = 0; i <= pts.length; i++) {
+      const on = i < pts.length && v.line.trees[i];
+      if (on && a < 0) a = i;
+      if (!on && a >= 0) {
+        if (i - a > 1) {
+          L.polyline(pts.slice(a, i), { color: "#0b3d17", weight: 9, opacity: 0.85, interactive: false }).addTo(ln);
+          L.polyline(pts.slice(a, i), { color: "#9be15d", weight: 3, dashArray: "2 6", opacity: 1 })
+            .bindTooltip(`under trees: ${km(v.line.m[a] / 1000)} to ${km(v.line.m[i - 1] / 1000)}`, { sticky: true })
+            .addTo(ln);
+          underKm += (v.line.m[i - 1] - v.line.m[a]) / 1000;
+        }
+        a = -1;
+      }
+    }
+  }
+  $("legend").replaceChildren(
+    el("div", { className: "legend-head", textContent: "Canopy (LiDAR vegetation height)" }),
+    el("div", { className: "muted", textContent: `${cv.res} m · ${cv.buffer_m} m either side · nothing drawn under ${cv.show_m} m (grass, crops)` }),
+    sw("rgba(186,228,150,0.6)", `shrubs (under ${cv.tree_m} m)`),
+    sw("rgb(95,160,80)", `trees (${cv.tree_m} m and taller)`),
+    sw("rgb(18,92,34)", `tall trees (${cv.full_m} m and taller)`),
+    el("div", { className: "legend-sep" }),
+    sw("#ffd400", "the road the build uses"),
+    sw("#9be15d", `road under trees${underKm ? `: ${underKm.toFixed(2)} km` : ""}`, true),
+    osmRow("OpenStreetMap road"),
+    junctionRow(v)
+  );
+  $("legend").hidden = false;
 }
 
 // --- the terrain: the LiDAR ground along the route, shaded (road cuts and banks show, also under trees) ---

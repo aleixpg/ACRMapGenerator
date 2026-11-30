@@ -128,3 +128,12 @@ def test_block_fill_fills_empty_cells_from_their_block_only():
     assert f[3, 3] == 15.0  # the mean of its 4 x 4 block
     assert f[4, 4] == 2.0  # the partial block at the edge
     assert np.isnan(f[0, 5])  # a block with no ground point stays empty
+
+
+def test_canopy_colours_by_height():
+    from acr_map_generator.builds import canopy_colours
+
+    c = canopy_colours(np.array([[np.nan, 0.2, 1.5, 5.0, 30.0]]))
+    assert c[0, 0, 3] == 0 and c[0, 1, 3] == 0  # no data, grass: not drawn
+    assert 0 < c[0, 2, 3] < c[0, 3, 3]  # a shrub fainter than a tree over the road threshold
+    assert c[0, 4, 1] < c[0, 3, 1] < c[0, 2, 1]  # taller is darker

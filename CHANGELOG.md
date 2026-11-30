@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- GUI step 2, Canopy view: the vegetation along the route from the canopy step (IGN LiDAR HD canopy height), green
+  by height (shrubs light, trees darker, nothing under 0.5 m), with the line and the stretches the build treats as
+  road under trees.
 - Side-road zones and lengths: a polygon in the sideRoads folder named with a length (`150 m`) makes the side
   roads whose junction is in it reach that length, traced again along OSM (open, flat country shows them far). App
   step 1: Z draws a zone (click the corners, close it, give the length), click a zone to change its length,

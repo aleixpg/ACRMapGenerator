@@ -783,6 +783,68 @@ def terrain_view(stage_id: str) -> dict:
     }
 
 
+CANOPY_SHOW_M = 0.5  # vegetation lower than this is not drawn (grass, crops)
+CANOPY_FULL_M = 20.0  # the darkest green from this height on
+
+
+def canopy_colours(h: np.ndarray) -> np.ndarray:
+    """RGBA for canopy heights (m): transparent below CANOPY_SHOW_M, light green for shrubs, darker green for taller
+    trees (CANOPY_FULL_M and more darkest); trees over the road threshold (process/canopy.CANOPY_H) more opaque."""
+    from .process.canopy import CANOPY_H
+
+    t = np.clip((np.nan_to_num(h) - CANOPY_SHOW_M) / (CANOPY_FULL_M - CANOPY_SHOW_M), 0, 1)[..., None]
+    low, high = np.array([186, 228, 150]), np.array([18, 92, 34])
+    rgba = np.zeros((*h.shape, 4), np.uint8)
+    rgba[..., :3] = (low + (high - low) * t).astype(np.uint8)
+    show = np.isfinite(h) & (h >= CANOPY_SHOW_M)
+    rgba[..., 3] = np.where(show, np.where(h >= CANOPY_H, 210, 120), 0)
+    return rgba
+
+
+def canopy_view(stage_id: str) -> dict:
+    """The canopy height model along the route (vegetation height above the ground, IGN LiDAR HD MNH) for the map:
+    one PNG per tile (made once into data/<stage>/viewer/), green by height, with its corners in lon/lat."""
+    import rasterio
+    from PIL import Image
+
+    from .process.canopy import CANOPY_H
+
+    st = load_stage(stage_id)
+    index = manifest.layer_path(st.area, "canopy")
+    if index is None or not index.exists():
+        return {"stage_id": stage_id, "exists": False}
+    meta = json.loads(index.read_text(encoding="utf-8"))
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    out_dir = st.area.data_dir / "viewer"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tiles = []
+    for t in meta["tiles"]:
+        src = index.parent / t["file"]
+        if not src.exists():
+            continue
+        png = out_dir / f"cv_{t['ix']}_{t['iy']}.png"
+        with rasterio.open(src) as r:
+            b = r.bounds
+            if not png.exists() or png.stat().st_mtime < src.stat().st_mtime:
+                h = r.read(1).astype(np.float64)
+                if r.nodata is not None:
+                    h[h == r.nodata] = np.nan
+                Image.fromarray(canopy_colours(h), "RGBA").save(png)
+        lon0, lat0 = inv.transform(b.left, b.bottom)
+        lon1, lat1 = inv.transform(b.right, b.top)
+        tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+    return {
+        "stage_id": stage_id,
+        "exists": True,
+        "tiles": tiles,
+        "res": meta.get("res"),
+        "buffer_m": meta.get("buffer_m"),
+        "tree_m": CANOPY_H,
+        "show_m": CANOPY_SHOW_M,
+        "full_m": CANOPY_FULL_M,
+    }
+
+
 def _thin(pts: np.ndarray, tol: float) -> np.ndarray:
     """Douglas-Peucker: the points that keep the polyline within tol m."""
     if len(pts) < 3:
