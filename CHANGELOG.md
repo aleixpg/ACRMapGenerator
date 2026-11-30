@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- GUI: a side road drawn by hand (A, the map's A tool or +Draw on the sideRoads folder), in step 1 and step 2: it
+  starts on the route or on a side road (snapped there), then its points; its settings open when it is done.
+  Ctrl+Z takes it back (#20).
 - Road surface as an area (first cut, #20): a surface step grows the road from the OSM lines (route and side roads)
   over the point cloud's ground intensity, so junction corners, widenings and lay-bys come out as they are; under
   trees (few ground points) a band along the line. GUI: a Surface view in step 2 (on the point cloud) and in step

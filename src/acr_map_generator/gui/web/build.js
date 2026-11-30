@@ -1544,6 +1544,7 @@ function drawJunctions(v, g) {
         .bindTooltip(`Side road: ${r.name || "(no name)"} · ${r.surface || "no surface given"} · ${len.toFixed(0)} m · click for its settings (Update uses them)`, { sticky: true })
         .addTo(jg);
       line.on("click", (e) => {
+        if (sideDraw.on) return; // drawing: the click is a point (the map takes it)
         L.DomEvent.stop(e);
         sideRoadPopup(e.latlng, i);
       });
