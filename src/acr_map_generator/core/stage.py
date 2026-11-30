@@ -162,6 +162,7 @@ class SideRoad(_Strict):
     where the road is taped off (either way round: the end nearer the route is the junction)."""
 
     name: str = ""
+    surface: Surface | None = None  # its surface (the last word of its name in the route file); None: not given
     points: list[tuple[float, float]] = Field(min_length=2)
 
     @field_validator("points")

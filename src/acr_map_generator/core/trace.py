@@ -477,6 +477,15 @@ SURFACE_HINTS = {
 }
 
 
+def split_surface(name: str) -> tuple[str, str | None]:
+    """A side road's name and its surface: the last word when it is a surface name ("Chemin du Col GravelHard" ->
+    ("Chemin du Col", "GravelHard")), else (name, None)."""
+    words = name.split()
+    if words and words[-1].casefold() in SURFACE_WORDS:
+        return " ".join(words[:-1]), SURFACE_WORDS[words[-1].casefold()]
+    return name.strip(), None
+
+
 def surface_hint(name: str) -> str | None:
     """What to write instead of a surface-like word in a placemark name, or None."""
     return next((SURFACE_HINTS[w] for w in name.casefold().split() if w in SURFACE_HINTS), None)

@@ -349,11 +349,16 @@ def junctions_block(side_roads: list | None) -> str:
         "[junctions]\n",
         "from_file = true\n\n",
     ]
+    from ..core.trace import split_surface
+
     for sr in side_roads:
         pts = ", ".join(f"[{lon:.7f}, {lat:.7f}]" for lon, lat in sr.coords)
+        name, surface = split_surface(sr.name)
         out.append("[[junctions.side_roads]]\n")
-        if sr.name:
-            out.append(f"name = {_toml_str(sr.name)}\n")
+        if name:
+            out.append(f"name = {_toml_str(name)}\n")
+        if surface:
+            out.append(f'surface = "{surface}"\n')
         out.append(f"points = [{pts}]\n\n")
     return "".join(out)
 

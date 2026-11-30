@@ -33,6 +33,7 @@ def test_side_roads_are_found_cut_and_told_apart():
 
     right = by[(100.0, "right")]
     assert right["length_m"] == 30.0 and right["stop"] == "end" and right["surface"] == "gravel"
+    assert right["acr_surface"] == "GravelHard" and left["acr_surface"] == "TarmacSmooth"  # OSM tag, else road type
     assert round(right["angle_deg"]) == -90
 
     fork = by[(50.0, "left")]

@@ -377,14 +377,20 @@ def test_side_roads_filled_from_osm_then_saved_into_a_sideroads_folder(tmp_path)
     p = s.preview("SS1 Test")
     sr = p["side_roads"]
     assert sr["source"] == "osm" and [r["name"] for r in sr["roads"]] == ["Chemin du Col"]  # the path is left out
+    assert sr["roads"][0]["surface"] == "TarmacSmooth"  # an unclassified road with no surface tag: paved
     assert "SS1 Test" in s.edited  # filled in: an edit to save
 
     text = s.stage_text("SS1 Test")
-    assert tomllib.loads(text)["junctions"]["from_file"] is True  # the stage file gets them before any save
+    j = tomllib.loads(text)["junctions"]
+    assert j["from_file"] is True  # the stage file gets them before any save
+    assert j["side_roads"][0]["name"] == "Chemin du Col" and j["side_roads"][0]["surface"] == "TarmacSmooth"
 
     t = pick_trace(read_trace(s.save_kml(tmp_path / "out.kml")), pick="SS1 Test")
-    assert [r.name for r in t.side_roads] == ["Chemin du Col"]
+    assert [r.name for r in t.side_roads] == ["Chemin du Col TarmacSmooth"]  # the surface as the name's last word
     assert abs(t.side_roads[0].length_m - 40.0) < 0.5  # the first 40 m
+    road = p["side_roads"]["roads"][0]
+    s.set_side_roads("SS1 Test", [{**road, "surface": "gravelfine"}])  # surface changed in the app
+    assert s.preview("SS1 Test")["side_roads"]["roads"][0]["surface"] == "GravelFine"
     s.set_side_roads("SS1 Test", [])  # all removed: an empty folder, no side roads
     t = pick_trace(read_trace(s.save_kml(tmp_path / "none.kml")), pick="SS1 Test")
     assert t.side_roads == []

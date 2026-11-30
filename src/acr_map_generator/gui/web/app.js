@@ -1100,9 +1100,12 @@ function drawSideRoads(p) {
   sr.roads.forEach((r, i) => {
     const pts = r.coords.map(ll);
     const len = cumulativeKm(r.coords).at(-1) * 1000;
-    const tip = `Side road: ${r.name || "(no name)"} · ${len.toFixed(0)} m to the tape · ${SIDE_SOURCE[sr.source]}<br><b>right-click to remove it</b>`;
-    L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(layers.side);
-    const line = L.polyline(pts, { color: SIDE_COLOR, weight: 3.5, opacity: 1 }).bindTooltip(tip, { sticky: true }).addTo(layers.side);
+    const tip = `Side road: ${r.name || "(no name)"} · ${r.surface || "no surface given"} · ${len.toFixed(0)} m to the tape · ${SIDE_SOURCE[sr.source]}<br><b>right-click to remove it</b>`;
+    // an orange casing (a side road), its surface's colour inside
+    L.polyline(pts, { color: SIDE_COLOR, weight: 7, opacity: 0.9, interactive: false }).addTo(layers.side);
+    const line = L.polyline(pts, { color: r.surface ? surfaceColor(r.surface) : SIDE_COLOR, weight: 3.5, opacity: 1 })
+      .bindTooltip(tip, { sticky: true })
+      .addTo(layers.side);
     line.on("contextmenu", (e) => {
       L.DomEvent.stop(e);
       removeSideRoad(i);
@@ -1144,12 +1147,21 @@ function sideRoadsNode(o) {
   const items = el("ul");
   sr.roads.forEach((r, i) => {
     const m = cumulativeKm(r.coords).at(-1) * 1000;
+    // its surface: a choice in the tree (the last word of its name in the route file)
+    const pick = el("select", { className: "side-surface", title: "This side road's surface" }, el("option", { value: "", textContent: "surface?" }));
+    for (const s of (state.info && state.info.surfaces) || []) pick.append(el("option", { value: s.name, textContent: s.name, selected: r.surface === s.name }));
+    pick.onclick = (e) => e.stopPropagation();
+    pick.onchange = () => {
+      if (state.stage === o) setSideRoadSurface(i, pick.value);
+      else setStatus(`Select ${shown(o)} first to change its side roads`);
+    };
     const node = el(
       "div",
       { className: "node", title: `${r.name || "(no name)"}: ${m.toFixed(0)} m from the junction to the tape · right-click to remove` },
       el("span", { className: "twisty" }),
-      el("span", { className: "lineicon", style: `background:${SIDE_COLOR}` }),
+      el("span", { className: "lineicon", style: `background:${r.surface ? surfaceColor(r.surface) : SIDE_COLOR}; outline: 2px solid ${SIDE_COLOR}` }),
       el("span", { className: "name", textContent: r.name || "(no name)" }),
+      pick,
       el("span", { className: "info", textContent: `${m.toFixed(0)} m` })
     );
     node.onclick = () => {
@@ -1168,10 +1180,19 @@ function sideRoadsNode(o) {
   return li;
 }
 async function removeSideRoad(i) {
+  const p = state.preview;
+  if (!p || !p.side_roads) return;
+  await setSideRoads(p.side_roads.roads.filter((_, j) => j !== i));
+}
+async function setSideRoadSurface(i, surface) {
+  const p = state.preview;
+  if (!p || !p.side_roads) return;
+  await setSideRoads(p.side_roads.roads.map((r, j) => (j === i ? { ...r, surface } : r)));
+}
+async function setSideRoads(roads) {
   const o = state.stage,
     p = state.preview;
-  if (!o || !p || !p.side_roads) return;
-  const roads = p.side_roads.roads.filter((_, j) => j !== i);
+  if (!o || !p) return;
   try {
     await api("set_side_roads", o.label, roads);
   } catch (e) {

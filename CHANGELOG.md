@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Side road surfaces: the last word of a side road's name in the route file (`Chemin du Col GravelHard`), filled in
+  from OSM like the route's (surface tag, else the road type); `surface` in `[[junctions.side_roads]]`. The app
+  draws each side road in its surface's colour inside an orange casing and has a surface choice per side road in
+  the tree (#20).
 - GUI step 1: side roads. A stage without a sideRoads folder is filled in from OSM (roads a car can use, first
   40 m) when its roads are matched; they show on the map (orange, a dot at the tape) and in the tree, right-click
   removes one, and Save writes them into the stage's folder as `sideRoads`. Until saved they still go to the stage

@@ -75,7 +75,8 @@ def find_side_roads(features: list[dict], guide: np.ndarray, stub_m: float = STU
                     "side": "left" if angle > 0 else "right",
                     "angle_deg": round(angle, 1),  # 0 = straight on, +90 = square to the left, ±180 = back
                     "highway": hw,
-                    "surface": p.get("surface"),
+                    "surface": p.get("surface"),  # OSM's tag
+                    "acr_surface": acr_surface(p),
                     "name": p.get("name"),
                     "osm_id": p.get("osm_id"),
                     "length_m": round(float(ls[-1]), 1),
@@ -88,6 +89,15 @@ def find_side_roads(features: list[dict], guide: np.ndarray, stub_m: float = STU
     return out
 
 
+def acr_surface(props: dict, gravel: str = "GravelHard") -> str:
+    """The ACR surface of an OSM side road: tarmac when OSM says paved (surface tag, else the road type), else
+    `gravel` (the same rule as the route's surfaces, process/route_import.osm_paved)."""
+    from .route_import import osm_paved
+
+    paved, _ = osm_paved(props)
+    return "TarmacSmooth" if paved is not False else gravel
+
+
 def _angle(travel: np.ndarray, arr: np.ndarray, ls: np.ndarray) -> float:
     """Signed angle (deg) of a side road's first DIR_M m against the direction of travel (+ = to the left)."""
     t = min(DIR_M, ls[-1])
@@ -96,8 +106,9 @@ def _angle(travel: np.ndarray, arr: np.ndarray, ls: np.ndarray) -> float:
     return float(np.degrees(np.arctan2(cross, float(travel @ out_dir))))
 
 
-def drawn_side_roads(lines: list[tuple[str, np.ndarray]], guide: np.ndarray, join_m: float = 30.0) -> list[dict]:
-    """Side roads drawn in the route file (name, points in the working CRS), as find_side_roads returns them: each
+def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0) -> list[dict]:
+    """Side roads drawn in the route file (name, points in the working CRS[, ACR surface]), as find_side_roads
+    returns them: each
     turned to start at the end nearer the route and joined to it there (the nearest point of the guide). Lines
     neither of whose ends is within join_m of the route are left out. Junctions numbered in route order."""
     xy = np.asarray(guide, dtype=float)[:, :2]
@@ -111,7 +122,8 @@ def drawn_side_roads(lines: list[tuple[str, np.ndarray]], guide: np.ndarray, joi
         return float(d[k]), k
 
     rows = []
-    for name, pts in lines:
+    for name, pts, *rest in lines:
+        surface = rest[0] if rest else None
         pts = np.asarray(pts, dtype=float)[:, :2]
         (d0, k0), (d1, k1) = nearest(pts[0]), nearest(pts[-1])
         if min(d0, d1) > join_m:
@@ -132,6 +144,7 @@ def drawn_side_roads(lines: list[tuple[str, np.ndarray]], guide: np.ndarray, joi
                 "angle_deg": round(angle, 1),
                 "highway": "drawn",
                 "surface": None,
+                "acr_surface": surface,  # None: not given in the route file
                 "name": name or None,
                 "osm_id": None,
                 "length_m": round(float(ls[-1]), 1),
@@ -192,7 +205,7 @@ def build_junctions(stage: Stage) -> Path:
         from pyproj import Transformer
 
         t = Transformer.from_crs("EPSG:4326", area.crs, always_xy=True)
-        lines = [(sr.name, np.column_stack(t.transform(*np.array(sr.points).T))) for sr in jc.side_roads]
+        lines = [(sr.name, np.column_stack(t.transform(*np.array(sr.points).T)), sr.surface) for sr in jc.side_roads]
         side = drawn_side_roads(lines, guide)
         source = "route file (sideRoads folder)"
     else:

@@ -178,10 +178,13 @@ class Session:
             roads, source = [(sr.name, sr.coords) for sr in tr.side_roads], "file"
         else:
             return None
-        return {
-            "source": source,  # file: the route file's sideRoads folder; osm: filled in, not saved; edited
-            "roads": [{"name": n, "coords": [[round(lon, 7), round(lat, 7)] for lon, lat in c]} for n, c in roads],
-        }
+        from .core.trace import split_surface
+
+        out = []
+        for n, c in roads:
+            name, surface = split_surface(n)
+            out.append({"name": name, "surface": surface, "coords": [[round(x, 7), round(y, 7)] for x, y in c]})
+        return {"source": source, "roads": out}  # source: file (the route file), osm (filled in, not saved), edited
 
     def _fill_side_roads(self, st: FileStage, a: RouteAnalysis) -> None:
         """A stage without a sideRoads folder (and not edited) gets its side roads from OSM: those a car can use,
@@ -197,20 +200,29 @@ class Session:
             if not r["enabled"]:
                 continue
             lon, lat = a.inv.transform(*np.array(r["coords"], dtype=float).T)
-            roads.append((r["name"] or r["highway"], [(float(x), float(y)) for x, y in zip(lon, lat)]))
+            name = f"{r['name'] or r['highway']} {r['acr_surface']}"  # the surface as the name's last word
+            roads.append((name, [(float(x), float(y)) for x, y in zip(lon, lat)]))
         self._side[st.label] = roads
         self._side_auto.add(st.label)
 
     def set_side_roads(self, key: str, roads: list[dict]) -> None:
-        """Replace a stage's side roads: [{name, coords: [[lon, lat], ...]}], each from the junction to the tape.
-        Until saved, only this session sees them."""
+        """Replace a stage's side roads: [{name, surface, coords: [[lon, lat], ...]}], each from the junction to the
+        tape; surface an ACR surface name or empty. Until saved, only this session sees them."""
+        from .core.trace import SURFACE_WORDS
+
         st = self.stage(key)
         new = []
         for r in roads:
             coords = [(float(lon), float(lat)) for lon, lat in r["coords"]]
             if len(coords) < 2:
                 raise TraceError("a side road needs at least two points")
-            new.append((str(r.get("name") or ""), coords))
+            surface = str(r.get("surface") or "")
+            if surface and surface.casefold() not in SURFACE_WORDS:
+                raise TraceError(f"{surface!r} is not a surface name")
+            name = " ".join(
+                x for x in (str(r.get("name") or "").strip(), SURFACE_WORDS.get(surface.casefold(), "")) if x
+            )
+            new.append((name, coords))
         with self._lock:
             self._side[st.label] = new
             self._side_auto.discard(st.label)
