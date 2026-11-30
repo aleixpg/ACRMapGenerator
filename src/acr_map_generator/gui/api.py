@@ -313,6 +313,7 @@ class Api:
                         else "stale"
                     )
                     row["centreline"] = steps.get("centreline")
+                    row["todo"] = [k for k, v in steps.items() if v not in ("ok", "n/a")]  # what a build would run
                 except Exception as e:  # noqa: BLE001 - a stage file that does not load
                     row["state"], row["error"] = "error", str(e)
             else:

@@ -25,8 +25,8 @@ const CONF_BINS = [
 const STEP_ICONS = { ok: "✓", stale: "●", missing: "○", "n/a": "–", running: "", built: "✓", skipped: "✓", failed: "✗" };
 const STATE_TITLES = {
   built: "built and up to date",
-  stale: "built, but the route or the code changed since: build again",
-  changed: "the route or its placemarks were edited since the last build: build again",
+  stale: "built, but something changed since: Update",
+  changed: "the route or its placemarks were edited since the last build: Update",
   none: "not built yet",
   error: "its stage file does not load",
 };
@@ -184,7 +184,7 @@ function renderBuilt(v, fit) {
     $("build-meta").append(
       el("div", {
         className: "notice",
-        textContent: "The route or its placemarks changed since the last build: Build to use them. The map shows the last build; the blue dashed line is the route now.",
+        textContent: "The route or its placemarks changed since the last build: Update to use them. The map shows the last build; the blue dashed line is the route now.",
       })
     );
   }
@@ -533,7 +533,7 @@ function drawBuildLegend() {
     el("div", { className: "legend-sep" }),
     suggestionRow("LiDAR suggestion"),
     build.view && build.view.route_changed
-      ? toggleRow("osm", "#4c9aff", "route now (edited, not built yet)", "The route as it is now in step 1, edited since the last build: Build to use it. Click to show or hide it.")
+      ? toggleRow("osm", "#4c9aff", "route now (edited, not built yet)", "The route as it is now in step 1, edited since the last build: Update to use it. Click to show or hide it.")
       : toggleRow(
           "osm",
           "#fff",
@@ -640,13 +640,42 @@ new ResizeObserver(() => {
 }).observe($("map-wrap"));
 
 // --- running a build ---
+// what the build button does for a stage: "build" (nothing built yet), "update" (built, something changed since),
+// "current" (up to date: nothing to run unless "Rebuild all steps" is ticked)
+function buildNeed(label) {
+  const s = build.states[label];
+  if (!s || !s.file || s.state === "none" || s.state === "error") return "build";
+  return s.state === "built" && !s.route_changed ? "current" : "update";
+}
+function needTitle(label) {
+  const s = build.states[label] || {};
+  const need = buildNeed(label);
+  if (need === "build") return "Write the stage file from the route, then build it: LiDAR terrain, centre line, Stage IR";
+  if (need === "current") return "Built and up to date. Tick Rebuild all steps to run every step again.";
+  const what = s.route_changed ? "the route or its placemarks changed" : "something changed since the last build";
+  return `Update: ${what}. Runs only what is out of date${s.todo && s.todo.length ? `: ${s.todo.join(", ")}` : ""}.`;
+}
 function updateBuildButtons() {
   const running = !!(build.job && build.job.running);
-  $("build-stage").disabled = running || !state.stage;
-  $("build-all").disabled = running || !state.outlines.length;
+  const force = $("build-force").checked;
+  const word = { build: "Build", update: "Update", current: "Rebuild" };
+  // the selected stage
+  const o = state.stage;
+  const code = o ? codeOf(o) || "stage" : "stage";
+  const need = o ? buildNeed(o.label) : "build";
+  $("build-stage").textContent = need === "current" && !force ? `${code} up to date` : `${force ? "Rebuild" : word[need]} ${code}`;
+  $("build-stage").title = o ? (force ? "Run every step again, even those that are up to date" : needTitle(o.label)) : "Pick a stage";
+  $("build-stage").disabled = running || !o || (need === "current" && !force);
+  // every stage of the file
+  const needs = state.outlines.map((x) => buildNeed(x.label));
+  const all = needs.includes("build") ? "build" : needs.includes("update") ? "update" : "current";
+  $("build-all").textContent = all === "current" && !force ? "All up to date" : `${force ? "Rebuild" : word[all]} all`;
+  $("build-all").title = force
+    ? "Run every step of every stage again"
+    : { build: "Build every stage of the file, one after the other (those built already: only what is out of date)", update: "Update every stage that changed, one after the other", current: "Every stage is built and up to date" }[all];
+  $("build-all").disabled = running || !state.outlines.length || (all === "current" && !force);
   $("build-cancel").hidden = !running;
   $("build-cancel").disabled = !!(build.job && build.job.cancelling);
-  $("build-stage").textContent = state.stage ? `Build ${codeOf(state.stage) || "stage"}` : "Build stage";
 }
 
 async function startBuild(labels) {
@@ -718,6 +747,7 @@ async function refreshStates() {
     reportError(e.message);
     return;
   }
+  updateBuildButtons();
   if (state.stepNo !== 2) return;
   for (const li of $("tree").querySelectorAll("li[data-label]")) {
     const s = build.states[li.dataset.label];
@@ -741,7 +771,10 @@ window.addEventListener("pywebviewready", () => {
   }
   $("build-stage").onclick = () => state.stage && startBuild([state.stage.label]);
   $("pin-edit-top").onclick = () => togglePins();
-  $("build-all").onclick = () => startBuild(state.outlines.map((o) => o.label));
+  // Build all / Update all: the stages with something to do (all of them with Rebuild all steps)
+  $("build-all").onclick = () =>
+    startBuild(state.outlines.filter((o) => $("build-force").checked || buildNeed(o.label) !== "current").map((o) => o.label));
+  $("build-force").addEventListener("change", updateBuildButtons);
   $("build-cancel").onclick = async () => {
     await window.pywebview.api.build_cancel();
     pollBuild();
@@ -925,7 +958,7 @@ function viewNote(v) {
   }[build.show];
   const parts = [what];
   if (!v.ir_current) {
-    parts.push(build.show === "ir" ? "It is older than the current centre line: Build to update it." : "The game files were made from an older line: Build to update them.");
+    parts.push(build.show === "ir" ? "It is older than the current centre line: Update to remake it." : "The game files were made from an older line: Update to remake them.");
   }
   box.textContent = parts.join(" ");
   box.classList.toggle("warn", !v.ir_current);
@@ -1167,8 +1200,9 @@ async function saveManual(stretches) {
     setStatus(`${shown(o)}: computing the centre line…`);
     await api("set_manual", o.label, stretches);
     await loadBuilt(o, false);
+    refreshStates(); // the game files are now out of date: the button says Update
     const n = stretches.length;
-    setStatus(`${shown(o)}: ${n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "no hand-drawn stretch"} · Build to update the game files`);
+    setStatus(`${shown(o)}: ${n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "no hand-drawn stretch"} · Update to remake the game files`);
   } catch (e) {
     reportError(e.message);
   } finally {

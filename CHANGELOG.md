@@ -127,6 +127,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- GUI step 2: the build button says what it does: Build (not built yet), Update (built, something changed since;
+  the tooltip lists the steps that will run) or up to date (disabled unless Rebuild all steps is ticked). Build all
+  becomes Update all and runs only the stages with something to do.
 - The pointcloud step reads the whole route, under trees too (for reference: few ground points reach the ground
   there, and the centre line search still uses the intensity only where the road is open). The Point cloud view
   fills empty cells under trees from 2 m blocks, faintly.
