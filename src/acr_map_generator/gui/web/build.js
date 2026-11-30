@@ -93,7 +93,7 @@ build.box = (() => {
 
 build.enter = function () {
   // the Route step's map tools (route, marks, edit, line) do not apply here: B and D stay
-  for (const id of ["tool-route", "tool-marks", "tool-edit"]) {
+  for (const id of ["tools-view", "tool-edit"]) {
     const b = document.getElementById(id);
     if (b) b.style.display = "none";
   }
@@ -114,7 +114,7 @@ build.enter = function () {
   else showBuildNone();
 };
 build.leave = function () {
-  for (const id of ["tool-route", "tool-marks", "tool-edit"]) {
+  for (const id of ["tools-view", "tool-edit"]) {
     const b = document.getElementById(id);
     if (b) b.style.display = "";
   }

@@ -180,6 +180,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- GUI map tools in three groups (View: route, placemarks; Edit: placemarks, line, add a side road, zone; Tools:
+  measure, background), as icons with their key in the corner. While a mode takes the map's clicks a band at the
+  bottom of the map says which and how to finish or leave it.
 - Downloads stopped half-way leave nothing broken: terrain, canopy and imagery tiles are written beside the file
   and swapped in whole (the point cloud cache already was). GUI: closing the window while a build runs or with
   unsaved edits asks first. Saving keeps the map where it was (it zoomed out to the whole file).
