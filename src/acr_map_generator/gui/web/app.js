@@ -1119,11 +1119,18 @@ function drawSideRoads(p) {
     const pts = r.coords.map(ll);
     const len = cumulativeKm(r.coords).at(-1) * 1000;
     const tip = `Side road: ${r.name || "(no name)"} · ${r.surface || "no surface given"} · ${len.toFixed(0)} m to the tape · ${SIDE_SOURCE[sr.source]}<br><b>right-click to remove it</b>`;
+    const sel = sideSelected() === i;
+    // the selected one: a white glow under it, wider, until another is chosen
+    if (sel) L.polyline(pts, { color: "#ffffff", weight: 16, opacity: 0.85, interactive: false }).addTo(layers.side);
     // an orange casing (a side road), its surface's colour inside
-    L.polyline(pts, { color: SIDE_COLOR, weight: 7, opacity: 0.9, interactive: false }).addTo(layers.side);
-    const line = L.polyline(pts, { color: r.surface ? surfaceColor(r.surface) : SIDE_COLOR, weight: 3.5, opacity: 1 })
+    L.polyline(pts, { color: SIDE_COLOR, weight: sel ? 9 : 7, opacity: 0.9, interactive: false }).addTo(layers.side);
+    const line = L.polyline(pts, { color: r.surface ? surfaceColor(r.surface) : SIDE_COLOR, weight: sel ? 5 : 3.5, opacity: 1 })
       .bindTooltip(tip, { sticky: true })
       .addTo(layers.side);
+    line.on("click", (e) => {
+      L.DomEvent.stop(e);
+      selectSideRoad(i, false);
+    });
     line.on("contextmenu", (e) => {
       L.DomEvent.stop(e);
       removeSideRoad(i);
@@ -1131,6 +1138,26 @@ function drawSideRoads(p) {
     L.circleMarker(pts[pts.length - 1], { radius: 3, color: "#1d2228", weight: 1.5, fillColor: SIDE_COLOR, fillOpacity: 1, interactive: false }).addTo(layers.side);
   });
 }
+// the side road chosen in the tree or on the map: it stays marked on both until another is chosen
+let sideSel = null; // {label, i}
+function sideSelected() {
+  return sideSel && state.stage && sideSel.label === state.stage.label ? sideSel.i : -1;
+}
+function selectSideRoad(i, zoom) {
+  const o = state.stage,
+    p = state.preview;
+  if (!o || !p || !p.side_roads || !p.side_roads.roads[i]) return;
+  sideSel = { label: o.label, i };
+  drawSideRoads(p);
+  const li = $("tree").querySelector(`li[data-label="${CSS.escape(o.label)}"]`);
+  if (li) {
+    for (const n of li.querySelectorAll(".node[data-side]")) n.classList.toggle("sel", Number(n.dataset.side) === i);
+    const n = li.querySelector(`.node[data-side="${i}"]`);
+    if (n) n.scrollIntoView({ block: "nearest" });
+  }
+  if (zoom) map.fitBounds(L.latLngBounds(p.side_roads.roads[i].coords.map(ll)).pad(1.5), { maxZoom: 18 });
+}
+
 // a side road's length in the tree: typed, it is traced again along OSM (a hand-drawn one is only cut)
 function lengthBox(o, i, m) {
   const box = el("input", { type: "number", className: "side-length", min: 1, max: 2000, step: 10, value: Math.round(m), title: "Length from the junction to the tape (m)" });
@@ -1212,10 +1239,11 @@ function sideRoadsNode(o) {
       pick,
       lengthBox(o, i, m)
     );
+    node.dataset.side = i;
+    if (sideSel && sideSel.label === o.label && sideSel.i === i) node.classList.add("sel");
     node.onclick = () => {
-      highlight.clearLayers();
-      L.polyline(r.coords.map(ll), { color: "#ffffff", weight: 12, opacity: 0.6, interactive: false }).addTo(highlight);
-      map.fitBounds(L.latLngBounds(r.coords.map(ll)).pad(1.5), { maxZoom: 18 });
+      if (state.stage !== o) return map.fitBounds(L.latLngBounds(r.coords.map(ll)).pad(1.5), { maxZoom: 18 });
+      selectSideRoad(i, true);
     };
     node.oncontextmenu = (e) => {
       e.preventDefault();
@@ -1314,6 +1342,10 @@ async function sideCall(fn, ...args) {
 async function removeSideRoad(i) {
   const p = state.preview;
   if (!p || !p.side_roads) return;
+  if (sideSel && state.stage && sideSel.label === state.stage.label) {
+    if (sideSel.i === i) sideSel = null;
+    else if (sideSel.i > i) sideSel = { ...sideSel, i: sideSel.i - 1 };
+  }
   await setSideRoads(p.side_roads.roads.filter((_, j) => j !== i));
 }
 async function setSideRoadSurface(i, surface) {
