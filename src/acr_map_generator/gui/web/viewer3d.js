@@ -337,7 +337,7 @@ function setPlaying(on) {
   v3.drive.playing = on;
   if (on) v3.drive.v = 0;
   document.getElementById("v3-play").textContent = on ? "Pause" : "Play";
-  if (!on && window.speechSynthesis) speechSynthesis.cancel();
+  if (!on) hush();
 }
 
 // --- the speed the road allows (auto): from the bends' radius, braking before them and pulling away after ---
@@ -567,7 +567,7 @@ function showCards() {
 
 // the co-driver's voice: each call read where the game reads it (speech of the system)
 function speak(g) {
-  if (!v3.notes.voice || !window.speechSynthesis) return;
+  if (!v3.notes.voice) return;
   const parts = [];
   g.xs.forEach(({ c }, i) => {
     if (c.kind === "corner") {
@@ -578,10 +578,54 @@ function speak(g) {
     } else if (c.kind === "distance") parts.push(`${c.distance_call_m}`);
     else parts.push("finish");
   });
-  const u = new SpeechSynthesisUtterance(parts.join(", "));
-  u.lang = "en-GB";
+  say(parts.join(", "));
+}
+// the co-driver's voice: one of the system's (through the app, "app:<name>") or of the page ("page:<name>"); the
+// choice is kept. Without a choice: the app's English voice, else the page's (British first)
+let pageSpeech = false; // the app could not speak: the page does
+const VOICE_KEY = "acrmg.voice";
+async function fillVoices() {
+  const pick = document.getElementById("v3-voice-pick");
+  const api = window.pywebview && window.pywebview.api;
+  let app = [];
+  try {
+    app = api && api.voices ? (await api.voices()).voices || [] : [];
+  } catch (_) {}
+  const page = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  const saved = localStorage.getItem(VOICE_KEY) || "";
+  const opt = (value, text) => el("option", { value, textContent: text, selected: value === saved });
+  pick.replaceChildren(
+    opt("", "voice: default"),
+    ...app.map((v) => opt(`app:${v.name}`, `${v.name.replace(/^Microsoft /, "")} (${v.lang})`)),
+    ...page.filter((v) => /^en/.test(v.lang)).map((v) => opt(`page:${v.name}`, `${v.name.replace(/^Microsoft /, "")} (${v.lang}, page)`))
+  );
+}
+async function say(text) {
+  const choice = localStorage.getItem(VOICE_KEY) || "";
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.speak && !choice.startsWith("page:") && !(pageSpeech && !choice)) {
+    try {
+      const r = await api.speak(text, choice.startsWith("app:") ? choice.slice(4) : null);
+      if (r && r.ok) return;
+      console.warn(r && r.error);
+    } catch (e) {
+      console.warn(e);
+    }
+    pageSpeech = true;
+  }
+  if (!window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text);
+  const vs = speechSynthesis.getVoices();
+  u.voice =
+    (choice.startsWith("page:") && vs.find((v) => v.name === choice.slice(5))) || vs.find((v) => v.lang === "en-GB") || vs.find((v) => v.lang.startsWith("en")) || null;
+  u.lang = u.voice ? u.voice.lang : "en-US";
   u.rate = 1.2;
   speechSynthesis.speak(u);
+}
+function hush() {
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.stop_speaking) api.stop_speaking().catch(() => {});
+  if (window.speechSynthesis) speechSynthesis.cancel();
 }
 
 // where the car is: its distance and point (x, z), and the call there (Recce): a corner it is in, or the next one
@@ -631,11 +675,19 @@ function wireHud() {
     if (v3.drive.on) placeDriver();
   };
   const voice = document.getElementById("v3-voice");
-  voice.disabled = !window.speechSynthesis;
+  const pick = document.getElementById("v3-voice-pick");
   voice.onchange = () => {
     v3.notes.voice = voice.checked;
-    if (!voice.checked && window.speechSynthesis) speechSynthesis.cancel();
+    pick.hidden = !voice.checked;
+    if (voice.checked) fillVoices().then(() => say("voice on"));
+    else hush();
   };
+  pick.onchange = () => {
+    localStorage.setItem(VOICE_KEY, pick.value);
+    hush();
+    say("left four, don't cut");
+  };
+  if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => v3.notes.voice && fillVoices();
 }
 
 // a jump along the stage (← →)

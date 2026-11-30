@@ -11,7 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - App step 3: **Drive** (over the map) runs the stage in 3D with the calls: each corner as a strip on the road in its
   grade's colour with a label, the next three calls as roadbook cards over the road (visual pace notes; linked
-  corners show "into", the call being read is lit), the co-driver's voice if wanted (the system's speech), and an
+  corners show "into", the call being read is lit), the co-driver's voice if wanted (Windows voices through the app,
+  or the page's; the voice can be chosen), and an
   auto speed that slows for the bends. C stops and opens the call there to change it, or adds one (Recce); the
   change goes to the same edits as the map's. Space plays / pauses, ← → jump 50 m.
 - App step 3: the co-driver's words to add after a corner are picked from tabs by category (warnings, turn, road,

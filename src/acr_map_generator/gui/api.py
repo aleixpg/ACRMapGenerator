@@ -585,6 +585,23 @@ class Api:
             sc["ground"]["url"] = self._files.file_url(sc["ground"].pop("path"))
         return sc
 
+    def speak(self, text: str, voice: str | None = None) -> dict:
+        """The 3D drive's co-driver: text read aloud with the system's voice (one by name, if given)."""
+        from .speech import speak
+
+        return speak(text, voice)
+
+    def voices(self) -> dict:
+        """The system's voices for the co-driver."""
+        from .speech import voices
+
+        return {"voices": voices()}
+
+    def stop_speaking(self) -> None:
+        from .speech import stop
+
+        stop()
+
     def page_error(self, message: str) -> None:
         """A script error in the page, printed to the console (where the GUI was started)."""
         print(f"[page] {message}", flush=True)
