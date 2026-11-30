@@ -124,6 +124,8 @@ async function show(keys) {
     // the start line: the drive begins there (the countdown too)
     const st = scs[0].timing.find((t) => t.type === "start");
     v3.startS = st ? project([(st.left[0] + st.right[0]) / 2, (st.left[2] + st.right[2]) / 2]) : null;
+    const fin = scs[0].timing.find((t) => t.type === "finish");
+    v3.finishS = fin ? project([(fin.left[0] + fin.right[0]) / 2, (fin.left[2] + fin.right[2]) / 2], v3.line.s[v3.line.s.length - 1], 400) : null;
     v3.drive.s = v3.startS ?? 0;
     const route = ribbon(0, v3.line.s[v3.line.s.length - 1], "#ffffff", 3.5, 2, 2.5);
     route.material.opacity = 0.75;
@@ -449,6 +451,15 @@ function startCountdown() {
     v3.count = setTimeout(show, 1000);
   };
   show();
+}
+// over the finish line: FINISH on the screen, and the co-driver's "stop at the marshal"
+function finished() {
+  const box = document.getElementById("v3-count");
+  box.textContent = "FINISH";
+  box.className = "finish";
+  box.hidden = false;
+  setTimeout(() => box.className === "finish" && (box.hidden = true), 2500);
+  if (v3.notes.voice) say("Stop at the marshal");
 }
 function stopCountdown() {
   clearTimeout(v3.count);
@@ -817,14 +828,18 @@ function tick(t) {
   v3.last = t;
   if (!v3.visible) return;
   if (v3.drive.on && v3.drive.playing && v3.line) {
-    const want = v3.drive.speed === "auto" && v3.profile ? speedAt(v3.drive.s) : (+v3.drive.speed * 1000) / 3600;
+    const end = v3.line.s[v3.line.s.length - 1];
+    let want = v3.drive.speed === "auto" && v3.profile ? speedAt(v3.drive.s) : (+v3.drive.speed * 1000) / 3600;
+    // past the finish line: slow down to a stop at the end of the road (the stop control)
+    if (v3.finishS != null && v3.drive.s > v3.finishS) want = Math.min(want, Math.sqrt(2 * 3 * Math.max(0, end - 3 - v3.drive.s)));
     const dv = want - v3.drive.v; // towards it, as a car would
     v3.drive.v += Math.max(-A_BRAKE * dt, Math.min(A_GO * 1.5 * dt, dv));
     if (v3.drive.speed === "auto") v3.drive.v = Math.min(v3.drive.v, want + 0.5);
     const before = v3.drive.s;
     v3.drive.s += Math.max(0.5, v3.drive.v) * dt;
     for (const g of v3.notes.groups) if (g.read > before && g.read <= v3.drive.s) speak(g);
-    const end = v3.line.s[v3.line.s.length - 1];
+    if (v3.finishS != null && before < v3.finishS && v3.drive.s >= v3.finishS) finished();
+    if (v3.drive.s >= end - 3 && v3.drive.v < 1) v3.drive.s = end; // stopped at the stop control
     if (v3.drive.s >= end) {
       v3.drive.s = end;
       setPlaying(false);

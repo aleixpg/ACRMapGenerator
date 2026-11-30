@@ -409,6 +409,7 @@ body.notes-drive #v3-hud { right: auto; }
 #v3-count { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); font: 800 140px/1 sans-serif;
   color: #fff; text-shadow: 0 4px 18px rgba(0,0,0,.6); pointer-events: none; }
 #v3-count.go { color: #4caf50; }
+#v3-count.finish { font-size: 96px; color: #fff; letter-spacing: .06em; }
 #v3-count[hidden] { display: none; }
 #v3-recce-box { position: absolute; right: 10px; top: 58px; background: var(--panel); color: var(--text); border-radius: 8px; padding: 8px 10px;
   box-shadow: 0 2px 10px rgba(0,0,0,.35); max-width: 320px; }

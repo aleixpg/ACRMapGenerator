@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   comes back beside its stem).
   A minimap in the corner: the stage from above (the aerial imagery, the road, the corners in their colours) around
   the car, turning with it so the way ahead is up; a click on it goes there; it can be turned off.
+  Over the finish line: FINISH on the screen, "stop at the marshal" from the co-driver, and the car slows to a stop
+  at the end of the road.
 - App step 3: the co-driver's words to add after a corner are picked from tabs by category (warnings, turn, road,
   landmarks) or found by typing; the box stays open while words are added.
 - App step 3: pace-note changes are not saved at once any more. They wait in a temporary file
