@@ -124,9 +124,12 @@ Ignored by the build (kept for our own use): `structures`, `links`, `validation`
 | `kind` | `corner`, `distance` or `finish` |
 | `direction`, `severity` | corners: `left` / `right`; `"6"` (fastest) … `"1"`, `"square"`, `"hairpin"` |
 | `distance_call_m` | distances: the spoken distance (20 / 30 become "And", 40+ become DistNN) |
-| `modifiers` | optional, only `"dont_cut"` is mapped |
+| `pre` | corners, optional: words the co-driver says before the corner (`Caution`, `Brake`, `HeavyBrake`, `Handbrake`, as in the game's own stages); `extras` then holds the words after it, the corner's shape first. Not mapped by the builder yet |
+| `link` | corners, optional: the conjunction chosen for this corner after the one before it in its call (`into` / `and`); the builder says it instead of its own rule (`[conjunction]` in `config/pacenote-map.toml`) |
+| `modifiers` | optional, after the corner in this order: `plus` / `minus`, its length (`short`, `long`, `very_long`), how it changes (`tightens`, `tightens_late`, `opens`, `opens_late`, `tighten1`..`tighten5`, then `late` for "tightens two late"), then a cut (`dont_cut`, `cut`, `small_cut`, `big_cut`, `cut_in`); the builder's `config/pacenote-map.toml` maps them |
 | `distance_m` | optional, metres from the start line (report only) |
 | `corner_start_gate`, `corner_end_gate` | corners: the corner's span on the gate scale. The fork places the row there instead of searching the geometry; without them it walks the road from the read point |
+| `extras` | corners, optional: more of the game's co-driver words after the corner (`DT_PacenoteTokens_EA` row names, from `[[pacenotes.edits]] extras`). Not mapped by the builder yet: the fork's `config/pacenote-map.toml` has to pass them on |
 | `corner_start_m`, `corner_end_m`, `angle`, `min_radius_m` | corners: the same span from the start line, and the measured turn and radius (report only) |
 
 Without spans, the builder finds each corner by walking the built road from the read point. A corner it doesn't see

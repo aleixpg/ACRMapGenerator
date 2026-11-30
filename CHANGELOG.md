@@ -9,6 +9,64 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Pace notes: the corner's shape has its own choices beside the cut: length (short, long, very long) and how it
+  changes (tightens, opens, late, tightens to 1-5); said after the grade and before the cut, as in the game's own
+  stages ("long, tightens late, don't cut"). They go to the game as modifiers; the shape words leave the word lists
+  and earlier edits move over.
+- Pace notes are said in the game's order: caution and brake before the corner, then the corner, its shape (opens,
+  tightens, long), the cut, and the other words ("caution, brake, hairpin left, opens, don't cut, slow down"),
+  counted in the game's own stages. The grade list goes gentlest to tightest: flat, kink, 6 .. 1, square, open
+  hairpin, hairpin, acute hairpin, sudden, then the special ones.
+- Pace notes: how the next corner follows a call can be chosen in its box (into, and, or a call of its own); the
+  builder says the chosen conjunction. Without a choice, linked corners say into or and by the gap (15 m), as
+  the builder does. In the game's own stages into, and and separate calls overlap a lot by distance (straight
+  medians 4, 8, 24 m), so it is left to the ear.
+- The game's own co-driver in the 3D drive: `acr-map-generator codriver-voice` extracts the recorded calls from your
+  Assetto Corsa Rally install (tools/codriver-voice, .NET) into data/codriver/; the voice list then offers "ACR 03"..
+  and a call plays as the game's recordings, pairs first ("Into-Right2", "Left4-DontCut") by their place in the
+  sentence. GO and "stop at the marshals" too.
+- Pace notes: a hairpin as wide as the open hairpins of the game's own stages (13 m or more) is offered as one: "?" on
+  its label and a button in its box. Measured against the stock tables; kinks and flats can't be told from 6s.
+- Pace notes take the game's other corners: flat, kink, acute / open hairpin, sudden, and the special ones with more
+  than one bend (kinks, left-right, chicanes); plus / minus on the grade; and the cut as a choice (DC, cut, small,
+  big, cut in) instead of a don't-cut box. The word lists lose the cut words (now the choice), "Dont" and two
+  words the game has no recording for; earlier edits move over. Notes on the game's tokens: devnote (local).
+- Calls are written as the game shows and says them: the grade first, then the side ("2R", "HPL", "SQR"), DC for
+  don't cut; on the map, in the list, in 3D, in the build view, and read aloud as "two right".
+- App step 3: **Drive** (over the map) runs the stage in 3D with the calls: each corner as a strip on the road in its
+  grade's colour with a label, the next three calls as roadbook cards over the road (visual pace notes; linked
+  corners show "into", the call being read is lit), the co-driver's voice if wanted (Windows voices through the app,
+  or the page's; the voice can be chosen), and an
+  auto speed that slows for the bends. C stops and opens the call there to change it, or adds one (Recce); the
+  change goes to the same edits as the map's. Space plays / pauses, ← → jump 50 m.
+  The drive starts on the start line; Play there counts down first (3, 2, 1, GO; an option, kept).
+  The drive's controls sit in one bar at the bottom, with icons; the roadbook arrows turn on an arc (a hairpin
+  comes back beside its stem).
+  A minimap in the corner: the stage from above (the aerial imagery, the road, the corners in their colours) around
+  the car, turning with it so the way ahead is up; a click on it goes there; it can be turned off.
+  Over the finish line: FINISH on the screen, "stop at the marshal" from the co-driver, and the car slows to a stop
+  at the end of the road.
+- App step 3: the co-driver's words to add after a corner are picked from tabs by category (warnings, turn, road,
+  landmarks) or found by typing; the box stays open while words are added.
+- App step 3: pace-note changes are not saved at once any more. They wait in a temporary file
+  (`stages/<id>.pacenotes.~draft.json`, git-ignored, kept across restarts) until **Save** writes them under the
+  version's name (or asks for one) and puts them in use; Save as takes a new name, Revert drops them. The panel says
+  which version is in use and whether there are changes not saved; closing the app warns about them.
+- App step 3: the surfaces along the road, as the build uses them: a tag where each starts on the map and a row in the
+  list of calls ("GravelHard from here"), shown or hidden with a legend checkbox (kept between runs).
+- Pace-note edits live beside the stage file, `stages/<id>.pacenotes.json` (they change often; the stage file stays
+  as it is), with named versions `stages/<id>.pacenotes.<name>.json`: app step 3 keeps the edits in use under a name
+  (Save as) and puts a version back in use (Load, Ctrl+Z undoes). Edits in the stage file move there on the first
+  save.
+- App step 3: a call's label can be dragged along the road to move the call (grade, direction and words go with
+  it); the popup adds the game's own co-driver words after a corner (warnings, turn and road details, landmarks:
+  `AtJunction`, `Tightens`, `OverCrest`, `OnGravel`, ... from `DT_PacenoteTokens_EA`), saved as `extras` and written
+  to the IR's tokens (the builder does not say them yet).
+- App step 3, Pacenotes: the co-driver's calls on the map, computed from the line the build uses, coloured by
+  grade and labelled (L4, R2, HP), with the list of calls. A click on a call changes its grade, direction or don't
+  cut, or removes it; a click on the road adds a call where none was found. Each change is saved in the stage file
+  at once (`[[pacenotes.edits]]`, by the corner's point, so it holds after a new build) and goes into the game
+  with the next Update; Ctrl+Z undoes.
 - Side roads and junction corners in the game (#20): the surface step labels each road cell with the surface of
   the nearest line (the route's at that point, a side road's own), and the Stage IR's collision mesh makes the road
   found as an area road too, with the 1 m grid around it. No IR or builder change: it is the same mesh with more

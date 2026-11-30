@@ -43,7 +43,7 @@
     <button id="pin-edit-top" title="Draw the centre line by hand (L): drag a vertex, drag a faint middle point to add one, right-click to delete. The line follows at once; Update remakes the game files.">Draw the line</button>
     <label class="row tight" title="Run every step again, even those that are up to date"><input type="checkbox" id="build-force"> Rebuild all steps</label>
   </div>
-  <div class="toolbar" data-step="3" hidden><span class="muted">Pacenotes: coming later</span></div>
+  <div class="toolbar" data-step="3" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls. Changes are kept in a temporary file until you Save them under a name (stages/&lt;id&gt;.pacenotes.&lt;name&gt;.json); the saved ones go in the game with Update in step 2. Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="4" hidden><span class="muted">Menu: coming later</span></div>
   <div class="toolbar" data-step="5" hidden><span class="muted">Install: coming later</span></div>
   <span id="file" class="muted">KML, KMZ, GPX or GeoJSON: one file is a location, one folder a stage</span>
@@ -106,6 +106,19 @@
       <div id="written" class="muted"></div>
     </section>
 
+    <section id="notes-box" hidden>
+      <h3 id="notes-title">Pacenotes</h3>
+      <div id="notes-meta"></div>
+      <div id="notes-versions" class="row tight" title="Named versions of these edits, kept beside the stage file">
+        <select id="notes-version"><option value="">versions…</option></select>
+        <button id="notes-load" title="Use this version's edits (the ones shown are replaced; Ctrl+Z brings them back)">Load</button>
+        <button id="notes-save" title="Save the changes under the version's name (the build uses them)">Save</button>
+        <button id="notes-save-as" title="Save the changes under a new name (the build uses them)">Save as…</button>
+        <button id="notes-revert" title="Drop the changes not saved">Revert</button>
+      </div>
+      <div id="notes-based" class="muted"></div>
+      <ol id="notes-list" class="list notes"></ol>
+    </section>
     <section id="build-box" hidden>
       <h3 id="build-title">Build</h3>
       <div id="build-meta"></div>
@@ -132,17 +145,6 @@
   <div id="map-wrap">
     <div id="map"></div>
     <div id="step-pane" hidden>
-      <div class="step-card" data-step="3" hidden>
-        <h2>3 · Pacenotes</h2>
-        <p>The co-driver's calls on the map, made from the LiDAR centre line of step 2 (corner grades need its
-        smooth shape; OpenStreetMap's road is too coarse for them).</p>
-        <ul>
-          <li>Every call along the route; a click on a corner changes its grade or removes it.</li>
-          <li>Calls only a person can give, put on the map: caution, don't cut, jump, over crest, narrows.</li>
-          <li>Surface calls ("on asphalt") from the surface placemarks.</li>
-          <li>The changes are kept in the stage file, so a new build keeps them.</li>
-        </ul>
-      </div>
       <div class="step-card" data-step="4" hidden>
         <h2>4 · Menu</h2>
         <p>What the game's menus show: the location's logo and tile, each stage's artwork, descriptions and the
@@ -174,18 +176,33 @@
       <button data-show="3d" title="The Stage IR's terrain in 3D with the aerial imagery: orbit or drive along">3D</button>
     </div>
     <div id="view-note" hidden></div>
+    <div id="notes-switch" hidden>
+      <button data-nshow="map" class="on" title="The calls on the map: click to change them">Map</button>
+      <button data-nshow="drive" title="Drive the stage in 3D with the calls ahead (visual pace notes); C changes the call there (Recce). Space: play / pause, ← →: 50 m back / on">Drive</button>
+    </div>
     <div id="view3d" hidden>
       <div id="v3-hud">
         <button id="v3-mode-orbit" class="on" title="Mouse: left drag turns, right drag moves, wheel zooms; double-click centres on a spot">Orbit</button>
         <button id="v3-mode-drive" title="Ride along the centre line at eye height (Space: play / pause)">Drive</button>
-        <span id="v3-drive" hidden>
-          <button id="v3-play">Play</button>
-          <select id="v3-speed" title="Speed"><option value="30">30 km/h</option><option value="60" selected>60 km/h</option><option value="100">100 km/h</option><option value="150">150 km/h</option></select>
-          <input id="v3-pos" type="range" min="0" max="1000" value="0" title="Where along the stage">
-          <span id="v3-km">0.00 km</span>
-        </span>
         <span id="v3-status"></span>
       </div>
+      <div id="v3-bar" hidden>
+        <button id="v3-start" class="icon" title="Back to the start line"></button>
+        <button id="v3-play" class="icon big"></button>
+        <input id="v3-pos" type="range" min="0" max="1000" value="0" title="Where along the stage (← →: 50 m)">
+        <span id="v3-km">0.00 km</span>
+        <span class="v3-sep"></span>
+        <select id="v3-speed" title="Speed: auto slows for the bends as a driver would"><option value="auto" selected>auto</option><option value="30">30 km/h</option><option value="60">60 km/h</option><option value="100">100 km/h</option><option value="150">150 km/h</option></select>
+        <button id="v3-countdown" class="icon toggle"></button>
+        <button id="v3-voice" class="icon toggle"></button>
+        <button id="v3-mm" class="icon toggle"></button>
+        <select id="v3-voice-pick" title="The co-driver's voice (Windows voices; more in Settings, Time &amp; language, Speech)" hidden></select>
+        <button id="v3-recce" class="icon" title="Recce: change the call here, or add one (C); a click on a corner's label changes that one" hidden></button>
+      </div>
+      <div id="v3-notes" hidden></div>
+      <div id="v3-count" hidden></div>
+      <div id="v3-minimap" hidden></div>
+      <div id="v3-recce-box" hidden></div>
       <div id="v3-legend"><span style="background:#ffd400"></span>centre line <span style="background:#fff"></span>gates <span style="background:#2e9d47"></span>start <span style="background:#e08a00"></span>splits <span style="background:#d93025"></span>finish <span style="background:#ff2fb4"></span>steep (&gt; 20 %)</div>
     </div>
     <div id="profile" hidden title="Elevation along the stage: move over it to see the place on the map, click to go there"></div>
@@ -219,6 +236,7 @@
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="app.js"></script>
 <script src="build.js"></script>
+<script src="notes.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module" src="viewer3d.js"></script>
 </body>

@@ -157,6 +157,104 @@ class CentrelineConfig(_Strict):
     manual: list[ManualStretch] = []
 
 
+class PacenoteEdit(_Strict):
+    """A change to the co-driver's call of the corner at a point (the app's step 3): its grade, its direction, don't
+    cut, or no call at all. The point ([lon, lat], on the corner) finds the corner again after a new build."""
+
+    at: tuple[float, float]
+    severity: str | None = None  # a grade of core/pacenote_words.GRADES ("1".."6", "kink", "hairpin", "kinks", ...)
+    direction: Literal["left", "right"] | None = None
+    cut: Literal["dont_cut", "cut", "small_cut", "big_cut", "cut_in"] | None = None
+    plus_minus: Literal["plus", "minus"] | None = None
+    length: str | None = None  # the corner's length: core/pacenote_words.LENGTHS ("long")
+    change: str | None = None  # how it changes: CHANGES ("tightens", "tighten2_late")
+    # how the next corner follows this one: in the same call with "into" / "and", or a call of its own ("none");
+    # not set: by the distance between them (export/pacenotes.py)
+    link_next: Literal["into", "and", "none"] | None = None
+    extras: list[str] = []  # more of the co-driver's words after the corner, in order (core/pacenote_words.py)
+    delete: bool = False
+    add: bool = False  # a call where the detection found no corner (needs severity and direction)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _earlier_forms(cls, v):
+        """Edits written before: dont_cut = true, and cut words among the extras, become the cut; words dropped from
+        the lists go."""
+        if not isinstance(v, dict):
+            return v
+        from .pacenote_words import CHANGE_WORDS, DROPPED_WORDS, LENGTH_WORDS, MOVED_WORDS
+
+        v = dict(v)
+        if v.pop("dont_cut", None) and not v.get("cut"):
+            v["cut"] = "dont_cut"
+        extras = []
+        words = list(v.get("extras") or [])
+        for w in words:
+            if w in MOVED_WORDS:
+                v.setdefault("cut", MOVED_WORDS[w])
+            elif w in LENGTH_WORDS:
+                v.setdefault("length", LENGTH_WORDS[w])
+            elif w in CHANGE_WORDS:
+                late = CHANGE_WORDS[w].startswith("tighten") and CHANGE_WORDS[w][-1].isdigit() and "Late" in words
+                v.setdefault("change", CHANGE_WORDS[w] + ("_late" if late else ""))
+            elif w == "Late" and any(x in CHANGE_WORDS for x in words if x.startswith("Tighten") and x[-1].isdigit()):
+                continue  # went with "TightenN" into the change
+            elif w not in DROPPED_WORDS:
+                extras.append(w)
+        if "extras" in v:
+            v["extras"] = extras
+        return v
+
+    @field_validator("length", "change")
+    @classmethod
+    def _known_shape(cls, v, info):
+        from .pacenote_words import CHANGES, LENGTHS
+
+        known = LENGTHS if info.field_name == "length" else CHANGES
+        if v is not None and v not in known:
+            raise ValueError(f"not a corner {info.field_name}: {v!r} (one of {', '.join(known)})")
+        return v
+
+    @field_validator("severity")
+    @classmethod
+    def _known_grade(cls, v):
+        from .pacenote_words import GRADES
+
+        if v is not None and v not in GRADES:
+            raise ValueError(f"not a grade: {v!r} (one of {', '.join(GRADES)})")
+        return v
+
+    @field_validator("extras")
+    @classmethod
+    def _known_words(cls, v):
+        from .pacenote_words import ALL_WORDS
+
+        unknown = [w for w in v if w not in ALL_WORDS]
+        if unknown:
+            raise ValueError(f"not words of the game's co-driver: {unknown} (see core/pacenote_words.py)")
+        return v
+
+    @model_validator(mode="after")
+    def _added_is_whole(self) -> PacenoteEdit:
+        from .pacenote_words import GRADES
+
+        if self.add and (self.severity is None or (GRADES[self.severity][3] and self.direction is None)):
+            raise ValueError("an added call needs its severity and direction")
+        return self
+
+    @field_validator("at")
+    @classmethod
+    def _lon_lat(cls, v):
+        lon, lat = v
+        if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+            raise ValueError(f"[{lon}, {lat}] is not [lon, lat]")
+        return v
+
+
+class PacenotesConfig(_Strict):
+    edits: list[PacenoteEdit] = []
+
+
 class SideRoad(_Strict):
     """A side road at a junction, from the route file's sideRoads folder: points [lon, lat] from the junction to
     where the road is taped off (either way round: the end nearer the route is the junction)."""
@@ -230,6 +328,7 @@ class StageConfig(_Strict):
     terrain: TerrainConfig = TerrainConfig()
     centreline: CentrelineConfig = CentrelineConfig()  # stretches of the LiDAR centre line drawn by hand
     junctions: JunctionsConfig = JunctionsConfig()  # side roads at the junctions (route file's sideRoads folder)
+    pacenotes: PacenotesConfig = PacenotesConfig()  # the co-driver's calls changed by hand (the app's step 3)
     links: list[Link] = []  # reference pages, carried into the exports
     notes: str = ""  # free text about the real stage; never used for geometry
     export: ExportConfig = ExportConfig()
@@ -341,6 +440,43 @@ def stage_path(name: str) -> Path | None:
     return p if p.exists() and p.parent.name == "stages" and not p.name.startswith("_") else None
 
 
+PACENOTE_VERSION = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a named version: letters, digits, "_" and "-"
+
+
+def pacenotes_path(stage_id: str, name: str | None = None) -> Path:
+    """The stage's pace-note edits, beside its stage file: stages/<id>.pacenotes.json, the ones in use (the app's step
+    3 writes it), or a named version kept aside, stages/<id>.pacenotes.<name>.json."""
+    if name is None:
+        return STAGES_DIR / f"{stage_id}.pacenotes.json"
+    if not PACENOTE_VERSION.match(name):
+        raise StageError(f"pace-note version name {name!r}: letters, digits, _ and - only (40 at most)")
+    return STAGES_DIR / f"{stage_id}.pacenotes.{name}.json"
+
+
+def pacenotes_draft_path(stage_id: str) -> Path:
+    """The pace-note edits not saved yet (the app's step 3 writes each change here; Save turns them into a named
+    version and the ones in use): stages/<id>.pacenotes.~draft.json. The build does not read it."""
+    return STAGES_DIR / f"{stage_id}.pacenotes.~draft.json"
+
+
+def read_pacenotes_file(path: Path) -> dict | None:
+    """A pace-notes file (schema acrmg/pacenotes) as a dict, or None without that file."""
+    import json
+
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("schema") != "acrmg/pacenotes":
+        raise StageError(f"{path}: not a pace-notes file (schema acrmg/pacenotes)")
+    return data
+
+
+def read_pacenote_edits(stage_id: str, name: str | None = None) -> list[dict] | None:
+    """The edits of stages/<id>.pacenotes[.<name>].json, or None without that file."""
+    data = read_pacenotes_file(pacenotes_path(stage_id, name))
+    return None if data is None else data.get("edits", [])
+
+
 def list_stages() -> list[str]:
     return sorted(p.stem for p in STAGES_DIR.glob("*.toml") if not p.name.startswith("_"))
 
@@ -386,6 +522,12 @@ def load_stage(name: str) -> Stage:
     if not STAGE_ID.match(path.stem):
         raise StageError(f"stage id {path.stem!r} must match {STAGE_ID.pattern}")
     cfg = parse_stage(path.read_text(encoding="utf-8"), str(path))
+    side = read_pacenote_edits(path.stem)  # the pace-note edits beside the stage file take the place of its own
+    if side is not None:
+        try:
+            cfg = cfg.model_copy(update={"pacenotes": PacenotesConfig.model_validate({"edits": side})})
+        except ValidationError as e:
+            raise StageError(f"{pacenotes_path(path.stem)}: {e}") from None
     t = cfg.terrain
     # Envelope in the projected CRS (metres), expanded by the margin, then back to WGS84.
     fwd = Transformer.from_crs("EPSG:4326", t.crs, always_xy=True)

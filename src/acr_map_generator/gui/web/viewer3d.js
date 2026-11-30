@@ -1,6 +1,8 @@
 // The 3D view of a Stage IR (step 2, Show: 3D): the collision mesh (terrain and road, what the car drives on) with
 // the aerial imagery draped over it, the distant scenery, the centre line, gates, timing gates and steep stretches.
 // Orbit with the mouse, or drive along the centre line. Coordinates are the IR's: x east, y up, z south (metres).
+// Step 3 drives with the co-driver's calls: the corners on the road and as cards ahead (visual pace notes), read
+// aloud if wanted, at a speed the bends allow (auto).
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -8,6 +10,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 const SKY = 0xbfd4e6;
 const EYE = 1.4; // m above the road when driving
 const AHEAD = 18; // m the camera looks ahead when driving
+const LABEL_AHEAD = 350; // m: corner labels over the road show this far ahead
 
 const v3 = {
   box: null,
@@ -19,7 +22,9 @@ const v3 = {
   root: null, // this stage's objects
   scene3d: null,
   line: null, // { pts: Vector3[], s: number[] } the centre line with distances
-  drive: { on: false, playing: false, s: 0, speed: 60 }, // speed in km/h
+  drive: { on: false, playing: false, s: 0, speed: "auto", v: 0 }, // speed: km/h, or "auto" (the bends'); v: m/s now
+  profile: null, // auto: the speed the road allows at each centre-line point (m/s)
+  notes: { view: null, group: null, calls: [], groups: [], key: "", voice: false }, // the calls (step 3)
   last: 0,
   visible: false,
   loading: 0,
@@ -42,6 +47,8 @@ function init() {
   v3.scene.background = new THREE.Color(SKY);
   v3.scene.fog = new THREE.Fog(SKY, 3000, 9000);
   v3.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 20000);
+  v3.camera.layers.enable(2); // the labels over the road: not on the minimap (layer 1 is the minimap's own)
+  initMinimap();
   v3.scene.add(new THREE.HemisphereLight(0xffffff, 0x556655, 1.6));
   const sun = new THREE.DirectionalLight(0xffffff, 1.6);
   sun.position.set(-1, 2, -0.6);
@@ -51,6 +58,7 @@ function init() {
   v3.controls.maxPolarAngle = Math.PI * 0.495;
   v3.controls.screenSpacePanning = false;
   canvas.addEventListener("dblclick", (e) => focusAt(e));
+  canvas.addEventListener("click", (e) => pickCall(e));
   new ResizeObserver(resize).observe(v3.box);
   wireHud();
   requestAnimationFrame(tick);
@@ -113,6 +121,21 @@ async function show(keys) {
   });
   placeCamera(scs, groups);
   document.getElementById("v3-mode-drive").disabled = scs.length !== 1;
+  if (v3.line) {
+    v3.profile = speedProfile(v3.line);
+    // the start line: the drive begins there (the countdown too)
+    const st = scs[0].timing.find((t) => t.type === "start");
+    v3.startS = st ? project([(st.left[0] + st.right[0]) / 2, (st.left[2] + st.right[2]) / 2]) : null;
+    const fin = scs[0].timing.find((t) => t.type === "finish");
+    v3.finishS = fin ? project([(fin.left[0] + fin.right[0]) / 2, (fin.left[2] + fin.right[2]) / 2], v3.line.s[v3.line.s.length - 1], 400) : null;
+    v3.drive.s = v3.startS ?? 0;
+    const route = ribbon(0, v3.line.s[v3.line.s.length - 1], "#ffffff", 3.5, 2, 2.5);
+    route.material.opacity = 0.75;
+    route.layers.set(1);
+    route.renderOrder = 4;
+    v3.root.add(route);
+    applyNotes();
+  }
   const loader = new GLTFLoader();
   for (let i = 0; i < scs.length; i++) {
     const sc = scs[i];
@@ -191,6 +214,11 @@ function clear() {
   }
   v3.root = null;
   v3.line = null;
+  v3.profile = null;
+  v3.notes.group = null;
+  v3.notes.calls = [];
+  v3.notes.groups = [];
+  showCards();
   setDrive(false);
 }
 
@@ -266,6 +294,20 @@ function placeCamera(scs, groups) {
   v3.controls.update();
 }
 
+// driving, a click on a corner's label (or its strip on the road) hands the call to whoever listens (step 3 opens it
+// to change)
+function pickCall(e) {
+  if (!v3.drive.on || !v3.notes.group || !window.viewer3d.onCall) return;
+  const r = v3.renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  const ray = new THREE.Raycaster();
+  ray.layers.enable(2); // the labels
+  ray.setFromCamera(ndc, v3.camera);
+  const objs = v3.notes.group.children.filter((o) => o.userData.call && o.visible !== false && (o.isSprite || o.layers.isEnabled(0)));
+  const hit = ray.intersectObjects(objs, false)[0];
+  if (hit) window.viewer3d.onCall(hit.object.userData.call);
+}
+
 // a double click puts the orbit centre on the ground there
 function focusAt(e) {
   if (!v3.root || v3.drive.on) return;
@@ -279,6 +321,94 @@ function focusAt(e) {
   v3.controls.target.add(shift);
   v3.camera.position.add(shift.multiplyScalar(0.6));
   v3.controls.update();
+}
+
+// --- the minimap: the scene from above around the car, turning with it (the way ahead up), in a corner ---
+// R: half its width (m), changed with the mouse wheel over it (kept)
+const MM = { on: localStorage.getItem("acrmg.minimap") !== "0", R: +localStorage.getItem("acrmg.minimap.r") || 180, cam: null, car: null, size: 220 };
+const MM_R = [40, 1500]; // m: the closest and the widest
+function minimapZoom(factor) {
+  MM.R = Math.min(MM_R[1], Math.max(MM_R[0], MM.R * factor));
+  localStorage.setItem("acrmg.minimap.r", String(Math.round(MM.R)));
+  Object.assign(MM.cam, { left: -MM.R, right: MM.R, top: MM.R, bottom: -MM.R });
+  MM.cam.updateProjectionMatrix();
+  // the car's arrow keeps its size on the screen
+  if (MM.car) MM.car.scale.setScalar(MM.R / 180);
+}
+function initMinimap() {
+  MM.cam = new THREE.OrthographicCamera(-MM.R, MM.R, MM.R, -MM.R, 1, 6000);
+  MM.cam.layers.enable(1);
+  const tri = new THREE.Shape([new THREE.Vector2(0, 11), new THREE.Vector2(-7, -8), new THREE.Vector2(0, -4), new THREE.Vector2(7, -8)]);
+  const g = new THREE.ShapeGeometry(tri);
+  g.rotateX(-Math.PI / 2); // flat, the tip towards -z
+  // the car: a red arrow with a white edge, big enough to see at this scale
+  MM.car = new THREE.Group();
+  for (const [color, k, order] of [[0xffffff, 2.7, 10], [0xff2a2a, 2, 11]]) {
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, depthTest: false }));
+    m.scale.setScalar(k);
+    m.position.y = order - 10; // the red one over the white one
+    m.layers.set(1);
+    m.renderOrder = order;
+    MM.car.add(m);
+  }
+  v3.scene.add(MM.car);
+  minimapZoom(1);
+  document.getElementById("v3-minimap").addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      minimapZoom(e.deltaY > 0 ? 1.2 : 1 / 1.2);
+    },
+    { passive: false }
+  );
+  document.getElementById("v3-minimap").onclick = (e) => {
+    // a click goes there: the point under it, on the road near it
+    const r = e.currentTarget.getBoundingClientRect();
+    const ndc = new THREE.Vector3(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1, 0).unproject(MM.cam);
+    const s = project([ndc.x, ndc.z], v3.drive.s, MM.R * 1.6);
+    v3.drive.s = s;
+    v3.drive.v = 0;
+    placeDriver();
+    catchUp();
+  };
+}
+function drawMinimap() {
+  const s = v3.drive.s;
+  const p = pointAt(s);
+  const d = pointAt(s + 10).sub(pointAt(s - 10));
+  const len = Math.hypot(d.x, d.z) || 1;
+  const fx = d.x / len,
+    fz = d.z / len;
+  // the car low in the square: more of the way ahead shows
+  const cx = p.x + fx * MM.R * 0.45,
+    cz = p.z + fz * MM.R * 0.45;
+  MM.cam.position.set(cx, p.y + 2500, cz);
+  MM.cam.up.set(fx, 0, fz);
+  MM.cam.lookAt(cx, p.y, cz);
+  MM.car.position.set(p.x, p.y + 6, p.z);
+  MM.car.rotation.y = Math.atan2(-fx, -fz);
+  const r = v3.renderer;
+  const w = v3.box.clientWidth,
+    S = MM.size;
+  const x = w - S - 14,
+    y = 72; // from the bottom: above the bar
+  r.setScissorTest(true);
+  r.setScissor(x, y, S, S);
+  r.setViewport(x, y, S, S);
+  const fog = v3.scene.fog;
+  v3.scene.fog = null;
+  r.render(v3.scene, MM.cam);
+  v3.scene.fog = fog;
+  r.setScissorTest(false);
+  r.setViewport(0, 0, w, v3.box.clientHeight);
+}
+function showMinimap() {
+  const frame = document.getElementById("v3-minimap");
+  frame.hidden = !(v3.drive.on && MM.on);
+  frame.style.width = frame.style.height = `${MM.size}px`;
+  const b = document.getElementById("v3-mm");
+  b.classList.toggle("on", MM.on);
+  b.title = `The minimap (the way ahead up; the wheel zooms it, a click on it goes there): ${MM.on ? "on" : "off"}`;
 }
 
 // --- driving along the centre line ---
@@ -296,16 +426,31 @@ function placeDriver() {
   v3.camera.position.copy(p);
   v3.camera.lookAt(q);
   document.getElementById("v3-pos").value = Math.round(v3.drive.s);
-  document.getElementById("v3-km").textContent = `${(v3.drive.s / 1000).toFixed(2)} km`;
+  const kmh = v3.drive.playing ? ` · ${Math.round(v3.drive.v * 3.6)} km/h` : "";
+  const total = v3.line.s[v3.line.s.length - 1] / 1000;
+  document.getElementById("v3-km").textContent = `${(v3.drive.s / 1000).toFixed(2)} / ${total.toFixed(2)} km${kmh}`;
+  // the labels of the corners ahead along the road (25 .. LABEL_AHEAD m): close by one would fill the view, the ones
+  // further on or passed are clutter
+  if (v3.notes.group)
+    for (const o of v3.notes.group.children) {
+      if (!o.isSprite) continue;
+      const d = o.userData.s - v3.drive.s;
+      o.visible = d > 25 && d < LABEL_AHEAD;
+    }
+  showCards();
 }
 function setDrive(on) {
   v3.drive.on = on && !!v3.line;
   if (v3.controls) v3.controls.enabled = !v3.drive.on;
   document.getElementById("v3-mode-orbit").classList.toggle("on", !v3.drive.on);
   document.getElementById("v3-mode-drive").classList.toggle("on", v3.drive.on);
-  document.getElementById("v3-drive").hidden = !v3.drive.on;
+  document.getElementById("v3-bar").hidden = !v3.drive.on;
+  showMinimap();
   if (v3.drive.on) placeDriver();
   else {
+    if (v3.count) stopCountdown();
+    showCards();
+    if (v3.notes.group) for (const o of v3.notes.group.children) if (o.isSprite) o.visible = true;
     setPlaying(false);
     if (v3.line && v3.controls) {
       v3.controls.target.copy(pointAt(v3.drive.s));
@@ -314,9 +459,543 @@ function setDrive(on) {
     }
   }
 }
+// Play: from the start line, a countdown first if wanted (3, 2, 1, GO); Pause during it stops it
+const COUNT_KEY = "acrmg.countdown";
+function togglePlay() {
+  if (v3.count) return stopCountdown();
+  if (v3.drive.playing) return setPlaying(false);
+  // on the start line, or before it (the stage's start, the run-up): to the line, count down, go
+  const atStart = v3.startS != null && v3.drive.s <= v3.startS + 5;
+  if (atStart && localStorage.getItem(COUNT_KEY) !== "0") return startCountdown();
+  setPlaying(true);
+}
+function startCountdown() {
+  const box = document.getElementById("v3-count");
+  v3.drive.s = v3.startS;
+  v3.drive.v = 0;
+  placeDriver();
+  v3.count = -1; // counting (the timer follows)
+  playIcon();
+  const steps = ["3", "2", "1", "GO"];
+  let k = 0;
+  const show = () => {
+    const t = steps[k];
+    box.textContent = t;
+    box.className = t === "GO" ? "go" : "";
+    box.hidden = false;
+    // the game's co-driver says only the go (its countdown recording is a longer one)
+    if (v3.notes.voice) say(t === "GO" ? "go" : t, t === "GO" ? ["EventCountdownGo"] : []);
+    if (t === "GO") {
+      setTimeout(() => box.className === "go" && (box.hidden = true), 800);
+      v3.count = null;
+      setPlaying(true);
+      return;
+    }
+    k++;
+    v3.count = setTimeout(show, 1000);
+  };
+  show();
+}
+// over the finish line: FINISH on the screen, and the co-driver's "stop at the marshal"
+function finished() {
+  const box = document.getElementById("v3-count");
+  box.textContent = "FINISH";
+  box.className = "finish";
+  box.hidden = false;
+  setTimeout(() => box.className === "finish" && (box.hidden = true), 2500);
+  if (v3.notes.voice) say("Stop at the marshal", ["StopAtMarshals"]);
+}
+function stopCountdown() {
+  clearTimeout(v3.count);
+  v3.count = null;
+  document.getElementById("v3-count").hidden = true;
+  setPlaying(false);
+}
+
+
 function setPlaying(on) {
   v3.drive.playing = on;
-  document.getElementById("v3-play").textContent = on ? "Pause" : "Play";
+  playIcon();
+  if (!on) return hush();
+  v3.drive.v = 0;
+  v3.notes.spoken = null;
+  catchUp(); // the call ahead, if its read point is behind the car
+}
+
+// --- the speed the road allows (auto): from the bends' radius, braking before them and pulling away after ---
+const A_LAT = 6.5; // m/s² in a bend
+const A_BRAKE = 7; // m/s²
+const A_GO = 3.2; // m/s²
+const V_TOP = 150 / 3.6;
+function speedProfile({ pts, s }) {
+  const n = pts.length;
+  const v = new Float64Array(n).fill(V_TOP);
+  const k = 2; // the bend over the points either side (~ 20 m)
+  for (let i = k; i < n - k; i++) {
+    const a = pts[i - k],
+      b = pts[i],
+      c = pts[i + k];
+    const ab = Math.hypot(b.x - a.x, b.z - a.z),
+      bc = Math.hypot(c.x - b.x, c.z - b.z),
+      ca = Math.hypot(a.x - c.x, a.z - c.z);
+    const cross = Math.abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x));
+    const r = cross > 1e-6 ? (ab * bc * ca) / (2 * cross) : Infinity;
+    v[i] = Math.min(V_TOP, Math.sqrt(A_LAT * r));
+  }
+  for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * A_BRAKE * (s[i + 1] - s[i])));
+  v[0] = Math.min(v[0], 8);
+  for (let i = 1; i < n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * A_GO * (s[i] - s[i - 1])));
+  return v;
+}
+function speedAt(s) {
+  const d = v3.line.s;
+  let i = d.findIndex((x) => x >= s);
+  if (i <= 0) return v3.profile[0];
+  const t = (s - d[i - 1]) / (d[i] - d[i - 1] || 1);
+  return v3.profile[i - 1] + (v3.profile[i] - v3.profile[i - 1]) * t;
+}
+
+// --- the co-driver's calls (step 3): pacenote_view() with the places in the IR frame (x, z) ---
+const SEV_COLORS = {
+  1: "#d32f2f", 2: "#f4511e", 3: "#fb8c00", 4: "#fdd835", 5: "#9ccc65", 6: "#43a047",
+  flat: "#2e7d32", kink: "#26a69a", square: "#5e35b1", hairpin: "#8e24aa", acute_hairpin: "#6a1b9a", open_hairpin: "#ba68c8",
+  sudden: "#c62828", kinks: "#00897b", kinks_starting: "#00897b", left_right: "#0277bd", right_left: "#0277bd", chicane: "#0277bd", chicane_entry: "#0277bd",
+};
+// the arrow's turn, degrees
+const SEV_TURN = { 6: 18, 5: 32, 4: 50, 3: 70, 2: 95, 1: 120, flat: 8, kink: 25, square: 90, hairpin: 165, acute_hairpin: 175, open_hairpin: 140, sudden: 80, kinks: 20, kinks_starting: 20, chicane: 45, chicane_entry: 45, left_right: 30, right_left: 30 };
+// the grades as the calls carry them (pacenote_view: value -> [label, spoken "two {dir}", token, has a side])
+const gradeOf = (s) => (v3.notes.view && v3.notes.view.grades && v3.notes.view.grades[s]) || [s, `${s} {dir}`, "", true];
+const PM = { plus: ["+", "plus"], minus: ["-", "minus"] };
+const pmOf = (c) => (c.modifiers || []).find((m) => PM[m]);
+// the modifiers after the grade and its plus / minus (length, change, cut): [label, spoken, game tokens] each
+const modsAfter = (c) =>
+  (c.modifiers || []).filter((m) => !PM[m]).map((m) => (v3.notes.view && v3.notes.view.mods && v3.notes.view.mods[m]) || [m, m, [m]]);
+const cutOf = (c) => {
+  const cuts = (v3.notes.view && v3.notes.view.cuts) || {};
+  const k = (c.modifiers || []).find((m) => cuts[m]);
+  return k ? cuts[k] : null; // [label, spoken, game token]
+};
+// "2R-", "KinkL", "Kinks": the grade first, then the side, then plus / minus
+const gradeLabel = (c) => {
+  const g = gradeOf(c.severity);
+  return `${g[0]}${g[3] ? (c.direction === "left" ? "L" : "R") : ""}${pmOf(c) ? PM[pmOf(c)][0] : ""}`;
+};
+const isTurn = (w) => !!(v3.notes.view && v3.notes.view.words && (v3.notes.view.words.TurnDetails || []).includes(w));
+const turnWords = (c) => (c.extras || []).filter(isTurn);
+const restWords = (c) => (c.extras || []).filter((w) => !isTurn(w));
+const sevText = (c) => `${gradeOf(c.severity)[0]}${pmOf(c) ? PM[pmOf(c)][0] : ""}`;
+const words = (w) => w.replace(/([a-z])([A-Z0-9])/g, "$1 $2").toLowerCase();
+
+// the distance along the drive's line of a point (x, z): its nearest point, or with a hint (the distance it should be
+// near) the nearest within win m of it: at a hairpin the other leg of the road is as near
+function project([x, z], hint = null, win = 60) {
+  const { pts, s } = v3.line;
+  let best = hint ?? 0,
+    bd = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    if (hint != null && (s[i] < hint - win || s[i - 1] > hint + win)) continue;
+    const a = pts[i - 1],
+      b = pts[i];
+    const dx = b.x - a.x,
+      dz = b.z - a.z;
+    const L2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2));
+    const d = (a.x + t * dx - x) ** 2 + (a.z + t * dz - z) ** 2;
+    if (d < bd) [bd, best] = [d, s[i - 1] + t * (s[i] - s[i - 1])];
+  }
+  return best;
+}
+
+function setNotes(view) {
+  v3.notes.view = view;
+  applyNotes();
+}
+
+function applyNotes() {
+  const N = v3.notes;
+  if (N.group) {
+    N.group.parent && N.group.parent.remove(N.group);
+    N.group.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) {
+        if (o.material.map) o.material.map.dispose();
+        o.material.dispose();
+      }
+    });
+  }
+  N.group = null;
+  N.calls = [];
+  N.groups = [];
+  N.key = "";
+  const view = N.view;
+  if (!view || !view.calls || !v3.line || !v3.root || !(view.line_xz || []).length) return showCards();
+  N.group = new THREE.Group();
+  v3.root.add(N.group);
+  // the calls' distances are along the line they come from (a point every 4 m in line_xz); the drive's line may start
+  // elsewhere: the shift between the two, from points of the line (the median: hairpins and loops do not count)
+  const lx = view.line_xz;
+  const shifts = [];
+  for (let k = 0; k < lx.length; k += 10) shifts.push(project(lx[k]) - 4 * k);
+  shifts.sort((a, b) => a - b);
+  const shift = shifts[Math.floor(shifts.length / 2)] || 0;
+  const near = (xz, m) => project(xz, m != null ? m + shift : null);
+  for (const c of view.calls) {
+    const x = { c, read: c.read_xz ? near(c.read_xz, c.gate_distance) : null };
+    if (c.kind === "corner" && c.coords_xz && c.coords_xz.length) {
+      x.s0 = near(c.coords_xz[0], c.s0_m);
+      x.s1 = near(c.coords_xz[c.coords_xz.length - 1], c.s1_m);
+      if (x.s1 < x.s0) [x.s0, x.s1] = [x.s1, x.s0];
+      const strip = ribbon(x.s0, x.s1, SEV_COLORS[c.severity] || "#90a4ae");
+      strip.userData.call = c;
+      N.group.add(strip);
+      const wide = ribbon(x.s0, x.s1, SEV_COLORS[c.severity] || "#90a4ae", 5, 2, 3); // on the minimap
+      wide.layers.set(1);
+      wide.renderOrder = 5;
+      N.group.add(wide);
+      const label = sprite(`${gradeLabel(c)}${cutOf(c) ? " " + cutOf(c)[0] : ""}`, SEV_COLORS[c.severity]);
+      label.position.copy(pointAt(x.s0)).add(new THREE.Vector3(0, 3.2, 0));
+      label.userData.s = x.s0;
+      label.userData.call = c;
+      label.layers.set(2);
+      N.group.add(label);
+    }
+    N.calls.push(x);
+  }
+  // one call (number) is read at once: its corners and words, at the first one's read point
+  const byCall = new Map();
+  for (const x of N.calls) byCall.set(x.c.call, [...(byCall.get(x.c.call) || []), x]);
+  N.groups = [...byCall.values()].map((xs) => {
+    const corner = xs.find((x) => x.s0 != null);
+    const read = xs.find((x) => x.read != null);
+    const at = corner ? corner.s0 : read ? read.read : 0;
+    return { xs, at, read: read ? Math.min(read.read, at) : at, end: Math.max(...xs.map((x) => x.s1 ?? x.read ?? at)) };
+  });
+  N.groups.sort((a, b) => a.at - b.at);
+  showCards();
+}
+
+// a strip on the road over a corner, in its grade's colour
+function ribbon(s0, s1, color, W = 0.7, step = 1, lift = 0.12) {
+  const pos = [];
+  const idx = [];
+  for (let s = s0, k = 0; s <= s1 + 0.01; s += step, k++) {
+    const p = pointAt(s);
+    const d = pointAt(s + 0.5).sub(pointAt(s - 0.5));
+    const len = Math.hypot(d.x, d.z) || 1;
+    const nx = -d.z / len,
+      nz = d.x / len;
+    pos.push(p.x + nx * W, p.y + lift, p.z + nz * W, p.x - nx * W, p.y + lift, p.z - nz * W);
+    if (k) idx.push(2 * k - 2, 2 * k - 1, 2 * k, 2 * k - 1, 2 * k + 1, 2 * k);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, depthWrite: false });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
+// a label over the road where a corner starts
+function sprite(text, color) {
+  const cv = document.createElement("canvas");
+  cv.width = 256;
+  cv.height = 128;
+  const x = cv.getContext("2d");
+  x.fillStyle = "rgba(20,24,28,0.82)";
+  x.beginPath();
+  x.roundRect(8, 8, 240, 112, 22);
+  x.fill();
+  x.fillStyle = color || "#fff";
+  x.fillRect(8, 104, 240, 16);
+  x.fillStyle = "#fff";
+  x.font = "bold 72px sans-serif";
+  x.textAlign = "center";
+  x.textBaseline = "middle";
+  x.fillText(text, 128, 58);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex })); // hidden behind the terrain, as the road is
+  s.scale.set(3.2, 1.6, 1);
+  s.renderOrder = 3;
+  return s;
+}
+
+// a roadbook arrow (SVG): up the stem, then turning left or right by the grade
+function arrow(dir, sev) {
+  const deg = SEV_TURN[sev] ?? 60;
+  const th = (deg * Math.PI) / 180;
+  const sg = dir === "left" ? -1 : 1;
+  const R = 15,
+    y0 = 54; // the stem goes up to y0, then turns on a circle of radius R by th
+  const ax = 50 + sg * R * (1 - Math.cos(th)),
+    ay = y0 - R * Math.sin(th);
+  const ux = sg * Math.sin(th),
+    uy = -Math.cos(th); // the way out
+  const lead = deg > 120 ? 14 : 20;
+  const ex = ax + ux * lead,
+    ey = ay + uy * lead;
+  const px = -uy,
+    py = ux;
+  const f = (v) => v.toFixed(1);
+  const tip = [ex + ux * 11, ey + uy * 11],
+    l = [ex + px * 9, ey + py * 9],
+    r = [ex - px * 9, ey - py * 9];
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.innerHTML =
+    `<circle cx="50" cy="90" r="5" fill="currentColor"/>` +
+    `<path d="M50 88 L50 ${y0} A${R} ${R} 0 0 ${sg > 0 ? 1 : 0} ${f(ax)} ${f(ay)} L${f(ex)} ${f(ey)}" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>` +
+    `<path d="M${tip.map(f).join(" ")} L${l.map(f).join(" ")} L${r.map(f).join(" ")} Z" fill="currentColor"/>`;
+  return svg;
+}
+
+// the cards of the next calls, over the road (visual pace notes); the one being read is lit
+function showCards() {
+  const box = document.getElementById("v3-notes");
+  if (!box) return;
+  const N = v3.notes;
+  if (!v3.drive.on || !N.groups.length) {
+    box.hidden = true;
+    N.key = "";
+    N.shown = null;
+    return;
+  }
+  const s = v3.drive.s;
+  // the call just passed stays on the left, faded (a right-click still opens it), then the next three
+  const upcoming = N.groups.filter((g) => g.end > s - 2).slice(0, 3);
+  const past = N.groups.filter((g) => g.end <= s - 2).pop();
+  const next = past ? [past, ...upcoming] : upcoming;
+  const key = next.map((g) => g.at).join(",");
+  if (key !== N.key) {
+    // one call passed: the row slides one card to the left (by the width of the card that goes)
+    const passed = N.shown && N.shown.length && past && N.shown.includes(past) && N.shown[0] !== past;
+    const gone = passed && box.firstElementChild ? box.firstElementChild.getBoundingClientRect().width + 10 : 0;
+    N.key = key;
+    N.shown = next;
+    box.replaceChildren(
+      ...next.map((g) => {
+        const card = el("div", { className: "v3-card", title: "Right-click a corner to change it" });
+        // a right-click on a corner opens it to change (on the card elsewhere: its first corner)
+        const open = (c) => (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (window.viewer3d.onCall) window.viewer3d.onCall(c);
+        };
+        const first = g.xs.find((x) => x.c.kind === "corner");
+        if (first) card.oncontextmenu = open(first.c);
+        g.xs.forEach(({ c }, i) => {
+          if (c.kind === "corner") {
+            if (c.link) card.append(el("div", { className: "v3-words", textContent: c.link }));
+            if (c.pre && c.pre.length) card.append(el("div", { className: "v3-words pre", textContent: c.pre.map(words).join(" · ") }));
+            const a = el("div", { className: "v3-call" });
+            a.style.color = SEV_COLORS[c.severity] || "#fff";
+            a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), el("b", { textContent: sevText(c) }));
+            a.oncontextmenu = open(c);
+            card.append(a);
+            const extra = [...modsAfter(c).map((m) => m[1]), ...[...turnWords(c), ...restWords(c)].map(words)];
+            if (extra.length) card.append(el("div", { className: "v3-words", textContent: extra.join(" · ") }));
+          } else if (c.kind === "distance") card.append(el("div", { className: "v3-dist", textContent: `${c.distance_call_m}` }));
+          else card.append(el("div", { className: "v3-dist", textContent: "FINISH" }));
+        });
+        card.append(el("div", { className: "v3-m" }));
+        return card;
+      })
+    );
+    if (gone) box.animate([{ transform: `translateX(calc(-50% + ${gone}px))` }, { transform: "translateX(-50%)" }], { duration: 380, easing: "ease-out" });
+  }
+  box.hidden = !next.length;
+  [...box.children].forEach((card, i) => {
+    const g = next[i];
+    const d = g.at - s;
+    const isPast = g === past;
+    card.classList.toggle("past", isPast);
+    card.classList.toggle("next", g === upcoming[0]);
+    card.classList.toggle("now", !isPast && g === upcoming[0] && s >= g.read); // the call being read
+    card.lastChild.textContent = isPast ? "passed" : d > 0 ? `${Math.round(d)} m` : "now";
+  });
+}
+
+// the co-driver's voice: each call read where the game reads it (speech of the system)
+// after a jump (← →, the slider) or on Play: the call whose read point the car is past but whose corner it has not
+// reached yet is read then (it was jumped over), once
+function catchUp() {
+  if (!v3.drive.playing) return;
+  const s = v3.drive.s;
+  const g = v3.notes.groups.filter((g) => g.read <= s && s < g.at).pop();
+  if (g && g !== v3.notes.spoken) {
+    hush();
+    speak(g);
+  }
+}
+function speak(g) {
+  v3.notes.spoken = g;
+  if (!v3.notes.voice) return;
+  const parts = [],
+    tokens = [];
+  g.xs.forEach(({ c }, i) => {
+    if (c.kind === "corner") {
+      if (c.link) parts.push(c.link), tokens.push(c.link === "into" ? "Into" : "And"); // as the builder links them
+      parts.push(...(c.pre || []).map(words)), tokens.push(...(c.pre || [])); // caution, brake: before the corner
+      const gr = gradeOf(c.severity);
+      parts.push(gr[1].replace("{dir}", c.direction)); // as the game says it: "two right", "kinks"
+      tokens.push((gr[2] || `{Dir}${c.severity}`).replace("{Dir}", c.direction === "left" ? "Left" : "Right"));
+      if (pmOf(c)) parts.push(PM[pmOf(c)][1]), tokens.push(pmOf(c) === "plus" ? "Plus" : "Minus");
+      for (const [, spoken, toks] of modsAfter(c)) parts.push(spoken), tokens.push(...toks); // length, change, cut
+      parts.push(...turnWords(c).map(words)), tokens.push(...turnWords(c)); // then the rest
+      parts.push(...restWords(c).map(words)), tokens.push(...restWords(c));
+    } else if (c.kind === "distance") parts.push(`${c.distance_call_m}`), tokens.push(distToken(c.distance_call_m));
+    else parts.push("finish"), tokens.push("Finish");
+  });
+  say(parts.join(", "), tokens);
+}
+
+// --- the game's own co-driver (clips extracted from the user's install: acr-map-generator codriver-voice) ---
+// A call is the game's tokens; the recordings are per token, and per common pair ("Into-Right2", "Right2-DontCut"),
+// each by its place in the sentence (Any alone, else Start, Mid, End) in a few takes. Pairs first, then single
+// tokens; a token with no recording is skipped.
+const ACR = { voices: {}, queue: [], playing: null };
+const DISTS = [40, 50, 60, 70, 80, 90, 100, 130, 150, 170, 200, 250, 300, 350, 400];
+function distToken(m) {
+  const d = DISTS.reduce((a, b) => (Math.abs(b - m) < Math.abs(a - m) ? b : a));
+  return `Dist${d}`;
+}
+function acrClips(voice, tokens) {
+  const v = ACR.voices[voice];
+  if (!v) return [];
+  const has = (name) => v.lower[name.toLowerCase()];
+  const seq = [];
+  for (let i = 0; i < tokens.length; ) {
+    const pair = i + 1 < tokens.length && has(`${tokens[i]}-${tokens[i + 1]}`);
+    if (pair) {
+      seq.push(pair);
+      i += 2;
+      continue;
+    }
+    if (has(tokens[i])) seq.push(has(tokens[i]));
+    i++;
+  }
+  return seq.map((name, k) => {
+    const pos = seq.length === 1 ? "Any" : k === 0 ? "Start" : k === seq.length - 1 ? "End" : "Mid";
+    // a place with no recording: the nearest that sounds right there (not an ending at the start)
+    const order = { Any: ["Any", "End", "Start", "Mid"], Start: ["Start", "Any", "Mid", "End"], Mid: ["Mid", "Any", "Start", "End"], End: ["End", "Any", "Mid", "Start"] }[pos];
+    const takes = v.clips[name][order.find((o) => v.clips[name][o])];
+    return v.url + takes[Math.floor(Math.random() * takes.length)];
+  });
+}
+// one after the other; a new call waits for the one being read (as the game does)
+function acrPlay(urls) {
+  ACR.queue.push(...urls.map((u) => Object.assign(new Audio(u), { preload: "auto" })));
+  if (!ACR.playing) acrNext();
+}
+function acrNext() {
+  const a = ACR.queue.shift();
+  ACR.playing = a || null;
+  if (!a) return;
+  a.onended = a.onerror = () => acrNext();
+  a.play().catch(() => acrNext());
+}
+function acrHush() {
+  ACR.queue = [];
+  if (ACR.playing) ACR.playing.pause();
+  ACR.playing = null;
+}
+async function loadAcrVoices() {
+  const api = window.pywebview && window.pywebview.api;
+  if (!api || !api.codriver_voices) return [];
+  try {
+    const r = await api.codriver_voices();
+    for (const v of r.voices || []) {
+      const lower = {};
+      for (const name of Object.keys(v.clips)) lower[name.toLowerCase()] = name;
+      ACR.voices[v.voice] = { url: v.url, clips: v.clips, lower };
+    }
+    return r.voices || [];
+  } catch (_) {
+    return [];
+  }
+}
+// the co-driver's voice: one of the system's (through the app, "app:<name>") or of the page ("page:<name>"); the
+// choice is kept. Without a choice: the app's English voice, else the page's (British first)
+let pageSpeech = false; // the app could not speak: the page does
+const liveSpeech = new Set();
+const VOICE_KEY = "acrmg.voice";
+async function fillVoices() {
+  const pick = document.getElementById("v3-voice-pick");
+  const api = window.pywebview && window.pywebview.api;
+  let app = [];
+  try {
+    app = api && api.voices ? (await api.voices()).voices || [] : [];
+  } catch (_) {}
+  const page = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  const acr = await loadAcrVoices();
+  const saved = localStorage.getItem(VOICE_KEY) || "";
+  const opt = (value, text, title) => el("option", { value, textContent: text, title, selected: value === saved });
+  // short names: "Hazel (GB)"; a voice both have is listed once (the app's)
+  const short = (name) => name.replace(/^Microsoft /, "").replace(/ (Desktop|Online.*)$/, "").replace(/ - .*$/, "");
+  const region = (lang) => (lang.split("-")[1] || lang).toUpperCase();
+  const seen = new Set(app.map((v) => short(v.name)));
+  const game = el("optgroup", { label: acr.length ? "the game's co-driver" : "the game's co-driver: acr-map-generator codriver-voice" });
+  game.append(...acr.map((v) => opt(`acr:${v.voice}`, `ACR ${v.voice.replace("voice", "")}`, `Assetto Corsa Rally's co-driver (${v.voice}), from your install`)));
+  pick.replaceChildren(
+    game,
+    opt("", "default"),
+    ...app.filter((v) => /^en/.test(v.lang)).map((v) => opt(`app:${v.name}`, `${short(v.name)} (${region(v.lang)})`, v.name)),
+    ...page
+      .filter((v) => /^en/.test(v.lang) && !seen.has(short(v.name)))
+      .map((v) => opt(`page:${v.name}`, `${short(v.name)} (${region(v.lang)})`, `${v.name} (the page's voice)`))
+  );
+}
+// text for the system's voice; tokens (the game's), when the game's co-driver is chosen and has recordings for them
+async function say(text, tokens = null) {
+  const choice = localStorage.getItem(VOICE_KEY) || "";
+  if (choice.startsWith("acr:") && tokens) {
+    const urls = acrClips(choice.slice(4), tokens);
+    if (urls.length) acrPlay(urls);
+    return; // the game's co-driver only: a token with no recording stays silent
+  }
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.speak && !choice.startsWith("page:") && !(pageSpeech && !choice)) {
+    try {
+      const r = await api.speak(text, choice.startsWith("app:") ? choice.slice(4) : null);
+      if (r && r.ok) return;
+      console.warn(r && r.error);
+    } catch (e) {
+      console.warn(e);
+    }
+    pageSpeech = true;
+  }
+  if (!window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text);
+  const vs = speechSynthesis.getVoices();
+  u.voice =
+    (choice.startsWith("page:") && vs.find((v) => v.name === choice.slice(5))) || vs.find((v) => v.lang === "en-GB") || vs.find((v) => v.lang.startsWith("en")) || null;
+  u.lang = u.voice ? u.voice.lang : "en-US";
+  u.rate = 1.2;
+  // kept until read: Chromium drops an utterance nothing refers to any more, mid-sentence
+  liveSpeech.add(u);
+  u.onend = u.onerror = () => liveSpeech.delete(u);
+  speechSynthesis.speak(u);
+}
+function hush() {
+  acrHush();
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.stop_speaking) api.stop_speaking().catch(() => {});
+  if (window.speechSynthesis) speechSynthesis.cancel();
+}
+
+// where the car is: its distance and point (x, z), and the call there (Recce): a corner it is in, or the next one
+// starting within 60 m
+function here() {
+  if (!v3.line) return null;
+  const s = v3.drive.s;
+  const p = pointAt(s);
+  const corners = v3.notes.calls.filter((x) => x.s0 != null);
+  const inside = corners.find((x) => x.s0 - 5 <= s && s <= x.s1 + 5);
+  const ahead = corners.filter((x) => x.s0 > s && x.s0 - s < 60).sort((a, b) => a.s0 - b.s0)[0];
+  const call = inside || ahead;
+  return { s, xz: [p.x, p.z], call: call ? call.c : null };
 }
 
 function tick(t) {
@@ -325,8 +1004,18 @@ function tick(t) {
   v3.last = t;
   if (!v3.visible) return;
   if (v3.drive.on && v3.drive.playing && v3.line) {
-    v3.drive.s += ((v3.drive.speed * 1000) / 3600) * dt;
     const end = v3.line.s[v3.line.s.length - 1];
+    let want = v3.drive.speed === "auto" && v3.profile ? speedAt(v3.drive.s) : (+v3.drive.speed * 1000) / 3600;
+    // past the finish line: slow down to a stop at the end of the road (the stop control)
+    if (v3.finishS != null && v3.drive.s > v3.finishS) want = Math.min(want, Math.sqrt(2 * 3 * Math.max(0, end - 3 - v3.drive.s)));
+    const dv = want - v3.drive.v; // towards it, as a car would
+    v3.drive.v += Math.max(-A_BRAKE * dt, Math.min(A_GO * 1.5 * dt, dv));
+    if (v3.drive.speed === "auto") v3.drive.v = Math.min(v3.drive.v, want + 0.5);
+    const before = v3.drive.s;
+    v3.drive.s += Math.max(0.5, v3.drive.v) * dt;
+    for (const g of v3.notes.groups) if (g.read > before && g.read <= v3.drive.s) speak(g);
+    if (v3.finishS != null && before < v3.finishS && v3.drive.s >= v3.finishS) finished();
+    if (v3.drive.s >= end - 3 && v3.drive.v < 1) v3.drive.s = end; // stopped at the stop control
     if (v3.drive.s >= end) {
       v3.drive.s = end;
       setPlaying(false);
@@ -334,23 +1023,126 @@ function tick(t) {
     placeDriver();
   } else if (!v3.drive.on) v3.controls.update();
   v3.renderer.render(v3.scene, v3.camera);
+  if (v3.drive.on && MM.on && v3.line) drawMinimap();
+}
+
+// the bar's icons (24 px, stroke in the text colour)
+const ICONS = {
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z" fill="currentColor"/></svg>',
+  stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg>',
+  start: '<svg viewBox="0 0 24 24"><path d="M5 4.5h2.5v15H5zM19.5 4.5v15L9 12z" fill="currentColor"/></svg>',
+  countdown:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M9.5 2.5h5M18.5 6l1.5-1.5"/></svg>',
+  voice:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 9.5h3.5l5-4v13l-5-4H3.5z" fill="currentColor" stroke="none"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>',
+  mute:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 9.5h3.5l5-4v13l-5-4H3.5z" fill="currentColor" stroke="none"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg>',
+  minimap:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M12 7.5l3.5 8-3.5-2-3.5 2z" fill="currentColor" stroke="none"/></svg>',
+  recce:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z"/><path d="M14 7l3.5 3.5"/></svg>',
+};
+function icon(id, name) {
+  document.getElementById(id).innerHTML = ICONS[name];
+}
+function playIcon() {
+  icon("v3-play", v3.count ? "stop" : v3.drive.playing ? "pause" : "play");
+  document.getElementById("v3-play").title = v3.count ? "Stop the countdown (Space)" : v3.drive.playing ? "Pause (Space)" : "Play (Space)";
 }
 
 function wireHud() {
-  document.getElementById("v3-mode-orbit").onclick = () => setDrive(false);
-  document.getElementById("v3-mode-drive").onclick = () => setDrive(true);
-  document.getElementById("v3-play").onclick = () => setPlaying(!v3.drive.playing);
-  document.getElementById("v3-speed").onchange = (e) => (v3.drive.speed = +e.target.value);
-  document.getElementById("v3-pos").oninput = (e) => {
-    v3.drive.s = +e.target.value;
+  icon("v3-start", "start");
+  icon("v3-countdown", "countdown");
+  icon("v3-recce", "recce");
+  icon("v3-mm", "minimap");
+  document.getElementById("v3-mm").onclick = () => {
+    MM.on = !MM.on;
+    localStorage.setItem("acrmg.minimap", MM.on ? "1" : "0");
+    showMinimap();
+  };
+  playIcon();
+  document.getElementById("v3-start").onclick = () => {
+    if (v3.count) stopCountdown();
+    setPlaying(false);
+    v3.drive.s = v3.startS ?? 0;
+    v3.drive.v = 0;
     if (v3.drive.on) placeDriver();
   };
+  document.getElementById("v3-mode-orbit").onclick = () => setDrive(false);
+  document.getElementById("v3-mode-drive").onclick = () => setDrive(true);
+  document.getElementById("v3-play").onclick = () => togglePlay();
+  const cd = document.getElementById("v3-countdown");
+  const cdShow = () => {
+    const on = localStorage.getItem(COUNT_KEY) !== "0";
+    cd.classList.toggle("on", on);
+    cd.title = `Countdown from the start line (3, 2, 1, GO): ${on ? "on" : "off"}`;
+  };
+  cdShow();
+  cd.onclick = () => {
+    localStorage.setItem(COUNT_KEY, localStorage.getItem(COUNT_KEY) === "0" ? "1" : "0");
+    cdShow();
+  };
+  document.getElementById("v3-speed").onchange = (e) => (v3.drive.speed = e.target.value === "auto" ? "auto" : +e.target.value);
+  document.getElementById("v3-pos").oninput = (e) => {
+    v3.drive.s = +e.target.value;
+    v3.drive.v = 0;
+    if (v3.drive.on) placeDriver();
+  };
+  document.getElementById("v3-pos").onchange = () => catchUp(); // let go of the slider
+  const voice = document.getElementById("v3-voice");
+  const pick = document.getElementById("v3-voice-pick");
+  const voiceShow = () => {
+    icon("v3-voice", v3.notes.voice ? "voice" : "mute");
+    voice.classList.toggle("on", v3.notes.voice);
+    voice.title = `The co-driver's voice: ${v3.notes.voice ? "on" : "off"}`;
+    pick.hidden = !v3.notes.voice;
+  };
+  voiceShow();
+  voice.onclick = () => {
+    v3.notes.voice = !v3.notes.voice;
+    voiceShow();
+    if (v3.notes.voice) fillVoices().then(() => say("voice on", ["Left4", "DontCut"]));
+    else hush();
+  };
+  pick.onchange = () => {
+    localStorage.setItem(VOICE_KEY, pick.value);
+    hush();
+    say("four left, don't cut", ["Left4", "DontCut"]);
+  };
+  if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => v3.notes.voice && fillVoices();
+}
+
+// a jump along the stage (← →)
+// to the road nearest a point (x, z), stopped there
+function goTo(xz) {
+  if (!v3.line) return;
+  if (v3.count) stopCountdown();
+  setPlaying(false);
+  v3.drive.s = project(xz);
+  v3.drive.v = 0;
+  if (v3.drive.on) placeDriver();
+}
+
+function step(d) {
+  if (!v3.line) return;
+  v3.drive.s = Math.max(0, Math.min(v3.line.s[v3.line.s.length - 1], v3.drive.s + d));
+  v3.drive.v = 0;
+  if (v3.drive.on) placeDriver();
+  catchUp();
 }
 
 window.viewer3d = {
   show,
   hide,
+  drive: (on) => setDrive(on),
+  play: (on) => setPlaying(on),
+  setNotes,
+  here,
+  step,
+  goTo,
   clear: () => ((v3.key = null), clear()),
-  space: () => (v3.drive.on ? setPlaying(!v3.drive.playing) : setDrive(true)),
+  space: () => (v3.drive.on ? togglePlay() : setDrive(true)),
   state: v3, // for checks
+  acr: { voices: ACR.voices, clips: acrClips }, // for checks
 };

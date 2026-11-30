@@ -483,19 +483,15 @@ def ir_view(stage_id: str, variant: str | None = None) -> dict:
     for x in steep:
         x["coords"] = along(x["from"], x["to"])
 
-    # pacenote calls: the tokens of one call read together ("4 right 110")
+    # pacenote calls: the tokens of one call read together ("4R DC 110"), as the game shows them
+    from .export.pacenotes import call_label
+
     calls: dict[int, dict] = {}
     for t in j.get("pacenotes", {}).get("tokens", []):
         c = calls.setdefault(
             t["call"], {"call": t["call"], "gate_distance": t["gate_distance"], "words": [], "kinds": []}
         )
-        if t["kind"] == "corner":
-            word = " ".join([*t.get("modifiers", []), f"{t['severity']} {t['direction']}"])
-        elif t["kind"] == "distance":
-            word = str(int(t["distance_call_m"]))
-        else:
-            word = t["kind"]
-        c["words"].append(word)
+        c["words"].append(call_label(t))
         c["kinds"].append(t["kind"])
     for c in calls.values():
         c["text"] = " ".join(c.pop("words"))
@@ -704,6 +700,300 @@ def _block_fill(v: np.ndarray, k: int) -> np.ndarray:
     mean = np.where(n > 0, np.where(ok, b, 0).sum(axis=(1, 3)) / np.maximum(n, 1), np.nan)
     m = np.repeat(np.repeat(mean, k, axis=0), k, axis=1)[:h, :w]
     return np.where(np.isfinite(v), v, m).astype(np.float32)
+
+
+def pacenote_view(stage_id: str) -> dict:
+    """The co-driver's calls for the map (the app's step 3): computed from the line the build uses, as the Stage IR
+    export does, with the stage file's edits. Each corner with its span (lon, lat), its middle point and the point
+    where it is read; the edits themselves (the deleted calls show there)."""
+    from .core.pacenote_words import (
+        CHANGES,
+        CUTS,
+        GRADE_ORDER,
+        GRADES,
+        LENGTHS,
+        PACENOTE_WORDS,
+        PLUS_MINUS,
+        PRE_WORDS,
+        SPECIAL_GRADES,
+        modifier_words,
+    )
+    from .core.placement import PlacementError, place_timing
+    from .core.stage import PacenoteEdit
+    from .export import stage_ir as ir
+    from .export.pacenotes import make_pacenotes
+
+    st = load_stage(stage_id)
+    path = manifest.layer_path(st.area, "centreline")
+    if path is None or not path.exists():
+        return {"stage_id": stage_id, "built": False}
+    draft = pacenote_draft(stage_id)  # the edits not saved yet, when there are
+    in_use = [PacenoteEdit.model_validate(e) for e in draft] if draft is not None else st.config.pacenotes.edits
+    feat = json.loads(path.read_text(encoding="utf-8"))["features"][0]
+    cl = np.array(feat["geometry"]["coordinates"], dtype=float)
+    n = len(cl)
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+    hw = np.array(feat["properties"].get("half_width_m", np.full(n, 3.0)), dtype=float)
+    try:
+        plan = place_timing(st, cl[:, :2], s)
+    except PlacementError as e:
+        return {"stage_id": stage_id, "built": True, "error": str(e)}
+    requested = plan.start if plan.start is not None else 0.0
+    start, _ = ir.place_start(s, cl, hw, requested, plan.start is not None)
+    if plan.finish is not None:
+        finish = plan.finish
+    else:
+        finish = float(s[-1]) - ir.RUN_OUT if s[-1] - ir.RUN_OUT > requested + ir.RUN_OUT else float(s[-1])
+    fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    edits = []
+    for k, e in enumerate(in_use):
+        x, y = fwd.transform(*e.at)
+        edits.append({**e.model_dump(exclude={"at"}), "xy": (float(x), float(y)), "index": k})
+    pn = make_pacenotes(cl[:, :2], s, start, finish, 0.0, edits=edits)
+
+    def ll(m) -> list[float]:
+        m = np.atleast_1d(np.asarray(m, dtype=float))
+        lon, lat = inv.transform(np.interp(m, s, cl[:, 0]), np.interp(m, s, cl[:, 1]))
+        return [[round(float(a), 7), round(float(b), 7)] for a, b in zip(lon, lat)]
+
+    # the same places in the Stage IR's frame (x east, z south, metres from its origin), for the 3D drive
+    origin = _ir_origin(st)
+
+    def xz(m) -> list[list[float]]:
+        if origin is None:
+            return []
+        m = np.atleast_1d(np.asarray(m, dtype=float))
+        x = np.interp(m, s, cl[:, 0]) - origin[0]
+        z = -(np.interp(m, s, cl[:, 1]) - origin[1])
+        return [[round(float(a), 2), round(float(b), 2)] for a, b in zip(x, z)]
+
+    from .export.pacenotes import link_words
+
+    link_words(pn["tokens"])  # "into" / "and" between the corners of a call, as the builder says them
+    calls = []
+    for tok in pn["tokens"]:
+        c = {k: v for k, v in tok.items() if k not in ("corner_start_gate", "corner_end_gate")}
+        c["read"] = ll(tok["gate_distance"])[0]
+        c["read_xz"] = (xz(tok["gate_distance"]) or [None])[0]
+        if tok["kind"] == "corner":
+            a, b = start + tok["corner_start_m"], start + tok["corner_end_m"]
+            span = np.linspace(a, b, max(2, int((b - a) / 2) + 1))
+            c["coords"] = ll(span)
+            c["coords_xz"] = xz(span)
+            c["s0_m"], c["s1_m"] = round(a, 1), round(b, 1)  # along the line (as gate_distance): the 3D drive's hint
+            c["mid"] = ll((a + b) / 2)[0]
+            c["at_m"] = round((a + b) / 2, 1)
+        else:
+            c["at_m"] = round(float(tok["gate_distance"]), 1)
+        calls.append(c)
+    # the surface along the road (route.surface and its changes, as the build uses them): one tag where each starts
+    surfaces = [
+        {"from_m": round(r["from_m"], 1), "surface": r["surface"], "at": ll(r["from_m"])[0]}
+        for r in st.surface_runs(0.0, float(s[-1]), cl[:, :2], s)
+    ]
+    along = np.arange(0, s[-1], 4.0)
+    return {
+        "stage_id": stage_id,
+        "built": True,
+        "line": ll(along),
+        "line_xz": xz(along),  # empty without a Stage IR
+        "start": ll(start)[0],
+        "finish": ll(finish)[0],
+        "calls": calls,
+        "edits": [{**e.model_dump(), "index": k} for k, e in enumerate(in_use)],
+        "words": PACENOTE_WORDS,
+        # the grades (value: [label, spoken, game token, has a side]), cuts and plus / minus, as the game has them
+        "grades": GRADES,
+        "special_grades": SPECIAL_GRADES,
+        "grade_order": GRADE_ORDER,
+        "pre_words": PRE_WORDS,
+        # every corner modifier in the order said: value -> [label, spoken, game tokens]; and the shape choices
+        "mods": {**modifier_words(), "late": ("Late", "late", ("Late",))},
+        "lengths": LENGTHS,
+        "changes": CHANGES,
+        "cuts": CUTS,
+        "plus_minus": PLUS_MINUS,
+        "surfaces": surfaces,
+        "based_on": pacenote_based_on(stage_id),  # the named version the saved edits are
+        "unsaved": draft is not None,
+    }
+
+
+def _ir_origin(st) -> tuple[float, float] | None:
+    """The first Stage IR's origin (easting, northing) in the stage's CRS, or None before one is built."""
+    for p in _ir_paths(st):
+        if p.exists():
+            o = json.loads(p.read_text(encoding="utf-8"))["coordinates"]["origin"]
+            return float(o["easting"]), float(o["northing"])
+    return None
+
+
+def pacenote_guess(stage_id: str, lonlat: tuple[float, float]) -> dict:
+    """The bend of the line the build uses at a point: a new call's direction and grade (export/pacenotes.guess_corner)."""
+    from .export.pacenotes import guess_corner
+
+    st = load_stage(stage_id)
+    path = manifest.layer_path(st.area, "centreline")
+    if path is None or not path.exists():
+        return {}
+    cl = np.array(json.loads(path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"], dtype=float)
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+    x, y = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True).transform(*lonlat)
+    return guess_corner(cl[:, :2], s, (float(x), float(y)))
+
+
+def _norm_edits(edits) -> list[dict]:
+    from .core.stage import PacenoteEdit
+
+    return [PacenoteEdit.model_validate(e).model_dump() for e in edits or []]
+
+
+def pacenote_draft(stage_id: str) -> list[dict] | None:
+    """The pace-note edits not saved yet (stages/<id>.pacenotes.~draft.json), or None."""
+    from .core.stage import pacenotes_draft_path, read_pacenotes_file
+
+    data = read_pacenotes_file(pacenotes_draft_path(stage_id))
+    return None if data is None else data.get("edits", [])
+
+
+def pacenote_based_on(stage_id: str) -> str | None:
+    """The named version the edits in use are (saved or loaded last), or None. A file written before versions were
+    tracked says none: then the version with the same edits, if one has them."""
+    from .core.stage import pacenotes_path, read_pacenote_edits, read_pacenotes_file
+
+    try:
+        data = read_pacenotes_file(pacenotes_path(stage_id))
+    except ValueError:
+        return None
+    if data is None:
+        return None
+    if data.get("based_on"):
+        return data["based_on"]
+    mine = _norm_edits(data.get("edits"))
+    for v in sorted(pacenote_versions(stage_id), key=lambda v: -v["modified"]):
+        try:
+            if _norm_edits(read_pacenote_edits(stage_id, v["name"])) == mine:
+                return v["name"]
+        except ValueError:
+            continue
+    return None
+
+
+def change_pacenote_edits(stage_id: str, edits: list[dict]) -> Path | None:
+    """An edit in the app: the edits go to the draft (stages/<id>.pacenotes.~draft.json), not to the ones the build
+    uses; Save does that. Back to what is saved, the draft goes."""
+    from .core.stage import load_stage, pacenotes_draft_path
+
+    draft = pacenotes_draft_path(stage_id)
+    if _norm_edits(edits) == _norm_edits([e.model_dump() for e in load_stage(stage_id).config.pacenotes.edits]):
+        draft.unlink(missing_ok=True)
+        return None
+    return set_pacenote_edits(stage_id, edits, draft=True)
+
+
+def discard_pacenote_draft(stage_id: str) -> None:
+    """The edits not saved are dropped: the saved ones show again."""
+    from .core.stage import pacenotes_draft_path
+
+    pacenotes_draft_path(stage_id).unlink(missing_ok=True)
+
+
+def save_pacenotes(stage_id: str, name: str) -> Path:
+    """Save: the edits shown (the draft, else the ones in use) written as the named version
+    stages/<id>.pacenotes.<name>.json (new, or over it) and put in use (stages/<id>.pacenotes.json, which the build
+    reads); the draft goes."""
+    from .core.stage import load_stage
+
+    edits = pacenote_draft(stage_id)
+    if edits is None:
+        edits = [e.model_dump() for e in load_stage(stage_id).config.pacenotes.edits]
+    out = set_pacenote_edits(stage_id, edits, name=name)
+    set_pacenote_edits(stage_id, edits, based_on=name)
+    discard_pacenote_draft(stage_id)
+    return out
+
+
+def set_pacenote_edits(
+    stage_id: str, edits: list[dict], name: str | None = None, based_on: str | None = None, draft: bool = False
+) -> Path:
+    """Write the stage's pace-note edits (each {at: [lon, lat], severity?, direction?, cut?, plus_minus?, extras?, delete?,
+    add?}) to stages/<id>.pacenotes.json beside its stage file, the ones in use (the next Stage IR export applies them;
+    based_on names the version they are), or, with a name, to a named version, stages/<id>.pacenotes.<name>.json, or
+    with draft, to the edits not saved yet (stages/<id>.pacenotes.~draft.json). Edits still in the stage file
+    ([[pacenotes.edits]], the earlier place) move out of it."""
+    from .core.files import write_atomic
+    from .core.stage import STAGES_DIR, PacenoteEdit, pacenotes_draft_path, pacenotes_path, parse_stage
+    from .process.route_import import replace_blocks
+
+    checked = [PacenoteEdit.model_validate(e) for e in edits]
+    if draft:
+        based_on = pacenote_based_on(stage_id)
+    rows = []
+    for e in checked:
+        d = {"at": [round(e.at[0], 7), round(e.at[1], 7)]}
+        d.update({k: v for k, v in e.model_dump(exclude={"at"}).items() if v not in (None, False, [])})
+        rows.append("    " + json.dumps(d, ensure_ascii=False))
+    head = {
+        "schema": "acrmg/pacenotes",
+        "version": 1,
+        "stage": stage_id,
+        **({"name": name} if name else {}),
+        **({"based_on": based_on} if based_on and not name else {}),
+        **({"draft": True} if draft else {}),
+        "note": "The co-driver's calls changed by hand (the app's step 3): the corner at each point.",
+    }
+    body = "".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)},\n" for k, v in head.items())
+    edits_text = ("\n" + ",\n".join(rows) + "\n  ") if rows else ""
+    text = "{\n" + body + '  "edits": [' + edits_text + "]\n}\n"
+    out = pacenotes_draft_path(stage_id) if draft else pacenotes_path(stage_id, name)
+    write_atomic(out, text)
+    if name is None and not draft:  # the earlier place: [[pacenotes.edits]] in the stage file goes
+        path = STAGES_DIR / f"{stage_id}.toml"
+        toml = path.read_text(encoding="utf-8")
+        if "[[pacenotes." in toml:
+            new = replace_blocks(toml, {"pacenotes": ""}).rstrip("\n") + "\n"
+            parse_stage(new, str(path))
+            write_atomic(path, new)
+    return out
+
+
+def pacenote_versions(stage_id: str) -> list[dict]:
+    """The named versions of a stage's pace-note edits: [{name, edits (count), modified}]."""
+    from .core.stage import STAGES_DIR
+
+    out = []
+    prefix = f"{stage_id}.pacenotes."
+    for f in sorted(STAGES_DIR.glob(f"{prefix}*.json")):
+        name = f.name[len(prefix) : -len(".json")]
+        if not name or name.startswith("~"):  # ~draft: the edits not saved yet
+            continue
+        try:
+            n = len(json.loads(f.read_text(encoding="utf-8")).get("edits", []))
+        except (OSError, ValueError):
+            n = None
+        out.append({"name": name, "edits": n, "modified": f.stat().st_mtime})
+    return out
+
+
+def load_pacenote_version(stage_id: str, name: str) -> Path:
+    """Put a named version in use: its edits become the stage's (stages/<id>.pacenotes.json); the edits not saved
+    (the draft) go."""
+    from .core.stage import read_pacenote_edits
+
+    edits = read_pacenote_edits(stage_id, name)
+    if edits is None:
+        raise FileNotFoundError(f"no pace-note version {name!r} for {stage_id}")
+    out = set_pacenote_edits(stage_id, edits, based_on=name)
+    discard_pacenote_draft(stage_id)
+    return out
+
+
+def unsaved_pacenotes() -> list[str]:
+    """The stages with pace-note edits not saved (a draft)."""
+    from .core.stage import STAGES_DIR
+
+    return sorted(f.name[: -len(".pacenotes.~draft.json")] for f in STAGES_DIR.glob("*.pacenotes.~draft.json"))
 
 
 def set_manual(stage_id: str, stretches: list[list[list[float]]]) -> Path:

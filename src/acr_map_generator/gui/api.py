@@ -412,6 +412,68 @@ class Api:
         return ir_view(st.stage_id, variant)
 
     @_safe
+    def pacenote_view(self, key: str) -> dict:
+        """The co-driver's calls of a built stage, with the stage file's edits (step 3)."""
+        from ..builds import pacenote_view
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "built": False}
+        return pacenote_view(st.stage_id)
+
+    @_safe
+    def pacenote_versions(self, key: str) -> dict:
+        """The named versions of the stage's pace-note edits."""
+        from ..builds import pacenote_versions
+
+        return {"versions": pacenote_versions(self._session.stage(key).stage_id)}
+
+    @_safe
+    def save_pacenote_version(self, key: str, name: str) -> dict:
+        """Save: the edits shown written as a named version (stages/<id>.pacenotes.<name>.json) and put in use (the
+        build reads them); returns the calls again."""
+        from ..builds import pacenote_view, save_pacenotes
+
+        sid = self._session.stage(key).stage_id
+        save_pacenotes(sid, name)
+        return pacenote_view(sid)
+
+    @_safe
+    def discard_pacenote_draft(self, key: str) -> dict:
+        """The edits not saved dropped; returns the calls again (as saved)."""
+        from ..builds import discard_pacenote_draft, pacenote_view
+
+        sid = self._session.stage(key).stage_id
+        discard_pacenote_draft(sid)
+        return pacenote_view(sid)
+
+    @_safe
+    def load_pacenote_version(self, key: str, name: str) -> dict:
+        """A named version put in use; returns the calls again."""
+        from ..builds import load_pacenote_version, pacenote_view
+
+        sid = self._session.stage(key).stage_id
+        load_pacenote_version(sid, name)
+        return pacenote_view(sid)
+
+    @_safe
+    def pacenote_guess(self, key: str, lonlat: list) -> dict:
+        """A new call's direction and grade from the bend of the road at a point."""
+        from ..builds import pacenote_guess
+
+        return pacenote_guess(self._session.stage(key).stage_id, tuple(lonlat))
+
+    @_safe
+    def set_pacenote_edits(self, key: str, edits: list) -> dict:
+        """The stage's pace-note edits, written to the draft beside its stage file (Save keeps them); returns the
+        calls again."""
+        from ..builds import change_pacenote_edits, pacenote_view
+
+        st = self._session.stage(key)
+        change_pacenote_edits(st.stage_id, edits)
+        return pacenote_view(st.stage_id)
+
+    @_safe
     def set_manual(self, key: str, stretches: list) -> dict:
         """The stage's hand-drawn centre line stretches ([[lon, lat], ...] each), saved in its stage file; the centre
         line is then computed again at once (no download, about a second), so the map follows. The game files
@@ -522,6 +584,38 @@ class Api:
         if sc["ground"]:
             sc["ground"]["url"] = self._files.file_url(sc["ground"].pop("path"))
         return sc
+
+    @_safe
+    def codriver_voices(self) -> dict:
+        """The game's co-driver voices extracted so far (acr-map-generator codriver-voice): each with the URL its
+        clips are served under and their index {call: {position: [file, ...]}}."""
+        from .. import codriver
+        from .files import FileServer
+
+        if self._files is None:
+            self._files = FileServer()
+        return {
+            "voices": [
+                {"voice": d.name, "url": self._files.url(d), "clips": codriver.clip_index(d)} for d in codriver.voices()
+            ]
+        }
+
+    def speak(self, text: str, voice: str | None = None) -> dict:
+        """The 3D drive's co-driver: text read aloud with the system's voice (one by name, if given)."""
+        from .speech import speak
+
+        return speak(text, voice)
+
+    def voices(self) -> dict:
+        """The system's voices for the co-driver."""
+        from .speech import voices
+
+        return {"voices": voices()}
+
+    def stop_speaking(self) -> None:
+        from .speech import stop
+
+        stop()
 
     def page_error(self, message: str) -> None:
         """A script error in the page, printed to the console (where the GUI was started)."""

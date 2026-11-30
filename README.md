@@ -50,6 +50,14 @@ A window instead of the command line (preview, work in progress): `uv run --extr
 [rally.kml]` opens a route file as a folder tree and a map of all its stages, matches them to OSM roads, shows the
 surfaces and timing points over OpenStreetMap or IGN aerial imagery, and writes the stage files.
 
+In the window's step 3 (pace notes), Drive runs the stage in 3D with the calls ahead and a co-driver reading them:
+a Windows voice, or the game's own co-driver once extracted from your install (needs the .NET SDK; the recordings stay
+on your machine, in `data/codriver/`):
+
+```
+uv run acr-map-generator codriver-voice            # the English co-drivers; --list shows every voice in the bank
+```
+
 `build` only reruns what changed. Editing a waypoint rebuilds the route and everything after it.
 Editing a road-surface stretch rebuilds only the exports.
 

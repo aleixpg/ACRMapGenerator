@@ -154,6 +154,20 @@ def cmd_sources(args: argparse.Namespace) -> None:
         print(f"{'':23} coverage: {i.coverage} | licence: {i.licence}")
 
 
+def cmd_codriver_voice(args: argparse.Namespace) -> None:
+    from . import codriver
+
+    game = codriver.find_game(args.game)
+    if game is None:
+        raise SystemExit("Assetto Corsa Rally not found: give its folder with --game (or set ACRMG_ACR_DIR)")
+    print(f"game: {game}")
+    if args.list:
+        print(codriver.extract(game, list_only=True), end="")
+        return
+    print(f"extracting voices {args.voices} into {codriver.CODRIVER_DIR} (about a minute; the bank is ~390 MB) ...")
+    print(codriver.extract(game, args.voices).splitlines()[-1])
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="acr-map-generator", description="Rally stages for ACR from open geodata.")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -227,6 +241,15 @@ def main() -> None:
     p = sub.add_parser("preview", help="hillshade PNG with roads, route and centreline")
     p.add_argument("stage")
     p.set_defaults(func=cmd_preview)
+
+    p = sub.add_parser(
+        "codriver-voice",
+        help="extract the co-driver's recorded calls from your Assetto Corsa Rally install (for the app's 3D drive)",
+    )
+    p.add_argument("--game", help="the game's folder (found in the Steam libraries if not given)")
+    p.add_argument("--voices", default="3,4,5", help="voices to extract (default: the English ones, 3,4,5), or all")
+    p.add_argument("--list", action="store_true", help="only list the voices in the bank")
+    p.set_defaults(func=cmd_codriver_voice)
 
     p = sub.add_parser("sources", help="list data providers")
     p.add_argument("kind", nargs="?", choices=registry.KINDS)

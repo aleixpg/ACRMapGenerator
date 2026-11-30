@@ -226,6 +226,46 @@ points = [[3.0995981, 44.8681422], [3.0996540, 44.8685165], [3.1001203, 44.86890
 The ends must lie within 25 m of the line (they join it there). The app's step 2 writes them ("Draw the line", L);
 `import-route` keeps them.
 
+### Pace-note edits: `stages/<id>.pacenotes.json` (optional, written by the app)
+
+The co-driver's calls changed by hand (the app's step 3) live **beside** the stage file, so they can change often
+without touching it. The calls are computed from the line the build uses; each edit applies to the corner at its
+point (`at`, `[lon, lat]`, within 15 m along the road), so it holds after a new build. The build reads the file when it
+is there.
+
+```json
+{
+  "schema": "acrmg/pacenotes",
+  "version": 1,
+  "stage": "fr_la_fauge_ss2",
+  "edits": [
+    {"at": [3.0875622, 44.8883906], "severity": "3", "plus_minus": "minus", "cut": "dont_cut", "extras": ["AtJunction"]},
+    {"at": [3.09, 44.89], "add": true, "severity": "5", "direction": "left"},
+    {"at": [3.095, 44.895], "delete": true}
+  ]
+}
+```
+
+| key | meaning |
+|---|---|
+| `severity` | the game's corners: `"6"` (fastest) .. `"1"`, `"flat"`, `"kink"`, `"square"`, `"hairpin"`, `"acute_hairpin"`, `"open_hairpin"`, `"sudden"`; more than one bend: `"kinks"`, `"kinks_starting"`, `"left_right"`, `"right_left"`, `"chicane"`, `"chicane_entry"` (list in `core/pacenote_words.py`, `GRADES`) |
+| `direction` | `left` / `right` (not for `kinks`, `left_right`, `right_left`) |
+| `plus_minus` | `plus` / `minus` on the grade ("three minus") |
+| `length` | the corner's length: `short`, `long`, `very_long` |
+| `change` | how it changes: `tightens`, `tightens_late`, `opens`, `opens_late`, `tighten1`..`tighten5` ("tightens two"), `tighten1_late`..`tighten5_late`. Earlier files' shape words among the `extras` move here |
+| `link_next` | how the next corner follows: `into` / `and` (in the same call, said so), `none` (a call of its own); not set: by the distance between them |
+| `cut` | `dont_cut` (DC), `cut`, `small_cut`, `big_cut`, `cut_in`. Earlier files' `dont_cut: true` reads as `cut: "dont_cut"` |
+| `extras` | more of the game's co-driver words after the corner, in order: rows of its `DT_PacenoteTokens_EA` (`Caution`, `Tightens`, `OverCrest`, `AtJunction`, `OnGravel`, ...; list in `src/acr_map_generator/core/pacenote_words.py`) |
+| `delete` | no call here |
+| `add` | a call where none was found (needs `severity` and `direction`; its corner spans 10 m either side) |
+
+A call moved in the app is a `delete` where it was found and an `add` where it was dropped. **Named versions** sit next
+to it as `stages/<id>.pacenotes.<name>.json` (same format, plus `"name"`). In the app, each change goes to a temporary
+file, `stages/<id>.pacenotes.~draft.json` (git-ignored; the build does not read it). **Save** (or Save as, with a new
+name) writes the edits as the named version and puts them in use: `stages/<id>.pacenotes.json` then holds them, with
+`"based_on": "<name>"`. **Load** puts a version in use, and **Revert** drops the changes not saved. Edits from the earlier place, `[[pacenotes.edits]]` in the stage file, still
+load and move to the JSON file the first time the app saves.
+
 ### `[junctions]` (optional, written by `import-route` and the app)
 
 The side roads at the route's junctions, each from the junction to where it is taped off. Written from the route

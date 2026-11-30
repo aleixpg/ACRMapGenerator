@@ -1,0 +1,723 @@
+// Step 3: the co-driver's calls on the map. Computed from the line the build uses (as the Stage IR export does), with
+// the edits beside the stage file: a click on a call changes its grade, direction, "don't cut" or words, or removes it;
+// a click on the road where a call is missing adds one. Changes wait in a temporary file until Save writes them under
+// a name (stages/<id>.pacenotes.<name>.json); Update (step 2) puts the saved ones in the game. Drive runs the stage in
+// 3D with the calls ahead (viewer3d.js), and C there changes the call where the car is (Recce).
+
+const notes = {
+  layer: L.layerGroup(),
+  view: null, // pacenote_view() of the selected stage
+  saved: [], // the Route step's overlays, hidden while this step shows
+  undo: [], // edit lists before each change (Ctrl+Z)
+};
+
+const SEV_COLORS = {
+  1: "#d32f2f", 2: "#f4511e", 3: "#fb8c00", 4: "#fdd835", 5: "#9ccc65", 6: "#43a047",
+  flat: "#2e7d32", kink: "#26a69a", square: "#5e35b1", hairpin: "#8e24aa", acute_hairpin: "#6a1b9a", open_hairpin: "#ba68c8",
+  sudden: "#c62828", kinks: "#00897b", kinks_starting: "#00897b", left_right: "#0277bd", right_left: "#0277bd", chicane: "#0277bd", chicane_entry: "#0277bd",
+};
+// the grades, cuts and plus / minus come with the calls (pacenote_view: value -> [label, spoken, token, has a side])
+const grades = () => (notes.view && notes.view.grades) || {};
+const SEV_NAMES = { hairpin: "hairpin", square: "square", acute_hairpin: "acute hairpin", open_hairpin: "open hairpin", kinks_starting: "kinks starting", left_right: "left-right", right_left: "right-left", chicane_entry: "chicane entry" };
+const sevName = (s) => SEV_NAMES[s] || s;
+const hasSide = (s) => (grades()[s] ? grades()[s][3] : true);
+const modsOf = (c) => c.modifiers || [];
+const pmOf = (c) => modsOf(c).find((m) => m === "plus" || m === "minus") || "";
+const viewOf = (k) => (notes.view && notes.view[k]) || {};
+const cutOf = (c) => modsOf(c).find((m) => viewOf("cuts")[m]) || "";
+const lengthOf = (c) => modsOf(c).find((m) => viewOf("lengths")[m]) || "";
+// the change: "tighten2" + "late" on the token is the one choice "tighten2_late"
+const changeOf = (c) => {
+  const m = modsOf(c).find((x) => viewOf("changes")[x]) || "";
+  return m && /^tighten\d$/.test(m) && modsOf(c).includes("late") ? `${m}_late` : m;
+};
+// the modifiers after the grade and its plus / minus, as the game shows them: length, change, cut ("Long TightensLate DC")
+const modLabels = (c) => modsOf(c).filter((m) => m !== "plus" && m !== "minus").map((m) => (viewOf("mods")[m] || [m])[0]);
+// a corner as the game shows it: the grade first, then the side ("2R", "HPL", "Kinks"), plus / minus, the cut (DC)
+const gradeSide = (c) => {
+  const g = grades()[c.severity];
+  const side = !g || g[3] ? (c.direction === "left" ? "L" : "R") : "";
+  return `${g ? g[0] : c.severity}${side}${{ plus: "+", minus: "-" }[pmOf(c)] || ""}`;
+};
+const cutLabel = (c) => {
+  const k = cutOf(c);
+  return k ? ((notes.view && notes.view.cuts && notes.view.cuts[k]) || [k])[0] : "";
+};
+// as the game says it: the warnings before the corner (pre), its shape after it, then the cut, then the other words
+// all the words of a corner, as chosen: the edit's own list, else the call's (said before it, and after it)
+const wordsOf = (c, mine) => (mine ? [...(mine.extras || [])] : [...(c.pre || []), ...(c.extras || [])]);
+const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words.TurnDetails || []).includes(w));
+const callText = (c) =>
+  c.kind === "corner"
+    ? [...(c.pre || []), gradeSide(c), ...modLabels(c), ...(c.extras || []).filter(isTurnWord), ...(c.extras || []).filter((w) => !isTurnWord(w))].filter(Boolean).join(" ")
+    : c.kind === "distance"
+      ? `→ ${c.distance_call_m} m`
+      : "finish";
+
+notes.enter = function () {
+  for (const id of ["tools-view", "tools-edit"]) {
+    const b = document.getElementById(id);
+    if (b) b.style.display = "none";
+  }
+  $("route-views").hidden = true;
+  state.routeStale = true;
+  const step1 = [layers.route, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, lineLayer, measure.layer];
+  notes.saved = step1.filter((g) => map.hasLayer(g));
+  notes.saved.forEach((g) => map.removeLayer(g));
+  notes.layer.addTo(map);
+  for (const id of ["stage-box", "location-edit", "toml-panel"]) $(id).hidden = true;
+  $("legend").hidden = true;
+  $("notes-box").hidden = false;
+  $("notes-switch").hidden = false;
+  map.invalidateSize();
+  if (state.stage) notes.select(state.stage, true);
+  else notes.none();
+};
+
+notes.leave = function () {
+  notes.setDrive(false);
+  $("notes-switch").hidden = true;
+  for (const id of ["tools-view", "tools-edit"]) {
+    const b = document.getElementById(id);
+    if (b) b.style.display = "";
+  }
+  map.closePopup();
+  map.removeLayer(notes.layer);
+  notes.saved.forEach((g) => g.addTo(map));
+  notes.saved = [];
+  $("notes-box").hidden = true;
+  $("legend").hidden = true;
+  $("route-views").hidden = false;
+};
+
+notes.none = function () {
+  notes.layer.clearLayers();
+  $("notes-title").textContent = "Pacenotes";
+  $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: "Pick a stage in the list or on the map." }));
+  $("notes-list").replaceChildren();
+};
+
+notes.select = async function (o, keepView = false) {
+  state.stage = o;
+  markSelected();
+  $("notes-title").textContent = shown(o);
+  $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: "computing the calls…" }));
+  let v;
+  try {
+    v = await api("pacenote_view", o.label);
+  } catch (e) {
+    reportError(e.message);
+    return;
+  }
+  if (state.stage !== o || state.stepNo !== 3) return;
+  notes.view = v;
+  notes.draw();
+  notes.versions();
+  if (notes.drive) notes.show3d();
+  if (!keepView && v.line && v.line.length) map.fitBounds(L.latLngBounds(v.line.map(ll)).pad(0.08));
+};
+
+// named versions of the edits (stages/<id>.pacenotes.<name>.json): kept aside, one put in use with Load
+notes.versions = async function () {
+  const o = state.stage;
+  if (!o) return;
+  let r;
+  try {
+    r = await api("pacenote_versions", o.label);
+  } catch (e) {
+    return reportError(e.message);
+  }
+  if (state.stage !== o) return;
+  const based = notes.view && notes.view.based_on;
+  $("notes-version").replaceChildren(
+    el("option", { value: "", textContent: r.versions.length ? "versions…" : "no versions yet" }),
+    ...r.versions.map((x) => el("option", { value: x.name, textContent: `${x.name} (${x.edits ?? "?"} edits)`, selected: x.name === based }))
+  );
+  notes.showSaved();
+};
+// the version in use and whether there are changes not saved (they sit in a temporary file)
+notes.showSaved = function () {
+  const v = notes.view || {};
+  const b = v.based_on;
+  $("notes-based").textContent = `${b ? `version: ${b}` : "no version saved yet"}${v.unsaved ? " · changes not saved" : b ? " · saved" : ""}`;
+  $("notes-based").classList.toggle("warn", !!v.unsaved);
+  $("notes-save").disabled = !v.unsaved;
+  $("notes-save").title = b ? `Save the changes as "${b}" (the build uses them)` : "Save the changes under a name (the build uses them)";
+  $("notes-revert").disabled = !v.unsaved;
+};
+// Save / Save as: the edits shown become the named version, the one the build uses
+notes.saveAs = async function (name) {
+  const o = state.stage;
+  if (!o || !notes.view || !name) return;
+  try {
+    const v = await api("save_pacenote_version", o.label, name);
+    if (state.stage !== o) return;
+    notes.view = v;
+    notes.draw();
+    setStatus(`${shown(o)}: pace notes saved as "${name}" (stages/${o.stage_id}.pacenotes.${name}.json) · Update (step 2) puts them in the game`);
+    notes.versions();
+    refreshStates();
+  } catch (e) {
+    reportError(e.message);
+  }
+};
+const askVersionName = (dflt, text = "Save the pace notes as (a name: letters, digits, _ and -; an existing one is overwritten):") =>
+  (prompt(text, dflt || "") || "").trim();
+window.addEventListener("pywebviewready", () => {
+  $("notes-save").onclick = () => {
+    if (!notes.view) return;
+    if (notes.view.based_on) return notes.saveAs(notes.view.based_on); // over the version in use, no question
+    // no version in use yet: the one chosen in the list (or the latest) is offered, OK overwrites it
+    const sel = $("notes-version");
+    const dflt = sel.value || (sel.options.length > 1 ? sel.options[sel.options.length - 1].value : "");
+    notes.saveAs(askVersionName(dflt, dflt ? `No version is in use yet. Overwrite "${dflt}"? (or type another name)` : undefined));
+  };
+  $("notes-save-as").onclick = () => {
+    if (!notes.view) return;
+    notes.saveAs(askVersionName(notes.view.based_on));
+  };
+  $("notes-revert").onclick = async () => {
+    const o = state.stage;
+    if (!o || !notes.view || !notes.view.unsaved) return;
+    if (!confirm("Drop the changes not saved? (Ctrl+Z brings them back)")) return;
+    notes.undo.push(notes.plain(notes.view.edits));
+    try {
+      notes.view = await api("discard_pacenote_draft", o.label);
+      notes.draw();
+      notes.showSaved();
+      setStatus(`${shown(o)}: pace notes as saved`);
+    } catch (e) {
+      notes.undo.pop();
+      reportError(e.message);
+    }
+  };
+  $("notes-load").onclick = async () => {
+    const o = state.stage,
+      name = $("notes-version").value;
+    if (!o || !name || !notes.view) return;
+    if (notes.view.unsaved && !confirm(`Load "${name}"? The changes not saved are replaced (Ctrl+Z brings them back).`)) return;
+    notes.undo.push(notes.plain(notes.view.edits));
+    try {
+      notes.view = await api("load_pacenote_version", o.label, name);
+      notes.draw();
+      notes.versions();
+      setStatus(`${shown(o)}: pace notes "${name}" in use · Update (step 2) puts them in the game`);
+      refreshStates();
+    } catch (e) {
+      notes.undo.pop();
+      reportError(e.message);
+    }
+  };
+});
+
+notes.draw = function () {
+  const v = notes.view;
+  notes.layer.clearLayers();
+  if (!v || !v.built) {
+    $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: "Not built yet: build it in step 2 first (the calls come from its line)." }));
+    $("notes-list").replaceChildren();
+    $("legend").hidden = true;
+    return;
+  }
+  if (v.error) {
+    $("notes-meta").replaceChildren(el("div", { className: "error", textContent: v.error }));
+    return;
+  }
+  // the line the build uses: a click on it adds a call there
+  L.polyline(v.line.map(ll), { color: "#1d2228", weight: 9, opacity: 0.55, interactive: false }).addTo(notes.layer);
+  const road = L.polyline(v.line.map(ll), { color: "#cfd8dc", weight: 5, opacity: 0.9 }).bindTooltip("click to add a call here", { sticky: true }).addTo(notes.layer);
+  road.on("click", (e) => {
+    L.DomEvent.stop(e);
+    notes.addPopup(notes.snap(e.latlng));
+  });
+  for (const [p, t] of [[v.start, "S"], [v.finish, "F"]]) {
+    L.marker(ll(p), { icon: L.divIcon({ className: "note-tf", html: t, iconSize: [18, 18] }), interactive: false }).addTo(notes.layer);
+  }
+  const corners = v.calls.filter((c) => c.kind === "corner");
+  for (const c of corners) {
+    const color = SEV_COLORS[c.severity] || "#90a4ae";
+    L.polyline(c.coords.map(ll), { color: "#1d2228", weight: 11, opacity: 0.8, interactive: false }).addTo(notes.layer);
+    const seg = L.polyline(c.coords.map(ll), { color, weight: 7, opacity: 1 }).addTo(notes.layer);
+    const short = `${gradeSide(c)}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + cutLabel(c) : ""}${(c.extras && c.extras.length) || (c.pre && c.pre.length) ? " …" : ""}`;
+    const mark = L.marker(ll(c.mid), {
+      draggable: true,
+      icon: L.divIcon({ className: `note-label${c.edited ? " edited" : ""}`, html: short, iconSize: null }),
+    }).addTo(notes.layer);
+    mark.on("dragend", () => notes.move(c, notes.snap(mark.getLatLng())));
+    for (const x of [seg, mark]) {
+      x.bindTooltip(`call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}: ${callText(c)} · ${c.angle}°${c.edited ? " · changed by hand" : ""} · drag the label to move it`, { sticky: true });
+      x.on("click", (e) => {
+        L.DomEvent.stop(e);
+        notes.editPopup(c);
+      });
+    }
+  }
+  // the surface tags where each surface starts (a legend checkbox shows or hides them, and the list's surface rows)
+  const showSurf = view.noteSurfaces !== false;
+  notes.surfLayer = L.layerGroup();
+  for (const r of v.surfaces || []) {
+    mapBadge({ lat: r.at[1], lon: r.at[0], surface: r.surface }, null, { title: `${r.surface} from here (${km(r.from_m / 1000)})` }).addTo(notes.surfLayer);
+  }
+  if (showSurf) notes.surfLayer.addTo(notes.layer);
+  // the list, call by call in driving order
+  const byCall = new Map();
+  for (const c of v.calls) byCall.set(c.call, [...(byCall.get(c.call) || []), c]);
+  $("notes-meta").replaceChildren(
+    el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
+    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one; Drive runs it in 3D. Save keeps the changes under a name; Update (step 2) puts the saved ones in the game." })
+  );
+  const surfRows = [...(v.surfaces || [])];
+  const rows = [];
+  for (const [n, cs] of byCall.entries()) {
+    const at = cs[0].at_m ?? 0;
+    while (showSurf && surfRows.length && surfRows[0].from_m <= at) {
+      const r = surfRows.shift();
+      const li = el("li", { className: "surface-row" }, el("span", { className: "n" }), treeBadge({ surface: r.surface }), el("span", { textContent: ` ${r.surface} from here` }));
+      li.onclick = () => map.setView(ll(r.at), Math.max(map.getZoom(), 16));
+      rows.push(li);
+    }
+    rows.push([n, cs]);
+  }
+  $("notes-list").replaceChildren(
+    ...rows.map((row) => {
+      if (!Array.isArray(row)) return row;
+      const [n, cs] = row;
+      const first = cs.find((c) => c.kind === "corner");
+      const li = el(
+        "li",
+        { className: cs.some((c) => c.edited) ? "edited" : "" },
+        el("span", { className: "n", textContent: n }),
+        el("span", { textContent: cs.map((c, i) => (i ? (c.link ? ` ${c.link} ` : " · ") : "") + callText(c)).join("") })
+      );
+      li.onclick = () => {
+        if (!first) return map.setView(ll(cs[0].read), Math.max(map.getZoom(), 16));
+        map.setView(ll(first.mid), Math.max(map.getZoom(), 17));
+        notes.editPopup(first);
+      };
+      return li;
+    })
+  );
+  const sw = (color, text) => el("div", {}, el("span", { className: "swatch", style: `background:${color}` }), el("span", { textContent: text }));
+  const surfBox = el("input", { type: "checkbox", id: "legend-note-surfaces", checked: showSurf });
+  surfBox.onchange = () => {
+    view.noteSurfaces = surfBox.checked;
+    saveView();
+    notes.draw(); // the map's tags and the list's surface rows
+  };
+  $("legend").replaceChildren(
+    el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · +/-: plus / minus · DC: don't cut · …: words after it · ?: may be an open hairpin · a removed call comes back with a click on the road there" }),
+    ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => sw(SEV_COLORS[s], sevName(s))),
+    el("div", { className: "legend-sep" }),
+    el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" }))
+  );
+  $("legend").hidden = notes.drive;
+  if (notes.drive && window.viewer3d) window.viewer3d.setNotes(v);
+};
+
+// the nearest point of the line the build uses
+notes.snap = function (latlng) {
+  const at = map.latLngToLayerPoint(latlng);
+  const pts = notes.view.line.map((c) => map.latLngToLayerPoint(ll(c)));
+  let best = null,
+    bd = Infinity;
+  for (let k = 1; k < pts.length; k++) {
+    const q = L.LineUtil.closestPointOnSegment(at, pts[k - 1], pts[k]);
+    const d = q.distanceTo(at);
+    if (d < bd) [bd, best] = [d, q];
+  }
+  return best ? map.layerPointToLatLng(best) : latlng;
+};
+
+// the stage file's edits as the stage file takes them (no index)
+notes.plain = (eds) => eds.map(({ index, ...e }) => e);
+
+notes.setEdits = async function (edits) {
+  const o = state.stage;
+  if (!o || !notes.view) return;
+  notes.undo.push(notes.plain(notes.view.edits));
+  try {
+    const v = await api("set_pacenote_edits", o.label, notes.plain(edits));
+    if (state.stage !== o) return;
+    notes.view = v;
+    notes.draw();
+    notes.showSaved();
+    if (state.stepNo === 3) setStatus(`${shown(o)}: pace notes changed · not saved yet (Save keeps them)`);
+    refreshStates();
+  } catch (e) {
+    notes.undo.pop();
+    reportError(e.message);
+  }
+};
+
+notes.undoLast = async function () {
+  const prev = notes.undo.pop();
+  if (!prev || !state.stage) return;
+  try {
+    notes.view = await api("set_pacenote_edits", state.stage.label, prev);
+    notes.draw();
+    notes.showSaved();
+    setStatus(`${shown(state.stage)}: pace notes as they were`);
+  } catch (e) {
+    reportError(e.message);
+  }
+};
+
+// the grade: the corners, then the special ones (more than one bend in one call)
+function sevSelect(value) {
+  const s = el("select", { title: "Grade (the game's corners)" });
+  const special = (notes.view && notes.view.special_grades) || [];
+  const corners = el("optgroup", { label: "corner" }),
+    more = el("optgroup", { label: "special" });
+  const order = (notes.view && notes.view.grade_order) || Object.keys(grades());
+  for (const v of order.filter((g) => grades()[g])) (special.includes(v) ? more : corners).append(el("option", { value: v, textContent: sevName(v), selected: v === value }));
+  s.append(corners, more);
+  return s;
+}
+// left / right; a grade with no side (kinks, left-right, right-left) shows "no side" and keeps the last side chosen
+function dirSelect(value, severity) {
+  const s = el("select", { title: "Direction" });
+  for (const v of ["left", "right"]) s.append(el("option", { value: v, textContent: v, selected: v === value }));
+  s.side = value === "right" ? "right" : "left";
+  s.onchange = () => (s.side = s.value);
+  s.sideless = (none) => {
+    const keep = [...s.options].find((o) => o.value === "");
+    if (none && !keep) s.prepend(el("option", { value: "", textContent: "no side" }));
+    if (!none && keep) keep.remove();
+    s.value = none ? "" : s.side;
+    s.disabled = none;
+  };
+  s.sideless(!hasSide(severity));
+  return s;
+}
+function pmSelect(value) {
+  const s = el("select", { title: "Plus / minus on the grade (\"three minus\")" });
+  for (const [v, t] of [["", "±"], ["plus", "+ plus"], ["minus", "- minus"]]) s.append(el("option", { value: v, textContent: t, selected: v === (value || "") }));
+  return s;
+}
+// the corner's shape: its length, and how it changes
+function lengthSelect(value) {
+  const s = el("select", { title: "The corner's length" });
+  s.append(el("option", { value: "", textContent: "length", selected: !value }));
+  for (const [v, [, spoken]] of Object.entries(viewOf("lengths"))) s.append(el("option", { value: v, textContent: spoken, selected: v === value }));
+  return s;
+}
+function changeSelect(value) {
+  const s = el("select", { title: "How the corner changes" });
+  s.append(el("option", { value: "", textContent: "opens / tightens", selected: !value }));
+  for (const [v, [, spoken]] of Object.entries(viewOf("changes"))) s.append(el("option", { value: v, textContent: spoken, selected: v === value }));
+  return s;
+}
+function cutSelect(value) {
+  const s = el("select", { title: "Cut" });
+  s.append(el("option", { value: "", textContent: "no cut call", selected: !value }));
+  for (const [v, [label, spoken]] of Object.entries((notes.view && notes.view.cuts) || {})) s.append(el("option", { value: v, textContent: `${label} (${spoken})`, selected: v === value }));
+  return s;
+}
+
+// the box to change a call: in a map popup, or in the 3D drive's Recce panel. close() closes it; reopen() opens
+// it again on the same call after a word is added (the picker stays at hand)
+notes.editBox = function (c, close, reopen) {
+  const v = notes.view;
+  const mine = c.edit_index != null ? v.edits.find((e) => e.index === c.edit_index) : null;
+  const sev = sevSelect(c.severity),
+    dir = dirSelect(c.direction, c.severity),
+    pm = pmSelect(pmOf(c)),
+    len = lengthSelect(mine ? mine.length : lengthOf(c)),
+    chg = changeSelect(mine ? mine.change : changeOf(c)),
+    cut = cutSelect(cutOf(c));
+  const change = async (patch, keep = false) => {
+    const ed = mine ? { ...mine, ...patch } : { at: c.mid, ...patch };
+    const rest = v.edits.filter((e) => !mine || e.index !== mine.index);
+    close();
+    await notes.setEdits([...rest, ed]);
+    if (keep && reopen) reopen();
+  };
+  sev.onchange = () => change(hasSide(sev.value) ? { severity: sev.value, direction: dir.side } : { severity: sev.value, direction: null });
+  dir.onchange = () => change({ direction: dir.value });
+  pm.onchange = () => change({ plus_minus: pm.value || null });
+  len.onchange = () => change({ length: len.value || null });
+  chg.onchange = () => change({ change: chg.value || null });
+  const next = el("select", { title: "How the next corner follows this one: in the same call (into / and), or a call of its own" });
+  for (const [val, text] of [["", "next: auto"], ["into", "→ into next"], ["and", "→ and next"], ["none", "next: own call"]]) next.append(el("option", { value: val, textContent: text, selected: val === ((mine && mine.link_next) || "") }));
+  next.onchange = () => change({ link_next: next.value || null });
+  cut.onchange = () => change({ cut: cut.value || null });
+  const words = wordsPicker(wordsOf(c, mine), (extras) => change({ extras }, true));
+  // the road's radius says this hairpin may be an open (or acute) one: one click makes it so
+  let suggest = "";
+  if (c.suggest) {
+    suggest = el("button", { textContent: `${sevName(c.suggest)}?`, title: `Radius ${c.min_radius_m} m: ${c.suggest === "open_hairpin" ? "wider" : "tighter"} than most hairpins, like the ${sevName(c.suggest)}s of the game's own stages. Click to call it that.` });
+    suggest.onclick = () => change({ severity: c.suggest, direction: c.direction });
+  }
+  const remove = el("button", { className: "danger", textContent: c.added ? "Remove this call" : "Remove the call" });
+  remove.onclick = () => {
+    close();
+    if (c.added) notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
+    else change({ delete: true });
+  };
+  const back = el("button", { textContent: "Back to automatic", title: "Forget the changes to this call" });
+  back.onclick = () => {
+    close();
+    notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
+  };
+  return el(
+    "div",
+    { className: "note-popup" },
+    el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · turns ${c.angle}°${c.min_radius_m ? `, radius ${c.min_radius_m} m` : ""}${c.added ? " · added by hand" : c.edited ? " · changed by hand" : ""}` }),
+    el("div", { className: "row" }, sev, dir, pm),
+    el("div", { className: "row" }, len, chg, cut),
+    el("div", { className: "row" }, next),
+    suggest ? el("div", { className: "row" }, el("span", { className: "muted", textContent: "may be:" }), suggest) : "",
+    words,
+    el("div", { className: "row" }, remove, mine && !c.added ? back : "")
+  );
+};
+
+// the corner nearest a point [lon, lat] (after a change the calls are new objects)
+notes.cornerAt = function (at) {
+  let best = null,
+    bd = Infinity;
+  for (const c of (notes.view && notes.view.calls) || []) {
+    if (c.kind !== "corner") continue;
+    const d = (c.mid[0] - at[0]) ** 2 + (c.mid[1] - at[1]) ** 2;
+    if (d < bd) [bd, best] = [d, c];
+  }
+  return best;
+};
+
+// clicks inside a popup stay there. Leaflet tells a click inside from one on the map by walking up from what was
+// clicked; a button the click redraws (a word tab) is gone by then, and the map took it for a click outside and closed
+// the popup. Stopping the click at the box keeps it from the map at all
+function keepClicks(box) {
+  L.DomEvent.disableClickPropagation(box);
+  box.addEventListener("click", (e) => e.stopPropagation());
+}
+
+notes.editPopup = function (c) {
+  const box = notes.editBox(
+    c,
+    () => map.closePopup(),
+    () => {
+      const again = notes.cornerAt(c.mid);
+      if (again) notes.editPopup(again);
+    }
+  );
+  keepClicks(box);
+  L.popup({ closeButton: true, maxWidth: 360 }).setLatLng(ll(c.mid)).setContent(box).openOn(map);
+};
+
+// a call moved along the road: an added one just moves; a found one is removed where it was and added where it is
+// dropped, with its grade, direction and words
+notes.move = function (c, latlng) {
+  const v = notes.view;
+  const mine = c.edit_index != null ? v.edits.find((e) => e.index === c.edit_index) : null;
+  const at = [latlng.lng, latlng.lat];
+  if (c.added && mine) return notes.setEdits(v.edits.map((e) => (e.index === mine.index ? { ...e, at } : e)));
+  const rest = v.edits.filter((e) => !mine || e.index !== mine.index);
+  const moved = { at, add: true, severity: c.severity, direction: c.direction };
+  if (cutOf(c)) moved.cut = cutOf(c);
+  if (lengthOf(c)) moved.length = lengthOf(c);
+  if (changeOf(c)) moved.change = changeOf(c);
+  if (pmOf(c)) moved.plus_minus = pmOf(c);
+  if (mine && mine.link_next) moved.link_next = mine.link_next;
+  const all = wordsOf(c, mine);
+  if (all.length) moved.extras = all;
+  notes.setEdits([...rest, { at: c.mid, delete: true }, moved]); // the removal first: it goes to the found corner
+};
+
+// the game's words to add after a corner, one tab per category (and a filter over all of them); a click adds one,
+// the chosen ones show above in order (a click removes one). The game reads them after the corner, in that order.
+const WORD_TABS = { Warnings: "Warnings", TurnDetails: "Turn", RoadDetails: "Road", Landmarks: "Landmarks", Directions: "Go" };
+let wordTab = "Warnings"; // the tab last used
+const wordLabel = (w) => w.replace(/([a-z])([A-Z0-9])/g, "$1 $2");
+function wordsPicker(chosen, onChange) {
+  const words = (notes.view && notes.view.words) || {};
+  const picked = el(
+    "div",
+    { className: "note-words" },
+    ...(chosen.length
+      ? chosen.map((w, i) => {
+          const x = el("button", { className: "chip on", textContent: `${wordLabel(w)} ×`, title: "Remove this word" });
+          x.onclick = () => onChange(chosen.filter((_, j) => j !== i));
+          return x;
+        })
+      : [el("span", { className: "muted", textContent: "no words after the corner" })])
+  );
+  const filter = el("input", { type: "search", placeholder: "find a word…", className: "word-filter" });
+  const tabs = el("div", { className: "word-tabs" });
+  const grid = el("div", { className: "word-grid" });
+  const draw = () => {
+    const q = filter.value.trim().toLowerCase().replace(/\s+/g, "");
+    tabs.replaceChildren(
+      ...Object.keys(words).map((cat) => {
+        const b = el("button", { textContent: WORD_TABS[cat] || cat, className: !q && cat === wordTab ? "on" : "" });
+        b.onclick = () => {
+          wordTab = cat;
+          filter.value = "";
+          draw();
+        };
+        return b;
+      })
+    );
+    const list = q ? Object.values(words).flat().filter((w) => w.toLowerCase().includes(q)) : words[wordTab] || [];
+    grid.replaceChildren(
+      ...list.map((w) => {
+        const b = el("button", { className: "chip", textContent: wordLabel(w), title: `Add "${wordLabel(w)}" after the corner` });
+        b.onclick = () => onChange([...chosen, w]);
+        return b;
+      })
+    );
+    if (!list.length) grid.append(el("span", { className: "muted", textContent: "no such word" }));
+  };
+  filter.oninput = draw;
+  draw();
+  return el("div", { className: "note-words-box" }, picked, el("div", { className: "row tight" }, tabs, filter), grid);
+}
+
+// the box to add a call at [lon, lat]: the road's bend there sets the direction and the grade (they can be changed)
+notes.addBox = async function (lonlat, close) {
+  let g = {};
+  try {
+    g = await api("pacenote_guess", state.stage.label, lonlat);
+  } catch (_) {}
+  const sev = sevSelect(g.severity || "4"),
+    dir = dirSelect(g.direction || "left", g.severity || "4");
+  sev.onchange = () => dir.sideless(!hasSide(sev.value));
+  const add = el("button", { className: "primary", textContent: "Add the call" });
+  add.onclick = () => {
+    close();
+    const side = hasSide(sev.value) ? { direction: dir.side } : {};
+    notes.setEdits([...notes.view.edits, { at: lonlat, add: true, severity: sev.value, ...side }]);
+  };
+  // a call removed by hand near here (within 40 m): it can come back instead
+  const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180), (a[1] - b[1]) * 110540);
+  const removed = notes.view.edits.filter((e) => e.delete).sort((a, b) => metres(a.at, lonlat) - metres(b.at, lonlat))[0];
+  let back = "";
+  if (removed && metres(removed.at, lonlat) < 40) {
+    back = el("button", { textContent: "Bring back the call removed here", title: "Undo the removal: the call found here shows again" });
+    back.onclick = () => {
+      close();
+      notes.setEdits(notes.view.edits.filter((e) => e.index !== removed.index));
+    };
+  }
+  return el(
+    "div",
+    { className: "note-popup" },
+    back ? el("div", { className: "row" }, back) : "",
+    el("div", { className: "muted", textContent: `A call here, where none was found (its corner: 10 m either side)${g.direction ? ` · the road turns ${g.angle}° ${g.direction} here, radius ${g.min_radius_m} m` : ""}` }),
+    el("div", { className: "row" }, sev, dir, add)
+  );
+};
+
+notes.addPopup = async function (latlng) {
+  const box = await notes.addBox([latlng.lng, latlng.lat], () => map.closePopup());
+  keepClicks(box);
+  L.popup({ closeButton: true }).setLatLng(latlng).setContent(box).openOn(map);
+};
+
+// --- Drive: the stage in 3D with the calls (viewer3d.js), and Recce: the call there changed while driving ---
+notes.drive = false;
+notes.setDrive = function (on) {
+  const wasDriving = notes.drive;
+  notes.drive = !!(on && state.stage && window.viewer3d);
+  document.body.classList.toggle("notes-drive", notes.drive);
+  for (const b of document.querySelectorAll("#notes-switch button")) b.classList.toggle("on", (b.dataset.nshow === "drive") === notes.drive);
+  $("map").style.visibility = notes.drive ? "hidden" : "";
+  $("v3-recce").hidden = !notes.drive;
+  if (notes.drive) {
+    map.closePopup();
+    $("legend").hidden = true;
+    notes.show3d();
+  } else {
+    notes.closeRecce();
+    if (window.viewer3d) window.viewer3d.hide();
+    $("legend").hidden = !(notes.view && notes.view.built && state.stepNo === 3);
+    map.invalidateSize();
+    // back from the drive: the map where the car is, close in
+    const h = wasDriving && window.viewer3d && window.viewer3d.here();
+    if (h && notes.view && notes.view.line_xz && notes.view.line_xz.length) {
+      const [lon, lat] = notes.lonlatOf(h.xz);
+      map.setView([lat, lon], Math.max(map.getZoom(), 17));
+    }
+  }
+};
+notes.show3d = async function () {
+  const o = state.stage;
+  if (!o || !window.viewer3d) return;
+  const from = notes.mapSpot(); // the map zoomed in on a place: the drive starts there
+  window.viewer3d.onCall = (c) => notes.recceCall(c); // a click on a corner's label opens it
+  window.viewer3d.setNotes(notes.view);
+  await window.viewer3d.show(o.label);
+  if (!notes.drive || state.stage !== o) return;
+  window.viewer3d.drive(true);
+  if (from) window.viewer3d.goTo(from);
+};
+// the point of the line (Stage IR x, z) nearest the map's centre, when the map is zoomed in (15+) on the road
+// (within 300 m of it); else null
+notes.mapSpot = function () {
+  const v = notes.view;
+  if (!v || !v.line_xz || !v.line_xz.length || map.getZoom() < 15) return null;
+  const c = map.getCenter();
+  let best = -1,
+    bd = Infinity;
+  v.line.forEach(([lon, lat], i) => {
+    const d = Math.hypot((lon - c.lng) * 111320 * Math.cos((c.lat * Math.PI) / 180), (lat - c.lat) * 110540);
+    if (d < bd) [bd, best] = [d, i];
+  });
+  return bd < 300 ? v.line_xz[best] : null;
+};
+// a point of the drive (Stage IR x, z) as [lon, lat]: along the line the calls come from
+notes.lonlatOf = function ([x, z]) {
+  const v = notes.view,
+    p = v.line_xz;
+  let best = v.line[0],
+    bd = Infinity;
+  for (let i = 1; i < p.length; i++) {
+    const [ax, az] = p[i - 1],
+      [bx, bz] = p[i];
+    const dx = bx - ax,
+      dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    const d = (ax + t * dx - x) ** 2 + (az + t * dz - z) ** 2;
+    if (d < bd) {
+      bd = d;
+      const [a, b] = [v.line[i - 1], v.line[i]];
+      best = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    }
+  }
+  return best;
+};
+// Recce (C): stop, and change the call the car is in (or the next within 60 m), or add one where it is
+notes.recce = async function () {
+  if (!notes.drive || !notes.view || !notes.view.line_xz || !notes.view.line_xz.length) return;
+  const h = window.viewer3d.here();
+  if (!h) return;
+  if (h.call) return notes.recceCall(h.call);
+  window.viewer3d.play(false);
+  const close = () => notes.closeRecce();
+  notes.recceShow("No call here", await notes.addBox(notes.lonlatOf(h.xz), close));
+};
+// a call to change while driving (C there, or a click on its label): stop, and its box on the right
+notes.recceCall = function (c) {
+  if (!notes.drive || !c) return;
+  window.viewer3d.play(false);
+  const close = () => notes.closeRecce();
+  const reopen = () => {
+    const again = notes.cornerAt(c.mid);
+    if (notes.drive && again) notes.recceCall(again);
+  };
+  notes.recceShow(`Call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}`, notes.editBox(c, close, reopen));
+};
+notes.recceShow = function (title, box) {
+  const x = el("button", { className: "close", textContent: "×", title: "Close (Esc)" });
+  x.onclick = () => notes.closeRecce();
+  $("v3-recce-box").replaceChildren(x, el("b", { textContent: title }), box);
+  $("v3-recce-box").hidden = false;
+};
+notes.closeRecce = function () {
+  $("v3-recce-box").hidden = true;
+  $("v3-recce-box").replaceChildren();
+};
+window.addEventListener("pywebviewready", () => {
+  for (const b of document.querySelectorAll("#notes-switch button")) b.onclick = () => notes.setDrive(b.dataset.nshow === "drive");
+  $("v3-recce").onclick = () => notes.recce();
+});
