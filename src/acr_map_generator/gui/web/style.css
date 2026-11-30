@@ -342,6 +342,7 @@ aside > section { flex: none; }
 #np-cards { position: absolute; right: 12px; bottom: 176px; z-index: 660; display: flex; flex-direction: column;
   align-items: flex-end; gap: 8px; }
 #np-cards[hidden] { display: none; }
+#np-cards .np-row { display: flex; align-items: flex-start; justify-content: flex-end; gap: 4px; }
 #np-cards .v3-card { transform-origin: right center; transition: transform .25s, opacity .25s; }
 #np-cards .v3-card.now { transform: translateX(-16px); }
 #np-cards .v3-card.past { transform: scale(.85); }

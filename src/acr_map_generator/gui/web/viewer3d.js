@@ -830,7 +830,9 @@ function makeCard(calls) {
         put(f ? el("div", { className: "v3-words pre note", innerHTML: f.pre(c) }) : el("div", { className: "v3-words pre", textContent: c.pre.map(words).join(" · ") }), 1);
       const a = el("div", { className: "v3-call" });
       a.style.color = SEV_COLORS[c.severity] || "#fff";
-      a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), f ? el("b", { innerHTML: f.grade(c) }) : el("b", { textContent: sevText(c) }));
+      // the notation writes the corner (side included) in its grade's colour; the words draw its arrow
+      if (f) a.append(el("b", { innerHTML: f.grade(c) }));
+      else a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), el("b", { textContent: sevText(c) }));
       a.oncontextmenu = open(c);
       put(a, 2);
       if (f) {

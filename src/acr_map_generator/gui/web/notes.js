@@ -93,14 +93,15 @@ const noteHTML = (c) => {
 const noteLine = (cs) =>
   cs.map((c, i) => (i ? (c.link === "into" ? " → " : c.link === "and" ? " + " : "&nbsp;&nbsp;") : "") + noteHTML(c)).join("");
 const noteStyle = () => view.noteStyle !== false;
-// the cards (map and drive) in the notation: the arrow shows the side, so the grade is written without it
+// the cards (map and drive) in the notation: text only, the corner with its side (ᴸᵍ4R⁻)
 const NOTE_CARD = {
   link: (c) => (c.link === "into" ? "→" : "+"),
   pre: (c) => (c.pre || []).map((w) => NOTE_PRE[w] || sup(wordLabel(w))).join(""),
   grade: (c) => {
     const len = lengthOf(c) ? sup(NOTE_LENGTH[lengthOf(c)] || "") : "";
     const pm = { plus: sup("+"), minus: sup("−") }[pmOf(c)] || "";
-    return `${len}${esc(NOTE_GRADE[c.severity] || c.severity)}${pm}`;
+    const side = hasSide(c.severity) ? (c.direction === "left" ? "L" : "R") : "";
+    return `${len}${esc((NOTE_GRADE[c.severity] || c.severity) + side)}${pm}`;
   },
   post: (c) => {
     const ch = changeOf(c);
@@ -969,42 +970,48 @@ notes.playCards = function () {
   const P = notes.play,
     box = $("np-cards");
   if (!P.groups || P.m == null || !window.viewer3d) return (box.hidden = true);
-  // one card per corner (a call's corners each their own, the second with "into" / "and" on it); a distance or the
-  // finish goes on the card before it, or its own card when the call has no corner
-  const all = [];
-  for (const g of P.groups) {
+  // a row per call, a card per corner in it (side by side: "4R → SqL + 5R"); a distance or the finish on the card
+  // before it, or its own card when the call has no corner. The rows stack upwards: the call just passed on top
+  const rows = P.groups.map((g) => {
+    const items = [];
     let last = null;
     for (const c of g.cs) {
-      if (c.kind === "corner") {
-        last = { g, calls: [c], at: c.s0_m ?? c.gate_distance, end: c.s1_m ?? c.gate_distance };
-        all.push(last);
-      } else if (last) last.calls.push(c);
-      else all.push((last = { g, calls: [c], at: c.gate_distance, end: c.gate_distance }));
+      if (c.kind === "corner") items.push((last = { calls: [c], at: c.s0_m ?? c.gate_distance }));
+      else if (last) last.calls.push(c);
+      else items.push((last = { calls: [c], at: c.gate_distance }));
     }
-  }
-  const upcoming = all.filter((x) => x.end > P.m - 2).slice(0, 3); // three ahead
-  const past = all.filter((x) => x.end <= P.m - 2).pop();
+    return { g, items, at: items[0].at, end: Math.max(...g.cs.map((c) => c.s1_m ?? c.gate_distance)) };
+  });
+  const upcoming = rows.filter((r) => r.end > P.m - 2).slice(0, 3);
+  const past = rows.filter((r) => r.end <= P.m - 2).pop();
   const shown = past ? [past, ...upcoming] : upcoming;
-  const key = shown.map((x) => x.at).join(",");
+  const key = shown.map((r) => r.at).join(",");
   if (key !== P.cardKey) {
-    // one corner passed: the stack slides up by the card that comes in at the bottom
+    // one call passed: the stack slides up by the row that comes in at the bottom
     const passed = P.cardKey != null && past && P.cardShown && P.cardShown.includes(past.at) && P.cardShown[0] !== past.at;
     P.cardKey = key;
-    P.cardShown = shown.map((x) => x.at);
-    box.replaceChildren(...shown.map((x) => window.viewer3d.makeCard(x.calls)));
+    P.cardShown = shown.map((r) => r.at);
+    box.replaceChildren(
+      ...shown.map((r) => {
+        const row = el("div", { className: "np-row" });
+        row.append(...r.items.map((x) => window.viewer3d.makeCard(x.calls)));
+        return row;
+      })
+    );
     const last = box.lastElementChild;
     if (passed && last) box.animate([{ transform: `translateY(${last.getBoundingClientRect().height + 8}px)` }, { transform: "none" }], { duration: 380, easing: "ease-out" });
   }
   box.hidden = !shown.length;
-  // the call being read: every card of it lit
-  const reading = upcoming.length && P.m >= upcoming[0].g.read ? upcoming[0].g : null;
-  [...box.children].forEach((card, i) => {
-    const x = shown[i],
-      d = x.at - P.m;
-    card.classList.toggle("past", x === past);
-    card.classList.toggle("next", x === upcoming[0]);
-    card.classList.toggle("now", x !== past && x.g === reading);
-    card.lastChild.textContent = x === past ? "passed" : d > 0 ? `${Math.round(d)} m` : "now";
+  const reading = upcoming.length && P.m >= upcoming[0].g.read ? upcoming[0] : null; // its cards lit
+  [...box.children].forEach((row, i) => {
+    const r = shown[i];
+    [...row.children].forEach((card, k) => {
+      const d = r.items[k].at - P.m;
+      card.classList.toggle("past", r === past);
+      card.classList.toggle("next", r === upcoming[0]);
+      card.classList.toggle("now", r === reading);
+      card.lastChild.textContent = r === past ? "passed" : d > 0 ? `${Math.round(d)} m` : "now";
+    });
   });
 };
 // the list follows the car: the call ahead (or being read) marked, scrolled into view when it is out of it
