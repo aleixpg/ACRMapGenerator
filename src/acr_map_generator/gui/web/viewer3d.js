@@ -778,9 +778,14 @@ function showCards() {
     N.key = key;
     N.shown = next;
     box.replaceChildren(...next.map((g) => makeCard(g.xs.map((x) => x.c))));
+    N.align = true; // once shown
     if (gone) box.animate([{ transform: `translateX(calc(-50% + ${gone}px))` }, { transform: "translateX(-50%)" }], { duration: 380, easing: "ease-out" });
   }
   box.hidden = !next.length;
+  if (N.align && !box.hidden) {
+    N.align = false;
+    alignLinks(box);
+  }
   [...box.children].forEach((card, i) => {
     const g = next[i];
     const d = g.at - s;
@@ -790,6 +795,14 @@ function showCards() {
     card.classList.toggle("now", !isPast && g === upcoming[0] && s >= g.read); // the call being read
     card.lastChild.textContent = g === upcoming[0] && d > 0 ? `${Math.round(d)} m` : ""; // only the next call: how far
   });
+}
+
+// a card's leading → / + at the height of its corner (once the cards are laid out)
+function alignLinks(root) {
+  for (const link of root.querySelectorAll(".v3-lead-link")) {
+    const call = link.parentElement.querySelector(".v3-call");
+    if (call) link.style.top = `${call.offsetTop + call.offsetHeight / 2}px`;
+  }
 }
 
 // one call's card (its corners as roadbook arrows, its words, the distance under them); also the map player's
@@ -842,8 +855,10 @@ function makeCard(calls) {
         put(f ? el("div", { className: "v3-link note", innerHTML: f.link(c) }) : el("div", { className: "v3-link", textContent: c.link }), 2);
       }
       col++;
+      // the words before the corner (brake, caution): their line kept even empty, so every corner sits at one height
       if (c.pre && c.pre.length)
         put(f ? el("div", { className: "v3-words pre note", innerHTML: f.pre(c) }) : el("div", { className: "v3-words pre", textContent: c.pre.map(words).join(" · ") }), 1);
+      else put(el("div", { className: "v3-words pre empty", innerHTML: "&nbsp;" }), 1);
       const a = el("div", { className: "v3-call" });
       if (!card.classList.contains("graded")) a.style.color = SEV_COLORS[c.severity] || "#fff";
       // the notation writes the corner (side included) in its grade's colour; the words draw its arrow
@@ -1234,6 +1249,7 @@ window.viewer3d = {
   voiceOn: () => v3.notes.voice,
   pickVoice: (value) => pickVoice(value),
   makeCard: (calls) => makeCard(calls),
+  alignLinks: (root) => alignLinks(root),
   setCardFormat: (f) => {
     cardFormat = f;
     v3.notes.key = ""; // the drive's cards drawn again

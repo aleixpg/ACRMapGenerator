@@ -1001,6 +1001,7 @@ notes.playCards = function () {
       })
     );
     box.hidden = !shown.length;
+    window.viewer3d.alignLinks(box);
     // the call ahead's row in the middle of the map's height (above the timeline): the passed one above it, the next
     // ones below
     const at = box.children[past ? 1 : 0];
