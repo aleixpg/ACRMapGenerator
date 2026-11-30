@@ -8,6 +8,9 @@ Output: data/<stage>/junctions/junctions.geojson, one LineString per side road (
 CRS), with where it joins the route (m along the OSM route guide), which side, the angle to the direction of travel,
 OSM's road class, surface and name, its length and why it stops. Paths and bridleways are found but off by default
 (not roads for cars). OSM-derived (ODbL): used to measure and draw, never exported as is.
+
+When the route file has a sideRoads folder for the stage ([junctions] from_file in the stage file), its lines are
+the side roads instead, as drawn: from the end nearer the route (joined to it there) to the other end, the tape.
 """
 
 from __future__ import annotations
@@ -62,12 +65,7 @@ def find_side_roads(features: list[dict], guide: np.ndarray, stub_m: float = STU
             arr = np.array(line)
             seg = np.hypot(*np.diff(arr, axis=0).T)
             ls = np.r_[0, np.cumsum(seg)]
-            out_dir = np.array(
-                [np.interp(min(DIR_M, ls[-1]), ls, arr[:, 0]), np.interp(min(DIR_M, ls[-1]), ls, arr[:, 1])]
-            )
-            out_dir -= arr[0]
-            cross = travel[0] * out_dir[1] - travel[1] * out_dir[0]
-            angle = float(np.degrees(np.arctan2(cross, float(travel @ out_dir))))
+            angle = _angle(travel, arr, ls)
             p = tags[(u, v)]
             hw = p.get("highway", "")
             out.append(
@@ -88,6 +86,68 @@ def find_side_roads(features: list[dict], guide: np.ndarray, stub_m: float = STU
             )
         junction += 1
     return out
+
+
+def _angle(travel: np.ndarray, arr: np.ndarray, ls: np.ndarray) -> float:
+    """Signed angle (deg) of a side road's first DIR_M m against the direction of travel (+ = to the left)."""
+    t = min(DIR_M, ls[-1])
+    out_dir = np.array([np.interp(t, ls, arr[:, 0]), np.interp(t, ls, arr[:, 1])]) - arr[0]
+    cross = travel[0] * out_dir[1] - travel[1] * out_dir[0]
+    return float(np.degrees(np.arctan2(cross, float(travel @ out_dir))))
+
+
+def drawn_side_roads(lines: list[tuple[str, np.ndarray]], guide: np.ndarray, join_m: float = 30.0) -> list[dict]:
+    """Side roads drawn in the route file (name, points in the working CRS), as find_side_roads returns them: each
+    turned to start at the end nearer the route and joined to it there (the nearest point of the guide). Lines
+    neither of whose ends is within join_m of the route are left out. Junctions numbered in route order."""
+    xy = np.asarray(guide, dtype=float)[:, :2]
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+    dense_s = np.arange(0, s[-1] + 1e-9, 0.5)
+    dense = np.column_stack([np.interp(dense_s, s, xy[:, 0]), np.interp(dense_s, s, xy[:, 1])])
+
+    def nearest(p: np.ndarray) -> tuple[float, int]:
+        d = np.hypot(*(dense - p).T)
+        k = int(d.argmin())
+        return float(d[k]), k
+
+    rows = []
+    for name, pts in lines:
+        pts = np.asarray(pts, dtype=float)[:, :2]
+        (d0, k0), (d1, k1) = nearest(pts[0]), nearest(pts[-1])
+        if min(d0, d1) > join_m:
+            print(f"  side road {name or '(no name)'}: {min(d0, d1):.0f} m from the route, left out")
+            continue
+        if d1 < d0:
+            pts, d0, k0 = pts[::-1], d1, k1
+        if d0 > 0.25:
+            pts = np.vstack([dense[k0], pts])
+        m = float(dense_s[k0])
+        travel = dense[min(k0 + int(10 / 0.5), len(dense) - 1)] - dense[max(k0 - int(10 / 0.5), 0)]
+        ls = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
+        angle = _angle(travel, pts, ls)
+        rows.append(
+            {
+                "m": round(m, 1),
+                "side": "left" if angle > 0 else "right",
+                "angle_deg": round(angle, 1),
+                "highway": "drawn",
+                "surface": None,
+                "name": name or None,
+                "osm_id": None,
+                "length_m": round(float(ls[-1]), 1),
+                "stop": "length",  # the drawn end is the tape
+                "enabled": True,
+                "coords": pts.tolist(),
+            }
+        )
+    rows.sort(key=lambda r: r["m"])
+    junction, last = -1, None
+    for r in rows:
+        if last is None or r["m"] - last > 1.0:
+            junction += 1
+        r["junction"] = junction
+        last = r["m"]
+    return rows
 
 
 def _follow(adj, u, v, on_route: set, stub_m: float) -> tuple[list, str]:
@@ -127,7 +187,18 @@ def build_junctions(stage: Stage) -> Path:
         raise FileNotFoundError(f"needs the roads and the route guide first; run: build {stage.name}")
     features = json.loads(roads.read_text(encoding="utf-8"))["features"]
     guide = np.array(json.loads(guide_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])
-    side = find_side_roads(features, guide)
+    jc = stage.config.junctions
+    if jc.from_file:  # the route file's sideRoads folder: these and only these
+        from pyproj import Transformer
+
+        t = Transformer.from_crs("EPSG:4326", area.crs, always_xy=True)
+        lines = [(sr.name, np.column_stack(t.transform(*np.array(sr.points).T))) for sr in jc.side_roads]
+        side = drawn_side_roads(lines, guide)
+        source = "route file (sideRoads folder)"
+    else:
+        side = find_side_roads(features, guide)
+        source = "OSM"
+    print(f"  side roads from {source}")
     n_j = len({r["junction"] for r in side})
     kinds: dict[str, int] = defaultdict(int)
     for r in side:
@@ -138,6 +209,7 @@ def build_junctions(stage: Stage) -> Path:
         "enabled": sum(r["enabled"] for r in side),
         "by_highway": dict(sorted(kinds.items(), key=lambda kv: -kv[1])),
         "stub_m": STUB_M,
+        "source": "file" if jc.from_file else "osm",
     }
     print(
         f"  {n_j} junctions, {len(side)} side roads ({stats['enabled']} kept): "

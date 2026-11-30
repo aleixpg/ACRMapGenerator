@@ -226,6 +226,24 @@ points = [[3.0995981, 44.8681422], [3.0996540, 44.8685165], [3.1001203, 44.86890
 The ends must lie within 25 m of the line (they join it there). The app's step 2 writes them ("Draw the line", L);
 `import-route` keeps them.
 
+### `[junctions]` (optional, written by `import-route` and the app)
+
+The side roads at the route's junctions, each from the junction to where it is taped off. Written from the route
+file's `sideRoads` folder ([route-import.md](route-import.md#lines-and-placemarks)); edit them there.
+
+```toml
+[junctions]
+from_file = true        # the route file has a sideRoads folder: these are the side roads (OSM only suggests)
+
+[[junctions.side_roads]]
+name = "Chemin des Espagnols"
+points = [[6.0123456, 46.2345678], [6.0127890, 46.2349012]]
+```
+
+The end nearer the route (within 30 m) is the junction, so a line may be drawn either way. `from_file = true` with no
+`side_roads` means the stage has none. Without `[junctions]` the build finds the side roads in OSM (the first 40 m
+of each road that leaves the route; paths and bridleways found but off).
+
 ### `[terrain]`, `[[links]]`, `[export]`
 
 | Table | |

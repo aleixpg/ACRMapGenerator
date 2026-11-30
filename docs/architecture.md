@@ -111,6 +111,7 @@ files fit the same model:
 | `[event]`, `[source]` | the real event; where the route came from |
 | `[route]` | road refs, published timed length, surface at the line start, waypoints (line start to line end), `[[route.surfaces]]` changes |
 | `[timing]` | start, two splits, finish, stop (ACR `RaceSector0..3` and the stop zone), as points |
+| `[centreline]`, `[junctions]` | hand-drawn stretches of the centre line (app); side roads from the route file's `sideRoads` folder |
 | `[terrain]` | CRS, base resolution, margin, provider pins |
 | `[export.package]` | package id, fallback road width |
 | `[export.stage_ir]` | IR id, surface-code overrides, `[[variants]]` (e.g. full and host-fit) |

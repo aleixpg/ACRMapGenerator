@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Route files: a stage folder may hold a `sideRoads` sub-folder (side roads at its junctions, each from the junction
+  to the tape) and a `route` sub-folder (its line and placemarks). The side roads go to the stage file's new
+  `[junctions]` (`from_file`, `[[junctions.side_roads]]`) and the junctions step uses them instead of OSM (#20).
 - Junctions: a junctions step finds where an OSM road leaves the route and keeps that side road's first 40 m
   (to the tape; shorter where it forks or ends). Paths and bridleways are found but off. The point cloud is read
   along the kept side roads too. GUI step 2 draws them (orange; paths dashed grey; a dot at the tape) with a

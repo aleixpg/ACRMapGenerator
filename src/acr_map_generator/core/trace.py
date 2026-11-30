@@ -4,6 +4,10 @@ A file holds lines (GPX tracks and routes, KML LineString / gx:Track, GeoJSON Li
 named points (GPX waypoints, KML and GeoJSON Points). Each line is a stage, named "<stage code> <place>"; its
 placemarks ("<stage code> start", "... TarmacSmooth") are timing points and surface changes. `pick_trace()` returns one
 stage. A line only chooses roads; its geometry is never stored or exported (see docs/route-import.md).
+
+In KML, a stage folder may hold two sub-folders: "route" (the stage's line and placemarks, as if they were in the stage
+folder itself) and "sideRoads" (lines of the side roads at its junctions, each from the junction to the tape; not
+stages). Their names are matched ignoring case, spaces, "_" and "-".
 """
 
 from __future__ import annotations
@@ -21,6 +25,9 @@ from .surfaces import SURFACE_NAMES
 FORMATS = {".gpx": "gpx", ".kml": "kml", ".kmz": "kmz", ".geojson": "geojson", ".json": "geojson"}
 MAX_BYTES = 64 * 1024 * 1024  # larger files (or KMZ members) are refused
 JOIN_M = 50.0  # lines whose ends are this close are joined into one trace
+SIDE_ROADS_FOLDER = "sideroads"  # a stage's sub-folder of side roads (matched by _fold)
+ROUTE_FOLDER = "route"  # a stage's sub-folder holding its line and placemarks
+SIDE_JOIN_M = 30.0  # a side road starts (or ends) this close to its stage's line
 
 
 class TraceError(ValueError):
@@ -57,6 +64,8 @@ class TraceFile:
     points: list[TracePoint] = field(default_factory=list)
     document: str = ""  # the file's own name (KML Document, GPX metadata): the location when a file is one location
     folder_descriptions: dict[str, str] = field(default_factory=dict)  # KML folder path -> its description
+    side_roads: list[TraceLine] = field(default_factory=list)  # lines in sideRoads folders; folder = the stage's
+    folders: set[str] = field(default_factory=set)  # every KML folder path, empty ones too
 
 
 @dataclass
@@ -69,6 +78,7 @@ class Trace:
     skipped: list[str]  # placemark names that were not used (other stages, notes)
     unknown: list[str] = field(default_factory=list)  # skipped names with this stage's code: misspelt?
     place: str = ""  # the stage's place (menu name): its folder's description, else the name after the code
+    side_roads: list[TraceLine] | None = None  # its sideRoads folder's lines (None: it has no such folder)
 
 
 def distance_m(a: LonLat, b: LonLat) -> float:
@@ -270,12 +280,74 @@ def read_trace(path: str | Path) -> TraceFile:
     data = path.read_bytes()
     lines, points, document = READERS[fmt](data, path.name)
     lines = [TraceLine(ln.name, _dedup(ln.coords), ln.folder) for ln in lines]
-    descriptions = _folder_descriptions(data, fmt) if fmt in ("kml", "kmz") else {}
-    return TraceFile(path, fmt, [ln for ln in lines if len(ln.coords) >= 2], points, document, descriptions)
+    descriptions, folders = _folder_descriptions(data, fmt) if fmt in ("kml", "kmz") else ({}, set())
+    stage_lines, side = [], []
+    for ln in lines:
+        if len(ln.coords) < 2:
+            continue
+        owner = _side_owner(ln.folder)
+        if owner is not None:
+            side.append(TraceLine(ln.name, ln.coords, owner))
+        else:
+            stage_lines.append(TraceLine(ln.name, ln.coords, _route_owner(ln.folder)))
+    points = [TracePoint(p.name, p.lon, p.lat, _route_owner(p.folder)) for p in points if _side_owner(p.folder) is None]
+    return TraceFile(path, fmt, stage_lines, points, document, descriptions, side, folders)
 
 
-def _folder_descriptions(data: bytes, fmt: str) -> dict[str, str]:
-    """KML folder path -> the folder's description (plain text; HTML tags dropped)."""
+def _fold(name: str) -> str:
+    return re.sub(r"[\s_-]+", "", name).casefold()
+
+
+def _side_owner(folder: str) -> str | None:
+    """The stage folder of a sideRoads folder path ("SS1/sideRoads" -> "SS1"), None outside one."""
+    parts = folder.split("/") if folder else []
+    for i, p in enumerate(parts):
+        if _fold(p) == SIDE_ROADS_FOLDER:
+            return "/".join(parts[:i])
+    return None
+
+
+def _route_owner(folder: str) -> str:
+    """A stage's "route" sub-folder counts as the stage folder itself ("SS1/route" -> "SS1")."""
+    head, _, last = folder.rpartition("/")
+    return head if head and _fold(last) == ROUTE_FOLDER else folder
+
+
+def side_roads_of(tf: TraceFile, line: TraceLine, stages: list[TraceLine]) -> list[TraceLine] | None:
+    """The side roads of a stage: the lines of the sideRoads folder in its folder that start or end within
+    SIDE_JOIN_M of its line (of the nearest stage line, when a folder holds several). None: no such folder."""
+    if not any(_side_owner(f) == line.folder for f in tf.folders):
+        return None
+    mine = []
+    for sr in tf.side_roads:
+        if sr.folder != line.folder:
+            continue
+        near = [
+            (min(_to_line(sr.coords[0], st.coords), _to_line(sr.coords[-1], st.coords)), i)
+            for i, st in enumerate(stages)
+            if st.folder == line.folder
+        ]
+        d, i = min(near)
+        if d <= SIDE_JOIN_M and stages[i] is line:
+            mine.append(sr)
+    return mine
+
+
+def _to_line(p: LonLat, coords: list[LonLat]) -> float:
+    """Distance (m) from p to a polyline (local flat approximation)."""
+    kx = 111_320.0 * math.cos(math.radians(p[1]))
+    best = math.inf
+    for (x0, y0), (x1, y1) in zip(coords, coords[1:]):
+        ax, ay = (x0 - p[0]) * kx, (y0 - p[1]) * 110_540.0
+        bx, by = (x1 - p[0]) * kx, (y1 - p[1]) * 110_540.0
+        dx, dy = bx - ax, by - ay
+        t = max(0.0, min(1.0, -(ax * dx + ay * dy) / (dx * dx + dy * dy))) if dx or dy else 0.0
+        best = min(best, math.hypot(ax + t * dx, ay + t * dy))
+    return best
+
+
+def _folder_descriptions(data: bytes, fmt: str) -> tuple[dict[str, str], set[str]]:
+    """KML folder path -> the folder's description (plain text; HTML tags dropped), and every folder path."""
     if fmt == "kmz":
         import io
 
@@ -288,8 +360,9 @@ def _folder_descriptions(data: bytes, fmt: str) -> dict[str, str]:
     try:
         root = ET.fromstring(data)
     except ET.ParseError:
-        return {}
+        return {}, set()
     out: dict[str, str] = {}
+    paths: set[str] = set()
 
     def walk(el: ET.Element, path: str) -> None:
         for c in el:
@@ -297,6 +370,7 @@ def _folder_descriptions(data: bytes, fmt: str) -> dict[str, str]:
             if tag == "Folder":
                 name = _text(c, "name") or "folder"
                 p = f"{path}/{name}" if path else name
+                paths.add(p)
                 desc = re.sub(r"<[^>]+>", " ", _text(c, "description"))
                 desc = " ".join(desc.split())
                 if desc:
@@ -306,7 +380,7 @@ def _folder_descriptions(data: bytes, fmt: str) -> dict[str, str]:
                 walk(c, path)
 
     walk(root, "")
-    return out
+    return out, paths
 
 
 # --- choosing the stage line ---
@@ -523,4 +597,5 @@ def pick_trace(tf: TraceFile, pick: str | None = None, use_points: bool = False,
     if reverse:
         coords.reverse()
         desc += ", reversed"
-    return Trace(coords, "line", desc, label, marks, skipped, unknown, stage_place(tf, ln, alone, label))
+    side = side_roads_of(tf, ln, stages)
+    return Trace(coords, "line", desc, label, marks, skipped, unknown, stage_place(tf, ln, alone, label), side)

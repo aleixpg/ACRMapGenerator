@@ -77,6 +77,11 @@ styles are ignored. Files over 64 MB are refused.
 
   A timing word and a surface word can share a name (`SS1 start GravelHard`). Other placemarks are listed as
   "not used" and ignored, so notes on the map are fine.
+- **Sub-folders of a stage folder (KML):** `route` holds the stage's line and placemarks, as if they were in the
+  stage folder itself. `sideRoads` holds the **side roads** at its junctions, one line each from the junction to
+  where the road is taped off (the drawn length is the tape; either direction). They are not stages; they go to the
+  stage file's `[junctions]`. Folder names are matched ignoring case, spaces, `_` and `-`. A stage without a
+  `sideRoads` folder gets its side roads from OSM at build time.
 - **No line, or `--points`:** the points in file order are the route (start, via points, finish). The roads
   between them are the shortest, so put a point wherever the route could go two ways.
 - `--reverse` drives the line the other way. Surface placemarks mean "from here on" in the drawn direction, so a

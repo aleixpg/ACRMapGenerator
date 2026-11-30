@@ -115,7 +115,7 @@ def _junctions(st: Stage):
 def _junctions_params(st: Stage) -> dict:
     from .process import junctions as j
 
-    return {"stub_m": j.STUB_M, "off": j.OFF_BY_DEFAULT}
+    return {"stub_m": j.STUB_M, "off": j.OFF_BY_DEFAULT, "junctions": st.config.junctions.model_dump()}
 
 
 def _pointcloud(st: Stage):

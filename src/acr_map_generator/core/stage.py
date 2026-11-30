@@ -157,6 +157,30 @@ class CentrelineConfig(_Strict):
     manual: list[ManualStretch] = []
 
 
+class SideRoad(_Strict):
+    """A side road at a junction, from the route file's sideRoads folder: points [lon, lat] from the junction to
+    where the road is taped off (either way round: the end nearer the route is the junction)."""
+
+    name: str = ""
+    points: list[tuple[float, float]] = Field(min_length=2)
+
+    @field_validator("points")
+    @classmethod
+    def _lon_lat(cls, v):
+        for lon, lat in v:
+            if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+                raise ValueError(f"[{lon}, {lat}] is not [lon, lat]")
+        return v
+
+
+class JunctionsConfig(_Strict):
+    """The side roads at the route's junctions. from_file: the route file has a sideRoads folder for this stage, and
+    side_roads are its lines (the build uses only these; OSM only suggests). Otherwise the build finds them in OSM."""
+
+    from_file: bool = False
+    side_roads: list[SideRoad] = []
+
+
 class TerrainConfig(_Strict):
     crs: str = Field(default="EPSG:2154", pattern=r"^EPSG:\d+$")
     resolution: float = Field(default=1.0, gt=0)  # base DTM cell size (m)
@@ -204,6 +228,7 @@ class StageConfig(_Strict):
     timing: Timing = Timing()
     terrain: TerrainConfig = TerrainConfig()
     centreline: CentrelineConfig = CentrelineConfig()  # stretches of the LiDAR centre line drawn by hand
+    junctions: JunctionsConfig = JunctionsConfig()  # side roads at the junctions (route file's sideRoads folder)
     links: list[Link] = []  # reference pages, carried into the exports
     notes: str = ""  # free text about the real stage; never used for geometry
     export: ExportConfig = ExportConfig()

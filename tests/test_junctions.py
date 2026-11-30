@@ -49,3 +49,34 @@ def test_a_road_back_onto_the_route_is_not_a_side_road_twice():
     side = find_side_roads(features, np.array(ROUTE))
     assert len(side) == 2
     assert all(r["length_m"] <= 40.0 for r in side)
+
+
+def test_drawn_side_roads_start_at_the_route_whichever_way_drawn():
+    from acr_map_generator.process.junctions import drawn_side_roads
+
+    lines = [
+        ("towards", np.array([[100.0, 30.0], [100.0, 2.0]])),  # drawn from the tape to the route
+        ("away", np.array([[60.0, -1.0], [60.0, -25.0]])),
+        ("lost", np.array([[0.0, 100.0], [10.0, 100.0]])),  # nowhere near: left out
+    ]
+    side = drawn_side_roads(lines, np.array(ROUTE))
+    assert [r["name"] for r in side] == ["away", "towards"]  # route order
+    t = side[1]
+    assert t["coords"][0] == [100.0, 0.0] and t["coords"][-1] == [100.0, 30.0]  # joined to the route, then out
+    assert t["side"] == "left" and t["stop"] == "length" and t["length_m"] == 30.0
+    assert side[0]["side"] == "right" and [r["junction"] for r in side] == [0, 1]
+
+
+def test_junctions_block_reads_back():
+    import tomllib
+
+    from acr_map_generator.core.stage import JunctionsConfig
+    from acr_map_generator.core.trace import TraceLine
+    from acr_map_generator.process.route_import import junctions_block
+
+    assert junctions_block(None) == ""  # no sideRoads folder: nothing written, the build asks OSM
+    text = junctions_block([TraceLine('Chemin "du" Col', [(6.0, 45.0), (6.0005, 45.0)], "SS1")])
+    jc = JunctionsConfig.model_validate(tomllib.loads(text)["junctions"])
+    assert jc.from_file and jc.side_roads[0].name == 'Chemin "du" Col' and len(jc.side_roads[0].points) == 2
+    empty = JunctionsConfig.model_validate(tomllib.loads(junctions_block([]))["junctions"])
+    assert empty.from_file and empty.side_roads == []  # an empty folder: no side roads at all
