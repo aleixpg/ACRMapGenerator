@@ -253,6 +253,9 @@ aside > section { flex: none; }
 #about-dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .about { padding: 20px 24px; }
 .about h2 { margin: 0 0 4px; }
+.about-head { display: flex; align-items: center; gap: 16px; }
+.about-icon { width: 72px; height: 72px; flex: none; border-radius: 14px; }
+.about-head p { margin: 0; }
 .about dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 16px 0; font-size: 13px; }
 .about dt { color: var(--muted); }
 .about dd { margin: 0; }
