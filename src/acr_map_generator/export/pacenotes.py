@@ -28,6 +28,12 @@ Method:
   road, so long chains drift onto the wrong bends. A straight of 40 m or
   more after a call is added as a distance subcall. All subcalls of a call share the read point, LEAD m before its
   first corner. A finish token is read 50 m before the finish line.
+- **Hairpin kinds, as candidates** (the same stock tables, 58 hairpin rows): an open hairpin is wider (min radius
+  13-18 m, median 15) than a hairpin (9-15, median 10), an acute one tighter (7-8, 3 rows only). A hairpin found with
+  a radius of OPEN_HP_RADIUS m or more is offered as an open hairpin: 10 of 11 open hairpins come out right, but so do
+  8 of 41 plain ones, so it is a suggestion on the call, not its grade. Acute ones are not offered: 3 rows are too few,
+  and the La Fauge lines measure most hairpins under 7.5 m (4 of 5 on SS1 would have been "acute"). Kinks
+  and flats (turns of 1-12°, radii 80-430 m) overlap the 6s and mostly turn less than MIN_TURN: not told apart.
 """
 
 from __future__ import annotations
@@ -45,6 +51,7 @@ MERGE_GAP = 10.0  # m between same-direction runs to merge
 SCORE_CUTS = [(0.716, "1"), (0.208, "2"), (0.091, "3"), (0.036, "4"), (0.017, "5")]  # else "6"
 HAIRPIN_TURN = 125.0  # degrees
 HAIRPIN_RADIUS = 20.0  # m, on the smoothed line
+OPEN_HP_RADIUS = 13.0  # m: a hairpin this wide or wider may be an open hairpin (a suggestion)
 LEAD = 90.0  # m: read point before a call's first corner
 LINK = 40.0  # m: corners closer than this form one call
 MAX_LINKED = 4  # corners per call at most
@@ -72,6 +79,13 @@ def severity(turn_deg: float, min_radius: float) -> str:
         return "hairpin"
     score = math.sqrt(turn) / max(min_radius, 1.0)
     return next((v for cut, v in SCORE_CUTS if score >= cut), "6")
+
+
+def hairpin_kind(turn_deg: float, min_radius: float) -> str | None:
+    """For a hairpin: "open_hairpin" when its radius says it may be one (a suggestion), else None."""
+    if severity(turn_deg, min_radius) == "hairpin" and min_radius >= OPEN_HP_RADIUS:
+        return "open_hairpin"
+    return None
 
 
 def find_corners(plan: np.ndarray, s: np.ndarray, i0: int, i1: int) -> list[tuple[int, int, float, float]]:
@@ -207,6 +221,12 @@ def make_pacenotes(
                     "kind": "corner",
                     "direction": ed.get("direction") or ("left" if turn > 0 else "right"),
                     "severity": ed.get("severity") or severity(turn, rmin),
+                    # a hairpin that may be an open / acute one: offered in the app, not the grade
+                    **(
+                        {"suggest": k}
+                        if not ed.get("severity") and not ed.get("add") and (k := hairpin_kind(turn, rmin))
+                        else {}
+                    ),
                     # after the corner, in the game's order: plus / minus on the grade, then the cut
                     "modifiers": [m for m in (ed.get("plus_minus"), ed.get("cut")) if m],
                     **({"extras": list(ed["extras"])} if ed.get("extras") else {}),

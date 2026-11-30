@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Pace notes: a hairpin as wide as the open hairpins of the game's own stages (13 m or more) is offered as one: "?" on
+  its label and a button in its box. Measured against the stock tables; kinks and flats can't be told from 6s.
 - Pace notes take the game's other corners: flat, kink, acute / open hairpin, sudden, and the special ones with more
   than one bend (kinks, left-right, chicanes); plus / minus on the grade; and the cut as a choice (DC, cut, small,
   big, cut in) instead of a don't-cut box. The word lists lose the cut words (now the choice), "Dont" and two

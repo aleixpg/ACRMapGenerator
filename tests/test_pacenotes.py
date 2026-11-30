@@ -255,3 +255,12 @@ def test_call_labels_are_the_games():
     assert call_label(c) == "3R- DC OverCrest"
     assert call_label({"kind": "corner", "severity": "kinks", "direction": "left"}) == "Kinks"
     assert call_label({"kind": "corner", "severity": "kink", "direction": "left"}) == "KinkL"
+
+
+def test_wide_hairpins_are_offered_as_open_ones():
+    from acr_map_generator.export.pacenotes import hairpin_kind
+
+    assert hairpin_kind(170, 15.0) == "open_hairpin"
+    assert hairpin_kind(170, 10.0) is None  # a plain hairpin
+    assert hairpin_kind(170, 7.0) is None  # acute ones are not offered (too few in the stock tables)
+    assert hairpin_kind(60, 15.0) is None  # not a hairpin at all

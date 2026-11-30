@@ -225,7 +225,7 @@ notes.draw = function () {
     const color = SEV_COLORS[c.severity] || "#90a4ae";
     L.polyline(c.coords.map(ll), { color: "#1d2228", weight: 11, opacity: 0.8, interactive: false }).addTo(notes.layer);
     const seg = L.polyline(c.coords.map(ll), { color, weight: 7, opacity: 1 }).addTo(notes.layer);
-    const short = `${gradeSide(c)}${cutLabel(c) ? " " + cutLabel(c) : ""}${c.extras && c.extras.length ? " …" : ""}`;
+    const short = `${gradeSide(c)}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + cutLabel(c) : ""}${c.extras && c.extras.length ? " …" : ""}`;
     const mark = L.marker(ll(c.mid), {
       draggable: true,
       icon: L.divIcon({ className: `note-label${c.edited ? " edited" : ""}`, html: short, iconSize: null }),
@@ -292,7 +292,7 @@ notes.draw = function () {
     notes.draw(); // the map's tags and the list's surface rows
   };
   $("legend").replaceChildren(
-    el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · +/-: plus / minus · DC: don't cut · …: words after it · a removed call comes back with a click on the road there" }),
+    el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · +/-: plus / minus · DC: don't cut · …: words after it · ?: may be an open hairpin · a removed call comes back with a click on the road there" }),
     ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => sw(SEV_COLORS[s], sevName(s))),
     el("div", { className: "legend-sep" }),
     el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" }))
@@ -398,6 +398,12 @@ notes.editBox = function (c, close, reopen) {
   pm.onchange = () => change({ plus_minus: pm.value || null });
   cut.onchange = () => change({ cut: cut.value || null });
   const words = wordsPicker([...(c.extras || [])], (extras) => change({ extras }, true));
+  // the road's radius says this hairpin may be an open (or acute) one: one click makes it so
+  let suggest = "";
+  if (c.suggest) {
+    suggest = el("button", { textContent: `${sevName(c.suggest)}?`, title: `Radius ${c.min_radius_m} m: ${c.suggest === "open_hairpin" ? "wider" : "tighter"} than most hairpins, like the ${sevName(c.suggest)}s of the game's own stages. Click to call it that.` });
+    suggest.onclick = () => change({ severity: c.suggest, direction: c.direction });
+  }
   const remove = el("button", { className: "danger", textContent: c.added ? "Remove this call" : "Remove the call" });
   remove.onclick = () => {
     close();
@@ -414,6 +420,7 @@ notes.editBox = function (c, close, reopen) {
     { className: "note-popup" },
     el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · turns ${c.angle}°${c.min_radius_m ? `, radius ${c.min_radius_m} m` : ""}${c.added ? " · added by hand" : c.edited ? " · changed by hand" : ""}` }),
     el("div", { className: "row" }, sev, dir, pm, cut),
+    suggest ? el("div", { className: "row" }, el("span", { className: "muted", textContent: "may be:" }), suggest) : "",
     words,
     el("div", { className: "row" }, remove, mine && !c.added ? back : "")
   );
