@@ -139,7 +139,7 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 | vista | route | 25 m DTM ~5 km around the route |
 | centreline | terrain, route, corridor, canopy, pointcloud | LiDAR centreline with width, crossfall, bridges |
 | package | terrain, corridor, centreline | stage package |
-| stage_ir | terrain, corridor, vista, centreline | Stage IR, one folder per variant |
+| stage_ir | terrain, corridor, vista, imagery, centreline, surface | Stage IR, one folder per variant |
 
 Each step's **fingerprint** hashes its parameters (stage-file sections and module constants), the fingerprints
 of its dependencies, and, for processing steps, the source of the modules that compute it. A step is skipped
