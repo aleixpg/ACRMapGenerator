@@ -57,3 +57,7 @@ Then: a Windows download (zip) on GitHub Releases, so the app runs without insta
 - **Own LiDAR capture** for places without open data, as local data providers
   ([architecture.md](architecture.md#local-and-own-data-planned)).
 - **A shared catalogue** of stages.
+- **The app's stack.** For now the app is Python with a web UI loosely put on top (pywebview), chosen to develop
+  quickly. It needs reworking later: a cleaner UI (a component framework, one map engine for 2D and 3D), and the
+  heavy steps (point cloud, centre line, meshes) in Rust, possibly the whole app in the end (Tauri, keeping the web
+  UI).
