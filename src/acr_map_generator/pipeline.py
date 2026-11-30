@@ -49,6 +49,16 @@ def _layer(kind: str) -> Callable[[Stage], list[Path | None]]:
     return lambda st: [manifest.layer_path(st.area, kind)]
 
 
+def _surface_out(st: Stage) -> list[Path | None]:
+    """The surface step's index, or None (built again) when it has no surface names: made by the code before the road
+    cells were labelled with their surface (an app still running that code can record it as up to date)."""
+    p = manifest.layer_path(st.area, "surface")
+    try:
+        return [p if p is None or "surfaces" in json.loads(p.read_text(encoding="utf-8")) else None]
+    except (OSError, ValueError):
+        return [p]
+
+
 def _fetch(kind: str) -> Callable[[Stage], Path]:
     def run(st: Stage) -> Path:
         p = registry.select(kind, st.area)
@@ -323,7 +333,7 @@ STEPS: list[Step] = [
         ("route", "junctions", "pointcloud"),
         _surface_params,
         _surface,
-        _layer("surface"),
+        _surface_out,
         code=("process/surface.py",),
         doc="road surface as an area, grown from the OSM lines over the point cloud (first cut)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
