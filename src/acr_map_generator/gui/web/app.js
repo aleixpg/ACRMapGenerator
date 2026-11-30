@@ -241,7 +241,7 @@ function updateTools() {
   const b = document.getElementById("tool-base");
   if (b) b.title = `Background: ${baseNames[baseIndex]} (B for the next)`;
 }
-let peek = null; // overlays hidden while Space is held
+let peek = null; // [layer, the group or map it was taken from] hidden while Space is held
 document.addEventListener("keydown", (e) => {
   const inField = e.target instanceof Element && e.target.closest("input, select, textarea");
   if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
@@ -278,15 +278,17 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (state.stepNo === 2) {
-    // the build view: B for the background, P to correct the line (pins), hold Space to see the map alone
+    // the build view: B for the background, P to correct the line (pins), hold Space to see the map alone (over
+    // the terrain or the point cloud: that picture stays, only the lines go)
     if (!e.repeat && k === "b") nextBase();
     else if (!e.repeat && k === "l") togglePins();
     else if (!e.repeat && k === "escape" && build.pinEdit) togglePins(false);
     else if (k === " ") {
       e.preventDefault();
       if (!peek) {
-        peek = [build.layer].filter((g) => map.hasLayer(g));
-        peek.forEach((g) => map.removeLayer(g));
+        if (pictureView() && build.layer.hasLayer(build.lines)) peek = [[build.lines, build.layer]];
+        else peek = map.hasLayer(build.layer) ? [[build.layer, map]] : [];
+        peek.forEach(([g, from]) => from.removeLayer(g));
       }
     }
     return;
@@ -295,8 +297,8 @@ document.addEventListener("keydown", (e) => {
   if (k === " ") {
     e.preventDefault();
     if (!peek) {
-      peek = [...Object.values(layers), highlight, lineLayer].filter((g) => map.hasLayer(g));
-      peek.forEach((g) => map.removeLayer(g));
+      peek = [...Object.values(layers), highlight, lineLayer].filter((g) => map.hasLayer(g)).map((g) => [g, map]);
+      peek.forEach(([g, from]) => from.removeLayer(g));
     }
   } else if (!e.repeat && k === "r") setRoute(!map.hasLayer(layers.route));
   else if (!e.repeat && k === "m") setMarks(!map.hasLayer(layers.marks));
@@ -328,7 +330,8 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("keyup", (e) => {
   if (e.key === " ") e.preventDefault();
   if (e.key === " " && peek) {
-    peek.forEach((g) => g.addTo(map));
+    // the lines go back only while their picture view still shows (a redraw meanwhile draws them anew)
+    for (const [g, from] of peek) if (from === map || (pictureView() && !from.hasLayer(g))) from.addLayer(g);
     peek = null;
   }
 });

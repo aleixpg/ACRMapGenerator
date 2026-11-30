@@ -344,6 +344,8 @@ aside > section { flex: none; }
 #v3-legend span { display: inline-block; width: 12px; height: 4px; border-radius: 2px; margin-left: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.3); }
 /* a dashed line in the legend */
 #legend .dash { width: 18px; height: 0; border-top: 3px dashed; flex: none; align-self: center; outline: 2px solid rgba(29,34,40,.8); outline-offset: 0; }
+#legend .legend-toggle { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+#legend .legend-toggle input { margin: 0; }
 #legend .legend-sep { height: 1px; background: var(--line); margin: 4px 0; }
 /* step 2's view switch, over the map and the 3D view alike */
 #view-switch { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 660; display: flex;

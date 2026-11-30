@@ -526,7 +526,7 @@ function drawBuildLegend() {
     el("div", { className: "legend-head", textContent: head }),
     ...bins().map((b) => el("div", {}, el("span", { className: "swatch", style: `background:${b.color}` }), el("span", { textContent: b.label }))),
     el("div", { className: "legend-sep" }),
-    el("div", {}, el("span", { className: "dash", style: `border-color:${SUGGEST_COLOR}` }), el("span", { textContent: "LiDAR suggestion" })),
+    suggestionRow("LiDAR suggestion"),
     build.view && build.view.route_changed
       ? el(
           "div",
@@ -882,11 +882,12 @@ async function drawPointcloud(v) {
     return;
   }
   for (const t of pc.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 0.9, interactive: false }).addTo(g);
+  const ln = linesOver(g);
   const osm = state.matched[o.label];
-  if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(g);
+  if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(ln);
   if (v.built) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
-    if (!build.pinEdit) L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("LiDAR centre line", { sticky: true }).addTo(g);
+    if (!build.pinEdit) L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("LiDAR centre line", { sticky: true }).addTo(ln);
   }
   const s = pc.stats || {};
   $("legend").replaceChildren(
@@ -1268,6 +1269,15 @@ map.on("moveend", () => {
   if (state.stepNo === 2 && build.pinEdit && build.view) drawPins(build.view);
 });
 
+// the lines over a picture view (terrain, point cloud) in their own group: holding Space hides them, not the picture
+build.lines = L.layerGroup();
+function linesOver(g) {
+  build.lines.clearLayers();
+  build.lines.addTo(g);
+  return build.lines;
+}
+const pictureView = () => build.show === "terrain" || build.show === "pointcloud";
+
 // --- the terrain: the LiDAR ground along the route, shaded (road cuts and banks show, also under trees) ---
 async function drawTerrain(v) {
   const o = state.stage;
@@ -1294,16 +1304,17 @@ async function drawTerrain(v) {
     return;
   }
   for (const t of hs.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
+  const ln = linesOver(g);
   const osm = state.matched[o.label];
   if (osm) {
-    L.polyline(osm.map(ll), { color: "#1d2228", weight: 5, opacity: 0.6, interactive: false }).addTo(g);
-    L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(g);
+    L.polyline(osm.map(ll), { color: "#1d2228", weight: 5, opacity: 0.6, interactive: false }).addTo(ln);
+    L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(ln);
   }
-  drawSuggestion(v, g);
+  drawSuggestion(v, ln);
   if (v.built && !build.pinEdit) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
-    L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(g);
-    L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("the road the build uses", { sticky: true }).addTo(g);
+    L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(ln);
+    L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("the road the build uses", { sticky: true }).addTo(ln);
   }
   $("legend").replaceChildren(
     el("div", { className: "legend-head", textContent: "Terrain (LiDAR, shaded)" }),
@@ -1311,16 +1322,40 @@ async function drawTerrain(v) {
     el("div", { className: "legend-sep" }),
     sw("#ffd400", "the road the build uses"),
     sw("#fff", "OpenStreetMap road", true),
-    sw(SUGGEST_COLOR, "LiDAR suggestion (where the terrain finds the road bed)", true)
+    suggestionRow("LiDAR suggestion (where the terrain finds the road bed)")
   );
   $("legend").hidden = false;
 }
 
 // the LiDAR suggestion over the map: where the terrain search finds the road bed (advice; "Use" takes a stretch)
 const SUGGEST_COLOR = "#29b6f6";
+// its own group, so the legend's checkbox shows or hides it without a redraw (view.suggest, kept between runs)
+const suggestion = { group: null, host: null };
 function drawSuggestion(v, g) {
+  suggestion.group = suggestion.host = null;
   if (!v || !v.suggestion) return;
   const pts = v.suggestion.lat.map((la, i) => [la, v.suggestion.lon[i]]);
-  L.polyline(pts, { color: "#1d2228", weight: 5, opacity: 0.5, interactive: false }).addTo(g);
-  L.polyline(pts, { color: SUGGEST_COLOR, weight: 2.5, dashArray: "6 5", opacity: 1 }).bindTooltip("LiDAR suggestion: where the terrain finds the road bed", { sticky: true }).addTo(g);
+  const sg = L.layerGroup();
+  L.polyline(pts, { color: "#1d2228", weight: 5, opacity: 0.5, interactive: false }).addTo(sg);
+  L.polyline(pts, { color: SUGGEST_COLOR, weight: 2.5, dashArray: "6 5", opacity: 1 }).bindTooltip("LiDAR suggestion: where the terrain finds the road bed", { sticky: true }).addTo(sg);
+  suggestion.group = sg;
+  suggestion.host = g;
+  if (view.suggest !== false) sg.addTo(g);
+}
+// the legend row of the LiDAR suggestion, with a checkbox that shows or hides it on the map
+function suggestionRow(text) {
+  const box = el("input", { type: "checkbox", id: "legend-suggest", checked: view.suggest !== false });
+  box.addEventListener("change", () => {
+    view.suggest = box.checked;
+    saveView();
+    const { group, host } = suggestion;
+    if (group && host) box.checked ? group.addTo(host) : host.removeLayer(group);
+  });
+  return el(
+    "label",
+    { className: "legend-toggle", title: "Show or hide the LiDAR suggestion on the map" },
+    box,
+    el("span", { className: "dash", style: `border-color:${SUGGEST_COLOR}` }),
+    el("span", { textContent: text })
+  );
 }
