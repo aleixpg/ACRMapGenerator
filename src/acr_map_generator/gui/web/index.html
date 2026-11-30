@@ -109,6 +109,11 @@
     <section id="notes-box" hidden>
       <h3 id="notes-title">Pacenotes</h3>
       <div id="notes-meta"></div>
+      <div id="notes-versions" class="row tight" title="Named versions of these edits, kept beside the stage file">
+        <select id="notes-version"><option value="">versions…</option></select>
+        <button id="notes-load" title="Use this version's edits (the ones in use are replaced; Ctrl+Z brings them back)">Load</button>
+        <button id="notes-save-as" title="Keep the edits in use aside under a name">Save as…</button>
+      </div>
       <ol id="notes-list" class="list notes"></ol>
     </section>
     <section id="build-box" hidden>

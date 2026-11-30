@@ -422,6 +422,33 @@ class Api:
         return pacenote_view(st.stage_id)
 
     @_safe
+    def pacenote_versions(self, key: str) -> dict:
+        """The named versions of the stage's pace-note edits."""
+        from ..builds import pacenote_versions
+
+        return {"versions": pacenote_versions(self._session.stage(key).stage_id)}
+
+    @_safe
+    def save_pacenote_version(self, key: str, name: str) -> dict:
+        """The edits in use kept aside as a named version (stages/<id>.pacenotes.<name>.json)."""
+        from ..builds import pacenote_versions, set_pacenote_edits
+        from ..core.stage import load_stage
+
+        sid = self._session.stage(key).stage_id
+        edits = [e.model_dump() for e in load_stage(sid).config.pacenotes.edits]
+        set_pacenote_edits(sid, edits, name=name)
+        return {"versions": pacenote_versions(sid)}
+
+    @_safe
+    def load_pacenote_version(self, key: str, name: str) -> dict:
+        """A named version put in use; returns the calls again."""
+        from ..builds import load_pacenote_version, pacenote_view
+
+        sid = self._session.stage(key).stage_id
+        load_pacenote_version(sid, name)
+        return pacenote_view(sid)
+
+    @_safe
     def pacenote_guess(self, key: str, lonlat: list) -> dict:
         """A new call's direction and grade from the bend of the road at a point."""
         from ..builds import pacenote_guess

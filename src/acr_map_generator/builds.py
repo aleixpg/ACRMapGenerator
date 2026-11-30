@@ -782,39 +782,69 @@ def pacenote_guess(stage_id: str, lonlat: tuple[float, float]) -> dict:
     return guess_corner(cl[:, :2], s, (float(x), float(y)))
 
 
-def set_pacenote_edits(stage_id: str, edits: list[dict]) -> Path:
-    """Write the stage file's [[pacenotes.edits]] (each {at: [lon, lat], severity?, direction?, dont_cut?, delete?,
-    add?}); the next Stage IR export applies them."""
-    from .core.stage import STAGES_DIR, PacenoteEdit, parse_stage
+def set_pacenote_edits(stage_id: str, edits: list[dict], name: str | None = None) -> Path:
+    """Write the stage's pace-note edits (each {at: [lon, lat], severity?, direction?, dont_cut?, extras?, delete?,
+    add?}) to stages/<id>.pacenotes.json beside its stage file (the next Stage IR export applies them), or, with a
+    name, to a named version of them, stages/<id>.pacenotes.<name>.json (kept aside; load_pacenote_version puts
+    one in use). Edits still in the stage file ([[pacenotes.edits]], the earlier place) move out of it."""
+    from .core.files import write_atomic
+    from .core.stage import STAGES_DIR, PacenoteEdit, pacenotes_path, parse_stage
     from .process.route_import import replace_blocks
 
     checked = [PacenoteEdit.model_validate(e) for e in edits]
-    path = STAGES_DIR / f"{stage_id}.toml"
-    text = path.read_text(encoding="utf-8")
-    block = ""
-    if checked:
-        block = "# The co-driver's calls changed by hand (the app's step 3): the corner at each point.\n"
-        for e in checked:
-            block += f"[[pacenotes.edits]]\nat = [{e.at[0]:.7f}, {e.at[1]:.7f}]\n"
-            if e.add:
-                block += "add = true\n"
-            if e.delete:
-                block += "delete = true\n"
-            if e.severity is not None:
-                block += f'severity = "{e.severity}"\n'
-            if e.direction is not None:
-                block += f'direction = "{e.direction}"\n'
-            if e.dont_cut is not None:
-                block += f"dont_cut = {'true' if e.dont_cut else 'false'}\n"
-            if e.extras:
-                block += "extras = [" + ", ".join(f'"{w}"' for w in e.extras) + "]\n"
-            block += "\n"
-    new = replace_blocks(text, {"pacenotes": block}).rstrip("\n") + "\n"
-    parse_stage(new, str(path))  # a broken file is never written
-    from .core.files import write_atomic
+    rows = []
+    for e in checked:
+        d = {"at": [round(e.at[0], 7), round(e.at[1], 7)]}
+        d.update({k: v for k, v in e.model_dump(exclude={"at"}).items() if v not in (None, False, [])})
+        rows.append("    " + json.dumps(d, ensure_ascii=False))
+    head = {
+        "schema": "acrmg/pacenotes",
+        "version": 1,
+        "stage": stage_id,
+        **({"name": name} if name else {}),
+        "note": "The co-driver's calls changed by hand (the app's step 3): the corner at each point.",
+    }
+    body = "".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)},\n" for k, v in head.items())
+    edits_text = ("\n" + ",\n".join(rows) + "\n  ") if rows else ""
+    text = "{\n" + body + '  "edits": [' + edits_text + "]\n}\n"
+    out = pacenotes_path(stage_id, name)
+    write_atomic(out, text)
+    if name is None:  # the earlier place: [[pacenotes.edits]] in the stage file goes
+        path = STAGES_DIR / f"{stage_id}.toml"
+        toml = path.read_text(encoding="utf-8")
+        if "[[pacenotes." in toml:
+            new = replace_blocks(toml, {"pacenotes": ""}).rstrip("\n") + "\n"
+            parse_stage(new, str(path))
+            write_atomic(path, new)
+    return out
 
-    write_atomic(path, new)
-    return path
+
+def pacenote_versions(stage_id: str) -> list[dict]:
+    """The named versions of a stage's pace-note edits: [{name, edits (count), modified}]."""
+    from .core.stage import STAGES_DIR
+
+    out = []
+    prefix = f"{stage_id}.pacenotes."
+    for f in sorted(STAGES_DIR.glob(f"{prefix}*.json")):
+        name = f.name[len(prefix) : -len(".json")]
+        if not name:
+            continue
+        try:
+            n = len(json.loads(f.read_text(encoding="utf-8")).get("edits", []))
+        except (OSError, ValueError):
+            n = None
+        out.append({"name": name, "edits": n, "modified": f.stat().st_mtime})
+    return out
+
+
+def load_pacenote_version(stage_id: str, name: str) -> Path:
+    """Put a named version in use: its edits become the stage's (stages/<id>.pacenotes.json)."""
+    from .core.stage import read_pacenote_edits
+
+    edits = read_pacenote_edits(stage_id, name)
+    if edits is None:
+        raise FileNotFoundError(f"no pace-note version {name!r} for {stage_id}")
+    return set_pacenote_edits(stage_id, edits)
 
 
 def set_manual(stage_id: str, stretches: list[list[list[float]]]) -> Path:

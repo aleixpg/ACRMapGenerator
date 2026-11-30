@@ -383,6 +383,32 @@ def stage_path(name: str) -> Path | None:
     return p if p.exists() and p.parent.name == "stages" and not p.name.startswith("_") else None
 
 
+PACENOTE_VERSION = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a named version: letters, digits, "_" and "-"
+
+
+def pacenotes_path(stage_id: str, name: str | None = None) -> Path:
+    """The stage's pace-note edits, beside its stage file: stages/<id>.pacenotes.json, the ones in use (the app's step
+    3 writes it), or a named version kept aside, stages/<id>.pacenotes.<name>.json."""
+    if name is None:
+        return STAGES_DIR / f"{stage_id}.pacenotes.json"
+    if not PACENOTE_VERSION.match(name):
+        raise StageError(f"pace-note version name {name!r}: letters, digits, _ and - only (40 at most)")
+    return STAGES_DIR / f"{stage_id}.pacenotes.{name}.json"
+
+
+def read_pacenote_edits(stage_id: str, name: str | None = None) -> list[dict] | None:
+    """The edits of stages/<id>.pacenotes[.<name>].json, or None without that file."""
+    import json
+
+    path = pacenotes_path(stage_id, name)
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("schema") != "acrmg/pacenotes":
+        raise StageError(f"{path}: not a pace-notes file (schema acrmg/pacenotes)")
+    return data.get("edits", [])
+
+
 def list_stages() -> list[str]:
     return sorted(p.stem for p in STAGES_DIR.glob("*.toml") if not p.name.startswith("_"))
 
@@ -428,6 +454,12 @@ def load_stage(name: str) -> Stage:
     if not STAGE_ID.match(path.stem):
         raise StageError(f"stage id {path.stem!r} must match {STAGE_ID.pattern}")
     cfg = parse_stage(path.read_text(encoding="utf-8"), str(path))
+    side = read_pacenote_edits(path.stem)  # the pace-note edits beside the stage file take the place of its own
+    if side is not None:
+        try:
+            cfg = cfg.model_copy(update={"pacenotes": PacenotesConfig.model_validate({"edits": side})})
+        except ValidationError as e:
+            raise StageError(f"{pacenotes_path(path.stem)}: {e}") from None
     t = cfg.terrain
     # Envelope in the projected CRS (metres), expanded by the margin, then back to WGS84.
     fwd = Transformer.from_crs("EPSG:4326", t.crs, always_xy=True)

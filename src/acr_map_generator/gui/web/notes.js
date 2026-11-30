@@ -75,8 +75,56 @@ notes.select = async function (o, keepView = false) {
   if (state.stage !== o || state.stepNo !== 3) return;
   notes.view = v;
   notes.draw();
+  notes.versions();
   if (!keepView && v.line && v.line.length) map.fitBounds(L.latLngBounds(v.line.map(ll)).pad(0.08));
 };
+
+// named versions of the edits (stages/<id>.pacenotes.<name>.json): kept aside, one put in use with Load
+notes.versions = async function () {
+  const o = state.stage;
+  if (!o) return;
+  let r;
+  try {
+    r = await api("pacenote_versions", o.label);
+  } catch (e) {
+    return reportError(e.message);
+  }
+  if (state.stage !== o) return;
+  $("notes-version").replaceChildren(
+    el("option", { value: "", textContent: r.versions.length ? "versions…" : "no versions yet" }),
+    ...r.versions.map((x) => el("option", { value: x.name, textContent: `${x.name} (${x.edits ?? "?"} edits)` }))
+  );
+};
+window.addEventListener("pywebviewready", () => {
+  $("notes-save-as").onclick = async () => {
+    const o = state.stage;
+    if (!o || !notes.view) return;
+    const name = (prompt("Name of this version (letters, digits, _ and -):", "") || "").trim();
+    if (!name) return;
+    try {
+      await api("save_pacenote_version", o.label, name);
+      setStatus(`${shown(o)}: pace notes kept as "${name}"`);
+      notes.versions();
+    } catch (e) {
+      reportError(e.message);
+    }
+  };
+  $("notes-load").onclick = async () => {
+    const o = state.stage,
+      name = $("notes-version").value;
+    if (!o || !name || !notes.view) return;
+    notes.undo.push(notes.plain(notes.view.edits));
+    try {
+      notes.view = await api("load_pacenote_version", o.label, name);
+      notes.draw();
+      setStatus(`${shown(o)}: pace notes "${name}" in use · Update (step 2) puts them in the game`);
+      refreshStates();
+    } catch (e) {
+      notes.undo.pop();
+      reportError(e.message);
+    }
+  };
+});
 
 notes.draw = function () {
   const v = notes.view;

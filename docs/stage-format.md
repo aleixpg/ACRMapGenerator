@@ -226,25 +226,39 @@ points = [[3.0995981, 44.8681422], [3.0996540, 44.8685165], [3.1001203, 44.86890
 The ends must lie within 25 m of the line (they join it there). The app's step 2 writes them ("Draw the line", L);
 `import-route` keeps them.
 
-### `[[pacenotes.edits]]` (optional, written by the app)
+### Pace-note edits: `stages/<id>.pacenotes.json` (optional, written by the app)
 
-The co-driver's calls changed by hand (the app's step 3). The calls are computed from the line the build uses; each
-edit applies to the corner at its point (`at`, `[lon, lat]`, within 15 m along the road), so it holds after a new build.
+The co-driver's calls changed by hand (the app's step 3) live **beside** the stage file, so they can change often
+without touching it. The calls are computed from the line the build uses; each edit applies to the corner at its
+point (`at`, `[lon, lat]`, within 15 m along the road), so it holds after a new build. The build reads the file when it
+is there.
 
-```toml
-[[pacenotes.edits]]
-at = [3.0875622, 44.8883906]
-severity = "3"          # "6" (fastest) .. "1", "square", "hairpin"
-direction = "left"      # optional
-dont_cut = true         # optional
-extras = ["AtJunction", "Tightens"]   # optional: more of the game's co-driver words after the corner, in order
-# delete = true         # no call here
-# add = true            # a call where none was found (needs severity and direction; its corner spans 10 m either side)
+```json
+{
+  "schema": "acrmg/pacenotes",
+  "version": 1,
+  "stage": "fr_la_fauge_ss2",
+  "edits": [
+    {"at": [3.0875622, 44.8883906], "severity": "3", "dont_cut": true, "extras": ["AtJunction", "Tightens"]},
+    {"at": [3.09, 44.89], "add": true, "severity": "5", "direction": "left"},
+    {"at": [3.095, 44.895], "delete": true}
+  ]
+}
 ```
 
-The words in `extras` are rows of the game's `DT_PacenoteTokens_EA` (warnings, turn details, road details, landmarks:
-`Caution`, `Tightens`, `OverCrest`, `AtJunction`, `OnGravel`, ...); the full list is `src/acr_map_generator/core/pacenote_words.py`.
-A call moved in the app is a `delete` where it was found and an `add` where it was dropped.
+| key | meaning |
+|---|---|
+| `severity` | `"6"` (fastest) .. `"1"`, `"square"`, `"hairpin"` |
+| `direction` | `left` / `right` |
+| `dont_cut` | the "don't cut" modifier |
+| `extras` | more of the game's co-driver words after the corner, in order: rows of its `DT_PacenoteTokens_EA` (`Caution`, `Tightens`, `OverCrest`, `AtJunction`, `OnGravel`, ...; list in `src/acr_map_generator/core/pacenote_words.py`) |
+| `delete` | no call here |
+| `add` | a call where none was found (needs `severity` and `direction`; its corner spans 10 m either side) |
+
+A call moved in the app is a `delete` where it was found and an `add` where it was dropped. **Named versions** sit next
+to it as `stages/<id>.pacenotes.<name>.json` (same format, plus `"name"`): the app keeps the edits in use under a name
+(Save as) and puts one back in use (Load). Edits from the earlier place, `[[pacenotes.edits]]` in the stage file, still
+load and move to the JSON file the first time the app saves.
 
 ### `[junctions]` (optional, written by `import-route` and the app)
 

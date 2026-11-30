@@ -1,6 +1,7 @@
 """Pace notes on synthetic roads: corners found, direction and severity, robust to centreline jitter."""
 
 import numpy as np
+import pytest
 
 from acr_map_generator.export.pacenotes import make_pacenotes, severity
 
@@ -144,3 +145,27 @@ def test_a_call_added_by_hand_gets_the_bend_there():
     assert g["direction"] == "left" and 40 <= g["angle"] <= 100 and g["severity"] in ("2", "3")
     mirrored = plan * [1, -1]  # the same road turning right
     assert guess_corner(mirrored, s, (421.0, -9.0))["direction"] == "right"
+
+
+def test_edits_live_beside_the_stage_file_with_named_versions(tmp_path, monkeypatch):
+    import shutil
+    from pathlib import Path
+
+    from acr_map_generator import builds
+    from acr_map_generator.core import stage as stage_mod
+
+    stages = tmp_path / "stages"  # load_stage takes stage files from a folder called stages
+    stages.mkdir()
+    shutil.copy(Path(__file__).resolve().parents[1] / "stages" / "lozere_maurines.toml", stages / "t.toml")
+    before = (stages / "t.toml").read_text(encoding="utf-8")
+    monkeypatch.setattr(stage_mod, "STAGES_DIR", stages)
+    edits = [{"at": [3.09, 44.87], "severity": "3", "extras": ["AtJunction"]}, {"at": [3.1, 44.88], "delete": True}]
+    builds.set_pacenote_edits("t", edits)
+    assert (stages / "t.toml").read_text(encoding="utf-8") == before  # the stage file is left alone
+    assert len(stage_mod.load_stage("t").config.pacenotes.edits) == 2  # the build reads them from beside it
+    builds.set_pacenote_edits("t", edits[:1], name="fast-2")
+    assert [v["name"] for v in builds.pacenote_versions("t")] == ["fast-2"]
+    builds.load_pacenote_version("t", "fast-2")
+    assert [e.extras for e in stage_mod.load_stage("t").config.pacenotes.edits] == [["AtJunction"]]
+    with pytest.raises(stage_mod.StageError):
+        builds.set_pacenote_edits("t", edits, name="no spaces")

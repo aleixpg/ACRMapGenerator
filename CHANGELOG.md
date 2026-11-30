@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Pace-note edits live beside the stage file, `stages/<id>.pacenotes.json` (they change often; the stage file stays
+  as it is), with named versions `stages/<id>.pacenotes.<name>.json`: app step 3 keeps the edits in use under a name
+  (Save as) and puts a version back in use (Load, Ctrl+Z undoes). Edits in the stage file move there on the first
+  save.
 - App step 3: a call's label can be dragged along the road to move the call (grade, direction and words go with
   it); the popup adds the game's own co-driver words after a corner (warnings, turn and road details, landmarks:
   `AtJunction`, `Tightens`, `OverCrest`, `OnGravel`, ... from `DT_PacenoteTokens_EA`), saved as `extras` and written
