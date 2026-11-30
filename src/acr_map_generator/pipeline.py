@@ -94,6 +94,30 @@ def _corridor_params(st: Stage) -> dict:
     return {"res": c.FINE_RES, "tile": c.TILE, "buffer": c.BUFFER, "overlap": c.OVERLAP}
 
 
+def _canopy(st: Stage):
+    from .process.canopy import fetch_canopy
+
+    return fetch_canopy(st)
+
+
+def _canopy_params(st: Stage) -> dict:
+    from .process import canopy as c
+
+    return {"res": c.RES, "tile": c.TILE, "buffer": c.BUFFER, "provider": _provider(st, "canopy")}
+
+
+def _pointcloud(st: Stage):
+    from .process.pointcloud import fetch_pointcloud
+
+    return fetch_pointcloud(st)
+
+
+def _pointcloud_params(st: Stage) -> dict:
+    from .process import pointcloud as pc
+
+    return {"res": pc.RES, "tile": pc.TILE, "band": pc.BAND, "provider": _provider(st, "pointcloud")}
+
+
 def _vista(st: Stage):
     from .process.vista import fetch_vista
 
@@ -188,6 +212,25 @@ STEPS: list[Step] = [
         doc="OSM route guide through the waypoints",
     ),
     Step("corridor", ("route",), _corridor_params, _corridor, _layer("terrain_fine"), doc="0.5 m DTM around the route"),
+    Step(
+        "canopy",
+        ("route",),
+        _canopy_params,
+        _canopy,
+        _layer("canopy"),
+        doc="canopy height along the route (road under trees)",
+        optional=lambda st: _provider(st, "canopy") is not None,
+    ),
+    Step(
+        "pointcloud",
+        ("route", "canopy"),
+        _pointcloud_params,
+        _pointcloud,
+        _layer("pointcloud"),
+        code=("process/pointcloud.py", "sources/pointcloud/ign_lidarhd_copc.py"),
+        doc="LiDAR ground intensity along the open road (where the road shows)",
+        optional=lambda st: _provider(st, "pointcloud") is not None,
+    ),
     Step("vista", ("route",), _vista_params, _vista, _layer("terrain_vista"), doc="25 m DTM ~5 km around the route"),
     Step(
         "imagery",
@@ -200,8 +243,8 @@ STEPS: list[Step] = [
     ),
     Step(
         "centreline",
-        ("terrain", "route", "corridor"),
-        lambda st: {},
+        ("terrain", "route", "corridor", "canopy", "pointcloud"),
+        lambda st: {"manual": [m.model_dump() for m in st.config.centreline.manual]},
         _centreline,
         _layer("centreline"),
         code=("process/centreline.py", "core/raster.py"),
@@ -250,12 +293,20 @@ STEPS: list[Step] = [
 BY_NAME = {s.name: s for s in STEPS}
 
 
+_AST_CACHE: dict[tuple[str, float], str] = {}
+
+
 def _code_hash(files: tuple[str, ...]) -> str:
-    """Hash of the modules' syntax trees: formatting and comments do not invalidate a step, code does."""
+    """Hash of the modules' syntax trees: formatting and comments do not invalidate a step, code does. Each module's
+    tree is hashed once per file version."""
     h = hashlib.sha256()
     for f in files:
+        path = PKG / f
+        key = (f, path.stat().st_mtime)
+        if key not in _AST_CACHE:
+            _AST_CACHE[key] = hashlib.sha256(ast.dump(ast.parse(path.read_text(encoding="utf-8"))).encode()).hexdigest()
         h.update(f.encode())
-        h.update(ast.dump(ast.parse((PKG / f).read_text(encoding="utf-8"))).encode())
+        h.update(_AST_CACHE[key].encode())
     return h.hexdigest()[:16]
 
 

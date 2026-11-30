@@ -27,6 +27,9 @@ from .core.stage import load_stage
 
 PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)\s*$")  # "  40/120", "  tile 3/8": the steps' download progress
 GRADE_BASE = 20.0  # m over which the grade is measured
+SUGGEST_M = 1.5  # m: the LiDAR suggestion differs from the line by more than this: offered as a stretch
+SUGGEST_PAD = 10.0  # m of the line kept at both ends of an offered stretch (it joins the line there)
+CHECK_OFF_M = 4.0  # m from the OSM road: a stretch worth checking when the point cloud shows no road there
 
 
 class Cancelled(Exception):
@@ -217,7 +220,9 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
     out: dict = {"stage_id": stage_id, "status": status, "built": path is not None and path.exists()}
     if not out["built"]:
         return out
-    feat = json.loads(path.read_text(encoding="utf-8"))["features"][0]
+    feats = json.loads(path.read_text(encoding="utf-8"))["features"]
+    feat = feats[0]
+    sug_feat = next((f for f in feats[1:] if f["properties"].get("role") == "lidar_suggestion"), None)
     props = feat["properties"]
     cl = np.array(feat["geometry"]["coordinates"], dtype=float)
     n = len(cl)
@@ -297,8 +302,101 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                     if cx["straight"] and cx["level"]:
                         start["plain_alternative"] = {**at(x), "check": _check_json(cx)}
                         break
+    # hand-drawn stretches (their points), and the stretches worth checking against the imagery
+    manual = [[list(p) for p in m.points] for m in st.config.centreline.manual]
+
+    def arr(key, default=0):
+        return np.array(props.get(key, np.full(n, default)), dtype=float)
+
+    offset, low_c, seen, trees = (
+        np.abs(arr("offset_m")),
+        arr("low_confidence") > 0,
+        arr("road_seen") > 0,
+        arr("under_trees") > 0,
+    )
+
+    def runs(mask, min_len):
+        out_, i = [], 0
+        while i < n:
+            if mask[i]:
+                j = i
+                while j < n and mask[j]:
+                    j += 1
+                if s[j - 1] - s[i] >= min_len:
+                    out_.append((i, j - 1))
+                i = j
+            else:
+                i += 1
+        return out_
+
+    checks = []
+    for kind, mask, min_len, text in (
+        (
+            "off",
+            (offset > CHECK_OFF_M) & ~seen,
+            20.0,
+            "the terrain suggests the road {max:.0f} m to the side",
+        ),
+        ("low", low_c, 30.0, "no clear road bed under the line"),
+        ("trees", trees, 100.0, "under trees: check the line against the terrain"),
+    ):
+        for i, j in runs(mask, min_len):
+            checks.append(
+                {
+                    "kind": kind,
+                    "from_m": round(float(s[i]), 1),
+                    "to_m": round(float(s[j]), 1),
+                    "text": text.format(max=float(offset[i : j + 1].max())),
+                    "coords": [[round(float(lon[k]), 7), round(float(lat[k]), 7)] for k in range(i, j + 1, 2)],
+                }
+            )
+    checks.sort(key=lambda c: c["from_m"])
+
+    # the LiDAR suggestion: the road bed the terrain search finds (advice only), and the stretches where it differs
+    suggestion, suggested = None, []
+    if sug_feat is not None:
+        from scipy.spatial import cKDTree
+
+        sug = np.array(sug_feat["geometry"]["coordinates"], dtype=float)[:, :2]
+        slon, slat = inv.transform(sug[:, 0], sug[:, 1])
+        suggestion = {"lon": np.round(slon, 7).tolist(), "lat": np.round(slat, 7).tolist()}
+        ss = np.r_[0, np.cumsum(np.hypot(*np.diff(sug, axis=0).T))]
+        dense = np.arange(0, ss[-1], 0.5)
+        sd = np.column_stack([np.interp(dense, ss, sug[:, 0]), np.interp(dense, ss, sug[:, 1])])
+        d, k = cKDTree(sd).query(cl[:, :2])
+        hand = np.array(props.get("manual", np.zeros(n)), dtype=bool)
+        for i, j in runs((d > SUGGEST_M) & ~hand, 20.0):
+            a = max(0, int(np.searchsorted(s, s[i] - SUGGEST_PAD)))
+            b = min(n - 1, int(np.searchsorted(s, s[j] + SUGGEST_PAD)))
+            ka, kb = int(k[i]), int(k[j])
+            mid = sd[min(ka, kb) : max(ka, kb) + 1 : 4]
+            pts = np.vstack([cl[a, :2], mid if ka <= kb else mid[::-1], cl[b, :2]])
+            pts = _thin(pts, 0.25)
+            plon, plat = inv.transform(pts[:, 0], pts[:, 1])
+            suggested.append(
+                {
+                    "from_m": round(float(s[i]), 1),
+                    "to_m": round(float(s[j]), 1),
+                    "max_m": round(float(d[i : j + 1].max()), 1),
+                    "points": [[round(float(x), 7), round(float(y), 7)] for x, y in zip(plon, plat)],
+                }
+            )
+
+    # what the game gets: the Stage IR, if it was made from this centre line
+    steps = {r["step"]: r for r in out["status"]}
+    ir_paths = [q for q in _ir_paths(st) if q.exists()]
+    ir_time = max((q.stat().st_mtime for q in ir_paths), default=None)
     out.update(
         {
+            "centreline_time": path.stat().st_mtime,
+            "ir_time": ir_time,
+            "ir_current": bool(
+                ir_time and ir_time >= path.stat().st_mtime and steps.get("stage_ir", {}).get("state") == "ok"
+            ),
+            "manual": manual,
+            "checks": checks,
+            "suggestion": suggestion,
+            "suggested": suggested,
             "stats": {k: v for k, v in props.items() if not isinstance(v, list) or k == "elevation_m"},
             "structures": props.get("structures", []),
             "line": {
@@ -309,6 +407,9 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                 "width": np.round(2 * hw, 2).tolist(),
                 "grade": np.round(grade, 4).tolist(),
                 "low": [int(v) for v in props.get("low_confidence", np.zeros(n))],
+                "seen": [int(v) for v in props.get("road_seen", np.zeros(n))],
+                "trees": [int(v) for v in props.get("under_trees", np.zeros(n))],
+                "manual": [int(v) for v in props.get("manual", np.zeros(n))],
             },
             "timing": timing,
             "start": start,
@@ -531,3 +632,141 @@ def _ground_texture(st, area: list[float], out: Path, newer_than: float) -> Path
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out, quality=85)
     return out
+
+
+def pointcloud_view(stage_id: str) -> dict:
+    """The point cloud's ground intensity for the map: one grey PNG per tile (transparent where no ground point;
+    made once into data/<stage>/viewer/), with its corners in lon/lat, and how much was read."""
+    from PIL import Image
+
+    st = load_stage(stage_id)
+    index = manifest.layer_path(st.area, "pointcloud")
+    if index is None or not index.exists():
+        return {"stage_id": stage_id, "exists": False}
+    meta = json.loads(index.read_text(encoding="utf-8"))
+    lo, hi = meta.get("intensity_p5_p95") or (0.0, 1.0)
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    out_dir = st.area.data_dir / "viewer"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tiles = []
+    for t in meta["tiles"]:
+        src = index.parent / t["file"]
+        png = out_dir / f"pc_{t['ix']}_{t['iy']}.png"
+        if not png.exists() or png.stat().st_mtime < src.stat().st_mtime:
+            import rasterio
+
+            with rasterio.open(src) as r:
+                v = r.read(1)
+            g = np.clip((v - lo) / max(hi - lo, 1e-6), 0, 1)
+            rgba = np.zeros((*v.shape, 4), np.uint8)
+            rgba[..., :3] = (np.nan_to_num(g) * 255).astype(np.uint8)[..., None]
+            rgba[..., 3] = np.where(np.isfinite(v), 255, 0)
+            Image.fromarray(rgba, "RGBA").save(png)
+        x0, y0 = t["ix"] * meta["tile_m"], t["iy"] * meta["tile_m"]
+        lon0, lat0 = inv.transform(x0, y0)
+        lon1, lat1 = inv.transform(x0 + meta["tile_m"], y0 + meta["tile_m"])
+        tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+    return {
+        "stage_id": stage_id,
+        "exists": True,
+        "tiles": tiles,
+        "stats": {k: meta.get(k) for k in ("open_km", "ground_points", "tiles", "requests", "bytes", "band_m", "res")},
+    }
+
+
+def set_manual(stage_id: str, stretches: list[list[list[float]]]) -> Path:
+    """Write the stage file's [[centreline.manual]] (each a list of [lon, lat]); the centre line follows them."""
+    from .core.stage import STAGES_DIR, parse_stage
+    from .process.route_import import replace_blocks
+
+    path = STAGES_DIR / f"{stage_id}.toml"
+    text = path.read_text(encoding="utf-8")
+    block = ""
+    stretches = [s for s in stretches if len(s) >= 2]
+    if stretches:
+        block = "# Stretches of the centre line drawn by hand (the app's step 2): [lon, lat] points in driving order.\n"
+        for s in stretches:
+            pts = ", ".join(f"[{float(lon):.7f}, {float(lat):.7f}]" for lon, lat in s)
+            block += f"[[centreline.manual]]\npoints = [{pts}]\n\n"
+    new = replace_blocks(text, {"centreline": block}).rstrip("\n") + "\n"
+    parse_stage(new, str(path))  # a broken file is never written
+    from .core.files import write_atomic
+
+    write_atomic(path, new)
+    return path
+
+
+def _shade(z: np.ndarray, res: float) -> np.ndarray:
+    """Hillshade for seeing a road bed: light from the north-west and the north-east (so a cut shows whichever way
+    the road runs), relief exaggerated 2x, 0..1."""
+    dy, dx = np.gradient(z * 2.0, res)
+    slope = np.arctan(np.hypot(dx, dy))
+    aspect = np.arctan2(-dx, dy)
+    alt = np.radians(40.0)
+    out = 0.0
+    for az in (315.0, 45.0):
+        out = out + np.sin(alt) * np.cos(slope) + np.cos(alt) * np.sin(slope) * np.cos(np.radians(az) - aspect)
+    return np.clip(out / 2, 0, 1)
+
+
+def terrain_view(stage_id: str) -> dict:
+    """The 0.5 m LiDAR terrain along the route, shaded (trees and buildings removed: road cuts, banks and ditches
+    show), one PNG per corridor tile made once into data/<stage>/viewer/, with its corners in lon/lat."""
+    import rasterio
+    from PIL import Image
+
+    st = load_stage(stage_id)
+    index = manifest.layer_path(st.area, "terrain_fine")
+    if index is None or not index.exists():
+        return {"stage_id": stage_id, "exists": False}
+    meta = json.loads(index.read_text(encoding="utf-8"))
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    out_dir = st.area.data_dir / "viewer"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tiles = []
+    for t in meta["tiles"]:
+        src = index.parent / t["file"]
+        png = out_dir / f"hs_{t['ix']}_{t['iy']}.png"
+        with rasterio.open(src) as r:
+            b = r.bounds
+            if not png.exists() or png.stat().st_mtime < src.stat().st_mtime:
+                z = r.read(1).astype(np.float64)
+                if r.nodata is not None:
+                    z[z == r.nodata] = np.nan
+                ok = np.isfinite(z)
+                g = _shade(np.where(ok, z, np.nanmean(z) if ok.any() else 0.0), abs(r.transform.a))
+                rgba = np.zeros((*z.shape, 4), np.uint8)
+                rgba[..., :3] = (g * 255).astype(np.uint8)[..., None]
+                rgba[..., 3] = np.where(ok, 255, 0)
+                Image.fromarray(rgba, "RGBA").save(png)
+        lon0, lat0 = inv.transform(b.left, b.bottom)
+        lon1, lat1 = inv.transform(b.right, b.top)
+        tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+    return {
+        "stage_id": stage_id,
+        "exists": True,
+        "tiles": tiles,
+        "res": meta.get("res"),
+        "buffer_m": meta.get("buffer_m"),
+    }
+
+
+def _thin(pts: np.ndarray, tol: float) -> np.ndarray:
+    """Douglas-Peucker: the points that keep the polyline within tol m."""
+    if len(pts) < 3:
+        return pts
+    keep = np.zeros(len(pts), dtype=bool)
+    keep[[0, -1]] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        a, b = stack.pop()
+        if b - a < 2:
+            continue
+        ab = pts[b] - pts[a]
+        n_ = np.hypot(*ab) or 1e-9
+        d = np.abs(ab[0] * (pts[a + 1 : b, 1] - pts[a, 1]) - ab[1] * (pts[a + 1 : b, 0] - pts[a, 0])) / n_
+        i = int(d.argmax())
+        if d[i] > tol:
+            keep[a + 1 + i] = True
+            stack += [(a, a + 1 + i), (a + 1 + i, b)]
+    return pts[keep]

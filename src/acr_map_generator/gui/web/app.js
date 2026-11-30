@@ -38,20 +38,24 @@ const STAGE_COLORS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#4
 
 // --- map ---
 const map = L.map("map", { zoomControl: true }).setView([46.5, 2.5], 6);
+const MAX_ZOOM = 22; // closer than the tiles go (19): to place points on a hairpin; the tiles are enlarged
 const IGN = (layer) =>
   "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&STYLE=normal&TILEMATRIXSET=PM" +
   `&LAYER=${layer}&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg`;
 const bases = {
   OpenStreetMap: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
+    maxNativeZoom: 19, // the last level the server has; past it the tiles are enlarged
+    maxZoom: MAX_ZOOM,
     attribution: "© OpenStreetMap contributors",
   }),
   "IGN aerial (France)": L.tileLayer(IGN("ORTHOIMAGERY.ORTHOPHOTOS"), {
-    maxZoom: 19,
+    maxNativeZoom: 19, // the last level the server has; past it the tiles are enlarged
+    maxZoom: MAX_ZOOM,
     attribution: "© IGN – BD ORTHO (Etalab 2.0)",
   }),
   "IGN infrared (France)": L.tileLayer(IGN("ORTHOIMAGERY.ORTHOPHOTOS.IRC"), {
-    maxZoom: 19,
+    maxNativeZoom: 19, // the last level the server has; past it the tiles are enlarged
+    maxZoom: MAX_ZOOM,
     attribution: "© IGN – BD ORTHO IRC (Etalab 2.0)",
   }),
 };
@@ -211,7 +215,7 @@ const Tools = L.Control.extend({
     mk("tool-route", "R", "Route by surface on/off (R)", () => setRoute(!map.hasLayer(layers.route)));
     mk("tool-marks", "M", "Placemarks on/off (M)", () => setMarks(!map.hasLayer(layers.marks)));
     mk("tool-edit", "E", "Edit the selected stage's placemarks (E): drag to move, right-click to delete, click the map to add; Ctrl+Z undo", () => toggleEdit());
-    mk("tool-line", "L", "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo", () => toggleLine());
+    mk("tool-line", "L", "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo", () => (state.stepNo === 2 ? togglePins() : toggleLine()));
     mk("tool-base", "B", "Next background (B): OpenStreetMap, IGN aerial, IGN infrared", nextBase);
     mk("tool-measure", "D", "Measure distances (D). Click to add points; near the selected route they snap to it and the distance along the route is shown too. Backspace: undo, Esc: finish, Esc again: clear", () => measure.toggle());
     L.DomEvent.disableClickPropagation(d);
@@ -229,17 +233,27 @@ function updateTools() {
   const eb = document.getElementById("tool-edit");
   if (eb) eb.classList.toggle("active", state.edit);
   const lb = document.getElementById("tool-line");
-  if (lb) lb.classList.toggle("active", state.lineEdit);
+  if (lb) {
+    const step2 = state.stepNo === 2;
+    lb.classList.toggle("active", step2 ? typeof build !== "undefined" && build.pinEdit : state.lineEdit);
+    lb.title = step2
+      ? "Draw the centre line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Build updates the game files."
+      : "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo";
+  }
   const mb = document.getElementById("tool-measure");
   if (mb) mb.classList.toggle("active", measure.on);
   const b = document.getElementById("tool-base");
   if (b) b.title = `Background: ${baseNames[baseIndex]} (B for the next)`;
 }
-let peek = null; // overlays hidden while Space is held
+let peek = null; // [layer, the group or map it was taken from] hidden while Space is held
 document.addEventListener("keydown", (e) => {
   const inField = e.target instanceof Element && e.target.closest("input, select, textarea");
   if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
+    if (state.stepNo === 2) {
+      if (build.pinEdit) undoManual();
+      return;
+    }
     undoEdit();
     return;
   }
@@ -268,13 +282,18 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (state.stepNo === 2) {
-    // the build view: B for the background, hold Space to see the map without the centre line
+    // the build view: B for the background, P to correct the line (pins), hold Space to hide the lines: over the
+    // terrain or the point cloud all of them (the picture stays), in the centre line view the centre line alone
     if (!e.repeat && k === "b") nextBase();
+    else if (!e.repeat && k === "l") togglePins();
+    else if (!e.repeat && k === "escape" && build.pinEdit) togglePins(false);
     else if (k === " ") {
       e.preventDefault();
       if (!peek) {
-        peek = [build.layer].filter((g) => map.hasLayer(g));
-        peek.forEach((g) => map.removeLayer(g));
+        const pg = peekGroup();
+        if (pg && build.layer.hasLayer(pg)) peek = [[pg, build.layer]];
+        else peek = map.hasLayer(build.layer) ? [[build.layer, map]] : [];
+        peek.forEach(([g, from]) => from.removeLayer(g));
       }
     }
     return;
@@ -283,8 +302,8 @@ document.addEventListener("keydown", (e) => {
   if (k === " ") {
     e.preventDefault();
     if (!peek) {
-      peek = [...Object.values(layers), highlight, lineLayer].filter((g) => map.hasLayer(g));
-      peek.forEach((g) => map.removeLayer(g));
+      peek = [...Object.values(layers), highlight, lineLayer].filter((g) => map.hasLayer(g)).map((g) => [g, map]);
+      peek.forEach(([g, from]) => from.removeLayer(g));
     }
   } else if (!e.repeat && k === "r") setRoute(!map.hasLayer(layers.route));
   else if (!e.repeat && k === "m") setMarks(!map.hasLayer(layers.marks));
@@ -316,7 +335,8 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("keyup", (e) => {
   if (e.key === " ") e.preventDefault();
   if (e.key === " " && peek) {
-    peek.forEach((g) => g.addTo(map));
+    // a group goes back only while its view still shows (a redraw meanwhile draws it anew)
+    for (const [g, from] of peek) if (from === map || (peekGroup() === g && !from.hasLayer(g))) from.addLayer(g);
     peek = null;
   }
 });
@@ -1765,6 +1785,7 @@ function setStep(n) {
   $("step-pane").hidden = onMap;
   for (const id of ["map", "legend"]) $(id).style.visibility = onMap ? "" : "hidden";
   if (n === 2) build.enter();
+  updateTools(); // L means the route line in step 1, the centre line in step 2
   if (n === 1) {
     map.invalidateSize();
     if (state.routeStale) {

@@ -92,6 +92,11 @@ build.box = (() => {
 })();
 
 build.enter = function () {
+  // the Route step's map tools (route, marks, edit, line) do not apply here: B and D stay
+  for (const id of ["tool-route", "tool-marks", "tool-edit"]) {
+    const b = document.getElementById(id);
+    if (b) b.style.display = "none";
+  }
   $("view-switch").hidden = false;
   layersControl.getContainer().classList.add("step2");
   state.routeStale = true;
@@ -108,6 +113,13 @@ build.enter = function () {
   else showBuildNone();
 };
 build.leave = function () {
+  for (const id of ["tool-route", "tool-marks", "tool-edit"]) {
+    const b = document.getElementById(id);
+    if (b) b.style.display = "";
+  }
+  togglePins(false);
+  map.removeLayer(build.pinLayer);
+  $("view-note").hidden = true;
   $("view-switch").hidden = true;
   if (build.show === "3d") set3d(false);
   layersControl.getContainer().classList.remove("step2");
@@ -121,6 +133,10 @@ build.leave = function () {
 };
 
 function showBuildNone() {
+  togglePins(false);
+  build.pinLayer.clearLayers();
+  $("view-note").hidden = true;
+  $("build-checks").replaceChildren();
   if (build.show === "3d") set3d(true); // every stage
   build.view = null;
   build.layer.clearLayers();
@@ -177,6 +193,9 @@ function renderBuilt(v, fit) {
   renderStart(v);
   drawOverview(); // the selected stage: drawn here when built, else as drawn
   drawBuilt(v);
+  renderChecks(v);
+  drawPins(v);
+  viewNote(v);
   if (fit) {
     const pts = v.built ? v.line.lat.map((la, i) => [la, v.line.lon[i]]) : o.trace.map(ll);
     if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.08));
@@ -336,6 +355,7 @@ function applyShow() {
   if (build.show === "3d") set3d(true);
   else if (build.view) drawBuilt(build.view);
   else set3d(false);
+  viewNote(build.view);
 }
 
 function set3d(on) {
@@ -352,6 +372,20 @@ function drawBuilt(v) {
   set3d(build.show === "3d");
   if (build.show === "3d") return;
   for (const r of build.box.querySelectorAll("input[name=build-mode]")) r.disabled = build.show === "ir";
+  if (build.show === "terrain") {
+    build.layer.clearLayers();
+    build.cursor = null;
+    drawTerrain(v);
+    if (v.built) drawProfile(v);
+    return;
+  }
+  if (build.show === "pointcloud") {
+    build.layer.clearLayers();
+    build.cursor = null;
+    drawPointcloud(v);
+    if (v.built) drawProfile(v);
+    return;
+  }
   if (build.show === "ir" && build.ir && build.ir.exists) {
     build.layer.clearLayers();
     build.cursor = null;
@@ -379,37 +413,45 @@ function drawCentre(v) {
   const o = state.stage;
   // the OSM route the build started from, thin, to compare
   const osm = state.matched[o.label];
+  const og = toggleGroup("osm", build.layer);
   if (osm) {
     const changed = v.route_changed;
     // a dark casing under the dashes, so they read on the light map and on the aerial imagery alike
-    L.polyline(osm.map(ll), { color: "#1d2228", weight: changed ? 6 : 5, opacity: 0.75, interactive: false }).addTo(build.layer);
+    L.polyline(osm.map(ll), { color: "#1d2228", weight: changed ? 6 : 5, opacity: 0.75, interactive: false }).addTo(og);
     L.polyline(osm.map(ll), {
       color: changed ? "#4c9aff" : "#ffffff",
       weight: changed ? 3 : 2.5,
       opacity: 1,
       dashArray: changed ? "8 6" : "5 6",
       interactive: false,
-    }).addTo(build.layer);
+    }).addTo(og);
   }
+  // the centre line and its bridged spans in their own group: holding Space hides them, the OSM road and the LiDAR
+  // suggestion stay to compare with the background (while the line is drawn by hand the group is not shown)
+  const clg = build.centre;
+  clg.clearLayers();
+  if (!build.pinEdit) clg.addTo(build.layer);
   // bridged spans
   for (const x of v.structures) {
     const seg = pts.filter((_, i) => L_.m[i] >= x.from_m && L_.m[i] <= x.to_m);
     if (seg.length > 1) {
       L.polyline(seg, { color: "#8e44ad", weight: 18, opacity: 0.35 })
         .bindTooltip(`bridged: the terrain dips ${x.depth_m.toFixed(1)} m under the road here (bridge or culvert)`, { sticky: true })
-        .addTo(build.layer);
+        .addTo(clg);
     }
   }
-  L.polyline(pts, { color: "#111", weight: 10, opacity: 0.55, interactive: false }).addTo(build.layer);
+  // the computed centre line: hidden while the line is drawn by hand (the pink curve is the line then)
+  L.polyline(pts, { color: "#111", weight: 10, opacity: 0.55, interactive: false }).addTo(clg);
   const b = bins();
   let a = 0;
   for (let i = 1; i <= pts.length; i++) {
     const k = binOf(valueAt(L_, a));
     if (i === pts.length || binOf(valueAt(L_, i)) !== k) {
-      L.polyline(pts.slice(a, Math.min(i + 1, pts.length)), { color: b[k].color, weight: 6, opacity: 1, interactive: false }).addTo(build.layer);
+      L.polyline(pts.slice(a, Math.min(i + 1, pts.length)), { color: b[k].color, weight: 6, opacity: 1, interactive: false }).addTo(clg);
       a = i;
     }
   }
+  drawSuggestion(v, build.layer);
   const hover = L.polyline(pts, { weight: 20, opacity: 0 }).addTo(build.layer);
   hover.bindTooltip("", { sticky: true });
   hover.on("mousemove", (e) => {
@@ -489,18 +531,14 @@ function drawBuildLegend() {
     el("div", { className: "legend-head", textContent: head }),
     ...bins().map((b) => el("div", {}, el("span", { className: "swatch", style: `background:${b.color}` }), el("span", { textContent: b.label }))),
     el("div", { className: "legend-sep" }),
+    suggestionRow("LiDAR suggestion"),
     build.view && build.view.route_changed
-      ? el(
-          "div",
-          { title: "The route as it is now in step 1, edited since the last build: Build to use it" },
-          el("span", { className: "dash", style: "border-color:#4c9aff" }),
-          el("span", { textContent: "route now (edited, not built yet)" })
-        )
-      : el(
-          "div",
-          { title: "The OpenStreetMap road the build started from; the coloured line is where the LiDAR terrain puts the road" },
-          el("span", { className: "dash", style: "border-color:#fff" }),
-          el("span", { textContent: "OpenStreetMap road (the build's guide)" })
+      ? toggleRow("osm", "#4c9aff", "route now (edited, not built yet)", "The route as it is now in step 1, edited since the last build: Build to use it. Click to show or hide it.")
+      : toggleRow(
+          "osm",
+          "#fff",
+          "OpenStreetMap road (the build's guide)",
+          "The OpenStreetMap road the build started from; the coloured line is where the LiDAR terrain puts the road. Click to show or hide it."
         )
   );
   $("legend").hidden = false;
@@ -702,6 +740,7 @@ window.addEventListener("pywebviewready", () => {
     };
   }
   $("build-stage").onclick = () => state.stage && startBuild([state.stage.label]);
+  $("pin-edit-top").onclick = () => togglePins();
   $("build-all").onclick = () => startBuild(state.outlines.map((o) => o.label));
   $("build-cancel").onclick = async () => {
     await window.pywebview.api.build_cancel();
@@ -815,3 +854,515 @@ function drawIr(ir) {
   );
   $("legend").hidden = false;
 }
+
+// --- the point cloud: ground intensity along the open road, with the centre line over it ---
+async function drawPointcloud(v) {
+  const o = state.stage;
+  if (!o) return;
+  if (!build.pc || build.pc.key !== o.label) {
+    try {
+      build.pc = { key: o.label, data: await api("pointcloud_view", o.label) };
+    } catch (e) {
+      reportError(e.message);
+      return;
+    }
+  }
+  if (state.stage !== o || build.show !== "pointcloud") return;
+  const pc = build.pc.data;
+  const g = build.layer;
+  g.clearLayers();
+  const sw = (color, text, dash) =>
+    el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
+  if (!pc.exists) {
+    $("legend").replaceChildren(
+      el("div", { className: "legend-head", textContent: "Point cloud" }),
+      el("div", { textContent: "Not read yet: Build reads it for the open stretches (the pointcloud step)." })
+    );
+    $("legend").hidden = false;
+    return;
+  }
+  for (const t of pc.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 0.9, interactive: false }).addTo(g);
+  const ln = linesOver(g);
+  const osm = state.matched[o.label];
+  const og = toggleGroup("osm", ln);
+  if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
+  if (v.built) {
+    const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
+    if (!build.pinEdit) L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("LiDAR centre line", { sticky: true }).addTo(ln);
+  }
+  const s = pc.stats || {};
+  $("legend").replaceChildren(
+    el("div", { className: "legend-head", textContent: "Ground intensity (LiDAR)" }),
+    sw("#222", "dark: asphalt"),
+    sw("#ddd", "light: grass, gravel, fields"),
+    el("div", { className: "muted", textContent: "none: under trees, or not read" }),
+    el("div", { className: "legend-sep" }),
+    sw("#ffd400", "LiDAR centre line"),
+    osmRow("OpenStreetMap road"),
+    el("div", { className: "muted", textContent: `${s.open_km} km of open road · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
+  );
+  $("legend").hidden = false;
+}
+
+// --- which line is the game's, and drawing it by hand in every map view ---
+// The coloured (or yellow) LiDAR centre line is the road the build uses; the Stage IR and the 3D view show what the
+// last build made from it. Where the automatic search gets it wrong (tight hairpins, road under trees, a field beside
+// the road), the line is drawn by hand (L): the stretches live in the stage file and the line follows at once.
+build.pinEdit = false; // drawing the line by hand
+build.pinLayer = L.layerGroup();
+
+function viewNote(v) {
+  const box = $("view-note");
+  if (!v || !v.built || build.show === "3d") {
+    box.hidden = true;
+    return;
+  }
+  const what = {
+    centreline: "The coloured line is the road the build uses.",
+    terrain: "The yellow line is the road the build uses, over the shaded LiDAR terrain.",
+    pointcloud: "The yellow line is the road the build uses.",
+    ir: "This is what the game gets (Stage IR), made by the last build.",
+  }[build.show];
+  const parts = [what];
+  if (!v.ir_current) {
+    parts.push(build.show === "ir" ? "It is older than the current centre line: Build to update it." : "The game files were made from an older line: Build to update them.");
+  }
+  box.textContent = parts.join(" ");
+  box.classList.toggle("warn", !v.ir_current);
+  box.hidden = false;
+}
+
+function renderChecks(v) {
+  const box = $("build-checks");
+  if (!v.built) {
+    box.replaceChildren();
+    return;
+  }
+  const n = v.manual.length;
+  const head = el(
+    "div",
+    { className: "actions tight" },
+    el("button", { id: "pin-edit", className: build.pinEdit ? "on" : "", textContent: build.pinEdit ? "Done" : "Draw the line (L)", title: "Edit the centre line like the route line: drag a vertex, drag a faint middle point to add one, right-click to delete. Works in every map view." }),
+    el("span", { className: "muted", textContent: n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "drawn automatically" }),
+    ...(n ? [el("button", { id: "manual-clear", textContent: "Back to automatic", title: "Remove every hand-drawn stretch" })] : [])
+  );
+  const kids = [head];
+  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road, drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are hand-drawn. The line follows at once; Build updates the game files." }));
+  if (v.suggested && v.suggested.length) {
+    kids.push(el("div", { className: "muted", textContent: "Where the LiDAR suggestion (blue dashed) differs from the line: check it against the aerial or the terrain view, and use it if it is right." }));
+    kids.push(
+      el(
+        "ol",
+        { className: "list checks-list" },
+        ...v.suggested.map((g) => {
+          const use = el("button", { className: "use", textContent: "Use", title: "Make this stretch follow the LiDAR suggestion (saved as a hand-drawn stretch: L edits or removes it)" });
+          use.onclick = (e) => {
+            e.stopPropagation();
+            build.verts = [];
+            saveManual([...v.manual, g.points]);
+          };
+          const li = el(
+            "li",
+            { className: "where check-suggest", title: "Show on the map" },
+            el("span", { className: "km", textContent: `${(g.from_m / 1000).toFixed(2)}` }),
+            el("span", { className: "tag", textContent: "LiDAR" }),
+            el("span", { textContent: `up to ${g.max_m} m beside the line, ${Math.round(g.to_m - g.from_m)} m long` }),
+            use
+          );
+          li.onclick = () => showCheck({ coords: g.points });
+          return li;
+        })
+      )
+    );
+  }
+  const label = { off: "off OSM", low: "no road bed", trees: "under trees" };
+  if (v.checks.length) {
+    kids.push(
+      el(
+        "ol",
+        { className: "list checks-list" },
+        ...v.checks.map((c) => {
+          const li = el(
+            "li",
+            { className: `where check-${c.kind}`, title: "Show on the map" },
+            el("span", { className: "km", textContent: `${(c.from_m / 1000).toFixed(2)}` }),
+            el("span", { className: "tag", textContent: label[c.kind] }),
+            el("span", { textContent: c.text })
+          );
+          li.onclick = () => showCheck(c);
+          return li;
+        })
+      )
+    );
+  } else kids.push(el("div", { className: "muted", textContent: "Nothing to check: the line stays with the road everywhere." }));
+  box.replaceChildren(...kids);
+  $("pin-edit").onclick = () => togglePins();
+  if ($("manual-clear")) $("manual-clear").onclick = () => confirm("Remove every hand-drawn stretch of this stage?") && (build.verts = [], saveManual([]));
+}
+
+function showCheck(c) {
+  const pts = c.coords.map(ll);
+  if (!pts.length) return;
+  const hl = L.polyline(pts, { color: "#ff2fb4", weight: 14, opacity: 0.45, interactive: false }).addTo(build.pinLayer);
+  setTimeout(() => build.pinLayer.removeLayer(hl), 2500);
+  map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 18 });
+}
+
+// --- drawing the centre line by hand (L in step 2) ---
+// The line is shown as vertices: few where it is straight, more in bends (simplified from the built line), and the
+// hand-drawn stretches' own points. Drag a vertex, drag a faint middle point to add one, right-click to delete.
+// Each change is saved as hand-drawn stretches ([[centreline.manual]]: the changed vertices with one unchanged
+// neighbour at each end), and the centre line is computed again at once.
+const SIMPLIFY_M = 0.75; // m: how far the simplified auto line may stray from the built one
+const MAX_GAP_M = 30; // m: longest gap between two vertices of the auto line
+const DRAWN_TOL = 0.25; // m: a hand-drawn point closer than this to the line between its neighbours is dropped
+build.verts = []; // [{lat, lon, touched}], kept while editing
+build.vertsKey = null; // the stage the list belongs to
+build.undo = []; // earlier vertex lists
+
+function metres(lat0) {
+  const k = 111320;
+  return (p) => [p.lon * k * Math.cos((lat0 * Math.PI) / 180), p.lat * k];
+}
+
+// Douglas-Peucker on points {lat, lon}, keeping a vertex at least every MAX_GAP_M
+function simplify(pts, tol = SIMPLIFY_M, maxGap = MAX_GAP_M) {
+  if (pts.length < 3) return pts.slice();
+  const xy = pts.map(metres(pts[0].lat));
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    let worst = -1,
+      wd = 0;
+    const [ax, ay] = xy[a],
+      [bx, by] = xy[b];
+    const len = Math.hypot(bx - ax, by - ay) || 1e-9;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs((bx - ax) * (ay - xy[i][1]) - (ax - xy[i][0]) * (by - ay)) / len;
+      if (d > wd) {
+        wd = d;
+        worst = i;
+      }
+    }
+    if (worst > 0 && (wd > tol || len > maxGap)) {
+      keep[worst] = 1;
+      stack.push([a, worst], [worst, b]);
+    } else if (len > maxGap && b - a > 1) {
+      const mid = (a + b) >> 1;
+      keep[mid] = 1;
+      stack.push([a, mid], [mid, b]);
+    }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+
+// the editable vertices of the built line: auto stretches simplified, hand-drawn stretches as drawn
+function editVertices(v) {
+  const L_ = v.line;
+  const n = L_.m.length;
+  const near = (lon, lat) => {
+    let best = 0,
+      bd = Infinity;
+    for (let i = 0; i < n; i++) {
+      const d = (L_.lat[i] - lat) ** 2 + ((L_.lon[i] - lon) * Math.cos((lat * Math.PI) / 180)) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    return best;
+  };
+  const stretches = v.manual
+    .map((pts) => {
+      let a = near(pts[0][0], pts[0][1]),
+        b = near(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+      let p = pts;
+      if (a > b) {
+        [a, b] = [b, a];
+        p = pts.slice().reverse();
+      }
+      return { a, b, pts: p };
+    })
+    .sort((x, y) => x.a - y.a);
+  const out = [];
+  let cur = 0;
+  const auto = (i0, i1) => {
+    const run = [];
+    for (let i = i0; i <= i1; i++) run.push({ lat: L_.lat[i], lon: L_.lon[i], touched: false });
+    return simplify(run);
+  };
+  for (const st of stretches) {
+    if (st.a < cur) continue;
+    if (st.a > cur) out.push(...auto(cur, st.a).slice(0, -1));
+    // hand-drawn points that lie on a straight line between their neighbours add nothing: dropped
+    out.push(...simplify(st.pts.map(([lon, lat]) => ({ lat, lon, touched: true })), DRAWN_TOL, Infinity));
+    cur = st.b + 1;
+  }
+  if (cur < n) out.push(...auto(cur, n - 1));
+  return out;
+}
+
+// hand-drawn stretches from the vertices: runs of touched vertices with one untouched neighbour at each end
+function stretchesOf(verts) {
+  const out = [];
+  let i = 0;
+  while (i < verts.length) {
+    if (!verts[i].touched) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j + 1 < verts.length && verts[j + 1].touched) j++;
+    const a = Math.max(0, i - 1),
+      b = Math.min(verts.length - 1, j + 1);
+    out.push(simplify(verts.slice(a, b + 1), DRAWN_TOL, Infinity).map((p) => [p.lon, p.lat]));
+    i = j + 1;
+  }
+  return out;
+}
+
+// a smooth curve through the vertices (centripetal Catmull-Rom, as the build draws it), for the instant preview
+function curveThrough(verts) {
+  if (verts.length < 3) return verts.map((p) => [p.lat, p.lon]);
+  const xy = verts.map(metres(verts[0].lat));
+  const k = 111320,
+    c = Math.cos((verts[0].lat * Math.PI) / 180);
+  const P = [[2 * xy[0][0] - xy[1][0], 2 * xy[0][1] - xy[1][1]], ...xy, [2 * xy.at(-1)[0] - xy.at(-2)[0], 2 * xy.at(-1)[1] - xy.at(-2)[1]]];
+  const lerp = (a, b, ta, tb, t) => [((tb - t) * a[0] + (t - ta) * b[0]) / (tb - ta), ((tb - t) * a[1] + (t - ta) * b[1]) / (tb - ta)];
+  const out = [[verts[0].lat, verts[0].lon]];
+  for (let i = 1; i < P.length - 2; i++) {
+    const [p0, p1, p2, p3] = [P[i - 1], P[i], P[i + 1], P[i + 2]];
+    const d = (a, b) => Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])) + 1e-9;
+    const t0 = 0,
+      t1 = t0 + d(p0, p1),
+      t2 = t1 + d(p1, p2),
+      t3 = t2 + d(p2, p3);
+    for (let s = 1; s <= 8; s++) {
+      const t = t1 + ((t2 - t1) * s) / 8;
+      const a1 = lerp(p0, p1, t0, t1, t),
+        a2 = lerp(p1, p2, t1, t2, t),
+        a3 = lerp(p2, p3, t2, t3, t);
+      const b1 = lerp(a1, a2, t0, t2, t),
+        b2 = lerp(a2, a3, t1, t3, t);
+      const q = lerp(b1, b2, t1, t2, t);
+      out.push([q[1] / k, q[0] / (k * c)]);
+    }
+  }
+  return out;
+}
+
+let saving = false,
+  queued = null;
+async function saveManual(stretches) {
+  const o = state.stage;
+  if (!o || !build.view) return;
+  if (saving) {
+    queued = stretches; // computed after the one running: only the latest edit
+    return;
+  }
+  saving = true;
+  try {
+    setStatus(`${shown(o)}: computing the centre line…`);
+    await api("set_manual", o.label, stretches);
+    await loadBuilt(o, false);
+    const n = stretches.length;
+    setStatus(`${shown(o)}: ${n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "no hand-drawn stretch"} · Build to update the game files`);
+  } catch (e) {
+    reportError(e.message);
+  } finally {
+    saving = false;
+    if (queued) {
+      const next = queued;
+      queued = null;
+      saveManual(next);
+    }
+  }
+}
+
+function editVerts(change) {
+  build.undo.push(build.verts.map((p) => ({ ...p })));
+  const verts = build.verts.map((p) => ({ ...p }));
+  change(verts);
+  build.verts = verts;
+  drawPins(build.view); // the vertices move at once; the line follows when computed
+  saveManual(stretchesOf(verts));
+}
+
+function drawPins(v) {
+  build.pinLayer.clearLayers();
+  if (!build.pinLayer._map) build.pinLayer.addTo(map);
+  if (!v || !v.built || !build.pinEdit || build.show === "3d") return;
+  if (build.vertsKey !== state.stage.label || !build.verts.length) {
+    build.verts = editVertices(v);
+    build.vertsKey = state.stage.label;
+    build.undo = [];
+  }
+  const verts = build.verts;
+  // the line as edited, drawn at once; the computed centre line underneath catches up
+  L.polyline(curveThrough(verts), { color: "#1d2228", weight: 6, opacity: 0.5, interactive: false }).addTo(build.pinLayer);
+  L.polyline(curveThrough(verts), { color: "#ff2fb4", weight: 3, opacity: 0.95, interactive: false }).addTo(build.pinLayer);
+  const view = map.getBounds().pad(0.3);
+  verts.forEach((p, i) => {
+    if (!view.contains([p.lat, p.lon])) return;
+    const end = i === 0 || i === verts.length - 1;
+    const m = L.marker([p.lat, p.lon], {
+      draggable: !end,
+      zIndexOffset: 2000,
+      icon: L.divIcon({ className: "", html: `<div class="cl-vtx${p.touched ? " touched" : ""}${end ? " end" : ""}"></div>`, iconSize: [12, 12], iconAnchor: [6, 6] }),
+    }).addTo(build.pinLayer);
+    if (end) return;
+    m.on("dragend", () => {
+      const q = m.getLatLng();
+      editVerts((vs) => Object.assign(vs[i], { lat: q.lat, lon: q.lng, touched: true }));
+    });
+    m.on("contextmenu", (e) => {
+      L.DomEvent.preventDefault(e.originalEvent);
+      editVerts((vs) => {
+        vs.splice(i, 1);
+        if (vs[i - 1]) vs[i - 1].touched = true;
+        if (vs[i]) vs[i].touched = true;
+      });
+    });
+    // the faint middle point after this vertex: drag it to add a vertex there
+  });
+  for (let i = 0; i + 1 < verts.length; i++) {
+    const a = verts[i],
+      b = verts[i + 1];
+    const mid = [(a.lat + b.lat) / 2, (a.lon + b.lon) / 2];
+    if (!view.contains(mid)) continue;
+    const h = L.marker(mid, {
+      draggable: true,
+      icon: L.divIcon({ className: "", html: '<div class="cl-mid"></div>', iconSize: [10, 10], iconAnchor: [5, 5] }),
+    }).addTo(build.pinLayer);
+    h.on("dragend", () => {
+      const q = h.getLatLng();
+      editVerts((vs) => vs.splice(i + 1, 0, { lat: q.lat, lon: q.lng, touched: true }));
+    });
+  }
+}
+
+async function undoManual() {
+  const prev = build.undo.pop();
+  if (!prev) return;
+  build.verts = prev;
+  drawPins(build.view);
+  await saveManual(stretchesOf(prev));
+}
+
+function togglePins(on) {
+  build.pinEdit = on === undefined ? !build.pinEdit : on;
+  build.verts = []; // a fresh vertex list each time editing starts
+  $("map").classList.toggle("pinning", build.pinEdit);
+  if (build.view) {
+    if (build.show !== "3d") drawBuilt(build.view);
+    renderChecks(build.view);
+    drawPins(build.view);
+  }
+  updateTools();
+  $("pin-edit-top").classList.toggle("on", build.pinEdit);
+  $("pin-edit-top").textContent = build.pinEdit ? "Done drawing" : "Draw the line";
+}
+
+// only the vertices in view are shown: redraw them when the map moves
+map.on("moveend", () => {
+  if (state.stepNo === 2 && build.pinEdit && build.view) drawPins(build.view);
+});
+
+// the lines over a picture view (terrain, point cloud) in their own group: holding Space hides them, not the picture
+build.lines = L.layerGroup();
+function linesOver(g) {
+  build.lines.clearLayers();
+  build.lines.addTo(g);
+  return build.lines;
+}
+const pictureView = () => build.show === "terrain" || build.show === "pointcloud";
+build.centre = L.layerGroup(); // the centre line view's coloured line and bridges (drawCentre)
+// what holding Space hides in this view: the lines over a picture, the centre line alone, else (null) the whole layer
+function peekGroup() {
+  return pictureView() ? build.lines : build.show === "centreline" ? build.centre : null;
+}
+
+// --- the terrain: the LiDAR ground along the route, shaded (road cuts and banks show, also under trees) ---
+async function drawTerrain(v) {
+  const o = state.stage;
+  if (!o) return;
+  if (!build.hs || build.hs.key !== o.label) {
+    try {
+      setStatus(`${shown(o)}: shading the terrain…`);
+      build.hs = { key: o.label, data: await api("terrain_view", o.label) };
+      setStatus("");
+    } catch (e) {
+      reportError(e.message);
+      return;
+    }
+  }
+  if (state.stage !== o || build.show !== "terrain") return;
+  const hs = build.hs.data;
+  const g = build.layer;
+  g.clearLayers();
+  const sw = (color, text, dash) =>
+    el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
+  if (!hs.exists) {
+    $("legend").replaceChildren(el("div", { className: "legend-head", textContent: "Terrain" }), el("div", { textContent: "Not fetched yet: Build fetches it (the corridor step)." }));
+    $("legend").hidden = false;
+    return;
+  }
+  for (const t of hs.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
+  const ln = linesOver(g);
+  const osm = state.matched[o.label];
+  const og = toggleGroup("osm", ln);
+  if (osm) {
+    L.polyline(osm.map(ll), { color: "#1d2228", weight: 5, opacity: 0.6, interactive: false }).addTo(og);
+    L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
+  }
+  drawSuggestion(v, ln);
+  if (v.built && !build.pinEdit) {
+    const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
+    L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(ln);
+    L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("the road the build uses", { sticky: true }).addTo(ln);
+  }
+  $("legend").replaceChildren(
+    el("div", { className: "legend-head", textContent: "Terrain (LiDAR, shaded)" }),
+    el("div", { className: "muted", textContent: `ground only: trees and buildings removed · ${hs.res} m · ${hs.buffer_m} m either side` }),
+    el("div", { className: "legend-sep" }),
+    sw("#ffd400", "the road the build uses"),
+    osmRow("OpenStreetMap road"),
+    suggestionRow("LiDAR suggestion (where the terrain finds the road bed)")
+  );
+  $("legend").hidden = false;
+}
+
+// the LiDAR suggestion over the map: where the terrain search finds the road bed (advice; "Use" takes a stretch)
+const SUGGEST_COLOR = "#29b6f6";
+function drawSuggestion(v, g) {
+  const sg = toggleGroup("suggest", g);
+  if (!v || !v.suggestion) return;
+  const pts = v.suggestion.lat.map((la, i) => [la, v.suggestion.lon[i]]);
+  L.polyline(pts, { color: "#1d2228", weight: 5, opacity: 0.5, interactive: false }).addTo(sg);
+  L.polyline(pts, { color: SUGGEST_COLOR, weight: 2.5, dashArray: "6 5", opacity: 1 }).bindTooltip("LiDAR suggestion: where the terrain finds the road bed", { sticky: true }).addTo(sg);
+}
+const suggestionRow = (text) => toggleRow("suggest", SUGGEST_COLOR, text, "Show or hide the LiDAR suggestion on the map");
+
+// lines the legend shows or hides with a checkbox, without a redraw: each in its own group; view[key] is kept
+// between runs (suggest: the LiDAR suggestion, osm: the OpenStreetMap road)
+const toggles = { suggest: { group: null, host: null }, osm: { group: null, host: null } };
+function toggleGroup(key, host) {
+  const t = toggles[key];
+  t.group = L.layerGroup();
+  t.host = host;
+  if (view[key] !== false) t.group.addTo(host);
+  return t.group;
+}
+function toggleRow(key, color, text, title) {
+  const box = el("input", { type: "checkbox", id: `legend-${key}`, checked: view[key] !== false });
+  box.addEventListener("change", () => {
+    view[key] = box.checked;
+    saveView();
+    const { group, host } = toggles[key];
+    if (group && host) box.checked ? group.addTo(host) : host.removeLayer(group);
+  });
+  return el("label", { className: "legend-toggle", title }, box, el("span", { className: "dash", style: `border-color:${color}` }), el("span", { textContent: text }));
+}
+const osmRow = (text) => toggleRow("osm", "#fff", text, "Show or hide the OpenStreetMap road on the map");

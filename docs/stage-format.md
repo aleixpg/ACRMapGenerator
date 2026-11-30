@@ -211,6 +211,21 @@ A `start` is used where it is; the build warns when the road there is not straig
 With a `start`, the whole road from the line start is kept. Without one, 80 m of run-up are kept. With a `stop`, the
 whole road to the line end is kept; without one, 150 m after the finish.
 
+### `[[centreline.manual]]` (optional, written by the app)
+
+Stretches of the centre line drawn by hand, for roads the automatic search gets wrong (tight hairpins, a road under
+trees, a field beside the road). Each is a list of `[lon, lat]` points in driving order; the build replaces the
+automatic line between the first and the last point with a smooth curve through them (centripetal Catmull-Rom).
+Heights, width and crossfall still come from the terrain.
+
+```toml
+[[centreline.manual]]
+points = [[3.0995981, 44.8681422], [3.0996540, 44.8685165], [3.1001203, 44.8689012]]
+```
+
+The ends must lie within 25 m of the line (they join it there). The app's step 2 writes them ("Draw the line", L);
+`import-route` keeps them.
+
 ### `[terrain]`, `[[links]]`, `[export]`
 
 | Table | |

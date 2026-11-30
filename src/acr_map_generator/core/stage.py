@@ -136,6 +136,27 @@ class Timing(_Strict):
         return v
 
 
+class ManualStretch(_Strict):
+    """A stretch of the centre line drawn by hand (the app's step 2), for roads the automatic search cannot find
+    (tight hairpins, road under trees): points [lon, lat] in driving order, joined by a smooth curve. The build uses
+    this shape as it is; heights, width and crossfall still come from the terrain."""
+
+    points: list[tuple[float, float]] = Field(min_length=2)
+    note: str = ""
+
+    @field_validator("points")
+    @classmethod
+    def _lon_lat(cls, v):
+        for lon, lat in v:
+            if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+                raise ValueError(f"[{lon}, {lat}] is not [lon, lat]")
+        return v
+
+
+class CentrelineConfig(_Strict):
+    manual: list[ManualStretch] = []
+
+
 class TerrainConfig(_Strict):
     crs: str = Field(default="EPSG:2154", pattern=r"^EPSG:\d+$")
     resolution: float = Field(default=1.0, gt=0)  # base DTM cell size (m)
@@ -182,6 +203,7 @@ class StageConfig(_Strict):
     route: RouteConfig
     timing: Timing = Timing()
     terrain: TerrainConfig = TerrainConfig()
+    centreline: CentrelineConfig = CentrelineConfig()  # stretches of the LiDAR centre line drawn by hand
     links: list[Link] = []  # reference pages, carried into the exports
     notes: str = ""  # free text about the real stage; never used for geometry
     export: ExportConfig = ExportConfig()

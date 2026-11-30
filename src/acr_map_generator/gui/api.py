@@ -4,6 +4,7 @@ come back as {"error": message} so the page can show them."""
 from __future__ import annotations
 
 import os
+import threading
 import traceback
 from pathlib import Path
 
@@ -88,6 +89,7 @@ class Api:
         self._initial = initial_file
         self._job = None  # the running or last BuildJob
         self._files = None  # FileServer for the 3D view, started when first needed
+        self._draw_lock = threading.Lock()
 
     def _opts(self, opts: dict | None) -> dict:
         opts = opts or {}
@@ -371,6 +373,63 @@ class Api:
         if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
             return {"stage_id": st.stage_id, "exists": False}
         return ir_view(st.stage_id, variant)
+
+    @_safe
+    def set_manual(self, key: str, stretches: list) -> dict:
+        """The stage's hand-drawn centre line stretches ([[lon, lat], ...] each), saved in its stage file; the centre
+        line is then computed again at once (no download, about a second), so the map follows. The game files
+        (Stage IR) wait for the next Build."""
+        from .. import pipeline
+        from ..builds import _sink_stdout, set_manual
+
+        if self._job and self._job.running:
+            raise RuntimeError("a build is running: draw the line when it has finished")
+        st = self._session.stage(key)
+        with self._draw_lock:  # one save and centre line at a time
+            path = set_manual(st.stage_id, stretches)
+            _sink_stdout(self._session.log.append)  # the centre line step's report goes to the log
+            try:
+                res = pipeline.build(st.stage_id, only=["centreline"])
+            finally:
+                _sink_stdout(None)
+        failed = [r for r in res if r["status"] == "failed"]
+        if failed:
+            raise RuntimeError(f"centre line: {failed[0]['error']}")
+        return {"path": str(path), "stretches": len(stretches)}
+
+    @_safe
+    def terrain_view(self, key: str) -> dict:
+        """The LiDAR terrain along the route, shaded, as map overlays (served locally)."""
+        from ..builds import terrain_view
+        from .files import FileServer
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        v = terrain_view(st.stage_id)
+        if v.get("exists"):
+            if self._files is None:
+                self._files = FileServer()
+            for t in v["tiles"]:
+                t["url"] = self._files.file_url(t.pop("path"))
+        return v
+
+    @_safe
+    def pointcloud_view(self, key: str) -> dict:
+        """The point cloud's ground intensity along the open road, as map overlays (served locally)."""
+        from ..builds import pointcloud_view
+        from .files import FileServer
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        v = pointcloud_view(st.stage_id)
+        if v.get("exists"):
+            if self._files is None:
+                self._files = FileServer()
+            for t in v["tiles"]:
+                t["url"] = self._files.file_url(t.pop("path"))
+        return v
 
     @_safe
     def scene3d(self, key: str, variant: str | None = None) -> dict:

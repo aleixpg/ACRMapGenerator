@@ -38,6 +38,8 @@ src/acr_map_generator/
                      analyse_route() computes (RouteAnalysis), report() / stage_text() / write_views() print and
                      write; surfaces from OSM tags when the file has no surface placemark
     corridor.py    0.5 m DTM tiles around the route
+    canopy.py      canopy height tiles along the route (road under trees)
+    pointcloud.py  ground intensity of the LiDAR point cloud along the open road (0.5 m tiles)
     vista.py       25 m DTM ~5 km around the route
     imagery.py     aerial imagery tiles around the route (two tiers, projected grid, cached JPEG)
     centreline.py  LiDAR road centreline, width, crossfall, bridges
@@ -126,8 +128,10 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 | roads | – | OSM roads for the stage area |
 | route | roads | OSM route guide (`route/guide.geojson`) |
 | corridor | route | 0.5 m DTM tiles within 60 m of the route |
+| canopy | route | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) |
+| pointcloud | route, canopy | ground intensity within 20 m of the open road (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached) |
 | vista | route | 25 m DTM ~5 km around the route |
-| centreline | terrain, route, corridor | LiDAR centreline with width, crossfall, bridges |
+| centreline | terrain, route, corridor, canopy, pointcloud | LiDAR centreline with width, crossfall, bridges |
 | package | terrain, corridor, centreline | stage package |
 | stage_ir | terrain, corridor, vista, centreline | Stage IR, one folder per variant |
 

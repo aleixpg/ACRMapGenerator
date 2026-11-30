@@ -344,6 +344,8 @@ aside > section { flex: none; }
 #v3-legend span { display: inline-block; width: 12px; height: 4px; border-radius: 2px; margin-left: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.3); }
 /* a dashed line in the legend */
 #legend .dash { width: 18px; height: 0; border-top: 3px dashed; flex: none; align-self: center; outline: 2px solid rgba(29,34,40,.8); outline-offset: 0; }
+#legend .legend-toggle { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+#legend .legend-toggle input { margin: 0; }
 #legend .legend-sep { height: 1px; background: var(--line); margin: 4px 0; }
 /* step 2's view switch, over the map and the 3D view alike */
 #view-switch { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 660; display: flex;
@@ -352,3 +354,28 @@ aside > section { flex: none; }
 #view-switch button { border: none; border-radius: 0; background: var(--panel); padding: 6px 14px; }
 #view-switch button + button { border-left: 1px solid var(--line); }
 #view-switch button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+/* step 2: which line the build uses, and pins */
+#view-note { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 660; max-width: min(720px, 80%);
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px;
+  font-size: 12px; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+#view-note.warn { border-color: var(--warn); }
+#view3d:not([hidden]) ~ #view-note { display: none; }
+.pin { width: 16px; height: 16px; background: #ff2fb4; border: 2px solid #fff; transform: rotate(45deg); box-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.pin.edit { cursor: move; outline: 2px solid #ff2fb4; outline-offset: 2px; }
+#map.pinning, #map.pinning .leaflet-interactive { cursor: crosshair; }
+.actions.tight { margin-top: 4px; align-items: center; }
+#build-checks button.on { background: #ff2fb4; border-color: #ff2fb4; color: #fff; }
+#build-checks .notice { color: var(--warn); font-size: 12px; margin: 4px 0; }
+.checks-list li { font-size: 12px; align-items: baseline; }
+.checks-list .tag { flex: none; font-size: 10px; font-weight: 700; padding: 0 4px; border-radius: 3px; background: var(--line); }
+.check-off .tag { background: #ff2fb4; color: #fff; }
+.check-low .tag { background: #f57c00; color: #fff; }
+.check-trees .tag { background: #2e7d32; color: #fff; }
+.cl-vtx { width: 12px; height: 12px; background: #fff; border: 2px solid #1d2228; box-sizing: border-box; cursor: move; }
+.cl-vtx.touched { background: #ff2fb4; border-color: #fff; }
+.cl-vtx.end { cursor: default; opacity: .6; }
+.cl-mid { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.65); border: 1.5px solid #1d2228; box-sizing: border-box; opacity: .7; cursor: copy; }
+.cl-mid:hover { opacity: 1; }
+#pin-edit-top.on { background: #ff2fb4; border-color: #ff2fb4; color: #fff; }
+.check-suggest .tag { background: #29b6f6; color: #0b0d10; }
+.checks-list button.use { margin-left: auto; flex: none; font-size: 11px; padding: 1px 8px; }

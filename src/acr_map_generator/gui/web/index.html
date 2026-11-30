@@ -40,6 +40,7 @@
     <button id="build-stage" class="primary" title="Write the selected stage's file from the route, then build what is out of date: LiDAR terrain, centre line, Stage IR" disabled>Build stage</button>
     <button id="build-all" title="Build every stage of the file, one after the other" disabled>Build all</button>
     <button id="build-cancel" title="Stop after the step that is running" hidden>Cancel</button>
+    <button id="pin-edit-top" title="Draw the centre line by hand (L): drag a vertex, drag a faint middle point to add one, right-click to delete. The line follows at once; Build updates the game files.">Draw the line</button>
     <label class="row tight" title="Run every step again, even those that are up to date"><input type="checkbox" id="build-force"> Rebuild all steps</label>
   </div>
   <div class="toolbar" data-step="3" hidden><span class="muted">Pacenotes: coming later</span></div>
@@ -114,6 +115,8 @@
       <ol id="build-steps" class="list steps"></ol>
       <h4>Measured</h4>
       <div id="build-result"></div>
+      <h4>Line</h4>
+      <div id="build-checks"></div>
       <h4>Start</h4>
       <div id="build-start"></div>
       <h4>Stage IR</h4>
@@ -155,9 +158,12 @@
     <div id="legend" hidden></div>
     <div id="view-switch" hidden>
       <button data-show="centreline" class="on" title="The road's centre line measured from LiDAR, on the map">Centre line</button>
+      <button data-show="terrain" title="The LiDAR terrain along the route, shaded: trees and buildings are removed, so road cuts, banks and ditches show, also under trees">Terrain</button>
       <button data-show="ir" title="What the build made for the game, on the map: road edges, gates, timing, calls">Stage IR</button>
+      <button data-show="pointcloud" title="The LiDAR point cloud's ground intensity along the open road: asphalt shows dark, grass and gravel light">Point cloud</button>
       <button data-show="3d" title="The Stage IR's terrain in 3D with the aerial imagery: orbit or drive along">3D</button>
     </div>
+    <div id="view-note" hidden></div>
     <div id="view3d" hidden>
       <div id="v3-hud">
         <button id="v3-mode-orbit" class="on" title="Mouse: left drag turns, right drag moves, wheel zooms; double-click centres on a spot">Orbit</button>

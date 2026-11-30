@@ -71,6 +71,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (double-click centres on a spot) or Drive along the centre line at eye height (Space plays / pauses, speed,
   position). The ground texture is made once from the imagery tiles (`data/<stage>/viewer/`). three.js 0.160.0 is
   bundled (MIT). With no stage selected, 3D shows every built stage of the file together.
+- GUI step 2, Point cloud view: the ground intensity along the open road over the map, with the LiDAR centre line
+  and the OSM road, to see where the road really is.
+- GUI step 2, Terrain view: the 0.5 m LiDAR terrain along the route, shaded (ground only: road cuts, banks and
+  ditches show), with the line the build uses and the OSM road. Under a closed canopy the terrain is interpolated
+  (large triangles) and shows no road.
+- GUI step 2, LiDAR suggestion: the line the terrain search finds, blue dashed on the Centre line and Terrain
+  views; the Line panel lists the stretches where it differs from the line by more than 1.5 m, and "Use" makes one
+  a hand-drawn stretch.
+- GUI step 2, Line: the stretches worth checking (off OSM with no road seen, no road bed, under trees; click to see
+  them) and "Draw the line" (L, also in the toolbar): the centre line as vertices, edited like the route line in
+  every 2D view (drag a vertex, drag a faint middle point to add one, right-click to delete, Ctrl+Z, "Back to
+  automatic"). Each change is saved as hand-drawn stretches and the centre line is computed again at once (about a
+  second); Build updates the game files. A note over the map says which line the build uses and when the game files
+  (Stage IR) are older than it. R, M and E are hidden in step 2.
 - GUI line editing (L) extends a line: a click on the map away from it adds a leg from the nearer end (start or
   end) to there, along the roads (F: straight).
 - import-route reuses the roads it fetched for the same area within 7 days (`data/<stage>/import/`).
@@ -113,6 +127,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The centre line follows the OSM route (smoothed) and the hand-drawn stretches; the LiDAR search no longer moves
+  it. Its result is kept as a suggestion (a second feature, `lidar_suggestion`, in the centre line file), and the
+  terrain still gives the heights, width, crossfall and bridges along the line.
+- Centre line under trees: a canopy step fetches the canopy height (IGN LiDAR HD MNH) along the route; where trees
+  cover the road, the centre line search stays within 4 m of the OSM line, since the terrain there is interpolated
+  from few ground points (issue #17). The centre line marks those samples (`under_trees`).
+- Centre line in the open: a pointcloud step reads the LiDAR point cloud (IGN LiDAR HD COPC) near the open road only
+  (HTTP ranges, 1 request per second, cached) and keeps the ground intensity in 0.5 m tiles; the search favours a
+  road-wide strip darker or lighter than both sides. La Fauge SS1: 14.3 % → 2.9 % of the line more than 4 m off OSM;
+  the field of issue #17 is fixed. lazrs (MIT) is a new dependency.
+- Hand-drawn centre line: `[[centreline.manual]]` stretches in the stage file (points [lon, lat]) replace the
+  automatic line between their ends with a smooth curve (centripetal Catmull-Rom) through the points; heights,
+  width and crossfall still come from the terrain. For tight hairpins and roads under trees.
+- The manifest and the stage file are written atomically (retried while Windows holds the file for a reader).
 - Start rule: a `start` placemark is used where it is, with a warning when the road there is not straight, level
   and wide (the build used to move it forward, and failed when no such spot came within 1 km). Without a placemark
   the start still moves to the first plain spot. Wide now means 4.5 m (was 5 m).
