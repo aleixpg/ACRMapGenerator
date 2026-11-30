@@ -859,4 +859,12 @@ notes.closeRecce = function () {
 window.addEventListener("pywebviewready", () => {
   for (const b of document.querySelectorAll("#notes-switch button")) b.onclick = () => notes.setMode(b.dataset.nshow);
   $("v3-recce").onclick = () => notes.recce();
+  $("notes-export-kml").onclick = async () => {
+    try {
+      const r = await api("export_kml");
+      if (r) setStatus(`${r.stages} built stage${r.stages > 1 ? "s" : ""} written to ${r.path}`);
+    } catch (e) {
+      reportError(e.message);
+    }
+  };
 });
