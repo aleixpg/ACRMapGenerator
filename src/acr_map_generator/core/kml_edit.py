@@ -59,13 +59,16 @@ class StageEdit:
     new: bool = False  # a stage not in the file yet: written as a new folder (line "route" and its placemarks)
     # its side roads now, (name, [(lon, lat), ...]) each, written as its "sideRoads" sub-folder (None: unchanged)
     side_roads: list[tuple[str, list[tuple[float, float]]]] | None = None
+    # its side-road zones, (length m, outer ring [(lon, lat), ...]) each, polygons in the same folder
+    side_zones: list[tuple[float, list[tuple[float, float]]]] | None = None
 
 
 SIDE_ROAD_COLOR = "#ff8a3d"  # the side roads' line colour in the file (as the app draws them)
 
 
-def _side_roads_folder(roads: list[tuple[str, list[tuple[float, float]]]]) -> ET.Element:
-    """A stage's "sideRoads" sub-folder: one line per side road, from the junction to the tape."""
+def _side_roads_folder(roads: list[tuple[str, list[tuple[float, float]]]], zones=None) -> ET.Element:
+    """A stage's "sideRoads" sub-folder: one line per side road, from the junction to the tape, and the zones that
+    set their length (polygons named "150 m")."""
     folder = ET.Element(_k("Folder"))
     ET.SubElement(folder, _k("name")).text = "sideRoads"
     ET.SubElement(
@@ -78,14 +81,27 @@ def _side_roads_folder(roads: list[tuple[str, list[tuple[float, float]]]]) -> ET
         ls = ET.SubElement(pm, _k("LineString"))
         ET.SubElement(ls, _k("tessellate")).text = "1"
         ET.SubElement(ls, _k("coordinates")).text = " ".join(f"{lon:.7f},{lat:.7f},0" for lon, lat in coords)
+    for length, ring in zones or []:
+        pm = ET.SubElement(folder, _k("Placemark"))
+        ET.SubElement(pm, _k("name")).text = f"{length:g} m"
+        st = ET.SubElement(pm, _k("Style"))
+        ls = ET.SubElement(st, _k("LineStyle"))
+        ET.SubElement(ls, _k("color")).text = "ff3d8aff"  # aabbggrr: the side roads' orange
+        ET.SubElement(ls, _k("width")).text = "2"
+        ps = ET.SubElement(st, _k("PolyStyle"))
+        ET.SubElement(ps, _k("color")).text = "333d8aff"
+        poly = ET.SubElement(pm, _k("Polygon"))
+        ring_el = ET.SubElement(ET.SubElement(poly, _k("outerBoundaryIs")), _k("LinearRing"))
+        closed = list(ring) + [ring[0]]
+        ET.SubElement(ring_el, _k("coordinates")).text = " ".join(f"{lon:.7f},{lat:.7f},0" for lon, lat in closed)
     return folder
 
 
-def _put_side_roads(stage_folder: ET.Element, roads: list[tuple[str, list[tuple[float, float]]]]) -> None:
-    """Replace the stage folder's sideRoads sub-folder(s) with one holding `roads`."""
+def _put_side_roads(stage_folder: ET.Element, roads: list[tuple[str, list[tuple[float, float]]]], zones=None) -> None:
+    """Replace the stage folder's sideRoads sub-folder(s) with one holding `roads` and `zones`."""
     for c in [c for c in stage_folder if _local(c.tag) == "Folder" and _fold(_name(c)) == SIDE_ROADS_FOLDER]:
         stage_folder.remove(c)
-    stage_folder.append(_side_roads_folder(roads))
+    stage_folder.append(_side_roads_folder(roads, zones))
 
 
 def _placemark(name: str, lon: float, lat: float) -> ET.Element:
@@ -297,7 +313,7 @@ def _stage_folder(ed: StageEdit) -> ET.Element:
     for m in ed.marks or []:
         folder.append(_placemark(m.name, m.lon, m.lat))
     if ed.side_roads is not None:
-        folder.append(_side_roads_folder(ed.side_roads))
+        folder.append(_side_roads_folder(ed.side_roads, ed.side_zones))
     return folder
 
 
@@ -320,7 +336,7 @@ def _edited_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
                     f"{ed.label}: side roads go in the stage's own folder (sideRoads inside it); this stage is a line"
                     " outside a folder of its own"
                 )
-            _put_side_roads(folders[entry.line.folder], ed.side_roads)
+            _put_side_roads(folders[entry.line.folder], ed.side_roads, ed.side_zones)
         if ed.color is not None:
             for pm in _line_placemarks(root, entry)[:1]:
                 _set_line_color(pm, ed.color)

@@ -7,7 +7,8 @@ stage. A line only chooses roads; its geometry is never stored or exported (see 
 
 In KML, a stage folder may hold two sub-folders: "route" (the stage's line and placemarks, as if they were in the stage
 folder itself) and "sideRoads" (lines of the side roads at its junctions, each from the junction to the tape; not
-stages). Their names are matched ignoring case, spaces, "_" and "-".
+stages; a line's last word may be its surface, "Chemin du Col GravelHard"). Polygons in sideRoads are zones: their
+name gives the side roads' length in them ("150 m"). Folder names are matched ignoring case, spaces, "_" and "-".
 """
 
 from __future__ import annotations
@@ -57,6 +58,25 @@ class TracePoint:
 
 
 @dataclass
+class SideZone:
+    """A polygon in a stage's sideRoads folder: the side roads whose junction is in it reach length_m."""
+
+    length_m: float
+    coords: list[LonLat]  # the outer ring, lon / lat
+    folder: str = ""  # the stage folder it belongs to
+    name: str = ""
+
+
+ZONE_LENGTH = re.compile(r"(\d+(?:\.\d+)?)\s*m\b", re.IGNORECASE)
+
+
+def zone_length(name: str) -> float | None:
+    """The length a zone's name gives ("150 m", "side roads 80m"), or None."""
+    m = ZONE_LENGTH.search(name)
+    return float(m.group(1)) if m else None
+
+
+@dataclass
 class TraceFile:
     path: Path
     format: str
@@ -66,6 +86,7 @@ class TraceFile:
     folder_descriptions: dict[str, str] = field(default_factory=dict)  # KML folder path -> its description
     side_roads: list[TraceLine] = field(default_factory=list)  # lines in sideRoads folders; folder = the stage's
     folders: set[str] = field(default_factory=set)  # every KML folder path, empty ones too
+    side_zones: list[SideZone] = field(default_factory=list)  # polygons in sideRoads folders
 
 
 @dataclass
@@ -79,6 +100,7 @@ class Trace:
     unknown: list[str] = field(default_factory=list)  # skipped names with this stage's code: misspelt?
     place: str = ""  # the stage's place (menu name): its folder's description, else the name after the code
     side_roads: list[TraceLine] | None = None  # its sideRoads folder's lines (None: it has no such folder)
+    side_zones: list[SideZone] = field(default_factory=list)  # its sideRoads folder's zones
 
 
 def distance_m(a: LonLat, b: LonLat) -> float:
@@ -291,7 +313,49 @@ def read_trace(path: str | Path) -> TraceFile:
         else:
             stage_lines.append(TraceLine(ln.name, ln.coords, _route_owner(ln.folder)))
     points = [TracePoint(p.name, p.lon, p.lat, _route_owner(p.folder)) for p in points if _side_owner(p.folder) is None]
-    return TraceFile(path, fmt, stage_lines, points, document, descriptions, side, folders)
+    zones = []
+    for name, ring, folder in _kml_polygons(data, fmt) if fmt in ("kml", "kmz") else []:
+        owner = _side_owner(folder)
+        length = zone_length(name)
+        if owner is not None and length is not None and len(ring) >= 3:
+            zones.append(SideZone(length, ring, owner, name))
+    return TraceFile(path, fmt, stage_lines, points, document, descriptions, side, folders, zones)
+
+
+def _kml_polygons(data: bytes, fmt: str) -> list[tuple[str, list[LonLat], str]]:
+    """(name, outer ring, folder path) of every KML Polygon."""
+    root = _kml_root(data, fmt)
+    if root is None:
+        return []
+    out = []
+    for pm, folder in _placemarks(root):
+        name = _text(pm, "name")
+        for g in pm.iter():
+            if _local(g.tag) == "outerBoundaryIs":
+                ring = next((r for r in g.iter() if _local(r.tag) == "LinearRing"), None)
+                if ring is not None:
+                    coords = _kml_coords(_text(ring, "coordinates"), "polygon")
+                    if len(coords) > 1 and coords[0] == coords[-1]:
+                        coords = coords[:-1]
+                    out.append((name, coords, folder))
+    return out
+
+
+def _kml_root(data: bytes, fmt: str) -> ET.Element | None:
+    """The parsed KML (a KMZ's doc.kml), or None when it does not parse."""
+    if fmt == "kmz":
+        import io
+
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            kmls = [i for i in z.infolist() if i.filename.lower().endswith(".kml")]
+            member = next((i for i in kmls if i.filename.lower() == "doc.kml"), None) or min(
+                kmls, key=lambda i: (i.filename.count("/"), i.filename)
+            )
+            data = z.read(member)
+    try:
+        return ET.fromstring(data)
+    except ET.ParseError:
+        return None
 
 
 def _fold(name: str) -> str:
@@ -607,4 +671,5 @@ def pick_trace(tf: TraceFile, pick: str | None = None, use_points: bool = False,
         coords.reverse()
         desc += ", reversed"
     side = side_roads_of(tf, ln, stages)
-    return Trace(coords, "line", desc, label, marks, skipped, unknown, stage_place(tf, ln, alone, label), side)
+    zones = [z for z in tf.side_zones if z.folder == ln.folder] if side is not None else []
+    return Trace(coords, "line", desc, label, marks, skipped, unknown, stage_place(tf, ln, alone, label), side, zones)

@@ -217,6 +217,7 @@ const Tools = L.Control.extend({
     mk("tool-marks", "M", "Placemarks on/off (M)", () => setMarks(!map.hasLayer(layers.marks)));
     mk("tool-edit", "E", "Edit the selected stage's placemarks (E): drag to move, right-click to delete, click the map to add; Ctrl+Z undo", () => toggleEdit());
     mk("tool-line", "L", "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo", () => (state.stepNo === 2 ? togglePins() : toggleLine()));
+    mk("tool-zone", "Z", "Draw a side-road zone (Z): click its corners, click the first one (or Enter) to close it, then give the side roads' length in it. Esc: cancel", () => zone.toggle());
     mk("tool-base", "B", "Next background (B): OpenStreetMap, IGN aerial, IGN infrared", nextBase);
     mk("tool-measure", "D", "Measure distances (D). Click to add points; near the selected route they snap to it and the distance along the route is shown too. Backspace: undo, Esc: finish, Esc again: clear", () => measure.toggle());
     L.DomEvent.disableClickPropagation(d);
@@ -311,6 +312,13 @@ document.addEventListener("keydown", (e) => {
   else if (!e.repeat && k === "b") nextBase();
   else if (!e.repeat && k === "d") measure.toggle();
   else if (!e.repeat && k === "e") toggleEdit();
+  else if (!e.repeat && k === "z") zone.toggle();
+  else if (zone.on && !e.repeat && k === "enter") zone.finish();
+  else if (zone.on && !e.repeat && k === "escape") zone.cancel();
+  else if (zone.on && k === "backspace") {
+    e.preventDefault();
+    zone.undo();
+  }
   else if (drawing.on && !e.repeat && k === "f") drawing.toggleFollow();
   else if (state.lineEdit && !e.repeat && k === "f") {
     drawing.follow = !drawing.follow;
@@ -1097,6 +1105,16 @@ function drawSideRoads(p) {
   layers.side.clearLayers();
   const sr = p && p.side_roads;
   if (!sr) return;
+  (sr.zones || []).forEach((z, i) => {
+    const poly = L.polygon(z.coords.map(ll), { color: SIDE_COLOR, weight: 2, dashArray: "6 4", fillOpacity: 0.07 })
+      .bindTooltip(`side roads ${z.length_m} m`, { permanent: true, direction: "center", className: "zone-label" })
+      .addTo(layers.side);
+    poly.on("click", () => editZoneLength(i));
+    poly.on("contextmenu", (e) => {
+      L.DomEvent.stop(e);
+      removeZone(i);
+    });
+  });
   sr.roads.forEach((r, i) => {
     const pts = r.coords.map(ll);
     const len = cumulativeKm(r.coords).at(-1) * 1000;
@@ -1113,6 +1131,18 @@ function drawSideRoads(p) {
     L.circleMarker(pts[pts.length - 1], { radius: 3, color: "#1d2228", weight: 1.5, fillColor: SIDE_COLOR, fillOpacity: 1, interactive: false }).addTo(layers.side);
   });
 }
+// a side road's length in the tree: typed, it is traced again along OSM (a hand-drawn one is only cut)
+function lengthBox(o, i, m) {
+  const box = el("input", { type: "number", className: "side-length", min: 1, max: 2000, step: 10, value: Math.round(m), title: "Length from the junction to the tape (m)" });
+  box.onclick = (e) => e.stopPropagation();
+  box.onchange = () => {
+    const v = parseFloat(box.value);
+    if (state.stage !== o) return setStatus(`Select ${shown(o)} first to change its side roads`);
+    if (v >= 1 && v <= 2000) sideCall("set_side_road_length", i, v);
+  };
+  return el("span", { className: "info" }, box, " m");
+}
+
 // the stage's sideRoads folder in the tree: opens like a folder, one item per side road (click: show it on the map;
 // right-click: remove it). Which stages have it open is kept while the tree is redrawn.
 const sideOpen = new Set();
@@ -1145,6 +1175,24 @@ function sideRoadsNode(o) {
   };
   li.append(head);
   const items = el("ul");
+  (sr.zones || []).forEach((z, i) => {
+    const node = el(
+      "div",
+      { className: "node", title: "A zone: the side roads whose junction is in it reach this length. Click: change it; right-click: remove it" },
+      el("span", { className: "twisty" }),
+      el("span", { className: "icon", textContent: "▱" }),
+      el("span", { className: "name", textContent: `zone · ${z.length_m} m` })
+    );
+    node.onclick = () => {
+      map.fitBounds(L.latLngBounds(z.coords.map(ll)).pad(0.2));
+      if (state.stage === o) editZoneLength(i);
+    };
+    node.oncontextmenu = (e) => {
+      e.preventDefault();
+      if (state.stage === o) removeZone(i);
+    };
+    items.append(el("li", {}, node));
+  });
   sr.roads.forEach((r, i) => {
     const m = cumulativeKm(r.coords).at(-1) * 1000;
     // its surface: a choice in the tree (the last word of its name in the route file)
@@ -1162,7 +1210,7 @@ function sideRoadsNode(o) {
       el("span", { className: "lineicon", style: `background:${r.surface ? surfaceColor(r.surface) : SIDE_COLOR}; outline: 2px solid ${SIDE_COLOR}` }),
       el("span", { className: "name", textContent: r.name || "(no name)" }),
       pick,
-      el("span", { className: "info", textContent: `${m.toFixed(0)} m` })
+      lengthBox(o, i, m)
     );
     node.onclick = () => {
       highlight.clearLayers();
@@ -1178,6 +1226,90 @@ function sideRoadsNode(o) {
   });
   li.append(items);
   return li;
+}
+// --- side-road zones: a polygon in which the side roads reach a given length (sideRoads folder, "150 m") ---
+const zone = {
+  on: false,
+  pts: [],
+  layer: L.layerGroup(),
+  toggle() {
+    this.on ? this.cancel() : this.start();
+  },
+  start() {
+    if (!state.stage || !state.preview || !state.preview.side_roads) return setStatus("Select a stage first: zones set the length of its side roads");
+    if (state.edit) toggleEdit(false);
+    if (state.lineEdit) toggleLine(false);
+    if (measure.on) measure.toggle();
+    this.on = true;
+    this.pts = [];
+    this.layer.addTo(map);
+    map.doubleClickZoom.disable();
+    $("map").style.cursor = "crosshair";
+    setStatus("Side-road zone: click its corners; click the first corner or press Enter to close it. Backspace: undo, Esc: cancel");
+    document.getElementById("tool-zone")?.classList.add("active");
+  },
+  add(latlng) {
+    if (this.pts.length >= 3 && map.latLngToContainerPoint(this.pts[0]).distanceTo(map.latLngToContainerPoint(latlng)) < 12) return this.finish();
+    this.pts.push(latlng);
+    this.draw();
+  },
+  undo() {
+    this.pts.pop();
+    this.draw();
+  },
+  draw() {
+    this.layer.clearLayers();
+    if (this.pts.length > 1) L.polyline(this.pts, { color: SIDE_COLOR, weight: 2, dashArray: "6 4", interactive: false }).addTo(this.layer);
+    this.pts.forEach((p, i) => L.circleMarker(p, { radius: i ? 3 : 5, color: SIDE_COLOR, weight: 2, fillOpacity: 1, interactive: false }).addTo(this.layer));
+  },
+  async finish() {
+    if (this.pts.length < 3) return setStatus("A zone needs three corners at least");
+    const coords = this.pts.map((p) => [p.lng, p.lat]);
+    this.cancel();
+    const v = prompt("Side roads in this zone reach (m):", "150");
+    const length = parseFloat(v);
+    if (!v || !(length >= 1 && length <= 2000)) return;
+    const zones = [...(state.preview.side_roads.zones || []), { length_m: length, coords }];
+    await sideCall("set_side_zones", zones);
+  },
+  cancel() {
+    this.on = false;
+    this.pts = [];
+    this.layer.clearLayers();
+    map.removeLayer(this.layer);
+    map.doubleClickZoom.enable();
+    $("map").style.cursor = "";
+    setStatus("");
+    document.getElementById("tool-zone")?.classList.remove("active");
+  },
+};
+map.on("click", (e) => zone.on && zone.add(e.latlng));
+async function editZoneLength(i) {
+  const z = state.preview.side_roads.zones[i];
+  const v = prompt("Side roads in this zone reach (m):", String(z.length_m));
+  const length = parseFloat(v);
+  if (!v || !(length >= 1 && length <= 2000)) return;
+  await sideCall("set_side_zones", state.preview.side_roads.zones.map((x, j) => (j === i ? { ...x, length_m: length } : x)));
+}
+async function removeZone(i) {
+  if (!confirm("Remove this side-road zone? (its side roads keep their length)")) return;
+  await sideCall("set_side_zones", state.preview.side_roads.zones.filter((_, j) => j !== i));
+}
+// a side-road change in the session, then the stage drawn again from it
+async function sideCall(fn, ...args) {
+  const o = state.stage;
+  if (!o) return;
+  try {
+    await api(fn, o.label, ...args);
+    const p = await api("preview", o.label, state.opts);
+    if (state.stage !== o) return;
+    state.preview = p;
+    drawSideRoads(p);
+    drawLegend(p);
+    await refreshOutline(o);
+  } catch (e) {
+    reportError(e.message);
+  }
 }
 async function removeSideRoad(i) {
   const p = state.preview;

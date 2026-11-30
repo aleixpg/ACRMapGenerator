@@ -85,6 +85,8 @@ class Session:
         # side roads (GUI): label -> [(name, [(lon, lat), ...]), ...], as edited or filled in from OSM (not saved yet)
         self._side: dict[str, list[tuple[str, list[tuple[float, float]]]]] = {}
         self._side_auto: set[str] = set()  # stages whose side roads were filled in from OSM, not edited since
+        # side-road zones (GUI): label -> [(length m, ring [(lon, lat), ...]), ...], as edited
+        self._zones: dict[str, list[tuple[float, list[tuple[float, float]]]]] = {}
         self._drawer = None  # draws new lines along the roads (process/draw.py)
         self._file_colors: dict[str, str] | None = None  # the line colours in the file
         self._lock = threading.Lock()  # the GUI calls from several threads
@@ -171,6 +173,11 @@ class Session:
 
     # --- side roads (GUI): the stage folder's sideRoads sub-folder ---
 
+    def _zones_of(self, label: str, tr: Trace) -> list[tuple[float, list[tuple[float, float]]]]:
+        if label in self._zones:
+            return self._zones[label]
+        return [(z.length_m, list(z.coords)) for z in tr.side_zones]
+
     def _side_json(self, label: str, tr: Trace) -> dict | None:
         if label in self._side:
             roads, source = self._side[label], "osm" if label in self._side_auto else "edited"
@@ -184,7 +191,11 @@ class Session:
         for n, c in roads:
             name, surface = split_surface(n)
             out.append({"name": name, "surface": surface, "coords": [[round(x, 7), round(y, 7)] for x, y in c]})
-        return {"source": source, "roads": out}  # source: file (the route file), osm (filled in, not saved), edited
+        zones = [
+            {"length_m": n, "coords": [[round(x, 7), round(y, 7)] for x, y in c]} for n, c in self._zones_of(label, tr)
+        ]
+        # source: file (the route file), osm (filled in, not saved), edited
+        return {"source": source, "roads": out, "zones": zones}
 
     def _fill_side_roads(self, st: FileStage, a: RouteAnalysis) -> None:
         """A stage without a sideRoads folder (and not edited) gets its side roads from OSM: those a car can use,
@@ -194,6 +205,7 @@ class Session:
             return
         from .process.junctions import find_side_roads
 
+        zones = self._zones_of(st.label, a.trace)
         found = find_side_roads(a.features, np.array(a.plan.path, dtype=float))
         roads = []
         for r in found:
@@ -202,8 +214,59 @@ class Session:
             lon, lat = a.inv.transform(*np.array(r["coords"], dtype=float).T)
             name = f"{r['name'] or r['highway']} {r['acr_surface']}"  # the surface as the name's last word
             roads.append((name, [(float(x), float(y)) for x, y in zip(lon, lat)]))
+        if zones:
+            roads = [
+                (n, _retrace(a, c, _zone_at(zones, c[0])) or c) if _zone_at(zones, c[0]) else (n, c) for n, c in roads
+            ]
         self._side[st.label] = roads
         self._side_auto.add(st.label)
+
+    def _analysis_of(self, st: FileStage) -> RouteAnalysis:
+        a = next((v for k, v in self._analyses.items() if k[0] == st.stage_id), None)
+        if a is None:
+            raise TraceError(f"{st.label}: match the roads first (select the stage)")
+        return a
+
+    def _current_side(self, st: FileStage, a: RouteAnalysis) -> list[tuple[str, list[tuple[float, float]]]]:
+        if st.label in self._side:
+            return list(self._side[st.label])
+        return [(sr.name, list(sr.coords)) for sr in a.trace.side_roads or []]
+
+    def set_side_zones(self, key: str, zones: list[dict]) -> None:
+        """Replace a stage's side-road zones: [{length_m, coords: [[lon, lat], ...]}]. The side roads whose junction
+        is in a zone are traced again along OSM to its length (hand-drawn ones are cut, never lengthened)."""
+        st = self.stage(key)
+        new = []
+        for z in zones:
+            ring = [(float(lon), float(lat)) for lon, lat in z["coords"]]
+            length = float(z["length_m"])
+            if len(ring) < 3 or not 1 <= length <= 2000:
+                raise TraceError("a zone needs three points and a length of 1 to 2000 m")
+            new.append((length, ring))
+        a = self._analysis_of(st)
+        with self._lock:
+            roads = self._current_side(st, a)
+            out = []
+            for n, c in roads:
+                length = _zone_at(new, c[0])
+                out.append((n, (_retrace(a, c, length) or c) if length else c))
+            self._zones[st.label] = new
+            self._side[st.label] = out
+            self._side_auto.discard(st.label)
+
+    def set_side_road_length(self, key: str, index: int, length_m: float) -> None:
+        """One side road traced again to length_m: along OSM where it follows an OSM road, else cut (a hand-drawn
+        road is never lengthened)."""
+        st = self.stage(key)
+        if not 1 <= float(length_m) <= 2000:
+            raise TraceError("a side road's length is 1 to 2000 m")
+        a = self._analysis_of(st)
+        with self._lock:
+            roads = self._current_side(st, a)
+            n, c = roads[int(index)]
+            roads[int(index)] = (n, _retrace(a, c, float(length_m)) or c)
+            self._side[st.label] = roads
+            self._side_auto.discard(st.label)
 
     def set_side_roads(self, key: str, roads: list[dict]) -> None:
         """Replace a stage's side roads: [{name, surface, coords: [[lon, lat], ...]}], each from the junction to the
@@ -416,6 +479,7 @@ class Session:
             self._places.pop(st.label, None)
             self._side.pop(st.label, None)
             self._side_auto.discard(st.label)
+            self._zones.pop(st.label, None)
             for k in [k for k in self._analyses if k[0] == st.stage_id]:
                 del self._analyses[k]
 
@@ -423,7 +487,16 @@ class Session:
     def edited(self) -> list[str]:
         return list(
             dict.fromkeys(
-                [*self._new, *self._edits, *self._lines, *self._colors, *self._names, *self._places, *self._side]
+                [
+                    *self._new,
+                    *self._edits,
+                    *self._lines,
+                    *self._colors,
+                    *self._names,
+                    *self._places,
+                    *self._side,
+                    *self._zones,
+                ]
             )
         )
 
@@ -443,6 +516,7 @@ class Session:
                         self._places.get(k),
                         new=True,
                         side_roads=self._side.get(k),
+                        side_zones=self._zones.get(k),
                     )
                 )
             else:
@@ -455,6 +529,7 @@ class Session:
                         self._names.get(k),
                         self._places.get(k),
                         side_roads=self._side.get(k),
+                        side_zones=self._zones.get(k),
                     )
                 )
         out = save_kml(
@@ -502,6 +577,7 @@ class Session:
             self._new.clear()
             self._side.clear()
             self._side_auto.clear()
+            self._zones.clear()
             self._file_colors = None
             self._analyses.clear()
 
@@ -591,6 +667,41 @@ class Session:
             dry_run=dry_run,
             log=log,
         )
+
+
+def _zone_at(zones, lonlat) -> float | None:
+    """The length of the (first) zone that holds lonlat, or None."""
+    from matplotlib.path import Path as MplPath
+
+    for length, ring in zones:
+        if MplPath(np.array(ring)).contains_point(lonlat):
+            return length
+    return None
+
+
+def _retrace(a: RouteAnalysis, coords, length_m: float):
+    """A side road ([(lon, lat), ...] from its junction) to length_m: the OSM road it follows from its junction
+    (same start node, same direction), traced that far; a road with no such OSM road is cut when longer, else kept
+    (None)."""
+    from .process.junctions import find_side_roads
+
+    xy = np.column_stack(a.t.transform(*np.array(coords, dtype=float).T))
+    d = xy[1] - xy[0]
+    for r in find_side_roads(a.features, np.array(a.plan.path, dtype=float), stub_m=length_m):
+        c = np.array(r["coords"], dtype=float)
+        e = c[1] - c[0]
+        cos = float(d @ e) / max(float(np.linalg.norm(d) * np.linalg.norm(e)), 1e-9)
+        if np.hypot(*(c[0] - xy[0])) <= 3.0 and cos > 0.9:
+            lon, lat = a.inv.transform(*c.T)
+            return [(float(x), float(y)) for x, y in zip(lon, lat)]
+    seg = np.hypot(*np.diff(xy, axis=0).T)
+    if seg.sum() <= length_m:
+        return None
+    s = np.r_[0, np.cumsum(seg)]
+    k = int(np.searchsorted(s, length_m))
+    cut = xy[k - 1] + (xy[k] - xy[k - 1]) * ((length_m - s[k - 1]) / max(seg[k - 1], 1e-9))
+    lon, lat = a.inv.transform(*np.vstack([xy[:k], cut]).T)
+    return [(float(x), float(y)) for x, y in zip(lon, lat)]
 
 
 def _surface_json(sp: SurfacePlan) -> dict:

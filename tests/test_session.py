@@ -394,3 +394,44 @@ def test_side_roads_filled_from_osm_then_saved_into_a_sideroads_folder(tmp_path)
     s.set_side_roads("SS1 Test", [])  # all removed: an empty folder, no side roads
     t = pick_trace(read_trace(s.save_kml(tmp_path / "none.kml")), pick="SS1 Test")
     assert t.side_roads == []
+
+
+def test_side_road_zones_and_lengths(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    fc = json.loads(roads.read_text(encoding="utf-8"))
+    fc["features"].append(
+        {
+            "type": "Feature",
+            "properties": {"highway": "unclassified", "name": "Chemin du Col"},
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [[X0 + 500, Y0], [X0 + 500, Y0 + 30], [X0 + 500, Y0 + 90]],
+            },
+        }
+    )
+    roads.write_text(json.dumps(fc), encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+
+    def lengths():
+        return [
+            round(sum(distance(a, b) for a, b in zip(r["coords"], r["coords"][1:])))
+            for r in s.preview("SS1 Test")["side_roads"]["roads"]
+        ]
+
+    def distance(a, b):
+        from acr_map_generator.core.trace import distance_m
+
+        return distance_m(tuple(a), tuple(b))
+
+    assert lengths() == [40]
+    ring = [[float(v) for v in _ll(x, y).split(",")] for x, y in ((450, -50), (550, -50), (550, 50), (450, 50))]
+    s.set_side_zones("SS1 Test", [{"length_m": 75, "coords": ring}])
+    assert lengths() == [75]  # traced again along OSM to the zone's length
+    s.set_side_road_length("SS1 Test", 0, 20)
+    assert lengths() == [20]  # one road set by hand
+
+    t = pick_trace(read_trace(s.save_kml(tmp_path / "zones.kml")), pick="SS1 Test")
+    assert [z.length_m for z in t.side_zones] == [75.0] and len(t.side_zones[0].coords) == 4  # a polygon "75 m"
+    assert round(t.side_roads[0].length_m) == 20

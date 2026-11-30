@@ -174,6 +174,18 @@ class Api:
         return {"edited": self._session.edited}
 
     @_safe
+    def set_side_zones(self, key: str, zones: list) -> dict:
+        """The stage's side-road zones: [{length_m, coords: [[lon, lat], ...]}]; its side roads follow."""
+        self._session.set_side_zones(key, zones)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def set_side_road_length(self, key: str, index: int, length_m: float) -> dict:
+        """One side road traced again to length_m (along OSM; a hand-drawn one is only cut)."""
+        self._session.set_side_road_length(key, index, length_m)
+        return {"edited": self._session.edited}
+
+    @_safe
     def set_color(self, key: str, color: str) -> dict:
         """A stage's line colour ("#rrggbb"), written into the KML when saved."""
         self._session.set_color(key, color)

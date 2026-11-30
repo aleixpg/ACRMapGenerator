@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Side-road zones and lengths: a polygon in the sideRoads folder named with a length (`150 m`) makes the side
+  roads whose junction is in it reach that length, traced again along OSM (open, flat country shows them far). App
+  step 1: Z draws a zone (click the corners, close it, give the length), click a zone to change its length,
+  right-click to remove it; each side road has its own length in the tree (a hand-drawn one is only cut) (#20).
 - Side road surfaces: the last word of a side road's name in the route file (`Chemin du Col GravelHard`), filled in
   from OSM like the route's (surface tag, else the road type); `surface` in `[[junctions.side_roads]]`. The app
   draws each side road in its surface's colour inside an orange casing and has a surface choice per side road in
