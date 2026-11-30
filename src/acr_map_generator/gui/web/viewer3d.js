@@ -444,8 +444,9 @@ const COUNT_KEY = "acrmg.countdown";
 function togglePlay() {
   if (v3.count) return stopCountdown();
   if (v3.drive.playing) return setPlaying(false);
-  const atStart = v3.startS != null && v3.drive.s <= v3.startS + 2;
-  if (atStart && document.getElementById("v3-countdown").checked) return startCountdown();
+  // on the start line, or before it (the stage's start, the run-up): to the line, count down, go
+  const atStart = v3.startS != null && v3.drive.s <= v3.startS + 5;
+  if (atStart && localStorage.getItem(COUNT_KEY) !== "0") return startCountdown();
   setPlaying(true);
 }
 function startCountdown() {
