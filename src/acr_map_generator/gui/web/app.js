@@ -348,6 +348,7 @@ document.addEventListener("keydown", (e) => {
     if (!e.repeat && k === "b") nextBase();
     else if (!e.repeat && k === "l") togglePins();
     else if (!e.repeat && k === "escape" && build.pinEdit) togglePins(false);
+    else if (!e.repeat && k === "escape" && sideSel) clearSideSelection();
     else if (k === " ") {
       e.preventDefault();
       if (!peek) {
@@ -372,6 +373,7 @@ document.addEventListener("keydown", (e) => {
   else if (!e.repeat && k === "d") measure.toggle();
   else if (!e.repeat && k === "e") toggleEdit();
   else if (!e.repeat && k === "z") zone.toggle();
+  else if (!e.repeat && k === "escape" && sideSel && !zone.on && !drawing.on && !measure.on) clearSideSelection();
   else if (zone.on && !e.repeat && k === "enter") zone.finish();
   else if (zone.on && !e.repeat && k === "escape") zone.cancel();
   else if (zone.on && k === "backspace") {
@@ -1210,6 +1212,20 @@ let sideSel = null; // {label, i}
 function sideSelected() {
   return sideSel && state.stage && sideSel.label === state.stage.label ? sideSel.i : -1;
 }
+// the choice dropped (a click on the map elsewhere, Esc): nothing marked on the map or in the tree
+function clearSideSelection() {
+  if (!sideSel) return;
+  sideSel = null;
+  for (const n of document.querySelectorAll("#tree .node[data-side].sel")) n.classList.remove("sel");
+  map.closePopup();
+  if (state.preview) redrawSideRoads(state.preview, false);
+}
+map.on("click", () => {
+  // a click on a side road stops before it gets here; while a tool takes clicks, the choice stays
+  if (zone.on || state.edit || state.lineEdit || measure.on || drawing.on) return;
+  clearSideSelection();
+});
+
 function selectSideRoad(i, zoom) {
   const o = state.stage,
     p = state.preview;
