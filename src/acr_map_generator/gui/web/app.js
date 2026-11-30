@@ -373,6 +373,7 @@ document.addEventListener("keydown", (e) => {
       else undoEdit(); // e.g. a side road changed in step 2
       return;
     }
+    if (state.stepNo === 3) return notes.undoLast();
     undoEdit();
     return;
   }
@@ -1007,6 +1008,7 @@ function showAll() {
 // --- one stage ---
 // keepView: the map stays where it is (a step change), else it shows the stage
 async function selectStage(o, keepView = false) {
+  if (state.stepNo === 3) return notes.select(o, keepView);
   if (state.stepNo === 2) {
     state.preview = null;
     build.view = null;
@@ -2488,14 +2490,16 @@ function setStep(n) {
   const before = state.stepNo || 1;
   if (before === n) return;
   if (before === 2) build.leave();
+  if (before === 3) notes.leave();
   state.stepNo = n;
   for (const b of document.querySelectorAll("#steps .step")) b.classList.toggle("on", +b.dataset.step === n);
   for (const el of document.querySelectorAll("header .toolbar")) el.hidden = +el.dataset.step !== n;
   for (const el of document.querySelectorAll("#step-pane .step-card")) el.hidden = +el.dataset.step !== n;
-  const onMap = n === 1 || n === 2;
+  const onMap = n === 1 || n === 2 || n === 3;
   $("step-pane").hidden = onMap;
   for (const id of ["map", "legend"]) $(id).style.visibility = onMap ? "" : "hidden";
   if (n === 2) build.enter();
+  if (n === 3) notes.enter();
   updateTools(); // L means the route line in step 1, the centre line in step 2
   if (n === 1) {
     map.invalidateSize();

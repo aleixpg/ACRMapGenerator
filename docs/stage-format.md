@@ -226,6 +226,21 @@ points = [[3.0995981, 44.8681422], [3.0996540, 44.8685165], [3.1001203, 44.86890
 The ends must lie within 25 m of the line (they join it there). The app's step 2 writes them ("Draw the line", L);
 `import-route` keeps them.
 
+### `[[pacenotes.edits]]` (optional, written by the app)
+
+The co-driver's calls changed by hand (the app's step 3). The calls are computed from the line the build uses; each
+edit applies to the corner at its point (`at`, `[lon, lat]`, within 15 m along the road), so it holds after a new build.
+
+```toml
+[[pacenotes.edits]]
+at = [3.0875622, 44.8883906]
+severity = "3"          # "6" (fastest) .. "1", "square", "hairpin"
+direction = "left"      # optional
+dont_cut = true         # optional
+# delete = true         # no call here
+# add = true            # a call where none was found (needs severity and direction; its corner spans 10 m either side)
+```
+
 ### `[junctions]` (optional, written by `import-route` and the app)
 
 The side roads at the route's junctions, each from the junction to where it is taped off. Written from the route

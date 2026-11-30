@@ -1,0 +1,270 @@
+// Step 3: the co-driver's calls on the map. Computed from the line the build uses (as the Stage IR export does), with
+// the stage file's edits ([[pacenotes.edits]]): a click on a call changes its grade, direction or "don't cut", or
+// removes it; a click on the road where a call is missing adds one. Each change is saved in the stage file at once;
+// Update (step 2) puts them in the game.
+
+const notes = {
+  layer: L.layerGroup(),
+  view: null, // pacenote_view() of the selected stage
+  saved: [], // the Route step's overlays, hidden while this step shows
+  undo: [], // edit lists before each change (Ctrl+Z)
+};
+
+const SEV_COLORS = { 1: "#d32f2f", 2: "#f4511e", 3: "#fb8c00", 4: "#fdd835", 5: "#9ccc65", 6: "#43a047", hairpin: "#8e24aa", square: "#5e35b1" };
+const SEV_ORDER = ["6", "5", "4", "3", "2", "1", "square", "hairpin"];
+const sevLabel = (s) => ({ hairpin: "HP", square: "SQ" })[s] || s;
+const callText = (c) =>
+  c.kind === "corner"
+    ? `${c.direction === "left" ? "L" : "R"}${sevLabel(c.severity)}${c.modifiers && c.modifiers.includes("dont_cut") ? " don't cut" : ""}`
+    : c.kind === "distance"
+      ? `${c.distance_call_m}`
+      : "finish";
+
+notes.enter = function () {
+  for (const id of ["tools-view", "tools-edit"]) {
+    const b = document.getElementById(id);
+    if (b) b.style.display = "none";
+  }
+  $("route-views").hidden = true;
+  state.routeStale = true;
+  const step1 = [layers.route, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, lineLayer, measure.layer];
+  notes.saved = step1.filter((g) => map.hasLayer(g));
+  notes.saved.forEach((g) => map.removeLayer(g));
+  notes.layer.addTo(map);
+  for (const id of ["stage-box", "location-edit", "toml-panel"]) $(id).hidden = true;
+  $("legend").hidden = true;
+  $("notes-box").hidden = false;
+  map.invalidateSize();
+  if (state.stage) notes.select(state.stage, true);
+  else notes.none();
+};
+
+notes.leave = function () {
+  for (const id of ["tools-view", "tools-edit"]) {
+    const b = document.getElementById(id);
+    if (b) b.style.display = "";
+  }
+  map.closePopup();
+  map.removeLayer(notes.layer);
+  notes.saved.forEach((g) => g.addTo(map));
+  notes.saved = [];
+  $("notes-box").hidden = true;
+  $("legend").hidden = true;
+  $("route-views").hidden = false;
+};
+
+notes.none = function () {
+  notes.layer.clearLayers();
+  $("notes-title").textContent = "Pacenotes";
+  $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: "Pick a stage in the list or on the map." }));
+  $("notes-list").replaceChildren();
+};
+
+notes.select = async function (o, keepView = false) {
+  state.stage = o;
+  markSelected();
+  $("notes-title").textContent = shown(o);
+  $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: "computing the calls…" }));
+  let v;
+  try {
+    v = await api("pacenote_view", o.label);
+  } catch (e) {
+    reportError(e.message);
+    return;
+  }
+  if (state.stage !== o || state.stepNo !== 3) return;
+  notes.view = v;
+  notes.draw();
+  if (!keepView && v.line && v.line.length) map.fitBounds(L.latLngBounds(v.line.map(ll)).pad(0.08));
+};
+
+notes.draw = function () {
+  const v = notes.view;
+  notes.layer.clearLayers();
+  if (!v || !v.built) {
+    $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: "Not built yet: build it in step 2 first (the calls come from its line)." }));
+    $("notes-list").replaceChildren();
+    $("legend").hidden = true;
+    return;
+  }
+  if (v.error) {
+    $("notes-meta").replaceChildren(el("div", { className: "error", textContent: v.error }));
+    return;
+  }
+  // the line the build uses: a click on it adds a call there
+  L.polyline(v.line.map(ll), { color: "#1d2228", weight: 9, opacity: 0.55, interactive: false }).addTo(notes.layer);
+  const road = L.polyline(v.line.map(ll), { color: "#cfd8dc", weight: 5, opacity: 0.9 }).bindTooltip("click to add a call here", { sticky: true }).addTo(notes.layer);
+  road.on("click", (e) => {
+    L.DomEvent.stop(e);
+    notes.addPopup(notes.snap(e.latlng));
+  });
+  for (const [p, t] of [[v.start, "S"], [v.finish, "F"]]) {
+    L.marker(ll(p), { icon: L.divIcon({ className: "note-tf", html: t, iconSize: [18, 18] }), interactive: false }).addTo(notes.layer);
+  }
+  const corners = v.calls.filter((c) => c.kind === "corner");
+  for (const c of corners) {
+    const color = SEV_COLORS[c.severity] || "#90a4ae";
+    L.polyline(c.coords.map(ll), { color: "#1d2228", weight: 11, opacity: 0.8, interactive: false }).addTo(notes.layer);
+    const seg = L.polyline(c.coords.map(ll), { color, weight: 7, opacity: 1 }).addTo(notes.layer);
+    const mark = L.marker(ll(c.mid), {
+      icon: L.divIcon({ className: `note-label${c.edited ? " edited" : ""}`, html: callText(c).replace(" don't cut", "!"), iconSize: null }),
+    }).addTo(notes.layer);
+    for (const x of [seg, mark]) {
+      x.bindTooltip(`call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}: ${callText(c)} · ${c.angle}°${c.edited ? " · changed by hand" : ""}`, { sticky: true });
+      x.on("click", (e) => {
+        L.DomEvent.stop(e);
+        notes.editPopup(c);
+      });
+    }
+  }
+  // removed calls stay visible where they were, to bring back
+  for (const ed of v.edits.filter((e) => e.delete)) {
+    L.marker(ll(ed.at), { icon: L.divIcon({ className: "note-label removed", html: "✕", iconSize: null }) })
+      .bindTooltip("a call removed by hand: click to bring it back", { sticky: true })
+      .on("click", () => notes.setEdits(v.edits.filter((x) => x.index !== ed.index)))
+      .addTo(notes.layer);
+  }
+  // the list, call by call in driving order
+  const byCall = new Map();
+  for (const c of v.calls) byCall.set(c.call, [...(byCall.get(c.call) || []), c]);
+  $("notes-meta").replaceChildren(
+    el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
+    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one. Saved in the stage file; Update (step 2) puts them in the game." })
+  );
+  $("notes-list").replaceChildren(
+    ...[...byCall.entries()].map(([n, cs]) => {
+      const first = cs.find((c) => c.kind === "corner");
+      const li = el(
+        "li",
+        { className: cs.some((c) => c.edited) ? "edited" : "" },
+        el("span", { className: "n", textContent: n }),
+        el("span", { textContent: cs.map(callText).join(" · ") })
+      );
+      li.onclick = () => {
+        if (!first) return map.setView(ll(cs[0].read), Math.max(map.getZoom(), 16));
+        map.setView(ll(first.mid), Math.max(map.getZoom(), 17));
+        notes.editPopup(first);
+      };
+      return li;
+    })
+  );
+  const sw = (color, text) => el("div", {}, el("span", { className: "swatch", style: `background:${color}` }), el("span", { textContent: text }));
+  $("legend").replaceChildren(
+    el("div", { className: "legend-head", textContent: "Pacenotes" }),
+    ...SEV_ORDER.map((s) => sw(SEV_COLORS[s], { hairpin: "hairpin", square: "square" }[s] || s)),
+    el("div", { className: "muted", textContent: "dashed label: changed by hand · ✕: removed · ! don't cut" })
+  );
+  $("legend").hidden = false;
+};
+
+// the nearest point of the line the build uses
+notes.snap = function (latlng) {
+  const at = map.latLngToLayerPoint(latlng);
+  const pts = notes.view.line.map((c) => map.latLngToLayerPoint(ll(c)));
+  let best = null,
+    bd = Infinity;
+  for (let k = 1; k < pts.length; k++) {
+    const q = L.LineUtil.closestPointOnSegment(at, pts[k - 1], pts[k]);
+    const d = q.distanceTo(at);
+    if (d < bd) [bd, best] = [d, q];
+  }
+  return best ? map.layerPointToLatLng(best) : latlng;
+};
+
+// the stage file's edits as the stage file takes them (no index)
+notes.plain = (eds) => eds.map(({ index, ...e }) => e);
+
+notes.setEdits = async function (edits) {
+  const o = state.stage;
+  if (!o || !notes.view) return;
+  notes.undo.push(notes.plain(notes.view.edits));
+  try {
+    const v = await api("set_pacenote_edits", o.label, notes.plain(edits));
+    if (state.stage !== o) return;
+    notes.view = v;
+    notes.draw();
+    if (state.stepNo === 3) setStatus(`${shown(o)}: pace notes saved in the stage file · Update (step 2) puts them in the game`);
+    refreshStates();
+  } catch (e) {
+    notes.undo.pop();
+    reportError(e.message);
+  }
+};
+
+notes.undoLast = async function () {
+  const prev = notes.undo.pop();
+  if (!prev || !state.stage) return;
+  try {
+    notes.view = await api("set_pacenote_edits", state.stage.label, prev);
+    notes.draw();
+    setStatus(`${shown(state.stage)}: pace notes as they were`);
+  } catch (e) {
+    reportError(e.message);
+  }
+};
+
+function sevSelect(value) {
+  const s = el("select", { title: "Grade" });
+  for (const v of SEV_ORDER) s.append(el("option", { value: v, textContent: { hairpin: "hairpin", square: "square" }[v] || v, selected: v === value }));
+  return s;
+}
+function dirSelect(value) {
+  const s = el("select", { title: "Direction" });
+  for (const v of ["left", "right"]) s.append(el("option", { value: v, textContent: v, selected: v === value }));
+  return s;
+}
+
+notes.editPopup = function (c) {
+  const v = notes.view;
+  const mine = c.edit_index != null ? v.edits.find((e) => e.index === c.edit_index) : null;
+  const sev = sevSelect(c.severity),
+    dir = dirSelect(c.direction);
+  const cut = el("input", { type: "checkbox", checked: !!(c.modifiers && c.modifiers.includes("dont_cut")) });
+  const change = (patch) => {
+    const ed = mine ? { ...mine, ...patch } : { at: c.mid, ...patch };
+    const rest = v.edits.filter((e) => !mine || e.index !== mine.index);
+    map.closePopup();
+    notes.setEdits([...rest, ed]);
+  };
+  sev.onchange = () => change({ severity: sev.value });
+  dir.onchange = () => change({ direction: dir.value });
+  cut.onchange = () => change({ dont_cut: cut.checked });
+  const remove = el("button", { className: "danger", textContent: c.added ? "Remove this call" : "Remove the call" });
+  remove.onclick = () => {
+    map.closePopup();
+    if (c.added) notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
+    else change({ delete: true });
+  };
+  const back = el("button", { textContent: "Back to automatic", title: "Forget the changes to this call" });
+  back.onclick = () => {
+    map.closePopup();
+    notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
+  };
+  const box = el(
+    "div",
+    { className: "note-popup" },
+    el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · turns ${c.angle}°${c.min_radius_m ? `, radius ${c.min_radius_m} m` : ""}${c.added ? " · added by hand" : c.edited ? " · changed by hand" : ""}` }),
+    el("div", { className: "row" }, dir, sev, el("label", {}, cut, " don't cut")),
+    el("div", { className: "row" }, remove, mine && !c.added ? back : "")
+  );
+  L.DomEvent.disableClickPropagation(box);
+  L.popup({ closeButton: true }).setLatLng(ll(c.mid)).setContent(box).openOn(map);
+};
+
+notes.addPopup = function (latlng) {
+  const sev = sevSelect("4"),
+    dir = dirSelect("left");
+  const add = el("button", { className: "primary", textContent: "Add the call" });
+  add.onclick = () => {
+    map.closePopup();
+    notes.setEdits([...notes.view.edits, { at: [latlng.lng, latlng.lat], add: true, severity: sev.value, direction: dir.value }]);
+  };
+  const box = el(
+    "div",
+    { className: "note-popup" },
+    el("div", { className: "muted", textContent: "A call here, where none was found (its corner: 10 m either side)" }),
+    el("div", { className: "row" }, dir, sev, add)
+  );
+  L.DomEvent.disableClickPropagation(box);
+  L.popup({ closeButton: true }).setLatLng(latlng).setContent(box).openOn(map);
+};

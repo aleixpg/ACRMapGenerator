@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 3, Pacenotes: the co-driver's calls on the map, computed from the line the build uses, coloured by
+  grade and labelled (L4, R2, HP), with the list of calls. A click on a call changes its grade, direction or don't
+  cut, or removes it; a click on the road adds a call where none was found. Each change is saved in the stage file
+  at once (`[[pacenotes.edits]]`, by the corner's point, so it holds after a new build) and goes into the game
+  with the next Update; Ctrl+Z undoes.
 - Side roads and junction corners in the game (#20): the surface step labels each road cell with the surface of
   the nearest line (the route's at that point, a side road's own), and the Stage IR's collision mesh makes the road
   found as an area road too, with the 1 m grid around it. No IR or builder change: it is the same mesh with more

@@ -43,7 +43,7 @@
     <button id="pin-edit-top" title="Draw the centre line by hand (L): drag a vertex, drag a faint middle point to add one, right-click to delete. The line follows at once; Update remakes the game files.">Draw the line</button>
     <label class="row tight" title="Run every step again, even those that are up to date"><input type="checkbox" id="build-force"> Rebuild all steps</label>
   </div>
-  <div class="toolbar" data-step="3" hidden><span class="muted">Pacenotes: coming later</span></div>
+  <div class="toolbar" data-step="3" hidden><span class="muted">Click a call to change it, the road to add one. Saved in the stage file at once; Update in step 2 puts them in the game. Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="4" hidden><span class="muted">Menu: coming later</span></div>
   <div class="toolbar" data-step="5" hidden><span class="muted">Install: coming later</span></div>
   <span id="file" class="muted">KML, KMZ, GPX or GeoJSON: one file is a location, one folder a stage</span>
@@ -106,6 +106,11 @@
       <div id="written" class="muted"></div>
     </section>
 
+    <section id="notes-box" hidden>
+      <h3 id="notes-title">Pacenotes</h3>
+      <div id="notes-meta"></div>
+      <ol id="notes-list" class="list notes"></ol>
+    </section>
     <section id="build-box" hidden>
       <h3 id="build-title">Build</h3>
       <div id="build-meta"></div>
@@ -132,17 +137,6 @@
   <div id="map-wrap">
     <div id="map"></div>
     <div id="step-pane" hidden>
-      <div class="step-card" data-step="3" hidden>
-        <h2>3 · Pacenotes</h2>
-        <p>The co-driver's calls on the map, made from the LiDAR centre line of step 2 (corner grades need its
-        smooth shape; OpenStreetMap's road is too coarse for them).</p>
-        <ul>
-          <li>Every call along the route; a click on a corner changes its grade or removes it.</li>
-          <li>Calls only a person can give, put on the map: caution, don't cut, jump, over crest, narrows.</li>
-          <li>Surface calls ("on asphalt") from the surface placemarks.</li>
-          <li>The changes are kept in the stage file, so a new build keeps them.</li>
-        </ul>
-      </div>
       <div class="step-card" data-step="4" hidden>
         <h2>4 · Menu</h2>
         <p>What the game's menus show: the location's logo and tile, each stage's artwork, descriptions and the
@@ -219,6 +213,7 @@
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="app.js"></script>
 <script src="build.js"></script>
+<script src="notes.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module" src="viewer3d.js"></script>
 </body>
