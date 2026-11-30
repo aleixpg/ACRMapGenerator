@@ -1340,9 +1340,11 @@ function linesOver(g) {
 }
 const pictureView = () => ["terrain", "pointcloud", "canopy", "surface"].includes(build.show);
 build.centre = L.layerGroup(); // the centre line view's coloured line and bridges (drawCentre)
+build.sfOver = L.layerGroup(); // the surface view's colours over the point cloud (drawSurface)
 // what holding Space hides in this view: the lines over a picture; the centre line and the side roads; else
 // (empty) the whole layer
 function peekGroups() {
+  if (build.show === "surface") return [build.sfOver, build.lines]; // the road as the point cloud shows it
   if (pictureView()) return [build.lines];
   if (build.show === "centreline") return [build.centre, toggles.junctions.group].filter(Boolean);
   return [];
@@ -1376,7 +1378,10 @@ async function drawSurface(v) {
     return;
   }
   if (pc.exists) for (const t of pc.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 0.9, interactive: false }).addTo(g);
-  for (const t of sf.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
+  // the surface's colours in their own group: holding Space hides them (and the lines), the point cloud stays
+  build.sfOver.clearLayers();
+  build.sfOver.addTo(g);
+  for (const t of sf.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(build.sfOver);
   const ln = linesOver(g);
   const osm = state.matched[o.label];
   const og = toggleGroup("osm", ln);
@@ -1386,7 +1391,7 @@ async function drawSurface(v) {
     el("div", { className: "legend-head", textContent: "Road surface (first cut)" }),
     el("div", { className: "muted", textContent: `grown from the OSM lines over the point cloud · ${((sf.road_m2 || 0) / 10000).toFixed(2)} ha` }),
     ...(sf.surfaces || [{ surface: "road surface", color: "rgba(255,138,61,0.6)" }]).map((s) => sw(s.color, s.surface)),
-    el("div", { className: "muted", textContent: "under trees (few ground points): a band along the line" }),
+    el("div", { className: "muted", textContent: "under trees (few ground points): a band along the line · hold Space: the point cloud alone" }),
     el("div", { className: "legend-sep" }),
     osmRow("OpenStreetMap road"),
     junctionRow(v)

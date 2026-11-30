@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 2, Surface view: hold Space to see the point cloud alone (the surface colours and lines hidden).
 - App step 2, drawing the centre line: its two ends can be moved too (the line then starts or ends where they
   are dropped).
 - App step 3: a call of words alone, with no corner ("caution, jump", "keep middle"): "words only" when
