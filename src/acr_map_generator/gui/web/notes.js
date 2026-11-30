@@ -11,15 +11,32 @@ const notes = {
   undo: [], // edit lists before each change (Ctrl+Z)
 };
 
-const SEV_COLORS = { 1: "#d32f2f", 2: "#f4511e", 3: "#fb8c00", 4: "#fdd835", 5: "#9ccc65", 6: "#43a047", hairpin: "#8e24aa", square: "#5e35b1" };
-const SEV_ORDER = ["6", "5", "4", "3", "2", "1", "square", "hairpin"];
-const sevLabel = (s) => ({ hairpin: "HP", square: "SQ" })[s] || s;
-// a corner as the game shows it: the grade first, then the side ("2R", "HPL"); DC for don't cut
-const gradeSide = (c) => `${sevLabel(c.severity)}${c.direction === "left" ? "L" : "R"}`;
-const isDC = (c) => !!(c.modifiers && c.modifiers.includes("dont_cut"));
+const SEV_COLORS = {
+  1: "#d32f2f", 2: "#f4511e", 3: "#fb8c00", 4: "#fdd835", 5: "#9ccc65", 6: "#43a047",
+  flat: "#2e7d32", kink: "#26a69a", square: "#5e35b1", hairpin: "#8e24aa", acute_hairpin: "#6a1b9a", open_hairpin: "#ba68c8",
+  sudden: "#c62828", kinks: "#00897b", kinks_starting: "#00897b", left_right: "#0277bd", right_left: "#0277bd", chicane: "#0277bd", chicane_entry: "#0277bd",
+};
+// the grades, cuts and plus / minus come with the calls (pacenote_view: value -> [label, spoken, token, has a side])
+const grades = () => (notes.view && notes.view.grades) || {};
+const SEV_NAMES = { hairpin: "hairpin", square: "square", acute_hairpin: "acute hairpin", open_hairpin: "open hairpin", kinks_starting: "kinks starting", left_right: "left-right", right_left: "right-left", chicane_entry: "chicane entry" };
+const sevName = (s) => SEV_NAMES[s] || s;
+const hasSide = (s) => (grades()[s] ? grades()[s][3] : true);
+const modsOf = (c) => c.modifiers || [];
+const pmOf = (c) => modsOf(c).find((m) => m === "plus" || m === "minus") || "";
+const cutOf = (c) => modsOf(c).find((m) => m !== "plus" && m !== "minus") || "";
+// a corner as the game shows it: the grade first, then the side ("2R", "HPL", "Kinks"), plus / minus, the cut (DC)
+const gradeSide = (c) => {
+  const g = grades()[c.severity];
+  const side = !g || g[3] ? (c.direction === "left" ? "L" : "R") : "";
+  return `${g ? g[0] : c.severity}${side}${{ plus: "+", minus: "-" }[pmOf(c)] || ""}`;
+};
+const cutLabel = (c) => {
+  const k = cutOf(c);
+  return k ? ((notes.view && notes.view.cuts && notes.view.cuts[k]) || [k])[0] : "";
+};
 const callText = (c) =>
   c.kind === "corner"
-    ? `${gradeSide(c)}${isDC(c) ? " DC" : ""}${(c.extras || []).map((w) => " " + w).join("")}`
+    ? `${gradeSide(c)}${cutLabel(c) ? " " + cutLabel(c) : ""}${(c.extras || []).map((w) => " " + w).join("")}`
     : c.kind === "distance"
       ? `→ ${c.distance_call_m} m`
       : "finish";
@@ -208,7 +225,7 @@ notes.draw = function () {
     const color = SEV_COLORS[c.severity] || "#90a4ae";
     L.polyline(c.coords.map(ll), { color: "#1d2228", weight: 11, opacity: 0.8, interactive: false }).addTo(notes.layer);
     const seg = L.polyline(c.coords.map(ll), { color, weight: 7, opacity: 1 }).addTo(notes.layer);
-    const short = `${gradeSide(c)}${isDC(c) ? " DC" : ""}${c.extras && c.extras.length ? "+" : ""}`;
+    const short = `${gradeSide(c)}${cutLabel(c) ? " " + cutLabel(c) : ""}${c.extras && c.extras.length ? " …" : ""}`;
     const mark = L.marker(ll(c.mid), {
       draggable: true,
       icon: L.divIcon({ className: `note-label${c.edited ? " edited" : ""}`, html: short, iconSize: null }),
@@ -275,8 +292,8 @@ notes.draw = function () {
     notes.draw(); // the map's tags and the list's surface rows
   };
   $("legend").replaceChildren(
-    el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · DC: don't cut · + words after it · a removed call comes back with a click on the road there" }),
-    ...SEV_ORDER.map((s) => sw(SEV_COLORS[s], { hairpin: "hairpin", square: "square" }[s] || s)),
+    el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · +/-: plus / minus · DC: don't cut · …: words after it · a removed call comes back with a click on the road there" }),
+    ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => sw(SEV_COLORS[s], sevName(s))),
     el("div", { className: "legend-sep" }),
     el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" }))
   );
@@ -332,14 +349,31 @@ notes.undoLast = async function () {
   }
 };
 
+// the grade: the corners, then the special ones (more than one bend in one call)
 function sevSelect(value) {
-  const s = el("select", { title: "Grade" });
-  for (const v of SEV_ORDER) s.append(el("option", { value: v, textContent: { hairpin: "hairpin", square: "square" }[v] || v, selected: v === value }));
+  const s = el("select", { title: "Grade (the game's corners)" });
+  const special = (notes.view && notes.view.special_grades) || [];
+  const corners = el("optgroup", { label: "corner" }),
+    more = el("optgroup", { label: "special" });
+  for (const v of Object.keys(grades())) (special.includes(v) ? more : corners).append(el("option", { value: v, textContent: sevName(v), selected: v === value }));
+  s.append(corners, more);
   return s;
 }
-function dirSelect(value) {
+function dirSelect(value, severity) {
   const s = el("select", { title: "Direction" });
   for (const v of ["left", "right"]) s.append(el("option", { value: v, textContent: v, selected: v === value }));
+  s.disabled = !hasSide(severity); // kinks, left-right, right-left: no side
+  return s;
+}
+function pmSelect(value) {
+  const s = el("select", { title: "Plus / minus on the grade (\"three minus\")" });
+  for (const [v, t] of [["", "±"], ["plus", "+ plus"], ["minus", "- minus"]]) s.append(el("option", { value: v, textContent: t, selected: v === (value || "") }));
+  return s;
+}
+function cutSelect(value) {
+  const s = el("select", { title: "Cut" });
+  s.append(el("option", { value: "", textContent: "no cut call", selected: !value }));
+  for (const [v, [label, spoken]] of Object.entries((notes.view && notes.view.cuts) || {})) s.append(el("option", { value: v, textContent: `${label} (${spoken})`, selected: v === value }));
   return s;
 }
 
@@ -349,8 +383,9 @@ notes.editBox = function (c, close, reopen) {
   const v = notes.view;
   const mine = c.edit_index != null ? v.edits.find((e) => e.index === c.edit_index) : null;
   const sev = sevSelect(c.severity),
-    dir = dirSelect(c.direction);
-  const cut = el("input", { type: "checkbox", checked: !!(c.modifiers && c.modifiers.includes("dont_cut")) });
+    dir = dirSelect(c.direction, c.severity),
+    pm = pmSelect(pmOf(c)),
+    cut = cutSelect(cutOf(c));
   const change = async (patch, keep = false) => {
     const ed = mine ? { ...mine, ...patch } : { at: c.mid, ...patch };
     const rest = v.edits.filter((e) => !mine || e.index !== mine.index);
@@ -358,9 +393,10 @@ notes.editBox = function (c, close, reopen) {
     await notes.setEdits([...rest, ed]);
     if (keep && reopen) reopen();
   };
-  sev.onchange = () => change({ severity: sev.value });
+  sev.onchange = () => change(hasSide(sev.value) ? { severity: sev.value, direction: dir.value } : { severity: sev.value });
   dir.onchange = () => change({ direction: dir.value });
-  cut.onchange = () => change({ dont_cut: cut.checked });
+  pm.onchange = () => change({ plus_minus: pm.value || null });
+  cut.onchange = () => change({ cut: cut.value || null });
   const words = wordsPicker([...(c.extras || [])], (extras) => change({ extras }, true));
   const remove = el("button", { className: "danger", textContent: c.added ? "Remove this call" : "Remove the call" });
   remove.onclick = () => {
@@ -377,7 +413,7 @@ notes.editBox = function (c, close, reopen) {
     "div",
     { className: "note-popup" },
     el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · turns ${c.angle}°${c.min_radius_m ? `, radius ${c.min_radius_m} m` : ""}${c.added ? " · added by hand" : c.edited ? " · changed by hand" : ""}` }),
-    el("div", { className: "row" }, sev, dir, el("label", { title: "don't cut" }, cut, " DC")),
+    el("div", { className: "row" }, sev, dir, pm, cut),
     words,
     el("div", { className: "row" }, remove, mine && !c.added ? back : "")
   );
@@ -425,7 +461,8 @@ notes.move = function (c, latlng) {
   if (c.added && mine) return notes.setEdits(v.edits.map((e) => (e.index === mine.index ? { ...e, at } : e)));
   const rest = v.edits.filter((e) => !mine || e.index !== mine.index);
   const moved = { at, add: true, severity: c.severity, direction: c.direction };
-  if (c.modifiers && c.modifiers.includes("dont_cut")) moved.dont_cut = true;
+  if (cutOf(c)) moved.cut = cutOf(c);
+  if (pmOf(c)) moved.plus_minus = pmOf(c);
   if (c.extras && c.extras.length) moved.extras = [...c.extras];
   notes.setEdits([...rest, { at: c.mid, delete: true }, moved]); // the removal first: it goes to the found corner
 };
@@ -486,7 +523,8 @@ notes.addBox = async function (lonlat, close) {
     g = await api("pacenote_guess", state.stage.label, lonlat);
   } catch (_) {}
   const sev = sevSelect(g.severity || "4"),
-    dir = dirSelect(g.direction || "left");
+    dir = dirSelect(g.direction || "left", g.severity || "4");
+  sev.onchange = () => (dir.disabled = !hasSide(sev.value));
   const add = el("button", { className: "primary", textContent: "Add the call" });
   add.onclick = () => {
     close();

@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Pace notes take the game's other corners: flat, kink, acute / open hairpin, sudden, and the special ones with more
+  than one bend (kinks, left-right, chicanes); plus / minus on the grade; and the cut as a choice (DC, cut, small,
+  big, cut in) instead of a don't-cut box. The word lists lose the cut words (now the choice), "Dont" and two
+  words the game has no recording for; earlier edits move over. Notes on the game's tokens: devnote (local).
 - Calls are written as the game shows and says them: the grade first, then the side ("2R", "HPL", "SQR"), DC for
   don't cut; on the map, in the list, in 3D, in the build view, and read aloud as "two right".
 - App step 3: **Drive** (over the map) runs the stage in 3D with the calls: each corner as a strip on the road in its

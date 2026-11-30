@@ -706,7 +706,7 @@ def pacenote_view(stage_id: str) -> dict:
     """The co-driver's calls for the map (the app's step 3): computed from the line the build uses, as the Stage IR
     export does, with the stage file's edits. Each corner with its span (lon, lat), its middle point and the point
     where it is read; the edits themselves (the deleted calls show there)."""
-    from .core.pacenote_words import PACENOTE_WORDS
+    from .core.pacenote_words import CUTS, GRADES, PACENOTE_WORDS, PLUS_MINUS, SPECIAL_GRADES
     from .core.placement import PlacementError, place_timing
     from .core.stage import PacenoteEdit
     from .export import stage_ir as ir
@@ -789,6 +789,11 @@ def pacenote_view(stage_id: str) -> dict:
         "calls": calls,
         "edits": [{**e.model_dump(), "index": k} for k, e in enumerate(in_use)],
         "words": PACENOTE_WORDS,
+        # the grades (value: [label, spoken, game token, has a side]), cuts and plus / minus, as the game has them
+        "grades": GRADES,
+        "special_grades": SPECIAL_GRADES,
+        "cuts": CUTS,
+        "plus_minus": PLUS_MINUS,
         "surfaces": surfaces,
         "based_on": pacenote_based_on(stage_id),  # the named version the saved edits are
         "unsaved": draft is not None,
@@ -892,7 +897,7 @@ def save_pacenotes(stage_id: str, name: str) -> Path:
 def set_pacenote_edits(
     stage_id: str, edits: list[dict], name: str | None = None, based_on: str | None = None, draft: bool = False
 ) -> Path:
-    """Write the stage's pace-note edits (each {at: [lon, lat], severity?, direction?, dont_cut?, extras?, delete?,
+    """Write the stage's pace-note edits (each {at: [lon, lat], severity?, direction?, cut?, plus_minus?, extras?, delete?,
     add?}) to stages/<id>.pacenotes.json beside its stage file, the ones in use (the next Stage IR export applies them;
     based_on names the version they are), or, with a name, to a named version, stages/<id>.pacenotes.<name>.json, or
     with draft, to the edits not saved yet (stages/<id>.pacenotes.~draft.json). Edits still in the stage file

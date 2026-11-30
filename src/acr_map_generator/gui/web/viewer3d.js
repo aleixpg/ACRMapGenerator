@@ -534,10 +534,28 @@ function speedAt(s) {
 }
 
 // --- the co-driver's calls (step 3): pacenote_view() with the places in the IR frame (x, z) ---
-const SEV_COLORS = { 1: "#d32f2f", 2: "#f4511e", 3: "#fb8c00", 4: "#fdd835", 5: "#9ccc65", 6: "#43a047", hairpin: "#8e24aa", square: "#5e35b1" };
-const SEV_TURN = { 6: 18, 5: 32, 4: 50, 3: 70, 2: 95, 1: 120, square: 90, hairpin: 165 }; // the arrow's turn, degrees
-const sevText = (s) => ({ hairpin: "HP", square: "SQ" })[s] || s;
-const sevWord = (s) => ({ hairpin: "hairpin", square: "square" })[s] || s;
+const SEV_COLORS = {
+  1: "#d32f2f", 2: "#f4511e", 3: "#fb8c00", 4: "#fdd835", 5: "#9ccc65", 6: "#43a047",
+  flat: "#2e7d32", kink: "#26a69a", square: "#5e35b1", hairpin: "#8e24aa", acute_hairpin: "#6a1b9a", open_hairpin: "#ba68c8",
+  sudden: "#c62828", kinks: "#00897b", kinks_starting: "#00897b", left_right: "#0277bd", right_left: "#0277bd", chicane: "#0277bd", chicane_entry: "#0277bd",
+};
+// the arrow's turn, degrees
+const SEV_TURN = { 6: 18, 5: 32, 4: 50, 3: 70, 2: 95, 1: 120, flat: 8, kink: 25, square: 90, hairpin: 165, acute_hairpin: 175, open_hairpin: 140, sudden: 80, kinks: 20, kinks_starting: 20, chicane: 45, chicane_entry: 45, left_right: 30, right_left: 30 };
+// the grades as the calls carry them (pacenote_view: value -> [label, spoken "two {dir}", token, has a side])
+const gradeOf = (s) => (v3.notes.view && v3.notes.view.grades && v3.notes.view.grades[s]) || [s, `${s} {dir}`, "", true];
+const PM = { plus: ["+", "plus"], minus: ["-", "minus"] };
+const pmOf = (c) => (c.modifiers || []).find((m) => PM[m]);
+const cutOf = (c) => {
+  const k = (c.modifiers || []).find((m) => !PM[m]);
+  const cuts = (v3.notes.view && v3.notes.view.cuts) || {};
+  return k ? cuts[k] || [k, k] : null; // [label, spoken]
+};
+// "2R-", "KinkL", "Kinks": the grade first, then the side, then plus / minus
+const gradeLabel = (c) => {
+  const g = gradeOf(c.severity);
+  return `${g[0]}${g[3] ? (c.direction === "left" ? "L" : "R") : ""}${pmOf(c) ? PM[pmOf(c)][0] : ""}`;
+};
+const sevText = (c) => `${gradeOf(c.severity)[0]}${pmOf(c) ? PM[pmOf(c)][0] : ""}`;
 const words = (w) => w.replace(/([a-z])([A-Z0-9])/g, "$1 $2").toLowerCase();
 
 // the distance along the drive's line of a point (x, z): its nearest point, or with a hint (the distance it should be
@@ -606,7 +624,7 @@ function applyNotes() {
       wide.layers.set(1);
       wide.renderOrder = 5;
       N.group.add(wide);
-      const label = sprite(`${sevText(c.severity)}${c.direction === "left" ? "L" : "R"}${(c.modifiers || []).includes("dont_cut") ? " DC" : ""}`, SEV_COLORS[c.severity]);
+      const label = sprite(`${gradeLabel(c)}${cutOf(c) ? " " + cutOf(c)[0] : ""}`, SEV_COLORS[c.severity]);
       label.position.copy(pointAt(x.s0)).add(new THREE.Vector3(0, 3.2, 0));
       label.userData.s = x.s0;
       label.userData.call = c;
@@ -744,10 +762,10 @@ function showCards() {
             if (i && g.xs[i - 1].c.kind === "corner") card.append(el("div", { className: "v3-words", textContent: "into" }));
             const a = el("div", { className: "v3-call" });
             a.style.color = SEV_COLORS[c.severity] || "#fff";
-            a.append(arrow(c.direction, c.severity), el("b", { textContent: sevText(c.severity) }));
+            a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), el("b", { textContent: sevText(c) }));
             a.oncontextmenu = open(c);
             card.append(a);
-            const extra = [...((c.modifiers || []).includes("dont_cut") ? ["DC"] : []), ...(c.extras || []).map(words)];
+            const extra = [...(cutOf(c) ? [cutOf(c)[0]] : []), ...(c.extras || []).map(words)];
             if (extra.length) card.append(el("div", { className: "v3-words", textContent: extra.join(" · ") }));
           } else if (c.kind === "distance") card.append(el("div", { className: "v3-dist", textContent: `${c.distance_call_m}` }));
           else card.append(el("div", { className: "v3-dist", textContent: "FINISH" }));
@@ -789,8 +807,9 @@ function speak(g) {
   g.xs.forEach(({ c }, i) => {
     if (c.kind === "corner") {
       if (i && g.xs[i - 1].c.kind === "corner") parts.push("into");
-      parts.push(`${sevWord(c.severity)} ${c.direction}`); // as the game says it: "two right", "hairpin left"
-      if ((c.modifiers || []).includes("dont_cut")) parts.push("don't cut");
+      parts.push(gradeOf(c.severity)[1].replace("{dir}", c.direction)); // as the game says it: "two right", "kinks"
+      if (pmOf(c)) parts.push(PM[pmOf(c)][1]);
+      if (cutOf(c)) parts.push(cutOf(c)[1]);
       parts.push(...(c.extras || []).map(words));
     } else if (c.kind === "distance") parts.push(`${c.distance_call_m}`);
     else parts.push("finish");

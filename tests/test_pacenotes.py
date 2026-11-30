@@ -93,11 +93,18 @@ def test_hand_edits_change_delete_and_add_calls():
     bend = (421.0, 9.0)  # a point on the bend
     edited = corners(
         make_pacenotes(
-            plan, s, 0.0, s[-1], 0.0, edits=[{"xy": bend, "severity": "hairpin", "dont_cut": True, "index": 0}]
+            plan,
+            s,
+            0.0,
+            s[-1],
+            0.0,
+            edits=[{"xy": bend, "severity": "hairpin", "cut": "dont_cut", "plus_minus": "minus", "index": 0}],
         )
     )
     assert (
-        edited[0]["severity"] == "hairpin" and edited[0]["modifiers"] == ["dont_cut"] and edited[0]["edit_index"] == 0
+        edited[0]["severity"] == "hairpin"
+        and edited[0]["modifiers"] == ["minus", "dont_cut"]
+        and edited[0]["edit_index"] == 0
     )
     assert corners(make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=[{"xy": bend, "delete": True}])) == []
     added = corners(
@@ -219,3 +226,32 @@ def test_edits_from_before_versions_find_their_version(tmp_path, monkeypatch):
     head["edits"] = []
     (stages / "t.pacenotes.json").write_text(json.dumps(head), encoding="utf-8")
     assert builds.pacenote_based_on("t") is None
+
+
+def test_edits_of_before_take_the_cut_and_drop_gone_words():
+    from acr_map_generator.core.stage import PacenoteEdit
+
+    e = PacenoteEdit.model_validate({"at": [3.0, 44.0], "dont_cut": True, "extras": ["AtJunction", "Dont", "Pole"]})
+    assert e.cut == "dont_cut" and e.extras == ["AtJunction"]
+    e = PacenoteEdit.model_validate({"at": [3.0, 44.0], "extras": ["SmallCut", "OverCrest"]})
+    assert e.cut == "small_cut" and e.extras == ["OverCrest"]
+    assert PacenoteEdit.model_validate({"at": [3.0, 44.0], "add": True, "severity": "kinks"}).severity == "kinks"
+    with pytest.raises(ValueError):
+        PacenoteEdit.model_validate({"at": [3.0, 44.0], "add": True, "severity": "kink"})  # a side is needed
+    with pytest.raises(ValueError):
+        PacenoteEdit.model_validate({"at": [3.0, 44.0], "severity": "7"})
+
+
+def test_call_labels_are_the_games():
+    from acr_map_generator.export.pacenotes import call_label
+
+    c = {
+        "kind": "corner",
+        "severity": "3",
+        "direction": "right",
+        "modifiers": ["minus", "dont_cut"],
+        "extras": ["OverCrest"],
+    }
+    assert call_label(c) == "3R- DC OverCrest"
+    assert call_label({"kind": "corner", "severity": "kinks", "direction": "left"}) == "Kinks"
+    assert call_label({"kind": "corner", "severity": "kink", "direction": "left"}) == "KinkL"

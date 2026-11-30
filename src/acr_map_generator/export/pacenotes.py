@@ -137,7 +137,7 @@ def guess_corner(plan: np.ndarray, s: np.ndarray, xy: tuple[float, float]) -> di
 
 
 def apply_edits(corners: list, t: np.ndarray, p: np.ndarray, edits: list[dict]) -> list:
-    """Hand edits (dicts with "xy" in the plan's frame, and severity / direction / dont_cut / delete) on the detected
+    """Hand edits (dicts with "xy" in the plan's frame, and severity / direction / cut / plus_minus / delete) on the detected
     corners: each goes to the corner whose span [start, end] along the road is nearest its point (within EDIT_SNAP).
     Returns [(i, j, turn, rmin, edit or None)], deleted corners left out."""
     out = [(*c, None) for c in corners]
@@ -207,7 +207,8 @@ def make_pacenotes(
                     "kind": "corner",
                     "direction": ed.get("direction") or ("left" if turn > 0 else "right"),
                     "severity": ed.get("severity") or severity(turn, rmin),
-                    "modifiers": ["dont_cut"] if ed.get("dont_cut") else [],
+                    # after the corner, in the game's order: plus / minus on the grade, then the cut
+                    "modifiers": [m for m in (ed.get("plus_minus"), ed.get("cut")) if m],
                     **({"extras": list(ed["extras"])} if ed.get("extras") else {}),
                     "edited": bool(ed),
                     **({"edit_index": ed["index"]} if "index" in ed else {}),
@@ -244,13 +245,15 @@ def make_pacenotes(
 
 
 def call_label(tok: dict) -> str:
-    """A corner as the game shows it: the grade first, then the side ("2R", "HPL", "SQR"), then DC for don't cut and
-    the words after it. Other tokens: the distance, or the kind."""
+    """A corner as the game shows it: the grade first, then the side ("2R", "HPL", "KinkR"), then plus / minus, the
+    cut (DC for don't cut) and the words after it. Other tokens: the distance, or the kind."""
+    from ..core.pacenote_words import CUTS, PLUS_MINUS, grade_label
+
     if tok["kind"] == "corner":
-        grade = {"hairpin": "HP", "square": "SQ"}.get(tok["severity"], tok["severity"])
-        side = "L" if tok["direction"] == "left" else "R"
-        dc = ["DC"] if "dont_cut" in tok.get("modifiers", []) else []
-        return " ".join([f"{grade}{side}", *dc, *tok.get("extras", [])])
+        mods = tok.get("modifiers", [])
+        pm = "".join(PLUS_MINUS[m][0] for m in mods if m in PLUS_MINUS)
+        cut = [CUTS[m][0] for m in mods if m in CUTS]
+        return " ".join([grade_label(tok["severity"], tok["direction"]) + pm, *cut, *tok.get("extras", [])])
     if tok["kind"] == "distance":
         return str(int(tok["distance_call_m"]))
     return tok["kind"]

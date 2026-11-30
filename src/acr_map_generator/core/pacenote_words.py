@@ -1,19 +1,56 @@
 """The words of Assetto Corsa Rally's co-driver (rows of /Game/Data/Pacenote/Config/DT_PacenoteTokens_EA, game
 build 26756580) that can go with a corner call, by the game's own categories. Directions, distances and
-conjunctions are made by the pace-note step itself; pauses, events and numbers are the game's."""
+conjunctions are made by the pace-note step itself; pauses, events and numbers are the game's.
+
+A call is the game's tokens one after the other: [conjunction] corner [plus/minus] [corner shape] [cut] [warnings]
+[road / landmarks] ("Into Right3 Minus Tightens DontCut OverCrest"). The game picks the recordings of common pairs
+("Into-Crest", "Right2-DontCut") itself. Grades, cuts and plus/minus have their own choices in the app; the words
+below go after them. Calls are written and read as the game shows and says them: the grade first, then the side
+("2R", "two right"). Notes: devnote/pacenote-tokens.md (local)."""
 
 from __future__ import annotations
+
+# The corner grades (the game's Directions): value -> (label, spoken, game token, has a side). {Dir} is Left or
+# Right; a label gets L or R after it ("2R", "KinkL"); "{dir}" in spoken is left or right. Fastest first.
+GRADES: dict[str, tuple[str, str, str, bool]] = {
+    "6": ("6", "six {dir}", "{Dir}6", True),
+    "5": ("5", "five {dir}", "{Dir}5", True),
+    "4": ("4", "four {dir}", "{Dir}4", True),
+    "3": ("3", "three {dir}", "{Dir}3", True),
+    "2": ("2", "two {dir}", "{Dir}2", True),
+    "1": ("1", "one {dir}", "{Dir}1", True),
+    "flat": ("Flat", "flat {dir}", "{Dir}Flat", True),
+    "kink": ("Kink", "kink {dir}", "{Dir}Kink", True),
+    "square": ("SQ", "square {dir}", "{Dir}Square", True),
+    "hairpin": ("HP", "hairpin {dir}", "{Dir}HP", True),
+    "acute_hairpin": ("aHP", "acute hairpin {dir}", "{Dir}AcuteHP", True),
+    "open_hairpin": ("oHP", "open hairpin {dir}", "{Dir}OpenHP", True),
+    "sudden": ("Sud", "sudden {dir}", "Sudden{Dir}", True),
+    # special corners: more than one bend in one call
+    "kinks": ("Kinks", "kinks", "Kinks", False),
+    "kinks_starting": ("Kinks", "kinks starting {dir}", "KinksStarting{Dir}", True),
+    "left_right": ("L-R", "left right", "LeftRight", False),
+    "right_left": ("R-L", "right left", "RightLeft", False),
+    "chicane": ("Chic", "{dir} chicane", "{Dir}Chicane", True),
+    "chicane_entry": ("ChicIn", "{dir} chicane entry", "{Dir}ChicaneEntry", True),
+}
+SPECIAL_GRADES = ("kinks", "kinks_starting", "left_right", "right_left", "chicane", "chicane_entry")
+
+# Cut (one per corner, after its shape): value -> (label, spoken, game token)
+CUTS: dict[str, tuple[str, str, str]] = {
+    "dont_cut": ("DC", "don't cut", "DontCut"),
+    "cut": ("Cut", "cut", "Cut"),
+    "small_cut": ("sCut", "small cut", "SmallCut"),
+    "big_cut": ("bCut", "big cut", "BigCut"),
+    "cut_in": ("CutIn", "cut in", "CutIn"),
+}
+# Plus / minus on the grade, right after the corner ("3 minus")
+PLUS_MINUS: dict[str, tuple[str, str, str]] = {"plus": ("+", "plus", "Plus"), "minus": ("-", "minus", "Minus")}
 
 PACENOTE_WORDS: dict[str, tuple[str, ...]] = {
     "Warnings": (
         "Caution",
-        "DontCut",
-        "Dont",
-        "Cut",
-        "SmallCut",
-        "BigCut",
         "Yes",
-        "CutIn",
         "Hidden",
         "Blind",
         "Brake",
@@ -160,11 +197,9 @@ PACENOTE_WORDS: dict[str, tuple[str, ...]] = {
         "Ruts",
         "Barrel",
         "Tyres",
-        "Pole",
         "Bale",
         "AroundBarrel",
         "AroundTyres",
-        "AroundPole",
         "AroundBale",
         "AroundSign",
         "AroundSigns",
@@ -187,3 +222,13 @@ PACENOTE_WORDS: dict[str, tuple[str, ...]] = {
     ),
 }
 ALL_WORDS: frozenset[str] = frozenset(w for ws in PACENOTE_WORDS.values() for w in ws)
+# words that used to be in the lists: the cut ones have their own choice now; the others were a fragment ("Dont") or
+# have no recording ("Pole", "AroundPole": only "Poles" / "AroundPoles" are recorded)
+MOVED_WORDS = {"DontCut": "dont_cut", "Cut": "cut", "SmallCut": "small_cut", "BigCut": "big_cut", "CutIn": "cut_in"}
+DROPPED_WORDS = frozenset({"Dont", "Pole", "AroundPole"})
+
+
+def grade_label(severity: str, direction: str | None) -> str:
+    """'2R', 'KinkL', 'Kinks' (no side)."""
+    label, _, _, side = GRADES.get(severity, (severity, "", "", True))
+    return f"{label}{('L' if direction == 'left' else 'R') if side else ''}"

@@ -162,12 +162,44 @@ class PacenoteEdit(_Strict):
     cut, or no call at all. The point ([lon, lat], on the corner) finds the corner again after a new build."""
 
     at: tuple[float, float]
-    severity: Literal["1", "2", "3", "4", "5", "6", "square", "hairpin"] | None = None
+    severity: str | None = None  # a grade of core/pacenote_words.GRADES ("1".."6", "kink", "hairpin", "kinks", ...)
     direction: Literal["left", "right"] | None = None
-    dont_cut: bool | None = None
+    cut: Literal["dont_cut", "cut", "small_cut", "big_cut", "cut_in"] | None = None
+    plus_minus: Literal["plus", "minus"] | None = None
     extras: list[str] = []  # more of the co-driver's words after the corner, in order (core/pacenote_words.py)
     delete: bool = False
     add: bool = False  # a call where the detection found no corner (needs severity and direction)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _earlier_forms(cls, v):
+        """Edits written before: dont_cut = true, and cut words among the extras, become the cut; words dropped from
+        the lists go."""
+        if not isinstance(v, dict):
+            return v
+        from .pacenote_words import DROPPED_WORDS, MOVED_WORDS
+
+        v = dict(v)
+        if v.pop("dont_cut", None) and not v.get("cut"):
+            v["cut"] = "dont_cut"
+        extras = []
+        for w in v.get("extras") or []:
+            if w in MOVED_WORDS:
+                v.setdefault("cut", MOVED_WORDS[w])
+            elif w not in DROPPED_WORDS:
+                extras.append(w)
+        if "extras" in v:
+            v["extras"] = extras
+        return v
+
+    @field_validator("severity")
+    @classmethod
+    def _known_grade(cls, v):
+        from .pacenote_words import GRADES
+
+        if v is not None and v not in GRADES:
+            raise ValueError(f"not a grade: {v!r} (one of {', '.join(GRADES)})")
+        return v
 
     @field_validator("extras")
     @classmethod
@@ -181,7 +213,9 @@ class PacenoteEdit(_Strict):
 
     @model_validator(mode="after")
     def _added_is_whole(self) -> PacenoteEdit:
-        if self.add and (self.severity is None or self.direction is None):
+        from .pacenote_words import GRADES
+
+        if self.add and (self.severity is None or (GRADES[self.severity][3] and self.direction is None)):
             raise ValueError("an added call needs its severity and direction")
         return self
 

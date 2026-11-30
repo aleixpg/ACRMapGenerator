@@ -239,7 +239,7 @@ is there.
   "version": 1,
   "stage": "fr_la_fauge_ss2",
   "edits": [
-    {"at": [3.0875622, 44.8883906], "severity": "3", "dont_cut": true, "extras": ["AtJunction", "Tightens"]},
+    {"at": [3.0875622, 44.8883906], "severity": "3", "plus_minus": "minus", "cut": "dont_cut", "extras": ["AtJunction"]},
     {"at": [3.09, 44.89], "add": true, "severity": "5", "direction": "left"},
     {"at": [3.095, 44.895], "delete": true}
   ]
@@ -248,9 +248,10 @@ is there.
 
 | key | meaning |
 |---|---|
-| `severity` | `"6"` (fastest) .. `"1"`, `"square"`, `"hairpin"` |
-| `direction` | `left` / `right` |
-| `dont_cut` | the "don't cut" modifier |
+| `severity` | the game's corners: `"6"` (fastest) .. `"1"`, `"flat"`, `"kink"`, `"square"`, `"hairpin"`, `"acute_hairpin"`, `"open_hairpin"`, `"sudden"`; more than one bend: `"kinks"`, `"kinks_starting"`, `"left_right"`, `"right_left"`, `"chicane"`, `"chicane_entry"` (list in `core/pacenote_words.py`, `GRADES`) |
+| `direction` | `left` / `right` (not for `kinks`, `left_right`, `right_left`) |
+| `plus_minus` | `plus` / `minus` on the grade ("three minus") |
+| `cut` | `dont_cut` (DC), `cut`, `small_cut`, `big_cut`, `cut_in`. Earlier files' `dont_cut: true` reads as `cut: "dont_cut"` |
 | `extras` | more of the game's co-driver words after the corner, in order: rows of its `DT_PacenoteTokens_EA` (`Caution`, `Tightens`, `OverCrest`, `AtJunction`, `OnGravel`, ...; list in `src/acr_map_generator/core/pacenote_words.py`) |
 | `delete` | no call here |
 | `add` | a call where none was found (needs `severity` and `direction`; its corner spans 10 m either side) |
