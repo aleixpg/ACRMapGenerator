@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App: after a build, and after each hand edit of the centre line in step 2, the stage's line in the route (step 1;
+  the KML on Save) becomes the built centre line, simplified (0.5 m). The stage file does not change with it, so
+  nothing needs building again.
 - App step 2: the surface tags can be moved along the built line (drag) or removed (right-click), as in step 1:
   into the route (Save writes the KML), used by the next Update.
 - App step 2, Surface view: the centre line the build uses, in yellow over the surface; holding Space hides the lines,

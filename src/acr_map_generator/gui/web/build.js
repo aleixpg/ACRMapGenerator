@@ -788,10 +788,26 @@ async function pollBuild() {
     const word = { done: "Built", failed: "Build failed", cancelled: "Build stopped" }[j.state] || j.state;
     setStatus(`${word} in ${j.seconds} s${errs.length ? `: ${errs.map(([k, v]) => `${k}: ${v}`).join("; ")}` : ""}`);
     $("build-errors").replaceChildren(...errs.map(([k, v]) => el("div", { textContent: `${k}: ${v}` })));
+    for (const id of j.stages) if (!j.errors[id]) await useBuiltLine(state.outlines.find((x) => x.stage_id === id));
     await refreshStates();
     for (const k of Object.keys(lidarCache)) delete lidarCache[k]; // remade by the build
     build.sf = build.pc = build.hs = build.cv = null;
     if (state.stepNo === 2 && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
+  }
+}
+
+// the route's line (step 1, the KML on Save) made the line the build uses: refined by the build and drawn by hand
+// here. The stage file stays as it is (its waypoints come from the roads)
+async function useBuiltLine(o) {
+  if (!o) return;
+  try {
+    const r = await api("use_built_line", o.label);
+    if (r.changed) {
+      await refreshOutline(o);
+      setStatus(`${shown(o)}: the route's line is now the built centre line (${r.points} points) · Save writes it into the KML`);
+    }
+  } catch (e) {
+    reportError(e.message);
   }
 }
 
@@ -1267,6 +1283,7 @@ async function saveManual(stretches) {
     setStatus(`${shown(o)}: computing the centre line…`);
     await api("set_manual", o.label, stretches);
     await loadBuilt(o, false);
+    await useBuiltLine(o); // step 1 shows the line as drawn here
     refreshStates(); // the game files are now out of date: the button says Update
     const n = stretches.length;
     setStatus(`${shown(o)}: ${n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "no hand-drawn stretch"} · Update to remake the game files`);

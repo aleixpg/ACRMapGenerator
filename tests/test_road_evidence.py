@@ -104,3 +104,26 @@ def test_a_moved_end_of_the_line_is_its_end():
     )
     out, _, man = c._manual(stage, xy)
     assert man[-1] and np.allclose(out[-1] - [x0, y0], [390, 4], atol=0.5)
+
+
+def test_the_route_line_from_the_built_one_keeps_its_bends(monkeypatch):
+    from acr_map_generator import builds
+
+    # a straight 300 m, then a quarter circle of 50 m radius, as the build's points every metre
+    t = np.radians(np.linspace(0, 90, 80))
+    x = np.r_[np.arange(0, 300.0), 300 + 50 * np.sin(t)]
+    y = np.r_[np.zeros(300), 50 - 50 * np.cos(t)]
+    k = 111320.0
+    lat0 = 44.9
+    lon = 3.0 + x / (k * np.cos(np.radians(lat0)))
+    lat = lat0 + y / k
+    monkeypatch.setattr(
+        builds, "built_view", lambda sid: {"built": True, "line": {"lon": lon.tolist(), "lat": lat.tolist()}}
+    )
+    line = builds.built_route_line("x")
+    assert line[0] == [round(lon[0], 7), round(lat[0], 7)] and line[-1] == [round(lon[-1], 7), round(lat[-1], 7)]
+    assert len(line) < 40  # the straight is two points; the bend a few
+    on_straight = [p for p in line if p[1] < lat0 + 0.1 / k]
+    assert len(on_straight) <= 3
+    monkeypatch.setattr(builds, "built_view", lambda sid: {"built": False})
+    assert builds.built_route_line("x") is None

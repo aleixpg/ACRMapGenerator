@@ -507,6 +507,23 @@ class Api:
         return pacenote_view(st.stage_id)
 
     @_safe
+    def use_built_line(self, key: str) -> dict:
+        """The stage's line in the route (step 1, the KML on Save) made the built centre line, refined by the build
+        and drawn by hand in step 2. The stage file does not change with it (its waypoints come from the roads), so
+        nothing needs building again. changed: false when the line was that already."""
+        from ..builds import built_route_line
+
+        st = self._session.stage(key)
+        line = built_route_line(st.stage_id)
+        if line is None:
+            return {"changed": False, "edited": self._session.edited}
+        now = [[round(lon, 7), round(lat, 7)] for lon, lat in self._session.outline(st.label)["trace"]]
+        if now == line:
+            return {"changed": False, "edited": self._session.edited}
+        self._session.set_line(st.label, line)
+        return {"changed": True, "points": len(line), "edited": self._session.edited}
+
+    @_safe
     def set_manual(self, key: str, stretches: list) -> dict:
         """The stage's hand-drawn centre line stretches ([[lon, lat], ...] each), saved in its stage file; the centre
         line is then computed again at once (no download, about a second), so the map follows. The game files

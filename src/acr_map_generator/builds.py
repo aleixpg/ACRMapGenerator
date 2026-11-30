@@ -849,6 +849,38 @@ def stage_for_kml(stage_id: str, name: str) -> dict | None:
     return {"name": name, "line": v["line"], "start": v["start"], "finish": v["finish"], "calls": calls}
 
 
+ROUTE_LINE_TOL_M = 0.5  # m: how far the route line made from the built centre line may stray from it
+
+
+def built_route_line(stage_id: str, tol: float = ROUTE_LINE_TOL_M) -> list[list[float]] | None:
+    """The built centre line as a route line ([[lon, lat], ...], driving order): few points on straights, more in
+    bends (Douglas-Peucker, tol m). None before a build. The route file's line then is the line the build uses."""
+    v = built_view(stage_id)
+    if not v.get("built"):
+        return None
+    lon, lat = np.asarray(v["line"]["lon"], float), np.asarray(v["line"]["lat"], float)
+    if len(lon) < 2:
+        return None
+    k = 111320.0
+    xy = np.column_stack([lon * k * np.cos(np.radians(lat[0])), lat * k])
+    keep = np.zeros(len(xy), dtype=bool)
+    keep[[0, -1]] = True
+    stack = [(0, len(xy) - 1)]
+    while stack:
+        a, b = stack.pop()
+        if b - a < 2:
+            continue
+        d = xy[b] - xy[a]
+        n = float(np.hypot(*d)) or 1e-9
+        r = xy[a + 1 : b] - xy[a]
+        dist = np.abs(d[0] * r[:, 1] - d[1] * r[:, 0]) / n
+        i = int(dist.argmax())
+        if dist[i] > tol:
+            keep[a + 1 + i] = True
+            stack += [(a, a + 1 + i), (a + 1 + i, b)]
+    return [[round(float(x), 7), round(float(y), 7)] for x, y in zip(lon[keep], lat[keep])]
+
+
 def pacenote_guess(stage_id: str, lonlat: tuple[float, float]) -> dict:
     """The bend of the line the build uses at a point: a new call's direction and grade (export/pacenotes.guess_corner)."""
     from .export.pacenotes import guess_corner
