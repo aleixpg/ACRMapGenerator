@@ -44,11 +44,26 @@ def storage_dir() -> Path:
 
 def clear_web_cache(storage: Path) -> None:
     """Drop the window's cached page files (HTML, scripts, styles) so a changed app never mixes old and new ones;
-    the per-viewer settings (Local Storage) stay."""
+    the per-viewer settings (Local Storage) stay. A cache folder another window still uses (its files open) is left
+    whole: deleting part of it corrupts it, and the page then fails to load its own scripts (ERR_CACHE_READ_FAILURE).
+    Each folder is first moved aside in one step, then deleted."""
+    import os
     import shutil
 
+    base = storage / "EBWebView" / "Default"
+    for old in base.glob("*.old-*"):  # left over from a run that could not delete them
+        shutil.rmtree(old, ignore_errors=True)
     for name in ("Cache", "Code Cache", "GPUCache"):
-        shutil.rmtree(storage / "EBWebView" / "Default" / name, ignore_errors=True)
+        d = base / name
+        if not d.exists():
+            continue
+        aside = base / f"{name}.old-{os.getpid()}"
+        try:
+            d.rename(aside)  # fails (nothing changed) while another window has files in it open
+        except OSError:
+            print(f"web cache {name!r} in use by another window: kept")
+            continue
+        shutil.rmtree(aside, ignore_errors=True)
 
 
 if __name__ == "__main__":
