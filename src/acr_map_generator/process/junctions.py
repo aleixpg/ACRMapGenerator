@@ -26,7 +26,13 @@ from ..core import manifest
 from ..core.stage import Stage
 from .route import _key
 
-STUB_M = 40.0  # m of each side road kept (the tape is a little way in)
+STUB_M = 40.0  # m of each side road always kept (the tape is a little way in)
+MAX_REACH_M = 200.0  # m at most, where the country is open and the road can be seen from the route
+REACH_STEP = 2.0  # m between the samples along a side road that decide where it stops
+TREES_ACROSS = 4.0  # m either side of the side road looked at for trees
+TREES_SHARE = 0.5  # share of those samples over the canopy height (process/canopy.CANOPY_H): in the woods
+EYE_M = 1.2  # m: a driver's eye at the junction
+TARGET_M = 0.5  # m above the side road's ground that must be seen
 OFF_BY_DEFAULT = ("path", "bridleway", "footway", "cycleway", "steps")  # found, but not roads for cars
 DIR_M = 10.0  # m of road either way that give the directions at a junction
 
@@ -73,6 +79,7 @@ def find_side_roads(features: list[dict], guide: np.ndarray, stub_m=STUB_M) -> l
                 out.append(
                     {
                         "junction": junction,
+                        "at": [float(u[0]), float(u[1])],  # the junction's point on the route
                         "m": round(float(s[i]), 1),
                         "side": "left" if angle > 0 else "right",
                         "angle_deg": round(angle, 1),  # 0 = straight on, +90 = square to the left, ±180 = back
@@ -167,6 +174,7 @@ def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0
             "highway": "drawn",
             "surface": None,
             "acr_surface": surface,  # None: not given in the route file
+            "at": dense[k0].tolist(),
             "name": name or None,
             "osm_id": None,
             "length_m": round(float(ls[-1]), 1),
@@ -291,43 +299,8 @@ def _follow(adj, u, v, on_route: set, stub_m: float) -> list[tuple[list, str, tu
     return out
 
 
-def build_junctions(stage: Stage) -> Path:
-    area = stage.area
-    roads = manifest.layer_path(area, "roads")
-    guide_path = manifest.layer_path(area, "route")
-    if roads is None or guide_path is None:
-        raise FileNotFoundError(f"needs the roads and the route guide first; run: build {stage.name}")
-    features = json.loads(roads.read_text(encoding="utf-8"))["features"]
-    guide = np.array(json.loads(guide_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])
-    jc = stage.config.junctions
-    if jc.from_file:  # the route file's sideRoads folder: these and only these
-        from pyproj import Transformer
-
-        t = Transformer.from_crs("EPSG:4326", area.crs, always_xy=True)
-        lines = [(sr.name, np.column_stack(t.transform(*np.array(sr.points).T)), sr.surface) for sr in jc.side_roads]
-        side = drawn_side_roads(lines, guide)
-        source = "route file (sideRoads folder)"
-    else:
-        side = find_side_roads(features, guide)
-        source = "OSM"
-    print(f"  side roads from {source}")
-    n_j = len({r["junction"] for r in side})
-    kinds: dict[str, int] = defaultdict(int)
-    for r in side:
-        kinds[r["highway"]] += 1
-    stats = {
-        "junctions": n_j,
-        "side_roads": len(side),
-        "enabled": sum(r["enabled"] for r in side),
-        "by_highway": dict(sorted(kinds.items(), key=lambda kv: -kv[1])),
-        "stub_m": STUB_M,
-        "source": "file" if jc.from_file else "osm",
-    }
-    print(
-        f"  {n_j} junctions, {len(side)} side roads ({stats['enabled']} kept): "
-        + ", ".join(f"{k} {v}" for k, v in stats["by_highway"].items())
-    )
-    out = area.kind_dir("junctions") / "junctions.geojson"
+def _write(area, kind: str, side: list[dict], stats: dict, inputs: list[str]) -> Path:
+    out = area.kind_dir(kind) / f"{kind}.geojson"
     fc = {
         "type": "FeatureCollection",
         "crs": {"type": "name", "properties": {"name": area.crs}},
@@ -341,16 +314,175 @@ def build_junctions(stage: Stage) -> Path:
         ],
     }
     out.write_text(json.dumps(fc), encoding="utf-8")
-    manifest.record_derived(area, "junctions", out, inputs=["roads", "route"], osm_derived=True, stats=stats)
+    manifest.record_derived(area, kind, out, inputs=inputs, osm_derived=True, stats=stats)
     return out
+
+
+def _read(area, kind: str) -> list[dict]:
+    path = manifest.layer_path(area, kind)
+    if path is None or not path.exists():
+        return []
+    return [
+        {**f["properties"], "coords": f["geometry"]["coordinates"]}
+        for f in json.loads(path.read_text("utf-8"))["features"]
+    ]
+
+
+def _guide(area) -> np.ndarray:
+    guide_path = manifest.layer_path(area, "route")
+    if guide_path is None:
+        raise FileNotFoundError("needs the route guide first")
+    return np.array(json.loads(guide_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])
+
+
+def build_side_candidates(stage: Stage) -> Path:
+    """The side roads that may be kept: the route file's (as drawn), else OSM's to MAX_REACH_M (the junctions step
+    then keeps as much of them as can be seen)."""
+    area = stage.area
+    roads = manifest.layer_path(area, "roads")
+    if roads is None:
+        raise FileNotFoundError(f"needs the roads first; run: build {stage.name}")
+    features = json.loads(roads.read_text(encoding="utf-8"))["features"]
+    guide = _guide(area)
+    jc = stage.config.junctions
+    if jc.from_file:  # the route file's sideRoads folder: these and only these
+        from pyproj import Transformer
+
+        t = Transformer.from_crs("EPSG:4326", area.crs, always_xy=True)
+        lines = [(sr.name, np.column_stack(t.transform(*np.array(sr.points).T)), sr.surface) for sr in jc.side_roads]
+        side = drawn_side_roads(lines, guide)
+    else:
+        side = find_side_roads(features, guide, stub_m=MAX_REACH_M)
+    stats = {"side_roads": len(side), "source": "file" if jc.from_file else "osm", "max_m": MAX_REACH_M}
+    print(
+        f"  {len(side)} side-road pieces to look at ({'route file' if jc.from_file else f'OSM, to {MAX_REACH_M:.0f} m'})"
+    )
+    return _write(area, "side_candidates", side, stats, ["roads", "route"])
+
+
+def build_junctions(stage: Stage) -> Path:
+    """The side roads kept: the route file's as drawn; OSM's cut where they go into the woods or out of sight of the
+    route (at least STUB_M m each)."""
+    area = stage.area
+    side = _read(area, "side_candidates")
+    from_file = stage.config.junctions.from_file
+    if not from_file:
+        from ..core.raster import load_terrain, load_tiles
+
+        side = trim_by_view(side, load_tiles(area, "canopy"), load_terrain(area))
+    n_j = len({r["junction"] for r in side})
+    kinds: dict[str, int] = defaultdict(int)
+    for r in side:
+        kinds[r["highway"]] += 1
+    stops: dict[str, int] = defaultdict(int)
+    for r in side:
+        stops[r["stop"]] += 1
+    stats = {
+        "junctions": n_j,
+        "side_roads": len(side),
+        "enabled": sum(r["enabled"] for r in side),
+        "by_highway": dict(sorted(kinds.items(), key=lambda kv: -kv[1])),
+        "stops": dict(stops),
+        "stub_m": STUB_M,
+        "max_m": MAX_REACH_M,
+        "source": "file" if from_file else "osm",
+    }
+    print(
+        f"  {n_j} junctions, {len(side)} side roads ({stats['enabled']} kept): "
+        + ", ".join(f"{k} {v}" for k, v in stats["by_highway"].items())
+        + ("" if from_file else f"; stops: {dict(stops)}")
+    )
+    return _write(area, "junctions", side, stats, ["side_candidates", "canopy", "terrain"])
+
+
+def trim_by_view(rows: list[dict], canopy, dtm) -> list[dict]:
+    """OSM side roads (pieces cut at forks, to MAX_REACH_M) cut where the country closes: from STUB_M m from the
+    junction on, at the first point in the woods (trees over the canopy height on TREES_SHARE of the road's width
+    and TREES_ACROSS m either side) or out of sight of a driver at the junction (the terrain in the way). A piece
+    whose parent was cut goes. canopy None: by sight alone."""
+    from .canopy import CANOPY_H
+
+    def key(p) -> tuple:
+        return (round(p[0], 2), round(p[1], 2))
+
+    out: list[dict] = []
+    reach_end: dict[tuple, float] = {}  # a kept piece's far end -> its reach from the junction
+    cut_ends: set[tuple] = set()  # far ends of pieces cut short or dropped: nothing goes on from them
+    todo = list(rows)
+    for _ in range(MAX_BRANCHES + 2):  # parents before their branches
+        later = []
+        for r in todo:
+            c = np.array(r["coords"], dtype=float)[:, :2]
+            start = key(c[0])
+            if start in cut_ends:
+                cut_ends.add(key(c[-1]))
+                continue
+            is_root = np.hypot(*(c[0] - np.array(r.get("at", c[0])[:2]))) < 0.5
+            if not is_root and start not in reach_end:
+                later.append(r)
+                continue
+            offset = 0.0 if is_root else reach_end[start]
+            ls = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
+            t = np.arange(0, ls[-1] + 1e-9, REACH_STEP)
+            pts = np.column_stack([np.interp(t, ls, c[:, 0]), np.interp(t, ls, c[:, 1])])
+            reach = offset + t
+            look = reach > STUB_M
+            bad = np.zeros(len(t), bool)
+            why = np.array([""] * len(t), dtype=object)
+            if look.any():
+                if canopy is not None:
+                    d = np.gradient(pts, axis=0)
+                    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+                    nrm = np.column_stack([-d[:, 1], d[:, 0]])
+                    across = np.arange(-TREES_ACROSS, TREES_ACROSS + 1e-9, 1.0)
+                    h = canopy.sample(pts[:, 0:1] + nrm[:, 0:1] * across, pts[:, 1:2] + nrm[:, 1:2] * across)
+                    trees = np.nanmean(np.where(np.isnan(h), 0.0, h > CANOPY_H), axis=1) >= TREES_SHARE
+                    bad |= look & trees
+                    why[look & trees] = "trees"
+                eye = np.array(r.get("at", c[0])[:2], dtype=float)
+                hidden = ~_seen(dtm, eye, pts)
+                bad |= look & hidden & (why == "")
+                why[look & hidden & (why == "")] = "hidden"
+            if bad.any():
+                k = int(np.argmax(bad))
+                keep = max(float(t[k - 1]) if k > 0 else 0.0, 0.0)
+                cut_ends.add(key(c[-1]))
+                if keep <= 0.5:
+                    continue  # nothing of it left
+                j = int(np.searchsorted(ls, keep))
+                end = c[j - 1] + (c[j] - c[j - 1]) * ((keep - ls[j - 1]) / max(ls[j] - ls[j - 1], 1e-9))
+                c = np.vstack([c[:j], end])
+                r = {**r, "coords": c.tolist(), "stop": str(why[k]), "length_m": round(keep, 1)}
+            else:
+                reach_end[key(c[-1])] = offset + float(ls[-1])
+            out.append(r)
+        if not later:
+            break
+        todo = later
+    return out
+
+
+def _seen(dtm, eye: np.ndarray, pts: np.ndarray, n: int = 24) -> np.ndarray:
+    """For each point: can a driver at eye (EYE_M above the ground) see TARGET_M above the ground there, over the
+    terrain (DTM: trees and buildings are not in it)?"""
+    z_eye = float(dtm.sample(np.array([eye[0]]), np.array([eye[1]]))[0]) + EYE_M
+    z_t = dtm.sample(pts[:, 0], pts[:, 1]) + TARGET_M
+    f = np.linspace(0.05, 0.95, n)[None, :]
+    xs = eye[0] + (pts[:, 0:1] - eye[0]) * f
+    ys = eye[1] + (pts[:, 1:2] - eye[1]) * f
+    ground = dtm.sample(xs, ys)
+    sight = z_eye + (z_t[:, None] - z_eye) * f
+    blocked = np.nan_to_num(ground - sight, nan=-1.0) > 0.0
+    return ~blocked.any(axis=1) | np.isnan(z_t) | np.isnan(z_eye)
 
 
 SIDE_BUFFER = 25.0  # m either side of a side road: the fine terrain and the canopy fetched around it too
 
 
-def side_road_lines(stage: Stage) -> list[np.ndarray]:
-    """The kept side roads (working CRS), from the junctions step; empty when there is none."""
-    path = manifest.layer_path(stage.area, "junctions")
+def side_road_lines(stage: Stage, kind: str = "junctions") -> list[np.ndarray]:
+    """The kept side roads (working CRS), from the junctions step (or the candidates: kind "side_candidates");
+    empty when there is none."""
+    path = manifest.layer_path(stage.area, kind)
     if path is None or not path.exists():
         return []
     return [

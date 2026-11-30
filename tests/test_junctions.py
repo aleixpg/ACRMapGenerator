@@ -118,3 +118,47 @@ def test_drawn_branches_start_on_another_side_road():
     branch = side[1]
     assert branch["m"] == 100.0 and branch["junction"] == side[0]["junction"]  # at the trunk's junction
     assert np.allclose(branch["coords"][0], [100.0, 20.0]) and branch["coords"][-1] == [60.0, 70.0]
+
+
+class _Field:
+    """A raster stand-in: sample(x, y) from a function of x, y."""
+
+    def __init__(self, f):
+        self.f = f
+
+    def sample(self, x, y):
+        x, y = np.broadcast_arrays(np.asarray(x, float), np.asarray(y, float))
+        return self.f(x, y)
+
+
+def _road_north(length=200.0):
+    c = [[0.0, float(y)] for y in np.arange(0, length + 1e-9, 10.0)]
+    return {
+        "junction": 0,
+        "at": [0.0, 0.0],
+        "m": 0.0,
+        "coords": c,
+        "stop": "length",
+        "length_m": length,
+        "enabled": True,
+        "highway": "unclassified",
+        "name": None,
+    }
+
+
+def test_side_roads_stop_at_the_woods_or_out_of_sight():
+    from acr_map_generator.process.junctions import STUB_M, trim_by_view
+
+    flat = _Field(lambda x, y: np.zeros_like(x))
+    open_ = _Field(lambda x, y: np.zeros_like(x))
+    woods_from_90 = _Field(lambda x, y: np.where(y >= 90, 15.0, 0.0))
+    (r,) = trim_by_view([_road_north()], open_, flat)
+    assert r["length_m"] == 200.0 and r["stop"] == "length"  # open and flat: the whole 200 m
+    (r,) = trim_by_view([_road_north()], woods_from_90, flat)
+    assert r["stop"] == "trees" and 85 <= r["length_m"] < 90  # into the woods: cut there
+    hill = _Field(lambda x, y: np.where((y > 50) & (y < 60), 6.0, 0.0))  # a 6 m bank 50 m in
+    (r,) = trim_by_view([_road_north()], open_, hill)
+    assert r["stop"] == "hidden" and 55 <= r["length_m"] <= 70  # behind the bank the road is out of sight
+    woods_at_once = _Field(lambda x, y: np.full_like(x, 20.0))
+    (r,) = trim_by_view([_road_north()], woods_at_once, flat)
+    assert r["length_m"] >= STUB_M - 2  # the first 40 m are always kept

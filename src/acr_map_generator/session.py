@@ -11,6 +11,7 @@ Each stage is analysed once per set of options; the OSM roads are fetched once p
 
 from __future__ import annotations
 
+import json
 import shutil
 import threading
 from dataclasses import replace
@@ -207,23 +208,59 @@ class Session:
         self._side_auto.add(st.label)
 
     def _osm_side_roads(self, st: FileStage, a: RouteAnalysis) -> list[tuple[str, list[tuple[float, float]]]]:
-        """The side roads OSM has (those a car can use, every branch), to 40 m or their zone's length."""
+        """The side roads OSM has (those a car can use, every branch, cut at forks): as far as the last build found
+        them seen (open country, in sight of the route; process/junctions.trim_by_view), else STUB_M m; in a zone,
+        to the zone's length."""
         from .process.junctions import STUB_M, find_side_roads
 
         zones = self._zones_of(st.label, a.trace)
 
-        def length(xy) -> float:  # the zone's length at a junction, else STUB_M
-            return (_zone_at(zones, a.inv.transform(*xy)) or STUB_M) if zones else STUB_M
+        def zone_at(xy) -> float | None:
+            return _zone_at(zones, a.inv.transform(*xy[:2])) if zones else None
 
-        found = find_side_roads(a.features, np.array(a.plan.path, dtype=float), stub_m=length)
+        def as_road(r, coords_lonlat) -> tuple[str, list[tuple[float, float]]]:
+            return (f"{r['name'] or r['highway']} {r['acr_surface']}", coords_lonlat)  # surface: the last word
+
+        def ll(c) -> list[tuple[float, float]]:
+            lon, lat = a.inv.transform(*np.array(c, dtype=float)[:, :2].T)
+            return [(float(x), float(y)) for x, y in zip(lon, lat)]
+
+        built = self._built_side_roads(st)
+        found = find_side_roads(a.features, np.array(a.plan.path, dtype=float), stub_m=lambda u: zone_at(u) or STUB_M)
         roads = []
         for r in found:
-            if not r["enabled"]:
-                continue
-            lon, lat = a.inv.transform(*np.array(r["coords"], dtype=float).T)
-            name = f"{r['name'] or r['highway']} {r['acr_surface']}"  # the surface as the name's last word
-            roads.append((name, [(float(x), float(y)) for x, y in zip(lon, lat)]))
+            if r["enabled"] and (built is None or zone_at(r["at"])):
+                roads.append(as_road(r, ll(r["coords"])))
+        for r, coords in built or []:
+            if r.get("enabled", True) and not zone_at(r["at"]):
+                roads.append(as_road(r, coords))
         return roads
+
+    def _built_side_roads(self, st: FileStage) -> list[tuple[dict, list[tuple[float, float]]]] | None:
+        """The side roads the last build kept from OSM (seen as far as they go), lon / lat; None without one."""
+        from .core import manifest
+        from .core.stage import load_stage as load_stage_file
+
+        try:
+            area = load_stage_file(st.stage_id).area
+        except Exception:  # noqa: BLE001 - no stage file yet, or one that does not load
+            return None
+        layer = manifest.load(area)["layers"].get("junctions") or {}
+        path = manifest.layer_path(area, "junctions")
+        if path is None or (layer.get("stats") or {}).get("source") != "osm":
+            return None
+        from pyproj import Transformer
+
+        inv = Transformer.from_crs(area.crs, "EPSG:4326", always_xy=True)
+        out = []
+        for f in json.loads(path.read_text(encoding="utf-8"))["features"]:
+            p = f["properties"]
+            if "at" not in p:
+                return None  # a build from before side roads were cut by sight: not used
+            c = np.array(f["geometry"]["coordinates"], dtype=float)[:, :2]
+            lon, lat = inv.transform(c[:, 0], c[:, 1])
+            out.append((p, [(float(x), float(y)) for x, y in zip(lon, lat)]))  # "at": the stage's CRS
+        return out
 
     def refill_side_roads(self, key: str) -> int:
         """The stage's side roads replaced by OSM's (every branch, roads that meet drawn once, zone lengths; the

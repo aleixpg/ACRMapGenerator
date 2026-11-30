@@ -9,6 +9,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Side roads and junction corners in the game (#20): the surface step labels each road cell with the surface of
+  the nearest line (the route's at that point, a side road's own), and the Stage IR's collision mesh makes the road
+  found as an area road too, with the 1 m grid around it. No IR or builder change: it is the same mesh with more
+  road. La Fauge SS2: 1.12 M triangles (tarmac 65 k, gravel 35 k).
+- Side roads as long as they can be seen (#20): a side_candidates step takes OSM's side roads to 200 m, the canopy
+  is fetched around them, and the junctions step keeps the first 40 m of each and then cuts where the road goes
+  into the woods (trees over 3 m on half its width, 4 m either side) or out of sight of a driver at the junction
+  (the terrain in the way). Open, flat country gets long side roads, the woods short ones, with no zone drawn. App
+  step 1 fills side roads from the last build's lengths (zones and the route file's own still win).
+- GUI: a side road drawn by hand (A, the map's A tool or +Draw on the sideRoads folder), in step 1 and step 2: it
+  starts on the route or on a side road (snapped there), then its points; its settings open when it is done.
+  Ctrl+Z takes it back (#20).
+- Road surface as an area (first cut, #20): a surface step grows the road from the OSM lines (route and side roads)
+  over the point cloud's ground intensity, so junction corners, widenings and lay-bys come out as they are; under
+  trees (few ground points) a band along the line. GUI: a Surface view in step 2 (on the point cloud) and in step
+  1's switch. Switching between step 1 and step 2 keeps the map where it is.
 - Side roads are cut where they fork: the piece to the fork, then each branch as a side road of its own from the
   fork, with its own name and surface (a track off a lane gets gravel, the lane keeps tarmac). In the route file a
   line starting on another side road is a branch of it. Lengthening a piece that forks takes its branches on (its
@@ -173,6 +189,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- GUI map tools in three groups (View: route, placemarks; Edit: placemarks, line, add a side road, zone; Tools:
+  measure, background), as icons with their key in the corner. While a mode takes the map's clicks a band at the
+  bottom of the map says which and how to finish or leave it.
 - Downloads stopped half-way leave nothing broken: terrain, canopy and imagery tiles are written beside the file
   and swapped in whole (the point cloud cache already was). GUI: closing the window while a build runs or with
   unsaved edits asks first. Saving keeps the map where it was (it zoomed out to the whole file).

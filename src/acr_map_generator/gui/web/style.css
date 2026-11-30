@@ -146,8 +146,18 @@ body.resizing { cursor: col-resize; user-select: none; }
 .leaflet-left #legend { margin-left: 5px; }
 
 /* map tool buttons (R, M, B) under the zoom */
-.map-tools a { font: 700 13px/30px system-ui, "Segoe UI", sans-serif; text-align: center; color: #222; }
-.map-tools a.off { color: #aaa; text-decoration: line-through; }
+.map-tools { display: flex; flex-direction: column; gap: 6px; }
+.map-tools .tools-group { display: flex; flex-direction: column; align-items: flex-start; }
+.map-tools .tools-cap { font: 600 9px/1 system-ui, "Segoe UI", sans-serif; letter-spacing: .06em; text-transform: uppercase;
+  color: #fff; text-shadow: 0 0 3px rgba(0,0,0,.9); margin: 0 0 2px 2px; }
+.map-tools a { position: relative; display: flex; align-items: center; justify-content: center; color: #222; }
+.map-tools a svg { width: 18px; height: 18px; }
+.map-tools a .key { position: absolute; right: 2px; bottom: 0; font: 700 8px/1.2 system-ui, sans-serif; color: #777; }
+.map-tools a.off { color: #bbb; }
+.map-tools a.off .key { text-decoration: line-through; }
+#mode-banner { position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%); z-index: 660; max-width: min(820px, 90%);
+  background: #ffd400; color: #111; border-radius: 6px; padding: 5px 12px; font-size: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+#mode-banner[hidden] { display: none; }
 
 /* stage facts: one per line */
 .meta-row { display: flex; gap: 8px; padding: 1px 0; }

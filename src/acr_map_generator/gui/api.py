@@ -452,6 +452,23 @@ class Api:
         return v
 
     @_safe
+    def surface_view(self, key: str) -> dict:
+        """The road surface found from the point cloud, as map overlays (served locally)."""
+        from ..builds import surface_view
+        from .files import FileServer
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        v = surface_view(st.stage_id)
+        if v.get("exists"):
+            if self._files is None:
+                self._files = FileServer()
+            for t in v["tiles"]:
+                t["url"] = self._files.file_url(t.pop("path"))
+        return v
+
+    @_safe
     def canopy_view(self, key: str) -> dict:
         """The canopy height (vegetation) along the route, as map overlays (served locally)."""
         from ..builds import canopy_view

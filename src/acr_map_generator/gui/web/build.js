@@ -93,7 +93,7 @@ build.box = (() => {
 
 build.enter = function () {
   // the Route step's map tools (route, marks, edit, line) do not apply here: B and D stay
-  for (const id of ["tool-route", "tool-marks", "tool-edit"]) {
+  for (const id of ["tools-view", "tool-edit"]) {
     const b = document.getElementById(id);
     if (b) b.style.display = "none";
   }
@@ -110,11 +110,11 @@ build.enter = function () {
   $("build-box").hidden = false;
   map.invalidateSize();
   refreshStates();
-  if (state.stage) build.select(state.stage);
+  if (state.stage) build.select(state.stage, true); // the map stays where it was in step 1
   else showBuildNone();
 };
 build.leave = function () {
-  for (const id of ["tool-route", "tool-marks", "tool-edit"]) {
+  for (const id of ["tools-view", "tool-edit"]) {
     const b = document.getElementById(id);
     if (b) b.style.display = "";
   }
@@ -156,14 +156,14 @@ function showBuildNone() {
 }
 
 // --- one stage ---
-build.select = async function (o) {
+build.select = async function (o, keepView = false) {
   state.stage = o;
   markSelected();
   $("build-title").textContent = shown(o);
   $("build-meta").replaceChildren(el("div", { className: "muted", textContent: `stages/${o.stage_id}.toml` }));
   updateBuildButtons();
   loadSidePreview(o);
-  await loadBuilt(o, true);
+  await loadBuilt(o, !keepView);
 };
 
 async function loadBuilt(o, fit) {
@@ -394,6 +394,13 @@ function drawBuilt(v) {
     build.layer.clearLayers();
     build.cursor = null;
     drawCanopy(v);
+    if (v.built) drawProfile(v);
+    return;
+  }
+  if (build.show === "surface") {
+    build.layer.clearLayers();
+    build.cursor = null;
+    drawSurface(v);
     if (v.built) drawProfile(v);
     return;
   }
@@ -743,6 +750,7 @@ async function pollBuild() {
     $("build-errors").replaceChildren(...errs.map(([k, v]) => el("div", { textContent: `${k}: ${v}` })));
     await refreshStates();
     for (const k of Object.keys(lidarCache)) delete lidarCache[k]; // remade by the build
+    build.sf = build.pc = build.hs = build.cv = null;
     if (state.stepNo === 2 && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
   }
 }
@@ -1327,7 +1335,7 @@ function linesOver(g) {
   build.lines.addTo(g);
   return build.lines;
 }
-const pictureView = () => build.show === "terrain" || build.show === "pointcloud" || build.show === "canopy";
+const pictureView = () => ["terrain", "pointcloud", "canopy", "surface"].includes(build.show);
 build.centre = L.layerGroup(); // the centre line view's coloured line and bridges (drawCentre)
 // what holding Space hides in this view: the lines over a picture; the centre line and the side roads; else
 // (empty) the whole layer
@@ -1335,6 +1343,52 @@ function peekGroups() {
   if (pictureView()) return [build.lines];
   if (build.show === "centreline") return [build.centre, toggles.junctions.group].filter(Boolean);
   return [];
+}
+
+// --- the road surface: the area grown from the OSM lines over the point cloud, on the point cloud ---
+async function drawSurface(v) {
+  const o = state.stage;
+  if (!o) return;
+  try {
+    if (!build.sf || build.sf.key !== o.label) {
+      setStatus(`${shown(o)}: drawing the road surface…`);
+      build.sf = { key: o.label, data: await api("surface_view", o.label) };
+      setStatus("");
+    }
+    if (!build.pc || build.pc.key !== o.label) build.pc = { key: o.label, data: await api("pointcloud_view", o.label) };
+  } catch (e) {
+    reportError(e.message);
+    return;
+  }
+  if (state.stage !== o || build.show !== "surface") return;
+  const sf = build.sf.data,
+    pc = build.pc.data;
+  const g = build.layer;
+  g.clearLayers();
+  const sw = (color, text, dash) =>
+    el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
+  if (!sf.exists) {
+    $("legend").replaceChildren(el("div", { className: "legend-head", textContent: "Road surface" }), el("div", { textContent: "Not made yet: Update makes it (the surface step, from the point cloud)." }));
+    $("legend").hidden = false;
+    return;
+  }
+  if (pc.exists) for (const t of pc.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 0.9, interactive: false }).addTo(g);
+  for (const t of sf.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
+  const ln = linesOver(g);
+  const osm = state.matched[o.label];
+  const og = toggleGroup("osm", ln);
+  if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
+  drawJunctions(v, ln);
+  $("legend").replaceChildren(
+    el("div", { className: "legend-head", textContent: "Road surface (first cut)" }),
+    el("div", { className: "muted", textContent: `grown from the OSM lines over the point cloud · ${((sf.road_m2 || 0) / 10000).toFixed(2)} ha` }),
+    sw("rgba(255,138,61,0.6)", "road surface"),
+    el("div", { className: "muted", textContent: "under trees (few ground points): a band along the line" }),
+    el("div", { className: "legend-sep" }),
+    osmRow("OpenStreetMap road"),
+    junctionRow(v)
+  );
+  $("legend").hidden = false;
 }
 
 // --- the canopy: vegetation height along the route, with the stretches the build treats as road under trees ---
@@ -1490,6 +1544,7 @@ function drawJunctions(v, g) {
         .bindTooltip(`Side road: ${r.name || "(no name)"} · ${r.surface || "no surface given"} · ${len.toFixed(0)} m · click for its settings (Update uses them)`, { sticky: true })
         .addTo(jg);
       line.on("click", (e) => {
+        if (sideDraw.on) return; // drawing: the click is a point (the map takes it)
         L.DomEvent.stop(e);
         sideRoadPopup(e.latlng, i);
       });

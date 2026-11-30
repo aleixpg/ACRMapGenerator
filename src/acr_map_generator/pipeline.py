@@ -114,6 +114,18 @@ def _canopy_params(st: Stage) -> dict:
     }
 
 
+def _side_candidates(st: Stage):
+    from .process.junctions import build_side_candidates
+
+    return build_side_candidates(st)
+
+
+def _side_candidates_params(st: Stage) -> dict:
+    from .process import junctions as j
+
+    return {"max_m": j.MAX_REACH_M, "off": j.OFF_BY_DEFAULT, "junctions": st.config.junctions.model_dump()}
+
+
 def _junctions(st: Stage):
     from .process.junctions import build_junctions
 
@@ -123,7 +135,10 @@ def _junctions(st: Stage):
 def _junctions_params(st: Stage) -> dict:
     from .process import junctions as j
 
-    return {"stub_m": j.STUB_M, "off": j.OFF_BY_DEFAULT, "junctions": st.config.junctions.model_dump()}
+    return {
+        k: getattr(j, k)
+        for k in ("STUB_M", "MAX_REACH_M", "REACH_STEP", "TREES_ACROSS", "TREES_SHARE", "EYE_M", "TARGET_M")
+    }
 
 
 def _pointcloud(st: Stage):
@@ -136,6 +151,32 @@ def _pointcloud_params(st: Stage) -> dict:
     from .process import pointcloud as pc
 
     return {"res": pc.RES, "tile": pc.TILE, "band": pc.BAND, "provider": _provider(st, "pointcloud")}
+
+
+def _surface(st: Stage):
+    from .process.surface import build_surface
+
+    return build_surface(st)
+
+
+def _surface_params(st: Stage) -> dict:
+    from .process import surface as s
+
+    return {
+        k: getattr(s, k)
+        for k in (
+            "SEED_M",
+            "REF_SIGMA",
+            "K_SPREAD",
+            "MIN_SPREAD",
+            "MAX_MAIN_M",
+            "MAX_SIDE_M",
+            "CLOSE_M",
+            "OPEN_M",
+            "FALLBACK_M",
+            "FEW_POINTS",
+        )
+    }
 
 
 def _vista(st: Stage):
@@ -232,13 +273,31 @@ STEPS: list[Step] = [
         doc="OSM route guide through the waypoints",
     ),
     Step(
-        "junctions",
+        "side_candidates",
         ("route",),
+        _side_candidates_params,
+        _side_candidates,
+        _layer("side_candidates"),
+        code=("process/junctions.py",),
+        doc="side roads that may be kept (the route file's, or OSM's to 200 m)",
+    ),
+    Step(
+        "canopy",
+        ("route", "side_candidates"),
+        _canopy_params,
+        _canopy,
+        _layer("canopy"),
+        doc="canopy height along the route and the side roads (road under trees)",
+        optional=lambda st: _provider(st, "canopy") is not None,
+    ),
+    Step(
+        "junctions",
+        ("terrain", "route", "side_candidates", "canopy"),
         _junctions_params,
         _junctions,
         _layer("junctions"),
-        code=("process/junctions.py",),
-        doc="junctions along the route and their side roads (OSM or the route file)",
+        code=("process/junctions.py", "core/raster.py"),
+        doc="the side roads kept: as far as they can be seen (into the woods or out of sight: cut)",
     ),
     Step(
         "corridor",
@@ -249,15 +308,6 @@ STEPS: list[Step] = [
         doc="0.5 m DTM around the route and its side roads",
     ),
     Step(
-        "canopy",
-        ("route", "junctions"),
-        _canopy_params,
-        _canopy,
-        _layer("canopy"),
-        doc="canopy height along the route (road under trees)",
-        optional=lambda st: _provider(st, "canopy") is not None,
-    ),
-    Step(
         "pointcloud",
         ("route", "canopy", "junctions"),
         _pointcloud_params,
@@ -265,6 +315,16 @@ STEPS: list[Step] = [
         _layer("pointcloud"),
         code=("process/pointcloud.py", "sources/pointcloud/ign_lidarhd_copc.py", "process/junctions.py"),
         doc="LiDAR ground intensity along the route (where the road shows)",
+        optional=lambda st: _provider(st, "pointcloud") is not None,
+    ),
+    Step(
+        "surface",
+        ("route", "junctions", "pointcloud"),
+        _surface_params,
+        _surface,
+        _layer("surface"),
+        code=("process/surface.py",),
+        doc="road surface as an area, grown from the OSM lines over the point cloud (first cut)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
     ),
     Step("vista", ("route",), _vista_params, _vista, _layer("terrain_vista"), doc="25 m DTM ~5 km around the route"),
@@ -302,7 +362,7 @@ STEPS: list[Step] = [
     ),
     Step(
         "stage_ir",
-        ("terrain", "corridor", "vista", "imagery", "centreline"),
+        ("terrain", "corridor", "vista", "imagery", "centreline", "surface"),
         lambda st: {
             **_stage_params(st),
             "links": [x.model_dump() for x in st.config.links],
@@ -314,6 +374,7 @@ STEPS: list[Step] = [
         code=(
             "export/stage_ir.py",
             "export/pacenotes.py",
+            "process/surface.py",
             "export/terrain_mesh.py",
             "export/gltf.py",
             "export/vista.py",
