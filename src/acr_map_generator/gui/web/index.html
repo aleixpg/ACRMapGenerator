@@ -189,6 +189,7 @@
           <select id="v3-speed" title="Speed: auto slows for the bends as a driver would"><option value="auto" selected>auto</option><option value="30">30 km/h</option><option value="60">60 km/h</option><option value="100">100 km/h</option><option value="150">150 km/h</option></select>
           <input id="v3-pos" type="range" min="0" max="1000" value="0" title="Where along the stage">
           <span id="v3-km">0.00 km</span>
+          <label class="v3-chip" title="Play from the start line counts down first: 3, 2, 1, GO"><input type="checkbox" id="v3-countdown" checked> countdown</label>
           <label id="v3-voice-box" class="v3-chip" title="The co-driver reads the calls aloud (the system's voice)"><input type="checkbox" id="v3-voice"> voice</label>
           <select id="v3-voice-pick" title="The co-driver's voice (Windows voices; more in Settings, Time &amp; language, Speech)" hidden></select>
           <button id="v3-recce" title="Recce: change the call here, or add one (C)" hidden>Call here (C)</button>
@@ -196,6 +197,7 @@
         <span id="v3-status"></span>
       </div>
       <div id="v3-notes" hidden></div>
+      <div id="v3-count" hidden></div>
       <div id="v3-recce-box" hidden></div>
       <div id="v3-legend"><span style="background:#ffd400"></span>centre line <span style="background:#fff"></span>gates <span style="background:#2e9d47"></span>start <span style="background:#e08a00"></span>splits <span style="background:#d93025"></span>finish <span style="background:#ff2fb4"></span>steep (&gt; 20 %)</div>
     </div>

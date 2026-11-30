@@ -119,6 +119,10 @@ async function show(keys) {
   document.getElementById("v3-mode-drive").disabled = scs.length !== 1;
   if (v3.line) {
     v3.profile = speedProfile(v3.line);
+    // the start line: the drive begins there (the countdown too)
+    const st = scs[0].timing.find((t) => t.type === "start");
+    v3.startS = st ? project([(st.left[0] + st.right[0]) / 2, (st.left[2] + st.right[2]) / 2]) : null;
+    v3.drive.s = v3.startS ?? 0;
     applyNotes();
   }
   const loader = new GLTFLoader();
@@ -323,6 +327,7 @@ function setDrive(on) {
   document.getElementById("v3-drive").hidden = !v3.drive.on;
   if (v3.drive.on) placeDriver();
   else {
+    if (v3.count) stopCountdown();
     showCards();
     if (v3.notes.group) for (const o of v3.notes.group.children) if (o.isSprite) o.visible = true;
     setPlaying(false);
@@ -333,6 +338,47 @@ function setDrive(on) {
     }
   }
 }
+// Play: from the start line, a countdown first if wanted (3, 2, 1, GO); Pause during it stops it
+const COUNT_KEY = "acrmg.countdown";
+function togglePlay() {
+  if (v3.count) return stopCountdown();
+  if (v3.drive.playing) return setPlaying(false);
+  const atStart = v3.startS != null && v3.drive.s <= v3.startS + 2;
+  if (atStart && document.getElementById("v3-countdown").checked) return startCountdown();
+  setPlaying(true);
+}
+function startCountdown() {
+  const box = document.getElementById("v3-count");
+  v3.drive.s = v3.startS;
+  v3.drive.v = 0;
+  placeDriver();
+  document.getElementById("v3-play").textContent = "Stop";
+  const steps = ["3", "2", "1", "GO"];
+  let k = 0;
+  const show = () => {
+    const t = steps[k];
+    box.textContent = t;
+    box.className = t === "GO" ? "go" : "";
+    box.hidden = false;
+    if (v3.notes.voice) say(t === "GO" ? "go" : t);
+    if (t === "GO") {
+      setTimeout(() => box.className === "go" && (box.hidden = true), 800);
+      v3.count = null;
+      setPlaying(true);
+      return;
+    }
+    k++;
+    v3.count = setTimeout(show, 1000);
+  };
+  show();
+}
+function stopCountdown() {
+  clearTimeout(v3.count);
+  v3.count = null;
+  document.getElementById("v3-count").hidden = true;
+  setPlaying(false);
+}
+
 function setPlaying(on) {
   v3.drive.playing = on;
   if (on) v3.drive.v = 0;
@@ -667,7 +713,10 @@ function tick(t) {
 function wireHud() {
   document.getElementById("v3-mode-orbit").onclick = () => setDrive(false);
   document.getElementById("v3-mode-drive").onclick = () => setDrive(true);
-  document.getElementById("v3-play").onclick = () => setPlaying(!v3.drive.playing);
+  document.getElementById("v3-play").onclick = () => togglePlay();
+  const cd = document.getElementById("v3-countdown");
+  cd.checked = localStorage.getItem(COUNT_KEY) !== "0";
+  cd.onchange = () => localStorage.setItem(COUNT_KEY, cd.checked ? "1" : "0");
   document.getElementById("v3-speed").onchange = (e) => (v3.drive.speed = e.target.value === "auto" ? "auto" : +e.target.value);
   document.getElementById("v3-pos").oninput = (e) => {
     v3.drive.s = +e.target.value;
@@ -707,6 +756,6 @@ window.viewer3d = {
   here,
   step,
   clear: () => ((v3.key = null), clear()),
-  space: () => (v3.drive.on ? setPlaying(!v3.drive.playing) : setDrive(true)),
+  space: () => (v3.drive.on ? togglePlay() : setDrive(true)),
   state: v3, // for checks
 };

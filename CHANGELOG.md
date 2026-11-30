@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   or the page's; the voice can be chosen), and an
   auto speed that slows for the bends. C stops and opens the call there to change it, or adds one (Recce); the
   change goes to the same edits as the map's. Space plays / pauses, ← → jump 50 m.
+  The drive starts on the start line; Play there counts down first (3, 2, 1, GO; an option, kept).
 - App step 3: the co-driver's words to add after a corner are picked from tabs by category (warnings, turn, road,
   landmarks) or found by typing; the box stays open while words are added.
 - App step 3: pace-note changes are not saved at once any more. They wait in a temporary file
