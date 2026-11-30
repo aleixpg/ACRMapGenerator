@@ -138,6 +138,32 @@ def _pointcloud_params(st: Stage) -> dict:
     return {"res": pc.RES, "tile": pc.TILE, "band": pc.BAND, "provider": _provider(st, "pointcloud")}
 
 
+def _surface(st: Stage):
+    from .process.surface import build_surface
+
+    return build_surface(st)
+
+
+def _surface_params(st: Stage) -> dict:
+    from .process import surface as s
+
+    return {
+        k: getattr(s, k)
+        for k in (
+            "SEED_M",
+            "REF_SIGMA",
+            "K_SPREAD",
+            "MIN_SPREAD",
+            "MAX_MAIN_M",
+            "MAX_SIDE_M",
+            "CLOSE_M",
+            "OPEN_M",
+            "FALLBACK_M",
+            "FEW_POINTS",
+        )
+    }
+
+
 def _vista(st: Stage):
     from .process.vista import fetch_vista
 
@@ -265,6 +291,16 @@ STEPS: list[Step] = [
         _layer("pointcloud"),
         code=("process/pointcloud.py", "sources/pointcloud/ign_lidarhd_copc.py", "process/junctions.py"),
         doc="LiDAR ground intensity along the route (where the road shows)",
+        optional=lambda st: _provider(st, "pointcloud") is not None,
+    ),
+    Step(
+        "surface",
+        ("route", "junctions", "pointcloud"),
+        _surface_params,
+        _surface,
+        _layer("surface"),
+        code=("process/surface.py",),
+        doc="road surface as an area, grown from the OSM lines over the point cloud (first cut)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
     ),
     Step("vista", ("route",), _vista_params, _vista, _layer("terrain_vista"), doc="25 m DTM ~5 km around the route"),

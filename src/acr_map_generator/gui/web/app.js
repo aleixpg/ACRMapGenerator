@@ -170,6 +170,7 @@ const LIDAR = {
   terrain: { title: "LiDAR terrain (shaded)", api: "terrain_view", opacity: 1 },
   canopy: { title: "Vegetation (canopy height)", api: "canopy_view", opacity: 1 },
   pointcloud: { title: "Point cloud (ground intensity)", api: "pointcloud_view", opacity: 0.9 },
+  surface: { title: "Road surface (from the point cloud)", api: "surface_view", opacity: 1 },
 };
 const lidarLayers = Object.fromEntries(Object.keys(LIDAR).map((k) => [k, L.layerGroup()]));
 const lidarCache = {}; // "kind|label" -> the view (tiles)
@@ -935,11 +936,12 @@ function showAll() {
 }
 
 // --- one stage ---
-async function selectStage(o) {
+// keepView: the map stays where it is (a step change), else it shows the stage
+async function selectStage(o, keepView = false) {
   if (state.stepNo === 2) {
     state.preview = null;
     build.view = null;
-    return build.select(o);
+    return build.select(o, keepView);
   }
   $("location-edit").hidden = true;
   if (state.edit && state.stage !== o) toggleEdit(false);
@@ -959,7 +961,7 @@ async function selectStage(o) {
   $("legend").hidden = true;
   drawOverview();
   drawStageMarks();
-  map.fitBounds(L.latLngBounds(o.trace.map(ll)).pad(0.08));
+  if (!keepView) map.fitBounds(L.latLngBounds(o.trace.map(ll)).pad(0.08));
   fillAllLidar();
   await loadPreview();
 }
@@ -2321,7 +2323,7 @@ function setStep(n) {
       // back to the route after the build view: the selected stage's preview again, or the overview
       state.routeStale = false;
       build.view = null;
-      if (state.stage) selectStage(state.stage);
+      if (state.stage) selectStage(state.stage, true); // the map stays where it was in step 2
       else showAll();
     }
   }

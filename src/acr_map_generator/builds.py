@@ -787,6 +787,37 @@ CANOPY_SHOW_M = 0.5  # vegetation lower than this is not drawn (grass, crops)
 CANOPY_FULL_M = 20.0  # the darkest green from this height on
 
 
+def surface_view(stage_id: str) -> dict:
+    """The road surface (process/surface.py) for the map: one PNG per tile, orange where road, transparent elsewhere
+    (made once into data/<stage>/viewer/), with its corners in lon/lat."""
+    import rasterio
+    from PIL import Image
+
+    st = load_stage(stage_id)
+    index = manifest.layer_path(st.area, "surface")
+    if index is None or not index.exists():
+        return {"stage_id": stage_id, "exists": False}
+    meta = json.loads(index.read_text(encoding="utf-8"))
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    out_dir = st.area.data_dir / "viewer"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tiles = []
+    for t in meta["tiles"]:
+        src = index.parent / t["file"]
+        png = out_dir / f"sf_{t['ix']}_{t['iy']}.png"
+        if not png.exists() or png.stat().st_mtime < src.stat().st_mtime:
+            with rasterio.open(src) as r:
+                m = r.read(1) == 1
+            rgba = np.zeros((*m.shape, 4), np.uint8)
+            rgba[m] = (255, 138, 61, 150)
+            Image.fromarray(rgba, "RGBA").save(png)
+        x0, y0 = t["ix"] * meta["tile_m"], t["iy"] * meta["tile_m"]
+        lon0, lat0 = inv.transform(x0, y0)
+        lon1, lat1 = inv.transform(x0 + meta["tile_m"], y0 + meta["tile_m"])
+        tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+    return {"stage_id": stage_id, "exists": True, "tiles": tiles, "road_m2": meta.get("road_m2")}
+
+
 def canopy_colours(h: np.ndarray) -> np.ndarray:
     """RGBA for canopy heights (m): transparent below CANOPY_SHOW_M, light green for shrubs, darker green for taller
     trees (CANOPY_FULL_M and more darkest); trees over the road threshold (process/canopy.CANOPY_H) more opaque."""
