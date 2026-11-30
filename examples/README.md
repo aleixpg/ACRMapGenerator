@@ -2,19 +2,27 @@
 
 | File | |
 |---|---|
-| [`lozere_maurines.kml`](lozere_maurines.kml) | route file for one stage: folder `SS1 Maurines` with the line `route` and its placemarks, as exported from Google Earth (web) with one folder per stage |
+| [`fr_la_fauge.kml`](fr_la_fauge.kml) | route file for three stages, one folder each (`SS1 Maurines`, `SS2`, `SS3`): the line `route`, its placemarks (start, splits, finish, stop, surface changes) and a `sideRoads` folder with the side roads |
 
-From the route file to the stage file:
+Open it in the app, which shows every stage on the map (step 1) and builds them (step 2):
 
 ```
-uv run acr-map-generator import-route lozere_maurines examples/lozere_maurines.kml
+uv run --extra gui acr-map-generator-gui examples/fr_la_fauge.kml
 ```
 
-writes `[route]`, `[timing]`, `[source]` and the stage name and code of
+or make the stage files from the command line:
+
+```
+uv run acr-map-generator import-route --all examples/fr_la_fauge.kml                                     # one per stage
+uv run acr-map-generator import-route --pick "SS1 Maurines" lozere_maurines examples/fr_la_fauge.kml     # one stage
+```
+
+The second writes `[route]`, `[timing]`, `[junctions]`, `[source]` and the stage name and code of
 [`stages/lozere_maurines.toml`](../stages/lozere_maurines.toml). `[location]`, `notes` and `length_km` were then
 filled in by hand. Which field comes from where: [docs/stage-format.md](../docs/stage-format.md#who-fills-in-what).
 How to draw such a file: the wiki page [Route files](https://github.com/icq4ever/ACRMapGenerator/wiki/Route-files).
 
-The line and the points follow OpenStreetMap roads, so these files are © OpenStreetMap contributors, under the
-[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). A route file you draw yourself over Google imagery
-should stay on your computer: only the stage file it produces goes into the repository.
+The lines and points follow OpenStreetMap roads and IGN LiDAR data, so this file is © OpenStreetMap contributors,
+under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), with data from © IGN (Etalab 2.0). A route
+file you draw yourself over Google imagery should stay on your computer: only the stage file it produces goes into
+the repository.

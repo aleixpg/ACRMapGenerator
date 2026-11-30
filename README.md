@@ -49,7 +49,8 @@ uv run acr-map-generator list                # all stages
 ### The app
 
 A window instead of the command line (work in progress): `uv run --extra gui acr-map-generator-gui [rally.kml]`.
-It works on all the stages of a route file, in three steps:
+It works on all the stages of a route file, in three steps (to try it: `examples/fr_la_fauge.kml`, three stages
+in France, see [examples/](examples/README.md)):
 
 1. **Route.** Open a route file (KML, KMZ, GPX, GeoJSON) as a folder tree and a map of its stages, or draw stages on
    the map (clicks joined along the roads). Set start, splits, finish, stop, surface changes and side roads over

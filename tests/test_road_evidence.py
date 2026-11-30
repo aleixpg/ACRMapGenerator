@@ -1,5 +1,7 @@
 """Road evidence for the centre line: the point cloud's intensity strip, and the road-under-trees test."""
 
+import re
+
 import numpy as np
 
 from acr_map_generator.process import centreline as c
@@ -145,7 +147,7 @@ def test_a_surface_tag_changes_the_surface_step(tmp_path, monkeypatch):
     before = pipeline._surface_params(stage_mod.load_stage("t"))
     text = (stages / "t.toml").read_text(encoding="utf-8")
     (stages / "t.toml").write_text(
-        text.replace('surface = "GravelFine"', 'surface = "GravelHard"', 1), encoding="utf-8"
+        re.sub(r'^surface = "\w+"', 'surface = "Sand"', text, count=1, flags=re.M), encoding="utf-8"
     )
     after = pipeline._surface_params(stage_mod.load_stage("t"))
     assert before != after
