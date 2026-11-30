@@ -395,6 +395,10 @@ document.addEventListener("keydown", (e) => {
   }
   if (inField || e.ctrlKey || e.altKey || e.metaKey) return;
   const k = e.key.toLowerCase();
+  if (state.stepNo === 3 && !notes.drive && k === " " && !e.repeat) {
+    e.preventDefault();
+    return notes.playToggle(); // Map: play / pause the calls along the road
+  }
   if (state.stepNo === 3 && notes.drive) {
     // Drive: Space plays / pauses, C changes the call there (Recce), ← → 50 m back / on, Esc closes the call's box
     if (k === " " && !e.repeat) {

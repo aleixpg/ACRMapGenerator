@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 3: the calls play on the map too (Space or the play button): a car marker goes along the road at the speed of
+  its bends, the map follows, and the co-driver reads them. Map and Drive share the voice, the place and the playing:
+  switching while it runs goes on from there. On the timeline the car shows on the height line with its height and
+  grade.
 - App step 3: Export KML writes the file's built stages to a new KML for Google Earth: each stage's centre line as
   the build refined it, its start and finish, and its calls. The route file is left as it is: it stays the input.
 - App step 3: Map | 3D | Drive: 3D shows the stage from above with every call on the road (orbit with the mouse);

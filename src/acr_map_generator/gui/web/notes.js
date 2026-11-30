@@ -70,6 +70,7 @@ notes.enter = function () {
   $("legend").hidden = true;
   $("notes-box").hidden = false;
   $("notes-switch").hidden = false;
+  $("notes-mapplay").hidden = false;
   map.invalidateSize();
   if (state.stage) notes.select(state.stage, true);
   else notes.none();
@@ -78,6 +79,8 @@ notes.enter = function () {
 notes.leave = function () {
   notes.setDrive(false);
   $("notes-timeline").hidden = true;
+  $("notes-mapplay").hidden = true;
+  notes.playStop();
   notes.timelineMark(null);
   $("notes-switch").hidden = true;
   for (const id of ["tools-view", "tools-edit"]) {
@@ -688,16 +691,32 @@ notes.timeline = function () {
   const cur = add("line", { y1: pad.t - 4, y2: H - pad.b, class: "t-cursor", visibility: "hidden" });
   const tip = add("text", { y: pad.t + 20, class: "t-tip", visibility: "hidden" }, "");
   const car = add("line", { y1: 2, y2: H - pad.b, class: "t-car", visibility: "hidden" });
+  // the car on the height line too: a dot, and its height and grade beside it
+  const carDot = add("circle", { r: 5, class: "t-car-dot", visibility: "hidden" });
+  const carTip = add("text", { class: "t-car-tip", visibility: "hidden" }, "");
   const mAt = (e) => {
     const r = svg.getBoundingClientRect();
     return Math.max(m0, Math.min(m1, m0 + ((e.clientX - r.left - pad.l) / (W - pad.l - pad.r)) * (m1 - m0)));
   };
   notes.timelineCar = (m) => {
     notes.tlCarM = m; // kept: a redraw puts it back
-    if (m == null || m < m0 || m > m1) return car.setAttribute("visibility", "hidden");
+    if (m == null || m < m0 || m > m1) {
+      for (const n of [car, carDot, carTip]) n.setAttribute("visibility", "hidden");
+      return;
+    }
+    const i = Math.min(v.line_z.length - 1, Math.max(0, Math.round(m / 4)));
+    const z = v.line_z[i];
+    const g = i > 0 && i < v.line_z.length - 1 ? ((v.line_z[i + 1] - v.line_z[i - 1]) / 8) * 100 : 0;
     car.setAttribute("x1", x(m));
     car.setAttribute("x2", x(m));
-    car.setAttribute("visibility", "visible");
+    carDot.setAttribute("cx", x(m));
+    carDot.setAttribute("cy", y(z));
+    carTip.textContent = `${z.toFixed(0)} m ${g >= 0 ? "↗" : "↘"} ${Math.abs(g).toFixed(1)} %`;
+    const right = x(m) > W - 130;
+    carTip.setAttribute("x", right ? x(m) - 8 : x(m) + 8);
+    carTip.setAttribute("text-anchor", right ? "end" : "start");
+    carTip.setAttribute("y", Math.max(pad.t + 10, y(z) - 8));
+    for (const n of [car, carDot, carTip]) n.setAttribute("visibility", "visible");
   };
   svg.onmousemove = (e) => {
     const m = mAt(e);
@@ -719,14 +738,113 @@ notes.timeline = function () {
   svg.onclick = (e) => {
     const m = mAt(e);
     if (notes.drive && window.viewer3d) window.viewer3d.goToM(m);
+    else if (notes.play.on || notes.play.m != null) notes.playAt(m);
     else {
       const p = v.line[Math.round(m / 4)];
       if (p) map.setView(ll(p), Math.max(map.getZoom(), 16));
     }
   };
   box.replaceChildren(svg);
-  if (notes.drive) notes.timelineCar(notes.tlCarM);
+  if (notes.drive || notes.play.on) notes.timelineCar(notes.tlCarM);
 };
+// --- Map: the calls played along the road, without the 3D view. A car marker goes at the speed the bends allow
+// (as Drive's auto), the map follows it, and each call is read where the game reads it ---
+notes.play = { on: false, m: null, v: 0, last: 0, marker: null, profile: null, groups: null, spoken: null };
+const NP_ICONS = {
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z" fill="currentColor"/></svg>',
+  voice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 9.5h3.5l5-4v13l-5-4H3.5z" fill="currentColor" stroke="none"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>',
+};
+// the speed the road allows at each point of the line (m/s), from its bends (as viewer3d.js's speedProfile)
+function npProfile(line) {
+  const lat0 = line[0][1],
+    kx = 111320 * Math.cos((lat0 * Math.PI) / 180),
+    ky = 110540;
+  const p = line.map(([lon, lat]) => [lon * kx, lat * ky]);
+  const n = p.length,
+    k = 5; // ± 20 m
+  const top = 150 / 3.6;
+  const v = new Array(n).fill(top);
+  for (let i = k; i < n - k; i++) {
+    const [a, b, c] = [p[i - k], p[i], p[i + k]];
+    const ab = Math.hypot(b[0] - a[0], b[1] - a[1]),
+      bc = Math.hypot(c[0] - b[0], c[1] - b[1]),
+      ca = Math.hypot(a[0] - c[0], a[1] - c[1]);
+    const cross = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    v[i] = Math.min(top, Math.sqrt(6.5 * (cross > 1e-6 ? (ab * bc * ca) / (2 * cross) : 1e9)));
+  }
+  for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * 7 * 4));
+  v[0] = Math.min(v[0], 8);
+  for (let i = 1; i < n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * 3.2 * 4));
+  return v;
+}
+// the calls by call number: read together where the first is read
+function npGroups(view) {
+  const by = new Map();
+  for (const c of view.calls) by.set(c.call, [...(by.get(c.call) || []), c]);
+  return [...by.values()].map((cs) => ({ cs, read: Math.min(...cs.map((c) => c.gate_distance)) })).sort((a, b) => a.read - b.read);
+}
+notes.playAt = function (m) {
+  const v = notes.view;
+  if (!v || !v.line) return;
+  const P = notes.play;
+  P.m = Math.max(0, Math.min(4 * (v.line.length - 1), m));
+  P.v = 0;
+  P.spoken = null;
+  notes.playDraw();
+};
+notes.playDraw = function () {
+  const v = notes.view,
+    P = notes.play;
+  const i = Math.min(v.line.length - 1, Math.round(P.m / 4));
+  const at = ll(v.line[i]);
+  if (!P.marker) P.marker = L.circleMarker(at, { radius: 8, color: "#fff", weight: 3, fillColor: "#ff3b3b", fillOpacity: 1, interactive: false }).addTo(notes.layer);
+  else P.marker.setLatLng(at);
+  if (P.on) map.panTo(at, { animate: false });
+  if (notes.timelineCar) notes.timelineCar(P.m);
+  $("np-km").textContent = `${((P.m - v.start_m) / 1000).toFixed(2)} km${P.on ? ` · ${Math.round(P.v * 3.6)} km/h` : ""}`;
+};
+notes.playToggle = function (on = !notes.play.on) {
+  const v = notes.view,
+    P = notes.play;
+  if (!v || !v.built || !v.line || notes.drive) return;
+  P.on = on;
+  $("np-play").innerHTML = NP_ICONS[on ? "pause" : "play"];
+  if (!on) {
+    if (window.viewer3d) window.viewer3d.hush();
+    return notes.playDraw();
+  }
+  if (!P.profile || P.view !== v) [P.profile, P.groups, P.view] = [npProfile(v.line), npGroups(v), v];
+  if (P.m == null || P.m >= v.finish_m) P.m = v.start_m;
+  if (window.viewer3d) window.viewer3d.setNotes(v); // the voice says the calls as the 3D view would
+  map.setZoom(Math.max(map.getZoom(), 16));
+  P.v = 0;
+  P.last = performance.now();
+  requestAnimationFrame(notes.playTick);
+};
+notes.playTick = function (t) {
+  const P = notes.play,
+    v = notes.view;
+  if (!P.on || !v || state.stepNo !== 3 || notes.drive) return;
+  const dt = Math.max(0, Math.min(0.1, (t - P.last) / 1000));
+  P.last = t;
+  const i = Math.min(P.profile.length - 1, Math.floor(P.m / 4));
+  const want = P.m > v.finish_m ? Math.sqrt(2 * 3 * Math.max(0, 4 * (v.line.length - 1) - P.m)) : P.profile[i];
+  P.v += Math.max(-7 * dt, Math.min(4.8 * dt, want - P.v));
+  const before = P.m;
+  P.m += Math.max(0.5, P.v) * dt;
+  for (const g of P.groups)
+    if (g.read > before && g.read <= P.m && window.viewer3d && window.viewer3d.voiceOn()) window.viewer3d.speakCall(g.cs);
+  if (P.m >= 4 * (v.line.length - 1) - 1) return notes.playToggle(false);
+  notes.playDraw();
+  requestAnimationFrame(notes.playTick);
+};
+notes.playStop = function () {
+  if (notes.play.on) notes.playToggle(false);
+  if (notes.play.marker) notes.layer.removeLayer(notes.play.marker);
+  notes.play.marker = null;
+};
+
 // the place under the timeline's cursor, on the map (not while driving)
 notes.timelineMark = function (i) {
   if (notes.tlMark) notes.layer.removeLayer(notes.tlMark);
@@ -746,11 +864,22 @@ notes.markMode = () => {
 };
 notes.setMode = function (mode) {
   const wasDriving = notes.drive;
+  // where it is and whether it runs, from the view it leaves: the other one goes on from there
+  const P = notes.play;
+  notes.carry =
+    !wasDriving && P.m != null
+      ? { m: P.m, playing: P.on }
+      : wasDriving && window.viewer3d
+        ? { m: window.viewer3d.lineM(), playing: window.viewer3d.isPlaying() }
+        : null;
   const in3d = mode !== "map" && !!(state.stage && window.viewer3d);
   notes.mode = in3d ? mode : "map";
   notes.markMode();
   if (in3d && wasDriving) return window.viewer3d.drive(mode === "drive"); // from 3D to the drive, or back
   notes.drive = in3d;
+  if (in3d) notes.playStop(); // the map's player gives way to the 3D view (its place goes along: notes.carry)
+  $("notes-mapplay").hidden = in3d || state.stepNo !== 3;
+  if (!in3d && window.viewer3d) $("np-voice").classList.toggle("on", window.viewer3d.voiceOn());
   document.body.classList.toggle("notes-drive", notes.drive);
   $("map").style.visibility = notes.drive ? "hidden" : "";
   $("v3-recce").hidden = !notes.drive;
@@ -764,11 +893,17 @@ notes.setMode = function (mode) {
     if (window.viewer3d) window.viewer3d.hide();
     $("legend").hidden = !(notes.view && notes.view.built && state.stepNo === 3);
     map.invalidateSize();
-    // back from the drive: the map where the car is, close in
+    // back from the drive: the map where the car is, close in; driving, the map's player goes on from there
     const h = wasDriving && window.viewer3d && window.viewer3d.here();
     if (h && notes.view && notes.view.line_xz && notes.view.line_xz.length) {
       const [lon, lat] = notes.lonlatOf(h.xz);
       map.setView([lat, lon], Math.max(map.getZoom(), 17));
+    }
+    const c = wasDriving && notes.carry;
+    if (c && notes.view && notes.view.line) {
+      if (window.viewer3d) window.viewer3d.play(false);
+      notes.playAt(c.m);
+      if (c.playing) notes.playToggle(true);
     }
   }
 };
@@ -787,8 +922,11 @@ notes.show3d = async function () {
   };
   await window.viewer3d.show(o.label);
   if (!notes.drive || state.stage !== o) return;
-  if (from) window.viewer3d.goTo(from);
+  const c = notes.carry;
+  if (c) window.viewer3d.goToM(c.m);
+  else if (from) window.viewer3d.goTo(from);
   if (notes.mode !== "map") window.viewer3d.drive(want === "drive");
+  if (c && c.playing && want === "drive") window.viewer3d.play(true);
 };
 // the point of the line (Stage IR x, z) nearest the map's centre, when the map is zoomed in (15+) on the road
 // (within 300 m of it); else null
@@ -859,6 +997,15 @@ notes.closeRecce = function () {
 window.addEventListener("pywebviewready", () => {
   for (const b of document.querySelectorAll("#notes-switch button")) b.onclick = () => notes.setMode(b.dataset.nshow);
   $("v3-recce").onclick = () => notes.recce();
+  $("np-play").innerHTML = NP_ICONS.play;
+  $("np-voice").innerHTML = NP_ICONS.voice;
+  $("np-play").onclick = () => notes.playToggle();
+  $("np-voice").onclick = () => {
+    if (!window.viewer3d) return;
+    window.viewer3d.setVoice(!window.viewer3d.voiceOn()); // the same voice as Drive's
+    $("np-voice").classList.toggle("on", window.viewer3d.voiceOn());
+  };
+  if (window.viewer3d) $("np-voice").classList.toggle("on", window.viewer3d.voiceOn());
   $("notes-export-kml").onclick = async () => {
     try {
       const r = await api("export_kml");

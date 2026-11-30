@@ -24,7 +24,7 @@ const v3 = {
   line: null, // { pts: Vector3[], s: number[] } the centre line with distances
   drive: { on: false, playing: false, s: 0, speed: "auto", v: 0 }, // speed: km/h, or "auto" (the bends'); v: m/s now
   profile: null, // auto: the speed the road allows at each centre-line point (m/s)
-  notes: { view: null, group: null, calls: [], groups: [], key: "", voice: false }, // the calls (step 3)
+  notes: { view: null, group: null, calls: [], groups: [], key: "", voice: localStorage.getItem("acrmg.voice.on") === "1" }, // the calls (step 3)
   last: 0,
   visible: false,
   loading: 0,
@@ -1003,7 +1003,7 @@ function here() {
 
 function tick(t) {
   requestAnimationFrame(tick);
-  const dt = Math.min(0.1, (t - v3.last) / 1000);
+  const dt = Math.max(0, Math.min(0.1, (t - v3.last) / 1000)); // a frame's time can come before the last one
   v3.last = t;
   if (!v3.visible) return;
   if (v3.drive.on && v3.drive.playing && v3.line) {
@@ -1054,6 +1054,17 @@ function playIcon() {
   document.getElementById("v3-play").title = v3.count ? "Stop the countdown (Space)" : v3.drive.playing ? "Pause (Space)" : "Play (Space)";
 }
 
+// the voice button and its list, as the voice is (shared with the map's player)
+function voiceShow() {
+  const voice = document.getElementById("v3-voice"),
+    pick = document.getElementById("v3-voice-pick");
+  if (!voice || !pick) return;
+  icon("v3-voice", v3.notes.voice ? "voice" : "mute");
+  voice.classList.toggle("on", v3.notes.voice);
+  voice.title = `The co-driver's voice: ${v3.notes.voice ? "on" : "off"}`;
+  pick.hidden = !v3.notes.voice;
+}
+
 function wireHud() {
   icon("v3-start", "start");
   icon("v3-countdown", "countdown");
@@ -1095,15 +1106,10 @@ function wireHud() {
   document.getElementById("v3-pos").onchange = () => catchUp(); // let go of the slider
   const voice = document.getElementById("v3-voice");
   const pick = document.getElementById("v3-voice-pick");
-  const voiceShow = () => {
-    icon("v3-voice", v3.notes.voice ? "voice" : "mute");
-    voice.classList.toggle("on", v3.notes.voice);
-    voice.title = `The co-driver's voice: ${v3.notes.voice ? "on" : "off"}`;
-    pick.hidden = !v3.notes.voice;
-  };
   voiceShow();
   voice.onclick = () => {
     v3.notes.voice = !v3.notes.voice;
+    localStorage.setItem("acrmg.voice.on", v3.notes.voice ? "1" : "0");
     voiceShow();
     if (v3.notes.voice) fillVoices().then(() => say("voice on", ["Left4", "DontCut"]));
     else hush();
@@ -1162,6 +1168,20 @@ window.viewer3d = {
   step,
   goTo,
   goToM,
+  // for the map's player (step 3): the calls read with the voice chosen here, no 3D needed
+  speakCall: (calls) => speak({ xs: calls.map((c) => ({ c })) }),
+  setVoice: (on) => {
+    v3.notes.voice = !!on;
+    localStorage.setItem("acrmg.voice.on", on ? "1" : "0");
+    if (!on) hush();
+    else fillVoices();
+    voiceShow();
+  },
+  voiceOn: () => v3.notes.voice,
+  // where the drive is (the calls' line distance) and whether it runs: the map's player goes on from there
+  lineM: () => v3.drive.s - (v3.notes.shift || 0),
+  isPlaying: () => v3.drive.playing || !!v3.count,
+  hush: () => hush(),
   clear: () => ((v3.key = null), clear()),
   space: () => (v3.drive.on ? togglePlay() : setDrive(true)),
   state: v3, // for checks
