@@ -460,3 +460,35 @@ def test_missing_side_road_branches_are_added_from_osm(tmp_path):
     assert s.add_missing_side_roads("SS1 Test") == 1
     assert sorted(r["name"] for r in s.preview("SS1 Test")["side_roads"]["roads"]) == ["East", "West"]
     assert s.add_missing_side_roads("SS1 Test") == 0  # nothing more
+
+
+def test_lengthening_a_side_road_follows_every_branch(tmp_path):
+    from acr_map_generator.core.trace import distance_m
+
+    kml, roads = _files(tmp_path)
+    fc = json.loads(roads.read_text(encoding="utf-8"))
+    for coords, name in (
+        ([[X0 + 500, Y0], [X0 + 500, Y0 + 20]], "Rue"),  # forks 20 m in: a short spur left, the road straight on
+        ([[X0 + 500, Y0 + 20], [X0 + 485, Y0 + 30]], "Impasse"),
+        ([[X0 + 500, Y0 + 20], [X0 + 500, Y0 + 300]], "Chemin"),
+    ):
+        fc["features"].append(
+            {
+                "type": "Feature",
+                "properties": {"highway": "unclassified", "name": name},
+                "geometry": {"type": "LineString", "coordinates": coords},
+            }
+        )
+    roads.write_text(json.dumps(fc), encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+    spur = next(r for r in s.preview("SS1 Test")["side_roads"]["roads"] if r["name"] == "Impasse")
+    s.set_side_roads("SS1 Test", [{**spur, "surface": "GravelFine"}])  # an older list: the spur only, gravel set
+    s.set_side_road_length("SS1 Test", 0, 120)
+    got = {
+        r["name"]: (
+            round(sum(distance_m(tuple(p), tuple(q)) for p, q in zip(r["coords"], r["coords"][1:]))),
+            r["surface"],
+        )
+        for r in s.preview("SS1 Test")["side_roads"]["roads"]
+    }
+    assert got == {"Impasse": (38, "GravelFine"), "Chemin": (120, "GravelFine")}  # straight on too, the surface kept

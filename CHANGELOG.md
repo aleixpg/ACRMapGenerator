@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Lengthening a side road (its length in the tree, or a zone) grows every branch from its junction going its way,
+  not just the one it was on: a road that forks into a spur and the road straight on gets both, in place of the
+  old ones; a surface set by hand stays (#20).
 - Side roads that meet (a triangle junction, two lanes into one road): the road they share is drawn once and the
   later one stops where it joins it; a leg that only leads back to the route over covered roads is dropped. Zones
   set the length when the side roads are found. App step 1: +OSM on the sideRoads folder adds the side roads OSM

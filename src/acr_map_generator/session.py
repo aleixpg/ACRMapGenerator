@@ -280,25 +280,26 @@ class Session:
         a = self._analysis_of(st)
         with self._lock:
             roads = self._current_side(st, a)
-            out = []
-            for n, c in roads:
-                length = _zone_at(new, c[0])
-                out.append((n, (_retrace(a, c, length) or c) if length else c))
+            i = 0
+            while i < len(roads):  # each junction's fan of branches once, to its zone's length
+                length = _zone_at(new, roads[i][1][0])
+                if length:
+                    roads, i = _regrow(a, roads, i, length)
+                else:
+                    i += 1
             self._zones[st.label] = new
-            self._side[st.label] = out
+            self._side[st.label] = roads
             self._side_auto.discard(st.label)
 
     def set_side_road_length(self, key: str, index: int, length_m: float) -> None:
-        """One side road traced again to length_m: along OSM where it follows an OSM road, else cut (a hand-drawn
-        road is never lengthened)."""
+        """A side road traced again to length_m along OSM, with every branch it forks into on the way (they replace
+        the side roads of the same junction going the same way); a hand-drawn road is only cut."""
         st = self.stage(key)
         if not 1 <= float(length_m) <= 2000:
             raise TraceError("a side road's length is 1 to 2000 m")
         a = self._analysis_of(st)
         with self._lock:
-            roads = self._current_side(st, a)
-            n, c = roads[int(index)]
-            roads[int(index)] = (n, _retrace(a, c, float(length_m)) or c)
+            roads, _ = _regrow(a, self._current_side(st, a), int(index), float(length_m))
             self._side[st.label] = roads
             self._side_auto.discard(st.label)
 
@@ -747,6 +748,49 @@ def _retrace(a: RouteAnalysis, coords, length_m: float):
     cut = xy[k - 1] + (xy[k] - xy[k - 1]) * ((length_m - s[k - 1]) / max(seg[k - 1], 1e-9))
     lon, lat = a.inv.transform(*np.vstack([xy[:k], cut]).T)
     return [(float(x), float(y)) for x, y in zip(lon, lat)]
+
+
+def _regrow(a: RouteAnalysis, roads: list, i: int, length_m: float) -> tuple[list, int]:
+    """roads with road i grown or cut to length_m along OSM: every branch from its junction going its way (OSM's
+    side roads there, at that length), in place of it and of the others of that junction going that way. A user's
+    surface on road i goes to all of them. A road with no OSM road under it is cut (never lengthened). Returns the
+    roads and the index after the ones put in."""
+    from .core.trace import split_surface
+    from .process.junctions import find_side_roads
+
+    name, coords = roads[i]
+    xy = np.column_stack(a.t.transform(*np.array(coords, dtype=float).T))
+    d = xy[1] - xy[0]
+
+    def same_way(c: np.ndarray) -> bool:
+        e = c[1] - c[0]
+        cos = float(d @ e) / max(float(np.linalg.norm(d) * np.linalg.norm(e)), 1e-9)
+        return bool(np.hypot(*(c[0] - xy[0])) <= 3.0 and cos > 0.9)
+
+    found = [
+        r
+        for r in find_side_roads(a.features, np.array(a.plan.path, dtype=float), stub_m=length_m)
+        if r["enabled"] and same_way(np.array(r["coords"], dtype=float))
+    ]
+    if not found:
+        out = list(roads)
+        out[i] = (name, _retrace(a, coords, length_m) or coords)
+        return out, i + 1
+    _, surface = split_surface(name)
+    grown = []
+    for r in found:
+        lon, lat = a.inv.transform(*np.array(r["coords"], dtype=float).T)
+        grown.append(
+            (f"{r['name'] or r['highway']} {surface or r['acr_surface']}", list(zip(lon.tolist(), lat.tolist())))
+        )
+    keep = [
+        (k, road)
+        for k, road in enumerate(roads)
+        if k != i and not same_way(np.column_stack(a.t.transform(*np.array(road[1], dtype=float).T)))
+    ]
+    before = [road for k, road in keep if k < i]
+    after = [road for k, road in keep if k > i]
+    return before + grown + after, len(before) + len(grown)
 
 
 def _same_branch(a: np.ndarray, b: np.ndarray, tol: float = 3.0) -> bool:
