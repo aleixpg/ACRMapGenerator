@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 3: while the calls play on the map the car stays in the middle and the map slides under it, smoothly (the
+  car moves between the line's points; a move's end only every 0.3 s). Linked corners sit side by side in their card
+  ("4R into 3L and 5R").
 - App step 3, Map: while the calls play, their cards stack bottom right (the one just passed, the one being read,
   the next two), as Drive's; a right-click opens one. The voice list is in the map's player too, the same as Drive's.
 - App step 3: the calls play on the map too (Space or the play button): a car marker goes along the road at the speed of

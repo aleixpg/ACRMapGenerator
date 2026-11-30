@@ -796,8 +796,11 @@ notes.playAt = function (m) {
 notes.playDraw = function () {
   const v = notes.view,
     P = notes.play;
-  const i = Math.min(v.line.length - 1, Math.round(P.m / 4));
-  const at = ll(v.line[i]);
+  // between the line's points (4 m apart): the car moves a little every frame, not 4 m at a time
+  const i = Math.max(0, Math.min(v.line.length - 2, Math.floor(P.m / 4)));
+  const t = Math.max(0, Math.min(1, P.m / 4 - i));
+  const [a, b] = [v.line[i], v.line[i + 1]];
+  const at = L.latLng(a[1] + (b[1] - a[1]) * t, a[0] + (b[0] - a[0]) * t);
   if (!P.marker) P.marker = L.circleMarker(at, { radius: 8, color: "#fff", weight: 3, fillColor: "#ff3b3b", fillOpacity: 1, interactive: false }).addTo(notes.layer);
   else P.marker.setLatLng(at);
   if (P.on) notes.playFollow(at);
@@ -805,18 +808,20 @@ notes.playDraw = function () {
   $("np-km").textContent = `${((P.m - v.start_m) / 1000).toFixed(2)} km${P.on ? ` · ${Math.round(P.v * 3.6)} km/h` : ""}`;
   notes.playCards();
 };
-// the map follows the car without moving every frame (each move redraws every line on it): when the car leaves the
-// middle of the view, one smooth glide puts it back in the middle
+// the car stays in the middle and the map slides under it, a little every frame. The end of a move (tiles, the lines'
+// drawing area) is done only every 0.3 s: each one every frame is what made it stutter
 notes.playFollow = function (at) {
   const P = notes.play;
-  if (P.gliding) return;
-  const size = map.getSize(),
-    p = map.latLngToContainerPoint(at);
-  const inner = 0.3; // the middle 40 % of the view, each way
-  if (Math.abs(p.x - size.x / 2) < size.x * (0.5 - inner) && Math.abs(p.y - size.y / 2) < size.y * (0.5 - inner)) return;
-  P.gliding = true;
-  map.once("moveend", () => (P.gliding = false));
-  map.panTo(at, { animate: true, duration: 0.8, easeLinearity: 1 });
+  const off = map.latLngToContainerPoint(at).subtract(map.getSize().divideBy(2));
+  if (Math.abs(off.x) > 0.2 || Math.abs(off.y) > 0.2) {
+    map._rawPanBy(off);
+    map.fire("move");
+  }
+  const now = performance.now();
+  if (now - (P.moveEnd || 0) > 300) {
+    P.moveEnd = now;
+    map.fire("moveend");
+  }
 };
 notes.playToggle = function (on = !notes.play.on) {
   const v = notes.view,
@@ -826,6 +831,7 @@ notes.playToggle = function (on = !notes.play.on) {
   $("np-play").innerHTML = NP_ICONS[on ? "pause" : "play"];
   if (!on) {
     if (window.viewer3d) window.viewer3d.hush();
+    map.fire("moveend"); // the last move ends
     return notes.playDraw();
   }
   if (!P.profile || P.view !== v) [P.profile, P.groups, P.view] = [npProfile(v.line), npGroups(v), v];

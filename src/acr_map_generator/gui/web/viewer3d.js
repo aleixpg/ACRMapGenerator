@@ -804,17 +804,22 @@ function makeCard(calls) {
   };
   const first = g.xs.find((x) => x.c.kind === "corner");
   if (first) card.oncontextmenu = open(first.c);
-  g.xs.forEach(({ c }, i) => {
+  // the corners side by side, as they are read ("4R into 3L and 5R"); a distance or the finish under them
+  const row = el("div", { className: "v3-row" });
+  card.append(row);
+  g.xs.forEach(({ c }) => {
     if (c.kind === "corner") {
-      if (c.link) card.append(el("div", { className: "v3-words", textContent: c.link }));
-      if (c.pre && c.pre.length) card.append(el("div", { className: "v3-words pre", textContent: c.pre.map(words).join(" · ") }));
+      if (c.link) row.append(el("div", { className: "v3-link", textContent: c.link }));
+      const seg = el("div", { className: "v3-seg" });
+      if (c.pre && c.pre.length) seg.append(el("div", { className: "v3-words pre", textContent: c.pre.map(words).join(" · ") }));
       const a = el("div", { className: "v3-call" });
       a.style.color = SEV_COLORS[c.severity] || "#fff";
       a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), el("b", { textContent: sevText(c) }));
       a.oncontextmenu = open(c);
-      card.append(a);
+      seg.append(a);
       const extra = [...modsAfter(c).map((m) => m[1]), ...[...turnWords(c), ...restWords(c)].map(words)];
-      if (extra.length) card.append(el("div", { className: "v3-words", textContent: extra.join(" · ") }));
+      if (extra.length) seg.append(el("div", { className: "v3-words", textContent: extra.join(" · ") }));
+      row.append(seg);
     } else if (c.kind === "distance") card.append(el("div", { className: "v3-dist", textContent: `${c.distance_call_m}` }));
     else card.append(el("div", { className: "v3-dist", textContent: "FINISH" }));
   });
