@@ -357,3 +357,34 @@ def test_every_grade_is_listed_once_in_order():
     from acr_map_generator.core.pacenote_words import GRADE_ORDER, GRADES
 
     assert sorted(GRADE_ORDER) == sorted(GRADES) and GRADE_ORDER[:3] == ("flat", "kink", "6")
+
+
+def test_a_call_of_words_alone_has_no_corner():
+    from acr_map_generator.core.stage import PacenoteEdit
+    from acr_map_generator.export.pacenotes import call_label, link_words, make_pacenotes
+
+    e = PacenoteEdit.model_validate({"at": [3.0, 44.0], "add": True, "extras": ["Caution", "Jump"]})
+    assert e.severity is None and e.extras == ["Caution", "Jump"]
+    with pytest.raises(ValueError):
+        PacenoteEdit.model_validate({"at": [3.0, 44.0], "add": True})  # neither a corner nor words
+    plan, s = _bend_road()
+    pn = make_pacenotes(
+        plan, s, 0.0, s[-1], 0.0, edits=[{"xy": (200.0, 0.0), "add": True, "extras": ["Caution", "Jump"]}]
+    )
+    note = [t for t in pn["tokens"] if t["kind"] == "note"]
+    assert len(note) == 1 and "severity" not in note[0] and "direction" not in note[0]
+    assert note[0]["pre"] == ["Caution"] and note[0]["extras"] == ["Jump"] and note[0]["added"]
+    assert (
+        abs(note[0]["corner_start_m"] - 196.0) <= 2.0 and len([t for t in pn["tokens"] if t["kind"] == "corner"]) == 1
+    )
+    assert call_label(note[0]) == "Caution Jump"
+    # linked to a corner in its call: "caution, jump, into 6R"
+    pn = make_pacenotes(
+        plan, s, 0.0, s[-1], 0.0,
+        edits=[{"xy": (200.0, 0.0), "add": True, "extras": ["Jump"], "link_next": "into"},
+               {"xy": (210.0, 0.0), "add": True, "severity": "6", "direction": "right"}],
+    )  # fmt: skip
+    link_words(pn["tokens"])
+    first = [t for t in pn["tokens"] if t["kind"] in ("note", "corner")][:2]
+    assert [t["kind"] for t in first] == ["note", "corner"] and first[0]["call"] == first[1]["call"]
+    assert first[1]["link"] == "into"

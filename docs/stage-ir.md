@@ -121,7 +121,7 @@ Ignored by the build (kept for our own use): `structures`, `links`, `validation`
 |---|---|
 | `call`, `subcall` | ordering: `call` increases along the route, `subcall` orders the parts of one call (from 1) |
 | `gate_distance` | where the call is read, on the **`gates[].distance` scale** (not from the start line), typically 50–150 m before the corner |
-| `kind` | `corner`, `distance` or `finish` |
+| `kind` | `corner`, `note`, `distance` or `finish`. A `note` is words alone with no corner (`pre` / `extras`, e.g. "caution, jump", "keep middle"), added by hand; it has the span fields and may carry a `link`, but no `direction`, `severity` or `modifiers`. Not mapped by the builder yet |
 | `direction`, `severity` | corners: `left` / `right`; `"6"` (fastest) … `"1"`, `"square"`, `"hairpin"` |
 | `distance_call_m` | distances: the spoken distance (20 / 30 become "And", 40+ become DistNN) |
 | `pre` | corners, optional: words the co-driver says before the corner (`Caution`, `Brake`, `HeavyBrake`, `Handbrake`, as in the game's own stages); `extras` then holds the words after it, the corner's shape first. Not mapped by the builder yet |

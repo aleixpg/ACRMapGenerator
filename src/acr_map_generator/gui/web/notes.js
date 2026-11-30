@@ -46,6 +46,8 @@ const cutLabel = (c) => {
 // as the game says it: the warnings before the corner (pre), its shape after it, then the cut, then the other words
 // all the words of a corner, as chosen: the edit's own list, else the call's (said before it, and after it)
 const wordsOf = (c, mine) => (mine ? [...(mine.extras || [])] : [...(c.pre || []), ...(c.extras || [])]);
+// a place on the road with a call: a corner, or words alone with no corner (kind "note": "caution, jump")
+const isSpot = (c) => c.kind === "corner" || c.kind === "note";
 const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words.TurnDetails || []).includes(w));
 // --- the written note style (the list, the map's labels): as crews write pace notes, e.g. a club rally's book
 // (6 fastest) and the game's own visual notes (Steam guide): "ᴸᵍ4R → !SqL + 2L<" with landmarks above (@Gate) and the
@@ -73,8 +75,13 @@ const noteWord = (w) => {
   if (NOTE_THING[w]) return sup(NOTE_THING[w]);
   return sup(wordLabel(w));
 };
+const flat = (html) => html.replace(/<\/?(sup|sub)>/g, "");
+// words alone (no corner) in the notation, on the line: "! Jmp", "KpM"
+const noteOnly = (c) =>
+  flat([...(c.pre || []).map((w) => (w === "Caution" ? "!" : wordLabel(w))).map(esc), ...(c.extras || []).map(noteWord)].join(" "));
 // one corner in the note style, as HTML
 const noteHTML = (c) => {
+  if (c.kind === "note") return noteOnly(c);
   if (c.kind === "distance") return esc(String(c.distance_call_m));
   if (c.kind !== "corner") return "Finish";
   const g = grades()[c.severity];
@@ -102,19 +109,22 @@ const noteChange = (c) => {
 // the cards: the corner's change right beside it (HPL<, 6L>5), as the game puts its badge by the tile
 const NOTE_CARD = {
   link: (c) => (c.link === "into" ? "→" : "+"),
-  pre: (c) => (c.pre || []).map((w) => NOTE_PRE[w] || sup(wordLabel(w))).join(""),
+  // the words before and after sit on lines of their own on a card: plain, not raised or lowered as on the line
+  pre: (c) => flat((c.pre || []).map((w) => NOTE_PRE[w] || esc(wordLabel(w))).join(" ")),
   grade: (c) => {
     const len = lengthOf(c) ? sup(NOTE_LENGTH[lengthOf(c)] || "") : "";
     const pm = { plus: sup("+"), minus: sup("−") }[pmOf(c)] || "";
     const side = hasSide(c.severity) ? (c.direction === "left" ? "L" : "R") : "";
     return `${len}${esc((NOTE_GRADE[c.severity] || c.severity) + side)}${pm}${noteChange(c)}`;
   },
-  post: (c) => [cutLabel(c) ? esc(cutLabel(c)) : "", ...(c.extras || []).map(noteWord)].filter(Boolean).join(" "),
+  words: (c) => noteOnly(c),
+  post: (c) => flat([cutLabel(c) ? esc(cutLabel(c)) : "", ...(c.extras || []).map(noteWord)].filter(Boolean).join(" ")),
 };
 notes.cardFormat = () => window.viewer3d && window.viewer3d.setCardFormat(noteStyle() ? NOTE_CARD : null);
 // spelled out (for newcomers): the call as the co-driver says it, "caution, four right minus, long, into square left,
 // don't cut, over crest, and five right, 100 m"
 const spokenCorner = (c) => {
+  if (c.kind === "note") return [...(c.pre || []), ...(c.extras || [])].map((w) => wordLabel(w).toLowerCase()).join(", ");
   if (c.kind === "distance") return `${c.distance_call_m} m`;
   if (c.kind !== "corner") return "finish";
   const g = grades()[c.severity];
@@ -132,9 +142,11 @@ const spokenLine = (cs) => cs.map((c, i) => (i ? (c.link ? `, ${c.link} ` : ", "
 const callText = (c) =>
   c.kind === "corner"
     ? [...(c.pre || []), gradeSide(c), ...modLabels(c), ...(c.extras || []).filter(isTurnWord), ...(c.extras || []).filter((w) => !isTurnWord(w))].filter(Boolean).join(" ")
-    : c.kind === "distance"
-      ? `→ ${c.distance_call_m} m`
-      : "finish";
+    : c.kind === "note"
+      ? [...(c.pre || []), ...(c.extras || [])].map(wordLabel).join(" ")
+      : c.kind === "distance"
+        ? `→ ${c.distance_call_m} m`
+        : "finish";
 
 notes.enter = function () {
   for (const id of ["tools-view", "tools-edit"]) {
@@ -323,12 +335,16 @@ notes.draw = function () {
     L.marker(ll(p), { icon: L.divIcon({ className: "note-tf", html: t, iconSize: [18, 18] }), interactive: false }).addTo(notes.layer);
   }
   const corners = v.calls.filter((c) => c.kind === "corner");
-  for (const c of corners) {
+  for (const c of v.calls.filter(isSpot)) {
     const color = SEV_COLORS[c.severity] || "#90a4ae";
     L.polyline(c.coords.map(ll), { color: "#1d2228", weight: 11, opacity: 0.8, interactive: false }).addTo(notes.layer);
     const seg = L.polyline(c.coords.map(ll), { color, weight: 7, opacity: 1 }).addTo(notes.layer);
     const more = (c.extras && c.extras.length) || (c.pre && c.pre.length) ? " …" : "";
-    const short = noteStyle()
+    const short = c.kind === "note"
+      ? noteStyle()
+        ? noteOnly(c)
+        : esc(callText(c))
+      : noteStyle()
       ? `${(c.pre || []).includes("Caution") ? "!" : ""}${lengthOf(c) ? sup(NOTE_LENGTH[lengthOf(c)] || "") : ""}${esc((NOTE_GRADE[c.severity] || c.severity) + (hasSide(c.severity) ? (c.direction === "left" ? "L" : "R") : ""))}${{ plus: sup("+"), minus: sup("−") }[pmOf(c)] || ""}${changeOf(c) ? NOTE_CHANGE[changeOf(c)] || ">" + (changeOf(c).match(/\d/) || [""])[0] : ""}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + esc(cutLabel(c)) : ""}${more}`
       : `${gradeSide(c)}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + cutLabel(c) : ""}${more}`;
     const mark = L.marker(ll(c.mid), {
@@ -337,7 +353,7 @@ notes.draw = function () {
     }).addTo(notes.layer);
     mark.on("dragend", () => notes.move(c, notes.snap(mark.getLatLng())));
     for (const x of [seg, mark]) {
-      x.bindTooltip(`call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}: ${callText(c)} · ${c.angle}°${c.edited ? " · changed by hand" : ""} · drag the label to move it`, { sticky: true });
+      x.bindTooltip(`call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}: ${callText(c)}${c.kind === "note" ? " (words, no corner)" : ` · ${c.angle}°`}${c.edited ? " · changed by hand" : ""} · drag the label to move it`, { sticky: true });
       x.on("click", (e) => {
         L.DomEvent.stop(e);
         notes.editPopup(c);
@@ -374,7 +390,7 @@ notes.draw = function () {
     ...rows.map((row) => {
       if (!Array.isArray(row)) return row;
       const [n, cs] = row;
-      const first = cs.find((c) => c.kind === "corner");
+      const first = cs.find(isSpot);
       const li = el(
         "li",
         { className: cs.some((c) => c.edited) ? "edited" : "" },
@@ -468,8 +484,10 @@ notes.undoLast = async function () {
 };
 
 // the grade: the corners, then the special ones (more than one bend in one call)
-function sevSelect(value) {
+function sevSelect(value, wordsOnly = false) {
   const s = el("select", { title: "Grade (the game's corners)" });
+  // an added call may be words alone, no corner ("caution, jump", "keep middle")
+  if (wordsOnly) s.append(el("option", { value: "", textContent: "words only (no corner)", selected: !value }));
   const special = (notes.view && notes.view.special_grades) || [];
   const corners = el("optgroup", { label: "corner" }),
     more = el("optgroup", { label: "special" });
@@ -524,7 +542,8 @@ function cutSelect(value) {
 notes.editBox = function (c, close, reopen) {
   const v = notes.view;
   const mine = c.edit_index != null ? v.edits.find((e) => e.index === c.edit_index) : null;
-  const sev = sevSelect(c.severity),
+  if (c.kind === "note") return notes.wordsBox(c, mine, close, reopen);
+  const sev = sevSelect(c.severity, !!c.added),
     dir = dirSelect(c.direction, c.severity),
     pm = pmSelect(pmOf(c)),
     len = lengthSelect(mine ? mine.length : lengthOf(c)),
@@ -537,7 +556,18 @@ notes.editBox = function (c, close, reopen) {
     await notes.setEdits([...rest, ed]);
     if (keep && reopen) reopen();
   };
-  sev.onchange = () => change(hasSide(sev.value) ? { severity: sev.value, direction: dir.side } : { severity: sev.value, direction: null });
+  sev.onchange = () =>
+    change(
+      !sev.value // words only: the corner's own choices go
+        ? { severity: null, direction: null, plus_minus: null, length: null, change: null, cut: null }
+        : hasSide(sev.value)
+          ? { severity: sev.value, direction: dir.side }
+          : { severity: sev.value, direction: null }
+    );
+  if (c.added && !wordsOf(c, mine).length) {
+    const o = [...sev.options].find((x) => x.value === "");
+    if (o) [o.disabled, o.title] = [true, "Add a word first: a call of words alone needs one"];
+  }
   dir.onchange = () => change({ direction: dir.value });
   pm.onchange = () => change({ plus_minus: pm.value || null });
   len.onchange = () => change({ length: len.value || null });
@@ -577,12 +607,42 @@ notes.editBox = function (c, close, reopen) {
   );
 };
 
+// the box of a call of words alone (no corner): its words, made a corner instead, how the next follows, remove
+notes.wordsBox = function (c, mine, close, reopen) {
+  const v = notes.view;
+  const change = async (patch, keep = false) => {
+    close();
+    await notes.setEdits([...v.edits.filter((e) => e.index !== mine.index), { ...mine, ...patch }]);
+    if (keep && reopen) reopen();
+  };
+  const sev = sevSelect("", true);
+  sev.onchange = () => sev.value && change({ severity: sev.value, ...(hasSide(sev.value) ? { direction: "left" } : {}) });
+  const next = el("select", { title: "How the next corner follows these words: in the same call (into / and), or a call of its own" });
+  for (const [val, text] of [["", "next: auto"], ["into", "→ into next"], ["and", "→ and next"], ["none", "next: own call"]]) next.append(el("option", { value: val, textContent: text, selected: val === (mine.link_next || "") }));
+  next.onchange = () => change({ link_next: next.value || null });
+  // the last word cannot go (a call of words alone needs one): Remove takes the call away
+  const words = wordsPicker(wordsOf(c, mine), (extras) => (extras.length ? change({ extras }, true) : null), "no words");
+  const remove = el("button", { className: "danger", textContent: "Remove this call" });
+  remove.onclick = () => {
+    close();
+    notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
+  };
+  return el(
+    "div",
+    { className: "note-popup" },
+    el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · words alone, no corner · added by hand` }),
+    el("div", { className: "row" }, sev, next),
+    words,
+    el("div", { className: "row" }, remove)
+  );
+};
+
 // the corner nearest a point [lon, lat] (after a change the calls are new objects)
 notes.cornerAt = function (at) {
   let best = null,
     bd = Infinity;
   for (const c of (notes.view && notes.view.calls) || []) {
-    if (c.kind !== "corner") continue;
+    if (!isSpot(c)) continue;
     const d = (c.mid[0] - at[0]) ** 2 + (c.mid[1] - at[1]) ** 2;
     if (d < bd) [bd, best] = [d, c];
   }
@@ -634,7 +694,7 @@ notes.move = function (c, latlng) {
 const WORD_TABS = { Warnings: "Warnings", TurnDetails: "Turn", RoadDetails: "Road", Landmarks: "Landmarks", Directions: "Go" };
 let wordTab = "Warnings"; // the tab last used
 const wordLabel = (w) => w.replace(/([a-z])([A-Z0-9])/g, "$1 $2");
-function wordsPicker(chosen, onChange) {
+function wordsPicker(chosen, onChange, none = "no words after the corner") {
   const words = (notes.view && notes.view.words) || {};
   const picked = el(
     "div",
@@ -645,7 +705,7 @@ function wordsPicker(chosen, onChange) {
           x.onclick = () => onChange(chosen.filter((_, j) => j !== i));
           return x;
         })
-      : [el("span", { className: "muted", textContent: "no words after the corner" })])
+      : [el("span", { className: "muted", textContent: none })])
   );
   const filter = el("input", { type: "search", placeholder: "find a word…", className: "word-filter" });
   const tabs = el("div", { className: "word-tabs" });
@@ -684,12 +744,24 @@ notes.addBox = async function (lonlat, close) {
   try {
     g = await api("pacenote_guess", state.stage.label, lonlat);
   } catch (_) {}
-  const sev = sevSelect(g.severity || "4"),
+  const sev = sevSelect(g.severity || "4", true),
     dir = dirSelect(g.direction || "left", g.severity || "4");
-  sev.onchange = () => dir.sideless(!hasSide(sev.value));
   const add = el("button", { className: "primary", textContent: "Add the call" });
+  // words only: the words chosen here (at least one)
+  let chosen = [];
+  const pick = el("div");
+  const drawPick = () => {
+    pick.replaceChildren(sev.value ? "" : wordsPicker(chosen, (ws) => ((chosen = ws), drawPick()), "pick the words: caution, jump, keep middle…"));
+    add.disabled = !sev.value && !chosen.length;
+  };
+  sev.onchange = () => {
+    dir.hidden = !sev.value;
+    if (sev.value) dir.sideless(!hasSide(sev.value));
+    drawPick();
+  };
   add.onclick = () => {
     close();
+    if (!sev.value) return notes.setEdits([...notes.view.edits, { at: lonlat, add: true, extras: chosen }]);
     const side = hasSide(sev.value) ? { direction: dir.side } : {};
     notes.setEdits([...notes.view.edits, { at: lonlat, add: true, severity: sev.value, ...side }]);
   };
@@ -709,7 +781,8 @@ notes.addBox = async function (lonlat, close) {
     { className: "note-popup" },
     back ? el("div", { className: "row" }, back) : "",
     el("div", { className: "muted", textContent: `A call here, where none was found (its corner: 10 m either side)${g.direction ? ` · the road turns ${g.angle}° ${g.direction} here, radius ${g.min_radius_m} m` : ""}` }),
-    el("div", { className: "row" }, sev, dir, add)
+    el("div", { className: "row" }, sev, dir, add),
+    pick
   );
 };
 
@@ -770,7 +843,7 @@ notes.timeline = function () {
   }
   // the calls: a bar in its grade's colour over each corner, at the top; distances as a thin tick
   for (const c of v.calls) {
-    if (c.kind === "corner" && c.s0_m != null) {
+    if (isSpot(c) && c.s0_m != null) {
       const r = add("rect", { x: x(c.s0_m), y: 4, width: Math.max(2, x(c.s1_m) - x(c.s0_m)), height: 12, rx: 2, fill: SEV_COLORS[c.severity] || "#90a4ae" });
       const t = document.createElementNS(ns, "title");
       t.textContent = `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}: ${callText(c)}`;
@@ -978,7 +1051,7 @@ notes.playCards = function () {
     const items = [];
     let last = null;
     for (const c of g.cs) {
-      if (c.kind === "corner") items.push((last = { calls: [c], at: c.s0_m ?? c.gate_distance }));
+      if (isSpot(c)) items.push((last = { calls: [c], at: c.s0_m ?? c.gate_distance }));
       else if (last) last.calls.push(c);
       else items.push((last = { calls: [c], at: c.gate_distance }));
     }

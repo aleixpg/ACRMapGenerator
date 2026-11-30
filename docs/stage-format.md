@@ -257,7 +257,7 @@ is there.
 | `cut` | `dont_cut` (DC), `cut`, `small_cut`, `big_cut`, `cut_in`. Earlier files' `dont_cut: true` reads as `cut: "dont_cut"` |
 | `extras` | more of the game's co-driver words after the corner, in order: rows of its `DT_PacenoteTokens_EA` (`Caution`, `Tightens`, `OverCrest`, `AtJunction`, `OnGravel`, ...; list in `src/acr_map_generator/core/pacenote_words.py`) |
 | `delete` | no call here |
-| `add` | a call where none was found (needs `severity` and `direction`; its corner spans 10 m either side) |
+| `add` | a call where none was found: a corner (`severity`, and `direction` when the grade has a side; it spans 10 m either side), or words alone with no `severity` (`extras` needed; it spans 4 m either side) |
 
 A call moved in the app is a `delete` where it was found and an `add` where it was dropped. **Named versions** sit next
 to it as `stages/<id>.pacenotes.<name>.json` (same format, plus `"name"`). In the app, each change goes to a temporary

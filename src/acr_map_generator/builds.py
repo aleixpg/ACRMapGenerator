@@ -776,7 +776,7 @@ def pacenote_view(stage_id: str) -> dict:
         c = {k: v for k, v in tok.items() if k not in ("corner_start_gate", "corner_end_gate")}
         c["read"] = ll(tok["gate_distance"])[0]
         c["read_xz"] = (xz(tok["gate_distance"]) or [None])[0]
-        if tok["kind"] == "corner":
+        if tok["kind"] in ("corner", "note"):  # a note: words alone, at its place
             a, b = start + tok["corner_start_m"], start + tok["corner_end_m"]
             span = np.linspace(a, b, max(2, int((b - a) / 2) + 1))
             c["coords"] = ll(span)
@@ -842,7 +842,9 @@ def stage_for_kml(stage_id: str, name: str) -> dict | None:
     if not v.get("built") or v.get("error"):
         return None
     calls = [
-        {"label": call_label(c), "at": c["mid"], "severity": c["severity"]} for c in v["calls"] if c["kind"] == "corner"
+        {"label": call_label(c), "at": c["mid"], "severity": c.get("severity")}
+        for c in v["calls"]
+        if c["kind"] in ("corner", "note")
     ]
     return {"name": name, "line": v["line"], "start": v["start"], "finish": v["finish"], "calls": calls}
 

@@ -173,7 +173,9 @@ class PacenoteEdit(_Strict):
     link_next: Literal["into", "and", "none"] | None = None
     extras: list[str] = []  # more of the co-driver's words after the corner, in order (core/pacenote_words.py)
     delete: bool = False
-    add: bool = False  # a call where the detection found no corner (needs severity and direction)
+    # a call where the detection found no corner: a corner (severity, and direction when the grade has a side), or
+    # words alone with no corner (no severity, extras: "caution, jump", "keep middle", "over crest")
+    add: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -238,8 +240,10 @@ class PacenoteEdit(_Strict):
     def _added_is_whole(self) -> PacenoteEdit:
         from .pacenote_words import GRADES
 
-        if self.add and (self.severity is None or (GRADES[self.severity][3] and self.direction is None)):
-            raise ValueError("an added call needs its severity and direction")
+        if self.add and self.severity is None and not self.extras:
+            raise ValueError("an added call needs a corner (its severity) or words")
+        if self.add and self.severity is not None and GRADES[self.severity][3] and self.direction is None:
+            raise ValueError("an added corner needs its direction")
         return self
 
     @field_validator("at")

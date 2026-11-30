@@ -60,6 +60,7 @@ MIN_DISTANCE_CALL = 40.0  # m: shorter straights are not called
 FINISH_LEAD = 50.0  # m
 EDIT_SNAP = 15.0  # m: a hand edit applies to the corner whose span is within this of its point (along the road)
 ADDED_HALF = 10.0  # m: an added call's corner spans this either side of its point
+WORDS_HALF = 4.0  # m: an added call of words alone (no corner) spans this either side of its point
 
 
 def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
@@ -160,7 +161,7 @@ def apply_edits(corners: list, t: np.ndarray, p: np.ndarray, edits: list[dict]) 
         k = int(np.argmin(np.hypot(p[:, 0] - x, p[:, 1] - y)))
         se = t[k]
         if e.get("add"):  # a corner the detection missed, ADDED_HALF m either side of the point
-            h = int(round(ADDED_HALF / STEP_M))
+            h = int(round((ADDED_HALF if e.get("severity") else WORDS_HALF) / STEP_M))
             turn = 1.0 if e.get("direction") == "left" else -1.0
             out.append((max(k - h, 0), min(k + h, len(t) - 1), turn, 0.0, e))
             continue
@@ -226,6 +227,25 @@ def make_pacenotes(
             ed = ed or {}
             asked_link = before.get("link_next") if sub > 1 else None
             before = ed
+            if ed.get("add") and not ed.get("severity"):
+                # words alone, no corner ("caution, jump"; "and keep middle"): a "note" token at its place
+                tokens.append(
+                    {
+                        **base,
+                        "subcall": sub,
+                        "kind": "note",
+                        **_words(ed.get("extras") or []),
+                        **({"link": asked_link} if asked_link in ("into", "and") else {}),
+                        "edited": True,
+                        **({"edit_index": ed["index"]} if "index" in ed else {}),
+                        "added": True,
+                        "corner_start_m": round(float(t[i] - start_m), 1),
+                        "corner_end_m": round(float(t[j] - start_m), 1),
+                        "corner_start_gate": gate(t[i]),
+                        "corner_end_gate": gate(t[j]),
+                    }
+                )
+                continue
             tokens.append(
                 {
                     **base,
@@ -312,9 +332,8 @@ def link_words(tokens: list[dict]) -> None:
     limit = into_max_m()
     prev = None
     for tok in tokens:
-        linked = (
-            tok["kind"] == "corner" and prev is not None and prev["call"] == tok["call"] and prev["kind"] == "corner"
-        )
+        spots = ("corner", "note")
+        linked = tok["kind"] in spots and prev is not None and prev["call"] == tok["call"] and prev["kind"] in spots
         if linked and "link" not in tok:  # a link chosen by hand stays
             tok["link"] = "into" if tok["corner_start_m"] - prev["corner_end_m"] < limit else "and"
         prev = tok
@@ -334,6 +353,8 @@ def call_label(tok: dict) -> str:
 
         _, turn, rest = order_words(tok.get("extras", []))
         return " ".join([*tok.get("pre", []), grade_label(tok["severity"], tok["direction"]) + pm, *cut, *turn, *rest])
+    if tok["kind"] == "note":
+        return " ".join([*tok.get("pre", []), *tok.get("extras", [])])
     if tok["kind"] == "distance":
         return str(int(tok["distance_call_m"]))
     return tok["kind"]

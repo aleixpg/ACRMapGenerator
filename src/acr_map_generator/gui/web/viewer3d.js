@@ -587,6 +587,8 @@ const turnWords = (c) => (c.extras || []).filter(isTurn);
 const restWords = (c) => (c.extras || []).filter((w) => !isTurn(w));
 const sevText = (c) => `${gradeOf(c.severity)[0]}${pmOf(c) ? PM[pmOf(c)][0] : ""}`;
 const words = (w) => w.replace(/([a-z])([A-Z0-9])/g, "$1 $2").toLowerCase();
+// a call of words alone (kind "note", no corner): its words in order
+const noteWords = (c) => [...(c.pre || []), ...(c.extras || [])];
 
 // the distance along the drive's line of a point (x, z): its nearest point, or with a hint (the distance it should be
 // near) the nearest within win m of it: at a hairpin the other leg of the road is as near
@@ -644,7 +646,7 @@ function applyNotes() {
   const near = (xz, m) => project(xz, m != null ? m + shift : null);
   for (const c of view.calls) {
     const x = { c, read: c.read_xz ? near(c.read_xz, c.gate_distance) : null };
-    if (c.kind === "corner" && c.coords_xz && c.coords_xz.length) {
+    if ((c.kind === "corner" || c.kind === "note") && c.coords_xz && c.coords_xz.length) {
       x.s0 = near(c.coords_xz[0], c.s0_m);
       x.s1 = near(c.coords_xz[c.coords_xz.length - 1], c.s1_m);
       if (x.s1 < x.s0) [x.s0, x.s1] = [x.s1, x.s0];
@@ -655,7 +657,7 @@ function applyNotes() {
       wide.layers.set(1);
       wide.renderOrder = 5;
       N.group.add(wide);
-      const label = sprite(`${gradeLabel(c)}${cutOf(c) ? " " + cutOf(c)[0] : ""}`, SEV_COLORS[c.severity]);
+      const label = sprite(c.kind === "note" ? noteWords(c).map(words).join(" ") : `${gradeLabel(c)}${cutOf(c) ? " " + cutOf(c)[0] : ""}`, SEV_COLORS[c.severity]);
       label.position.copy(pointAt(x.s0)).add(new THREE.Vector3(0, 3.2, 0));
       label.userData.s = x.s0;
       label.userData.call = c;
@@ -713,6 +715,8 @@ function sprite(text, color) {
   x.fillRect(8, 104, 240, 16);
   x.fillStyle = "#fff";
   x.font = "bold 72px sans-serif";
+  const wide = x.measureText(text).width;
+  if (wide > 224) x.font = `bold ${Math.max(24, Math.floor((72 * 224) / wide))}px sans-serif`; // long words: smaller
   x.textAlign = "center";
   x.textBaseline = "middle";
   x.fillText(text, 128, 58);
@@ -831,7 +835,7 @@ function makeCard(calls) {
     e.stopPropagation();
     if (window.viewer3d.onCall) window.viewer3d.onCall(c);
   };
-  const first = g.xs.find((x) => x.c.kind === "corner");
+  const first = g.xs.find((x) => x.c.kind === "corner" || x.c.kind === "note");
   if (first) card.oncontextmenu = open(first.c);
   // the corners side by side, as they are read ("4R into 3L and 5R"), on three lines: the words before them, the
   // arrows (and into / and between them), the words after them. Whatever words a corner has, the arrows stay in line.
@@ -866,13 +870,26 @@ function makeCard(calls) {
       else a.append(arrow(gradeOf(c.severity)[3] ? c.direction : "right", c.severity), el("b", { textContent: sevText(c) }));
       a.oncontextmenu = open(c);
       put(a, 2);
-      if (f) {
-        const post = f.post(c);
-        if (post) put(el("div", { className: "v3-words note", innerHTML: post }), 3);
-      } else {
-        const extra = [...modsAfter(c).map((m) => m[1]), ...[...turnWords(c), ...restWords(c)].map(words)];
-        if (extra.length) put(el("div", { className: "v3-words", textContent: extra.join(" · ") }), 3);
+      // the words after it (DC, over crest): their line kept even empty too
+      const post = f ? f.post(c) : [...modsAfter(c).map((m) => m[1]), ...[...turnWords(c), ...restWords(c)].map(words)].join(" · ");
+      if (post) put(f ? el("div", { className: "v3-words note", innerHTML: post }) : el("div", { className: "v3-words", textContent: post }), 3);
+      else put(el("div", { className: "v3-words empty", innerHTML: "&nbsp;" }), 3);
+    } else if (c.kind === "note") {
+      // words alone, no corner ("caution, jump"): in the corner's place, between the two empty lines
+      if (c.link && c === g.xs[0].c) {
+        card.classList.add("linked");
+        card.prepend(f ? el("div", { className: "v3-lead-link note", innerHTML: f.link(c) }) : el("div", { className: "v3-lead-link", textContent: c.link }));
+      } else if (c.link) {
+        col++;
+        put(f ? el("div", { className: "v3-link note", innerHTML: f.link(c) }) : el("div", { className: "v3-link", textContent: c.link }), 2);
       }
+      col++;
+      put(el("div", { className: "v3-words pre empty", innerHTML: "&nbsp;" }), 1);
+      const a = el("div", { className: "v3-call words-only" });
+      a.append(f ? el("b", { innerHTML: f.words(c) }) : el("b", { textContent: noteWords(c).map(words).join(", ") }));
+      a.oncontextmenu = open(c);
+      put(a, 2);
+      put(el("div", { className: "v3-words empty", innerHTML: "&nbsp;" }), 3);
     } else if (c.kind === "distance") card.append(el("div", { className: "v3-dist", textContent: `${c.distance_call_m}` }));
     else card.append(el("div", { className: "v3-dist", textContent: "FINISH" }));
   });
@@ -908,6 +925,9 @@ function speak(g) {
       for (const [, spoken, toks] of modsAfter(c)) parts.push(spoken), tokens.push(...toks); // length, change, cut
       parts.push(...turnWords(c).map(words)), tokens.push(...turnWords(c)); // then the rest
       parts.push(...restWords(c).map(words)), tokens.push(...restWords(c));
+    } else if (c.kind === "note") {
+      if (c.link) parts.push(c.link), tokens.push(c.link === "into" ? "Into" : "And");
+      parts.push(...noteWords(c).map(words)), tokens.push(...noteWords(c)); // words alone: "caution, jump"
     } else if (c.kind === "distance") parts.push(`${c.distance_call_m}`), tokens.push(distToken(c.distance_call_m));
     else parts.push("finish"), tokens.push("Finish");
   });
