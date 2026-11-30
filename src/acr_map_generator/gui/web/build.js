@@ -413,17 +413,18 @@ function drawCentre(v) {
   const o = state.stage;
   // the OSM route the build started from, thin, to compare
   const osm = state.matched[o.label];
+  const og = toggleGroup("osm", build.layer);
   if (osm) {
     const changed = v.route_changed;
     // a dark casing under the dashes, so they read on the light map and on the aerial imagery alike
-    L.polyline(osm.map(ll), { color: "#1d2228", weight: changed ? 6 : 5, opacity: 0.75, interactive: false }).addTo(build.layer);
+    L.polyline(osm.map(ll), { color: "#1d2228", weight: changed ? 6 : 5, opacity: 0.75, interactive: false }).addTo(og);
     L.polyline(osm.map(ll), {
       color: changed ? "#4c9aff" : "#ffffff",
       weight: changed ? 3 : 2.5,
       opacity: 1,
       dashArray: changed ? "8 6" : "5 6",
       interactive: false,
-    }).addTo(build.layer);
+    }).addTo(og);
   }
   // the centre line and its bridged spans in their own group: holding Space hides them, the OSM road and the LiDAR
   // suggestion stay to compare with the background (while the line is drawn by hand the group is not shown)
@@ -532,17 +533,12 @@ function drawBuildLegend() {
     el("div", { className: "legend-sep" }),
     suggestionRow("LiDAR suggestion"),
     build.view && build.view.route_changed
-      ? el(
-          "div",
-          { title: "The route as it is now in step 1, edited since the last build: Build to use it" },
-          el("span", { className: "dash", style: "border-color:#4c9aff" }),
-          el("span", { textContent: "route now (edited, not built yet)" })
-        )
-      : el(
-          "div",
-          { title: "The OpenStreetMap road the build started from; the coloured line is where the LiDAR terrain puts the road" },
-          el("span", { className: "dash", style: "border-color:#fff" }),
-          el("span", { textContent: "OpenStreetMap road (the build's guide)" })
+      ? toggleRow("osm", "#4c9aff", "route now (edited, not built yet)", "The route as it is now in step 1, edited since the last build: Build to use it. Click to show or hide it.")
+      : toggleRow(
+          "osm",
+          "#fff",
+          "OpenStreetMap road (the build's guide)",
+          "The OpenStreetMap road the build started from; the coloured line is where the LiDAR terrain puts the road. Click to show or hide it."
         )
   );
   $("legend").hidden = false;
@@ -888,7 +884,8 @@ async function drawPointcloud(v) {
   for (const t of pc.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 0.9, interactive: false }).addTo(g);
   const ln = linesOver(g);
   const osm = state.matched[o.label];
-  if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(ln);
+  const og = toggleGroup("osm", ln);
+  if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
   if (v.built) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
     if (!build.pinEdit) L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("LiDAR centre line", { sticky: true }).addTo(ln);
@@ -901,7 +898,7 @@ async function drawPointcloud(v) {
     el("div", { className: "muted", textContent: "none: under trees, or not read" }),
     el("div", { className: "legend-sep" }),
     sw("#ffd400", "LiDAR centre line"),
-    sw("#fff", "OpenStreetMap road", true),
+    osmRow("OpenStreetMap road"),
     el("div", { className: "muted", textContent: `${s.open_km} km of open road · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
   );
   $("legend").hidden = false;
@@ -1315,9 +1312,10 @@ async function drawTerrain(v) {
   for (const t of hs.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
   const ln = linesOver(g);
   const osm = state.matched[o.label];
+  const og = toggleGroup("osm", ln);
   if (osm) {
-    L.polyline(osm.map(ll), { color: "#1d2228", weight: 5, opacity: 0.6, interactive: false }).addTo(ln);
-    L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(ln);
+    L.polyline(osm.map(ll), { color: "#1d2228", weight: 5, opacity: 0.6, interactive: false }).addTo(og);
+    L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
   }
   drawSuggestion(v, ln);
   if (v.built && !build.pinEdit) {
@@ -1330,7 +1328,7 @@ async function drawTerrain(v) {
     el("div", { className: "muted", textContent: `ground only: trees and buildings removed · ${hs.res} m · ${hs.buffer_m} m either side` }),
     el("div", { className: "legend-sep" }),
     sw("#ffd400", "the road the build uses"),
-    sw("#fff", "OpenStreetMap road", true),
+    osmRow("OpenStreetMap road"),
     suggestionRow("LiDAR suggestion (where the terrain finds the road bed)")
   );
   $("legend").hidden = false;
@@ -1338,33 +1336,33 @@ async function drawTerrain(v) {
 
 // the LiDAR suggestion over the map: where the terrain search finds the road bed (advice; "Use" takes a stretch)
 const SUGGEST_COLOR = "#29b6f6";
-// its own group, so the legend's checkbox shows or hides it without a redraw (view.suggest, kept between runs)
-const suggestion = { group: null, host: null };
 function drawSuggestion(v, g) {
-  suggestion.group = suggestion.host = null;
+  const sg = toggleGroup("suggest", g);
   if (!v || !v.suggestion) return;
   const pts = v.suggestion.lat.map((la, i) => [la, v.suggestion.lon[i]]);
-  const sg = L.layerGroup();
   L.polyline(pts, { color: "#1d2228", weight: 5, opacity: 0.5, interactive: false }).addTo(sg);
   L.polyline(pts, { color: SUGGEST_COLOR, weight: 2.5, dashArray: "6 5", opacity: 1 }).bindTooltip("LiDAR suggestion: where the terrain finds the road bed", { sticky: true }).addTo(sg);
-  suggestion.group = sg;
-  suggestion.host = g;
-  if (view.suggest !== false) sg.addTo(g);
 }
-// the legend row of the LiDAR suggestion, with a checkbox that shows or hides it on the map
-function suggestionRow(text) {
-  const box = el("input", { type: "checkbox", id: "legend-suggest", checked: view.suggest !== false });
+const suggestionRow = (text) => toggleRow("suggest", SUGGEST_COLOR, text, "Show or hide the LiDAR suggestion on the map");
+
+// lines the legend shows or hides with a checkbox, without a redraw: each in its own group; view[key] is kept
+// between runs (suggest: the LiDAR suggestion, osm: the OpenStreetMap road)
+const toggles = { suggest: { group: null, host: null }, osm: { group: null, host: null } };
+function toggleGroup(key, host) {
+  const t = toggles[key];
+  t.group = L.layerGroup();
+  t.host = host;
+  if (view[key] !== false) t.group.addTo(host);
+  return t.group;
+}
+function toggleRow(key, color, text, title) {
+  const box = el("input", { type: "checkbox", id: `legend-${key}`, checked: view[key] !== false });
   box.addEventListener("change", () => {
-    view.suggest = box.checked;
+    view[key] = box.checked;
     saveView();
-    const { group, host } = suggestion;
+    const { group, host } = toggles[key];
     if (group && host) box.checked ? group.addTo(host) : host.removeLayer(group);
   });
-  return el(
-    "label",
-    { className: "legend-toggle", title: "Show or hide the LiDAR suggestion on the map" },
-    box,
-    el("span", { className: "dash", style: `border-color:${SUGGEST_COLOR}` }),
-    el("span", { textContent: text })
-  );
+  return el("label", { className: "legend-toggle", title }, box, el("span", { className: "dash", style: `border-color:${color}` }), el("span", { textContent: text }));
 }
+const osmRow = (text) => toggleRow("osm", "#fff", text, "Show or hide the OpenStreetMap road on the map");
