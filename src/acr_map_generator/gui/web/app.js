@@ -1212,6 +1212,23 @@ function lengthBox(o, i, m) {
   return el("span", { className: "info" }, box, " m");
 }
 
+// +OSM: the side roads OSM has that the list lacks (a branch not followed before), added; the rest kept
+function addOsmButton(o) {
+  const b = el("button", { className: "side-add", textContent: "+OSM", title: "Add the side roads OSM has that are not in the list (every branch, zone lengths); the others stay as they are" });
+  b.onclick = async (e) => {
+    e.stopPropagation();
+    if (state.stage !== o) return setStatus(`Select ${shown(o)} first`);
+    try {
+      const r = await api("add_missing_side_roads", o.label);
+      setStatus(r.added ? `${shown(o)}: ${r.added} side road${r.added > 1 ? "s" : ""} added from OSM (Save writes them)` : `${shown(o)}: no side road missing`);
+      if (r.added) await sideCall("set_side_zones", (state.preview.side_roads && state.preview.side_roads.zones) || []);
+    } catch (err) {
+      reportError(err.message);
+    }
+  };
+  return b;
+}
+
 // the stage's sideRoads folder in the tree: opens like a folder, one item per side road (click: show it on the map;
 // right-click: remove it). Which stages have it open is kept while the tree is redrawn.
 const sideOpen = new Set();
@@ -1225,7 +1242,8 @@ function sideRoadsNode(o) {
     twisty,
     el("span", { className: "icon", textContent: "📁" }),
     el("span", { className: "name", textContent: `sideRoads · ${sr.roads.length}` }),
-    el("span", { className: "info", textContent: sr.source === "file" ? "" : sr.source === "osm" ? "from OSM" : "edited" })
+    el("span", { className: "info", textContent: sr.source === "file" ? "" : sr.source === "osm" ? "from OSM" : "edited" }),
+    addOsmButton(o)
   );
   const toggle = () => {
     li.classList.toggle("collapsed");
@@ -1241,6 +1259,21 @@ function sideRoadsNode(o) {
     toggle();
     const pts = sr.roads.flatMap((r) => r.coords.map(ll));
     if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.1));
+  };
+  // right-click: fill the folder again from OSM (zones kept), after the rules changed or edits went wrong
+  head.title += " · right-click: fill again from OSM";
+  head.oncontextmenu = async (e) => {
+    e.preventDefault();
+    if (state.stage !== o) return setStatus(`Select ${shown(o)} first`);
+    if (!confirm(`Replace the side roads of ${shown(o)} with OSM's? (the zones stay; your edits to the side roads are lost)`)) return;
+    try {
+      const r = await api("refill_side_roads", o.label);
+      sideSel = null;
+      await sideCall("set_side_zones", (state.preview.side_roads && state.preview.side_roads.zones) || []);
+      setStatus(`${shown(o)}: ${r.count} side roads from OSM (Save writes them)`);
+    } catch (err) {
+      reportError(err.message);
+    }
   };
   li.append(head);
   const items = el("ul");

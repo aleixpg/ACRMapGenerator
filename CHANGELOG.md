@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Side roads that meet (a triangle junction, two lanes into one road): the road they share is drawn once and the
+  later one stops where it joins it; a leg that only leads back to the route over covered roads is dropped. Zones
+  set the length when the side roads are found. App step 1: +OSM on the sideRoads folder adds the side roads OSM
+  has that the list lacks; right-click on the folder fills it again from OSM (zones kept) (#20).
 - GUI step 1: the layers menu has the built stage's LiDAR pictures (terrain shaded, vegetation, point cloud) under
   the route, to draw the line and the side roads against them; a stage not built yet says to build it first.
 - Side roads that fork within their length: each branch is followed on to the length (one side road per branch,

@@ -203,10 +203,19 @@ class Session:
         (the side roads go in it)."""
         if st.label in self._side or a.trace.side_roads is not None or not self._in_folder(st.label):
             return
-        from .process.junctions import find_side_roads
+        self._side[st.label] = self._osm_side_roads(st, a)
+        self._side_auto.add(st.label)
+
+    def _osm_side_roads(self, st: FileStage, a: RouteAnalysis) -> list[tuple[str, list[tuple[float, float]]]]:
+        """The side roads OSM has (those a car can use, every branch), to 40 m or their zone's length."""
+        from .process.junctions import STUB_M, find_side_roads
 
         zones = self._zones_of(st.label, a.trace)
-        found = find_side_roads(a.features, np.array(a.plan.path, dtype=float))
+
+        def length(xy) -> float:  # the zone's length at a junction, else STUB_M
+            return (_zone_at(zones, a.inv.transform(*xy)) or STUB_M) if zones else STUB_M
+
+        found = find_side_roads(a.features, np.array(a.plan.path, dtype=float), stub_m=length)
         roads = []
         for r in found:
             if not r["enabled"]:
@@ -214,12 +223,37 @@ class Session:
             lon, lat = a.inv.transform(*np.array(r["coords"], dtype=float).T)
             name = f"{r['name'] or r['highway']} {r['acr_surface']}"  # the surface as the name's last word
             roads.append((name, [(float(x), float(y)) for x, y in zip(lon, lat)]))
-        if zones:
-            roads = [
-                (n, _retrace(a, c, _zone_at(zones, c[0])) or c) if _zone_at(zones, c[0]) else (n, c) for n, c in roads
-            ]
-        self._side[st.label] = roads
-        self._side_auto.add(st.label)
+        return roads
+
+    def refill_side_roads(self, key: str) -> int:
+        """The stage's side roads replaced by OSM's (every branch, roads that meet drawn once, zone lengths; the
+        zones stay). Edits to the side roads are lost. Returns how many there are now."""
+        st = self.stage(key)
+        a = self._analysis_of(st)
+        with self._lock:
+            roads = self._osm_side_roads(st, a)
+            self._side[st.label] = roads
+            self._side_auto.discard(st.label)
+        return len(roads)
+
+    def add_missing_side_roads(self, key: str) -> int:
+        """Add the side roads OSM has that the stage's list lacks (a branch not followed before, one removed by
+        mistake); the others stay as they are. Returns how many were added."""
+        st = self.stage(key)
+        a = self._analysis_of(st)
+        with self._lock:
+            roads = self._current_side(st, a)
+            have = [np.column_stack(a.t.transform(*np.array(c, dtype=float).T)) for _, c in roads]
+            added = 0
+            for n, c in self._osm_side_roads(st, a):
+                xy = np.column_stack(a.t.transform(*np.array(c, dtype=float).T))
+                if not any(_same_branch(xy, h) for h in have):
+                    roads.append((n, c))
+                    have.append(xy)
+                    added += 1
+            self._side[st.label] = roads
+            self._side_auto.discard(st.label)
+        return added
 
     def _analysis_of(self, st: FileStage) -> RouteAnalysis:
         a = next((v for k, v in self._analyses.items() if k[0] == st.stage_id), None)
@@ -713,6 +747,16 @@ def _retrace(a: RouteAnalysis, coords, length_m: float):
     cut = xy[k - 1] + (xy[k] - xy[k - 1]) * ((length_m - s[k - 1]) / max(seg[k - 1], 1e-9))
     lon, lat = a.inv.transform(*np.vstack([xy[:k], cut]).T)
     return [(float(x), float(y)) for x, y in zip(lon, lat)]
+
+
+def _same_branch(a: np.ndarray, b: np.ndarray, tol: float = 3.0) -> bool:
+    """Two side roads (working CRS) from the same junction along the same road: same start, and the shorter one's
+    end on the longer one."""
+    if np.hypot(*(a[0] - b[0])) > tol:
+        return False
+    la, lb = np.hypot(*np.diff(a, axis=0).T).sum(), np.hypot(*np.diff(b, axis=0).T).sum()
+    short, long_ = (a, b) if la <= lb else (b, a)
+    return _to_polyline(short[-1], long_) <= tol and _to_polyline(short[len(short) // 2], long_) <= tol
 
 
 def _to_polyline(p: np.ndarray, line: np.ndarray) -> float:

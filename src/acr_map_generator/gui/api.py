@@ -174,6 +174,18 @@ class Api:
         return {"edited": self._session.edited}
 
     @_safe
+    def refill_side_roads(self, key: str) -> dict:
+        """The stage's side roads replaced by OSM's (zones kept)."""
+        n = self._session.refill_side_roads(key)
+        return {"count": n, "edited": self._session.edited}
+
+    @_safe
+    def add_missing_side_roads(self, key: str) -> dict:
+        """Add the side roads OSM has that the stage's list lacks; the others stay as they are."""
+        n = self._session.add_missing_side_roads(key)
+        return {"added": n, "edited": self._session.edited}
+
+    @_safe
     def set_side_zones(self, key: str, zones: list) -> dict:
         """The stage's side-road zones: [{length_m, coords: [[lon, lat], ...]}]; its side roads follow."""
         self._session.set_side_zones(key, zones)

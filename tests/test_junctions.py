@@ -84,3 +84,18 @@ def test_junctions_block_reads_back():
     assert jc.from_file and jc.side_roads[0].name == 'Chemin "du" Col' and len(jc.side_roads[0].points) == 2
     empty = JunctionsConfig.model_validate(tomllib.loads(junctions_block([]))["junctions"])
     assert empty.from_file and empty.side_roads == []  # an empty folder: no side roads at all
+
+
+def test_a_triangle_junction_becomes_one_road_with_two_legs():
+    # legs from the route at 100 m and 150 m meet at (125, 25); the road goes on north from there
+    features = [
+        way(ROUTE),
+        way([[100.0, 0.0], [125.0, 25.0]]),
+        way([[150.0, 0.0], [125.0, 25.0]]),
+        way([[125.0, 25.0], [125.0, 300.0]], name="Chemin"),
+    ]
+    side = find_side_roads(features, np.array(ROUTE), stub_m=100.0)
+    assert [(r["m"], r["stop"]) for r in side] == [(100.0, "length"), (150.0, "joins")]
+    first, second = side
+    assert first["coords"][1] == [125.0, 25.0] and first["name"] == "Chemin"  # the road on, drawn once
+    assert second["coords"][-1] == [125.0, 25.0]  # the other leg stops where it joins it

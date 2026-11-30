@@ -112,6 +112,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .node.stage .name { font-weight: 600; }
 .node .icon { width: 14px; flex: none; text-align: center; }
 .node .side-surface { flex: none; font-size: 11px; padding: 0 2px; max-width: 110px; }
+.node .side-add { flex: none; font-size: 11px; padding: 0 6px; margin-left: 4px; }
 .node .side-length { width: 52px; font-size: 11px; padding: 0 2px; }
 .leaflet-tooltip.zone-label { background: rgba(29, 34, 40, 0.75); color: #fff; border: none; box-shadow: none; font-size: 11px; padding: 1px 6px; }
 .leaflet-tooltip.zone-label::before { display: none; }

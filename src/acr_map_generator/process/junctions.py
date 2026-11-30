@@ -31,7 +31,7 @@ OFF_BY_DEFAULT = ("path", "bridleway", "footway", "cycleway", "steps")  # found,
 DIR_M = 10.0  # m of road either way that give the directions at a junction
 
 
-def find_side_roads(features: list[dict], guide: np.ndarray, stub_m: float = STUB_M) -> list[dict]:
+def find_side_roads(features: list[dict], guide: np.ndarray, stub_m=STUB_M) -> list[dict]:
     """The side roads along guide (the route's OSM nodes, working CRS): one dict per side road, see the module doc.
     Junctions are numbered in route order; a junction with two side roads (a crossroads) has two entries."""
     adj: dict[tuple, set] = defaultdict(set)
@@ -61,8 +61,9 @@ def find_side_roads(features: list[dict], guide: np.ndarray, stub_m: float = STU
         if not starts:
             continue
         travel = along(min(s[i] + DIR_M, s[-1])) - along(max(s[i] - DIR_M, 0.0))
+        length = stub_m(u) if callable(stub_m) else stub_m  # per junction (a zone), or one for all
         for v in starts:
-            for line, stop, edge in _follow(adj, u, v, on_route, stub_m):
+            for line, stop, edge in _follow(adj, u, v, on_route, length):
                 arr = np.array(line)
                 seg = np.hypot(*np.diff(arr, axis=0).T)
                 ls = np.r_[0, np.cumsum(seg)]
@@ -87,7 +88,39 @@ def find_side_roads(features: list[dict], guide: np.ndarray, stub_m: float = STU
                     }
                 )
         junction += 1
-    return out
+    return _merge_shared(out)
+
+
+def _merge_shared(rows: list[dict]) -> list[dict]:
+    """Side roads that meet (a triangle junction, two lanes into one road): the road they share is kept once, on
+    the first; a later one from another junction stops where it joins it (stop "joins"). A side road that only
+    leads back to the route over roads the others already cover is dropped."""
+    owner: dict[tuple, int] = {}  # an edge (node pair, either way) -> the junction whose side road has it
+
+    def edges(c):
+        k = [_key(*p[:2]) for p in c]
+        return [(a, b) if a <= b else (b, a) for a, b in zip(k, k[1:])]
+
+    kept = []
+    for r in sorted(rows, key=lambda r: r["stop"] == "route"):  # roads back to the route last
+        es = edges(r["coords"])
+        if r["stop"] == "route" and all(e in owner for e in es):
+            continue  # covered by the others
+        cut = next((i for i, e in enumerate(es) if owner.get(e, r["junction"]) != r["junction"]), None)
+        if cut is not None:
+            if cut == 0:
+                continue
+            r = {**r, "coords": r["coords"][: cut + 1], "stop": "joins"}
+            c = np.array(r["coords"])
+            r["length_m"] = round(float(np.hypot(*np.diff(c, axis=0).T).sum()), 1)
+            es = es[:cut]
+            if any(k["junction"] == r["junction"] and edges(k["coords"]) == es for k in kept):
+                continue  # two branches that join the same road at the same place: one is enough
+        for e in es:
+            owner.setdefault(e, r["junction"])
+        kept.append(r)
+    kept.sort(key=lambda r: (r["m"], r["junction"]))
+    return kept
 
 
 def acr_surface(props: dict, gravel: str = "GravelHard") -> str:

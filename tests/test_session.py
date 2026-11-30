@@ -435,3 +435,28 @@ def test_side_road_zones_and_lengths(tmp_path):
     t = pick_trace(read_trace(s.save_kml(tmp_path / "zones.kml")), pick="SS1 Test")
     assert [z.length_m for z in t.side_zones] == [75.0] and len(t.side_zones[0].coords) == 4  # a polygon "75 m"
     assert round(t.side_roads[0].length_m) == 20
+
+
+def test_missing_side_road_branches_are_added_from_osm(tmp_path):
+    kml, roads = _files(tmp_path)
+    fc = json.loads(roads.read_text(encoding="utf-8"))
+    for coords, name in (
+        ([[X0 + 500, Y0], [X0 + 500, Y0 + 15]], "Trunk"),  # a side road that forks 15 m in
+        ([[X0 + 500, Y0 + 15], [X0 + 470, Y0 + 45]], "West"),
+        ([[X0 + 500, Y0 + 15], [X0 + 530, Y0 + 45]], "East"),
+    ):
+        fc["features"].append(
+            {
+                "type": "Feature",
+                "properties": {"highway": "unclassified", "name": name},
+                "geometry": {"type": "LineString", "coordinates": coords},
+            }
+        )
+    roads.write_text(json.dumps(fc), encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+    sr = s.preview("SS1 Test")["side_roads"]["roads"]
+    assert sorted(r["name"] for r in sr) == ["East", "West"]  # both branches, each named after its own road
+    s.set_side_roads("SS1 Test", [r for r in sr if r["name"] == "West"])  # as an older list had it: one branch
+    assert s.add_missing_side_roads("SS1 Test") == 1
+    assert sorted(r["name"] for r in s.preview("SS1 Test")["side_roads"]["roads"]) == ["East", "West"]
+    assert s.add_missing_side_roads("SS1 Test") == 0  # nothing more
