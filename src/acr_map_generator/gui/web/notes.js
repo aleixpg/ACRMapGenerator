@@ -948,31 +948,41 @@ notes.playCards = function () {
   const P = notes.play,
     box = $("np-cards");
   if (!P.groups || P.m == null || !window.viewer3d) return (box.hidden = true);
-  const span = (g) => {
-    const corners = g.cs.filter((c) => c.s0_m != null);
-    return { at: corners.length ? corners[0].s0_m : g.read, end: Math.max(...g.cs.map((c) => c.s1_m ?? c.gate_distance)) };
-  };
-  const all = P.groups.map((g) => ({ g, ...span(g) }));
-  const upcoming = all.filter((x) => x.end > P.m - 2).slice(0, 2); // two ahead: the stack stays on the map
+  // one card per corner (a call's corners each their own, the second with "into" / "and" on it); a distance or the
+  // finish goes on the card before it, or its own card when the call has no corner
+  const all = [];
+  for (const g of P.groups) {
+    let last = null;
+    for (const c of g.cs) {
+      if (c.kind === "corner") {
+        last = { g, calls: [c], at: c.s0_m ?? c.gate_distance, end: c.s1_m ?? c.gate_distance };
+        all.push(last);
+      } else if (last) last.calls.push(c);
+      else all.push((last = { g, calls: [c], at: c.gate_distance, end: c.gate_distance }));
+    }
+  }
+  const upcoming = all.filter((x) => x.end > P.m - 2).slice(0, 3); // three ahead
   const past = all.filter((x) => x.end <= P.m - 2).pop();
   const shown = past ? [past, ...upcoming] : upcoming;
   const key = shown.map((x) => x.at).join(",");
   if (key !== P.cardKey) {
-    // one call passed: the stack slides up by the card that comes in at the bottom
-    const passed = P.cardKey != null && past && P.cardShown && P.cardShown.includes(past.g) && P.cardShown[0] !== past.g;
+    // one corner passed: the stack slides up by the card that comes in at the bottom
+    const passed = P.cardKey != null && past && P.cardShown && P.cardShown.includes(past.at) && P.cardShown[0] !== past.at;
     P.cardKey = key;
-    P.cardShown = shown.map((x) => x.g);
-    box.replaceChildren(...shown.map((x) => window.viewer3d.makeCard(x.g.cs)));
+    P.cardShown = shown.map((x) => x.at);
+    box.replaceChildren(...shown.map((x) => window.viewer3d.makeCard(x.calls)));
     const last = box.lastElementChild;
     if (passed && last) box.animate([{ transform: `translateY(${last.getBoundingClientRect().height + 8}px)` }, { transform: "none" }], { duration: 380, easing: "ease-out" });
   }
   box.hidden = !shown.length;
+  // the call being read: every card of it lit
+  const reading = upcoming.length && P.m >= upcoming[0].g.read ? upcoming[0].g : null;
   [...box.children].forEach((card, i) => {
     const x = shown[i],
       d = x.at - P.m;
     card.classList.toggle("past", x === past);
     card.classList.toggle("next", x === upcoming[0]);
-    card.classList.toggle("now", x !== past && x === upcoming[0] && P.m >= x.g.read);
+    card.classList.toggle("now", x !== past && x.g === reading);
     card.lastChild.textContent = x === past ? "passed" : d > 0 ? `${Math.round(d)} m` : "now";
   });
 };
