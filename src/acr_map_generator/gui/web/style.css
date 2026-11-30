@@ -390,7 +390,9 @@ body.notes-drive #v3-legend { display: none; }
 #notes-switch button + button { border-left: 1px solid var(--line); }
 #notes-switch button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
 body.notes-drive #v3-hud { right: auto; }
-#v3-notes { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: none; }
+/* each card as tall as its calls (not the tallest one's), below the Map / Drive switch; grown cards grow downwards */
+#v3-notes { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); display: flex; align-items: flex-start; gap: 10px; pointer-events: none; }
+#v3-notes .v3-card { transform-origin: top center; }
 #v3-notes[hidden] { display: none; }
 .v3-card { pointer-events: auto; cursor: context-menu; min-width: 84px; background: rgba(20,24,28,.78); color: #fff; border-radius: 10px; padding: 6px 10px 4px;
   display: flex; flex-direction: column; align-items: center; gap: 2px; opacity: .72; transition: opacity .15s, transform .15s; }
