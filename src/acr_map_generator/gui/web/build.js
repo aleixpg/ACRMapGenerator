@@ -344,12 +344,52 @@ async function moveStart(o, p) {
 }
 
 // the stage's placemarks as drawn: all of them before a build; after, the surfaces (the timing shows on the centre
-// line)
-function drawRouteMarks(o, surfacesOnly) {
-  for (const m of o.marks) {
-    if (surfacesOnly && !m.surface) continue;
+// line). After a build (line given: the built centre line) a surface tag can be moved along the road (dragged, it
+// goes to the nearest point of the line) or removed (right-click), as in step 1: into the route (Save writes the
+// KML) and the stage file on the next Update
+function drawRouteMarks(o, surfacesOnly, line = null) {
+  o.marks.forEach((m, i) => {
+    if (surfacesOnly && !m.surface) return;
     const mk = surfacesOnly ? { name: m.surface, surface: m.surface, lat: m.lat, lon: m.lon } : m;
-    mapBadge(mk, null, { title: `${markTitle(m)} (placemark)` }).addTo(build.layer);
+    const movable = surfacesOnly && line;
+    const b = mapBadge(mk, null, {
+      draggable: !!movable,
+      title: `${markTitle(m)} (placemark)${movable ? '<br><span class="muted">drag along the road to move it · right-click to remove it</span>' : ""}`,
+    }).addTo(build.layer);
+    if (!movable) return;
+    b.on("dragend", () => {
+      const k = nearest(line.pts, b.getLatLng());
+      changeSurfaceMark(o, i, { lat: line.L.lat[k], lon: line.L.lon[k], m: line.L.m[k] });
+    });
+    b.on("contextmenu", (e) => {
+      L.DomEvent.preventDefault(e.originalEvent);
+      if (confirm(`Remove the ${m.surface} tag here? (the surface before it goes on)`)) changeSurfaceMark(o, i, null);
+    });
+  });
+}
+
+// a surface tag moved to p (or removed: p null). A tag that is also start / finish... keeps that where it was: only
+// the surface moves (or goes)
+async function changeSurfaceMark(o, i, p) {
+  const before = o.marks.map((m) => ({ name: m.name, lat: m.lat, lon: m.lon }));
+  const ms = before.map((m) => ({ ...m }));
+  const m = o.marks[i];
+  const surfaceName = o.in_folder ? m.surface : `${o.code} ${m.surface}`;
+  if (m.timing) {
+    ms[i].name = o.in_folder ? m.timing : `${o.code} ${m.timing}`; // the timing stays here
+    if (p) ms.push({ name: surfaceName, lat: p.lat, lon: p.lon });
+  } else if (p) Object.assign(ms[i], { lat: p.lat, lon: p.lon });
+  else ms.splice(i, 1);
+  try {
+    await api("set_marks", o.label, ms);
+    (state.undo[o.label] = state.undo[o.label] || []).push({ marks: before });
+    await refreshOutline(o);
+    state.preview = null;
+    await refreshStates();
+    if (state.stage === o) await loadBuilt(o, false);
+    setStatus(`${shown(o)}: ${m.surface} ${p ? `moved to ${km(p.m / 1000)}` : "tag removed"} · Save keeps it in the KML; Update uses it`);
+  } catch (e) {
+    reportError(e.message);
   }
 }
 
@@ -480,7 +520,7 @@ function drawCentre(v) {
   });
   hover.on("mouseout", () => profileCursor(null));
 
-  drawRouteMarks(o, true);
+  drawRouteMarks(o, true, { pts, L: L_ });
   // timing on the centre line
   const t = v.timing || {};
   (t.splits || []).forEach((p, k) => mapBadge({ timing: "split", ...p }, k + 1, { title: `split ${k + 1} · ${km(p.m / 1000)}` }).addTo(build.layer));

@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App step 2: the surface tags can be moved along the built line (drag) or removed (right-click), as in step 1:
+  into the route (Save writes the KML), used by the next Update.
 - App step 2, Surface view: the centre line the build uses, in yellow over the surface; holding Space hides the lines,
   the surface stays.
 - App step 2, drawing the centre line: its two ends can be moved too (the line then starts or ends where they
