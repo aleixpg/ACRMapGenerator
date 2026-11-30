@@ -30,11 +30,11 @@ Each step also has a command-line form, so stages can be made and rebuilt withou
 
 | Step | What it does | State |
 |---|---|---|
-| **1. Route** | Open a route file or draw stages on the map (clicks joined along the roads), set start / splits / finish / stop and surfaces, match to OSM, check, save the KML and write the stage files. Location name, description and author live in the KML. | done on the `feature/gui` branch |
-| **2. Build** | Run the build per stage with progress; show the LiDAR centre line on the map with the road width, slope, low-confidence stretches and where the start really goes; elevation profile. | next |
-| **3. Pacenotes** | The co-driver's calls from the LiDAR centre line on the map: change a corner's grade, add calls only a person knows (caution, jump, over crest), surface calls from the surface changes. Kept in the stage file. | planned |
-| **4. Menu** | Location logo and tile, stage artwork, descriptions and credits ([menu-images.md](menu-images.md)). | planned |
-| **5. Install** | Build the mod with the builder, install it, show what is installed. | planned |
+| **1. Route** | Open a route file or draw stages on the map (clicks joined along the roads), set start / splits / finish / stop, surfaces and side roads, match to OSM, check, save the KML and write the stage files. Location name, description and author live in the KML. | done |
+| **2. Build** | Run the build per stage with progress; LiDAR terrain, canopy, point cloud, surface and Stage IR on the map, a 3D view and the elevation profile; refine the centre line by hand. | done |
+| **3. Pacenotes** | The co-driver's calls computed from the centre line, on the map: change, add or remove calls, words only a person knows (caution, jump, over crest), surface calls; saved under a name; drive the stage top-down or in 3D with the calls. | done |
+| **4. Menu** | Location logo and tile, stage artwork, descriptions and credits ([menu-images.md](menu-images.md)). The build already makes the menu images; no app step yet. | planned |
+| **5. Install** | Build the mod with the builder, install it, show what is installed. For now with the builder's scripts, outside the app. | planned |
 
 Then: a Windows download (zip) on GitHub Releases, so the app runs without installing Python.
 
@@ -57,3 +57,7 @@ Then: a Windows download (zip) on GitHub Releases, so the app runs without insta
 - **Own LiDAR capture** for places without open data, as local data providers
   ([architecture.md](architecture.md#local-and-own-data-planned)).
 - **A shared catalogue** of stages.
+- **The app's stack.** For now the app is Python with a web UI loosely put on top (pywebview), chosen to develop
+  quickly. It needs reworking later: a cleaner UI (a component framework, one map engine for 2D and 3D), and the
+  heavy steps (point cloud, centre line, meshes) in Rust, possibly the whole app in the end (Tauri, keeping the web
+  UI).

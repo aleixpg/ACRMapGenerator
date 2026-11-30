@@ -260,6 +260,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `SnowSweden`, `IceLivigno`, `Concrete`, `Cobblestones`, `Sand`), not just `TarmacSmooth`, `GravelHard`,
   `GravelFine`. One table (`core/surfaces.py`) gives each surface's menu category, co-driver call and IR code;
   the importer, the CLI, the exports and the check view use it.
+- Docs: which surfaces suit a road, from the game's material settings (0.7): `Concrete` is a kerb in the game
+  (short stretches only), `Cobblestones` looks unfinished, the grasses and `Sand` are not a valid track.
 - `import-route --all <file>`: one route file is one location, each folder one stage. Every stage is imported as
   `stages/<location>_<code>.toml`; new stage files get `[location]` from the file's document name (or
   `--location`, `--prefix`, `--country`; France is recognised from the position). Lines without placemarks

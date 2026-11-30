@@ -166,14 +166,18 @@ internal static class Program
     {
         if (o.Positional.Count != 1) return Fail("export needs exactly one package path");
         using var p = Open(o);
-        var json = ExportJson(p, o.Positional[0]);
-        if (o.Out is null) Console.WriteLine(json);
-        else
+        if (o.Out is null)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(o.Out))!);
-            File.WriteAllText(o.Out, json);
-            Console.WriteLine($"{o.Positional[0]} -> {o.Out} ({json.Length / 1024} KiB)");
+            Console.WriteLine(ExportJson(p, o.Positional[0]));
+            return 0;
         }
+        // streamed to the file: a large package (e.g. a stage's baked collision) does not fit in one string
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(o.Out))!);
+        var pkg = p.LoadPackage(o.Positional[0]);
+        using (var sw = new StreamWriter(o.Out))
+        using (var jw = new JsonTextWriter(sw) { Formatting = Formatting.Indented })
+            JsonSerializer.CreateDefault().Serialize(jw, pkg.GetExports());
+        Console.WriteLine($"{o.Positional[0]} -> {o.Out} ({new FileInfo(o.Out).Length / 1024} KiB)");
         return 0;
     }
 

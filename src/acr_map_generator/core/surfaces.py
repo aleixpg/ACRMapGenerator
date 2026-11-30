@@ -2,7 +2,10 @@
 
 Every surface is one of Assetto Corsa Rally's registered physical materials (`PM_Surface<name>`, listed in the game's
 `DA_PhysMaterialsMappingCommon`), named as the game names it. Only the ones a road can be made of are offered: not
-`Kerb`, `Metal` or `Special`. See the wiki page "Surfaces" for which stock stages use which (game version 0.7).
+`Kerb`, `Metal` or `Special`. See the wiki page "Surfaces" for which stock stages use which and each material's
+settings (game version 0.7). Not all of them suit a road: the game's `Concrete` is a kerb (surface type ST_KERB,
+double tyre wear), `Cobblestones` has the snow surface type and little else set, and the grasses and `Sand` have
+`bIsValidTrack = False`.
 
 For each surface:
 - `category`: the game's menu category (Tarmac / Gravel / Snow);

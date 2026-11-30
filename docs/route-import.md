@@ -60,14 +60,17 @@ styles are ignored. Files over 64 MB are refused.
   | `split` | split (none or two) |
   | `finish`, `ff` (`arrivée`) | flying finish |
   | `stop`, `stop control` | stop zone |
-  | `TarmacSmooth`, `Concrete`, `Cobblestones` | tarmac, concrete, cobblestones from here on |
+  | `TarmacSmooth` | tarmac from here on |
   | `GravelHard` | gravel from here on (like Wales) |
   | `GravelFine` | fine gravel from here on (like Greece) |
-  | `Sand`, `Rock`, `Grass`, `GrassGreece`, `GrassWales`, `GrassFinland` | sand, rock, grass from here on |
+  | `Rock` | rock (a gravel-type surface) from here on |
   | `SnowSweden`, `DeepSnowSweden`, `SnowBankSweden`, `DeepSnowLivigno`, `IceLivigno` | snow or ice from here on |
+  | `Concrete`, `Cobblestones` | concrete, cobblestones from here on (see below) |
+  | `Grass`, `GrassGreece`, `GrassWales`, `GrassFinland`, `Sand` | grass, sand from here on (not for a road) |
 
   All 16 are ACR's own surfaces; [stage-format.md](stage-format.md) lists their menu category, co-driver call and
-  which stock stages use them.
+  which stock stages use them. Not every one suits a road: the game treats `Concrete` as a kerb (keep it to short
+  stretches), `Cobblestones` looks unfinished in 0.7, and grass and sand are marked "not a valid track".
 
   Surface names are exactly the stage file's (ACR's physical materials); there are no aliases such as `tarmac` or
   `loose`.
