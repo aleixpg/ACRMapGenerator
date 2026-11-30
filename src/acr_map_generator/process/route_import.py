@@ -339,6 +339,30 @@ def timing_block(timing: dict[str, list[dict]], comment: list[str]) -> str:
     return "".join(out) + "\n"
 
 
+def junctions_block(side_roads: list | None) -> str:
+    """[junctions] from the route file's sideRoads folder, or "" (no such folder: the build finds them in OSM)."""
+    if side_roads is None:
+        return ""
+    out = [
+        "# Side roads from the route file's sideRoads folder (junction to tape): the build uses these, OSM only\n",
+        "# suggests. Edit them in the route file.\n",
+        "[junctions]\n",
+        "from_file = true\n\n",
+    ]
+    from ..core.trace import split_surface
+
+    for sr in side_roads:
+        pts = ", ".join(f"[{lon:.7f}, {lat:.7f}]" for lon, lat in sr.coords)
+        name, surface = split_surface(sr.name)
+        out.append("[[junctions.side_roads]]\n")
+        if name:
+            out.append(f"name = {_toml_str(name)}\n")
+        if surface:
+            out.append(f'surface = "{surface}"\n')
+        out.append(f"points = [{pts}]\n\n")
+    return "".join(out)
+
+
 def source_block(file: str, line: str, note: str, author: dict | None = None) -> str:
     out = ["[source]\n", f"file = {_toml_str(file)}\n"]
     if line:
@@ -1091,6 +1115,7 @@ def stage_text(
         "source": source_block(
             a.trace_file.name, title or a.trace.name, "Route hint only: geometry comes from OSM and LiDAR.", author
         ),
+        "junctions": junctions_block(a.trace.side_roads),
     }
     timing = a.timing()
     if timing:

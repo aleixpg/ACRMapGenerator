@@ -168,6 +168,42 @@ class Api:
         return {"edited": self._session.edited}
 
     @_safe
+    def set_side_roads(self, key: str, roads: list) -> dict:
+        """The stage's side roads as edited on the map: [{name, coords: [[lon, lat], ...]}], junction to tape."""
+        self._session.set_side_roads(key, roads)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def restore_side_roads(self, key: str, roads: list, zones: list) -> dict:
+        """The stage's side roads and zones put back as they were (undo)."""
+        self._session.restore_side_roads(key, roads, zones)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def refill_side_roads(self, key: str) -> dict:
+        """The stage's side roads replaced by OSM's (zones kept)."""
+        n = self._session.refill_side_roads(key)
+        return {"count": n, "edited": self._session.edited}
+
+    @_safe
+    def add_missing_side_roads(self, key: str) -> dict:
+        """Add the side roads OSM has that the stage's list lacks; the others stay as they are."""
+        n = self._session.add_missing_side_roads(key)
+        return {"added": n, "edited": self._session.edited}
+
+    @_safe
+    def set_side_zones(self, key: str, zones: list) -> dict:
+        """The stage's side-road zones: [{length_m, coords: [[lon, lat], ...]}]; its side roads follow."""
+        self._session.set_side_zones(key, zones)
+        return {"edited": self._session.edited}
+
+    @_safe
+    def set_side_road_length(self, key: str, index: int, length_m: float) -> dict:
+        """One side road traced again to length_m (along OSM; a hand-drawn one is only cut)."""
+        self._session.set_side_road_length(key, index, length_m)
+        return {"edited": self._session.edited}
+
+    @_safe
     def set_color(self, key: str, color: str) -> dict:
         """A stage's line colour ("#rrggbb"), written into the KML when saved."""
         self._session.set_color(key, color)
@@ -313,6 +349,7 @@ class Api:
                         else "stale"
                     )
                     row["centreline"] = steps.get("centreline")
+                    row["todo"] = [k for k, v in steps.items() if v not in ("ok", "n/a")]  # what a build would run
                 except Exception as e:  # noqa: BLE001 - a stage file that does not load
                     row["state"], row["error"] = "error", str(e)
             else:
@@ -415,8 +452,25 @@ class Api:
         return v
 
     @_safe
+    def canopy_view(self, key: str) -> dict:
+        """The canopy height (vegetation) along the route, as map overlays (served locally)."""
+        from ..builds import canopy_view
+        from .files import FileServer
+
+        st = self._session.stage(key)
+        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+            return {"stage_id": st.stage_id, "exists": False}
+        v = canopy_view(st.stage_id)
+        if v.get("exists"):
+            if self._files is None:
+                self._files = FileServer()
+            for t in v["tiles"]:
+                t["url"] = self._files.file_url(t.pop("path"))
+        return v
+
+    @_safe
     def pointcloud_view(self, key: str) -> dict:
-        """The point cloud's ground intensity along the open road, as map overlays (served locally)."""
+        """The point cloud's ground intensity along the route, as map overlays (served locally)."""
         from ..builds import pointcloud_view
         from .files import FileServer
 

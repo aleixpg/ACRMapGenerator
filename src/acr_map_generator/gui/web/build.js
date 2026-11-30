@@ -25,8 +25,8 @@ const CONF_BINS = [
 const STEP_ICONS = { ok: "✓", stale: "●", missing: "○", "n/a": "–", running: "", built: "✓", skipped: "✓", failed: "✗" };
 const STATE_TITLES = {
   built: "built and up to date",
-  stale: "built, but the route or the code changed since: build again",
-  changed: "the route or its placemarks were edited since the last build: build again",
+  stale: "built, but something changed since: Update",
+  changed: "the route or its placemarks were edited since the last build: Update",
   none: "not built yet",
   error: "its stage file does not load",
 };
@@ -98,9 +98,10 @@ build.enter = function () {
     if (b) b.style.display = "none";
   }
   $("view-switch").hidden = false;
+  $("route-views").hidden = true;
   layersControl.getContainer().classList.add("step2");
   state.routeStale = true;
-  const step1 = [layers.route, layers.marks, layers.osm, layers.drawn, highlight, lineLayer, measure.layer];
+  const step1 = [layers.route, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, lineLayer, measure.layer];
   build.saved = step1.filter((g) => map.hasLayer(g));
   build.saved.forEach((g) => map.removeLayer(g));
   build.layer.addTo(map);
@@ -121,11 +122,13 @@ build.leave = function () {
   map.removeLayer(build.pinLayer);
   $("view-note").hidden = true;
   $("view-switch").hidden = true;
+  $("route-views").hidden = false;
   if (build.show === "3d") set3d(false);
   layersControl.getContainer().classList.remove("step2");
   map.removeLayer(build.layer);
   build.saved.forEach((g) => g.addTo(map));
   build.saved = [];
+  fillAllLidar(); // the stage may have changed in step 2
   $("build-box").hidden = true;
   $("profile").hidden = true;
   $("legend").hidden = true;
@@ -159,6 +162,7 @@ build.select = async function (o) {
   $("build-title").textContent = shown(o);
   $("build-meta").replaceChildren(el("div", { className: "muted", textContent: `stages/${o.stage_id}.toml` }));
   updateBuildButtons();
+  loadSidePreview(o);
   await loadBuilt(o, true);
 };
 
@@ -184,7 +188,7 @@ function renderBuilt(v, fit) {
     $("build-meta").append(
       el("div", {
         className: "notice",
-        textContent: "The route or its placemarks changed since the last build: Build to use them. The map shows the last build; the blue dashed line is the route now.",
+        textContent: "The route or its placemarks changed since the last build: Update to use them. The map shows the last build; the blue dashed line is the route now.",
       })
     );
   }
@@ -386,6 +390,13 @@ function drawBuilt(v) {
     if (v.built) drawProfile(v);
     return;
   }
+  if (build.show === "canopy") {
+    build.layer.clearLayers();
+    build.cursor = null;
+    drawCanopy(v);
+    if (v.built) drawProfile(v);
+    return;
+  }
   if (build.show === "ir" && build.ir && build.ir.exists) {
     build.layer.clearLayers();
     build.cursor = null;
@@ -452,6 +463,7 @@ function drawCentre(v) {
     }
   }
   drawSuggestion(v, build.layer);
+  drawJunctions(v, build.layer);
   const hover = L.polyline(pts, { weight: 20, opacity: 0 }).addTo(build.layer);
   hover.bindTooltip("", { sticky: true });
   hover.on("mousemove", (e) => {
@@ -532,8 +544,9 @@ function drawBuildLegend() {
     ...bins().map((b) => el("div", {}, el("span", { className: "swatch", style: `background:${b.color}` }), el("span", { textContent: b.label }))),
     el("div", { className: "legend-sep" }),
     suggestionRow("LiDAR suggestion"),
+    junctionRow(build.view),
     build.view && build.view.route_changed
-      ? toggleRow("osm", "#4c9aff", "route now (edited, not built yet)", "The route as it is now in step 1, edited since the last build: Build to use it. Click to show or hide it.")
+      ? toggleRow("osm", "#4c9aff", "route now (edited, not built yet)", "The route as it is now in step 1, edited since the last build: Update to use it. Click to show or hide it.")
       : toggleRow(
           "osm",
           "#fff",
@@ -640,13 +653,42 @@ new ResizeObserver(() => {
 }).observe($("map-wrap"));
 
 // --- running a build ---
+// what the build button does for a stage: "build" (nothing built yet), "update" (built, something changed since),
+// "current" (up to date: nothing to run unless "Rebuild all steps" is ticked)
+function buildNeed(label) {
+  const s = build.states[label];
+  if (!s || !s.file || s.state === "none" || s.state === "error") return "build";
+  return s.state === "built" && !s.route_changed ? "current" : "update";
+}
+function needTitle(label) {
+  const s = build.states[label] || {};
+  const need = buildNeed(label);
+  if (need === "build") return "Write the stage file from the route, then build it: LiDAR terrain, centre line, Stage IR";
+  if (need === "current") return "Built and up to date. Tick Rebuild all steps to run every step again.";
+  const what = s.route_changed ? "the route or its placemarks changed" : "something changed since the last build";
+  return `Update: ${what}. Runs only what is out of date${s.todo && s.todo.length ? `: ${s.todo.join(", ")}` : ""}.`;
+}
 function updateBuildButtons() {
   const running = !!(build.job && build.job.running);
-  $("build-stage").disabled = running || !state.stage;
-  $("build-all").disabled = running || !state.outlines.length;
+  const force = $("build-force").checked;
+  const word = { build: "Build", update: "Update", current: "Rebuild" };
+  // the selected stage
+  const o = state.stage;
+  const code = o ? codeOf(o) || "stage" : "stage";
+  const need = o ? buildNeed(o.label) : "build";
+  $("build-stage").textContent = need === "current" && !force ? `${code} up to date` : `${force ? "Rebuild" : word[need]} ${code}`;
+  $("build-stage").title = o ? (force ? "Run every step again, even those that are up to date" : needTitle(o.label)) : "Pick a stage";
+  $("build-stage").disabled = running || !o || (need === "current" && !force);
+  // every stage of the file
+  const needs = state.outlines.map((x) => buildNeed(x.label));
+  const all = needs.includes("build") ? "build" : needs.includes("update") ? "update" : "current";
+  $("build-all").textContent = all === "current" && !force ? "All up to date" : `${force ? "Rebuild" : word[all]} all`;
+  $("build-all").title = force
+    ? "Run every step of every stage again"
+    : { build: "Build every stage of the file, one after the other (those built already: only what is out of date)", update: "Update every stage that changed, one after the other", current: "Every stage is built and up to date" }[all];
+  $("build-all").disabled = running || !state.outlines.length || (all === "current" && !force);
   $("build-cancel").hidden = !running;
   $("build-cancel").disabled = !!(build.job && build.job.cancelling);
-  $("build-stage").textContent = state.stage ? `Build ${codeOf(state.stage) || "stage"}` : "Build stage";
 }
 
 async function startBuild(labels) {
@@ -700,6 +742,7 @@ async function pollBuild() {
     setStatus(`${word} in ${j.seconds} s${errs.length ? `: ${errs.map(([k, v]) => `${k}: ${v}`).join("; ")}` : ""}`);
     $("build-errors").replaceChildren(...errs.map(([k, v]) => el("div", { textContent: `${k}: ${v}` })));
     await refreshStates();
+    for (const k of Object.keys(lidarCache)) delete lidarCache[k]; // remade by the build
     if (state.stepNo === 2 && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
   }
 }
@@ -718,6 +761,7 @@ async function refreshStates() {
     reportError(e.message);
     return;
   }
+  updateBuildButtons();
   if (state.stepNo !== 2) return;
   for (const li of $("tree").querySelectorAll("li[data-label]")) {
     const s = build.states[li.dataset.label];
@@ -741,7 +785,10 @@ window.addEventListener("pywebviewready", () => {
   }
   $("build-stage").onclick = () => state.stage && startBuild([state.stage.label]);
   $("pin-edit-top").onclick = () => togglePins();
-  $("build-all").onclick = () => startBuild(state.outlines.map((o) => o.label));
+  // Build all / Update all: the stages with something to do (all of them with Rebuild all steps)
+  $("build-all").onclick = () =>
+    startBuild(state.outlines.filter((o) => $("build-force").checked || buildNeed(o.label) !== "current").map((o) => o.label));
+  $("build-force").addEventListener("change", updateBuildButtons);
   $("build-cancel").onclick = async () => {
     await window.pywebview.api.build_cancel();
     pollBuild();
@@ -855,7 +902,7 @@ function drawIr(ir) {
   $("legend").hidden = false;
 }
 
-// --- the point cloud: ground intensity along the open road, with the centre line over it ---
+// --- the point cloud: ground intensity along the route, with the centre line over it ---
 async function drawPointcloud(v) {
   const o = state.stage;
   if (!o) return;
@@ -876,7 +923,7 @@ async function drawPointcloud(v) {
   if (!pc.exists) {
     $("legend").replaceChildren(
       el("div", { className: "legend-head", textContent: "Point cloud" }),
-      el("div", { textContent: "Not read yet: Build reads it for the open stretches (the pointcloud step)." })
+      el("div", { textContent: "Not read yet: Build reads it along the route (the pointcloud step)." })
     );
     $("legend").hidden = false;
     return;
@@ -886,6 +933,7 @@ async function drawPointcloud(v) {
   const osm = state.matched[o.label];
   const og = toggleGroup("osm", ln);
   if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
+  drawJunctions(v, ln);
   if (v.built) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
     if (!build.pinEdit) L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("LiDAR centre line", { sticky: true }).addTo(ln);
@@ -895,11 +943,12 @@ async function drawPointcloud(v) {
     el("div", { className: "legend-head", textContent: "Ground intensity (LiDAR)" }),
     sw("#222", "dark: asphalt"),
     sw("#ddd", "light: grass, gravel, fields"),
-    el("div", { className: "muted", textContent: "none: under trees, or not read" }),
+    el("div", { className: "muted", textContent: "faint: under trees, from few ground points (2 m blocks); none: no ground point" }),
     el("div", { className: "legend-sep" }),
     sw("#ffd400", "LiDAR centre line"),
     osmRow("OpenStreetMap road"),
-    el("div", { className: "muted", textContent: `${s.open_km} km of open road · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
+    junctionRow(v),
+    el("div", { className: "muted", textContent: `${s.route_km != null ? `${s.route_km} km of road, ${s.open_km} km open` : `${s.open_km} km of open road`} · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
   );
   $("legend").hidden = false;
 }
@@ -925,7 +974,7 @@ function viewNote(v) {
   }[build.show];
   const parts = [what];
   if (!v.ir_current) {
-    parts.push(build.show === "ir" ? "It is older than the current centre line: Build to update it." : "The game files were made from an older line: Build to update them.");
+    parts.push(build.show === "ir" ? "It is older than the current centre line: Update to remake it." : "The game files were made from an older line: Update to remake them.");
   }
   box.textContent = parts.join(" ");
   box.classList.toggle("warn", !v.ir_current);
@@ -1167,8 +1216,9 @@ async function saveManual(stretches) {
     setStatus(`${shown(o)}: computing the centre line…`);
     await api("set_manual", o.label, stretches);
     await loadBuilt(o, false);
+    refreshStates(); // the game files are now out of date: the button says Update
     const n = stretches.length;
-    setStatus(`${shown(o)}: ${n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "no hand-drawn stretch"} · Build to update the game files`);
+    setStatus(`${shown(o)}: ${n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "no hand-drawn stretch"} · Update to remake the game files`);
   } catch (e) {
     reportError(e.message);
   } finally {
@@ -1277,11 +1327,85 @@ function linesOver(g) {
   build.lines.addTo(g);
   return build.lines;
 }
-const pictureView = () => build.show === "terrain" || build.show === "pointcloud";
+const pictureView = () => build.show === "terrain" || build.show === "pointcloud" || build.show === "canopy";
 build.centre = L.layerGroup(); // the centre line view's coloured line and bridges (drawCentre)
-// what holding Space hides in this view: the lines over a picture, the centre line alone, else (null) the whole layer
-function peekGroup() {
-  return pictureView() ? build.lines : build.show === "centreline" ? build.centre : null;
+// what holding Space hides in this view: the lines over a picture; the centre line and the side roads; else
+// (empty) the whole layer
+function peekGroups() {
+  if (pictureView()) return [build.lines];
+  if (build.show === "centreline") return [build.centre, toggles.junctions.group].filter(Boolean);
+  return [];
+}
+
+// --- the canopy: vegetation height along the route, with the stretches the build treats as road under trees ---
+async function drawCanopy(v) {
+  const o = state.stage;
+  if (!o) return;
+  if (!build.cv || build.cv.key !== o.label) {
+    try {
+      setStatus(`${shown(o)}: drawing the vegetation…`);
+      build.cv = { key: o.label, data: await api("canopy_view", o.label) };
+      setStatus("");
+    } catch (e) {
+      reportError(e.message);
+      return;
+    }
+  }
+  if (state.stage !== o || build.show !== "canopy") return;
+  const cv = build.cv.data;
+  const g = build.layer;
+  g.clearLayers();
+  const sw = (color, text, dash) =>
+    el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
+  if (!cv.exists) {
+    $("legend").replaceChildren(el("div", { className: "legend-head", textContent: "Canopy" }), el("div", { textContent: "Not fetched yet: Build fetches it (the canopy step; IGN LiDAR HD, France)." }));
+    $("legend").hidden = false;
+    return;
+  }
+  for (const t of cv.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
+  const ln = linesOver(g);
+  const osm = state.matched[o.label];
+  const og = toggleGroup("osm", ln);
+  if (osm) {
+    L.polyline(osm.map(ll), { color: "#1d2228", weight: 5, opacity: 0.6, interactive: false }).addTo(og);
+    L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
+  }
+  drawJunctions(v, ln);
+  let underKm = 0;
+  if (v.built && !build.pinEdit) {
+    const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
+    L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(ln);
+    L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("the road the build uses", { sticky: true }).addTo(ln);
+    // the stretches under trees (the centre line keeps near OSM there; the point cloud sees little)
+    let a = -1;
+    for (let i = 0; i <= pts.length; i++) {
+      const on = i < pts.length && v.line.trees[i];
+      if (on && a < 0) a = i;
+      if (!on && a >= 0) {
+        if (i - a > 1) {
+          L.polyline(pts.slice(a, i), { color: "#0b3d17", weight: 9, opacity: 0.85, interactive: false }).addTo(ln);
+          L.polyline(pts.slice(a, i), { color: "#9be15d", weight: 3, dashArray: "2 6", opacity: 1 })
+            .bindTooltip(`under trees: ${km(v.line.m[a] / 1000)} to ${km(v.line.m[i - 1] / 1000)}`, { sticky: true })
+            .addTo(ln);
+          underKm += (v.line.m[i - 1] - v.line.m[a]) / 1000;
+        }
+        a = -1;
+      }
+    }
+  }
+  $("legend").replaceChildren(
+    el("div", { className: "legend-head", textContent: "Canopy (LiDAR vegetation height)" }),
+    el("div", { className: "muted", textContent: `${cv.res} m · ${cv.buffer_m} m either side · nothing drawn under ${cv.show_m} m (grass, crops)` }),
+    sw("rgba(186,228,150,0.6)", `shrubs (under ${cv.tree_m} m)`),
+    sw("rgb(95,160,80)", `trees (${cv.tree_m} m and taller)`),
+    sw("rgb(18,92,34)", `tall trees (${cv.full_m} m and taller)`),
+    el("div", { className: "legend-sep" }),
+    sw("#ffd400", "the road the build uses"),
+    sw("#9be15d", `road under trees${underKm ? `: ${underKm.toFixed(2)} km` : ""}`, true),
+    osmRow("OpenStreetMap road"),
+    junctionRow(v)
+  );
+  $("legend").hidden = false;
 }
 
 // --- the terrain: the LiDAR ground along the route, shaded (road cuts and banks show, also under trees) ---
@@ -1318,6 +1442,7 @@ async function drawTerrain(v) {
     L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
   }
   drawSuggestion(v, ln);
+  drawJunctions(v, ln);
   if (v.built && !build.pinEdit) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
     L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(ln);
@@ -1329,7 +1454,8 @@ async function drawTerrain(v) {
     el("div", { className: "legend-sep" }),
     sw("#ffd400", "the road the build uses"),
     osmRow("OpenStreetMap road"),
-    suggestionRow("LiDAR suggestion (where the terrain finds the road bed)")
+    suggestionRow("LiDAR suggestion (where the terrain finds the road bed)"),
+    junctionRow(v)
   );
   $("legend").hidden = false;
 }
@@ -1345,9 +1471,74 @@ function drawSuggestion(v, g) {
 }
 const suggestionRow = (text) => toggleRow("suggest", SUGGEST_COLOR, text, "Show or hide the LiDAR suggestion on the map");
 
+// junctions: each side road that leaves the route, its first metres from OSM (the junctions step); kept ones solid,
+// paths and the like (off by default) dashed; a dot where the side road stops (the tape)
+const JUNCTION_COLOR = "#ff8a3d";
+// step 2 draws the side roads as they are now (step 1's, edited or not: what the next Update uses), editable like
+// in step 1 (a click: their settings); without them yet, those of the last build
+function drawJunctions(v, g) {
+  const jg = toggleGroup("junctions", g);
+  const sr = state.preview && state.stage && state.preview.label === state.stage.label && state.preview.side_roads;
+  if (sr) {
+    sr.roads.forEach((r, i) => {
+      const pts = r.coords.map(ll);
+      const sel = sideSelected() === i;
+      const len = cumulativeKm(r.coords).at(-1) * 1000;
+      if (sel) L.polyline(pts, { color: "#ffffff", weight: 16, opacity: 0.85, interactive: false }).addTo(jg);
+      L.polyline(pts, { color: SIDE_COLOR, weight: sel ? 9 : 7, opacity: 0.9, interactive: false }).addTo(jg);
+      const line = L.polyline(pts, { color: r.surface ? surfaceColor(r.surface) : SIDE_COLOR, weight: sel ? 5 : 3.5, opacity: 1 })
+        .bindTooltip(`Side road: ${r.name || "(no name)"} · ${r.surface || "no surface given"} · ${len.toFixed(0)} m · click for its settings (Update uses them)`, { sticky: true })
+        .addTo(jg);
+      line.on("click", (e) => {
+        L.DomEvent.stop(e);
+        sideRoadPopup(e.latlng, i);
+      });
+      L.circleMarker(pts[pts.length - 1], { radius: 3, color: "#1d2228", weight: 1.5, fillColor: SIDE_COLOR, fillOpacity: 1, interactive: false }).addTo(jg);
+    });
+    return;
+  }
+  if (!v || !v.junctions) return;
+  for (const r of v.junctions) {
+    const pts = r.lat.map((la, i) => [la, r.lon[i]]);
+    const name = r.name ? ` "${r.name}"` : "";
+    const stop = { length: `taped ${r.length_m} m in`, junction: `${r.length_m} m, to the next junction`, end: `${r.length_m} m, where the road ends`, route: `${r.length_m} m, back to the route`, fork: `${r.length_m} m, to a fork`, joins: `${r.length_m} m, joins another side road`, branches: `${r.length_m} m, too many branches` }[r.stop];
+    const tip = `Junction at ${km(r.m / 1000)}, ${r.side}: ${r.highway}${name}${r.acr_surface ? ` · ${r.acr_surface}` : ""} · ${stop}${r.enabled ? "" : " · off (not a road for cars)"}`;
+    L.polyline(pts, { color: "#1d2228", weight: r.enabled ? 6 : 4, opacity: 0.6, interactive: false }).addTo(jg);
+    L.polyline(pts, { color: r.enabled ? JUNCTION_COLOR : "#c8c8c8", weight: r.enabled ? 3.5 : 2, dashArray: r.enabled ? null : "3 4", opacity: 1 })
+      .bindTooltip(tip, { sticky: true })
+      .addTo(jg);
+    if (r.enabled && r.stop === "length") {
+      L.circleMarker(pts[pts.length - 1], { radius: 3, color: "#1d2228", weight: 1.5, fillColor: JUNCTION_COLOR, fillOpacity: 1 }).bindTooltip(tip).addTo(jg);
+    }
+  }
+}
+// the junctions layer drawn again in place (a side road changed in step 2)
+function redrawJunctions() {
+  const t = toggles.junctions;
+  if (!t.host) return;
+  if (t.group) t.host.removeLayer(t.group);
+  drawJunctions(build.view, t.host);
+}
+// step 2 edits the session's side roads too: they come with step 1's preview of the stage
+async function loadSidePreview(o) {
+  try {
+    const p = await api("preview", o.label, state.opts);
+    if (state.stage !== o || state.stepNo !== 2) return;
+    state.preview = p;
+    redrawJunctions();
+  } catch (_) {} // the stage's roads not matched (no file yet): the last build's side roads stay
+}
+const junctionRow = (v) => {
+  const sr = state.preview && state.stage && state.preview.label === state.stage.label && state.preview.side_roads;
+  if (sr) return toggleRow("junctions", JUNCTION_COLOR, `side roads: ${sr.roads.length} (click one for its settings; Update uses them)`, "Show or hide the side roads on the map");
+  const js = (v && v.junctions) || [];
+  const n = new Set(js.map((r) => r.junction)).size;
+  return toggleRow("junctions", JUNCTION_COLOR, `side roads at junctions (OSM, first 40 m): ${n} junctions, ${js.filter((r) => r.enabled).length} kept`, "Show or hide the side roads at the junctions on the map. Dashed: paths, found but off.");
+};
+
 // lines the legend shows or hides with a checkbox, without a redraw: each in its own group; view[key] is kept
 // between runs (suggest: the LiDAR suggestion, osm: the OpenStreetMap road)
-const toggles = { suggest: { group: null, host: null }, osm: { group: null, host: null } };
+const toggles = { suggest: { group: null, host: null }, osm: { group: null, host: null }, junctions: { group: null, host: null } };
 function toggleGroup(key, host) {
   const t = toggles[key];
   t.group = L.layerGroup();

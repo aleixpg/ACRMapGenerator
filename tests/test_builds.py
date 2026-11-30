@@ -116,3 +116,24 @@ def test_place_start_keeps_a_placemark_and_moves_otherwise():
     narrow = np.full(len(s), 2.0)  # 4 m everywhere: no plain spot, the requested point stays
     start, note = place_start(s, cl, narrow, 150.0, given=False)
     assert start == 150.0 and note.startswith("WARNING")
+
+
+def test_block_fill_fills_empty_cells_from_their_block_only():
+    from acr_map_generator.builds import _block_fill
+
+    v = np.full((6, 6), np.nan, np.float32)
+    v[0, 0], v[1, 1], v[5, 5] = 10.0, 20.0, 2.0
+    f = _block_fill(v, 4)
+    assert f[0, 0] == 10.0 and f[1, 1] == 20.0  # measured cells keep their value
+    assert f[3, 3] == 15.0  # the mean of its 4 x 4 block
+    assert f[4, 4] == 2.0  # the partial block at the edge
+    assert np.isnan(f[0, 5])  # a block with no ground point stays empty
+
+
+def test_canopy_colours_by_height():
+    from acr_map_generator.builds import canopy_colours
+
+    c = canopy_colours(np.array([[np.nan, 0.2, 1.5, 5.0, 30.0]]))
+    assert c[0, 0, 3] == 0 and c[0, 1, 3] == 0  # no data, grass: not drawn
+    assert 0 < c[0, 2, 3] < c[0, 3, 3]  # a shrub fainter than a tree over the road threshold
+    assert c[0, 4, 1] < c[0, 3, 1] < c[0, 2, 1]  # taller is darker

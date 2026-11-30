@@ -39,13 +39,14 @@ The centreline file marks these samples (`under_trees`).
 
 **Road seen in the point cloud.** In the open the terrain can be ambiguous too: a mown field beside the road is as
 flat as the road. The classified point cloud (IGN LiDAR HD, COPC) has each point's laser **intensity**, and asphalt
-reflects much less than grass. For the open stretches only, the build reads the chunks within 20 m of the road
+reflects much less than grass. Along the whole route the build reads the chunks within 20 m of the road
 (about 30 MB per km of road, at the service's 1 request per second; cached) and averages the intensity of ground,
 last-return points into 0.5 m tiles. The search then favours a road-wide strip that is darker than *both* sides
 (asphalt) or lighter than both (gravel); a field edge differs from one side only and earns nothing. On La Fauge SS1
 the share of the centreline more than 4 m from OSM went from 14.3 % to 2.9 %, and at the field of issue #17 the
 line moved from 6.3 m off onto the asphalt (0.7 m from OSM). The road showed in the intensity on 54 % of SS1; under
-trees there are too few ground points (0.2 per m² against 26 in the open).
+trees there are too few ground points (0.2 per m² against 26 in the open): the search ignores the intensity there,
+and the app's Point cloud view fills those stretches from 2 m blocks, faintly, for reference only.
 
 **Drawn by hand.** Where neither source settles it (a road under trees, gravel next to dry grass) or the search
 cannot follow the road at all (in a tight hairpin the cross-sections across the OSM line overlap), the line is drawn

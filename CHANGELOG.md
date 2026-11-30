@@ -9,6 +9,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Side roads are cut where they fork: the piece to the fork, then each branch as a side road of its own from the
+  fork, with its own name and surface (a track off a lane gets gravel, the lane keeps tarmac). In the route file a
+  line starting on another side road is a branch of it. Lengthening a piece that forks takes its branches on (its
+  length is then the reach from its start); a surface set by hand stays on its piece. The settings popup stays
+  open after a change (#20). La Fauge SS1: 44 pieces at 22 junctions.
+- GUI: Ctrl+Z undoes side-road edits too (remove, surface, length, zones, +OSM, Refill), in step 1 and step 2 (#20).
+- GUI step 1: a switch over the map (Map / Terrain / Canopy / Point cloud) shows the built stage's LiDAR pictures
+  under the route, one at a time, like step 2's; in step with the layers menu.
+- GUI step 2: the side roads shown are the ones the next Update uses (step 1's, edited or not), drawn like in step 1
+  and editable the same way: a click opens their settings (surface, length, remove). Without them yet, those of
+  the last build show (#20).
+- GUI step 1: a click on a side road on the map opens its settings there (surface, length, remove), for every
+  side road under the pointer at a fork; the tree opens to it and marks it (#20).
+- Lengthening a side road (its length in the tree, or a zone) grows every branch from its junction going its way,
+  not just the one it was on: a road that forks into a spur and the road straight on gets both, in place of the
+  old ones; a surface set by hand stays (#20).
+- Side roads that meet (a triangle junction, two lanes into one road): the road they share is drawn once and the
+  later one stops where it joins it; a leg that only leads back to the route over covered roads is dropped. Zones
+  set the length when the side roads are found. App step 1: +OSM on the sideRoads folder adds the side roads OSM
+  has that the list lacks; Refill fills it again from OSM (zones kept) (#20).
+- GUI step 1: the layers menu has the built stage's LiDAR pictures (terrain shaded, vegetation, point cloud) under
+  the route, to draw the line and the side roads against them; a stage not built yet says to build it first.
+- Side roads that fork within their length: each branch is followed on to the length (one side road per branch,
+  from the route's junction; at most 8 per road). La Fauge SS1: 35 side roads at 22 junctions (24 before) (#20).
+- GUI step 2, Canopy view: the vegetation along the route from the canopy step (IGN LiDAR HD canopy height), green
+  by height (shrubs light, trees darker, nothing under 0.5 m), with the line and the stretches the build treats as
+  road under trees.
+- Side-road zones and lengths: a polygon in the sideRoads folder named with a length (`150 m`) makes the side
+  roads whose junction is in it reach that length, traced again along OSM (open, flat country shows them far). App
+  step 1: Z draws a zone (click the corners, close it, give the length), click a zone to change its length,
+  right-click to remove it; each side road has its own length in the tree (a hand-drawn one is only cut) (#20).
+- Side road surfaces: the last word of a side road's name in the route file (`Chemin du Col GravelHard`), filled in
+  from OSM like the route's (surface tag, else the road type); `surface` in `[[junctions.side_roads]]`. The app
+  draws each side road in its surface's colour inside an orange casing and has a surface choice per side road in
+  the tree (#20).
+- GUI step 1: side roads. A stage without a sideRoads folder is filled in from OSM (roads a car can use, first
+  40 m) when its roads are matched; they show on the map (orange, a dot at the tape) and in the tree, right-click
+  removes one, and Save writes them into the stage's folder as `sideRoads`. Until saved they still go to the stage
+  file (#20).
+- Route files: a stage folder may hold a `sideRoads` sub-folder (side roads at its junctions, each from the junction
+  to the tape) and a `route` sub-folder (its line and placemarks). The side roads go to the stage file's new
+  `[junctions]` (`from_file`, `[[junctions.side_roads]]`) and the junctions step uses them instead of OSM (#20).
+- Junctions: a junctions step finds where an OSM road leaves the route and keeps that side road's first 40 m
+  (to the tape; shorter where it ends). Paths and bridleways are found but off. The point cloud is read
+  along the kept side roads too. GUI step 2 draws them (orange; paths dashed grey; a dot at the tape) with a
+  legend checkbox. La Fauge SS1 has 22 junctions, SS2 26, SS3 11. Not in the Stage IR yet.
 - App icon: a folded map (forest, river, roads) with a roadbook tulip and the call R3 (`assets/icon/`: SVG
   sources and PNGs); the GUI window and its page use it, and the README shows it.
 - GUI (preview, `uv run --extra gui acr-map-generator-gui [file]`): a route file as a folder tree (location,
@@ -127,6 +173,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Downloads stopped half-way leave nothing broken: terrain, canopy and imagery tiles are written beside the file
+  and swapped in whole (the point cloud cache already was). GUI: closing the window while a build runs or with
+  unsaved edits asks first. Saving keeps the map where it was (it zoomed out to the whole file).
+- The fine terrain (corridor) and the canopy are fetched 25 m around the side roads too (the point cloud already
+  was), so long side roads (zones) can be measured and seen; the junctions step runs before them (#20).
+- GUI start: a web cache folder another window still has open is left whole instead of half deleted (that
+  corrupted it, and the page could not load its own scripts: nothing responded). Each folder is moved aside in one
+  step, then deleted.
+- GUI step 2: the build button says what it does: Build (not built yet), Update (built, something changed since;
+  the tooltip lists the steps that will run) or up to date (disabled unless Rebuild all steps is ticked). Build all
+  becomes Update all and runs only the stages with something to do.
+- The pointcloud step reads the whole route, under trees too (for reference: few ground points reach the ground
+  there, and the centre line search still uses the intensity only where the road is open). The Point cloud view
+  fills empty cells under trees from 2 m blocks, faintly.
 - The centre line follows the OSM route (smoothed) and the hand-drawn stretches; the LiDAR search no longer moves
   it. Its result is kept as a suggestion (a second feature, `lidar_suggestion`, in the centre line file), and the
   terrain still gives the heights, width, crossfall and bridges along the line.

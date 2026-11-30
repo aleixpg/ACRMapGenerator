@@ -38,8 +38,9 @@ src/acr_map_generator/
                      analyse_route() computes (RouteAnalysis), report() / stage_text() / write_views() print and
                      write; surfaces from OSM tags when the file has no surface placemark
     corridor.py    0.5 m DTM tiles around the route
+    junctions.py   junctions along the route: the side roads that leave it, their first 40 m (OSM)
     canopy.py      canopy height tiles along the route (road under trees)
-    pointcloud.py  ground intensity of the LiDAR point cloud along the open road (0.5 m tiles)
+    pointcloud.py  ground intensity of the LiDAR point cloud along the route (0.5 m tiles)
     vista.py       25 m DTM ~5 km around the route
     imagery.py     aerial imagery tiles around the route (two tiers, projected grid, cached JPEG)
     centreline.py  LiDAR road centreline, width, crossfall, bridges
@@ -110,6 +111,7 @@ files fit the same model:
 | `[event]`, `[source]` | the real event; where the route came from |
 | `[route]` | road refs, published timed length, surface at the line start, waypoints (line start to line end), `[[route.surfaces]]` changes |
 | `[timing]` | start, two splits, finish, stop (ACR `RaceSector0..3` and the stop zone), as points |
+| `[centreline]`, `[junctions]` | hand-drawn stretches of the centre line (app); side roads from the route file's `sideRoads` folder |
 | `[terrain]` | CRS, base resolution, margin, provider pins |
 | `[export.package]` | package id, fallback road width |
 | `[export.stage_ir]` | IR id, surface-code overrides, `[[variants]]` (e.g. full and host-fit) |
@@ -127,9 +129,10 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 | terrain | – | base DTM for the stage area |
 | roads | – | OSM roads for the stage area |
 | route | roads | OSM route guide (`route/guide.geojson`) |
-| corridor | route | 0.5 m DTM tiles within 60 m of the route |
-| canopy | route | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) |
-| pointcloud | route, canopy | ground intensity within 20 m of the open road (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached) |
+| junctions | route | side roads at the route's junctions, cut at forks (the route file's sideRoads folder, else OSM: first 40 m; paths off) |
+| corridor | route, junctions | 0.5 m DTM tiles within 60 m of the route and 25 m around the side roads |
+| canopy | route, junctions | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) and 25 m around the side roads |
+| pointcloud | route, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open) |
 | vista | route | 25 m DTM ~5 km around the route |
 | centreline | terrain, route, corridor, canopy, pointcloud | LiDAR centreline with width, crossfall, bridges |
 | package | terrain, corridor, centreline | stage package |

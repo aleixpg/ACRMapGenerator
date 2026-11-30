@@ -49,7 +49,12 @@ def fetch_canopy(stage: Stage) -> Path:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
     line = np.array(json.loads(guide.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
     provider = registry.select("canopy", area)
-    keys = route_tiles(line, BUFFER, TILE)
+    from .junctions import SIDE_BUFFER, side_road_lines
+
+    keys = set(route_tiles(line, BUFFER, TILE))
+    for side in side_road_lines(stage):  # and around the side roads
+        keys |= set(route_tiles(side, SIDE_BUFFER, TILE))
+    keys = sorted(keys)
     out_dir = area.kind_dir("canopy")
     tiles = []
     print(f"  canopy: {len(keys)} tiles of {TILE:.0f} m at {RES} m")

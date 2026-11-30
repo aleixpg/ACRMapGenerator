@@ -382,6 +382,15 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                 }
             )
 
+    # junctions: the side roads that leave the route (OSM, first metres), to see and check on the map
+    junctions = []
+    jpath = manifest.layer_path(st.area, "junctions")
+    if jpath is not None and jpath.exists():
+        for f in json.loads(jpath.read_text(encoding="utf-8"))["features"]:
+            a = np.array(f["geometry"]["coordinates"], dtype=float)
+            jlon, jlat = inv.transform(a[:, 0], a[:, 1])
+            junctions.append({**f["properties"], "lon": np.round(jlon, 7).tolist(), "lat": np.round(jlat, 7).tolist()})
+
     # what the game gets: the Stage IR, if it was made from this centre line
     steps = {r["step"]: r for r in out["status"]}
     ir_paths = [q for q in _ir_paths(st) if q.exists()]
@@ -397,6 +406,7 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
             "checks": checks,
             "suggestion": suggestion,
             "suggested": suggested,
+            "junctions": junctions,
             "stats": {k: v for k, v in props.items() if not isinstance(v, list) or k == "elevation_m"},
             "structures": props.get("structures", []),
             "line": {
@@ -635,8 +645,9 @@ def _ground_texture(st, area: list[float], out: Path, newer_than: float) -> Path
 
 
 def pointcloud_view(stage_id: str) -> dict:
-    """The point cloud's ground intensity for the map: one grey PNG per tile (transparent where no ground point;
-    made once into data/<stage>/viewer/), with its corners in lon/lat, and how much was read."""
+    """The point cloud's ground intensity for the map: one grey PNG per tile (made once into data/<stage>/viewer/),
+    with its corners in lon/lat, and how much was read. A cell with no ground point (under trees: few reach the
+    ground) takes the mean of its GAP_BLOCK x GAP_BLOCK block, half transparent; transparent where that is empty too."""
     from PIL import Image
 
     st = load_stage(stage_id)
@@ -657,10 +668,11 @@ def pointcloud_view(stage_id: str) -> dict:
 
             with rasterio.open(src) as r:
                 v = r.read(1)
-            g = np.clip((v - lo) / max(hi - lo, 1e-6), 0, 1)
+            filled = _block_fill(v, GAP_BLOCK)
+            g = np.clip((filled - lo) / max(hi - lo, 1e-6), 0, 1)
             rgba = np.zeros((*v.shape, 4), np.uint8)
             rgba[..., :3] = (np.nan_to_num(g) * 255).astype(np.uint8)[..., None]
-            rgba[..., 3] = np.where(np.isfinite(v), 255, 0)
+            rgba[..., 3] = np.where(np.isfinite(v), 255, np.where(np.isfinite(filled), 150, 0))
             Image.fromarray(rgba, "RGBA").save(png)
         x0, y0 = t["ix"] * meta["tile_m"], t["iy"] * meta["tile_m"]
         lon0, lat0 = inv.transform(x0, y0)
@@ -670,8 +682,28 @@ def pointcloud_view(stage_id: str) -> dict:
         "stage_id": stage_id,
         "exists": True,
         "tiles": tiles,
-        "stats": {k: meta.get(k) for k in ("open_km", "ground_points", "tiles", "requests", "bytes", "band_m", "res")},
+        "stats": {
+            k: meta.get(k)
+            for k in ("route_km", "open_km", "ground_points", "tiles", "requests", "bytes", "band_m", "res")
+        },
     }
+
+
+GAP_BLOCK = 4  # cells (2 m at 0.5 m): the block whose mean fills an empty cell in the point cloud view
+
+
+def _block_fill(v: np.ndarray, k: int) -> np.ndarray:
+    """v with each NaN cell set to the mean of the finite cells in its k x k block (NaN where there are none)."""
+    h, w = v.shape
+    hp, wp = -(-h // k) * k, -(-w // k) * k
+    p = np.full((hp, wp), np.nan, np.float32)
+    p[:h, :w] = v
+    b = p.reshape(hp // k, k, wp // k, k)
+    ok = np.isfinite(b)
+    n = ok.sum(axis=(1, 3))
+    mean = np.where(n > 0, np.where(ok, b, 0).sum(axis=(1, 3)) / np.maximum(n, 1), np.nan)
+    m = np.repeat(np.repeat(mean, k, axis=0), k, axis=1)[:h, :w]
+    return np.where(np.isfinite(v), v, m).astype(np.float32)
 
 
 def set_manual(stage_id: str, stretches: list[list[list[float]]]) -> Path:
@@ -748,6 +780,68 @@ def terrain_view(stage_id: str) -> dict:
         "tiles": tiles,
         "res": meta.get("res"),
         "buffer_m": meta.get("buffer_m"),
+    }
+
+
+CANOPY_SHOW_M = 0.5  # vegetation lower than this is not drawn (grass, crops)
+CANOPY_FULL_M = 20.0  # the darkest green from this height on
+
+
+def canopy_colours(h: np.ndarray) -> np.ndarray:
+    """RGBA for canopy heights (m): transparent below CANOPY_SHOW_M, light green for shrubs, darker green for taller
+    trees (CANOPY_FULL_M and more darkest); trees over the road threshold (process/canopy.CANOPY_H) more opaque."""
+    from .process.canopy import CANOPY_H
+
+    t = np.clip((np.nan_to_num(h) - CANOPY_SHOW_M) / (CANOPY_FULL_M - CANOPY_SHOW_M), 0, 1)[..., None]
+    low, high = np.array([186, 228, 150]), np.array([18, 92, 34])
+    rgba = np.zeros((*h.shape, 4), np.uint8)
+    rgba[..., :3] = (low + (high - low) * t).astype(np.uint8)
+    show = np.isfinite(h) & (h >= CANOPY_SHOW_M)
+    rgba[..., 3] = np.where(show, np.where(h >= CANOPY_H, 210, 120), 0)
+    return rgba
+
+
+def canopy_view(stage_id: str) -> dict:
+    """The canopy height model along the route (vegetation height above the ground, IGN LiDAR HD MNH) for the map:
+    one PNG per tile (made once into data/<stage>/viewer/), green by height, with its corners in lon/lat."""
+    import rasterio
+    from PIL import Image
+
+    from .process.canopy import CANOPY_H
+
+    st = load_stage(stage_id)
+    index = manifest.layer_path(st.area, "canopy")
+    if index is None or not index.exists():
+        return {"stage_id": stage_id, "exists": False}
+    meta = json.loads(index.read_text(encoding="utf-8"))
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    out_dir = st.area.data_dir / "viewer"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tiles = []
+    for t in meta["tiles"]:
+        src = index.parent / t["file"]
+        if not src.exists():
+            continue
+        png = out_dir / f"cv_{t['ix']}_{t['iy']}.png"
+        with rasterio.open(src) as r:
+            b = r.bounds
+            if not png.exists() or png.stat().st_mtime < src.stat().st_mtime:
+                h = r.read(1).astype(np.float64)
+                if r.nodata is not None:
+                    h[h == r.nodata] = np.nan
+                Image.fromarray(canopy_colours(h), "RGBA").save(png)
+        lon0, lat0 = inv.transform(b.left, b.bottom)
+        lon1, lat1 = inv.transform(b.right, b.top)
+        tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+    return {
+        "stage_id": stage_id,
+        "exists": True,
+        "tiles": tiles,
+        "res": meta.get("res"),
+        "buffer_m": meta.get("buffer_m"),
+        "tree_m": CANOPY_H,
+        "show_m": CANOPY_SHOW_M,
+        "full_m": CANOPY_FULL_M,
     }
 
 

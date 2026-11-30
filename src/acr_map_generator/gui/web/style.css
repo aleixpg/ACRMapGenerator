@@ -111,6 +111,16 @@ body.resizing { cursor: col-resize; user-select: none; }
 .node.root { font-weight: 600; font-size: 15px; }
 .node.stage .name { font-weight: 600; }
 .node .icon { width: 14px; flex: none; text-align: center; }
+.node .side-surface { flex: none; font-size: 11px; padding: 0 2px; max-width: 110px; }
+.node .side-add { flex: none; font-size: 11px; padding: 0 6px; margin-left: 4px; }
+.side-popup { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.side-popup-row { display: flex; gap: 6px; align-items: center; }
+.side-popup-row a { flex: 1; min-width: 90px; color: inherit; text-decoration: none; }
+.side-popup-row a.sel { font-weight: 600; text-decoration: underline; }
+.side-popup-row input { width: 56px; }
+.node .side-length { width: 52px; font-size: 11px; padding: 0 2px; }
+.leaflet-tooltip.zone-label { background: rgba(29, 34, 40, 0.75); color: #fff; border: none; box-shadow: none; font-size: 11px; padding: 1px 6px; }
+.leaflet-tooltip.zone-label::before { display: none; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
 .lineicon { width: 14px; height: 3px; display: inline-block; border-radius: 2px; }
 .collapsed > ul { display: none; }
@@ -348,12 +358,12 @@ aside > section { flex: none; }
 #legend .legend-toggle input { margin: 0; }
 #legend .legend-sep { height: 1px; background: var(--line); margin: 4px 0; }
 /* step 2's view switch, over the map and the 3D view alike */
-#view-switch { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 660; display: flex;
+#view-switch, #route-views { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 660; display: flex;
   border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
-#view-switch[hidden] { display: none; }
-#view-switch button { border: none; border-radius: 0; background: var(--panel); padding: 6px 14px; }
-#view-switch button + button { border-left: 1px solid var(--line); }
-#view-switch button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+#view-switch[hidden], #route-views[hidden] { display: none; }
+#view-switch button, #route-views button { border: none; border-radius: 0; background: var(--panel); padding: 6px 14px; }
+#view-switch button + button, #route-views button + button { border-left: 1px solid var(--line); }
+#view-switch button.on, #route-views button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
 /* step 2: which line the build uses, and pins */
 #view-note { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 660; max-width: min(720px, 80%);
   background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px;

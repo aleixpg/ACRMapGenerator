@@ -22,6 +22,7 @@ def main() -> None:
         "ACR Map Generator", str(WEB / "index.html"), js_api=api, width=1400, height=900, min_size=(900, 600)
     )
     api._window = window
+    window.events.closing += lambda: confirm_close(api)
     clear_web_cache(storage_dir())
     webview.start(
         http_server=True,
@@ -30,6 +31,37 @@ def main() -> None:
         private_mode=False,  # keeps per-viewer settings (panel width) between runs
         storage_path=str(storage_dir()),  # the app's own browser data: not shared with other WebView2 windows
     )
+
+
+def confirm_close(api) -> bool:
+    """On closing: ask first while a build runs (it stops where it is; what it fetched so far stays, and the next
+    Update goes on from there) or while edits are not saved. False keeps the window open."""
+    job = getattr(api, "_job", None)
+    running = bool(job and job.running)
+    session = getattr(api, "_session", None)
+    edited = bool(session and session.edited)
+    if not running and not edited:
+        return True
+    lines = []
+    if running:
+        lines.append(
+            "A build is running. Closing stops it where it is: what it fetched so far is kept, and the next Update"
+            " goes on from there."
+        )
+    if edited:
+        lines.append(f"Edits not saved to the route file: {', '.join(session.edited)}.")
+    lines.append("Close anyway?")
+    return ask("ACR Map Generator", "\n\n".join(lines))
+
+
+def ask(title: str, text: str) -> bool:
+    """OK / Cancel, as a native message box (Windows); elsewhere always OK."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+
+    MB_OKCANCEL, MB_ICONWARNING, MB_TOPMOST, IDOK = 0x1, 0x30, 0x40000, 1
+    return ctypes.windll.user32.MessageBoxW(None, text, title, MB_OKCANCEL | MB_ICONWARNING | MB_TOPMOST) == IDOK
 
 
 def storage_dir() -> Path:
@@ -44,11 +76,26 @@ def storage_dir() -> Path:
 
 def clear_web_cache(storage: Path) -> None:
     """Drop the window's cached page files (HTML, scripts, styles) so a changed app never mixes old and new ones;
-    the per-viewer settings (Local Storage) stay."""
+    the per-viewer settings (Local Storage) stay. A cache folder another window still uses (its files open) is left
+    whole: deleting part of it corrupts it, and the page then fails to load its own scripts (ERR_CACHE_READ_FAILURE).
+    Each folder is first moved aside in one step, then deleted."""
+    import os
     import shutil
 
+    base = storage / "EBWebView" / "Default"
+    for old in base.glob("*.old-*"):  # left over from a run that could not delete them
+        shutil.rmtree(old, ignore_errors=True)
     for name in ("Cache", "Code Cache", "GPUCache"):
-        shutil.rmtree(storage / "EBWebView" / "Default" / name, ignore_errors=True)
+        d = base / name
+        if not d.exists():
+            continue
+        aside = base / f"{name}.old-{os.getpid()}"
+        try:
+            d.rename(aside)  # fails (nothing changed) while another window has files in it open
+        except OSError:
+            print(f"web cache {name!r} in use by another window: kept")
+            continue
+        shutil.rmtree(aside, ignore_errors=True)
 
 
 if __name__ == "__main__":

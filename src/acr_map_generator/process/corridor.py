@@ -46,7 +46,12 @@ def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
     if not hasattr(provider, "fetch_bbox"):
         raise NotImplementedError(f"terrain provider {provider.info.id!r} cannot fetch a bbox")
 
-    keys = route_tiles(cl, BUFFER, TILE)
+    from .junctions import SIDE_BUFFER, side_road_lines
+
+    keys = set(route_tiles(cl, BUFFER, TILE))
+    for line in side_road_lines(stage):  # and around the side roads (they are measured on it too)
+        keys |= set(route_tiles(line, SIDE_BUFFER, TILE))
+    keys = sorted(keys)
 
     out_dir = area.kind_dir("terrain_fine")
     tiles = []

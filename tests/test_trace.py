@@ -227,3 +227,37 @@ def test_kml_folders_group_a_stage(tmp_path):
     ]
     t = pick_trace(tf, pick="ss2 col")
     assert [m.name for m in t.marks] == ["start"] and t.unknown == ["tarmac"]
+
+
+SIDE_KML = """<?xml version="1.0"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>La Fauge</name>
+<Folder><name>SS1</name><description>Col</description>
+  <Folder><name>route</name>
+    <Placemark><name>route</name><LineString><coordinates>6.00,45.00 6.00,45.01 6.00,45.02</coordinates></LineString></Placemark>
+    <Placemark><name>start</name><Point><coordinates>6.00,45.001</coordinates></Point></Placemark>
+  </Folder>
+  <Folder><name>Side Roads</name>
+    <Placemark><name>Chemin</name><LineString><coordinates>6.0005,45.01 6.00,45.01</coordinates></LineString></Placemark>
+    <Placemark><name>far away</name><LineString><coordinates>6.10,45.10 6.11,45.10</coordinates></LineString></Placemark>
+    <Placemark><name>a note</name><Point><coordinates>6.0005,45.01</coordinates></Point></Placemark>
+  </Folder>
+</Folder>
+<Folder><name>SS2</name>
+  <Placemark><name>route</name><LineString><coordinates>7.00,45.00 7.00,45.01</coordinates></LineString></Placemark>
+  <Folder><name>sideRoads</name></Folder>
+</Folder>
+<Folder><name>SS3</name>
+  <Placemark><name>route</name><LineString><coordinates>8.00,45.00 8.00,45.01</coordinates></LineString></Placemark>
+</Folder>
+</Document></kml>"""
+
+
+def test_side_roads_folder_and_route_folder(tmp_path):
+    tf = read_trace(_write(tmp_path, "a.kml", SIDE_KML))
+    assert stage_labels(tf) == ["SS1", "SS2", "SS3"]  # side roads are not stages; the route sub-folder is the stage's
+    t = pick_trace(tf, "SS1")
+    assert t.place == "Col"
+    assert [m.name for m in t.marks] == ["start"]  # placemarks in the route sub-folder count, the side roads' not
+    assert [sr.name for sr in t.side_roads] == ["Chemin"]  # the far one belongs to no stage line
+    assert pick_trace(tf, "SS2").side_roads == []  # an empty folder: no side roads (not "find them in OSM")
+    assert pick_trace(tf, "SS3").side_roads is None  # no folder: the build finds them in OSM

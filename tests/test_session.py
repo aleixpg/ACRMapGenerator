@@ -329,3 +329,176 @@ def test_author_in_the_kml_and_the_stage_file(tmp_path):
     t = s.stage_text("SS1 Test")  # read back from the file
     assert 'author_email = "mapper@example.org"' in t and 'author_url = "https://example.org/rally"' in t
     tomllib.loads(t)
+
+
+def test_line_in_a_route_folder_is_edited_and_side_roads_stay(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    text = kml.read_text(encoding="utf-8")
+    side = f"<Placemark><name>Chemin</name><LineString><coordinates>{_ll(1000, 0)} {_ll(1000, 30)}</coordinates></LineString></Placemark>"
+    text = text.replace("<Placemark><name>route</name>", "<Folder><name>route</name><Placemark><name>route</name>", 1)
+    text = text.replace(
+        "</LineString></Placemark>\n",
+        f"</LineString></Placemark></Folder>\n<Folder><name>sideRoads</name>{side}</Folder>\n",
+        1,
+    )
+    kml.write_text(text, encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+    assert [st.label for st in s.stages] == ["SS1 Test"]
+    line = [[float(v) for v in _ll(x, 0).split(",")] for x in np.arange(0, 2001, 250.0)]
+    s.set_line("SS1 Test", line)
+    t = pick_trace(read_trace(s.save_kml(tmp_path / "out.kml")), pick="SS1 Test")
+    assert len(t.coords) == 9  # the route folder's line was the one replaced
+    assert [sr.name for sr in t.side_roads] == ["Chemin"]  # and the side road is still there
+
+
+def test_side_roads_filled_from_osm_then_saved_into_a_sideroads_folder(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    fc = json.loads(roads.read_text(encoding="utf-8"))
+    fc["features"] += [
+        {
+            "type": "Feature",
+            "properties": {"highway": "unclassified", "name": "Chemin du Col"},
+            "geometry": {"type": "LineString", "coordinates": [[X0 + 500, Y0], [X0 + 500, Y0 + 60]]},
+        },
+        {
+            "type": "Feature",
+            "properties": {"highway": "path"},
+            "geometry": {"type": "LineString", "coordinates": [[X0 + 700, Y0], [X0 + 700, Y0 - 50]]},
+        },
+    ]
+    # (D 1 has a node every 50 m, so both side roads start on a route node)
+    roads.write_text(json.dumps(fc), encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+    assert s.outline("SS1 Test")["side_roads"] is None  # not known before the roads are matched
+    p = s.preview("SS1 Test")
+    sr = p["side_roads"]
+    assert sr["source"] == "osm" and [r["name"] for r in sr["roads"]] == ["Chemin du Col"]  # the path is left out
+    assert sr["roads"][0]["surface"] == "TarmacSmooth"  # an unclassified road with no surface tag: paved
+    assert "SS1 Test" in s.edited  # filled in: an edit to save
+
+    text = s.stage_text("SS1 Test")
+    j = tomllib.loads(text)["junctions"]
+    assert j["from_file"] is True  # the stage file gets them before any save
+    assert j["side_roads"][0]["name"] == "Chemin du Col" and j["side_roads"][0]["surface"] == "TarmacSmooth"
+
+    t = pick_trace(read_trace(s.save_kml(tmp_path / "out.kml")), pick="SS1 Test")
+    assert [r.name for r in t.side_roads] == ["Chemin du Col TarmacSmooth"]  # the surface as the name's last word
+    assert abs(t.side_roads[0].length_m - 40.0) < 0.5  # the first 40 m
+    road = p["side_roads"]["roads"][0]
+    s.set_side_roads("SS1 Test", [{**road, "surface": "gravelfine"}])  # surface changed in the app
+    assert s.preview("SS1 Test")["side_roads"]["roads"][0]["surface"] == "GravelFine"
+    s.set_side_roads("SS1 Test", [])  # all removed: an empty folder, no side roads
+    t = pick_trace(read_trace(s.save_kml(tmp_path / "none.kml")), pick="SS1 Test")
+    assert t.side_roads == []
+
+
+def test_side_road_zones_and_lengths(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    fc = json.loads(roads.read_text(encoding="utf-8"))
+    fc["features"].append(
+        {
+            "type": "Feature",
+            "properties": {"highway": "unclassified", "name": "Chemin du Col"},
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [[X0 + 500, Y0], [X0 + 500, Y0 + 30], [X0 + 500, Y0 + 90]],
+            },
+        }
+    )
+    roads.write_text(json.dumps(fc), encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+
+    def lengths():
+        return [
+            round(sum(distance(a, b) for a, b in zip(r["coords"], r["coords"][1:])))
+            for r in s.preview("SS1 Test")["side_roads"]["roads"]
+        ]
+
+    def distance(a, b):
+        from acr_map_generator.core.trace import distance_m
+
+        return distance_m(tuple(a), tuple(b))
+
+    assert lengths() == [40]
+    ring = [[float(v) for v in _ll(x, y).split(",")] for x, y in ((450, -50), (550, -50), (550, 50), (450, 50))]
+    s.set_side_zones("SS1 Test", [{"length_m": 75, "coords": ring}])
+    assert lengths() == [75]  # traced again along OSM to the zone's length
+    s.set_side_road_length("SS1 Test", 0, 20)
+    assert lengths() == [20]  # one road set by hand
+
+    t = pick_trace(read_trace(s.save_kml(tmp_path / "zones.kml")), pick="SS1 Test")
+    assert [z.length_m for z in t.side_zones] == [75.0] and len(t.side_zones[0].coords) == 4  # a polygon "75 m"
+    assert round(t.side_roads[0].length_m) == 20
+
+
+def test_missing_side_road_branches_are_added_from_osm(tmp_path):
+    kml, roads = _files(tmp_path)
+    fc = json.loads(roads.read_text(encoding="utf-8"))
+    for coords, name in (
+        ([[X0 + 500, Y0], [X0 + 500, Y0 + 15]], "Trunk"),  # a side road that forks 15 m in
+        ([[X0 + 500, Y0 + 15], [X0 + 470, Y0 + 45]], "West"),
+        ([[X0 + 500, Y0 + 15], [X0 + 530, Y0 + 45]], "East"),
+    ):
+        fc["features"].append(
+            {
+                "type": "Feature",
+                "properties": {"highway": "unclassified", "name": name},
+                "geometry": {"type": "LineString", "coordinates": coords},
+            }
+        )
+    roads.write_text(json.dumps(fc), encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+    sr = s.preview("SS1 Test")["side_roads"]["roads"]
+    assert sorted(r["name"] for r in sr) == ["East", "Trunk", "West"]  # cut at the fork: each piece its own road
+    s.set_side_roads("SS1 Test", [r for r in sr if r["name"] == "West"])  # a list missing the rest
+    assert s.add_missing_side_roads("SS1 Test") == 2
+    assert sorted(r["name"] for r in s.preview("SS1 Test")["side_roads"]["roads"]) == ["East", "Trunk", "West"]
+    assert s.add_missing_side_roads("SS1 Test") == 0  # nothing more
+
+
+def test_lengthening_a_side_road_follows_every_branch(tmp_path):
+    from acr_map_generator.core.trace import distance_m
+
+    kml, roads = _files(tmp_path)
+    fc = json.loads(roads.read_text(encoding="utf-8"))
+    for coords, name in (
+        ([[X0 + 500, Y0], [X0 + 500, Y0 + 20]], "Rue"),  # forks 20 m in: a short spur left, the road straight on
+        ([[X0 + 500, Y0 + 20], [X0 + 485, Y0 + 30]], "Impasse"),
+        ([[X0 + 500, Y0 + 20], [X0 + 500, Y0 + 300]], "Chemin"),
+    ):
+        fc["features"].append(
+            {
+                "type": "Feature",
+                "properties": {"highway": "unclassified", "name": name},
+                "geometry": {"type": "LineString", "coordinates": coords},
+            }
+        )
+    roads.write_text(json.dumps(fc), encoding="utf-8")
+    s = Session(kml, roads_file=roads)
+    pieces = {r["name"]: r for r in s.preview("SS1 Test")["side_roads"]["roads"]}
+    assert set(pieces) == {"Rue", "Impasse", "Chemin"}  # cut at the fork: Rue to it, then each branch from it
+
+    def got():
+        return {
+            r["name"]: (
+                round(sum(distance_m(tuple(p), tuple(q)) for p, q in zip(r["coords"], r["coords"][1:]))),
+                r["surface"],
+            )
+            for r in s.preview("SS1 Test")["side_roads"]["roads"]
+        }
+
+    # a list missing Chemin, the spur set to gravel by hand. Rue's length is the reach from its start: 60 m takes its
+    # branches (back from OSM) 40 m on past the fork; the spur keeps its surface, on its piece only
+    s.set_side_roads("SS1 Test", [pieces["Rue"], {**pieces["Impasse"], "surface": "GravelFine"}])
+    s.set_side_road_length("SS1 Test", 0, 60)
+    assert got() == {"Rue": (20, "TarmacSmooth"), "Impasse": (18, "GravelFine"), "Chemin": (40, "TarmacSmooth")}
+    # one branch lengthened: that piece only (its own length), the spur and its surface untouched
+    k = next(i for i, r in enumerate(s.preview("SS1 Test")["side_roads"]["roads"]) if r["name"] == "Chemin")
+    s.set_side_road_length("SS1 Test", k, 120)
+    assert got() == {"Rue": (20, "TarmacSmooth"), "Impasse": (18, "GravelFine"), "Chemin": (120, "TarmacSmooth")}

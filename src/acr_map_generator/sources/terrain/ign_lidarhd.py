@@ -105,8 +105,11 @@ class IgnLidarHD:
         if not quiet:
             print(f"elevation {dtm[valid].min():.1f} .. {dtm[valid].max():.1f} m, coverage {valid.mean() * 100:.1f}%")
 
+        # written beside it, then swapped in: a build stopped half-way never leaves a partial tile that the next build
+        # would take for a fetched one
+        tmp = out.with_name(out.name + ".part")
         with rasterio.open(
-            out,
+            tmp,
             "w",
             driver="GTiff",
             width=width,
@@ -121,6 +124,7 @@ class IgnLidarHD:
             tiled=True,
         ) as dst:
             dst.write(dtm, 1)
+        tmp.replace(out)
         return out
 
 

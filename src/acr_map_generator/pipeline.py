@@ -90,8 +90,9 @@ def _corridor(st: Stage):
 
 def _corridor_params(st: Stage) -> dict:
     from .process import corridor as c
+    from .process.junctions import SIDE_BUFFER
 
-    return {"res": c.FINE_RES, "tile": c.TILE, "buffer": c.BUFFER, "overlap": c.OVERLAP}
+    return {"res": c.FINE_RES, "tile": c.TILE, "buffer": c.BUFFER, "overlap": c.OVERLAP, "side_buffer": SIDE_BUFFER}
 
 
 def _canopy(st: Stage):
@@ -102,8 +103,27 @@ def _canopy(st: Stage):
 
 def _canopy_params(st: Stage) -> dict:
     from .process import canopy as c
+    from .process.junctions import SIDE_BUFFER
 
-    return {"res": c.RES, "tile": c.TILE, "buffer": c.BUFFER, "provider": _provider(st, "canopy")}
+    return {
+        "res": c.RES,
+        "tile": c.TILE,
+        "buffer": c.BUFFER,
+        "provider": _provider(st, "canopy"),
+        "side_buffer": SIDE_BUFFER,
+    }
+
+
+def _junctions(st: Stage):
+    from .process.junctions import build_junctions
+
+    return build_junctions(st)
+
+
+def _junctions_params(st: Stage) -> dict:
+    from .process import junctions as j
+
+    return {"stub_m": j.STUB_M, "off": j.OFF_BY_DEFAULT, "junctions": st.config.junctions.model_dump()}
 
 
 def _pointcloud(st: Stage):
@@ -211,10 +231,26 @@ STEPS: list[Step] = [
         code=("process/route.py",),
         doc="OSM route guide through the waypoints",
     ),
-    Step("corridor", ("route",), _corridor_params, _corridor, _layer("terrain_fine"), doc="0.5 m DTM around the route"),
+    Step(
+        "junctions",
+        ("route",),
+        _junctions_params,
+        _junctions,
+        _layer("junctions"),
+        code=("process/junctions.py",),
+        doc="junctions along the route and their side roads (OSM or the route file)",
+    ),
+    Step(
+        "corridor",
+        ("route", "junctions"),
+        _corridor_params,
+        _corridor,
+        _layer("terrain_fine"),
+        doc="0.5 m DTM around the route and its side roads",
+    ),
     Step(
         "canopy",
-        ("route",),
+        ("route", "junctions"),
         _canopy_params,
         _canopy,
         _layer("canopy"),
@@ -223,12 +259,12 @@ STEPS: list[Step] = [
     ),
     Step(
         "pointcloud",
-        ("route", "canopy"),
+        ("route", "canopy", "junctions"),
         _pointcloud_params,
         _pointcloud,
         _layer("pointcloud"),
-        code=("process/pointcloud.py", "sources/pointcloud/ign_lidarhd_copc.py"),
-        doc="LiDAR ground intensity along the open road (where the road shows)",
+        code=("process/pointcloud.py", "sources/pointcloud/ign_lidarhd_copc.py", "process/junctions.py"),
+        doc="LiDAR ground intensity along the route (where the road shows)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
     ),
     Step("vista", ("route",), _vista_params, _vista, _layer("terrain_vista"), doc="25 m DTM ~5 km around the route"),
