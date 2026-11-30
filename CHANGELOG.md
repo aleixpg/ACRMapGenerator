@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- GUI step 1: a click on a side road on the map opens its settings there (surface, length, remove), for every
+  side road under the pointer at a fork; the tree opens to it and marks it (#20).
 - Lengthening a side road (its length in the tree, or a zone) grows every branch from its junction going its way,
   not just the one it was on: a road that forks into a spur and the road straight on gets both, in place of the
   old ones; a surface set by hand stays (#20).

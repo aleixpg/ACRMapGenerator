@@ -113,6 +113,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 .node .icon { width: 14px; flex: none; text-align: center; }
 .node .side-surface { flex: none; font-size: 11px; padding: 0 2px; max-width: 110px; }
 .node .side-add { flex: none; font-size: 11px; padding: 0 6px; margin-left: 4px; }
+.side-popup { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.side-popup-row { display: flex; gap: 6px; align-items: center; }
+.side-popup-row a { flex: 1; min-width: 90px; color: inherit; text-decoration: none; }
+.side-popup-row a.sel { font-weight: 600; text-decoration: underline; }
+.side-popup-row input { width: 56px; }
 .node .side-length { width: 52px; font-size: 11px; padding: 0 2px; }
 .leaflet-tooltip.zone-label { background: rgba(29, 34, 40, 0.75); color: #fff; border: none; box-shadow: none; font-size: 11px; padding: 1px 6px; }
 .leaflet-tooltip.zone-label::before { display: none; }

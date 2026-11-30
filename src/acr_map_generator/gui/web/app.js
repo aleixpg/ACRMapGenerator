@@ -1171,7 +1171,7 @@ function drawSideRoads(p) {
       .addTo(layers.side);
     line.on("click", (e) => {
       L.DomEvent.stop(e);
-      selectSideRoad(i, false);
+      sideRoadPopup(e.latlng, i);
     });
     line.on("contextmenu", (e) => {
       L.DomEvent.stop(e);
@@ -1193,11 +1193,76 @@ function selectSideRoad(i, zoom) {
   drawSideRoads(p);
   const li = $("tree").querySelector(`li[data-label="${CSS.escape(o.label)}"]`);
   if (li) {
+    // the stage and its sideRoads folder opened, so the row shows
+    if (li.classList.contains("collapsed")) {
+      li.classList.remove("collapsed");
+      li.querySelector(".twisty").textContent = "▼";
+    }
+    const folder = li.querySelector(".node[data-side]")?.closest("ul")?.parentElement;
+    if (folder && folder.classList.contains("collapsed")) {
+      folder.classList.remove("collapsed");
+      sideOpen.add(o.label);
+      const tw = folder.querySelector(".twisty");
+      if (tw) tw.textContent = "▼";
+    }
     for (const n of li.querySelectorAll(".node[data-side]")) n.classList.toggle("sel", Number(n.dataset.side) === i);
     const n = li.querySelector(`.node[data-side="${i}"]`);
     if (n) n.scrollIntoView({ block: "nearest" });
   }
   if (zoom) map.fitBounds(L.latLngBounds(p.side_roads.roads[i].coords.map(ll)).pad(1.5), { maxZoom: 18 });
+}
+
+// a click on a side road on the map: every side road under the pointer (a fork, a shared stretch), each with its
+// settings (surface, length, remove), in a popup there; the one clicked is chosen in the tree too
+function sideRoadPopup(latlng, hit) {
+  const o = state.stage,
+    p = state.preview;
+  if (!o || !p || !p.side_roads) return;
+  const at = map.latLngToLayerPoint(latlng);
+  const near = p.side_roads.roads
+    .map((r, i) => {
+      const pts = r.coords.map((c) => map.latLngToLayerPoint(ll(c)));
+      let d = Infinity;
+      for (let k = 1; k < pts.length; k++) d = Math.min(d, L.LineUtil.pointToSegmentDistance(at, pts[k - 1], pts[k]));
+      return { i, d };
+    })
+    .filter((x) => x.d <= 10 || x.i === hit)
+    .map((x) => x.i);
+  selectSideRoad(hit, false);
+  const box = el("div", { className: "side-popup" });
+  box.append(el("div", { className: "muted", textContent: near.length > 1 ? `${near.length} side roads here` : "Side road" }));
+  for (const i of near) {
+    const r = p.side_roads.roads[i];
+    const m = cumulativeKm(r.coords).at(-1) * 1000;
+    const pick = el("select", { title: "Surface" }, el("option", { value: "", textContent: "surface?" }));
+    for (const s of (state.info && state.info.surfaces) || []) pick.append(el("option", { value: s.name, textContent: s.name, selected: r.surface === s.name }));
+    pick.onchange = () => {
+      map.closePopup();
+      setSideRoadSurface(i, pick.value);
+    };
+    const len = el("input", { type: "number", min: 1, max: 2000, step: 10, value: Math.round(m), title: "Length from the junction to the tape (m)" });
+    len.onchange = () => {
+      const v = parseFloat(len.value);
+      if (v >= 1 && v <= 2000) {
+        map.closePopup();
+        sideCall("set_side_road_length", i, v);
+      }
+    };
+    const del = el("button", { className: "danger", textContent: "Remove", title: "Remove this side road" });
+    del.onclick = () => {
+      map.closePopup();
+      removeSideRoad(i);
+    };
+    const name = el("a", { href: "#", className: i === hit ? "sel" : "", textContent: r.name || "(no name)", title: "Choose it (in the tree too)" });
+    name.onclick = (e) => {
+      e.preventDefault();
+      selectSideRoad(i, false);
+      for (const a of box.querySelectorAll("a")) a.classList.toggle("sel", a === name);
+    };
+    box.append(el("div", { className: "side-popup-row" }, name, pick, el("span", {}, len, " m"), del));
+  }
+  L.DomEvent.disableClickPropagation(box);
+  L.popup({ closeButton: true, autoPan: true, maxWidth: 520 }).setLatLng(latlng).setContent(box).openOn(map);
 }
 
 // a side road's length in the tree: typed, it is traced again along OSM (a hand-drawn one is only cut)
