@@ -93,6 +93,22 @@ const noteHTML = (c) => {
 const noteLine = (cs) =>
   cs.map((c, i) => (i ? (c.link === "into" ? " → " : c.link === "and" ? " + " : "&nbsp;&nbsp;") : "") + noteHTML(c)).join("");
 const noteStyle = () => view.noteStyle !== false;
+// spelled out (for newcomers): the call as the co-driver says it, "caution, four right minus, long, into square left,
+// don't cut, over crest, and five right, 100 m"
+const spokenCorner = (c) => {
+  if (c.kind === "distance") return `${c.distance_call_m} m`;
+  if (c.kind !== "corner") return "finish";
+  const g = grades()[c.severity];
+  const mods = viewOf("mods");
+  const parts = [
+    ...(c.pre || []).map((w) => wordLabel(w).toLowerCase()),
+    (g ? g[1] : `${c.severity} {dir}`).replace("{dir}", c.direction || ""),
+    ...modsOf(c).map((m) => (mods[m] || [m, m])[1]),
+    ...(c.extras || []).map((w) => wordLabel(w).toLowerCase()),
+  ];
+  return parts.filter(Boolean).join(", ");
+};
+const spokenLine = (cs) => cs.map((c, i) => (i ? (c.link ? `, ${c.link} ` : ", ") : "") + spokenCorner(c)).join("");
 
 const callText = (c) =>
   c.kind === "corner"
@@ -345,7 +361,7 @@ notes.draw = function () {
         el("span", { className: "n", textContent: n }),
         noteStyle()
           ? el("span", { className: "note-line", innerHTML: noteLine(cs) })
-          : el("span", { textContent: cs.map((c, i) => (i ? (c.link ? ` ${c.link} ` : " · ") : "") + callText(c)).join("") })
+          : el("span", { className: "spoken-line", textContent: spokenLine(cs) })
       );
       li.onclick = () => {
         if (!first) return map.setView(ll(cs[0].read), Math.max(map.getZoom(), 16));
@@ -357,9 +373,9 @@ notes.draw = function () {
   );
   const sw = (color, text) => el("div", {}, el("span", { className: "swatch", style: `background:${color}` }), el("span", { textContent: text }));
   const surfBox = el("input", { type: "checkbox", id: "legend-note-surfaces", checked: showSurf });
-  const styleBox = el("input", { type: "checkbox", checked: noteStyle() });
+  const styleBox = el("input", { type: "checkbox", checked: !noteStyle() });
   styleBox.onchange = () => {
-    view.noteStyle = styleBox.checked;
+    view.noteStyle = !styleBox.checked; // spelled out when ticked
     saveView();
     notes.draw();
   };
@@ -373,7 +389,7 @@ notes.draw = function () {
     ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => sw(SEV_COLORS[s], sevName(s))),
     el("div", { className: "legend-sep" }),
     el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" })),
-    el("label", { className: "legend-toggle", title: "Write the calls as crews write pacenotes (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, > tightens, < opens, @ landmarks, / over); off: the game's words" }, styleBox, el("span", { textContent: "note style (→ + ! < >)" }))
+    el("label", { className: "legend-toggle", title: "The calls in words, as the co-driver says them. Off: the pacenote notation (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, > tightens, < opens, @ places, / over); the wiki's Pacenotes page explains it" }, styleBox, el("span", { textContent: "spell out (for newcomers)" }))
   );
   $("legend").hidden = notes.drive;
   notes.timeline();
