@@ -1,6 +1,7 @@
 // Step 3: the co-driver's calls on the map. Computed from the line the build uses (as the Stage IR export does), with
 // the stage file's edits ([[pacenotes.edits]]): a click on a call changes its grade, direction or "don't cut", or
-// removes it; a click on the road where a call is missing adds one. Each change is saved in the stage file at once;
+// removes it; a click on the road where a call is missing adds one. Each change is saved at once beside the stage file
+// (stages/<id>.pacenotes.json);
 // Update (step 2) puts them in the game.
 
 const notes = {
