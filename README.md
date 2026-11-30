@@ -29,7 +29,6 @@ This project is developed with the help of AI coding assistants. Every change is
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/) (installs Python 3.12 and the dependencies on first run)
-- Optional: [Blender](https://www.blender.org/) to look at a stage
 - To build into ACR (builder): Windows, your own copy of Assetto Corsa Rally, [.NET 10 SDK](https://dotnet.microsoft.com/),
   [PowerShell 7](https://github.com/PowerShell/PowerShell), [Rust](https://rustup.rs/) (for retoc and the mappings
   tool) and git. The builder's work folder must be on the game's drive (see below).
@@ -74,7 +73,9 @@ uv run acr-map-generator codriver-voice            # the English co-drivers; --l
 `build` only reruns what changed. Editing a waypoint rebuilds the route and everything after it.
 Editing a road-surface stretch reruns the road surface and the exports.
 
-Look at the result in Blender, with a drive-through camera (press Space to play):
+To look at the result, the app's 3D view (step 2) and Drive (step 3) show the Stage IR as the game gets it:
+the ground, the distant scenery, the aerial imagery on it, the centre line and gates. The stage package can also be
+opened in [Blender](https://www.blender.org/) to look at its meshes, with a drive-through camera (Space to play):
 
 ```
 blender --python scripts/blender_view_package.py -- data/<stage>/package/<package id>

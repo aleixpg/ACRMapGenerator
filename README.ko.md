@@ -28,7 +28,6 @@
 ## 준비물
 
 - [uv](https://docs.astral.sh/uv/): 처음 실행할 때 Python 3.12와 필요한 패키지를 설치합니다.
-- 선택: 스테이지를 미리 보려면 [Blender](https://www.blender.org/)
 - ACR로 빌드하려면(빌더): Windows, 본인이 가진 Assetto Corsa Rally, [.NET 10 SDK](https://dotnet.microsoft.com/),
   [PowerShell 7](https://github.com/PowerShell/PowerShell), [Rust](https://rustup.rs/)(retoc과 매핑 도구용), git.
   빌더의 작업 폴더는 게임과 같은 드라이브에 있어야 합니다(아래 참고).
@@ -72,7 +71,9 @@ uv run acr-map-generator codriver-voice            # 영어 코드라이버; --l
 `build`는 바뀐 부분만 다시 실행합니다. 경유 지점을 고치면 경로부터 그 뒤 단계가 다시 만들어지고,
 노면 구간을 고치면 노면 단계와 내보내기 단계가 다시 실행됩니다.
 
-Blender에서 결과를 볼 수 있습니다. 차 시점으로 스테이지를 따라가는 카메라가 들어 있습니다(Space로 재생).
+결과는 앱의 3D 보기(2단계)와 Drive(3단계)에서 게임이 받는 그대로의 Stage IR로 볼 수 있습니다: 지면, 먼 지형,
+그 위의 항공사진, 중심선과 게이트. 스테이지 패키지의 메시를 자세히 보려면 [Blender](https://www.blender.org/)에서도
+열 수 있습니다. 차 시점으로 스테이지를 따라가는 카메라가 들어 있습니다(Space로 재생).
 
 ```
 blender --python scripts/blender_view_package.py -- data/<stage>/package/<package id>
