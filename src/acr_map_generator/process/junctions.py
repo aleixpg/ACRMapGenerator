@@ -2,8 +2,8 @@
 
 A rally closes the side roads with tape a little way in, so the stage needs each one's start, not the whole road.
 A side road is an OSM way at a route node that the route does not take. It is followed from the junction until
-STUB_M m, the end of the road or the route again; where it forks within STUB_M m, each branch is followed on (one
-side road per branch, each from the route's junction, so they share their first metres).
+STUB_M m, the end of the road or the route again; where it forks within STUB_M m it is cut there and each branch
+goes on as a side road of its own, starting at the fork (so each piece has its own name and surface).
 
 Output: data/<stage>/junctions/junctions.geojson, one LineString per side road (from the junction outward, working
 CRS), with where it joins the route (m along the OSM route guide), which side, the angle to the direction of travel,
@@ -143,8 +143,9 @@ def _angle(travel: np.ndarray, arr: np.ndarray, ls: np.ndarray) -> float:
 def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0) -> list[dict]:
     """Side roads drawn in the route file (name, points in the working CRS[, ACR surface]), as find_side_roads
     returns them: each
-    turned to start at the end nearer the route and joined to it there (the nearest point of the guide). Lines
-    neither of whose ends is within join_m of the route are left out. Junctions numbered in route order."""
+    turned to start at the end nearer the route and joined to it there (the nearest point of the guide). A line
+    whose end is on another side road (within BRANCH_M) is a branch of it: it starts there, at its junction. Lines
+    that reach neither are left out. Junctions numbered in route order."""
     xy = np.asarray(guide, dtype=float)[:, :2]
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
     dense_s = np.arange(0, s[-1] + 1e-9, 0.5)
@@ -155,38 +156,71 @@ def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0
         k = int(d.argmin())
         return float(d[k]), k
 
-    rows = []
-    for name, pts, *rest in lines:
-        surface = rest[0] if rest else None
-        pts = np.asarray(pts, dtype=float)[:, :2]
+    def row(name, pts, surface, m, k0):
+        travel = dense[min(k0 + int(10 / 0.5), len(dense) - 1)] - dense[max(k0 - int(10 / 0.5), 0)]
+        ls = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
+        angle = _angle(travel, pts, ls)
+        return {
+            "m": round(m, 1),
+            "side": "left" if angle > 0 else "right",
+            "angle_deg": round(angle, 1),
+            "highway": "drawn",
+            "surface": None,
+            "acr_surface": surface,  # None: not given in the route file
+            "name": name or None,
+            "osm_id": None,
+            "length_m": round(float(ls[-1]), 1),
+            "stop": "length",  # the drawn end is the tape
+            "enabled": True,
+            "coords": pts.tolist(),
+            "_k": k0,
+        }
+
+    rows, rest = [], []
+    arrays = [np.asarray(pts, dtype=float)[:, :2] for _, pts, *_ in lines]
+
+    def on_other(p: np.ndarray, me: int) -> bool:  # an end on another drawn side road: a branch of it
+        return any(_nearest_on(p, c)[0] <= BRANCH_M for j, c in enumerate(arrays) if j != me and len(c) > 1)
+
+    for n, (name, _pts, *more) in enumerate(lines):
+        surface = more[0] if more else None
+        pts = arrays[n]
         (d0, k0), (d1, k1) = nearest(pts[0]), nearest(pts[-1])
-        if min(d0, d1) > join_m:
-            print(f"  side road {name or '(no name)'}: {min(d0, d1):.0f} m from the route, left out")
+        near_end = pts[0] if d0 <= d1 else pts[-1]
+        if min(d0, d1) > join_m or (min(d0, d1) > BRANCH_M and on_other(near_end, n)):
+            rest.append((name, pts, surface))
             continue
         if d1 < d0:
             pts, d0, k0 = pts[::-1], d1, k1
         if d0 > 0.25:
             pts = np.vstack([dense[k0], pts])
-        m = float(dense_s[k0])
-        travel = dense[min(k0 + int(10 / 0.5), len(dense) - 1)] - dense[max(k0 - int(10 / 0.5), 0)]
-        ls = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
-        angle = _angle(travel, pts, ls)
-        rows.append(
-            {
-                "m": round(m, 1),
-                "side": "left" if angle > 0 else "right",
-                "angle_deg": round(angle, 1),
-                "highway": "drawn",
-                "surface": None,
-                "acr_surface": surface,  # None: not given in the route file
-                "name": name or None,
-                "osm_id": None,
-                "length_m": round(float(ls[-1]), 1),
-                "stop": "length",  # the drawn end is the tape
-                "enabled": True,
-                "coords": pts.tolist(),
-            }
-        )
+        rows.append(row(name, pts, surface, float(dense_s[k0]), k0))
+    # branches: a line starting (or ending) on a side road already placed, joined to it there
+    while rest:
+        placed = False
+        for item in list(rest):
+            name, pts, surface = item
+            best = None
+            for parent in rows:
+                c = np.array(parent["coords"])
+                for end, other in ((pts[0], pts), (pts[-1], pts[::-1])):
+                    d, q = _nearest_on(end, c)
+                    if d <= BRANCH_M and (best is None or d < best[0]):
+                        best = (d, q, other, parent)
+            if best is None:
+                continue
+            d, q, p2, parent = best
+            if d > 0.25:
+                p2 = np.vstack([q, p2])
+            rows.append(row(name, p2, surface, parent["m"], parent["_k"]))
+            rest.remove(item)
+            placed = True
+        if not placed:
+            break
+    for name, _pts, _ in rest:
+        print(f"  side road {name or '(no name)'}: neither on the route nor on another side road, left out")
+    for r in rows:
+        r.pop("_k", None)
     rows.sort(key=lambda r: r["m"])
     junction, last = -1, None
     for r in rows:
@@ -200,37 +234,58 @@ def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0
 MAX_BRANCHES = 8  # side roads one junction road may fork into within its length (a dense lane network stops there)
 
 
+BRANCH_M = 3.0  # m: a drawn side road starting this close to another one is a branch of it
+
+
+def _nearest_on(p: np.ndarray, line: np.ndarray) -> tuple[float, np.ndarray]:
+    """Distance from p to a polyline and the nearest point on it."""
+    a, b = line[:-1], line[1:]
+    ab = b - a
+    t = np.clip(((p - a) * ab).sum(axis=1) / np.maximum((ab * ab).sum(axis=1), 1e-12), 0, 1)
+    q = a + ab * t[:, None]
+    d = np.hypot(*(q - p).T)
+    k = int(d.argmin())
+    return float(d[k]), q[k]
+
+
 def _follow(adj, u, v, on_route: set, stub_m: float) -> list[tuple[list, str, tuple]]:
-    """The road from u through v to stub_m, branch by branch where it forks: per branch its points (from u), why it
-    stops (length, end, route, or branches when there are too many) and the edge after its last fork (its tags)."""
+    """The road from u through v to stub_m m from the junction, cut where it forks: one piece from the junction to
+    the first fork, then one per branch from that fork, and so on. Per piece its points, why it stops (length, end,
+    route, fork, or branches when there are too many) and its first edge (its tags)."""
     out: list[tuple[list, str, tuple]] = []
+    seen = {u}
     todo = [([u, v], float(np.hypot(v[0] - u[0], v[1] - u[1])), (u, v))]
+    pieces = 1
     while todo:
-        line, total, edge = todo.pop()
+        line, total, edge = todo.pop(0)
+        seen.update(line)
         stop = "length"
         while total < stub_m:
             prev, cur = line[-2], line[-1]
             if cur in on_route:
                 stop = "route"
                 break
-            nxt = sorted(w for w in adj[cur] if w != prev and w not in line)
+            nxt = sorted(w for w in adj[cur] if w != prev and w not in seen)
             if not nxt:
                 stop = "end"
                 break
             if len(nxt) > 1:
-                if len(out) + len(todo) + len(nxt) > MAX_BRANCHES:
+                if pieces + len(nxt) > MAX_BRANCHES:
                     stop = "branches"
                     break
-                for w in nxt[1:]:  # the other branches go on later, from this fork
-                    todo.append((line + [w], total + float(np.hypot(w[0] - cur[0], w[1] - cur[1])), (cur, w)))
-                edge = (cur, nxt[0])
+                pieces += len(nxt)
+                for w in nxt:  # each branch a piece of its own, from this fork
+                    todo.append(([cur, w], total + float(np.hypot(w[0] - cur[0], w[1] - cur[1])), (cur, w)))
+                stop = "fork"
+                break
             line = line + [nxt[0]]
+            seen.add(nxt[0])
             total += float(np.hypot(nxt[0][0] - cur[0], nxt[0][1] - cur[1]))
-        if total > stub_m:  # cut the last segment at stub_m
-            a, b = np.array(line[-2]), np.array(line[-1])
+        if stop != "fork" and total > stub_m:  # cut the last segment at stub_m
+            a_, b_ = np.array(line[-2]), np.array(line[-1])
             over = total - stub_m
-            seg = float(np.hypot(*(b - a)))
-            line = line[:-1] + [tuple(b - (b - a) * (over / seg))]
+            seg = float(np.hypot(*(b_ - a_)))
+            line = line[:-1] + [tuple(b_ - (b_ - a_) * (over / seg))]
             stop = "length"
         out.append(([list(p) for p in line], stop, edge))
     return out

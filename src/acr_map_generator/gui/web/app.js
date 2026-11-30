@@ -1237,6 +1237,8 @@ function selectSideRoad(i, zoom) {
   if (zoom) map.fitBounds(L.latLngBounds(p.side_roads.roads[i].coords.map(ll)).pad(1.5), { maxZoom: 18 });
 }
 
+const LENGTH_TITLE =
+  "Length (m) of this piece. Where it forks, a larger value takes its branches on: it is the reach from its start";
 // a click on a side road on the map: every side road under the pointer (a fork, a shared stretch), each with its
 // settings (surface, length, remove), in a popup there; the one clicked is chosen in the tree too
 function sideRoadPopup(latlng, hit) {
@@ -1261,22 +1263,38 @@ function sideRoadPopup(latlng, hit) {
     const m = cumulativeKm(r.coords).at(-1) * 1000;
     const pick = el("select", { title: "Surface" }, el("option", { value: "", textContent: "surface?" }));
     for (const s of (state.info && state.info.surfaces) || []) pick.append(el("option", { value: s.name, textContent: s.name, selected: r.surface === s.name }));
-    pick.onchange = () => {
-      map.closePopup();
-      setSideRoadSurface(i, pick.value);
+    // after a change the popup opens again in the same place, on what is there now
+    const again = () => {
+      const q = state.preview && state.preview.side_roads;
+      if (!q || !q.roads.length) return map.closePopup();
+      const at2 = map.latLngToLayerPoint(latlng);
+      let best = 0,
+        bd = Infinity;
+      q.roads.forEach((r2, k) => {
+        const pts = r2.coords.map((c) => map.latLngToLayerPoint(ll(c)));
+        for (let j = 1; j < pts.length; j++) {
+          const d = L.LineUtil.pointToSegmentDistance(at2, pts[j - 1], pts[j]);
+          if (d < bd) [bd, best] = [d, k];
+        }
+      });
+      sideRoadPopup(latlng, best);
     };
-    const len = el("input", { type: "number", min: 1, max: 2000, step: 10, value: Math.round(m), title: "Length from the junction to the tape (m)" });
-    len.onchange = () => {
+    pick.onchange = async () => {
+      await setSideRoadSurface(i, pick.value);
+      again();
+    };
+    const len = el("input", { type: "number", min: 1, max: 2000, step: 10, value: Math.round(m), title: LENGTH_TITLE });
+    len.onchange = async () => {
       const v = parseFloat(len.value);
       if (v >= 1 && v <= 2000) {
-        map.closePopup();
-        sideCall("set_side_road_length", i, v);
+        await sideCall("set_side_road_length", i, v);
+        again();
       }
     };
     const del = el("button", { className: "danger", textContent: "Remove", title: "Remove this side road" });
-    del.onclick = () => {
-      map.closePopup();
-      removeSideRoad(i);
+    del.onclick = async () => {
+      await removeSideRoad(i);
+      again();
     };
     const name = el("a", { href: "#", className: i === hit ? "sel" : "", textContent: r.name || "(no name)", title: "Choose it (in the tree too)" });
     name.onclick = (e) => {
@@ -1292,7 +1310,7 @@ function sideRoadPopup(latlng, hit) {
 
 // a side road's length in the tree: typed, it is traced again along OSM (a hand-drawn one is only cut)
 function lengthBox(o, i, m) {
-  const box = el("input", { type: "number", className: "side-length", min: 1, max: 2000, step: 10, value: Math.round(m), title: "Length from the junction to the tape (m)" });
+  const box = el("input", { type: "number", className: "side-length", min: 1, max: 2000, step: 10, value: Math.round(m), title: LENGTH_TITLE });
   box.onclick = (e) => e.stopPropagation();
   box.onchange = () => {
     const v = parseFloat(box.value);

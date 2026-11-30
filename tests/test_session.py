@@ -455,10 +455,10 @@ def test_missing_side_road_branches_are_added_from_osm(tmp_path):
     roads.write_text(json.dumps(fc), encoding="utf-8")
     s = Session(kml, roads_file=roads)
     sr = s.preview("SS1 Test")["side_roads"]["roads"]
-    assert sorted(r["name"] for r in sr) == ["East", "West"]  # both branches, each named after its own road
-    s.set_side_roads("SS1 Test", [r for r in sr if r["name"] == "West"])  # as an older list had it: one branch
-    assert s.add_missing_side_roads("SS1 Test") == 1
-    assert sorted(r["name"] for r in s.preview("SS1 Test")["side_roads"]["roads"]) == ["East", "West"]
+    assert sorted(r["name"] for r in sr) == ["East", "Trunk", "West"]  # cut at the fork: each piece its own road
+    s.set_side_roads("SS1 Test", [r for r in sr if r["name"] == "West"])  # a list missing the rest
+    assert s.add_missing_side_roads("SS1 Test") == 2
+    assert sorted(r["name"] for r in s.preview("SS1 Test")["side_roads"]["roads"]) == ["East", "Trunk", "West"]
     assert s.add_missing_side_roads("SS1 Test") == 0  # nothing more
 
 
@@ -481,14 +481,24 @@ def test_lengthening_a_side_road_follows_every_branch(tmp_path):
         )
     roads.write_text(json.dumps(fc), encoding="utf-8")
     s = Session(kml, roads_file=roads)
-    spur = next(r for r in s.preview("SS1 Test")["side_roads"]["roads"] if r["name"] == "Impasse")
-    s.set_side_roads("SS1 Test", [{**spur, "surface": "GravelFine"}])  # an older list: the spur only, gravel set
-    s.set_side_road_length("SS1 Test", 0, 120)
-    got = {
-        r["name"]: (
-            round(sum(distance_m(tuple(p), tuple(q)) for p, q in zip(r["coords"], r["coords"][1:]))),
-            r["surface"],
-        )
-        for r in s.preview("SS1 Test")["side_roads"]["roads"]
-    }
-    assert got == {"Impasse": (38, "GravelFine"), "Chemin": (120, "GravelFine")}  # straight on too, the surface kept
+    pieces = {r["name"]: r for r in s.preview("SS1 Test")["side_roads"]["roads"]}
+    assert set(pieces) == {"Rue", "Impasse", "Chemin"}  # cut at the fork: Rue to it, then each branch from it
+
+    def got():
+        return {
+            r["name"]: (
+                round(sum(distance_m(tuple(p), tuple(q)) for p, q in zip(r["coords"], r["coords"][1:]))),
+                r["surface"],
+            )
+            for r in s.preview("SS1 Test")["side_roads"]["roads"]
+        }
+
+    # a list missing Chemin, the spur set to gravel by hand. Rue's length is the reach from its start: 60 m takes its
+    # branches (back from OSM) 40 m on past the fork; the spur keeps its surface, on its piece only
+    s.set_side_roads("SS1 Test", [pieces["Rue"], {**pieces["Impasse"], "surface": "GravelFine"}])
+    s.set_side_road_length("SS1 Test", 0, 60)
+    assert got() == {"Rue": (20, "TarmacSmooth"), "Impasse": (18, "GravelFine"), "Chemin": (40, "TarmacSmooth")}
+    # one branch lengthened: that piece only (its own length), the spur and its surface untouched
+    k = next(i for i, r in enumerate(s.preview("SS1 Test")["side_roads"]["roads"]) if r["name"] == "Chemin")
+    s.set_side_road_length("SS1 Test", k, 120)
+    assert got() == {"Rue": (20, "TarmacSmooth"), "Impasse": (18, "GravelFine"), "Chemin": (120, "TarmacSmooth")}

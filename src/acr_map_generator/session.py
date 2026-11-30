@@ -281,9 +281,12 @@ class Session:
         with self._lock:
             roads = self._current_side(st, a)
             i = 0
-            while i < len(roads):  # each junction's fan of branches once, to its zone's length
+            while i < len(roads):  # each junction's side roads once (with their branches), to its zone's length
                 length = _zone_at(new, roads[i][1][0])
-                if length:
+                root = not any(
+                    distance_m(tuple(r[1][-1]), tuple(roads[i][1][0])) <= 1.0 for k, r in enumerate(roads) if k != i
+                )  # a branch (starting at a fork) grows with its parent
+                if length and root:
                     roads, i = _regrow(a, roads, i, length)
                 else:
                     i += 1
@@ -760,46 +763,81 @@ def _retrace(a: RouteAnalysis, coords, length_m: float):
 
 
 def _regrow(a: RouteAnalysis, roads: list, i: int, length_m: float) -> tuple[list, int]:
-    """roads with road i grown or cut to length_m along OSM: every branch from its junction going its way (OSM's
-    side roads there, at that length), in place of it and of the others of that junction going that way. A user's
-    surface on road i goes to all of them. A road with no OSM road under it is cut (never lengthened). Returns the
-    roads and the index after the ones put in."""
+    """roads with road i grown or cut to length_m (its own length) along OSM, with every branch it forks into on the
+    way (OSM's side roads there, cut at the forks), in place of it, of the others from the same place going the same
+    way and of their branches. Each new piece keeps the surface of the old piece in its place, else takes OSM's. A
+    road with no OSM road under it is cut (never lengthened). Returns the roads and the index after the ones put in."""
     from .core.trace import split_surface
     from .process.junctions import find_side_roads
 
-    name, coords = roads[i]
-    xy = np.column_stack(a.t.transform(*np.array(coords, dtype=float).T))
-    d = xy[1] - xy[0]
+    def proj(road) -> np.ndarray:
+        return np.column_stack(a.t.transform(*np.array(road[1], dtype=float).T))
 
-    def same_way(c: np.ndarray) -> bool:
-        e = c[1] - c[0]
+    def length(xy: np.ndarray) -> float:
+        return float(np.hypot(*np.diff(xy, axis=0).T).sum())
+
+    def same_start(xy: np.ndarray, c: np.ndarray) -> bool:
+        d, e = xy[1] - xy[0], c[1] - c[0]
         cos = float(d @ e) / max(float(np.linalg.norm(d) * np.linalg.norm(e)), 1e-9)
         return bool(np.hypot(*(c[0] - xy[0])) <= 3.0 and cos > 0.9)
 
-    found = [
+    name, coords = roads[i]
+    xy = proj(roads[i])
+    # a branch starts at a fork: how far that is from the junction (its parents' lengths), the stub counts from there
+    offset, start, guard = 0.0, xy[0], 0
+    while guard < 20:
+        parent = next((proj(r) for r in roads if np.hypot(*(proj(r)[-1] - start)) <= 1.0), None)
+        if parent is None:
+            break
+        offset += length(parent)
+        start, guard = parent[0], guard + 1
+    rows = [
         r
-        for r in find_side_roads(a.features, np.array(a.plan.path, dtype=float), stub_m=length_m)
-        if r["enabled"] and same_way(np.array(r["coords"], dtype=float))
+        for r in find_side_roads(a.features, np.array(a.plan.path, dtype=float), stub_m=offset + length_m)
+        if r["enabled"]
     ]
+    found = [r for r in rows if same_start(xy, np.array(r["coords"], dtype=float))]
+    found += _branches_of(
+        [np.array(r["coords"], dtype=float) for r in found], rows, key=lambda r: np.array(r["coords"], dtype=float)
+    )
     if not found:
         out = list(roads)
         out[i] = (name, _retrace(a, coords, length_m) or coords)
         return out, i + 1
-    _, surface = split_surface(name)
+    gone = [k for k, road in enumerate(roads) if k == i or same_start(xy, proj(road))]
+    for road in _branches_of(
+        [proj(roads[k]) for k in gone], [r for k, r in enumerate(roads) if k not in gone], key=proj
+    ):
+        gone.append(roads.index(road))
+    old = [(proj(roads[k]), split_surface(roads[k][0])[1]) for k in gone]
     grown = []
     for r in found:
-        lon, lat = a.inv.transform(*np.array(r["coords"], dtype=float).T)
-        grown.append(
-            (f"{r['name'] or r['highway']} {surface or r['acr_surface']}", list(zip(lon.tolist(), lat.tolist())))
-        )
-    keep = [
-        (k, road)
-        for k, road in enumerate(roads)
-        if k != i and not same_way(np.column_stack(a.t.transform(*np.array(road[1], dtype=float).T)))
-    ]
+        c = np.array(r["coords"], dtype=float)
+        kept = next((srf for oxy, srf in old if srf and same_start(oxy, c)), None)  # the surface set there before
+        lon, lat = a.inv.transform(*c.T)
+        grown.append((f"{r['name'] or r['highway']} {kept or r['acr_surface']}", list(zip(lon.tolist(), lat.tolist()))))
+    keep = [(k, road) for k, road in enumerate(roads) if k not in gone]
     before = [road for k, road in keep if k < i]
     after = [road for k, road in keep if k > i]
     return before + grown + after, len(before) + len(grown)
+
+
+def _branches_of(parents: list[np.ndarray], items: list, key) -> list:
+    """The items (side roads, key: their points in the working CRS) that branch off the parents' far ends, and
+    theirs, and so on."""
+    ends = [p[-1] for p in parents]
+    out, rest = [], list(items)
+    grew = True
+    while grew:
+        grew = False
+        for it in list(rest):
+            xy = key(it)
+            if any(np.hypot(*(xy[0] - e)) <= 1.0 for e in ends):
+                out.append(it)
+                rest.remove(it)
+                ends.append(xy[-1])
+                grew = True
+    return out
 
 
 def _same_branch(a: np.ndarray, b: np.ndarray, tol: float = 3.0) -> bool:

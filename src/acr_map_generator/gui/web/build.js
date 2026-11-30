@@ -1501,7 +1501,7 @@ function drawJunctions(v, g) {
   for (const r of v.junctions) {
     const pts = r.lat.map((la, i) => [la, r.lon[i]]);
     const name = r.name ? ` "${r.name}"` : "";
-    const stop = { length: `taped ${r.length_m} m in`, junction: `${r.length_m} m, to the next junction`, end: `${r.length_m} m, where the road ends`, route: `${r.length_m} m, back to the route` }[r.stop];
+    const stop = { length: `taped ${r.length_m} m in`, junction: `${r.length_m} m, to the next junction`, end: `${r.length_m} m, where the road ends`, route: `${r.length_m} m, back to the route`, fork: `${r.length_m} m, to a fork`, joins: `${r.length_m} m, joins another side road`, branches: `${r.length_m} m, too many branches` }[r.stop];
     const tip = `Junction at ${km(r.m / 1000)}, ${r.side}: ${r.highway}${name}${r.acr_surface ? ` · ${r.acr_surface}` : ""} · ${stop}${r.enabled ? "" : " · off (not a road for cars)"}`;
     L.polyline(pts, { color: "#1d2228", weight: r.enabled ? 6 : 4, opacity: 0.6, interactive: false }).addTo(jg);
     L.polyline(pts, { color: r.enabled ? JUNCTION_COLOR : "#c8c8c8", weight: r.enabled ? 3.5 : 2, dashArray: r.enabled ? null : "3 4", opacity: 1 })

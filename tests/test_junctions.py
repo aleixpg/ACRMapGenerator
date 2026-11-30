@@ -23,8 +23,8 @@ def test_side_roads_are_found_cut_and_told_apart():
     ]
     side = find_side_roads(features, np.array(ROUTE))
     by = {(r["m"], r["side"]): r for r in side if r["m"] != 50.0}
-    assert len(side) == 5
-    assert [r["junction"] for r in side] == [0, 0, 1, 1, 2]  # route order; a crossroads or a fork is one junction
+    assert len(side) == 6
+    assert [r["junction"] for r in side] == [0, 0, 0, 1, 1, 2]  # route order; a crossroads or a fork is one junction
 
     left = by[(100.0, "left")]
     assert left["length_m"] == 40.0 and left["stop"] == "length" and left["name"] == "Chemin"
@@ -36,11 +36,14 @@ def test_side_roads_are_found_cut_and_told_apart():
     assert right["acr_surface"] == "GravelHard" and left["acr_surface"] == "TarmacSmooth"  # OSM tag, else road type
     assert round(right["angle_deg"]) == -90
 
-    # the fork: one side road per branch, both from the route's junction, each to 40 m or its end
-    fork = sorted((r for r in side if r["m"] == 50.0), key=lambda r: r["coords"][-1][0])
-    assert [r["coords"][1] for r in fork] == [[50.0, 20.0], [50.0, 20.0]]  # the shared first 20 m
-    assert fork[0]["stop"] == "end" and round(fork[0]["length_m"], 1) == 34.1  # 20 m + the 14 m lane that ends
-    assert fork[1]["stop"] == "length" and fork[1]["length_m"] == 40.0 and fork[1]["name"] == "Impasse"
+    # the fork: cut there, each branch a side road of its own from the fork; 40 m from the junction in all
+    trunk, west, east = sorted(
+        (r for r in side if r["m"] == 50.0), key=lambda r: (r["coords"][0][1], r["coords"][-1][0])
+    )
+    assert trunk["coords"] == [[50.0, 0.0], [50.0, 20.0]] and trunk["stop"] == "fork"
+    assert west["coords"][0] == [50.0, 20.0] and west["stop"] == "end" and round(west["length_m"], 1) == 14.1
+    assert east["coords"][0] == [50.0, 20.0] and east["stop"] == "length" and east["length_m"] == 20.0
+    assert east["name"] == "Impasse"  # each piece named after its own road
 
     path = by[(150.0, "left")]
     assert path["highway"] == "path" and not path["enabled"]
@@ -95,7 +98,23 @@ def test_a_triangle_junction_becomes_one_road_with_two_legs():
         way([[125.0, 25.0], [125.0, 300.0]], name="Chemin"),
     ]
     side = find_side_roads(features, np.array(ROUTE), stub_m=100.0)
-    assert [(r["m"], r["stop"]) for r in side] == [(100.0, "length"), (150.0, "joins")]
-    first, second = side
-    assert first["coords"][1] == [125.0, 25.0] and first["name"] == "Chemin"  # the road on, drawn once
-    assert second["coords"][-1] == [125.0, 25.0]  # the other leg stops where it joins it
+    # each leg up to where they meet, and the road on from there once (on the first junction)
+    assert [(r["m"], r["stop"]) for r in side] == [(100.0, "fork"), (100.0, "length"), (150.0, "fork")]
+    leg_a, road, leg_b = side
+    assert leg_a["coords"][-1] == [125.0, 25.0] and leg_b["coords"][-1] == [125.0, 25.0]
+    assert road["coords"][0] == [125.0, 25.0] and road["name"] == "Chemin"
+
+
+def test_drawn_branches_start_on_another_side_road():
+    from acr_map_generator.process.junctions import drawn_side_roads
+
+    lines = [
+        ("trunk", np.array([[100.0, 0.0], [100.0, 20.0]])),
+        ("branch", np.array([[60.0, 70.0], [100.0, 21.0]])),  # drawn towards the fork, 1 m off the trunk's end
+        ("far", np.array([[300.0, 300.0], [310.0, 300.0]])),
+    ]
+    side = drawn_side_roads(lines, np.array(ROUTE))
+    assert [r["name"] for r in side] == ["trunk", "branch"]  # the far one: neither on the route nor on a side road
+    branch = side[1]
+    assert branch["m"] == 100.0 and branch["junction"] == side[0]["junction"]  # at the trunk's junction
+    assert np.allclose(branch["coords"][0], [100.0, 20.0]) and branch["coords"][-1] == [60.0, 70.0]

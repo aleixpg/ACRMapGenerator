@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Side roads are cut where they fork: the piece to the fork, then each branch as a side road of its own from the
+  fork, with its own name and surface (a track off a lane gets gravel, the lane keeps tarmac). In the route file a
+  line starting on another side road is a branch of it. Lengthening a piece that forks takes its branches on (its
+  length is then the reach from its start); a surface set by hand stays on its piece. The settings popup stays
+  open after a change (#20). La Fauge SS1: 44 pieces at 22 junctions.
 - GUI: Ctrl+Z undoes side-road edits too (remove, surface, length, zones, +OSM, Refill), in step 1 and step 2 (#20).
 - GUI step 1: a switch over the map (Map / Terrain / Canopy / Point cloud) shows the built stage's LiDAR pictures
   under the route, one at a time, like step 2's; in step with the layers menu.
