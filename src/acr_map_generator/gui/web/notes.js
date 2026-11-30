@@ -883,8 +883,13 @@ notes.playCards = function () {
   const shown = past ? [past, ...upcoming] : upcoming;
   const key = shown.map((x) => x.at).join(",");
   if (key !== P.cardKey) {
+    // one call passed: the stack slides up by the card that comes in at the bottom
+    const passed = P.cardKey != null && past && P.cardShown && P.cardShown.includes(past.g) && P.cardShown[0] !== past.g;
     P.cardKey = key;
+    P.cardShown = shown.map((x) => x.g);
     box.replaceChildren(...shown.map((x) => window.viewer3d.makeCard(x.g.cs)));
+    const last = box.lastElementChild;
+    if (passed && last) box.animate([{ transform: `translateY(${last.getBoundingClientRect().height + 8}px)` }, { transform: "none" }], { duration: 380, easing: "ease-out" });
   }
   box.hidden = !shown.length;
   [...box.children].forEach((card, i) => {
@@ -899,6 +904,7 @@ notes.playCards = function () {
 notes.playStop = function () {
   $("np-cards").hidden = true;
   notes.play.cardKey = null;
+  notes.play.cardShown = null;
   if (notes.play.on) notes.playToggle(false);
   if (notes.play.marker) notes.layer.removeLayer(notes.play.marker);
   notes.play.marker = null;
