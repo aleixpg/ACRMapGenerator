@@ -394,7 +394,9 @@ body.notes-drive #v3-hud { right: auto; }
 #v3-notes[hidden] { display: none; }
 .v3-card { pointer-events: auto; cursor: context-menu; min-width: 84px; background: rgba(20,24,28,.78); color: #fff; border-radius: 10px; padding: 6px 10px 4px;
   display: flex; flex-direction: column; align-items: center; gap: 2px; opacity: .72; transition: opacity .15s, transform .15s; }
-.v3-card:first-child { opacity: .95; }
+.v3-card.next { opacity: .95; }
+.v3-card.past { opacity: .4; transform: scale(.85); }
+.v3-card.past:hover { opacity: .8; }
 .v3-card.now { opacity: 1; transform: scale(1.12); box-shadow: 0 0 0 2px #fff; }
 .v3-call { display: flex; align-items: center; gap: 4px; }
 .v3-call svg { width: 44px; height: 44px; }

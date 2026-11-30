@@ -713,13 +713,21 @@ function showCards() {
   if (!v3.drive.on || !N.groups.length) {
     box.hidden = true;
     N.key = "";
+    N.shown = null;
     return;
   }
   const s = v3.drive.s;
-  const next = N.groups.filter((g) => g.end > s - 2).slice(0, 3);
+  // the call just passed stays on the left, faded (a right-click still opens it), then the next three
+  const upcoming = N.groups.filter((g) => g.end > s - 2).slice(0, 3);
+  const past = N.groups.filter((g) => g.end <= s - 2).pop();
+  const next = past ? [past, ...upcoming] : upcoming;
   const key = next.map((g) => g.at).join(",");
   if (key !== N.key) {
+    // one call passed: the row slides one card to the left (by the width of the card that goes)
+    const passed = N.shown && N.shown.length && past && N.shown.includes(past) && N.shown[0] !== past;
+    const gone = passed && box.firstElementChild ? box.firstElementChild.getBoundingClientRect().width + 10 : 0;
     N.key = key;
+    N.shown = next;
     box.replaceChildren(
       ...next.map((g) => {
         const card = el("div", { className: "v3-card", title: "Right-click a corner to change it" });
@@ -748,13 +756,17 @@ function showCards() {
         return card;
       })
     );
+    if (gone) box.animate([{ transform: `translateX(calc(-50% + ${gone}px))` }, { transform: "translateX(-50%)" }], { duration: 380, easing: "ease-out" });
   }
   box.hidden = !next.length;
   [...box.children].forEach((card, i) => {
     const g = next[i];
     const d = g.at - s;
-    card.classList.toggle("now", i === 0 && s >= g.read); // the call being read
-    card.lastChild.textContent = d > 0 ? `${Math.round(d)} m` : "now";
+    const isPast = g === past;
+    card.classList.toggle("past", isPast);
+    card.classList.toggle("next", g === upcoming[0]);
+    card.classList.toggle("now", !isPast && g === upcoming[0] && s >= g.read); // the call being read
+    card.lastChild.textContent = isPast ? "passed" : d > 0 ? `${Math.round(d)} m` : "now";
   });
 }
 
