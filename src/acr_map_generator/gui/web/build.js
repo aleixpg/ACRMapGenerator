@@ -425,17 +425,21 @@ function drawCentre(v) {
       interactive: false,
     }).addTo(build.layer);
   }
+  // the centre line and its bridged spans in their own group: holding Space hides them, the OSM road and the LiDAR
+  // suggestion stay to compare with the background (while the line is drawn by hand the group is not shown)
+  const clg = build.centre;
+  clg.clearLayers();
+  if (!build.pinEdit) clg.addTo(build.layer);
   // bridged spans
   for (const x of v.structures) {
     const seg = pts.filter((_, i) => L_.m[i] >= x.from_m && L_.m[i] <= x.to_m);
     if (seg.length > 1) {
       L.polyline(seg, { color: "#8e44ad", weight: 18, opacity: 0.35 })
         .bindTooltip(`bridged: the terrain dips ${x.depth_m.toFixed(1)} m under the road here (bridge or culvert)`, { sticky: true })
-        .addTo(build.layer);
+        .addTo(clg);
     }
   }
   // the computed centre line: hidden while the line is drawn by hand (the pink curve is the line then)
-  const clg = build.pinEdit ? L.layerGroup() : build.layer;
   L.polyline(pts, { color: "#111", weight: 10, opacity: 0.55, interactive: false }).addTo(clg);
   const b = bins();
   let a = 0;
@@ -1277,6 +1281,11 @@ function linesOver(g) {
   return build.lines;
 }
 const pictureView = () => build.show === "terrain" || build.show === "pointcloud";
+build.centre = L.layerGroup(); // the centre line view's coloured line and bridges (drawCentre)
+// what holding Space hides in this view: the lines over a picture, the centre line alone, else (null) the whole layer
+function peekGroup() {
+  return pictureView() ? build.lines : build.show === "centreline" ? build.centre : null;
+}
 
 // --- the terrain: the LiDAR ground along the route, shaded (road cuts and banks show, also under trees) ---
 async function drawTerrain(v) {

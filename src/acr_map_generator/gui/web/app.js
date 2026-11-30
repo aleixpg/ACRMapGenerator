@@ -278,15 +278,16 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (state.stepNo === 2) {
-    // the build view: B for the background, P to correct the line (pins), hold Space to see the map alone (over
-    // the terrain or the point cloud: that picture stays, only the lines go)
+    // the build view: B for the background, P to correct the line (pins), hold Space to hide the lines: over the
+    // terrain or the point cloud all of them (the picture stays), in the centre line view the centre line alone
     if (!e.repeat && k === "b") nextBase();
     else if (!e.repeat && k === "l") togglePins();
     else if (!e.repeat && k === "escape" && build.pinEdit) togglePins(false);
     else if (k === " ") {
       e.preventDefault();
       if (!peek) {
-        if (pictureView() && build.layer.hasLayer(build.lines)) peek = [[build.lines, build.layer]];
+        const pg = peekGroup();
+        if (pg && build.layer.hasLayer(pg)) peek = [[pg, build.layer]];
         else peek = map.hasLayer(build.layer) ? [[build.layer, map]] : [];
         peek.forEach(([g, from]) => from.removeLayer(g));
       }
@@ -330,8 +331,8 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("keyup", (e) => {
   if (e.key === " ") e.preventDefault();
   if (e.key === " " && peek) {
-    // the lines go back only while their picture view still shows (a redraw meanwhile draws them anew)
-    for (const [g, from] of peek) if (from === map || (pictureView() && !from.hasLayer(g))) from.addLayer(g);
+    // a group goes back only while its view still shows (a redraw meanwhile draws it anew)
+    for (const [g, from] of peek) if (from === map || (peekGroup() === g && !from.hasLayer(g))) from.addLayer(g);
     peek = null;
   }
 });
