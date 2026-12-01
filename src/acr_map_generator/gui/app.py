@@ -1,4 +1,5 @@
-"""The GUI window: `acr-map-generator-gui [route file]`. ACRMG_GUI_DEBUG=1 opens the web inspector."""
+"""The GUI window: `acr-map-generator-gui [route file | location folder]` (a folder: the route file in it, its saved
+copy <name>.acrmg.kml first). ACRMG_GUI_DEBUG=1 opens the web inspector."""
 
 from __future__ import annotations
 
@@ -10,6 +11,19 @@ WEB = Path(__file__).parent / "web"
 ICON = Path(__file__).parent / "icon.ico"  # from assets/icon/acrmg.svg (16-24 px: acrmg-small.svg)
 
 
+def initial_file(arg: str) -> str | None:
+    """The file to open at start: a route file as given, or for a folder (a location's) the route file in it."""
+    if not Path(arg).is_dir():
+        return arg
+    from ..session import route_file_in
+
+    found = route_file_in(arg)
+    if found is None:
+        print(f"{arg}: no route file in it, or several (.kml, .kmz, .gpx, .geojson): open one in the app")
+        return None
+    return str(found)
+
+
 def main() -> None:
     try:
         import webview
@@ -17,7 +31,7 @@ def main() -> None:
         sys.exit("the GUI needs pywebview: uv run --extra gui acr-map-generator-gui")
     from .api import Api
 
-    api = Api(sys.argv[1] if len(sys.argv) > 1 else None)
+    api = Api(initial_file(sys.argv[1]) if len(sys.argv) > 1 else None)
     window = webview.create_window(
         "ACR Map Generator", str(WEB / "index.html"), js_api=api, width=1400, height=900, min_size=(900, 600)
     )

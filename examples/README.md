@@ -19,7 +19,7 @@ uv run acr-map-generator list                    # fr_la_fauge_ss1, fr_la_fauge_
 uv run acr-map-generator build fr_la_fauge_ss1
 ```
 
-or open the route file in the app (`uv run --extra gui acr-map-generator-gui locations/fr_la_fauge/fr_la_fauge.kml`).
+or open it in the app (`uv run --extra gui acr-map-generator-gui locations/fr_la_fauge`: the route file in the folder).
 The examples are snapshots for reference: what you change in `locations/` stays there.
 
 ## Adding one

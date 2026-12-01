@@ -773,6 +773,18 @@ def work_path(path: str | Path, kmz: bool = False) -> Path:
     return path.with_name(f"{stem}{WORK_SUFFIX}{ext}")
 
 
+ROUTE_SUFFIXES = (".kml", ".kmz", ".gpx", ".geojson")  # not .json: a location folder's pacenote files are
+
+
+def route_file_in(folder: str | Path) -> Path | None:
+    """The route file to open for a folder (a location's, locations/<location>/): the app's saved copy
+    (<name>.acrmg.kml) when there is one, else the route file. None when there is none, or several to choose from."""
+    files = sorted(p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in ROUTE_SUFFIXES)
+    saved = [p for p in files if p.stem.lower().endswith(WORK_SUFFIX)]
+    pick = saved or files
+    return pick[0] if len(pick) == 1 else None
+
+
 def _zone_at(zones, lonlat) -> float | None:
     """The length of the (first) zone that holds lonlat, or None."""
     from matplotlib.path import Path as MplPath

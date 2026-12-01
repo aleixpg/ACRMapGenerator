@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App: `acr-map-generator-gui <folder>` opens the route file in a location's folder (its saved copy
+  `<name>.acrmg.kml` first), e.g. `acr-map-generator-gui locations/fr_la_fauge`.
 - The KML files the app writes (Save's `<name>.acrmg.kml`, Export KML) name it in the document's `ExtendedData`:
   `generator` ("ACR Map Generator <version>") and `generator_url`. Other `Data` entries are kept.
 - Example `examples/fr_la_fauge/`: a route file with three stages (SS1 Maurines, SS2, SS3) with timing points, surface

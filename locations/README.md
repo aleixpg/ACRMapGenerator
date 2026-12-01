@@ -29,6 +29,10 @@ Three rules:
    `data/fr_la_fauge_ss1/`.
 3. **Files that belong to a stage start with its file name** (`ss2.pacenotes.json`, `ss1.art.png`).
 
+Open a location in the app by its folder: `uv run --extra gui acr-map-generator-gui locations/fr_la_fauge`
+opens the route file in it (the app's saved copy, `<name>.acrmg.kml`, when there is one). Keeping the route file
+in the location's folder keeps everything about the location in one place.
+
 Names: lowercase letters, digits and `_`. Renaming a folder or a file changes the stage id, so its data in `data/`
 is then not found (rename that folder too, or build again).
 

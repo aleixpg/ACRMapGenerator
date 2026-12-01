@@ -56,3 +56,18 @@ def test_closing_asks_only_while_building_or_unsaved(monkeypatch, tmp_path):
     building = SimpleNamespace(_job=SimpleNamespace(running=True), _session=SimpleNamespace(edited=["SS1"]))
     assert app.confirm_close(building) is False  # the user said Cancel: stays open
     assert "build is running" in asked[0] and "SS1" in asked[0]
+
+
+def test_a_location_folder_opens_its_route_file(tmp_path):
+    from acr_map_generator.gui.app import initial_file
+
+    (tmp_path / "location.toml").write_text("", encoding="utf-8")
+    (tmp_path / "ss2.pacenotes.json").write_text("{}", encoding="utf-8")  # not a route file
+    assert initial_file(str(tmp_path)) is None  # no route file: the app starts empty
+    (tmp_path / "rally.kml").write_text("", encoding="utf-8")
+    assert initial_file(str(tmp_path)) == str(tmp_path / "rally.kml")
+    (tmp_path / "rally.acrmg.kml").write_text("", encoding="utf-8")
+    assert initial_file(str(tmp_path)) == str(tmp_path / "rally.acrmg.kml")  # the app's saved copy first
+    (tmp_path / "other.acrmg.kml").write_text("", encoding="utf-8")
+    assert initial_file(str(tmp_path)) is None  # two saved copies: the user picks
+    assert initial_file(str(tmp_path / "rally.kml")) == str(tmp_path / "rally.kml")  # a file as given
