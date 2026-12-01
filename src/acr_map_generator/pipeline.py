@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .core import manifest, registry
-from .core.stage import Stage, load_stage
+from .core.stage import Stage, ir_dir, load_stage
 
 PKG = Path(__file__).resolve().parent
 Event = Callable[[dict], None]
@@ -258,7 +258,7 @@ def _stage_ir(st: Stage):
 
 def _stage_ir_outputs(st: Stage) -> list[Path | None]:
     irc = st.config.export.stage_ir
-    return [st.area.data_dir / "stage_ir" / irc.variant_id(v) / "stage.json" for v in irc.variants] if irc else []
+    return [ir_dir(st, irc.variant_id(v)) / "stage.json" for v in irc.variants] if irc else []
 
 
 def _stage_params(st: Stage) -> dict:

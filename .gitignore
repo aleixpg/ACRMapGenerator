@@ -9,8 +9,10 @@ wheels/
 # Virtual environments
 .venv
 
-# Downloaded / generated geodata
+# Downloaded / generated geodata (the cache)
 data/
+# Results: the Stage IRs (out/<location>/stage_ir/<IR id>/), made by the build
+out/
 
 # Local working notes for Claude Code (personal context, not versioned)
 CLAUDE.local.md

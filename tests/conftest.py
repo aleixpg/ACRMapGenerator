@@ -8,10 +8,13 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "fr_la_fauge"
 
 @pytest.fixture(autouse=True)
 def _own_locations(tmp_path, monkeypatch):
-    """Every test works in its own locations/ (tmp_path), never in the repository's, where the user's stages are."""
+    """Every test works in its own locations/ and out/ (tmp_path), never in the repository's, where the user's
+    stages and results are."""
+    from acr_map_generator.core import area
     from acr_map_generator.core import stage as stage_mod
 
     monkeypatch.setattr(stage_mod, "LOCATIONS_DIR", tmp_path / "locations")
+    monkeypatch.setattr(area, "OUT_DIR", tmp_path / "out")
 
 
 @pytest.fixture

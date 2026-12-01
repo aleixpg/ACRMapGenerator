@@ -436,7 +436,9 @@ def _ir_paths(st) -> list[Path]:
     irc = st.config.export.stage_ir
     if irc is None:
         return []
-    return [st.area.data_dir / "stage_ir" / irc.variant_id(v) / "stage.json" for v in irc.variants]
+    from .core.stage import ir_dir
+
+    return [ir_dir(st, irc.variant_id(v)) / "stage.json" for v in irc.variants]
 
 
 def ir_view(stage_id: str, variant: str | None = None) -> dict:

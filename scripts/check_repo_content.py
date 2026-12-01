@@ -30,7 +30,7 @@ IMAGE_DIRS = (  # images allowed only here
 )
 # (no game art; builder/docs/media holds the upstream builder's three menu screenshots; gui/web/vendor holds the
 # icons of the bundled Leaflet)
-FORBIDDEN_DIRS = ("data/", "private/", "local/")
+FORBIDDEN_DIRS = ("data/", "out/", "private/", "local/")
 TEXT_EXT = {".md", ".py", ".toml", ".yml", ".yaml", ".txt", ".json", ".ps1", ".cfg", ".ini", ".kml", ".gpx", ".geojson"}
 ALLOWED_CONTROL = {9, 10, 13}  # tab, newline, carriage return
 

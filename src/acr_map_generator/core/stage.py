@@ -548,24 +548,28 @@ def move_location(old: str, new: str, name: str | None = None) -> list[str]:
     """Rename a location: locations/<old>/ becomes locations/<new>/, and with it every stage id (<old>_<stage> to
     <new>_<stage>), the stages' data folders (data/<id>/, so nothing is fetched again), a Stage IR id that was the stage
     id, the stage id written in the pacenote files, the app's saved route file (<old>.acrmg.kml) and location.toml's
-    id (and name). Nothing moves when the new folder, or a data folder of a new stage id, is there already. Returns
-    what moved, one line each."""
+    id (and name), and its results in out/<old>/ (a Stage IR folder named after a Stage IR id that changes is renamed
+    with it). Nothing moves when the new folder, out/<new>/, or a data folder of a new stage id, is there already.
+    Returns what moved, one line each."""
     import json
 
     from ..process.route_import import set_keys
-    from .area import DATA_DIR
+    from .area import DATA_DIR, OUT_DIR
 
     src, dst = LOCATIONS_DIR / old, LOCATIONS_DIR / new
     if not src.is_dir():
         raise StageError(f"no location folder {src}")
-    if dst.exists():
-        raise StageError(f"{dst} is there already: the location {old!r} cannot become {new!r}")
+    if dst.exists() or (OUT_DIR / new).exists():
+        raise StageError(f"{dst} or {OUT_DIR / new} is there already: the location {old!r} cannot become {new!r}")
     stages = sorted(p.stem for p in src.iterdir() if p.is_file() and _is_stage_file(p))
     taken = [f"{new}_{s}" for s in stages if (DATA_DIR / f"{new}_{s}").exists()]
     if taken:
         raise StageError(f"data folders are there already for {', '.join(taken)}: move or remove them first")
     src.rename(dst)
     done = [f"{src} -> {dst}"]
+    if (OUT_DIR / old).is_dir():
+        (OUT_DIR / old).rename(OUT_DIR / new)
+        done.append(f"out/{old} -> out/{new}")
     loc = location_file(dst)
     if loc.is_file():
         keys = {"id": new, **({"name": name} if name else {})}
@@ -577,6 +581,10 @@ def move_location(old: str, new: str, name: str | None = None) -> list[str]:
         ir = tomllib.loads(text).get("export", {}).get("stage_ir", {}).get("id")
         if ir == old_id:  # the Stage IR id followed the stage id: it still does (a new stage in the game)
             f.write_text(set_keys(text, "export.stage_ir", {"id": new_id}), encoding="utf-8", newline="\n")
+            irs = OUT_DIR / new / "stage_ir"
+            for d in sorted(irs.glob(f"{old_id}*")) if irs.is_dir() else []:  # the IR and its variants
+                if d.is_dir() and (d.name == old_id or d.name.startswith(old_id + "_")):
+                    d.rename(irs / (new_id + d.name[len(old_id) :]))
         for pn in sorted(dst.glob(f"{s}.pacenotes*.json")):
             data = json.loads(pn.read_text(encoding="utf-8"))
             if data.get("stage") == old_id:
@@ -593,6 +601,13 @@ def move_location(old: str, new: str, name: str | None = None) -> list[str]:
         if (dst / f"{old}{ext}").is_file():
             (dst / f"{old}{ext}").rename(dst / f"{new}{ext}")
     return done
+
+
+def ir_dir(stage: Stage, ir_id: str) -> Path:
+    """Where a Stage IR goes: out/<location>/stage_ir/<IR id>/ (the stage file's location folder)."""
+    from . import area
+
+    return area.OUT_DIR / stage.path.parent.name / "stage_ir" / ir_id
 
 
 PACENOTE_VERSION = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a named version: letters, digits, "_" and "-"

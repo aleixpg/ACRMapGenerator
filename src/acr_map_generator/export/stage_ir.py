@@ -27,7 +27,7 @@ from scipy.spatial import cKDTree
 from ..core import manifest
 from ..core.placement import TimingPlan, place_timing
 from ..core.raster import load_terrain
-from ..core.stage import Stage
+from ..core.stage import Stage, ir_dir
 from ..core.surfaces import SURFACES, code_materials, mesh_codes
 from . import menu_images
 from .gltf import write_glb
@@ -312,7 +312,7 @@ def export_stage_ir(
     if unknown:
         raise KeyError(f"surface codes without an ACR material: {unknown}")
 
-    out = area.kind_dir("stage_ir") / ir_id
+    out = ir_dir(stage, ir_id)  # out/<location>/stage_ir/<IR id>/
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)

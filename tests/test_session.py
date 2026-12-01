@@ -206,6 +206,7 @@ def test_a_renamed_location_moves_with_its_stages_and_data(tmp_path, monkeypatch
     old = tmp_path / "locations" / "testville"
     (tmp_path / "data" / "testville_ss1").mkdir(parents=True)  # its data, as a build leaves it
     (old / "ss1.pacenotes.json").write_text(json.dumps({"schema": "acrmg/pacenotes", "stage": "testville_ss1"}))
+    (tmp_path / "out" / "testville" / "stage_ir" / "testville_ss1").mkdir(parents=True)  # its Stage IR
 
     s.edit_location("Lozère 2026")
     assert s.pending_move == ("testville", "lozere_2026")
@@ -218,6 +219,8 @@ def test_a_renamed_location_moves_with_its_stages_and_data(tmp_path, monkeypatch
     assert st.config.location.id == "lozere_2026" and st.config.location.name == "Lozère 2026"
     assert st.config.export.stage_ir.id == "lozere_2026_ss1"  # the Stage IR id followed the stage id
     assert json.loads((new / "ss1.pacenotes.json").read_text())["stage"] == "lozere_2026_ss1"
+    assert (tmp_path / "out" / "lozere_2026" / "stage_ir" / "lozere_2026_ss1").is_dir()  # the results moved too
+    assert not (tmp_path / "out" / "testville").exists()
     assert s.save() == new / "lozere_2026.acrmg.kml" and s.trace_file == new / "lozere_2026.acrmg.kml"
     assert not (new / "testville.acrmg.kml").exists() and s.pending_move is None
 
