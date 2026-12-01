@@ -326,6 +326,7 @@ def _edited_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
     for ed in edits:
         if ed.new:
             doc.append(_stage_folder(ed))
+            _code_and_place(doc[-1])
             continue
         entry = entries[ed.label]
         if ed.coords is not None:
@@ -367,7 +368,27 @@ def _edited_document(tf: TraceFile, edits: list[StageEdit]) -> ET.ElementTree:
     for ed in edits:
         if ed.name and not ed.new:
             _rename(root, folders, entries[ed.label], ed.name)
+    for entry in entries.values():  # every stage folder written as its code, with the place as its description
+        if entry.alone:
+            _code_and_place(folders[entry.line.folder])
     return ET.ElementTree(root)
+
+
+def _code_and_place(folder: ET.Element) -> None:
+    """A stage folder named "SS1 Maurines" becomes "SS1" with the description "Maurines" (a description it has
+    already stays: it is the place, as the reader takes it). Read back the same; the code and the place each in its
+    own field, so a place alone or a code with a space in it cannot be taken for the other."""
+    n = next((c for c in folder if _local(c.tag) == "name"), None)
+    code, _, rest = (n.text or "").strip().partition(" ") if n is not None else ("", "", "")
+    if not code or not rest.strip():
+        return
+    n.text = code
+    d = next((c for c in folder if _local(c.tag) == "description"), None)
+    if d is None:
+        d = ET.Element(_k("description"))
+        folder.insert(list(folder).index(n) + 1, d)
+    if not (d.text or "").strip():
+        d.text = rest.strip()
 
 
 def _set_place(folders: dict, entry: StageEntry, place: str, root: ET.Element) -> None:

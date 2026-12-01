@@ -126,6 +126,10 @@ class Session:
         for st in self.stages:
             if key in (st.label, st.stage_id):
                 return st
+        # "SS1 Maurines" for a folder saved as "SS1" (the place in its description): by the stage code, if one has it
+        same = [st for st in self.stages if stage_code(st.label).casefold() == stage_code(key).casefold()]
+        if len(same) == 1:
+            return same[0]
         raise KeyError(f"no stage {key!r} in {self.trace_file.name}: {', '.join(s.label for s in self.stages)}")
 
     def analyse(

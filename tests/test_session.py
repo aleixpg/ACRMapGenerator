@@ -242,12 +242,12 @@ def test_line_colour_read_and_saved(tmp_path):
     s.set_color("SS1 Test", "#FBC02D")
     assert s.outline("SS1 Test")["color"] == "#fbc02d" and s.edited == ["SS1 Test"]
     s.save()
-    assert line_colors(read_trace(s.trace_file)) == {"SS1 Test": "#fbc02d"}  # as a KML LineStyle (aabbggrr: ff2dc0fb)
+    assert line_colors(read_trace(s.trace_file)) == {"SS1": "#fbc02d"}  # as a KML LineStyle (aabbggrr: ff2dc0fb)
     assert "ff2dc0fb" in s.trace_file.read_text(encoding="utf-8")
 
 
 def test_rename_a_stage(tmp_path):
-    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace, stage_labels
+    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace, stage_entries, stage_labels
 
     kml, roads = _files(tmp_path)
     s = Session(kml, roads_file=roads)
@@ -257,7 +257,10 @@ def test_rename_a_stage(tmp_path):
     assert "SS3 Test" in s.stage_text("SS1 Test")  # [stage] title / [source] use the new name
     s.save()
     tf = read_trace(s.trace_file)
-    assert stage_labels(tf) == ["SS3 Test"] and len(pick_trace(tf, pick="SS3 Test").marks) == 3
+    assert (
+        stage_labels(tf) == ["SS3"] and len(pick_trace(tf, pick="SS3 Test").marks) == 3
+    )  # saved as "SS3", place "Test"
+    assert [e.place for e in stage_entries(tf)] == ["Test"]
 
     # a stage that is a named line: its line and its placemarks' stage code change
     pts = "".join(
@@ -283,7 +286,7 @@ def test_rename_a_stage(tmp_path):
 
 
 def test_add_a_new_stage_and_save(tmp_path):
-    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace, stage_labels
+    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace, stage_entries, stage_labels
 
     kml, roads = _files(tmp_path)
     s = Session(kml, roads_file=roads)
@@ -301,13 +304,14 @@ def test_add_a_new_stage_and_save(tmp_path):
 
     s.save()
     tf = read_trace(s.trace_file)
-    assert stage_labels(tf) == ["SS1 Test", "SS2 Return"]
+    assert stage_labels(tf) == ["SS1", "SS2"]  # saved as code + place (the folder description)
+    assert [e.place for e in stage_entries(tf)] == ["Test", "Return"]
     assert sorted(m.name for m in pick_trace(tf, pick="SS2 Return").marks) == ["finish", "start"]
     assert len(pick_trace(tf, pick="SS1 Test").marks) == 3  # the other stage untouched
 
     s.add_stage("SS3 Gone", line)
     s.remove_stage("SS3 Gone")
-    assert [st.label for st in s.stages] == ["SS1 Test", "SS2 Return"] and s.edited == []
+    assert [st.label for st in s.stages] == ["SS1", "SS2"] and s.edited == []  # the folders as saved
 
 
 def test_without_a_start_placemark_the_start_surface_is_osms(tmp_path):

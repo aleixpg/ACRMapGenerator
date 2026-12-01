@@ -20,7 +20,7 @@ stages):
 | Route file | Game | Example |
 |---|---|---|
 | the file (its document name) | location | `Lozère` |
-| a folder | stage | `SS1 Maurines`, `SS2 Col de ...` |
+| a folder | stage | `SS1` with the description `Maurines` (or the name `SS1 Maurines`) |
 | the line in the folder + its placemarks | route, timing, surfaces | `route`, `start`, `GravelFine` |
 
 `--all` imports every folder as `locations/<location>/<stage code>.toml` (stage id `<location>_<stage code>`) and,

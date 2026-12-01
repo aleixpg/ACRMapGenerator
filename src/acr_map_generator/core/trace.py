@@ -508,6 +508,12 @@ def _pick(stages: list[TraceLine], pick: str, source: str) -> TraceLine:
         [ln for ln in stages if ln.name.casefold() == key]
         or [ln for ln in stages if stage_code(ln.name).casefold() == key]
         or [ln for ln in stages if ln.folder and ln.folder.rsplit("/", 1)[-1].casefold() == key]
+        # "SS1 Maurines" for a folder named "SS1" (the place in its description, as the app saves it): by the code
+        or [
+            ln
+            for ln in stages
+            if ln.folder and " " in key and ln.folder.rsplit("/", 1)[-1].casefold() == stage_code(key).casefold()
+        ]
     )
     if len(hits) == 1:
         return hits[0]

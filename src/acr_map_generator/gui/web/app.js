@@ -2055,10 +2055,10 @@ async function revertStage() {
 }
 
 async function afterSave(r, what) {
-  const name = state.stage && shown(state.stage); // a renamed stage is found by its new name
+  const id = state.stage && state.stage.stage_id; // found again by its stage id (its folder may be saved as "SS1")
   const view = { center: map.getCenter(), zoom: map.getZoom() }; // the map stays where it was
   await openFile(r.file);
-  const o = name && state.outlines.find((x) => x.label === name);
+  const o = id && state.outlines.find((x) => x.stage_id === id);
   if (o) await selectStage(o);
   map.setView(view.center, view.zoom, { animate: false });
   setStatus(`${what} ${r.path}` + (r.from ? " (the file opened stays as it was; the app now works on this copy)" : ""));

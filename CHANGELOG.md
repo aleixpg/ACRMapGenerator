@@ -312,6 +312,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- App, Save: a stage folder named "SS1 Maurines" is written as the folder "SS1" with the description "Maurines"
+  (the code and the place each in its own field; read back the same). Both shapes are still read; looking a stage up
+  by "SS1 Maurines" (`--pick`, the app) still finds the folder "SS1".
 - Stage IR `location.name` is the location's name as written (was `"<name>, <country>"`; the builder took the text
   before the comma, so the menu is the same). The country is `location.country`, shown by its flag: leave it out of
   the name.
