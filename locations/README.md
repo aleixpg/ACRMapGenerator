@@ -34,12 +34,19 @@ everything about a location is in its folder; the route file you opened, whereve
 route file again opens the saved one, and so does opening the folder:
 `uv run --extra gui acr-map-generator-gui locations/fr_la_fauge`.
 
+Write the location's name without the country (`La Fauge`, not `FR La Fauge`): the country is `location.toml`'s
+`country`, shown by its flag in the game's menu.
+
 **The location's name is the route file's project title** (the KML document's name, e.g. "FR La Fauge"), and the
 folder's name is that title as an id (`fr_la_fauge`). Renaming the location in the app (step 1) renames the folder
 on the next Save, after you confirm: the stage ids (`fr_la_fauge_ss1` becomes `lozere_2026_ss1`), their data in
 `data/`, its results in `out/`, the Stage IR ids that were the stage ids, and the saved route file move with it. A stage already installed
 in the game stays there under its old name and is not updated any more: remove it there, then build and install it
 again.
+
+**Renaming a stage** (its code, e.g. SS1 to SS4, in step 1) works the same way on the next Save: `ss1.toml` becomes
+`ss4.toml`, with its `ss1.*` files (pacenotes, art), its data, its Stage IR and its names in the file (`[stage]`,
+`[event] code`).
 
 Names: lowercase letters, digits and `_`. Renaming a folder or a file changes the stage id, so its data in `data/`
 is then not found (rename that folder too, or build again).

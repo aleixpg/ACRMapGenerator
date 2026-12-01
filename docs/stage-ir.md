@@ -101,7 +101,7 @@ Summary for this producer:
 | `centreline`, `gates`, `timing` | placement, splines, start / splits / finish, respawn, menu maps and height profile | yes (start / splits / finish from `[timing]` when set) |
 | `triggers[]` `EndSequenceTrigger*` | stop zone, stop marshal and post-race camera; without it they go at the host's distance after the finish | from `[timing] stop` |
 | `collision` + `collision.glb`, `surfaces[]` | physics ground; material names are surface codes mapped to `PM_*` | yes |
-| `location.name` | menu location: the text before the first comma ("Corsica, FR" → "Corsica") | `"<[location] name>, <country>"` |
+| `location.name` | menu location: the text before the first comma ("Corsica, FR" → "Corsica") | `[location] name` as written (the country is `location.country`, shown by its flag); was `"<name>, <country>"` |
 | `location.country` | flag (ISO 3166 alpha-2) | yes |
 | `surface_segments[]` | the longest `surface` picks the menu surface and the vanilla location copied for it | yes (an ACRMG extension) |
 | `sources.attribution[]` | the location's info-box text ("Corsica. Built from …") | from the manifest |

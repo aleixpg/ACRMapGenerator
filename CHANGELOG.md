@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App: renaming a stage (its code, e.g. SS1 to SS4) moves it on the next Save, after the same confirmation as a
+  renamed location: `<stage>.toml` and its `<stage>.*` files, its data, its Stage IR (and the Stage IR id when it was
+  the stage id), and its `[stage]` names and `[event] code` (was: a new stage file and data, the old ones left
+  behind).
 - `location.toml` has the location's `[author]` (name, optional email and url), the route file's author: written by
   the import for a new location (or one without it), kept the same as the route file's by the app's Save. The stage
   files keep it in `[source]` too.
@@ -306,6 +310,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Stage IR `location.name` is the location's name as written (was `"<name>, <country>"`; the builder took the text
+  before the comma, so the menu is the same). The country is `location.country`, shown by its flag: leave it out of
+  the name.
 - The Stage IRs go to `out/<location>/stage_ir/<IR id>/` (was `data/<stage>/stage_ir/<IR id>/`): `out/` holds the
   results, `data/` only the cache, `locations/` what you make. The builder takes the IR folder from there
   (`gen-ir-spec.ps1 -Ir ..\out\<location>\stage_ir\<id>`). Renaming a location moves `out/<location>/` too. To
