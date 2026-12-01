@@ -35,14 +35,16 @@
 ## 빠른 시작
 
 ```
-uv run acr-map-generator import-route my_stage rally.kml --pick SS1   # KML/KMZ/GPX/GeoJSON 경로 파일로 스테이지 파일 만들기
-#   또는: new my_stage                       # 템플릿으로 stages/my_stage.toml 만들기
-#   TODO 채우기: 로케이션, 메뉴 이름 (docs/stage-format.md)
-uv run acr-map-generator validate my_stage   # 파일 검사
-uv run acr-map-generator build my_stage      # 데이터를 받고 모든 단계 실행
-uv run acr-map-generator status my_stage     # 무엇이 만들어졌고 무엇이 오래됐는지
-uv run acr-map-generator list                # 전체 스테이지 목록
+uv run acr-map-generator import-route --all rally.kml   # KML/KMZ/GPX/GeoJSON 경로 파일로 스테이지 파일 만들기
+#   또는 예제를 locations/에 복사 (examples/README.md), 또는: new <id> (템플릿으로 스테이지 파일 만들기)
+uv run acr-map-generator list                     # 전체 스테이지, id는 <로케이션>_<스테이지> (예: rally_ss1)
+uv run acr-map-generator validate rally_ss1       # 스테이지 파일 검사 (TODO가 있으면 채우기: docs/stage-format.md)
+uv run acr-map-generator build rally_ss1          # 데이터를 받고 모든 단계 실행
+uv run acr-map-generator status rally_ss1         # 무엇이 만들어졌고 무엇이 오래됐는지
 ```
+
+내 스테이지는 `locations/`에 둡니다(로케이션마다 폴더 하나, 스테이지마다 파일 하나. git에서 제외되어 내 것으로
+남습니다): [locations/README.md](locations/README.md).
 
 ### 앱
 
@@ -190,5 +192,5 @@ ACR 로케이션 정보창에 표시)가 들어갑니다. 이 도구로 만든 �
 ## 라이선스
 
 - 코드와 문서: MIT 또는 Apache-2.0 중 선택 ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE))
-- `stages/`의 스테이지 정의: [CC BY-SA 4.0](stages/LICENSE)
+- 스테이지 정의(`locations/`, `examples/`): [CC BY-SA 4.0](locations/LICENSE)
 - 이 도구로 만든 스테이지에는 원본 데이터의 라이선스도 함께 적용됩니다. [docs/licensing.md](docs/licensing.md)를 참고하세요.

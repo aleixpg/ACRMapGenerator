@@ -9,7 +9,7 @@ Read [docs/architecture.md](docs/architecture.md) first. It describes the struct
 
 | Contribution | Where | Licence |
 |---|---|---|
-| A new stage, or corrections to one (waypoints, road surfaces, reference notes) | `stages/<id>.toml` | CC BY-SA 4.0 |
+| A new stage, or corrections to one (waypoints, road surfaces, reference notes) | `examples/<location>/` ([examples/README.md](examples/README.md#adding-one)) | CC BY-SA 4.0 |
 | Open data for another country or region | a provider in `src/acr_map_generator/sources/<kind>/` | MIT OR Apache-2.0 |
 | A new processing or export step | `src/acr_map_generator/`, registered in `pipeline.STEPS` | MIT OR Apache-2.0 |
 

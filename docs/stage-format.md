@@ -1,9 +1,12 @@
 # Stage file format (`acrmg/stage` version 1)
 
-A stage is one TOML file, `stages/<id>.toml`. The file name is the stage id (lowercase letters, digits,
-underscores). The models in `src/acr_map_generator/core/stage.py` are the source of truth; this page explains them.
-Make a file with `import-route <id> <route file>` ([route-import.md](route-import.md)) or `new <id>` (copies
-[`stages/_template.toml`](../stages/_template.toml)), then `validate <id>`.
+A stage is one TOML file in its location's folder, `locations/<location>/<stage>.toml`; the location's own
+`location.toml` beside it holds the menu location (`[location]`). The stage id is `<location>_<stage>`
+(`locations/fr_la_fauge/ss1.toml` is `fr_la_fauge_ss1`; lowercase letters, digits, underscores). The layout and how
+to get stages there: [locations/README.md](../locations/README.md). The models in `src/acr_map_generator/core/stage.py`
+are the source of truth; this page explains them. Make a file with `import-route --all <route file>`
+([route-import.md](route-import.md)) or `new <id>` (copies [`locations/_template.toml`](../locations/_template.toml)),
+then `validate <id>`.
 
 The format is ACRMG's own and follows **Assetto Corsa Rally's** own structure: a menu location, a stage, three timed
 sectors and a stop zone. Surfaces use ACR's physical material names. It replaces an earlier format that was
@@ -13,7 +16,7 @@ modelled on rally-maps.com stage pages (see [From the deprecated format](#from-t
 
 | Stage file | ACR |
 |---|---|
-| `[location]` | `DT_TracksLocations` row: menu location, country, surface category |
+| `[location]` (in `location.toml`) | `DT_TracksLocations` row: menu location, country, surface category |
 | `[stage]` | `DT_Tracks` / `DT_TracksVariants` row: the stage's menu name |
 | `[timing] start` | `RaceSector0`: start line; the car waits and the start trigger stands just before it |
 | `[timing] splits` | `RaceSector1`, `RaceSector2`: ACR always has three sectors, so two splits |
@@ -48,19 +51,26 @@ side roads (shortened):
 </Folder>
 ```
 
-`uv run acr-map-generator import-route --all examples/fr_la_fauge/fr_la_fauge.kml` turns each folder into a stage file, the
-first into [`examples/fr_la_fauge/stages/fr_la_fauge_ss1.toml`](../examples/fr_la_fauge/stages/fr_la_fauge_ss1.toml) (shortened; comments mark who filled in
-what):
+`uv run acr-map-generator import-route --all examples/fr_la_fauge/fr_la_fauge.kml` makes the location
+`locations/fr_la_fauge/` and turns each folder into a stage file there. The location's `location.toml`:
+
+```toml
+schema = "acrmg/location"
+version = 1
+
+[location]                         # import: the file's name (the KML document), for a new location
+id = "fr_la_fauge"
+name = "FR La Fauge"
+country = "FR"                     # import: from the position
+```
+
+and the first stage, `ss1.toml` (as in [`examples/fr_la_fauge/ss1.toml`](../examples/fr_la_fauge/ss1.toml);
+shortened, comments mark who filled in what):
 
 ```toml
 schema = "acrmg/stage"
 version = 1
 notes = ""                         # by hand
-
-[location]                         # import: the file's name (the KML document); by hand otherwise
-id = "fr_la_fauge"
-name = "FR La Fauge"
-country = "FR"                     # import: from the position
 
 [stage]
 name = "Maurines"                  # import: stage name after the stage code (folder "SS1 Maurines")
@@ -141,16 +151,16 @@ id = "fr_la_fauge_ss1"
 | `[timing]` | `import-route` | `<code> start / split / finish / stop` placemarks |
 | `[source]` | `import-route` | the file, the stage's folder or line name, the file's author |
 | `[stage] name`, `title`; `[event] code` | `import-route` (new file only) | the stage's folder name (or line name) `<code> <place>` |
-| `[location]` id, name, country | **you** | the menu location (the importer cannot know it) |
-| `[location] surface` | you, optional | default: measured |
+| `location.toml`: `[location]` id, name, country | `import-route` (new location), then you | the route file's name and position; the menu name is yours to set |
+| `location.toml`: `[location] surface` | you, optional | default: measured |
 | `[event]` name, year, date; `notes`; `[[links]]` | you, optional | |
 | `[route] length_km` | you, optional | the published timed length, for comparison |
 | `[export.package] id` | **you**, when you want one | package folder name (optional: the Blender viewer's stage package) |
 | `[terrain]`, `[export.stage_ir]` | template | edit only to change the CRS, margin, IR id or variants |
 | length, elevations, width, surface mix, sectors | the build | measured from LiDAR, never in the file |
 
-Running `import-route` again on an existing stage replaces only `[route]`, `[timing]` and `[source]`, so your
-fields stay. A new stage file keeps `TODO` in the "you" fields until you fill them in; `validate` lists them.
+Running `import-route` again on an existing stage replaces only `[route]`, `[timing]`, `[junctions]` and `[source]`,
+so your fields stay; an existing `location.toml` is left as it is. A new stage file keeps `TODO` in the "you" fields until you fill them in; `validate` lists them.
 
 ## Tables
 
@@ -161,11 +171,15 @@ fields stay. A new stage file keeps `TODO` in the "you" fields until you fill th
 | `schema`, `version` | `"acrmg/stage"`, `1` |
 | `notes` | free text about the real stage; never used for geometry |
 
-### `[location]`: the menu location
+### `[location]`: the menu location (in `location.toml`)
+
+The location's folder holds it once, in `location.toml` (`schema = "acrmg/location"`, `version = 1`), for all its
+stages. A stage file from before locations had it in the stage file itself; that still reads, as long as it agrees
+with `location.toml`.
 
 | Key | |
 |---|---|
-| `id` | lowercase id; `locations/<id>/` holds its logo and tile ([menu-images.md](menu-images.md)) |
+| `id` | lowercase id, the folder's name (`validate` notes a difference); the folder holds its logo and tile ([menu-images.md](menu-images.md)) |
 | `name` | menu name, e.g. "Lozère" |
 | `country` | ISO 3166-1 alpha-2, e.g. "FR" |
 | `surface` | optional menu category: `Gravel`, `Tarmac` or `Snow`. Default: the longer of Gravel / Tarmac over the timed length |
@@ -257,7 +271,7 @@ points = [[3.0995981, 44.8681422], [3.0996540, 44.8685165], [3.1001203, 44.86890
 The ends must lie within 25 m of the line (they join it there). The app's step 2 writes them ("Draw the line", L);
 `import-route` keeps them.
 
-### Pacenote edits: `stages/<id>.pacenotes.json` (optional, written by the app)
+### Pacenote edits: `<stage>.pacenotes.json` (optional, written by the app)
 
 The co-driver's calls changed by hand (the app's step 3) live **beside** the stage file, so they can change often
 without touching it. The calls are computed from the line the build uses; each edit applies to the corner at its
@@ -291,9 +305,9 @@ is there.
 | `add` | a call where none was found: a corner (`severity`, and `direction` when the grade has a side; it spans 10 m either side), or words alone with no `severity` (`extras` needed; it spans 4 m either side) |
 
 A call moved in the app is a `delete` where it was found and an `add` where it was dropped. **Named versions** sit next
-to it as `stages/<id>.pacenotes.<name>.json` (same format, plus `"name"`). In the app, each change goes to a temporary
-file, `stages/<id>.pacenotes.~draft.json` (git-ignored; the build does not read it). **Save** (or Save as, with a new
-name) writes the edits as the named version and puts them in use: `stages/<id>.pacenotes.json` then holds them, with
+to it as `<stage>.pacenotes.<name>.json` (same format, plus `"name"`). In the app, each change goes to a temporary
+file, `<stage>.pacenotes.~draft.json` (the build does not read it). **Save** (or Save as, with a new
+name) writes the edits as the named version and puts them in use: `<stage>.pacenotes.json` then holds them, with
 `"based_on": "<name>"`. **Load** puts a version in use, and **Revert** drops the changes not saved. Edits from the earlier place, `[[pacenotes.edits]]` in the stage file, still
 load and move to the JSON file the first time the app saves.
 
@@ -353,5 +367,5 @@ Files with `schema = "acr-map-generator/stage"` are refused with a pointer to th
 | `route.length_km` (reference length) | `route.length_km` = published timed length |
 | `[reference]` (e.g. `rally_maps`) | removed; use `notes`, `[event]` and `[[links]]` |
 
-`stages/tdc1998_ss8_muracciole_noceta.toml` was converted this way. It keeps its waypoints and builds the same
+The Corsica example ([`examples/corsica/ss8.toml`](../examples/corsica/ss8.toml)) was converted this way. It keeps its waypoints and builds the same
 route, gates and timing.
