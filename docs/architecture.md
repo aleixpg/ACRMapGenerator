@@ -118,7 +118,7 @@ files fit the same model:
 | `[timing]` | start, two splits, finish, stop (ACR `RaceSector0..3` and the stop zone), as points |
 | `[centreline]`, `[junctions]` | hand-drawn stretches of the centre line (app); side roads from the route file's `sideRoads` folder |
 | `[terrain]` | CRS, base resolution, margin, provider pins |
-| `[export.package]` | package id, fallback road width |
+| `[export.package]` | optional (the Blender viewer's stage package): package id, fallback road width |
 | `[export.stage_ir]` | IR id, surface-code overrides, `[[variants]]` (e.g. full and host-fit) |
 
 Points (timing, surface changes) are coordinates, placed on the centreline at build time (`core/placement.py`).

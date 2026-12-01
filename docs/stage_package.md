@@ -5,7 +5,8 @@ the driving spline and metadata, in a UE-ready frame. It is what the Blender vie
 (`scripts/blender_view_package.py`) opens, and a possible input for a direct UE import.
 
 The route into ACR is the **Stage IR** ([stage-ir.md](stage-ir.md)), not this package. The package was the
-first hand-off format, kept for previews and engine-neutral use.
+first hand-off format, kept for previews and engine-neutral use. It is optional: the build makes it only for a stage
+file with an `[export.package]` section (`id = "MyStage"`); the template has it commented out.
 
 Status: draft. Fields marked **(TBD)** were never confirmed against a UE import.
 Bump `version` on any breaking change.

@@ -81,8 +81,10 @@ margin = 1000             # m added around the waypoints for the fetch area
 # title = ""
 # url = "https://..."
 
-[export.package]
-id = "TODO"               # [A-Za-z0-9]+, used as the package folder name
+# Optional: a stage package (terrain glb tiles, spline) to look at the meshes in Blender
+# (scripts/blender_view_package.py). The build makes it only with this section.
+# [export.package]
+# id = "MyStage"         # [A-Za-z0-9]+, used as the package folder name
 
 [export.stage_ir]
 id = "{{stage_id}}"       # Stage IR id (acr-extrastages builder input)

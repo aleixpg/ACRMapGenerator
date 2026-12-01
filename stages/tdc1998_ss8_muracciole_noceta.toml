@@ -70,10 +70,6 @@ url = "https://www.rally-maps.com/Tour-de-Corse-Rallye-de-France-1998/Muracciole
 title = "rally-maps.com: Tour de Corse – Rallye de France 1998"
 url = "https://www.rally-maps.com/Tour-de-Corse-Rallye-de-France-1998"
 
-[export.package]
-id = "MuraccioleNoceta"
-road_width = 6.0       # m; fallback only: the centreline step measures the width per vertex
-
 [export.stage_ir]
 id = "corsica_muracciole_noceta"
 

@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The stage package (terrain glb tiles for the Blender viewer) is optional and off by default: the template has
+  `[export.package]` commented out and the stage files here no longer have it, so a build no longer remakes it.
+  Add the section with an `id` to get one. The app's 3D view and Drive show the Stage IR; Blender is no longer listed
+  as a requirement.
+
 ### Added
 
 - The KML files the app writes (Save's `<name>.acrmg.kml`, Export KML) name it in the document's `ExtendedData`:

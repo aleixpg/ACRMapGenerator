@@ -37,7 +37,7 @@
 ```
 uv run acr-map-generator import-route my_stage rally.kml --pick SS1   # KML/KMZ/GPX/GeoJSON 경로 파일로 스테이지 파일 만들기
 #   또는: new my_stage                       # 템플릿으로 stages/my_stage.toml 만들기
-#   TODO 채우기: 로케이션, 메뉴 이름, 패키지 id (docs/stage-format.md)
+#   TODO 채우기: 로케이션, 메뉴 이름 (docs/stage-format.md)
 uv run acr-map-generator validate my_stage   # 파일 검사
 uv run acr-map-generator build my_stage      # 데이터를 받고 모든 단계 실행
 uv run acr-map-generator status my_stage     # 무엇이 만들어졌고 무엇이 오래됐는지
@@ -72,8 +72,9 @@ uv run acr-map-generator codriver-voice            # 영어 코드라이버; --l
 노면 구간을 고치면 노면 단계와 내보내기 단계가 다시 실행됩니다.
 
 결과는 앱의 3D 보기(2단계)와 Drive(3단계)에서 게임이 받는 그대로의 Stage IR로 볼 수 있습니다: 지면, 먼 지형,
-그 위의 항공사진, 중심선과 게이트. 스테이지 패키지의 메시를 자세히 보려면 [Blender](https://www.blender.org/)에서도
-열 수 있습니다. 차 시점으로 스테이지를 따라가는 카메라가 들어 있습니다(Space로 재생).
+그 위의 항공사진, 중심선과 게이트. 메시를 자세히 보려면 빌드가
+스테이지 패키지도 만들게 할 수 있습니다(선택: 스테이지 파일에 `[export.package]`와 `id`를 넣기). 이 패키지는
+[Blender](https://www.blender.org/)에서 열리며, 차 시점으로 스테이지를 따라가는 카메라가 들어 있습니다(Space로 재생).
 
 ```
 blender --python scripts/blender_view_package.py -- data/<stage>/package/<package id>
@@ -123,7 +124,7 @@ producers"), [docs/stage-ir.md](docs/stage-ir.md#building-with-acr-extrastages).
 | 경로 | 내용 |
 |---|---|
 | `stage_ir/<id>/` | acr-extrastages에 넘길 **Stage IR**: `stage.json`, `collision.glb`, `render/vista.glb` |
-| `package/<id>/` | 스테이지 패키지: 타일별 지형 glb, 주행 경로, 메타데이터, 메뉴 이미지 (Blender 뷰어용) |
+| `package/<id>/` | 스테이지 패키지: 타일별 지형 glb, 주행 경로, 메타데이터, 메뉴 이미지 (선택, Blender 뷰어용) |
 | `centreline/centreline.geojson` | 3D 도로 중심선: OSM 경로를 부드럽게 한 선과 손으로 그린 구간, 높이·폭·좌우 기울기·다리는 LiDAR에서, LiDAR가 찾은 노반은 제안선으로 |
 | `terrain*/`, `roads/`, `route/` | 내려받은 데이터와 중간 결과 |
 | `manifest.json` | 각 데이터의 출처, 라이선스, 빌드 상태 |

@@ -223,9 +223,6 @@ crs = "EPSG:2154"
 resolution = 1.0
 margin = 1000
 
-[export.package]
-id = "Maurines"
-
 [export.stage_ir]
 id = "lozere_maurines"
 

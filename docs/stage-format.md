@@ -124,9 +124,6 @@ points = [[3.1069478, 44.8680351], ...]
 [terrain]                          # template defaults
 crs = "EPSG:2154"
 
-[export.package]                   # by hand
-id = "Maurines"
-
 [export.stage_ir]                  # template: the stage id
 id = "lozere_maurines"
 ```
@@ -144,7 +141,7 @@ id = "lozere_maurines"
 | `[location] surface` | you, optional | default: measured |
 | `[event]` name, year, date; `notes`; `[[links]]` | you, optional | |
 | `[route] length_km` | you, optional | the published timed length, for comparison |
-| `[export.package] id` | **you** | package folder name |
+| `[export.package] id` | **you**, when you want one | package folder name (optional: the Blender viewer's stage package) |
 | `[terrain]`, `[export.stage_ir]` | template | edit only to change the CRS, margin, IR id or variants |
 | length, elevations, width, surface mix, sectors | the build | measured from LiDAR, never in the file |
 
@@ -320,7 +317,7 @@ of each road that leaves the route; paths and bridleways found but off).
 |---|---|
 | `[terrain]` | `crs` (working CRS, metres), `resolution` (DTM cell size), `margin` (fetch area around the waypoints), `sources` (provider per data kind) |
 | `[[links]]` | `title`, `url`: reference pages about the real stage, carried into the exports, never fetched |
-| `[export.package]` | `id`, `road_width` (fallback) |
+| `[export.package]` | optional, off unless present: the stage package for the Blender viewer. `id`, `road_width` (fallback) |
 | `[export.stage_ir]` | `id`, `surfaces` (mesh material → surface code overrides), `[[variants]]` (`full`, sections, `fit_host`) |
 
 ## Placement and checks
