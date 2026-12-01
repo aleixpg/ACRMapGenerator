@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App: `acr-map-generator-gui <folder>` opens the route file in a location's folder (its saved copy
+  `<name>.acrmg.kml` first), e.g. `acr-map-generator-gui locations/fr_la_fauge`.
+- App, Save: the route file goes into the location's folder, `locations/<location>/<location>.acrmg.kml`, with the
+  stage files (was: `<name>.acrmg.kml` beside the file opened). Opening a route file whose location has that saved
+  file opens the saved one (the file label says so).
+- App: renaming the location (its name, so its id) moves it on the next Save, after a confirmation that warns about
+  a stage installed in the game under the old name: `locations/<old>/` becomes `locations/<new>/`, and with it the
+  stage ids, their `data/` folders, Stage IR ids that were the stage ids, the stage id in the pacenote files and the
+  saved route file. Writing a stage file before that Save is refused (it would start a second location).
 - The KML files the app writes (Save's `<name>.acrmg.kml`, Export KML) name it in the document's `ExtendedData`:
   `generator` ("ACR Map Generator <version>") and `generator_url`. Other `Data` entries are kept.
 - Example `examples/fr_la_fauge/`: a route file with three stages (SS1 Maurines, SS2, SS3) with timing points, surface

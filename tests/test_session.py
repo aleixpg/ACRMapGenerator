@@ -166,7 +166,7 @@ def test_save_writes_the_apps_copy_and_leaves_the_route_file(tmp_path):
     s = Session(kml, roads_file=roads)
     o = s.outline("SS1 Test")
     s.set_marks("SS1 Test", [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"][:2]])  # no stop
-    copy = tmp_path / "test.acrmg.kml"
+    copy = tmp_path / "locations" / "testville" / "testville.acrmg.kml"  # in the location's folder
     assert s.save() == copy
     assert kml.read_bytes() == original  # the route file opened is only read
     assert s.edited == [] and s.trace_file == copy  # saved: the session works on the copy, edits cleared
@@ -184,10 +184,42 @@ def test_save_writes_the_apps_copy_and_leaves_the_route_file(tmp_path):
         z.writestr("files/icon.png", b"png")
     s = Session(kmz, roads_file=roads)
     s.set_marks("SS1 Test", [{"name": "start", "lon": o["marks"][0]["lon"], "lat": o["marks"][0]["lat"]}])
-    assert s.save() == tmp_path / "test.acrmg.kmz"
-    with zipfile.ZipFile(tmp_path / "test.acrmg.kmz") as z:
+    kmz_copy = tmp_path / "locations" / "testville" / "testville.acrmg.kmz"
+    assert s.save() == kmz_copy
+    with zipfile.ZipFile(kmz_copy) as z:
         assert sorted(z.namelist()) == ["doc.kml", "files/icon.png"]
-    assert [m.timing for m in pick_trace(read_trace(tmp_path / "test.acrmg.kmz"), pick="SS1 Test").marks] == ["start"]
+    assert [m.timing for m in pick_trace(read_trace(kmz_copy), pick="SS1 Test").marks] == ["start"]
+
+
+def test_a_renamed_location_moves_with_its_stages_and_data(tmp_path, monkeypatch):
+    import json
+
+    from acr_map_generator.core import area
+    from acr_map_generator.core import stage as stage_mod
+
+    monkeypatch.setattr(area, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    s.write("SS1 Test")  # locations/testville/ss1.toml, stage id testville_ss1
+    s.save()
+    old = tmp_path / "locations" / "testville"
+    (tmp_path / "data" / "testville_ss1").mkdir(parents=True)  # its data, as a build leaves it
+    (old / "ss1.pacenotes.json").write_text(json.dumps({"schema": "acrmg/pacenotes", "stage": "testville_ss1"}))
+
+    s.edit_location("Lozère 2026")
+    assert s.pending_move == ("testville", "lozere_2026")
+    with pytest.raises(stage_mod.StageError):
+        s.write("SS1 Test")  # not before the move: it would start a second location
+    s.move_location()
+    new = tmp_path / "locations" / "lozere_2026"
+    assert not old.exists() and (new / "ss1.toml").is_file() and (tmp_path / "data" / "lozere_2026_ss1").is_dir()
+    st = stage_mod.load_stage("lozere_2026_ss1")
+    assert st.config.location.id == "lozere_2026" and st.config.location.name == "Lozère 2026"
+    assert st.config.export.stage_ir.id == "lozere_2026_ss1"  # the Stage IR id followed the stage id
+    assert json.loads((new / "ss1.pacenotes.json").read_text())["stage"] == "lozere_2026_ss1"
+    assert s.save() == new / "lozere_2026.acrmg.kml" and s.trace_file == new / "lozere_2026.acrmg.kml"
+    assert not (new / "testville.acrmg.kml").exists() and s.pending_move is None
 
 
 def test_a_repeated_surface_is_left_out_quietly(tmp_path):
@@ -527,3 +559,18 @@ def test_the_apps_copy_of_a_route_file():
     assert work_path(Path("d/route.gpx")) == Path("d/route.acrmg.kml")
     assert work_path(Path("d/route.kmz"), kmz=True) == Path("d/route.acrmg.kmz")
     assert work_path(Path("d/route.acrmg.kmz"), kmz=True) == Path("d/route.acrmg.kmz")
+
+
+def test_opening_the_route_file_again_opens_the_saved_one(tmp_path):
+    from acr_map_generator.gui.api import Api
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    o = s.outline("SS1 Test")
+    s.set_marks("SS1 Test", [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"][:2]])
+    saved = s.save()
+    api = Api()
+    info = api.open_file(str(kml))  # the route file as first opened, from where it is
+    assert info["file"] == str(saved) and info["opened_instead_of"] == kml.name  # the edits saved before
+    info = api.open_file(str(saved))
+    assert info["file"] == str(saved) and "opened_instead_of" not in info

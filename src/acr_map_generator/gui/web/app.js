@@ -760,11 +760,12 @@ function roadAt(runs, k) {
 // --- file: tree and overview ---
 async function openFile(result) {
   if (!result) return;
-  setStatus(`Opening ${result.name}…`);
+  const instead = result.opened_instead_of; // a route file whose saved copy is beside it opens as that copy
+  setStatus(instead ? `Opening ${result.name}, the saved copy of ${instead}…` : `Opening ${result.name}…`);
   state.file = result;
   state.stage = null;
   state.preview = null;
-  $("file").textContent = result.file;
+  $("file").textContent = instead ? `${result.file}  (your saved copy of ${instead})` : result.file;
   $("file").classList.remove("muted");
   $("stage-box").hidden = true;
   $("toml-panel").hidden = true;
@@ -2058,11 +2059,27 @@ async function saveFile() {
   if (!anyEdits()) return;
   try {
     let r = await api("save");
+    if (r.error) return reportError(r.error);
+    if (r.confirm_move) {
+      // the location was renamed: its folder, stage ids, data and Stage IR ids move to the new name
+      const m = r.confirm_move;
+      const ids = m.stages.map(([a, b]) => `  ${a} → ${b}`).join("\n");
+      if (!confirm(`The location's name changed, so it moves: locations/${m.from} → locations/${m.to}${ids ? `
+
+Stage ids (and their data, Stage IR ids):
+${ids}` : ""}
+
+A stage already installed in the game stays there under its old name and is no longer updated: remove it there, then build and install it again.
+
+Move and save?`)) return;
+      r = await api("save", false, true);
+      if (r.error) return reportError(r.error);
+    }
     if (r.confirm_overwrite) {
       if (!confirm(`${r.confirm_overwrite} is there from an earlier save.
 
 Replace it with these edits? (Cancel: keep it; Save as… writes elsewhere)`)) return;
-      r = await api("save", true);
+      r = await api("save", true, true);
     }
     await afterSave(r, "Saved");
   } catch (e) {

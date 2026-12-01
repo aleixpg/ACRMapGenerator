@@ -8,6 +8,7 @@ import threading
 import traceback
 from pathlib import Path
 
+from ..core import stage as stage_mod
 from ..core.stage import stage_exists, stage_path
 from ..core.surfaces import SURFACES
 from ..session import Session
@@ -123,8 +124,18 @@ class Api:
 
     @_safe
     def open_file(self, path: str) -> dict:
-        self._session = Session(path)
-        return self._file_info()
+        """Open a route file. When its location has the app's saved route file (locations/<location>/
+        <location>.acrmg.kml), that one opens instead: the edits saved before are there (the file given is only read)."""
+        s = Session(path)
+        saved = s.save_path
+        instead = None
+        if saved.is_file() and saved.resolve() != Path(path).resolve():
+            s, instead = Session(saved), Path(path).name
+        self._session = s
+        info = self._file_info()
+        if instead:
+            info["opened_instead_of"] = instead
+        return info
 
     def _file_info(self) -> dict:
         s = self._session
@@ -261,11 +272,25 @@ class Api:
         return {"edited": self._session.edited}
 
     @_safe
-    def save(self, overwrite: bool = False) -> dict:
-        """The edits into the app's own copy of the route file, "<name>.acrmg.kml" beside it (the file opened is only
-        read; once saved, the app works on the copy). overwrite: replace a copy saved from before; without it, such a
-        copy is reported (confirm_overwrite) and nothing is written."""
+    def save(self, overwrite: bool = False, move: bool = False) -> dict:
+        """The edits into the app's route file, locations/<location>/<location>.acrmg.kml, with the stage files (the
+        file opened is only read; once saved, the app works on that one). A renamed location moves first: its folder,
+        stage ids, data and Stage IR ids; without `move`, that is reported (confirm_move) and nothing changes.
+        overwrite: replace a file saved there from before; without it, such a file is reported (confirm_overwrite)."""
         s = self._session
+        mv = s.pending_move
+        if mv:
+            if self._job and self._job.running:
+                return {"error": "A build is running: save when it is done (renaming the location moves its folder)."}
+            if not move:
+                old, new = mv
+                ids = [
+                    p.stem
+                    for p in sorted((stage_mod.LOCATIONS_DIR / old).glob("*.toml"))
+                    if stage_exists(f"{old}_{p.stem}")
+                ]
+                return {"confirm_move": {"from": old, "to": new, "stages": [[f"{old}_{x}", f"{new}_{x}"] for x in ids]}}
+            s.move_location()
         out = s.save_path
         if out.exists() and out.resolve() != s.trace_file.resolve() and not overwrite:
             return {"confirm_overwrite": str(out)}
