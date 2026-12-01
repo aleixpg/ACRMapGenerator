@@ -2,7 +2,7 @@
 
 | File | |
 |---|---|
-| [`la_fauge.kml`](la_fauge.kml) | the route file: one folder per stage (`SS1 Maurines`, `SS2`, `SS3`) with the line `route`, its placemarks (start, splits, finish, stop, surface changes) and a `sideRoads` folder with the side roads |
+| [`la_fauge.kml`](la_fauge.kml) | the route file: one folder per stage, named by its code with the place as its description (`SS1` Maurines, `SS2` Fridefont, `SS3` Chambon) with the line `route`, its placemarks (start, splits, finish, stop, surface changes) and a `sideRoads` folder with the side roads |
 | [`location.toml`](location.toml) | the location: `la_fauge`, "La Fauge", FR |
 | [`ss1.toml`](ss1.toml), [`ss2.toml`](ss2.toml), [`ss3.toml`](ss3.toml) | the stages `la_fauge_ss1`, `_ss2`, `_ss3`, made from the route file and then refined in the app: centre line stretches drawn by hand (step 2) |
 | [`ss2.pacenotes.json`](ss2.pacenotes.json) | SS2's pacenotes changed by hand (step 3) |
