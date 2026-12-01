@@ -48,22 +48,23 @@ side roads (shortened):
 </Folder>
 ```
 
-`uv run acr-map-generator import-route --pick "SS1 Maurines" lozere_maurines examples/fr_la_fauge.kml` turns it into
-[`stages/lozere_maurines.toml`](../stages/lozere_maurines.toml) (shortened; comments mark who filled in what):
+`uv run acr-map-generator import-route --all examples/fr_la_fauge.kml` turns each folder into a stage file, the
+first into [`examples/stages/fr_la_fauge_ss1.toml`](../examples/stages/fr_la_fauge_ss1.toml) (shortened; comments mark who filled in
+what):
 
 ```toml
 schema = "acrmg/stage"
 version = 1
-notes = "..."                      # by hand
+notes = ""                         # by hand
 
-[location]                         # by hand
-id = "lozere"
-name = "Lozère"
-country = "FR"
+[location]                         # import: the file's name (the KML document); by hand otherwise
+id = "fr_la_fauge"
+name = "FR La Fauge"
+country = "FR"                     # import: from the position
 
 [stage]
 name = "Maurines"                  # import: stage name after the stage code (folder "SS1 Maurines")
-title = "SS1 Maurines (example)"   # import: folder name (edited by hand)
+title = "SS1 Maurines"             # import: folder name
 
 [event]
 code = "SS1"                       # import: first word of the folder name
@@ -76,7 +77,7 @@ author = "Yi donghoon"              # import: the KML's atom:author (with author
 
 [route]
 roads = ["D 413", "D 13"]          # import: OSM refs along the matched route
-length_km = 5.16                   # by hand: published timed length
+# length_km = 0.0                 # by hand: published timed length, when there is one
 surface = "TarmacSmooth"           # import: 'TarmacSmooth' at the line start
 
 [[route.waypoints]]                # import: OSM road nodes (line start, the fewest the router needs, line end)
@@ -121,11 +122,14 @@ name = "tertiary"
 surface = "TarmacSmooth"
 points = [[3.1069478, 44.8680351], ...]
 
+[[centreline.manual]]              # the app's step 2: centre line stretches drawn by hand
+points = [[3.1069736, 44.8680243], [3.1074558, 44.8678220], ...]
+
 [terrain]                          # template defaults
 crs = "EPSG:2154"
 
 [export.stage_ir]                  # template: the stage id
-id = "lozere_maurines"
+id = "fr_la_fauge_ss1"
 ```
 
 ## Who fills in what
