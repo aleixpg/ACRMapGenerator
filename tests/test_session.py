@@ -579,3 +579,21 @@ def test_opening_the_route_file_again_opens_the_saved_one(tmp_path):
     assert info["saved"]  # the project's own route file: nothing to save until an edit
     info = api.open_file(str(saved))
     assert info["file"] == str(saved) and "opened_instead_of" not in info
+
+
+def test_the_locations_author_follows_the_route_files(tmp_path, monkeypatch):
+    from acr_map_generator.core import stage as stage_mod
+
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    s.edit_author("Rally Mapper", "", "https://example.org/rally")
+    s.write("SS1 Test")  # a new location: location.toml with the author
+    folder = tmp_path / "locations" / "testville"
+    assert stage_mod.read_location_author(folder) == {"name": "Rally Mapper", "url": "https://example.org/rally"}
+    assert 'author = "Rally Mapper"' in (folder / "ss1.toml").read_text(encoding="utf-8")  # the stage file too
+    s.edit_author("Rally Mapper", "mapper@example.org", "https://example.org/rally")
+    s.save()  # Save carries the route file's author into location.toml
+    assert stage_mod.read_location_author(folder)["email"] == "mapper@example.org"
+    raw = tomllib.loads((folder / "location.toml").read_text(encoding="utf-8"))
+    assert raw["location"]["id"] == "testville" and raw["author"]["name"] == "Rally Mapper"

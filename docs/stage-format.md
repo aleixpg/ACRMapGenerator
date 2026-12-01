@@ -62,6 +62,11 @@ version = 1
 id = "fr_la_fauge"
 name = "FR La Fauge"
 country = "FR"                     # import: from the position
+
+[author]                           # import, and the app's Save: the route file's author (KML atom:author)
+name = "Yi donghoon"
+email = "icq4ever@gmail.com"       # optional
+url = "https://studio42.kr"        # optional
 ```
 
 and the first stage, `ss1.toml` (as in [`examples/fr_la_fauge/ss1.toml`](../examples/fr_la_fauge/ss1.toml);
@@ -185,6 +190,11 @@ with `location.toml`.
 | `surface` | optional menu category: `Gravel`, `Tarmac` or `Snow`. Default: the longer of Gravel / Tarmac over the timed length |
 
 Stages with the same location are listed together.
+
+`location.toml` also has the location's `[author]` (`name`, optional `email` and `url`): who made its routes, the
+route file's author. The import writes it for a new location (and for one without it), and the app's Save keeps it
+the same as the route file's. Each stage file has it too, in `[source]` (`author`, `author_email`, `author_url`), so a
+stage file shared on its own keeps its credit.
 
 ### `[stage]`
 

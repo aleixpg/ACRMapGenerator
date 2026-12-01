@@ -679,7 +679,7 @@ class Session:
 
     def save(self) -> Path:
         """The edits written to save_path (a renamed location moved first: pending_move); the session then works on
-        that file. The location's menu name in location.toml follows the file's name."""
+        that file. The location's menu name and author in location.toml follow the file's."""
         if self.pending_move:
             raise StageError("the location was renamed: move it first (move_location)")
         out = self.save_path
@@ -691,6 +691,7 @@ class Session:
             from .process.route_import import set_keys
 
             loc.write_text(set_keys(loc.read_text(encoding="utf-8"), "location", {"name": name}), encoding="utf-8")
+        stage_mod.set_location_author(out.parent, self.author)  # and its author, the route file's
         return out
 
     def _reload(self, path: Path) -> None:

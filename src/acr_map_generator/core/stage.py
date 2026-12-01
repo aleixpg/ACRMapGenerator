@@ -516,11 +516,48 @@ def read_location(folder: Path) -> dict | None:
     return loc
 
 
-def location_text(location: dict) -> str:
-    """A new location.toml: the [location] keys given, the rest as TODOs."""
+def _q(value: str) -> str:
+    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def author_text(author: dict | None) -> str:
+    """location.toml's [author] for {name, email, url} (email, url optional); "" without a name."""
+    if not (author or {}).get("name"):
+        return ""
+    out = "# Who made the location's routes (the route file's author): a name or nickname, an email and a website.\n"
+    out += "[author]\n" + f"name = {_q(author['name'])}\n"
+    for key in ("email", "url"):
+        if author.get(key):
+            out += f"{key} = {_q(author[key])}\n"
+    return out
+
+
+def read_location_author(folder: Path) -> dict:
+    """The [author] of a location folder's location.toml: {name, email?, url?}, or {}."""
+    path = location_file(folder)
+    if not path.is_file():
+        return {}
+    a = tomllib.loads(path.read_text(encoding="utf-8")).get("author") or {}
+    return {k: str(a[k]) for k in ("name", "email", "url") if a.get(k)}
+
+
+def set_location_author(folder: Path, author: dict | None) -> bool:
+    """location.toml's [author] set to `author` (removed without a name); True when the file changed."""
+    from ..process.route_import import replace_blocks
+
+    path = location_file(folder)
+    if not path.is_file() or read_location_author(folder) == {k: v for k, v in (author or {}).items() if v}:
+        return False
+    text = replace_blocks(path.read_text(encoding="utf-8"), {"author": author_text(author)}).rstrip("\n") + "\n"
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return True
+
+
+def location_text(location: dict, author: dict | None = None) -> str:
+    """A new location.toml: the [location] keys given, the rest as TODOs; [author] when given."""
 
     def q(key: str) -> str:
-        return '"' + str(location.get(key) or "TODO").replace("\\", "\\\\").replace('"', '\\"') + '"'
+        return _q(location.get(key) or "TODO")
 
     return (
         "# A location (ACR DT_TracksLocations): the menu entry its stages are listed under. Every other .toml in this\n"
@@ -531,16 +568,16 @@ def location_text(location: dict) -> str:
         f'name = {q("name")}  # menu name, e.g. "Lozère"\n'
         f'country = {q("country")}  # ISO 3166-1 alpha-2, e.g. "FR"\n'
         '# surface = "Gravel"  # menu category: Gravel, Tarmac or Snow (default: the longer one along each stage)\n'
-    )
+    ) + ("\n" + author_text(author) if author_text(author) else "")
 
 
-def write_location(folder: Path, location: dict) -> Path | None:
+def write_location(folder: Path, location: dict, author: dict | None = None) -> Path | None:
     """A location.toml for a folder that has none yet; an existing one is kept as it is. Returns the new file."""
     path = location_file(folder)
     if path.exists():
         return None
     folder.mkdir(parents=True, exist_ok=True)
-    path.write_text(location_text(location), encoding="utf-8", newline="\n")
+    path.write_text(location_text(location, author), encoding="utf-8", newline="\n")
     return path
 
 

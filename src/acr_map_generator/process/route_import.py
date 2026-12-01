@@ -39,6 +39,8 @@ from ..core.stage import (
     Timing,
     parse_stage,
     read_location,
+    read_location_author,
+    set_location_author,
     stage_file_for,
     write_location,
 )
@@ -1125,7 +1127,7 @@ def stage_text(
         "route": route_block(
             a.roads, length_line(text) or DEFAULT_LENGTH_LINE, sp.start, sp.start_note, a.waypoints, sp.changes, comment
         ),
-        "source": source_block(
+        "source": source_block(  # the author here too: a stage file shared alone keeps its credit (CC BY-SA)
             a.trace_file.name, title or a.trace.name, "Route hint only: geometry comes from OSM and LiDAR.", author
         ),
         "junctions": junctions_block(a.trace.side_roads),
@@ -1298,9 +1300,11 @@ def import_route(
 
     written = not dry_run
     if written:
-        made = write_location(path.parent, {"id": path.parent.name, **(location or {})})  # a new location only
+        made = write_location(path.parent, {"id": path.parent.name, **(location or {})}, author)  # a new one only
         if made:
             log(f"created {made}")
+        elif author and not read_location_author(path.parent):  # the location's author, when it has none yet
+            set_location_author(path.parent, author)
         path.write_text(new_text, encoding="utf-8", newline="\n")
         log(f"{'created' if created else 'updated'} {path}")
         if created:

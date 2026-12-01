@@ -11,7 +11,7 @@ One folder per location (a menu entry in the game), one file per stage:
 ```
 locations/
   fr_la_fauge/                  a location (folder name = location id)
-    location.toml               the location: id, menu name, country
+    location.toml               the location: id, menu name, country, author
     logo.png, tile.png          its menu images (optional, docs/menu-images.md)
     ss1.toml                    a stage: stage id fr_la_fauge_ss1
     ss1.art.png                 its menu art (optional)

@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `location.toml` has the location's `[author]` (name, optional email and url), the route file's author: written by
+  the import for a new location (or one without it), kept the same as the route file's by the app's Save. The stage
+  files keep it in `[source]` too.
 - App: `acr-map-generator-gui <folder>` opens the route file in a location's folder (its saved copy
   `<name>.acrmg.kml` first), e.g. `acr-map-generator-gui locations/fr_la_fauge`.
 - App: Save is on for a route file opened that is not the project's saved one yet, even with no edit (it makes
