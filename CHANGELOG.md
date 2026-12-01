@@ -303,6 +303,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The Stage IRs go to `out/<location>/stage_ir/<IR id>/` (was `data/<stage>/stage_ir/<IR id>/`): `out/` holds the
+  results, `data/` only the cache, `locations/` what you make. The builder takes the IR folder from there
+  (`gen-ir-spec.ps1 -Ir ..\out\<location>\stage_ir\<id>`). Renaming a location moves `out/<location>/` too. To
+  move Stage IRs built before: move each `data/<stage>/stage_ir/<IR id>/` to `out/<location>/stage_ir/`, or build
+  again.
 - **Stage files live in locations.** `stages/<id>.toml` is replaced by `locations/<location>/`: the location's
   `location.toml` (`[location]`: id, menu name, country; schema `acrmg/location`), and one `<stage>.toml` per stage,
   whose stage id is `<location>_<stage>` (`locations/fr_la_fauge/ss1.toml` is `fr_la_fauge_ss1`, as `import-route

@@ -7,6 +7,7 @@ and attribution for derived content is generated from it.
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -88,7 +89,7 @@ def record_derived(
     m = load(area)
     m["layers"][kind] = {
         "derived": True,
-        "file": file.relative_to(area.data_dir).as_posix(),
+        "file": Path(os.path.relpath(file, area.data_dir)).as_posix(),  # out/ too: "../../out/..."
         "inputs": inputs,
         "osm_derived": osm_derived,
         "crs": area.crs,

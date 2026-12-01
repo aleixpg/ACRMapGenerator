@@ -13,7 +13,8 @@ uv run acr-map-generator stage-ir <stage> --fit-host       # one-off: longest se
 uv run acr-map-generator stage-ir <stage> --from-m A --to-m B
 ```
 
-Output: `data/<stage>/stage_ir/<id>/` with `stage.json`, `collision.glb` and `render/vista.glb`.
+Output: `out/<location>/stage_ir/<id>/` (the stage file's location) with `stage.json`, `collision.glb` and
+`render/vista.glb`.
 
 ## What ACRMG writes
 
@@ -67,7 +68,7 @@ A section gets 80 m of run-up and 150 m of run-out on the real road.
 
 ```
 generator (src/)                  builder (builder/, run from that folder)
-build <stage> ──► stage_ir/<id>/ ──► scripts/gen-ir-spec.ps1 -Ir <IR folder> -Id <AcrId>      → stage spec (.json)
+build <stage> ──► out/<loc>/stage_ir/<id>/ ──► scripts/gen-ir-spec.ps1 -Ir <IR folder> -Id <AcrId>      → stage spec (.json)
                                  ──► mods/additive/build.ps1 -Stages <specs> -Prefix zz_acrmg  → zz_acrmg_* paks
                                  ──► scripts/install-ir-stages.ps1 -Prefix zz_acrmg            → game's ~mods
 ```
