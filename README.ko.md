@@ -47,7 +47,7 @@ uv run acr-map-generator list                # 전체 스테이지 목록
 ### 앱
 
 명령줄 대신 창으로 쓸 수도 있습니다(개발 중): `uv run --extra gui acr-map-generator-gui [rally.kml]`.
-경로 파일 하나의 모든 스테이지를 세 단계로 다룹니다(써 보려면 프랑스의 세 스테이지가 든 `examples/fr_la_fauge.kml`,
+경로 파일 하나의 모든 스테이지를 세 단계로 다룹니다(써 보려면 프랑스의 세 스테이지가 든 `examples/fr_la_fauge/fr_la_fauge.kml`,
 [examples/](examples/README.md) 참고).
 
 1. **경로.** 경로 파일(KML, KMZ, GPX, GeoJSON)을 폴더 트리와 스테이지 지도로 열거나, 지도에 스테이지를 그립니다

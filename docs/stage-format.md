@@ -26,7 +26,7 @@ Values ACR shows in the menu are measured at build time from the LiDAR road, not
 
 ## Example: route file to stage file
 
-The route file [`examples/fr_la_fauge.kml`](../examples/fr_la_fauge.kml) has one folder per stage: the folder
+The route file [`examples/fr_la_fauge/fr_la_fauge.kml`](../examples/fr_la_fauge/fr_la_fauge.kml) has one folder per stage: the folder
 names the stage, the line in it is just `route`, the placemarks need no stage code, and a `sideRoads` folder holds the
 side roads (shortened):
 
@@ -48,8 +48,8 @@ side roads (shortened):
 </Folder>
 ```
 
-`uv run acr-map-generator import-route --all examples/fr_la_fauge.kml` turns each folder into a stage file, the
-first into [`examples/stages/fr_la_fauge_ss1.toml`](../examples/stages/fr_la_fauge_ss1.toml) (shortened; comments mark who filled in
+`uv run acr-map-generator import-route --all examples/fr_la_fauge/fr_la_fauge.kml` turns each folder into a stage file, the
+first into [`examples/fr_la_fauge/stages/fr_la_fauge_ss1.toml`](../examples/fr_la_fauge/stages/fr_la_fauge_ss1.toml) (shortened; comments mark who filled in
 what):
 
 ```toml

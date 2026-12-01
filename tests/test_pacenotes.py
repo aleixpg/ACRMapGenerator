@@ -177,7 +177,10 @@ def test_edits_live_beside_the_stage_file_with_named_versions(tmp_path, monkeypa
 
     stages = tmp_path / "stages"  # load_stage takes stage files from a folder called stages
     stages.mkdir()
-    shutil.copy(Path(__file__).resolve().parents[1] / "examples" / "stages" / "fr_la_fauge_ss1.toml", stages / "t.toml")
+    shutil.copy(
+        Path(__file__).resolve().parents[1] / "examples" / "fr_la_fauge" / "stages" / "fr_la_fauge_ss1.toml",
+        stages / "t.toml",
+    )
     before = (stages / "t.toml").read_text(encoding="utf-8")
     monkeypatch.setattr(stage_mod, "STAGES_DIR", stages)
     edits = [{"at": [3.09, 44.87], "severity": "3", "extras": ["AtJunction"]}, {"at": [3.1, 44.88], "delete": True}]
@@ -201,7 +204,10 @@ def test_changes_wait_in_a_draft_until_saved_under_a_name(tmp_path, monkeypatch)
 
     stages = tmp_path / "stages"
     stages.mkdir()
-    shutil.copy(Path(__file__).resolve().parents[1] / "examples" / "stages" / "fr_la_fauge_ss1.toml", stages / "t.toml")
+    shutil.copy(
+        Path(__file__).resolve().parents[1] / "examples" / "fr_la_fauge" / "stages" / "fr_la_fauge_ss1.toml",
+        stages / "t.toml",
+    )
     monkeypatch.setattr(stage_mod, "STAGES_DIR", stages)
     one = [{"at": [3.09, 44.87], "severity": "3"}]
     builds.change_pacenote_edits("t", one)
@@ -230,7 +236,10 @@ def test_edits_from_before_versions_find_their_version(tmp_path, monkeypatch):
 
     stages = tmp_path / "stages"
     stages.mkdir()
-    shutil.copy(Path(__file__).resolve().parents[1] / "examples" / "stages" / "fr_la_fauge_ss1.toml", stages / "t.toml")
+    shutil.copy(
+        Path(__file__).resolve().parents[1] / "examples" / "fr_la_fauge" / "stages" / "fr_la_fauge_ss1.toml",
+        stages / "t.toml",
+    )
     monkeypatch.setattr(stage_mod, "STAGES_DIR", stages)
     one = [{"at": [3.09, 44.87], "severity": "3"}]
     builds.set_pacenote_edits("t", one, name="fast")
