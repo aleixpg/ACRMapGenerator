@@ -22,10 +22,14 @@ code = ""                 # stage code, e.g. "SS1"
 # year = 2026
 # date = 2026-05-01
 
-# Where the route came from (written by import-route).
+# Where the route came from (written by import-route), and who made it: the route file's author, as in the
+# location's location.toml [author]; kept here too so a stage file shared on its own keeps its credit (CC BY-SA).
 [source]
 file = ""
 note = ""
+# author = ""             # a name or nickname
+# author_email = ""       # optional
+# author_url = ""         # optional: a website, a GitHub page, ...
 
 [route]
 roads = []                # road refs the route follows, in order, e.g. ["D 343", "D 43"] (OSM `ref`)
