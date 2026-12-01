@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-01
+
 ### Added
 
 - App, step 1: the location panel's Apply saves at once (was: only into the app, Save to write it). A new name asks
@@ -274,41 +276,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Overpass: when a server cannot be reached (10 s) or stays busy, the next public instance is tried
   (overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee, overpass.kumi.systems);
   `ACRMG_OVERPASS_URL` replaces the list.
-- import-route takes the surfaces from OSM when the route file has no surface placemark: the `surface` tag, else
-  the road type (tracks and paths gravel, other roads tarmac). Tarmac is `TarmacSmooth`, gravel `--gravel`
-  (default `GravelHard`); each change notes its reason. With surface placemarks, stretches where they and OSM
-  disagree on tarmac / gravel are warned about.
-- `session.py`: a route file as a session (stages, per-stage preview data, write), for the CLI and the planned
-  GUI. `process/route_import.py` is split into `analyse_route` (computes, writes nothing) and the report, stage
-  text and check views.
-
-- Road surfaces: every registered ACR surface a road can be made of can be used in a stage file (16, e.g.
-  `SnowSweden`, `IceLivigno`, `Concrete`, `Cobblestones`, `Sand`), not just `TarmacSmooth`, `GravelHard`,
-  `GravelFine`. One table (`core/surfaces.py`) gives each surface's menu category, co-driver call and IR code;
-  the importer, the CLI, the exports and the check view use it.
-- Docs: which surfaces suit a road, from the game's material settings (0.7): `Concrete` is a kerb in the game
-  (short stretches only), `Cobblestones` looks unfinished, the grasses and `Sand` are not a valid track.
-- `import-route --all <file>`: one route file is one location, each folder one stage. Every stage is imported as
-  `stages/<location>_<code>.toml`; new stage files get `[location]` from the file's document name (or
-  `--location`, `--prefix`, `--country`; France is recognised from the position). Lines without placemarks
-  (liaisons) are skipped. Lines with the same name in different folders (e.g. `route`) are separate stages.
-- import-route is forgiving: a stretch with no OSM road is followed as drawn (`link = "line"` waypoints, also
-  understood by the route step); a short run-up or end is extended along the road; one split is ignored. It stops
-  only where it cannot tell what was meant. Lines that cross themselves or pass a junction twice keep their loops
-  (an anchor every 200 m).
-- OSM `path` and `bridleway` ways are fetched too (rallies sometimes open one); the road classes are part of the
-  roads step's fingerprint. Overpass requests are retried while the server is busy.
-- Check view `route.png` in the style of the docs figures: aerial imagery (IGN BD ORTHO in France) or OSM roads,
-  the route coloured by surface, run-up / run-out dashed, placemarks with their distances. The views are also
-  written when the import stops.
-- `import-route <id> <file>`: a stage's route, timing points and surface changes from a GPX, KML, KMZ or GeoJSON
-  route file. Each line is a stage (`--pick SS1`); placemarks named `<code> start / split / finish / stop` and
-  `<code> TarmacSmooth / GravelHard / GravelFine` become `[timing]` and surface changes. The line is matched to OSM roads; the road
-  refs and the fewest waypoints (OSM nodes) that make the route step follow it are written to the stage file,
-  checked by routing them again. Check views `route.png` / `route.html` (OSM map). The line itself is never stored
-  (`docs/route-import.md`).
-- Stage IR: the stop zone as a `triggers[]` `VehicleBox` `EndSequenceTriggerBox` (the builder places ACR's
-  `BC_EndSequenceTrigger` there), `location.surface` and `surface_mix` (menu category and mix).
 
 ### Changed
 
@@ -375,6 +342,71 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Start rule: a `start` placemark is used where it is, with a warning when the road there is not straight, level
   and wide (the build used to move it forward, and failed when no such spot came within 1 km). Without a placemark
   the start still moves to the first plain spot. Wide now means 4.5 m (was 5 m).
+
+### Fixed
+
+- App step 2, Surface view: every road cell drawn, in its surface's colour (with a legend); only the first surface's
+  cells were drawn since the cells were labelled by surface.
+- Centre line drawn by hand: an edit right after another (two stretches sharing one vertex) was dropped, and the
+  line went back on leaving the drawing.
+- App wording: Build and Update make the Stage IR, not "the game files", and do not put anything "in the game" (the
+  builder makes the game mod from the Stage IR). A hand-drawn centre line says it is kept in the stage file at once;
+  saved pacenotes say Update puts them in the Stage IR.
+
+## [0.1.0] - 2026-12-01
+
+First public version. Builds drivable stages for *Assetto Corsa Rally* from open geodata and writes them as
+Stage IR for [acr-extrastages](https://github.com/cherrymcgerry/acr-extrastages).
+
+### Added
+
+- import-route takes the surfaces from OSM when the route file has no surface placemark: the `surface` tag, else
+  the road type (tracks and paths gravel, other roads tarmac). Tarmac is `TarmacSmooth`, gravel `--gravel`
+  (default `GravelHard`); each change notes its reason. With surface placemarks, stretches where they and OSM
+  disagree on tarmac / gravel are warned about.
+- `session.py`: a route file as a session (stages, per-stage preview data, write), for the CLI and the planned
+  GUI. `process/route_import.py` is split into `analyse_route` (computes, writes nothing) and the report, stage
+  text and check views.
+- Road surfaces: every registered ACR surface a road can be made of can be used in a stage file (16, e.g.
+  `SnowSweden`, `IceLivigno`, `Concrete`, `Cobblestones`, `Sand`), not just `TarmacSmooth`, `GravelHard`,
+  `GravelFine`. One table (`core/surfaces.py`) gives each surface's menu category, co-driver call and IR code;
+  the importer, the CLI, the exports and the check view use it.
+- Docs: which surfaces suit a road, from the game's material settings (0.7): `Concrete` is a kerb in the game
+  (short stretches only), `Cobblestones` looks unfinished, the grasses and `Sand` are not a valid track.
+- `import-route --all <file>`: one route file is one location, each folder one stage. Every stage is imported as
+  `stages/<location>_<code>.toml`; new stage files get `[location]` from the file's document name (or
+  `--location`, `--prefix`, `--country`; France is recognised from the position). Lines without placemarks
+  (liaisons) are skipped. Lines with the same name in different folders (e.g. `route`) are separate stages.
+- import-route is forgiving: a stretch with no OSM road is followed as drawn (`link = "line"` waypoints, also
+  understood by the route step); a short run-up or end is extended along the road; one split is ignored. It stops
+  only where it cannot tell what was meant. Lines that cross themselves or pass a junction twice keep their loops
+  (an anchor every 200 m).
+- OSM `path` and `bridleway` ways are fetched too (rallies sometimes open one); the road classes are part of the
+  roads step's fingerprint. Overpass requests are retried while the server is busy.
+- Check view `route.png` in the style of the docs figures: aerial imagery (IGN BD ORTHO in France) or OSM roads,
+  the route coloured by surface, run-up / run-out dashed, placemarks with their distances. The views are also
+  written when the import stops.
+- `import-route <id> <file>`: a stage's route, timing points and surface changes from a GPX, KML, KMZ or GeoJSON
+  route file. Each line is a stage (`--pick SS1`); placemarks named `<code> start / split / finish / stop` and
+  `<code> TarmacSmooth / GravelHard / GravelFine` become `[timing]` and surface changes. The line is matched to OSM roads; the road
+  refs and the fewest waypoints (OSM nodes) that make the route step follow it are written to the stage file,
+  checked by routing them again. Check views `route.png` / `route.html` (OSM map). The line itself is never stored
+  (`docs/route-import.md`).
+- Stage IR: the stop zone as a `triggers[]` `VehicleBox` `EndSequenceTriggerBox` (the builder places ACR's
+  `BC_EndSequenceTrigger` there), `location.surface` and `surface_mix` (menu category and mix).
+- Stage files (`stages/<id>.toml`, schema v1) with a template, validation and `new` / `validate` commands.
+- A fingerprinted build pipeline (`build`, `status`, `list`): terrain, roads, route, 0.5 m corridor, vista,
+  centreline, package, Stage IR. Only steps whose inputs, parameters or code changed are rebuilt.
+- Data providers: IGN LiDAR HD terrain (France incl. Corsica) and OpenStreetMap roads (route finding only).
+- LiDAR road centreline with measured road width, planar road deck (clamped crossfall) and bridge repair.
+- Road-adaptive, crack-free tiled terrain mesh; distant scenery ring.
+- Stage IR export: gates with road edges, timing, collision ground by surface code, full stage and sections,
+  a plain start line rule, grade audit, mixed tarmac/gravel stretches.
+- Stage package and a Blender viewer with a drive-through camera.
+- First stage: Muracciole – Noceta (Corsica, 16.5 km). Its 10.6 km section was driven in game via acr-extrastages.
+
+### Changed
+
 - Surfaces: the terrain mesh's road materials are named `road_<surface>` (`road_TarmacSmooth`, was
   `road_asphalt`). The IR codes of the first three surfaces (`TSD+`, `GD0+`, `GM0+`) are unchanged.
 - Docs: the stock-stage examples for the gravels were swapped. From the game files (0.7): Wales uses `GravelHard`,
@@ -394,31 +426,3 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tool credit in every export (`sources.credit` / `sources.url` in the Stage IR, `producer.credit` / `producer.url`
   in the package), shown in the ACR location info box; README asks users to keep it.
 - Docs: IGN BD ORTHO attribution in the README and `docs/licensing.md`.
-
-### Fixed
-
-- App step 2, Surface view: every road cell drawn, in its surface's colour (with a legend); only the first surface's
-  cells were drawn since the cells were labelled by surface.
-- Centre line drawn by hand: an edit right after another (two stretches sharing one vertex) was dropped, and the
-  line went back on leaving the drawing.
-- App wording: Build and Update make the Stage IR, not "the game files", and do not put anything "in the game" (the
-  builder makes the game mod from the Stage IR). A hand-drawn centre line says it is kept in the stage file at once;
-  saved pacenotes say Update puts them in the Stage IR.
-
-## [0.1.0] - Unreleased
-
-First public version. Builds drivable stages for *Assetto Corsa Rally* from open geodata and writes them as
-Stage IR for [acr-extrastages](https://github.com/cherrymcgerry/acr-extrastages).
-
-### Added
-
-- Stage files (`stages/<id>.toml`, schema v1) with a template, validation and `new` / `validate` commands.
-- A fingerprinted build pipeline (`build`, `status`, `list`): terrain, roads, route, 0.5 m corridor, vista,
-  centreline, package, Stage IR. Only steps whose inputs, parameters or code changed are rebuilt.
-- Data providers: IGN LiDAR HD terrain (France incl. Corsica) and OpenStreetMap roads (route finding only).
-- LiDAR road centreline with measured road width, planar road deck (clamped crossfall) and bridge repair.
-- Road-adaptive, crack-free tiled terrain mesh; distant scenery ring.
-- Stage IR export: gates with road edges, timing, collision ground by surface code, full stage and sections,
-  a plain start line rule, grade audit, mixed tarmac/gravel stretches.
-- Stage package and a Blender viewer with a drive-through camera.
-- First stage: Muracciole – Noceta (Corsica, 16.5 km). Its 10.6 km section was driven in game via acr-extrastages.
