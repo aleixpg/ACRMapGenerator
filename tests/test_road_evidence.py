@@ -49,7 +49,9 @@ def test_manual_round_trip(tmp_path, monkeypatch):
     from acr_map_generator import builds
     from acr_map_generator.core import stage as stage_mod
 
-    src = Path(__file__).resolve().parents[1] / "stages" / "lozere_maurines.toml"
+    src = (
+        Path(__file__).resolve().parents[1] / "examples" / "fr_la_fauge" / "stages" / "fr_la_fauge_ss3.toml"
+    )  # no hand-drawn stretch
     shutil.copy(src, tmp_path / "t.toml")
     before = (tmp_path / "t.toml").read_text(encoding="utf-8")
     monkeypatch.setattr(stage_mod, "STAGES_DIR", tmp_path)
@@ -141,7 +143,7 @@ def test_a_surface_tag_changes_the_surface_step(tmp_path, monkeypatch):
 
     stages = tmp_path / "stages"
     stages.mkdir()
-    src = Path(__file__).resolve().parents[1] / "stages" / "lozere_maurines.toml"
+    src = Path(__file__).resolve().parents[1] / "examples" / "fr_la_fauge" / "stages" / "fr_la_fauge_ss1.toml"
     shutil.copy(src, stages / "t.toml")
     monkeypatch.setattr(stage_mod, "STAGES_DIR", stages)
     before = pipeline._surface_params(stage_mod.load_stage("t"))

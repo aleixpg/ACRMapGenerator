@@ -29,7 +29,6 @@ This project is developed with the help of AI coding assistants. Every change is
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/) (installs Python 3.12 and the dependencies on first run)
-- Optional: [Blender](https://www.blender.org/) to look at a stage
 - To build into ACR (builder): Windows, your own copy of Assetto Corsa Rally, [.NET 10 SDK](https://dotnet.microsoft.com/),
   [PowerShell 7](https://github.com/PowerShell/PowerShell), [Rust](https://rustup.rs/) (for retoc and the mappings
   tool) and git. The builder's work folder must be on the game's drive (see below).
@@ -39,7 +38,7 @@ This project is developed with the help of AI coding assistants. Every change is
 ```
 uv run acr-map-generator import-route my_stage rally.kml --pick SS1   # stage file from a KML/KMZ/GPX/GeoJSON route
 #   or: new my_stage                         # stages/my_stage.toml from the template
-#   fill in the TODOs: location, menu name, package id (docs/stage-format.md)
+#   fill in the TODOs: location, menu name (docs/stage-format.md)
 uv run acr-map-generator validate my_stage   # check the file
 uv run acr-map-generator build my_stage      # download data and run every step
 uv run acr-map-generator status my_stage     # what is built, what is out of date
@@ -49,7 +48,7 @@ uv run acr-map-generator list                # all stages
 ### The app
 
 A window instead of the command line (work in progress): `uv run --extra gui acr-map-generator-gui [rally.kml]`.
-It works on all the stages of a route file, in three steps (to try it: `examples/fr_la_fauge.kml`, three stages
+It works on all the stages of a route file, in three steps (to try it: `examples/fr_la_fauge/fr_la_fauge.kml`, three stages
 in France, see [examples/](examples/README.md)):
 
 1. **Route.** Open a route file (KML, KMZ, GPX, GeoJSON) as a folder tree and a map of its stages, or draw stages on
@@ -74,7 +73,10 @@ uv run acr-map-generator codriver-voice            # the English co-drivers; --l
 `build` only reruns what changed. Editing a waypoint rebuilds the route and everything after it.
 Editing a road-surface stretch reruns the road surface and the exports.
 
-Look at the result in Blender, with a drive-through camera (press Space to play):
+To look at the result, the app's 3D view (step 2) and Drive (step 3) show the Stage IR as the game gets it:
+the ground, the distant scenery, the aerial imagery on it, the centre line and gates. To look at the meshes themselves,
+the build can also make a stage package (optional: add `[export.package]` with an `id` to the stage file) that opens
+in [Blender](https://www.blender.org/), with a drive-through camera (Space to play):
 
 ```
 blender --python scripts/blender_view_package.py -- data/<stage>/package/<package id>
@@ -124,7 +126,7 @@ Everything goes to `data/<stage>/` (not versioned):
 | Path | What |
 |---|---|
 | `stage_ir/<id>/` | **Stage IR** for acr-extrastages: `stage.json`, `collision.glb`, `render/vista.glb` |
-| `package/<id>/` | Stage package: tiled terrain glb, spline, metadata, menu images (Blender viewer) |
+| `package/<id>/` | Stage package: tiled terrain glb, spline, metadata, menu images (optional, for the Blender viewer) |
 | `centreline/centreline.geojson` | 3D road centre line: the OSM route smoothed, with the stretches drawn by hand; heights, width, crossfall and bridges from LiDAR; the LiDAR's own road-bed search as a suggestion |
 | `terrain*/`, `roads/`, `route/` | Downloaded data and intermediate layers |
 | `manifest.json` | Where every layer came from, licences, build state |

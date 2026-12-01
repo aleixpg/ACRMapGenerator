@@ -26,7 +26,7 @@ Values ACR shows in the menu are measured at build time from the LiDAR road, not
 
 ## Example: route file to stage file
 
-The route file [`examples/fr_la_fauge.kml`](../examples/fr_la_fauge.kml) has one folder per stage: the folder
+The route file [`examples/fr_la_fauge/fr_la_fauge.kml`](../examples/fr_la_fauge/fr_la_fauge.kml) has one folder per stage: the folder
 names the stage, the line in it is just `route`, the placemarks need no stage code, and a `sideRoads` folder holds the
 side roads (shortened):
 
@@ -48,22 +48,23 @@ side roads (shortened):
 </Folder>
 ```
 
-`uv run acr-map-generator import-route --pick "SS1 Maurines" lozere_maurines examples/fr_la_fauge.kml` turns it into
-[`stages/lozere_maurines.toml`](../stages/lozere_maurines.toml) (shortened; comments mark who filled in what):
+`uv run acr-map-generator import-route --all examples/fr_la_fauge/fr_la_fauge.kml` turns each folder into a stage file, the
+first into [`examples/fr_la_fauge/stages/fr_la_fauge_ss1.toml`](../examples/fr_la_fauge/stages/fr_la_fauge_ss1.toml) (shortened; comments mark who filled in
+what):
 
 ```toml
 schema = "acrmg/stage"
 version = 1
-notes = "..."                      # by hand
+notes = ""                         # by hand
 
-[location]                         # by hand
-id = "lozere"
-name = "Lozère"
-country = "FR"
+[location]                         # import: the file's name (the KML document); by hand otherwise
+id = "fr_la_fauge"
+name = "FR La Fauge"
+country = "FR"                     # import: from the position
 
 [stage]
 name = "Maurines"                  # import: stage name after the stage code (folder "SS1 Maurines")
-title = "SS1 Maurines (example)"   # import: folder name (edited by hand)
+title = "SS1 Maurines"             # import: folder name
 
 [event]
 code = "SS1"                       # import: first word of the folder name
@@ -76,7 +77,7 @@ author = "Yi donghoon"              # import: the KML's atom:author (with author
 
 [route]
 roads = ["D 413", "D 13"]          # import: OSM refs along the matched route
-length_km = 5.16                   # by hand: published timed length
+# length_km = 0.0                 # by hand: published timed length, when there is one
 surface = "TarmacSmooth"           # import: 'TarmacSmooth' at the line start
 
 [[route.waypoints]]                # import: OSM road nodes (line start, the fewest the router needs, line end)
@@ -121,14 +122,14 @@ name = "tertiary"
 surface = "TarmacSmooth"
 points = [[3.1069478, 44.8680351], ...]
 
+[[centreline.manual]]              # the app's step 2: centre line stretches drawn by hand
+points = [[3.1069736, 44.8680243], [3.1074558, 44.8678220], ...]
+
 [terrain]                          # template defaults
 crs = "EPSG:2154"
 
-[export.package]                   # by hand
-id = "Maurines"
-
 [export.stage_ir]                  # template: the stage id
-id = "lozere_maurines"
+id = "fr_la_fauge_ss1"
 ```
 
 ## Who fills in what
@@ -144,7 +145,7 @@ id = "lozere_maurines"
 | `[location] surface` | you, optional | default: measured |
 | `[event]` name, year, date; `notes`; `[[links]]` | you, optional | |
 | `[route] length_km` | you, optional | the published timed length, for comparison |
-| `[export.package] id` | **you** | package folder name |
+| `[export.package] id` | **you**, when you want one | package folder name (optional: the Blender viewer's stage package) |
 | `[terrain]`, `[export.stage_ir]` | template | edit only to change the CRS, margin, IR id or variants |
 | length, elevations, width, surface mix, sectors | the build | measured from LiDAR, never in the file |
 
@@ -320,7 +321,7 @@ of each road that leaves the route; paths and bridleways found but off).
 |---|---|
 | `[terrain]` | `crs` (working CRS, metres), `resolution` (DTM cell size), `margin` (fetch area around the waypoints), `sources` (provider per data kind) |
 | `[[links]]` | `title`, `url`: reference pages about the real stage, carried into the exports, never fetched |
-| `[export.package]` | `id`, `road_width` (fallback) |
+| `[export.package]` | optional, off unless present: the stage package for the Blender viewer. `id`, `road_width` (fallback) |
 | `[export.stage_ir]` | `id`, `surfaces` (mesh material → surface code overrides), `[[variants]]` (`full`, sections, `fit_host`) |
 
 ## Placement and checks

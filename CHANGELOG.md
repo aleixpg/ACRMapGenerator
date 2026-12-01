@@ -11,9 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The KML files the app writes (Save's `<name>.acrmg.kml`, Export KML) name it in the document's `ExtendedData`:
   `generator` ("ACR Map Generator <version>") and `generator_url`. Other `Data` entries are kept.
-- Example route file `examples/fr_la_fauge.kml`: three stages (SS1 Maurines, SS2, SS3) with timing points, surface
-  tags and side roads, in place of `examples/lozere_maurines.kml`. `stages/lozere_maurines.toml` imported again from
-  its SS1 (the route now starts on the D 65: tarmac, hard gravel, tarmac; 5.16 km timed).
+- Example route file `examples/fr_la_fauge/fr_la_fauge.kml`: three stages (SS1 Maurines, SS2, SS3) with timing points, surface
+  tags and side roads, in place of `examples/lozere_maurines.kml`; its three stage files (with centre line stretches
+  drawn by hand, and SS2's pacenote edits) in `examples/fr_la_fauge/stages/`, for reference. `stages/lozere_maurines.toml` is
+  gone: the docs' route-to-stage example and the tests use `examples/fr_la_fauge/stages/fr_la_fauge_ss1.toml`.
 - App, Save: the route file opened is only read; Save writes `<name>.acrmg.kml` beside it (`.acrmg.kmz` for a KMZ,
   a GPX or GeoJSON too) and the app then works on that copy. A copy from an earlier save is replaced only when
   confirmed. (Was: the file itself, with a `.bak`.)
@@ -291,6 +292,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The stage package (terrain glb tiles for the Blender viewer) is optional and off by default: the template has
+  `[export.package]` commented out and the stage files here no longer have it, so a build no longer remakes it.
+  Add the section with an `id` to get one. The app's 3D view and Drive show the Stage IR; Blender is no longer listed
+  as a requirement.
 - GUI map tools in three groups (View: route, placemarks; Edit: placemarks, line, add a side road, zone; Tools:
   measure, background), as icons with their key in the corner. While a mode takes the map's clicks a band at the
   bottom of the map says which and how to finish or leave it.
