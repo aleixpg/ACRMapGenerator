@@ -180,7 +180,7 @@ def main() -> None:
     steps = [s.name for s in pipeline.STEPS]
 
     p = sub.add_parser("new", help="create locations/<location>/<stage>.toml from the template")
-    p.add_argument("stage", help="stage id: <location>_<stage>, e.g. fr_la_fauge_ss4")
+    p.add_argument("stage", help="stage id: <location>_<stage>, e.g. la_fauge_ss4")
     p.add_argument("--location", help="the location (folder) when the id alone does not tell it")
     p.set_defaults(func=cmd_new)
 

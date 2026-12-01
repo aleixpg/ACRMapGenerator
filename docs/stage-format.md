@@ -2,7 +2,7 @@
 
 A stage is one TOML file in its location's folder, `locations/<location>/<stage>.toml`; the location's own
 `location.toml` beside it holds the menu location (`[location]`). The stage id is `<location>_<stage>`
-(`locations/fr_la_fauge/ss1.toml` is `fr_la_fauge_ss1`; lowercase letters, digits, underscores). The layout and how
+(`locations/la_fauge/ss1.toml` is `la_fauge_ss1`; lowercase letters, digits, underscores). The layout and how
 to get stages there: [locations/README.md](../locations/README.md). The models in `src/acr_map_generator/core/stage.py`
 are the source of truth; this page explains them. Make a file with `import-route --all <route file>`
 ([route-import.md](route-import.md)) or `new <id>` (copies [`locations/_template.toml`](../locations/_template.toml)),
@@ -29,7 +29,7 @@ Values ACR shows in the menu are measured at build time from the LiDAR road, not
 
 ## Example: route file to stage file
 
-The route file [`examples/fr_la_fauge/fr_la_fauge.kml`](../examples/fr_la_fauge/fr_la_fauge.kml) has one folder per stage: the folder
+The route file [`examples/la_fauge/la_fauge.kml`](../examples/la_fauge/la_fauge.kml) has one folder per stage: the folder
 names the stage, the line in it is just `route`, the placemarks need no stage code, and a `sideRoads` folder holds the
 side roads (shortened):
 
@@ -51,16 +51,16 @@ side roads (shortened):
 </Folder>
 ```
 
-`uv run acr-map-generator import-route --all examples/fr_la_fauge/fr_la_fauge.kml` makes the location
-`locations/fr_la_fauge/` and turns each folder into a stage file there. The location's `location.toml`:
+`uv run acr-map-generator import-route --all examples/la_fauge/la_fauge.kml` makes the location
+`locations/la_fauge/` and turns each folder into a stage file there. The location's `location.toml`:
 
 ```toml
 schema = "acrmg/location"
 version = 1
 
 [location]                         # import: the file's name (the KML document), for a new location
-id = "fr_la_fauge"
-name = "FR La Fauge"
+id = "la_fauge"
+name = "La Fauge"
 country = "FR"                     # import: from the position
 
 [author]                           # import, and the app's Save: the route file's author (KML atom:author)
@@ -69,7 +69,7 @@ email = "icq4ever@gmail.com"       # optional
 url = "https://studio42.kr"        # optional
 ```
 
-and the first stage, `ss1.toml` (as in [`examples/fr_la_fauge/ss1.toml`](../examples/fr_la_fauge/ss1.toml);
+and the first stage, `ss1.toml` (as in [`examples/la_fauge/ss1.toml`](../examples/la_fauge/ss1.toml);
 shortened, comments mark who filled in what):
 
 ```toml
@@ -85,7 +85,7 @@ title = "SS1 Maurines"             # import: folder name
 code = "SS1"                       # import: first word of the folder name
 
 [source]                           # import
-file = "fr_la_fauge.kml"
+file = "la_fauge.kml"
 line = "SS1 Maurines"
 imported = 2026-12-01
 author = "Yi donghoon"              # import: the KML's atom:author (with author_email, author_url)
@@ -144,7 +144,7 @@ points = [[3.1069736, 44.8680243], [3.1074558, 44.8678220], ...]
 crs = "EPSG:2154"
 
 [export.stage_ir]                  # template: the stage id
-id = "fr_la_fauge_ss1"
+id = "la_fauge_ss1"
 ```
 
 ## Who fills in what
@@ -292,7 +292,7 @@ is there.
 {
   "schema": "acrmg/pacenotes",
   "version": 1,
-  "stage": "fr_la_fauge_ss2",
+  "stage": "la_fauge_ss2",
   "edits": [
     {"at": [3.0875622, 44.8883906], "severity": "3", "plus_minus": "minus", "cut": "dont_cut", "extras": ["AtJunction"]},
     {"at": [3.09, 44.89], "add": true, "severity": "5", "direction": "left"},

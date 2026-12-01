@@ -1102,7 +1102,7 @@ def check_waypoints(a: RouteAnalysis) -> None:
 
 
 def package_id(stage_id: str) -> str:
-    """The [export.package] id ([A-Za-z0-9]+) for a stage id: "fr_la_fauge_ss1" -> "FrLaFaugeSs1"."""
+    """The [export.package] id ([A-Za-z0-9]+) for a stage id: "la_fauge_ss1" -> "LaFaugeSs1"."""
     return "".join(p[:1].upper() + p[1:] for p in re.split(r"[^A-Za-z0-9]+", stage_id) if p) or "Stage"
 
 

@@ -4,7 +4,7 @@
 pick coordinates by hand. How to draw the file (lines, placemark names) is on the wiki page
 [Route files](https://github.com/icq4ever/ACRMapGenerator/wiki/Route-files). The stage file it writes is described
 in [stage-format.md](stage-format.md), with an example from route file to stage file
-([`examples/fr_la_fauge/fr_la_fauge.kml`](../examples/fr_la_fauge/fr_la_fauge.kml), folder `SS1 Maurines` → [`examples/fr_la_fauge/ss1.toml`](../examples/fr_la_fauge/ss1.toml)).
+([`examples/la_fauge/la_fauge.kml`](../examples/la_fauge/la_fauge.kml), folder `SS1 Maurines` → [`examples/la_fauge/ss1.toml`](../examples/la_fauge/ss1.toml)).
 Stage files go in `locations/<location>/` ([locations/README.md](../locations/README.md)).
 
 ```

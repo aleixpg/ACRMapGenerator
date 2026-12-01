@@ -153,7 +153,7 @@ def test_set_keys_keeps_comments():
 
 
 def test_package_id():
-    assert package_id("fr_la_fauge_ss1") == "FrLaFaugeSs1"
+    assert package_id("la_fauge_ss1") == "LaFaugeSs1"
     assert package_id("lozere_maurines") == "LozereMaurines"
     assert package_id("__") == "Stage"
 

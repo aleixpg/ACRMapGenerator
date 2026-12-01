@@ -312,6 +312,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The La Fauge example is `examples/la_fauge/` (was `examples/fr_la_fauge/`): its title is "La Fauge", without the
+  country, and its stage ids `la_fauge_ss1` .. `ss3`.
 - App, Save: a stage folder named "SS1 Maurines" is written as the folder "SS1" with the description "Maurines"
   (the code and the place each in its own field; read back the same). Both shapes are still read; looking a stage up
   by "SS1 Maurines" (`--pick`, the app) still finds the folder "SS1".

@@ -1,6 +1,6 @@
 # Stage file template (schema acrmg/stage, version 1; reference: docs/stage-format.md).
-# A stage file is locations/<location>/<stage>.toml; its stage id is <location>_<stage> (e.g. locations/fr_la_fauge/
-# ss1.toml is fr_la_fauge_ss1), and the location's own location.toml beside it holds the menu location ([location]).
+# A stage file is locations/<location>/<stage>.toml; its stage id is <location>_<stage> (e.g. locations/la_fauge/
+# ss1.toml is la_fauge_ss1), and the location's own location.toml beside it holds the menu location ([location]).
 # Make a stage with `acr-map-generator import-route --all <route file>` (fills [route], [timing], [source] from a
 # KML/KMZ/GPX/GeoJSON file) or `acr-map-generator new <id>`, fill in the TODOs, then run
 # `acr-map-generator validate <id>` and `acr-map-generator build <id>`.
@@ -20,7 +20,7 @@ name = ""
 code = "SS2"                 # stage code, e.g. "SS1"
 
 [source]
-file = "fr_la_fauge.kml"
+file = "la_fauge.kml"
 line = "SS2"
 imported = 2026-12-01
 note = "Route hint only: geometry comes from OSM and LiDAR."
@@ -33,7 +33,7 @@ roads = ["D 13", "D 440"]
 # length_km = 0.0         # published timed length (start to finish); the route step reports the difference
 surface = "TarmacSmooth"    # from 'TarmacSmooth'
 
-# Waypoints from `import-route` (fr_la_fauge.kml, folder 'SS2'): route on OSM roads 7.13 km
+# Waypoints from `import-route` (la_fauge.kml, folder 'SS2'): route on OSM roads 7.13 km
 # from the line start to the line end. All are OSM road nodes: the ends and the fewest points the
 # router needs to follow the line.
 [[route.waypoints]]
@@ -295,7 +295,7 @@ margin = 1000             # m added around the waypoints for the fetch area
 # url = "https://..."
 
 [export.stage_ir]
-id = "fr_la_fauge_ss2"       # Stage IR id (acr-extrastages builder input)
+id = "la_fauge_ss2"       # Stage IR id (acr-extrastages builder input)
 
 [[export.stage_ir.variants]]
 name = "full"             # the whole stage

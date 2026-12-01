@@ -2,7 +2,7 @@
 
 A location is a folder: locations/<location>/location.toml holds the menu location ([location]: id, name, country),
 and every other <stage>.toml in it is one of its stages. The stage id is "<location folder>_<file name>", e.g.
-locations/fr_la_fauge/ss1.toml is fr_la_fauge_ss1; files that belong to a stage start with its file name
+locations/la_fauge/ss1.toml is la_fauge_ss1; files that belong to a stage start with its file name
 (ss2.pacenotes.json). A stage is a route (waypoints along named roads, from where the road begins to where it ends),
 timing points and surface changes on it, and export settings. The names follow ACR's tables (location, stage, three
 sectors, stop zone; surfaces named as ACR's physical materials). Start a new one with `acr-map-generator new <id>`
