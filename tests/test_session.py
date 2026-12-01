@@ -597,3 +597,41 @@ def test_the_locations_author_follows_the_route_files(tmp_path, monkeypatch):
     assert stage_mod.read_location_author(folder)["email"] == "mapper@example.org"
     raw = tomllib.loads((folder / "location.toml").read_text(encoding="utf-8"))
     assert raw["location"]["id"] == "testville" and raw["author"]["name"] == "Rally Mapper"
+
+
+def test_a_renamed_stage_moves_with_its_files_and_data(tmp_path, monkeypatch):
+    import json
+
+    from acr_map_generator.core import area
+    from acr_map_generator.core import stage as stage_mod
+    from acr_map_generator.gui.api import Api
+
+    monkeypatch.setattr(area, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    s.write("SS1 Test")  # locations/testville/ss1.toml, stage id testville_ss1
+    s.save()
+    folder = tmp_path / "locations" / "testville"
+    (folder / "ss1.pacenotes.json").write_text(json.dumps({"schema": "acrmg/pacenotes", "stage": "testville_ss1"}))
+    (folder / "ss1.art.png").write_bytes(b"png")
+    (tmp_path / "data" / "testville_ss1").mkdir(parents=True)
+    (tmp_path / "out" / "testville" / "stage_ir" / "testville_ss1").mkdir(parents=True)
+
+    s.rename("SS1 Test", "SS4 Test")
+    assert s.planned_moves() == {"from": "testville", "to": "testville", "stages": [["testville_ss1", "testville_ss4"]]}
+    with pytest.raises(stage_mod.StageError):
+        s.write("SS4 Test")  # not before the move: it would start a second stage
+    api = Api()
+    api._session = s
+    assert api.save()["confirm_move"]["stages"] == [["testville_ss1", "testville_ss4"]]  # asked first
+    api.save(False, True)
+    assert not (folder / "ss1.toml").exists() and (folder / "ss4.toml").is_file()
+    assert (folder / "ss4.art.png").is_file() and (tmp_path / "data" / "testville_ss4").is_dir()
+    assert json.loads((folder / "ss4.pacenotes.json").read_text())["stage"] == "testville_ss4"
+    assert (tmp_path / "out" / "testville" / "stage_ir" / "testville_ss4").is_dir()
+    st = stage_mod.load_stage("testville_ss4")
+    assert st.config.export.stage_ir.id == "testville_ss4" and s.planned_moves() is None
+    s.write("SS4 Test")  # the stage file written again: its names follow the new one
+    st = stage_mod.load_stage("testville_ss4")
+    assert st.config.event.code == "SS4" and st.config.stage.title == "SS4 Test"

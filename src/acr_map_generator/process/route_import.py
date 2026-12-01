@@ -1106,6 +1106,16 @@ def package_id(stage_id: str) -> str:
     return "".join(p[:1].upper() + p[1:] for p in re.split(r"[^A-Za-z0-9]+", stage_id) if p) or "Stage"
 
 
+def set_stage_names(text: str, label: str, place: str | None = None) -> str:
+    """Stage-file text with [stage] name, title and [event] code from the stage's name in the route file: "SS1
+    Maurines" (or the folder "SS1" with the place "Maurines") gives name "Maurines", title "SS1 Maurines", code "SS1"."""
+    code, _, rest = label.partition(" ")
+    where = place or rest.strip()
+    full = f"{code} {where}" if where and where != rest.strip() else label
+    text = set_keys(text, "stage", {"name": where or label, "title": full})
+    return set_keys(text, "event", {"code": code}) if where else text
+
+
 def stage_text(
     a: RouteAnalysis,
     text: str,
@@ -1147,13 +1157,8 @@ def stage_text(
         blocks["timing"] = "[timing]\n\n"
     new_text = replace_blocks(text, blocks)
     name = title or a.trace.name
-    if created and name:  # "SS1 Maurines" (or folder "SS1", description "Maurines"): name "Maurines", code "SS1"
-        code, _, rest = name.partition(" ")
-        where = (place if place is not None else "") or (rest.strip() if title else a.trace.place or rest.strip())
-        full = f"{code} {where}" if where and where != rest.strip() else name
-        new_text = set_keys(new_text, "stage", {"name": where or name, "title": full})
-        if where:
-            new_text = set_keys(new_text, "event", {"code": code})
+    if (created or title) and name:  # a new file, or a stage renamed in the app
+        new_text = set_stage_names(new_text, name, place if place is not None else (None if title else a.trace.place))
     if re.search(r'(?m)^\[export\.package\]\s*\nid = "TODO"', new_text):  # the template's: named after the stage
         new_text = set_keys(new_text, "export.package", {"id": package_id(a.stage_id)})
     if created and a.crs != "EPSG:2154":

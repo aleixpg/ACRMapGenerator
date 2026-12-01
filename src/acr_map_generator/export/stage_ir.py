@@ -376,7 +376,7 @@ def export_stage_ir(
         "location": {
             "id": loc.id,
             "country": loc.country,
-            "name": f"{loc.name}, {loc.country}",
+            "name": loc.name,  # as written: the menu shows the country by its flag (was "<name>, <country>")
             "surface": menu_surface["category"],  # extension: ACR menu category (Gravel / Tarmac / Snow)
             "archive": None,
             "route_index": None,

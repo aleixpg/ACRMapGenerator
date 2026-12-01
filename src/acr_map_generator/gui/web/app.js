@@ -2062,10 +2062,11 @@ async function saveFile() {
     let r = await api("save");
     if (r.error) return reportError(r.error);
     if (r.confirm_move) {
-      // the location was renamed: its folder, stage ids, data and Stage IR ids move to the new name
+      // the location or a stage was renamed: its folder or files, stage ids, data and Stage IR ids move
       const m = r.confirm_move;
       const ids = m.stages.map(([a, b]) => `  ${a} → ${b}`).join("\n");
-      if (!confirm(`The location's name changed, so it moves: locations/${m.from} → locations/${m.to}${ids ? `
+      const where = m.from !== m.to ? `The location's name changed, so it moves: locations/${m.from} → locations/${m.to}` : "A stage's name changed, so its files move.";
+      if (!confirm(`${where}${ids ? `
 
 Stage ids (and their data, Stage IR ids):
 ${ids}` : ""}
