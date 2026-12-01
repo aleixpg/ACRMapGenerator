@@ -6,6 +6,11 @@
 
 공개 지리 데이터(항공 LiDAR 지형과 OpenStreetMap 도로)로 **Assetto Corsa Rally**용 랠리 스테이지를 만드는 도구입니다.
 
+[![앱 3단계: 지도에서 스테이지를 따라 코드라이버 콜을 재생하는 화면, 오른쪽에 다음 콜 카드, 아래에 고도](docs/media/app-step3-play.jpg)](docs/media/app-step3-play.jpg)
+
+*앱 3단계: La Fauge 예제의 SS2를 따라 코드라이버 콜을 재생하는 화면. 다음 콜은 카드로, 아래는 고도 그래프.
+지도 © OpenStreetMap contributors. 더 보기: [Screenshots](https://github.com/icq4ever/ACRMapGenerator/wiki/Screenshots).*
+
 ```
 공개 데이터 (LiDAR, OSM) ──► 생성기 ──► Stage IR ──► 빌더 ──► ACR 스테이지 모드 ──► 다른 스테이지 모드와 함께 설치
                              (src/)                  (builder/)
