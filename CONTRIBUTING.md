@@ -25,7 +25,7 @@ By submitting a contribution you agree that it is licensed under the licence of 
   end up in exported geometry.
 - **No game files, no generated data.** This tool never reads or writes game data. Don't commit game assets, `.pak` /
   `.ucas` / `.utoc` / `.uasset` files, `.usmap` mappings, Oodle libraries, screenshots showing game art, logs with
-  personal paths, or anything from `data/` (downloaded geodata, meshes, Stage IR). `scripts/check_repo_content.py`
+  personal paths, or anything from `data/` (downloaded geodata, meshes) or `out/` (Stage IRs). `scripts/check_repo_content.py`
   enforces this for tracked files.
 - **Stops at Stage IR.** Building, packaging and installing game mods is acr-extrastages' job. Don't add tooling here
   that builds, bundles or uploads game paks.

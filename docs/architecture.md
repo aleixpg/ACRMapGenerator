@@ -69,6 +69,8 @@ scripts/blender_view_package.py   Blender viewer (runs inside Blender)
 tools/codriver-voice/   .NET tool (Fmod5Sharp): the pacenote FMOD bank -> .ogg per voice
 locations/         your locations and stages (git-ignored; _template.toml, LICENSE and README tracked)
 examples/          shared locations: route files and stage files (CC BY-SA 4.0), laid out as in locations/
+out/               results (git-ignored): out/<location>/stage_ir/<IR id>/, the Stage IRs for the builder
+data/              the cache (git-ignored): data/<stage>/, downloads and what is computed from them
 tests/             offline tests on synthetic data
 builder/           IR -> ACR stage mod builder (ACR Extra Stages fork, git subtree; own docs in builder/docs/)
 ```

@@ -102,7 +102,7 @@ $env:ACR_GAME_DIR = '<ACR dir>'
 $env:ACRXS_WORK   = '<folder on the game drive>'
 $env:ACR_USMAP    = "$env:ACRXS_WORK\mappings\<build>.usmap"
 cd builder
-pwsh -File scripts\gen-ir-spec.ps1 -Ir ..\data\<stage>\stage_ir\<id> -Id <AcrId> -ContentRoot AcrMg   # spec from the IR
+pwsh -File scripts\gen-ir-spec.ps1 -Ir ..\out\<location>\stage_ir\<id> -Id <AcrId> -ContentRoot AcrMg   # spec from the IR
 pwsh -File mods\additive\build.ps1 -Stages $env:ACRXS_WORK\acr\specs-ir -Prefix zz_acrmg -Verify      # build
 pwsh -File scripts\install-ir-stages.ps1 -Prefix zz_acrmg                                             # install (game closed)
 pwsh -File scripts\install-ir-stages.ps1 -Prefix zz_acrmg -Check                                      # still current?
@@ -122,13 +122,20 @@ More: [builder/docs/ir-stages.md](builder/docs/ir-stages.md) (setup, spec option
 [builder/docs/stage-ir.md](builder/docs/stage-ir.md#irs-from-other-producers-no-dr2-data) (IR contract, "IRs from
 other producers") and [docs/stage-ir.md](docs/stage-ir.md#building-with-acr-extrastages).
 
-## Outputs
+## Where things are
 
-Everything goes to `data/<stage>/` (not versioned):
+Three folders, none of them versioned:
+
+| Folder | What | |
+|---|---|---|
+| `locations/<location>/` | **what you make**: the route file the app saves (`<location>.acrmg.kml`), `location.toml`, a `<stage>.toml` per stage, its pacenote edits | small; keep it, share it ([locations/README.md](locations/README.md)) |
+| `out/<location>/stage_ir/<IR id>/` | **the results**: each stage's **Stage IR** for the builder (`stage.json`, `collision.glb`, `render/`) | about 60 MB a stage; the build makes it again |
+| `data/<stage>/` | **the cache**: what the build downloads and computes on the way | hundreds of MB a stage; can be deleted, at the cost of downloading again |
+
+In `data/<stage>/`:
 
 | Path | What |
 |---|---|
-| `stage_ir/<id>/` | **Stage IR** for acr-extrastages: `stage.json`, `collision.glb`, `render/vista.glb` |
 | `package/<id>/` | Stage package: tiled terrain glb, spline, metadata, menu images (optional, for the Blender viewer) |
 | `centreline/centreline.geojson` | 3D road centre line: the OSM route smoothed, with the stretches drawn by hand; heights, width, crossfall and bridges from LiDAR; the LiDAR's own road-bed search as a suggestion |
 | `terrain*/`, `roads/`, `route/` | Downloaded data and intermediate layers |

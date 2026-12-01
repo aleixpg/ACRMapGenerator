@@ -100,7 +100,7 @@ $env:ACR_GAME_DIR = '<ACR 폴더>'
 $env:ACRXS_WORK   = '<게임 드라이브의 폴더>'
 $env:ACR_USMAP    = "$env:ACRXS_WORK\mappings\<build>.usmap"
 cd builder
-pwsh -File scripts\gen-ir-spec.ps1 -Ir ..\data\<stage>\stage_ir\<id> -Id <AcrId> -ContentRoot AcrMg   # IR에서 spec 만들기
+pwsh -File scripts\gen-ir-spec.ps1 -Ir ..\out\<location>\stage_ir\<id> -Id <AcrId> -ContentRoot AcrMg   # IR에서 spec 만들기
 pwsh -File mods\additive\build.ps1 -Stages $env:ACRXS_WORK\acr\specs-ir -Prefix zz_acrmg -Verify      # 빌드
 pwsh -File scripts\install-ir-stages.ps1 -Prefix zz_acrmg                                             # 설치 (게임 종료 상태)
 pwsh -File scripts\install-ir-stages.ps1 -Prefix zz_acrmg -Check                                      # 설치가 최신인지 확인
@@ -120,13 +120,20 @@ Thiérache 등)의 메뉴 표 위에 ACRMG의 표를 쌓습니다. 다른 스테
 [builder/docs/stage-ir.md](builder/docs/stage-ir.md#irs-from-other-producers-no-dr2-data) (IR 규약, "IRs from other
 producers"), [docs/stage-ir.md](docs/stage-ir.md#building-with-acr-extrastages).
 
-## 결과물
+## 파일은 어디에
 
-모두 `data/<stage>/`에 저장되며, git에는 올라가지 않습니다.
+폴더 세 개로 나뉘고, 셋 다 git에는 올라가지 않습니다.
+
+| 폴더 | 무엇 | |
+|---|---|---|
+| `locations/<로케이션>/` | **내가 만드는 것**: 앱이 저장하는 경로 파일(`<로케이션>.acrmg.kml`), `location.toml`, 스테이지마다 `<스테이지>.toml`, 콜 수정 | 작음. 보관하고 공유하는 것 ([locations/README.md](locations/README.md)) |
+| `out/<로케이션>/stage_ir/<IR id>/` | **결과물**: 스테이지마다 빌더에 넘길 **Stage IR** (`stage.json`, `collision.glb`, `render/`) | 스테이지당 약 60 MB. 빌드로 다시 만들 수 있음 |
+| `data/<스테이지>/` | **캐시**: 빌드가 받고 계산하는 중간 자료 | 스테이지당 수백 MB. 지워도 되지만 다시 받아야 함 |
+
+`data/<스테이지>/` 안:
 
 | 경로 | 내용 |
 |---|---|
-| `stage_ir/<id>/` | acr-extrastages에 넘길 **Stage IR**: `stage.json`, `collision.glb`, `render/vista.glb` |
 | `package/<id>/` | 스테이지 패키지: 타일별 지형 glb, 주행 경로, 메타데이터, 메뉴 이미지 (선택, Blender 뷰어용) |
 | `centreline/centreline.geojson` | 3D 도로 중심선: OSM 경로를 부드럽게 한 선과 손으로 그린 구간, 높이·폭·좌우 기울기·다리는 LiDAR에서, LiDAR가 찾은 노반은 제안선으로 |
 | `terrain*/`, `roads/`, `route/` | 내려받은 데이터와 중간 결과 |

@@ -25,8 +25,8 @@ Three rules:
 
 1. **A location is a folder** with a `location.toml` in it.
 2. **A stage is a `.toml` file** in that folder. Its **stage id** is `<folder>_<file name>`: `fr_la_fauge/ss1.toml`
-   is `fr_la_fauge_ss1`. Commands take the stage id (`build fr_la_fauge_ss1`), and the stage's data goes to
-   `data/fr_la_fauge_ss1/`.
+   is `fr_la_fauge_ss1`. Commands take the stage id (`build fr_la_fauge_ss1`); the stage's cache goes to
+   `data/fr_la_fauge_ss1/` and its Stage IR to `out/fr_la_fauge/stage_ir/fr_la_fauge_ss1/`.
 3. **Files that belong to a stage start with its file name** (`ss2.pacenotes.json`, `ss1.art.png`).
 
 The app's Save writes the route file here too, as `<location>.acrmg.kml` (`fr_la_fauge/fr_la_fauge.acrmg.kml`), so
@@ -37,7 +37,7 @@ route file again opens the saved one, and so does opening the folder:
 **The location's name is the route file's project title** (the KML document's name, e.g. "FR La Fauge"), and the
 folder's name is that title as an id (`fr_la_fauge`). Renaming the location in the app (step 1) renames the folder
 on the next Save, after you confirm: the stage ids (`fr_la_fauge_ss1` becomes `lozere_2026_ss1`), their data in
-`data/`, the Stage IR ids that were the stage ids, and the saved route file move with it. A stage already installed
+`data/`, its results in `out/`, the Stage IR ids that were the stage ids, and the saved route file move with it. A stage already installed
 in the game stays there under its old name and is not updated any more: remove it there, then build and install it
 again.
 
