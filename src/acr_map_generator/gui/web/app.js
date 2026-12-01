@@ -973,6 +973,15 @@ function locationTyped() {
 }
 
 // applied when a field is left (or Enter), by Apply, and before saving; false when it could not be
+// the location panel's Apply: the name, description and author into the app, then saved at once (Save; a renamed
+// location asks first, as it moves its folder). The other edits not saved yet go with them, after a question.
+async function applyAndSave() {
+  if (!state.file || !(await applyLocation())) return;
+  const others = state.outlines.filter((x) => x.edited).map((x) => shown(x));
+  if (others.length && !confirm(`These stages have edits not saved yet: ${others.join(", ")}.\n\nThey are saved too. Save now?`)) return;
+  await saveFile();
+}
+
 async function applyLocation() {
   if (!locationTyped()) return true;
   try {
@@ -2626,7 +2635,7 @@ window.addEventListener("pywebviewready", async () => {
   $("save").onclick = saveFile;
   $("save-as").onclick = saveAs;
   $("new-stage").onclick = newStage;
-  $("loc-apply").onclick = applyLocation;
+  $("loc-apply").onclick = applyAndSave;
   for (const id of ["loc-name", "loc-desc", "author-name", "author-email", "author-url"]) {
     $(id).onchange = applyLocation; // when the field is left
     $(id).oninput = () => ($("save").disabled = false); // Save applies what is typed

@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App, step 1: the location panel's Apply saves at once (was: only into the app, Save to write it). A new name asks
+  first, as it moves the location's folder; other edits not saved yet go with it, after a question.
 - App: renaming a stage (its code, e.g. SS1 to SS4) moves it on the next Save, after the same confirmation as a
   renamed location: `<stage>.toml` and its `<stage>.*` files, its data, its Stage IR (and the Stage IR id when it was
   the stage id), and its `[stage]` names and `[event] code` (was: a new stage file and data, the old ones left
