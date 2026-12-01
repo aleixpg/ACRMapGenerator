@@ -4,7 +4,7 @@
 pick coordinates by hand. How to draw the file (lines, placemark names) is on the wiki page
 [Route files](https://github.com/icq4ever/ACRMapGenerator/wiki/Route-files). The stage file it writes is described
 in [stage-format.md](stage-format.md), with an example from route file to stage file
-([`examples/fr_la_fauge/fr_la_fauge.kml`](../examples/fr_la_fauge/fr_la_fauge.kml), folder `SS1 Maurines` → [`examples/fr_la_fauge/ss1.toml`](../examples/fr_la_fauge/ss1.toml)).
+([`examples/la_fauge/la_fauge.kml`](../examples/la_fauge/la_fauge.kml), folder `SS1 Maurines` → [`examples/la_fauge/ss1.toml`](../examples/la_fauge/ss1.toml)).
 Stage files go in `locations/<location>/` ([locations/README.md](../locations/README.md)).
 
 ```
@@ -20,7 +20,7 @@ stages):
 | Route file | Game | Example |
 |---|---|---|
 | the file (its document name) | location | `Lozère` |
-| a folder | stage | `SS1 Maurines`, `SS2 Col de ...` |
+| a folder | stage | `SS1` with the description `Maurines` (or the name `SS1 Maurines`) |
 | the line in the folder + its placemarks | route, timing, surfaces | `route`, `start`, `GravelFine` |
 
 `--all` imports every folder as `locations/<location>/<stage code>.toml` (stage id `<location>_<stage code>`) and,

@@ -242,12 +242,12 @@ def test_line_colour_read_and_saved(tmp_path):
     s.set_color("SS1 Test", "#FBC02D")
     assert s.outline("SS1 Test")["color"] == "#fbc02d" and s.edited == ["SS1 Test"]
     s.save()
-    assert line_colors(read_trace(s.trace_file)) == {"SS1 Test": "#fbc02d"}  # as a KML LineStyle (aabbggrr: ff2dc0fb)
+    assert line_colors(read_trace(s.trace_file)) == {"SS1": "#fbc02d"}  # as a KML LineStyle (aabbggrr: ff2dc0fb)
     assert "ff2dc0fb" in s.trace_file.read_text(encoding="utf-8")
 
 
 def test_rename_a_stage(tmp_path):
-    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace, stage_labels
+    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace, stage_entries, stage_labels
 
     kml, roads = _files(tmp_path)
     s = Session(kml, roads_file=roads)
@@ -257,7 +257,10 @@ def test_rename_a_stage(tmp_path):
     assert "SS3 Test" in s.stage_text("SS1 Test")  # [stage] title / [source] use the new name
     s.save()
     tf = read_trace(s.trace_file)
-    assert stage_labels(tf) == ["SS3 Test"] and len(pick_trace(tf, pick="SS3 Test").marks) == 3
+    assert (
+        stage_labels(tf) == ["SS3"] and len(pick_trace(tf, pick="SS3 Test").marks) == 3
+    )  # saved as "SS3", place "Test"
+    assert [e.place for e in stage_entries(tf)] == ["Test"]
 
     # a stage that is a named line: its line and its placemarks' stage code change
     pts = "".join(
@@ -283,7 +286,7 @@ def test_rename_a_stage(tmp_path):
 
 
 def test_add_a_new_stage_and_save(tmp_path):
-    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace, stage_labels
+    from acr_map_generator.core.trace import TraceError, pick_trace, read_trace, stage_entries, stage_labels
 
     kml, roads = _files(tmp_path)
     s = Session(kml, roads_file=roads)
@@ -301,13 +304,14 @@ def test_add_a_new_stage_and_save(tmp_path):
 
     s.save()
     tf = read_trace(s.trace_file)
-    assert stage_labels(tf) == ["SS1 Test", "SS2 Return"]
+    assert stage_labels(tf) == ["SS1", "SS2"]  # saved as code + place (the folder description)
+    assert [e.place for e in stage_entries(tf)] == ["Test", "Return"]
     assert sorted(m.name for m in pick_trace(tf, pick="SS2 Return").marks) == ["finish", "start"]
     assert len(pick_trace(tf, pick="SS1 Test").marks) == 3  # the other stage untouched
 
     s.add_stage("SS3 Gone", line)
     s.remove_stage("SS3 Gone")
-    assert [st.label for st in s.stages] == ["SS1 Test", "SS2 Return"] and s.edited == []
+    assert [st.label for st in s.stages] == ["SS1", "SS2"] and s.edited == []  # the folders as saved
 
 
 def test_without_a_start_placemark_the_start_surface_is_osms(tmp_path):
@@ -579,3 +583,59 @@ def test_opening_the_route_file_again_opens_the_saved_one(tmp_path):
     assert info["saved"]  # the project's own route file: nothing to save until an edit
     info = api.open_file(str(saved))
     assert info["file"] == str(saved) and "opened_instead_of" not in info
+
+
+def test_the_locations_author_follows_the_route_files(tmp_path, monkeypatch):
+    from acr_map_generator.core import stage as stage_mod
+
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    s.edit_author("Rally Mapper", "", "https://example.org/rally")
+    s.write("SS1 Test")  # a new location: location.toml with the author
+    folder = tmp_path / "locations" / "testville"
+    assert stage_mod.read_location_author(folder) == {"name": "Rally Mapper", "url": "https://example.org/rally"}
+    assert 'author = "Rally Mapper"' in (folder / "ss1.toml").read_text(encoding="utf-8")  # the stage file too
+    s.edit_author("Rally Mapper", "mapper@example.org", "https://example.org/rally")
+    s.save()  # Save carries the route file's author into location.toml
+    assert stage_mod.read_location_author(folder)["email"] == "mapper@example.org"
+    raw = tomllib.loads((folder / "location.toml").read_text(encoding="utf-8"))
+    assert raw["location"]["id"] == "testville" and raw["author"]["name"] == "Rally Mapper"
+
+
+def test_a_renamed_stage_moves_with_its_files_and_data(tmp_path, monkeypatch):
+    import json
+
+    from acr_map_generator.core import area
+    from acr_map_generator.core import stage as stage_mod
+    from acr_map_generator.gui.api import Api
+
+    monkeypatch.setattr(area, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    s.write("SS1 Test")  # locations/testville/ss1.toml, stage id testville_ss1
+    s.save()
+    folder = tmp_path / "locations" / "testville"
+    (folder / "ss1.pacenotes.json").write_text(json.dumps({"schema": "acrmg/pacenotes", "stage": "testville_ss1"}))
+    (folder / "ss1.art.png").write_bytes(b"png")
+    (tmp_path / "data" / "testville_ss1").mkdir(parents=True)
+    (tmp_path / "out" / "testville" / "stage_ir" / "testville_ss1").mkdir(parents=True)
+
+    s.rename("SS1 Test", "SS4 Test")
+    assert s.planned_moves() == {"from": "testville", "to": "testville", "stages": [["testville_ss1", "testville_ss4"]]}
+    with pytest.raises(stage_mod.StageError):
+        s.write("SS4 Test")  # not before the move: it would start a second stage
+    api = Api()
+    api._session = s
+    assert api.save()["confirm_move"]["stages"] == [["testville_ss1", "testville_ss4"]]  # asked first
+    api.save(False, True)
+    assert not (folder / "ss1.toml").exists() and (folder / "ss4.toml").is_file()
+    assert (folder / "ss4.art.png").is_file() and (tmp_path / "data" / "testville_ss4").is_dir()
+    assert json.loads((folder / "ss4.pacenotes.json").read_text())["stage"] == "testville_ss4"
+    assert (tmp_path / "out" / "testville" / "stage_ir" / "testville_ss4").is_dir()
+    st = stage_mod.load_stage("testville_ss4")
+    assert st.config.export.stage_ir.id == "testville_ss4" and s.planned_moves() is None
+    s.write("SS4 Test")  # the stage file written again: its names follow the new one
+    st = stage_mod.load_stage("testville_ss4")
+    assert st.config.event.code == "SS4" and st.config.stage.title == "SS4 Test"

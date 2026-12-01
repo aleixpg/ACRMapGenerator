@@ -1,7 +1,7 @@
 {
   "schema": "acrmg/pacenotes",
   "version": 1,
-  "stage": "fr_la_fauge_ss2",
+  "stage": "la_fauge_ss2",
   "based_on": "update",
   "note": "The co-driver's calls changed by hand (the app's step 3): the corner at each point.",
   "edits": [

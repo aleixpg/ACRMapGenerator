@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App, step 1: the location panel's Apply saves at once (was: only into the app, Save to write it). A new name asks
+  first, as it moves the location's folder; other edits not saved yet go with it, after a question.
+- App: renaming a stage (its code, e.g. SS1 to SS4) moves it on the next Save, after the same confirmation as a
+  renamed location: `<stage>.toml` and its `<stage>.*` files, its data, its Stage IR (and the Stage IR id when it was
+  the stage id), and its `[stage]` names and `[event] code` (was: a new stage file and data, the old ones left
+  behind).
+- `location.toml` has the location's `[author]` (name, optional email and url), the route file's author: written by
+  the import for a new location (or one without it), kept the same as the route file's by the app's Save. The stage
+  files keep it in `[source]` too.
 - App: `acr-map-generator-gui <folder>` opens the route file in a location's folder (its saved copy
   `<name>.acrmg.kml` first), e.g. `acr-map-generator-gui locations/fr_la_fauge`.
 - App: Save is on for a route file opened that is not the project's saved one yet, even with no edit (it makes
@@ -303,6 +312,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The La Fauge example is `examples/la_fauge/` (was `examples/fr_la_fauge/`): its title is "La Fauge", without the
+  country, and its stage ids `la_fauge_ss1` .. `ss3`.
+- App, Save: a stage folder named "SS1 Maurines" is written as the folder "SS1" with the description "Maurines"
+  (the code and the place each in its own field; read back the same). Both shapes are still read; looking a stage up
+  by "SS1 Maurines" (`--pick`, the app) still finds the folder "SS1".
+- Stage IR `location.name` is the location's name as written (was `"<name>, <country>"`; the builder took the text
+  before the comma, so the menu is the same). The country is `location.country`, shown by its flag: leave it out of
+  the name.
 - The Stage IRs go to `out/<location>/stage_ir/<IR id>/` (was `data/<stage>/stage_ir/<IR id>/`): `out/` holds the
   results, `data/` only the cache, `locations/` what you make. The builder takes the IR folder from there
   (`gen-ir-spec.ps1 -Ir ..\out\<location>\stage_ir\<id>`). Renaming a location moves `out/<location>/` too. To

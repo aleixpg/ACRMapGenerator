@@ -39,6 +39,8 @@ from ..core.stage import (
     Timing,
     parse_stage,
     read_location,
+    read_location_author,
+    set_location_author,
     stage_file_for,
     write_location,
 )
@@ -1100,8 +1102,18 @@ def check_waypoints(a: RouteAnalysis) -> None:
 
 
 def package_id(stage_id: str) -> str:
-    """The [export.package] id ([A-Za-z0-9]+) for a stage id: "fr_la_fauge_ss1" -> "FrLaFaugeSs1"."""
+    """The [export.package] id ([A-Za-z0-9]+) for a stage id: "la_fauge_ss1" -> "LaFaugeSs1"."""
     return "".join(p[:1].upper() + p[1:] for p in re.split(r"[^A-Za-z0-9]+", stage_id) if p) or "Stage"
+
+
+def set_stage_names(text: str, label: str, place: str | None = None) -> str:
+    """Stage-file text with [stage] name, title and [event] code from the stage's name in the route file: "SS1
+    Maurines" (or the folder "SS1" with the place "Maurines") gives name "Maurines", title "SS1 Maurines", code "SS1"."""
+    code, _, rest = label.partition(" ")
+    where = place or rest.strip()
+    full = f"{code} {where}" if where and where != rest.strip() else label
+    text = set_keys(text, "stage", {"name": where or label, "title": full})
+    return set_keys(text, "event", {"code": code}) if where else text
 
 
 def stage_text(
@@ -1125,7 +1137,7 @@ def stage_text(
         "route": route_block(
             a.roads, length_line(text) or DEFAULT_LENGTH_LINE, sp.start, sp.start_note, a.waypoints, sp.changes, comment
         ),
-        "source": source_block(
+        "source": source_block(  # the author here too: a stage file shared alone keeps its credit (CC BY-SA)
             a.trace_file.name, title or a.trace.name, "Route hint only: geometry comes from OSM and LiDAR.", author
         ),
         "junctions": junctions_block(a.trace.side_roads),
@@ -1145,13 +1157,8 @@ def stage_text(
         blocks["timing"] = "[timing]\n\n"
     new_text = replace_blocks(text, blocks)
     name = title or a.trace.name
-    if created and name:  # "SS1 Maurines" (or folder "SS1", description "Maurines"): name "Maurines", code "SS1"
-        code, _, rest = name.partition(" ")
-        where = (place if place is not None else "") or (rest.strip() if title else a.trace.place or rest.strip())
-        full = f"{code} {where}" if where and where != rest.strip() else name
-        new_text = set_keys(new_text, "stage", {"name": where or name, "title": full})
-        if where:
-            new_text = set_keys(new_text, "event", {"code": code})
+    if (created or title) and name:  # a new file, or a stage renamed in the app
+        new_text = set_stage_names(new_text, name, place if place is not None else (None if title else a.trace.place))
     if re.search(r'(?m)^\[export\.package\]\s*\nid = "TODO"', new_text):  # the template's: named after the stage
         new_text = set_keys(new_text, "export.package", {"id": package_id(a.stage_id)})
     if created and a.crs != "EPSG:2154":
@@ -1298,9 +1305,11 @@ def import_route(
 
     written = not dry_run
     if written:
-        made = write_location(path.parent, {"id": path.parent.name, **(location or {})})  # a new location only
+        made = write_location(path.parent, {"id": path.parent.name, **(location or {})}, author)  # a new one only
         if made:
             log(f"created {made}")
+        elif author and not read_location_author(path.parent):  # the location's author, when it has none yet
+            set_location_author(path.parent, author)
         path.write_text(new_text, encoding="utf-8", newline="\n")
         log(f"{'created' if created else 'updated'} {path}")
         if created:

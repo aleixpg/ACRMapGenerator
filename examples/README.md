@@ -5,7 +5,7 @@ its stage files and what belongs to them, and the route file they were made from
 
 | Example | |
 |---|---|
-| [`fr_la_fauge/`](fr_la_fauge/README.md) | La Fauge, France: three stages (SS1 Maurines, SS2, SS3) with timing points, surface tags, side roads, centre line stretches drawn by hand and pacenote edits; the route file |
+| [`la_fauge/`](la_fauge/README.md) | La Fauge, France: three stages (SS1 Maurines, SS2, SS3) with timing points, surface tags, side roads, centre line stretches drawn by hand and pacenote edits; the route file |
 | [`corsica/`](corsica/README.md) | Corsica: Tour de Corse 1998 SS8 Muracciole – Noceta, 16.3 km of tarmac, the first stage built and driven in the game (waypoints placed by hand, no route file) |
 
 ## Using one
@@ -14,12 +14,12 @@ Copy the example's folder into `locations/` and work on it there; the app and th
 `examples/`:
 
 ```
-cp -r examples/fr_la_fauge locations/            # Windows: xcopy /e /i examples\fr_la_fauge locations\fr_la_fauge
-uv run acr-map-generator list                    # fr_la_fauge_ss1, fr_la_fauge_ss2, fr_la_fauge_ss3
-uv run acr-map-generator build fr_la_fauge_ss1
+cp -r examples/la_fauge locations/            # Windows: xcopy /e /i examples\la_fauge locations\la_fauge
+uv run acr-map-generator list                    # la_fauge_ss1, la_fauge_ss2, la_fauge_ss3
+uv run acr-map-generator build la_fauge_ss1
 ```
 
-or open it in the app (`uv run --extra gui acr-map-generator-gui locations/fr_la_fauge`: the route file in the folder).
+or open it in the app (`uv run --extra gui acr-map-generator-gui locations/la_fauge`: the route file in the folder).
 The examples are snapshots for reference: what you change in `locations/` stays there.
 
 ## Adding one

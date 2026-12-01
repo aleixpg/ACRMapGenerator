@@ -973,6 +973,15 @@ function locationTyped() {
 }
 
 // applied when a field is left (or Enter), by Apply, and before saving; false when it could not be
+// the location panel's Apply: the name, description and author into the app, then saved at once (Save; a renamed
+// location asks first, as it moves its folder). The other edits not saved yet go with them, after a question.
+async function applyAndSave() {
+  if (!state.file || !(await applyLocation())) return;
+  const others = state.outlines.filter((x) => x.edited).map((x) => shown(x));
+  if (others.length && !confirm(`These stages have edits not saved yet: ${others.join(", ")}.\n\nThey are saved too. Save now?`)) return;
+  await saveFile();
+}
+
 async function applyLocation() {
   if (!locationTyped()) return true;
   try {
@@ -2046,10 +2055,10 @@ async function revertStage() {
 }
 
 async function afterSave(r, what) {
-  const name = state.stage && shown(state.stage); // a renamed stage is found by its new name
+  const id = state.stage && state.stage.stage_id; // found again by its stage id (its folder may be saved as "SS1")
   const view = { center: map.getCenter(), zoom: map.getZoom() }; // the map stays where it was
   await openFile(r.file);
-  const o = name && state.outlines.find((x) => x.label === name);
+  const o = id && state.outlines.find((x) => x.stage_id === id);
   if (o) await selectStage(o);
   map.setView(view.center, view.zoom, { animate: false });
   setStatus(`${what} ${r.path}` + (r.from ? " (the file opened stays as it was; the app now works on this copy)" : ""));
@@ -2062,10 +2071,11 @@ async function saveFile() {
     let r = await api("save");
     if (r.error) return reportError(r.error);
     if (r.confirm_move) {
-      // the location was renamed: its folder, stage ids, data and Stage IR ids move to the new name
+      // the location or a stage was renamed: its folder or files, stage ids, data and Stage IR ids move
       const m = r.confirm_move;
       const ids = m.stages.map(([a, b]) => `  ${a} → ${b}`).join("\n");
-      if (!confirm(`The location's name changed, so it moves: locations/${m.from} → locations/${m.to}${ids ? `
+      const where = m.from !== m.to ? `The location's name changed, so it moves: locations/${m.from} → locations/${m.to}` : "A stage's name changed, so its files move.";
+      if (!confirm(`${where}${ids ? `
 
 Stage ids (and their data, Stage IR ids):
 ${ids}` : ""}
@@ -2625,7 +2635,7 @@ window.addEventListener("pywebviewready", async () => {
   $("save").onclick = saveFile;
   $("save-as").onclick = saveAs;
   $("new-stage").onclick = newStage;
-  $("loc-apply").onclick = applyLocation;
+  $("loc-apply").onclick = applyAndSave;
   for (const id of ["loc-name", "loc-desc", "author-name", "author-email", "author-url"]) {
     $(id).onchange = applyLocation; // when the field is left
     $(id).oninput = () => ($("save").disabled = false); // Save applies what is typed

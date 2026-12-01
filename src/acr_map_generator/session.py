@@ -126,6 +126,10 @@ class Session:
         for st in self.stages:
             if key in (st.label, st.stage_id):
                 return st
+        # "SS1 Maurines" for a folder saved as "SS1" (the place in its description): by the stage code, if one has it
+        same = [st for st in self.stages if stage_code(st.label).casefold() == stage_code(key).casefold()]
+        if len(same) == 1:
+            return same[0]
         raise KeyError(f"no stage {key!r} in {self.trace_file.name}: {', '.join(s.label for s in self.stages)}")
 
     def analyse(
@@ -653,35 +657,74 @@ class Session:
     @property
     def pending_move(self) -> tuple[str, str] | None:
         """(old, new) location id when the location was renamed (its name, so its id) and its folder is still under
-        the old id: Save moves it (move_location). None otherwise."""
+        the old id: Save moves it (apply_moves). None otherwise."""
         old, new = self._saved_location, self.location["id"]
         return (old, new) if old != new and (stage_mod.LOCATIONS_DIR / old).is_dir() else None
 
-    def move_location(self) -> list[str]:
-        """Move the renamed location's folder, stage ids and data to the new id (core.stage.move_location); the
-        session follows (a route file it works on in that folder moves with it)."""
-        mv = self.pending_move
-        if mv is None:
-            return []
-        old, new = mv
+    def _stage_renames(self) -> list[tuple[str, str]]:
+        """(old, new) stage id of each stage renamed in the app (its code: SS1 to SS4) whose stage file is in the
+        location's folder already, both under the location's current id."""
+        out = []
+        for st in self.plan.stages:  # as in the file
+            new = self.stage(st.label).stage_id
+            if new != st.stage_id and stage_exists(st.stage_id):
+                out.append((st.stage_id, new))
+        return out
+
+    def planned_moves(self) -> dict | None:
+        """What Save moves first, or None: a renamed location (its folder; "from" and "to" differ) and renamed stages;
+        "stages" pairs each stage id as on disk now with the one it becomes."""
+        old_loc, new_loc = self._saved_location, self.location["id"]
+        located = self.pending_move is not None
+        pairs = []
+        for st in self.plan.stages:
+            stem = st.stage_id[len(new_loc) + 1 :]
+            if not (stage_mod.LOCATIONS_DIR / (old_loc if located else new_loc) / f"{stem}.toml").is_file():
+                continue
+            before, after = f"{old_loc if located else new_loc}_{stem}", self.stage(st.label).stage_id
+            if before != after:
+                pairs.append([before, after])
+        if not located and not pairs:
+            return None
+        return {"from": old_loc if located else new_loc, "to": new_loc, "stages": pairs}
+
+    def apply_moves(self) -> list[str]:
+        """Do what planned_moves says: the renamed location's folder, stage ids and data to its new id
+        (core.stage.move_location), then each renamed stage's files and data (core.stage.move_stage). The session
+        follows (a route file it works on in that folder moves with it)."""
+        done = []
         with self._lock:
-            done = stage_mod.move_location(old, new, self.location.get("name"))
-            src, dst = stage_mod.LOCATIONS_DIR / old, stage_mod.LOCATIONS_DIR / new
-            if self.trace_file.parent.resolve() == src.resolve():
-                name = self.trace_file.name
-                if name.lower().startswith(f"{old}{WORK_SUFFIX}"):
-                    name = f"{new}{name[len(old) :]}"
-                self.trace_file = dst / name
-                self._file = None  # parsed again from where it is now
-            self._saved_location = new
+            mv = self.pending_move
+            if mv:
+                old, new = mv
+                done += stage_mod.move_location(old, new, self.location.get("name"))
+                src, dst = stage_mod.LOCATIONS_DIR / old, stage_mod.LOCATIONS_DIR / new
+                if self.trace_file.parent.resolve() == src.resolve():
+                    name = self.trace_file.name
+                    if name.lower().startswith(f"{old}{WORK_SUFFIX}"):
+                        name = f"{new}{name[len(old) :]}"
+                    self.trace_file = dst / name
+                    self._file = None  # parsed again from where it is now
+                self._saved_location = new
+            from .process.route_import import set_stage_names
+
+            labels = {self.stage(st.label).stage_id: st.label for st in self.plan.stages}
+            for old_id, new_id in self._stage_renames():
+                done += stage_mod.move_stage(old_id, new_id)
+                label = labels[new_id]  # its names in the file follow the new one ([stage], [event] code)
+                f = stage_mod.stage_path(new_id)
+                text = set_stage_names(f.read_text(encoding="utf-8"), self._names[label], self._places.get(label))
+                f.write_text(text, encoding="utf-8", newline="\n")
             self._analyses.clear()
         return done
 
+    move_location = apply_moves  # the name it had
+
     def save(self) -> Path:
         """The edits written to save_path (a renamed location moved first: pending_move); the session then works on
-        that file. The location's menu name in location.toml follows the file's name."""
-        if self.pending_move:
-            raise StageError("the location was renamed: move it first (move_location)")
+        that file. The location's menu name and author in location.toml follow the file's."""
+        if self.planned_moves():
+            raise StageError("the location or a stage was renamed: move it first (apply_moves)")
         out = self.save_path
         out.parent.mkdir(parents=True, exist_ok=True)
         out = self.save_kml(out)
@@ -691,6 +734,7 @@ class Session:
             from .process.route_import import set_keys
 
             loc.write_text(set_keys(loc.read_text(encoding="utf-8"), "location", {"name": name}), encoding="utf-8")
+        stage_mod.set_location_author(out.parent, self.author)  # and its author, the route file's
         return out
 
     def _reload(self, path: Path) -> None:
@@ -785,9 +829,8 @@ class Session:
 
     def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:
         """Write the stage file, locations/<location>/<stage>.toml, from the analysis (and the check views)."""
-        if not dry_run and self.pending_move:
-            old, new = self.pending_move
-            raise StageError(f"the location was renamed ({old} -> {new}): Save first, which moves its folder")
+        if not dry_run and self.planned_moves():
+            raise StageError("the location or a stage was renamed: Save first, which moves its files and data")
         st = self.stage(key)
         a = self.analyse(key, **opts)
         with self._lock:

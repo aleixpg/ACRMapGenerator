@@ -8,7 +8,7 @@
       <atom:uri>https://studio42.kr</atom:uri>
     </atom:author>
     <atom:link href="https://studio42.kr" />
-    <name>FR La Fauge</name>
+    <name>La Fauge</name>
     <ExtendedData>
       <Data name="generator">
         <value>ACR Map Generator 0.1.0</value>

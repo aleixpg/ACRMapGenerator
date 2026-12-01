@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "fr_la_fauge"
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "la_fauge"
 
 
 @pytest.fixture(autouse=True)
