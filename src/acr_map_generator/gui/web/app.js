@@ -939,7 +939,8 @@ function drawOverview() {
 
 // edits waiting to be saved: a stage's, or the location's
 function anyEdits() {
-  return state.outlines.some((x) => x.edited) || !!(state.file && state.file.location_edited);
+  // edits, or a route file opened that is not the project's own yet: Save makes locations/<location>/<location>.acrmg.kml
+  return state.outlines.some((x) => x.edited) || !!(state.file && (state.file.location_edited || !state.file.saved));
 }
 
 // the location panel: the KML document's name and description

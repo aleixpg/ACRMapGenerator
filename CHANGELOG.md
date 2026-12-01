@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - App: `acr-map-generator-gui <folder>` opens the route file in a location's folder (its saved copy
   `<name>.acrmg.kml` first), e.g. `acr-map-generator-gui locations/fr_la_fauge`.
+- App: Save is on for a route file opened that is not the project's saved one yet, even with no edit (it makes
+  `locations/<location>/<location>.acrmg.kml`).
 - App, Save: the route file goes into the location's folder, `locations/<location>/<location>.acrmg.kml`, with the
   stage files (was: `<name>.acrmg.kml` beside the file opened). Opening a route file whose location has that saved
   file opens the saved one (the file label says so).

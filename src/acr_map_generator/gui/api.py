@@ -142,6 +142,7 @@ class Api:
         return {
             "file": str(s.trace_file),
             "name": s.trace_file.name,
+            "saved": s.trace_file.resolve() == s.save_path.resolve(),  # the project's own route file already
             "location": s.location,
             "location_edited": s.location_edited,
             "description": s.location_description,

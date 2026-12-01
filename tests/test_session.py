@@ -565,6 +565,7 @@ def test_opening_the_route_file_again_opens_the_saved_one(tmp_path):
     from acr_map_generator.gui.api import Api
 
     kml, roads = _files(tmp_path)
+    assert Api().open_file(str(kml))["saved"] is False  # not saved as the project's yet: Save is offered
     s = Session(kml, roads_file=roads)
     o = s.outline("SS1 Test")
     s.set_marks("SS1 Test", [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"][:2]])
@@ -572,5 +573,6 @@ def test_opening_the_route_file_again_opens_the_saved_one(tmp_path):
     api = Api()
     info = api.open_file(str(kml))  # the route file as first opened, from where it is
     assert info["file"] == str(saved) and info["opened_instead_of"] == kml.name  # the edits saved before
+    assert info["saved"]  # the project's own route file: nothing to save until an edit
     info = api.open_file(str(saved))
     assert info["file"] == str(saved) and "opened_instead_of" not in info
