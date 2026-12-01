@@ -29,9 +29,17 @@ Three rules:
    `data/fr_la_fauge_ss1/`.
 3. **Files that belong to a stage start with its file name** (`ss2.pacenotes.json`, `ss1.art.png`).
 
-Open a location in the app by its folder: `uv run --extra gui acr-map-generator-gui locations/fr_la_fauge`
-opens the route file in it (the app's saved copy, `<name>.acrmg.kml`, when there is one). Keeping the route file
-in the location's folder keeps everything about the location in one place.
+The app's Save writes the route file here too, as `<location>.acrmg.kml` (`fr_la_fauge/fr_la_fauge.acrmg.kml`), so
+everything about a location is in its folder; the route file you opened, wherever it is, is only read. Opening that
+route file again opens the saved one, and so does opening the folder:
+`uv run --extra gui acr-map-generator-gui locations/fr_la_fauge`.
+
+**The location's name is the route file's project title** (the KML document's name, e.g. "FR La Fauge"), and the
+folder's name is that title as an id (`fr_la_fauge`). Renaming the location in the app (step 1) renames the folder
+on the next Save, after you confirm: the stage ids (`fr_la_fauge_ss1` becomes `lozere_2026_ss1`), their data in
+`data/`, the Stage IR ids that were the stage ids, and the saved route file move with it. A stage already installed
+in the game stays there under its old name and is not updated any more: remove it there, then build and install it
+again.
 
 Names: lowercase letters, digits and `_`. Renaming a folder or a file changes the stage id, so its data in `data/`
 is then not found (rename that folder too, or build again).

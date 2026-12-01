@@ -544,6 +544,57 @@ def write_location(folder: Path, location: dict) -> Path | None:
     return path
 
 
+def move_location(old: str, new: str, name: str | None = None) -> list[str]:
+    """Rename a location: locations/<old>/ becomes locations/<new>/, and with it every stage id (<old>_<stage> to
+    <new>_<stage>), the stages' data folders (data/<id>/, so nothing is fetched again), a Stage IR id that was the stage
+    id, the stage id written in the pacenote files, the app's saved route file (<old>.acrmg.kml) and location.toml's
+    id (and name). Nothing moves when the new folder, or a data folder of a new stage id, is there already. Returns
+    what moved, one line each."""
+    import json
+
+    from ..process.route_import import set_keys
+    from .area import DATA_DIR
+
+    src, dst = LOCATIONS_DIR / old, LOCATIONS_DIR / new
+    if not src.is_dir():
+        raise StageError(f"no location folder {src}")
+    if dst.exists():
+        raise StageError(f"{dst} is there already: the location {old!r} cannot become {new!r}")
+    stages = sorted(p.stem for p in src.iterdir() if p.is_file() and _is_stage_file(p))
+    taken = [f"{new}_{s}" for s in stages if (DATA_DIR / f"{new}_{s}").exists()]
+    if taken:
+        raise StageError(f"data folders are there already for {', '.join(taken)}: move or remove them first")
+    src.rename(dst)
+    done = [f"{src} -> {dst}"]
+    loc = location_file(dst)
+    if loc.is_file():
+        keys = {"id": new, **({"name": name} if name else {})}
+        loc.write_text(set_keys(loc.read_text(encoding="utf-8"), "location", keys), encoding="utf-8", newline="\n")
+    for s in stages:
+        old_id, new_id = f"{old}_{s}", f"{new}_{s}"
+        f = dst / f"{s}.toml"
+        text = f.read_text(encoding="utf-8")
+        ir = tomllib.loads(text).get("export", {}).get("stage_ir", {}).get("id")
+        if ir == old_id:  # the Stage IR id followed the stage id: it still does (a new stage in the game)
+            f.write_text(set_keys(text, "export.stage_ir", {"id": new_id}), encoding="utf-8", newline="\n")
+        for pn in sorted(dst.glob(f"{s}.pacenotes*.json")):
+            data = json.loads(pn.read_text(encoding="utf-8"))
+            if data.get("stage") == old_id:
+                pn.write_text(
+                    pn.read_text(encoding="utf-8").replace(f'"stage": "{old_id}"', f'"stage": "{new_id}"'),
+                    encoding="utf-8",
+                    newline="\n",
+                )
+        if (DATA_DIR / old_id).is_dir():
+            (DATA_DIR / old_id).rename(DATA_DIR / new_id)
+            done.append(f"data/{old_id} -> data/{new_id}")
+        done.append(f"{old_id} -> {new_id}")
+    for ext in (".acrmg.kml", ".acrmg.kmz"):
+        if (dst / f"{old}{ext}").is_file():
+            (dst / f"{old}{ext}").rename(dst / f"{new}{ext}")
+    return done
+
+
 PACENOTE_VERSION = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a named version: letters, digits, "_" and "-"
 
 

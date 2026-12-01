@@ -55,7 +55,8 @@ in France, see [examples/](examples/README.md)):
 
 1. **Route.** Open a route file (KML, KMZ, GPX, GeoJSON) as a folder tree and a map of its stages, or draw stages on
    the map (clicks joined along the roads). Set start, splits, finish, stop, surface changes and side roads over
-   OpenStreetMap or IGN aerial imagery. The file opened is only read: Save writes `<name>.acrmg.kml` beside it.
+   OpenStreetMap or IGN aerial imagery. The file opened is only read: Save writes `locations/<location>/<location>.acrmg.kml`, beside the stage files,
+   and opening the route file again opens that one.
    Export KML writes a clean map to share (each stage's centre line with its start, finish and stop).
 2. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
    The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
