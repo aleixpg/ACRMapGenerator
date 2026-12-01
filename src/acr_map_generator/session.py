@@ -3,7 +3,7 @@
     s = Session("lozere.kml")              # the file: one location, one stage per folder
     s.stages                               # [FileStage(label="SS1 Maurines", stage_id="lozere_ss1", marks=7), ...]
     s.preview("SS1 Maurines")              # JSON-ready: route, placemarks, surfaces (and OSM's), warnings, errors
-    s.write("SS1 Maurines")                # stages/lozere_ss1.toml
+    s.write("SS1 Maurines")                # locations/lozere/ss1.toml (stage id lozere_ss1)
 
 Each stage is analysed once per set of options; the OSM roads are fetched once per stage. Nothing is written until
 `write` (the check views under data/<stage>/import/ included).
@@ -18,8 +18,9 @@ from pathlib import Path
 
 import numpy as np
 
+from .core.area import PROJECT_ROOT
 from .core.kml_edit import StageEdit, document_description, line_colors, read_author, save_kml
-from .core.stage import STAGES_DIR
+from .core.stage import StageError, stage_exists, stage_file_for
 from .core.trace import (
     Mark,
     Trace,
@@ -107,6 +108,17 @@ class Session:
     def location(self) -> dict[str, str]:
         return self.plan.location
 
+    def stage_file(self, stage_id: str) -> str:
+        """The stage's file as shown: locations/<location>/<stage>.toml (where it is, or goes when written)."""
+        try:
+            path = stage_file_for(stage_id, self.location["id"])
+        except StageError:
+            return stage_id
+        try:
+            return path.relative_to(PROJECT_ROOT).as_posix()
+        except ValueError:
+            return path.as_posix()
+
     def stage(self, key: str) -> FileStage:
         """A stage by its label ("SS1 Maurines") or stage id ("lozere_ss1")."""
         for st in self.stages:
@@ -136,6 +148,7 @@ class Session:
                 marks=self._edits.get(st.label, [] if st.label in self._new else None),
                 coords=self._lines.get(st.label, self._new.get(st.label)),
                 use_trace=self._trace(st.label) if st.label in self._new else None,
+                location_id=self.location["id"],
                 log=self.log.append,
             )
             self._features[st.label] = a.features
@@ -153,7 +166,8 @@ class Session:
         return {
             "label": st.label,
             "stage_id": st.stage_id,
-            "exists": (STAGES_DIR / f"{st.stage_id}.toml").exists(),
+            "file": self.stage_file(st.stage_id),
+            "exists": stage_exists(st.stage_id),
             "line": tr.name or tr.description,
             "length_km": round(length / 1000, 2),
             "trace": [[round(lon, 7), round(lat, 7)] for lon, lat in coords],
@@ -676,6 +690,7 @@ class Session:
         return {
             "label": st.label,
             "stage_id": st.stage_id,
+            "file": self.stage_file(st.stage_id),
             "location": self.location,
             "crs": a.crs,
             "trace_km": round(a.trace_km, 3),
@@ -719,13 +734,13 @@ class Session:
         with self._lock:
             self._fill_side_roads(st, a)
         a = self._with_side_roads(st.label, a)
-        path, created, text = load_stage(st.stage_id)
+        path, created, text = load_stage(st.stage_id, self.location["id"])
         return stage_text(
             a, text, created, self.location, path, self._names.get(st.label), self._places.get(st.label), self.author
         )
 
     def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:
-        """Write stages/<stage id>.toml from the analysis (and the check views)."""
+        """Write the stage file, locations/<location>/<stage>.toml, from the analysis (and the check views)."""
         st = self.stage(key)
         a = self.analyse(key, **opts)
         with self._lock:

@@ -1,6 +1,6 @@
 """Command line.
 
-acr-map-generator new <id>                   create stages/<id>.toml from the template
+acr-map-generator new <id> [--location L]   create locations/<location>/<stage>.toml from the template
 acr-map-generator import-route <id> <file> [--pick CODE | --points] [--reverse] [--surface S] [--gravel G] [--dry-run]
 acr-map-generator import-route --all <file> [--location NAME] [--prefix ID]   every stage (folder) of a file
                                              route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file
@@ -37,7 +37,11 @@ def _print_event(e: dict) -> None:
 
 
 def cmd_new(args: argparse.Namespace) -> None:
-    p = new_stage(args.stage)
+    try:
+        p = new_stage(args.stage, args.location)
+    except (StageError, FileExistsError) as e:
+        print(e if isinstance(e, StageError) else f"{e} exists")
+        raise SystemExit(1) from None
     print(f"created {p}")
     print(f"fill in the TODOs, then: validate {args.stage} / build {args.stage}")
 
@@ -85,6 +89,8 @@ def cmd_validate(args: argparse.Namespace) -> None:
     print(
         f"{st.name}: OK - {c.stage.name} ({c.location.name}, {c.location.country}), {len(c.route.waypoints)} waypoints, roads {c.route.roads or '-'}"
     )
+    if c.location.id != st.path.parent.name:
+        print(f"  note: the location id {c.location.id!r} is not its folder's name {st.path.parent.name!r}")
     print(f"  area {a.west:.4f},{a.south:.4f} .. {a.east:.4f},{a.north:.4f} ({a.crs}, {a.resolution} m)")
     for kind in registry.KINDS:
         try:
@@ -173,8 +179,9 @@ def main() -> None:
     sub = ap.add_subparsers(dest="command", required=True)
     steps = [s.name for s in pipeline.STEPS]
 
-    p = sub.add_parser("new", help="create stages/<id>.toml from the template")
-    p.add_argument("stage")
+    p = sub.add_parser("new", help="create locations/<location>/<stage>.toml from the template")
+    p.add_argument("stage", help="stage id: <location>_<stage>, e.g. fr_la_fauge_ss4")
+    p.add_argument("--location", help="the location (folder) when the id alone does not tell it")
     p.set_defaults(func=cmd_new)
 
     p = sub.add_parser(

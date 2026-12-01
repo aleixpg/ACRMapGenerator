@@ -24,8 +24,12 @@ local/
 # Development notes (to-do lists, follow-ups): never committed
 devnote/
 
-# Pacenote edits not saved yet (the app's step 3)
-stages/*.pacenotes.~draft.json
+# The locations and stages you work on (locations/<location>/): your own, not the repository's. Stages to share go
+# in examples/ (examples/README.md). Kept: the stage template, the licence and the README.
+locations/*
+!locations/_template.toml
+!locations/LICENSE
+!locations/README.md
 
 # Tool caches
 .pytest_cache/

@@ -1,6 +1,6 @@
 """Stage build pipeline: one ordered list of steps, each skipped when its fingerprint is unchanged.
 
-    build("tdc1998_ss8_muracciole_noceta")            # everything that is out of date
+    build("corsica_ss8")            # everything that is out of date
     build(stage_id, targets=["centreline"])            # up to a step (and what it depends on)
     build(stage_id, only=["stage_ir"])                 # just this step, rerun
     status(stage_id)                                   # per step: ok / stale / missing, and why

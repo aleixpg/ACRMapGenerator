@@ -8,7 +8,7 @@ import threading
 import traceback
 from pathlib import Path
 
-from ..core.stage import STAGES_DIR
+from ..core.stage import stage_exists, stage_path
 from ..core.surfaces import SURFACES
 from ..session import Session
 
@@ -140,7 +140,7 @@ class Api:
                     "label": st.label,
                     "stage_id": st.stage_id,
                     "marks": st.marks,
-                    "exists": (STAGES_DIR / f"{st.stage_id}.toml").exists(),
+                    "exists": stage_exists(st.stage_id),
                 }
                 for st in s.stages
             ],
@@ -284,11 +284,7 @@ class Api:
 
         s = self._session
         stages = [
-            x
-            for st in s.stages
-            if (STAGES_DIR / f"{st.stage_id}.toml").exists()
-            for x in [stage_for_kml(st.stage_id, st.label)]
-            if x
+            x for st in s.stages if stage_exists(st.stage_id) for x in [stage_for_kml(st.stage_id, st.label)] if x
         ]
         if not stages:
             return {"error": "No stage is built yet: build one in step 2 first."}
@@ -353,8 +349,8 @@ class Api:
         the comparison: the build uses neither, and the file's name (in both) changes when the app saves its copy
         (<name>.acrmg.kml)."""
         st = self._session.stage(label)
-        path = STAGES_DIR / f"{st.stage_id}.toml"
-        if not path.exists():
+        path = stage_path(st.stage_id)
+        if path is None:
             return None
         try:
             now = self._session.stage_text(label, **self._opts(opts))
@@ -376,7 +372,7 @@ class Api:
 
         out = {}
         for st in self._session.stages:
-            row = {"stage_id": st.stage_id, "file": (STAGES_DIR / f"{st.stage_id}.toml").exists()}
+            row = {"stage_id": st.stage_id, "file": stage_exists(st.stage_id)}
             if row["file"]:
                 try:
                     steps = {r["step"]: r["state"] for r in pipeline.status(st.stage_id)}
@@ -431,13 +427,19 @@ class Api:
         from ..builds import built_view
 
         st = self._session.stage(key)
-        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
-            return {"stage_id": st.stage_id, "built": False, "no_file": True}
+        if not stage_exists(st.stage_id):
+            return {
+                "stage_id": st.stage_id,
+                "file": self._session.stage_file(st.stage_id),
+                "built": False,
+                "no_file": True,
+            }
         # the start placemark as it is now: a start moved in the app is judged before the next build
         marks = self._session.outline(key)["marks"]
         sm = next((m for m in marks if m.get("timing") == "start"), None)
         v = built_view(st.stage_id, (sm["lon"], sm["lat"]) if sm else None)
         v["route_changed"] = self._route_changed(key, opts)
+        v["file"] = self._session.stage_file(st.stage_id)
         return v
 
     @_safe
@@ -447,7 +449,7 @@ class Api:
         from ..builds import ir_view
 
         st = self._session.stage(key)
-        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+        if not stage_exists(st.stage_id):
             return {"stage_id": st.stage_id, "exists": False}
         return ir_view(st.stage_id, variant)
 
@@ -457,7 +459,7 @@ class Api:
         from ..builds import pacenote_view
 
         st = self._session.stage(key)
-        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+        if not stage_exists(st.stage_id):
             return {"stage_id": st.stage_id, "built": False}
         return pacenote_view(st.stage_id)
 
@@ -470,7 +472,7 @@ class Api:
 
     @_safe
     def save_pacenote_version(self, key: str, name: str) -> dict:
-        """Save: the edits shown written as a named version (stages/<id>.pacenotes.<name>.json) and put in use (the
+        """Save: the edits shown written as a named version (<stage>.pacenotes.<name>.json beside the stage file) and put in use (the
         build reads them); returns the calls again."""
         from ..builds import pacenote_view, save_pacenotes
 
@@ -560,7 +562,7 @@ class Api:
         from .files import FileServer
 
         st = self._session.stage(key)
-        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+        if not stage_exists(st.stage_id):
             return {"stage_id": st.stage_id, "exists": False}
         v = terrain_view(st.stage_id)
         if v.get("exists"):
@@ -577,7 +579,7 @@ class Api:
         from .files import FileServer
 
         st = self._session.stage(key)
-        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+        if not stage_exists(st.stage_id):
             return {"stage_id": st.stage_id, "exists": False}
         v = surface_view(st.stage_id)
         if v.get("exists"):
@@ -594,7 +596,7 @@ class Api:
         from .files import FileServer
 
         st = self._session.stage(key)
-        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+        if not stage_exists(st.stage_id):
             return {"stage_id": st.stage_id, "exists": False}
         v = canopy_view(st.stage_id)
         if v.get("exists"):
@@ -611,7 +613,7 @@ class Api:
         from .files import FileServer
 
         st = self._session.stage(key)
-        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+        if not stage_exists(st.stage_id):
             return {"stage_id": st.stage_id, "exists": False}
         v = pointcloud_view(st.stage_id)
         if v.get("exists"):
@@ -628,7 +630,7 @@ class Api:
         from .files import FileServer
 
         st = self._session.stage(key)
-        if not (STAGES_DIR / f"{st.stage_id}.toml").exists():
+        if not stage_exists(st.stage_id):
             return {"stage_id": st.stage_id, "exists": False}
         sc = ir_scene(st.stage_id, variant)
         if not sc.get("exists"):

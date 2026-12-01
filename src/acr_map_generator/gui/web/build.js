@@ -160,7 +160,7 @@ build.select = async function (o, keepView = false) {
   state.stage = o;
   markSelected();
   $("build-title").textContent = shown(o);
-  $("build-meta").replaceChildren(el("div", { className: "muted", textContent: `stages/${o.stage_id}.toml` }));
+  $("build-meta").replaceChildren(el("div", { className: "muted", textContent: o.file }));
   updateBuildButtons();
   loadSidePreview(o);
   await loadBuilt(o, !keepView);
@@ -182,7 +182,7 @@ async function loadBuilt(o, fit) {
 
 function renderBuilt(v, fit) {
   const o = state.stage;
-  const meta = [`stages/${v.stage_id}.toml` + (v.no_file ? " (not written yet: Build writes it from the route)" : "")];
+  const meta = [v.file + (v.no_file ? " (not written yet: Build writes it from the route)" : "")];
   $("build-meta").replaceChildren(...meta.map((t) => el("div", { className: "muted", textContent: t })));
   if (v.route_changed) {
     $("build-meta").append(

@@ -1,0 +1,11 @@
+# A location (ACR DT_TracksLocations): the menu entry its stages are listed under. Every other .toml in this
+# folder is one of its stages; logo.png and tile.png here are its menu images (docs/menu-images.md).
+
+schema = "acrmg/location"
+version = 1
+
+[location]
+id = "fr_la_fauge"  # lowercase id, e.g. "lozere"
+name = "FR La Fauge"  # menu name, e.g. "Lozère"
+country = "FR"  # ISO 3166-1 alpha-2, e.g. "FR"
+# surface = "Gravel"  # menu category: Gravel, Tarmac or Snow (default: the longer one along each stage)

@@ -2,7 +2,10 @@
 
 Lookup, first match wins:
 1. `local/` (git-ignored): personal-use images, e.g. ones carrying third-party marks. Never committed or released.
-2. the repository (`locations/`, `stages/`): images licensed CC BY-SA 4.0 like the stage files.
+2. the stage's location folder (`locations/<location>/`): images licensed CC BY-SA 4.0 like the stage files.
+
+In both, the location's images are `locations/<location>/logo.png` and `tile.png`, a stage's art
+`locations/<location>/<stage>.art.png` (the stage file's name: ss1.art.png beside ss1.toml).
 
 The Stage IR export copies what it finds to `<IR>/menu/<kind>.png`, where acr-extrastages picks it up, and records
 each file's origin in stage.json `menu` so that a public release can leave local-only images out.
@@ -18,20 +21,17 @@ from ..core.area import PROJECT_ROOT
 from ..core.stage import Stage
 
 LOCAL = PROJECT_ROOT / "local"
-KINDS = (
-    ("logo", "locations/{location}/logo.png"),
-    ("tile", "locations/{location}/tile.png"),
-    ("art", "stages/{stage}/art.png"),
-)
+KINDS = (("logo", "logo.png"), ("tile", "tile.png"), ("art", "{stage}.art.png"))  # in the location folder
 
 
 def find(stage: Stage) -> dict[str, tuple[Path, str]]:
     """kind -> (path, origin) for every menu image that exists; origin is "local" or "repo"."""
     found = {}
+    here = stage.path.parent  # locations/<location>/, the stage file's folder
     for kind, pattern in KINDS:
-        rel = pattern.format(location=stage.location_id, stage=stage.name)
-        for root, origin in ((LOCAL, "local"), (PROJECT_ROOT, "repo")):
-            p = root / rel
+        name = pattern.format(stage=stage.path.stem)
+        for folder, origin in ((LOCAL / "locations" / here.name, "local"), (here, "repo")):
+            p = folder / name
             if p.is_file():
                 found[kind] = (p, origin)
                 break

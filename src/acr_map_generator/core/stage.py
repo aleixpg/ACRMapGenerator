@@ -1,11 +1,13 @@
-"""Stage definitions: stages/<id>.toml, schema "acrmg/stage" version 1 (docs/stage-format.md).
+"""Stage definitions: locations/<location>/<stage>.toml, schema "acrmg/stage" version 1 (docs/stage-format.md).
 
-A stage is a route (waypoints along named roads, from where the road begins to where it ends), timing points and
-surface changes on it, the menu location, and export settings. The names follow ACR's tables (location, stage,
-three sectors, stop zone; surfaces named as ACR's physical materials). The file name is the stage id.
-Start a new one with `acr-map-generator new <id>` (copies stages/_template.toml) and check it with
-`acr-map-generator validate <id>`. The models below are the single source of truth for the format; the same
-models can back a web API later.
+A location is a folder: locations/<location>/location.toml holds the menu location ([location]: id, name, country),
+and every other <stage>.toml in it is one of its stages. The stage id is "<location folder>_<file name>", e.g.
+locations/fr_la_fauge/ss1.toml is fr_la_fauge_ss1; files that belong to a stage start with its file name
+(ss2.pacenotes.json). A stage is a route (waypoints along named roads, from where the road begins to where it ends),
+timing points and surface changes on it, and export settings. The names follow ACR's tables (location, stage, three
+sectors, stop zone; surfaces named as ACR's physical materials). Start a new one with `acr-map-generator new <id>`
+(copies locations/_template.toml) and check it with `acr-map-generator validate <id>`. The models below are the single
+source of truth for the format; the same models can back a web API later.
 
 A stage's fetch area (core.area.Area) is the waypoint envelope plus a margin.
 """
@@ -25,8 +27,9 @@ from pyproj import Transformer
 from .area import PROJECT_ROOT, Area
 from .surfaces import SURFACE_NAMES, SURFACES
 
-STAGES_DIR = PROJECT_ROOT / "stages"
-TEMPLATE = STAGES_DIR / "_template.toml"
+LOCATIONS_DIR = PROJECT_ROOT / "locations"
+TEMPLATE = LOCATIONS_DIR / "_template.toml"
+LOCATION_FILE = "location.toml"  # a location folder's own file: its [location]
 SCHEMA, VERSION = "acrmg/stage", 1
 OLD_SCHEMA = "acr-map-generator/stage"  # deprecated format (until 2026-11)
 STAGE_ID = re.compile(r"^[a-z0-9][a-z0-9_]*$")
@@ -436,31 +439,133 @@ class Stage:
         return {"category": category, "mix_pct": mix}
 
 
+def _is_stage_file(p: Path) -> bool:
+    return p.suffix == ".toml" and not p.name.startswith("_") and p.name != LOCATION_FILE and "." not in p.stem
+
+
+def stage_id_of(path: Path) -> str:
+    """The stage id of a stage file: "<location folder>_<file name>"."""
+    return f"{path.parent.name}_{path.stem}"
+
+
+def stage_files() -> dict[str, Path]:
+    """Every stage file under locations/, by stage id. Two files with one id (a_b/c.toml, a/b_c.toml) are an error."""
+    out: dict[str, Path] = {}
+    if not LOCATIONS_DIR.is_dir():
+        return out
+    for d in sorted(p for p in LOCATIONS_DIR.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))):
+        for f in sorted(p for p in d.iterdir() if p.is_file() and _is_stage_file(p)):
+            sid = stage_id_of(f)
+            if sid in out:
+                raise StageError(f"two stage files have the id {sid!r}: {out[sid]} and {f}")
+            out[sid] = f
+    return out
+
+
 def stage_path(name: str) -> Path | None:
     """Path of a stage file for an id or path, or None if there is no such stage."""
     p = Path(name)
-    if not p.suffix:
-        p = STAGES_DIR / f"{name}.toml"
-    return p if p.exists() and p.parent.name == "stages" and not p.name.startswith("_") else None
+    if p.suffix:
+        return p if p.is_file() and _is_stage_file(p) else None
+    return stage_files().get(name)
+
+
+def stage_exists(stage_id: str) -> bool:
+    return stage_path(stage_id) is not None
+
+
+def stage_file_for(stage_id: str, location_id: str | None = None) -> Path:
+    """Where a stage's file is, or goes when it is new: locations/<location>/<rest of the id>.toml. The location is
+    `location_id`, else the longest location folder the id starts with ("<location>_")."""
+    found = stage_path(stage_id)
+    if found is not None:
+        return found
+    if not STAGE_ID.match(stage_id):
+        raise StageError(f"stage id {stage_id!r} must match {STAGE_ID.pattern}")
+    if location_id is None:
+        folders = [p.name for p in LOCATIONS_DIR.iterdir() if p.is_dir()] if LOCATIONS_DIR.is_dir() else []
+        prefixes = sorted((n for n in folders if stage_id.startswith(n + "_")), key=len, reverse=True)
+        if not prefixes:
+            raise StageError(
+                f"stage id {stage_id!r}: no location for it in {LOCATIONS_DIR} (a stage id is <location>_<stage>; "
+                "make the location folder or give the location)"
+            )
+        location_id = prefixes[0]
+    rest = stage_id[len(location_id) + 1 :]
+    if not stage_id.startswith(location_id + "_") or not rest:
+        raise StageError(f"stage id {stage_id!r} must be <location>_<stage> for the location {location_id!r}")
+    return LOCATIONS_DIR / location_id / f"{rest}.toml"
+
+
+def location_file(folder: Path) -> Path:
+    return folder / LOCATION_FILE
+
+
+def read_location(folder: Path) -> dict | None:
+    """The [location] of a location folder's location.toml, or None without that file."""
+    path = location_file(folder)
+    if not path.is_file():
+        return None
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise StageError(f"{path}: TOML syntax: {e}") from None
+    loc = raw.get("location")
+    if not isinstance(loc, dict):
+        raise StageError(f"{path}: needs a [location] table (id, name, country)")
+    return loc
+
+
+def location_text(location: dict) -> str:
+    """A new location.toml: the [location] keys given, the rest as TODOs."""
+
+    def q(key: str) -> str:
+        return '"' + str(location.get(key) or "TODO").replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+    return (
+        "# A location (ACR DT_TracksLocations): the menu entry its stages are listed under. Every other .toml in this\n"
+        "# folder is one of its stages; logo.png and tile.png here are its menu images (docs/menu-images.md).\n\n"
+        'schema = "acrmg/location"\nversion = 1\n\n'
+        "[location]\n"
+        f'id = {q("id")}  # lowercase id, e.g. "lozere"\n'
+        f'name = {q("name")}  # menu name, e.g. "Lozère"\n'
+        f'country = {q("country")}  # ISO 3166-1 alpha-2, e.g. "FR"\n'
+        '# surface = "Gravel"  # menu category: Gravel, Tarmac or Snow (default: the longer one along each stage)\n'
+    )
+
+
+def write_location(folder: Path, location: dict) -> Path | None:
+    """A location.toml for a folder that has none yet; an existing one is kept as it is. Returns the new file."""
+    path = location_file(folder)
+    if path.exists():
+        return None
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(location_text(location), encoding="utf-8", newline="\n")
+    return path
 
 
 PACENOTE_VERSION = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a named version: letters, digits, "_" and "-"
 
 
+def _beside(stage_id: str, suffix: str) -> Path:
+    f = stage_file_for(stage_id)
+    return f.with_name(f"{f.stem}{suffix}")
+
+
 def pacenotes_path(stage_id: str, name: str | None = None) -> Path:
-    """The stage's pacenote edits, beside its stage file: stages/<id>.pacenotes.json, the ones in use (the app's step
-    3 writes it), or a named version kept aside, stages/<id>.pacenotes.<name>.json."""
+    """The stage's pacenote edits, beside its stage file: <stage>.pacenotes.json, the ones in use (the app's step
+    3 writes it), or a named version kept aside, <stage>.pacenotes.<name>.json."""
     if name is None:
-        return STAGES_DIR / f"{stage_id}.pacenotes.json"
+        return _beside(stage_id, ".pacenotes.json")
     if not PACENOTE_VERSION.match(name):
         raise StageError(f"pacenote version name {name!r}: letters, digits, _ and - only (40 at most)")
-    return STAGES_DIR / f"{stage_id}.pacenotes.{name}.json"
+    return _beside(stage_id, f".pacenotes.{name}.json")
 
 
 def pacenotes_draft_path(stage_id: str) -> Path:
     """The pacenote edits not saved yet (the app's step 3 writes each change here; Save turns them into a named
-    version and the ones in use): stages/<id>.pacenotes.~draft.json. The build does not read it."""
-    return STAGES_DIR / f"{stage_id}.pacenotes.~draft.json"
+    version and the ones in use): <stage>.pacenotes.~draft.json. The build does not read it."""
+    return _beside(stage_id, ".pacenotes.~draft.json")
 
 
 def read_pacenotes_file(path: Path) -> dict | None:
@@ -476,25 +581,31 @@ def read_pacenotes_file(path: Path) -> dict | None:
 
 
 def read_pacenote_edits(stage_id: str, name: str | None = None) -> list[dict] | None:
-    """The edits of stages/<id>.pacenotes[.<name>].json, or None without that file."""
+    """The edits of the stage's <stage>.pacenotes[.<name>].json, or None without that file."""
     data = read_pacenotes_file(pacenotes_path(stage_id, name))
     return None if data is None else data.get("edits", [])
 
 
 def list_stages() -> list[str]:
-    return sorted(p.stem for p in STAGES_DIR.glob("*.toml") if not p.name.startswith("_"))
+    return sorted(stage_files())
 
 
 class StageError(ValueError):
     pass
 
 
-def parse_stage(text: str, source: str = "<string>") -> StageConfig:
-    """Parse and validate stage TOML text. Raises StageError with readable messages."""
+def parse_stage(text: str, source: str = "<string>", location: dict | None = None) -> StageConfig:
+    """Parse and validate stage TOML text. `location`: the [location] of its folder's location.toml, which the stage
+    takes (a stage file of its own [location] must agree with it). Raises StageError with readable messages."""
     try:
         raw = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
         raise StageError(f"{source}: TOML syntax: {e}") from None
+    if location is not None:
+        own = raw.get("location")
+        if own is not None and own != location:
+            raise StageError(f"{source}: its [location] differs from the location's {LOCATION_FILE}; keep one")
+        raw["location"] = location
     todo = [k for k, v in _walk(raw) if isinstance(v, str) and "TODO" in v]
     if todo:
         raise StageError(f"{source}: fill in the TODO values: {', '.join(todo)}")
@@ -519,19 +630,26 @@ def _walk(d, prefix=""):
         yield prefix.rstrip("."), d
 
 
+def parse_stage_file(text: str, path: Path) -> StageConfig:
+    """parse_stage for the text of the stage file at `path`, with its location's location.toml."""
+    return parse_stage(text, str(path), read_location(path.parent))
+
+
 def load_stage(name: str) -> Stage:
     path = stage_path(name)
     if path is None:
-        raise FileNotFoundError(f"no stage {name!r} in {STAGES_DIR}")
-    if not STAGE_ID.match(path.stem):
-        raise StageError(f"stage id {path.stem!r} must match {STAGE_ID.pattern}")
-    cfg = parse_stage(path.read_text(encoding="utf-8"), str(path))
-    side = read_pacenote_edits(path.stem)  # the pacenote edits beside the stage file take the place of its own
+        raise FileNotFoundError(f"no stage {name!r} in {LOCATIONS_DIR}")
+    sid = stage_id_of(path)
+    if not STAGE_ID.match(sid):
+        raise StageError(f"stage id {sid!r} must match {STAGE_ID.pattern}")
+    cfg = parse_stage_file(path.read_text(encoding="utf-8"), path)
+    side_path = path.with_name(f"{path.stem}.pacenotes.json")
+    side = read_pacenotes_file(side_path)  # the pacenote edits beside the stage file take the place of its own
     if side is not None:
         try:
-            cfg = cfg.model_copy(update={"pacenotes": PacenotesConfig.model_validate({"edits": side})})
+            cfg = cfg.model_copy(update={"pacenotes": PacenotesConfig.model_validate({"edits": side.get("edits", [])})})
         except ValidationError as e:
-            raise StageError(f"{pacenotes_path(path.stem)}: {e}") from None
+            raise StageError(f"{side_path}: {e}") from None
     t = cfg.terrain
     # Envelope in the projected CRS (metres), expanded by the margin, then back to WGS84.
     fwd = Transformer.from_crs("EPSG:4326", t.crs, always_xy=True)
@@ -540,7 +658,7 @@ def load_stage(name: str) -> Stage:
     x0, y0, x1, y1 = min(xs) - t.margin, min(ys) - t.margin, max(xs) + t.margin, max(ys) + t.margin
     lons, lats = zip(*(inv.transform(x, y) for x in (x0, x1) for y in (y0, y1)))
     area = Area(
-        name=path.stem,
+        name=sid,
         title=cfg.stage.title,
         west=min(lons),
         south=min(lats),
@@ -550,16 +668,16 @@ def load_stage(name: str) -> Stage:
         resolution=t.resolution,
         sources=dict(t.sources),
     )
-    return Stage(name=path.stem, config=cfg, area=area, path=path)
+    return Stage(name=sid, config=cfg, area=area, path=path)
 
 
-def new_stage(stage_id: str) -> Path:
-    """Create stages/<stage_id>.toml from the template."""
-    if not STAGE_ID.match(stage_id):
-        raise StageError(f"stage id {stage_id!r} must match {STAGE_ID.pattern}")
-    out = STAGES_DIR / f"{stage_id}.toml"
-    if out.exists():
-        raise FileExistsError(out)
+def new_stage(stage_id: str, location_id: str | None = None) -> Path:
+    """Create locations/<location>/<stage>.toml from the template (and the location's location.toml, with TODOs,
+    when the folder has none)."""
+    if stage_path(stage_id) is not None:
+        raise FileExistsError(stage_path(stage_id))
+    out = stage_file_for(stage_id, location_id)
+    write_location(out.parent, {"id": out.parent.name})
     text = TEMPLATE.read_text(encoding="utf-8").replace("{{stage_id}}", stage_id)
-    out.write_text(text, encoding="utf-8")
+    out.write_text(text, encoding="utf-8", newline="\n")
     return out

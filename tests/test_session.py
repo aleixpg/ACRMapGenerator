@@ -88,11 +88,17 @@ def test_placemarks_decide_and_osm_differences_are_reported(tmp_path):
 
 def test_write_stage_file(tmp_path, monkeypatch):
     kml, roads = _files(tmp_path)
-    monkeypatch.setattr(route_import, "STAGES_DIR", tmp_path)
+    from acr_map_generator.core import stage as stage_mod
+
+    monkeypatch.setattr(stage_mod, "LOCATIONS_DIR", tmp_path / "locations")
     monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
     res = Session(kml, roads_file=roads).write("SS1 Test")
-    raw = tomllib.loads((tmp_path / "testville_ss1.toml").read_text(encoding="utf-8"))
-    assert res.written and raw["location"]["name"] == "Testville" and raw["stage"]["title"] == "SS1 Test"
+    folder = tmp_path / "locations" / "testville"  # the location: the route file's name
+    assert res.stage_path == folder / "ss1.toml"  # stage id testville_ss1
+    raw = tomllib.loads((folder / "ss1.toml").read_text(encoding="utf-8"))
+    loc = tomllib.loads((folder / "location.toml").read_text(encoding="utf-8"))["location"]
+    assert "location" not in raw and loc["name"] == "Testville" and loc["id"] == "testville"
+    assert res.written and raw["stage"]["title"] == "SS1 Test"
     assert raw["route"]["surface"] == "TarmacSmooth" and raw["route"]["roads"] == ["D 1"]
     assert [c["surface"] for c in raw["route"]["surfaces"]] == ["GravelHard"]
     assert set(raw["timing"]) == {"start", "finish", "stop"}

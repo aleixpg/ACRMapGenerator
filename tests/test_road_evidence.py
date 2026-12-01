@@ -42,24 +42,18 @@ def test_no_points_no_bonus():
     assert c._intensity_bonus(inten)[0, np.argmin(np.abs(offs))] == 0.0
 
 
-def test_manual_round_trip(tmp_path, monkeypatch):
-    import shutil
-    from pathlib import Path
+def test_manual_round_trip(example_location):
 
     from acr_map_generator import builds
     from acr_map_generator.core import stage as stage_mod
 
-    src = (
-        Path(__file__).resolve().parents[1] / "examples" / "fr_la_fauge" / "stages" / "fr_la_fauge_ss3.toml"
-    )  # no hand-drawn stretch
-    shutil.copy(src, tmp_path / "t.toml")
-    before = (tmp_path / "t.toml").read_text(encoding="utf-8")
-    monkeypatch.setattr(stage_mod, "STAGES_DIR", tmp_path)
-    builds.set_manual("t", [[[3.09, 44.87], [3.091, 44.871], [3.092, 44.8715]]])
-    cfg = stage_mod.parse_stage((tmp_path / "t.toml").read_text(encoding="utf-8"), "t.toml")
+    folder = example_location("ss3")  # no hand-drawn stretch
+    before = (folder / "t.toml").read_text(encoding="utf-8")
+    builds.set_manual("x_t", [[[3.09, 44.87], [3.091, 44.871], [3.092, 44.8715]]])
+    cfg = stage_mod.load_stage("x_t").config
     assert [list(p) for p in cfg.centreline.manual[0].points] == [[3.09, 44.87], [3.091, 44.871], [3.092, 44.8715]]
-    builds.set_manual("t", [])  # none: the file is as it was
-    assert (tmp_path / "t.toml").read_text(encoding="utf-8") == before
+    builds.set_manual("x_t", [])  # none: the file is as it was
+    assert (folder / "t.toml").read_text(encoding="utf-8") == before
 
 
 def test_catmull_rom_passes_through_the_points():
@@ -133,23 +127,17 @@ def test_the_route_line_from_the_built_one_keeps_its_bends(monkeypatch):
     assert builds.built_route_line("x") is None
 
 
-def test_a_surface_tag_changes_the_surface_step(tmp_path, monkeypatch):
+def test_a_surface_tag_changes_the_surface_step(example_location):
     """The surface step labels the road with the stage file's surfaces: changing them makes it stale."""
-    import shutil
-    from pathlib import Path
 
     from acr_map_generator import pipeline
     from acr_map_generator.core import stage as stage_mod
 
-    stages = tmp_path / "stages"
-    stages.mkdir()
-    src = Path(__file__).resolve().parents[1] / "examples" / "fr_la_fauge" / "stages" / "fr_la_fauge_ss1.toml"
-    shutil.copy(src, stages / "t.toml")
-    monkeypatch.setattr(stage_mod, "STAGES_DIR", stages)
-    before = pipeline._surface_params(stage_mod.load_stage("t"))
+    stages = example_location()
+    before = pipeline._surface_params(stage_mod.load_stage("x_t"))
     text = (stages / "t.toml").read_text(encoding="utf-8")
     (stages / "t.toml").write_text(
         re.sub(r'^surface = "\w+"', 'surface = "Sand"', text, count=1, flags=re.M), encoding="utf-8"
     )
-    after = pipeline._surface_params(stage_mod.load_stage("t"))
+    after = pipeline._surface_params(stage_mod.load_stage("x_t"))
     assert before != after

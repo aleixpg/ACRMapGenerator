@@ -831,7 +831,7 @@ function stageNode(o) {
   const box = el("input", { type: "checkbox", checked: state.visible.has(o.label), title: "Show on the map" });
   const head = el(
     "div",
-    { className: "node stage", title: `stages/${o.stage_id}.toml` + (o.exists ? " (exists)" : " (new)") },
+    { className: "node stage", title: o.file + (o.exists ? " (exists)" : " (new)") },
     twisty,
     box,
     stageSwatch(o),
@@ -1061,7 +1061,7 @@ async function loadPreview() {
   $("stage-box").hidden = false;
   $("stage-title").textContent = shown(o);
   $("stage-place").value = placeOf(o);
-  stageMeta([["file", `stages/${o.stage_id}.toml`], ["route", "matching to OSM roads…"]]);
+  stageMeta([["file", o.file], ["route", "matching to OSM roads…"]]);
   $("errors").replaceChildren();
   pollLog(true);
   try {
@@ -1142,7 +1142,7 @@ function render(p) {
     return s && f ? km(f.km - s.km) : null;
   })();
   stageMeta([
-    ["file", `stages/${p.stage_id}.toml` + (state.stage.exists ? " (exists)" : " (new)")],
+    ["file", p.file + (state.stage.exists ? " (exists)" : " (new)")],
     ["route", `${km(p.route_km)} on OSM roads` + (timedKm ? `, timed ${timedKm}` : "")],
     ["roads", p.roads.join(", ") || "no numbered roads"],
   ]);
@@ -1835,7 +1835,7 @@ function drawLegend(p) {
 async function showToml() {
   if (!state.preview) return;
   $("toml-panel").hidden = false;
-  $("toml-name").textContent = `stages/${state.preview.stage_id}.toml`;
+  $("toml-name").textContent = state.preview.file;
   $("toml").textContent = "…";
   try {
     $("toml").textContent = (await api("stage_text", state.stage.label, state.opts)).text;
@@ -1846,7 +1846,7 @@ async function showToml() {
 
 async function write() {
   const o = state.stage;
-  if (o.exists && !confirm(`stages/${o.stage_id}.toml exists. Replace its route, timing and source?`)) return;
+  if (o.exists && !confirm(`${o.file} exists. Replace its route, timing and source?`)) return;
   setStatus("Writing…");
   try {
     const r = await api("write", o.label, state.opts);

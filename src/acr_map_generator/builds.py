@@ -903,7 +903,7 @@ def _norm_edits(edits) -> list[dict]:
 
 
 def pacenote_draft(stage_id: str) -> list[dict] | None:
-    """The pacenote edits not saved yet (stages/<id>.pacenotes.~draft.json), or None."""
+    """The pacenote edits not saved yet (<stage>.pacenotes.~draft.json beside the stage file), or None."""
     from .core.stage import pacenotes_draft_path, read_pacenotes_file
 
     data = read_pacenotes_file(pacenotes_draft_path(stage_id))
@@ -934,7 +934,7 @@ def pacenote_based_on(stage_id: str) -> str | None:
 
 
 def change_pacenote_edits(stage_id: str, edits: list[dict]) -> Path | None:
-    """An edit in the app: the edits go to the draft (stages/<id>.pacenotes.~draft.json), not to the ones the build
+    """An edit in the app: the edits go to the draft (<stage>.pacenotes.~draft.json), not to the ones the build
     uses; Save does that. Back to what is saved, the draft goes."""
     from .core.stage import load_stage, pacenotes_draft_path
 
@@ -954,7 +954,7 @@ def discard_pacenote_draft(stage_id: str) -> None:
 
 def save_pacenotes(stage_id: str, name: str) -> Path:
     """Save: the edits shown (the draft, else the ones in use) written as the named version
-    stages/<id>.pacenotes.<name>.json (new, or over it) and put in use (stages/<id>.pacenotes.json, which the build
+    <stage>.pacenotes.<name>.json (new, or over it) and put in use (<stage>.pacenotes.json, which the build
     reads); the draft goes."""
     from .core.stage import load_stage
 
@@ -971,12 +971,12 @@ def set_pacenote_edits(
     stage_id: str, edits: list[dict], name: str | None = None, based_on: str | None = None, draft: bool = False
 ) -> Path:
     """Write the stage's pacenote edits (each {at: [lon, lat], severity?, direction?, cut?, plus_minus?, extras?, delete?,
-    add?}) to stages/<id>.pacenotes.json beside its stage file, the ones in use (the next Stage IR export applies them;
-    based_on names the version they are), or, with a name, to a named version, stages/<id>.pacenotes.<name>.json, or
-    with draft, to the edits not saved yet (stages/<id>.pacenotes.~draft.json). Edits still in the stage file
+    add?}) to <stage>.pacenotes.json beside its stage file, the ones in use (the next Stage IR export applies them;
+    based_on names the version they are), or, with a name, to a named version, <stage>.pacenotes.<name>.json, or
+    with draft, to the edits not saved yet (<stage>.pacenotes.~draft.json). Edits still in the stage file
     ([[pacenotes.edits]], the earlier place) move out of it."""
     from .core.files import write_atomic
-    from .core.stage import STAGES_DIR, PacenoteEdit, pacenotes_draft_path, pacenotes_path, parse_stage
+    from .core.stage import PacenoteEdit, pacenotes_draft_path, pacenotes_path, parse_stage_file, stage_path
     from .process.route_import import replace_blocks
 
     checked = [PacenoteEdit.model_validate(e) for e in edits]
@@ -1002,22 +1002,25 @@ def set_pacenote_edits(
     out = pacenotes_draft_path(stage_id) if draft else pacenotes_path(stage_id, name)
     write_atomic(out, text)
     if name is None and not draft:  # the earlier place: [[pacenotes.edits]] in the stage file goes
-        path = STAGES_DIR / f"{stage_id}.toml"
+        path = stage_path(stage_id)
         toml = path.read_text(encoding="utf-8")
         if "[[pacenotes." in toml:
             new = replace_blocks(toml, {"pacenotes": ""}).rstrip("\n") + "\n"
-            parse_stage(new, str(path))
+            parse_stage_file(new, path)
             write_atomic(path, new)
     return out
 
 
 def pacenote_versions(stage_id: str) -> list[dict]:
     """The named versions of a stage's pacenote edits: [{name, edits (count), modified}]."""
-    from .core.stage import STAGES_DIR
+    from .core.stage import stage_path
 
     out = []
-    prefix = f"{stage_id}.pacenotes."
-    for f in sorted(STAGES_DIR.glob(f"{prefix}*.json")):
+    path = stage_path(stage_id)
+    if path is None:
+        return out
+    prefix = f"{path.stem}.pacenotes."
+    for f in sorted(path.parent.glob(f"{prefix}*.json")):
         name = f.name[len(prefix) : -len(".json")]
         if not name or name.startswith("~"):  # ~draft: the edits not saved yet
             continue
@@ -1030,7 +1033,7 @@ def pacenote_versions(stage_id: str) -> list[dict]:
 
 
 def load_pacenote_version(stage_id: str, name: str) -> Path:
-    """Put a named version in use: its edits become the stage's (stages/<id>.pacenotes.json); the edits not saved
+    """Put a named version in use: its edits become the stage's (<stage>.pacenotes.json); the edits not saved
     (the draft) go."""
     from .core.stage import read_pacenote_edits
 
@@ -1044,17 +1047,19 @@ def load_pacenote_version(stage_id: str, name: str) -> Path:
 
 def unsaved_pacenotes() -> list[str]:
     """The stages with pacenote edits not saved (a draft)."""
-    from .core.stage import STAGES_DIR
+    from .core.stage import stage_files
 
-    return sorted(f.name[: -len(".pacenotes.~draft.json")] for f in STAGES_DIR.glob("*.pacenotes.~draft.json"))
+    return sorted(sid for sid, f in stage_files().items() if f.with_name(f"{f.stem}.pacenotes.~draft.json").exists())
 
 
 def set_manual(stage_id: str, stretches: list[list[list[float]]]) -> Path:
     """Write the stage file's [[centreline.manual]] (each a list of [lon, lat]); the centre line follows them."""
-    from .core.stage import STAGES_DIR, parse_stage
+    from .core.stage import parse_stage_file, stage_path
     from .process.route_import import replace_blocks
 
-    path = STAGES_DIR / f"{stage_id}.toml"
+    path = stage_path(stage_id)
+    if path is None:
+        raise FileNotFoundError(f"no stage file for {stage_id}")
     text = path.read_text(encoding="utf-8")
     block = ""
     stretches = [s for s in stretches if len(s) >= 2]
@@ -1064,7 +1069,7 @@ def set_manual(stage_id: str, stretches: list[list[list[float]]]) -> Path:
             pts = ", ".join(f"[{float(lon):.7f}, {float(lat):.7f}]" for lon, lat in s)
             block += f"[[centreline.manual]]\npoints = [{pts}]\n\n"
     new = replace_blocks(text, {"centreline": block}).rstrip("\n") + "\n"
-    parse_stage(new, str(path))  # a broken file is never written
+    parse_stage_file(new, path)  # a broken file is never written
     from .core.files import write_atomic
 
     write_atomic(path, new)
