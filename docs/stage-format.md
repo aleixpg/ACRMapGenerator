@@ -29,12 +29,12 @@ Values ACR shows in the menu are measured at build time from the LiDAR road, not
 
 ## Example: route file to stage file
 
-The route file [`examples/la_fauge/la_fauge.kml`](../examples/la_fauge/la_fauge.kml) has one folder per stage: the folder
-names the stage, the line in it is just `route`, the placemarks need no stage code, and a `sideRoads` folder holds the
+The route file [`examples/la_fauge/la_fauge.kml`](../examples/la_fauge/la_fauge.kml) has one folder per stage: its name
+is the stage code and its description the place (the menu name), the line in it is just `route`, the placemarks need no stage code, and a `sideRoads` folder holds the
 side roads (shortened):
 
 ```xml
-<Folder><name>SS1 Maurines</name>
+<Folder><name>SS1</name><description>Maurines</description>
   <Placemark><name>route</name>         <LineString><coordinates>3.1069478,44.8680351,0 ...</coordinates></LineString></Placemark>
   <Placemark><name>start</name>         <Point><coordinates>3.1056605,44.8677550,0</coordinates></Point></Placemark>
   <Placemark><name>TarmacSmooth</name>  <Point><coordinates>3.0929007,44.8660401,0</coordinates></Point></Placemark>
@@ -78,15 +78,15 @@ version = 1
 notes = ""                         # by hand
 
 [stage]
-name = "Maurines"                  # import: stage name after the stage code (folder "SS1 Maurines")
-title = "SS1 Maurines"             # import: folder name
+name = "Maurines"                  # import: the folder's description (folder "SS1"), or the name after the code ("SS1 Maurines")
+title = "SS1 Maurines"             # import: code and place
 
 [event]
 code = "SS1"                       # import: first word of the folder name
 
 [source]                           # import
 file = "la_fauge.kml"
-line = "SS1 Maurines"
+line = "SS1"
 imported = 2026-12-01
 author = "Yi donghoon"              # import: the KML's atom:author (with author_email, author_url)
 

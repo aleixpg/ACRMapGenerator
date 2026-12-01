@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:atom="http://www.w3.org/2005/Atom">
   <Document>
-    <description>ACR Map Generator sample route file: three stages (SS1 Maurines, SS2, SS3), each with its line, timing points, surface tags and side roads.</description>
+    <description>ACR Map Generator sample route file: three stages (SS1 Maurines, SS2 Fridefont, SS3 Chambon), each with its line, timing points, surface tags and side roads.</description>
     <atom:author>
       <atom:name>Yi donghoon</atom:name>
       <atom:email>icq4ever@gmail.com</atom:email>
@@ -18,7 +18,8 @@
       </Data>
     </ExtendedData>
     <Folder>
-      <name>SS1 Maurines</name>
+      <name>SS1</name>
+      <description>Maurines</description>
       <Placemark>
         <name>route</name>
         <Style>
