@@ -7,6 +7,11 @@
 Builds rally stages for **Assetto Corsa Rally** from open geodata: airborne LiDAR terrain and
 OpenStreetMap roads.
 
+[![The app's step 3: the co-driver's calls played along a stage on the map, the next calls as cards on the right, the stage's height below](docs/media/app-step3-play.jpg)](docs/media/app-step3-play.jpg)
+
+*The app, step 3: the co-driver's calls played along SS2 of the La Fauge example, the next ones as cards, the height
+profile below. Map © OpenStreetMap contributors. More: [Screenshots](https://github.com/icq4ever/ACRMapGenerator/wiki/Screenshots).*
+
 ```
 open data (LiDAR, OSM) ──► generator ──► Stage IR ──► builder ──► ACR stage mod ──► installed next to other stage mods
                            (src/)                     (builder/)
