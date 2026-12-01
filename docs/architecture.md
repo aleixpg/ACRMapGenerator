@@ -67,7 +67,8 @@ src/acr_map_generator/
                    tools/codriver-voice into data/codriver/voiceNN/ (git-ignored; nothing of the game in the repo)
 scripts/blender_view_package.py   Blender viewer (runs inside Blender)
 tools/codriver-voice/   .NET tool (Fmod5Sharp): the pacenote FMOD bank -> .ogg per voice
-stages/            stage definitions (+ _template.toml, CC BY-SA 4.0)
+locations/         your locations and stages (git-ignored; _template.toml, LICENSE and README tracked)
+examples/          shared locations: route files and stage files (CC BY-SA 4.0), laid out as in locations/
 tests/             offline tests on synthetic data
 builder/           IR -> ACR stage mod builder (ACR Extra Stages fork, git subtree; own docs in builder/docs/)
 ```
@@ -105,9 +106,12 @@ files fit the same model:
 
 ## Stage files
 
-`stages/<id>.toml`, schema `acrmg/stage` version 1, described in [stage-format.md](stage-format.md). The models in
-`core/stage.py` are the single source of truth. Start from a route file with `import-route <id> <file>`
-([route-import.md](route-import.md)) or from `stages/_template.toml` (`new <id>`).
+`locations/<location>/<stage>.toml`, schema `acrmg/stage` version 1, described in [stage-format.md](stage-format.md);
+the stage id is `<location>_<stage>`, and the folder's `location.toml` holds `[location]`
+([locations/README.md](../locations/README.md)). The models in `core/stage.py` are the single source of truth; its
+`stage_files()`, `stage_path()` and `stage_file_for()` are the only places that know the layout. Start from a route
+file with `import-route --all <file>` ([route-import.md](route-import.md)) or from `locations/_template.toml`
+(`new <id>`).
 
 | Section | Contents |
 |---|---|

@@ -22,14 +22,15 @@ Use 8-bit RGB or RGBA PNG, under 1 MB each.
 ## Where the files live
 
 ```
-locations/<location_id>.toml        name (menu text), country (ISO 3166 alpha-2), description
-locations/<location_id>/logo.png
-locations/<location_id>/tile.png
-stages/<stage_id>.toml              [stage] location = "<location_id>"
-stages/<stage_id>/art.png
+locations/<location>/location.toml      [location]: id, name (menu text), country (ISO 3166 alpha-2)
+locations/<location>/logo.png
+locations/<location>/tile.png
+locations/<location>/<stage>.toml       a stage
+locations/<location>/<stage>.art.png    its art
 ```
 
-`<location_id>` is `[stage] location` in the stage file, or the region as a slug ("Corsica" → `corsica`).
+They sit in the stage's location folder ([locations/README.md](../locations/README.md)); a shared location in
+`examples/<location>/` has the same layout.
 
 The Stage IR export copies them into `menu/` in each IR folder (implemented). The builder reads `menu/logo.png`
 today; tile and art come later. stage.json `menu` records each file's origin. Stages that share a location ship the same logo and
@@ -44,14 +45,14 @@ Images you may use privately but not publish, such as an event's real rally plat
 federation marks, go in the git-ignored `local/` folder with the same layout:
 
 ```
-local/locations/<location_id>/logo.png
-local/locations/<location_id>/tile.png
-local/stages/<stage_id>/art.png
+local/locations/<location>/logo.png
+local/locations/<location>/tile.png
+local/locations/<location>/<stage>.art.png
 ```
 
 `local/` wins over the repository's files. The IR marks such images with `"origin": "local"`, so a public release
-bundle leaves them out. Never move them into `locations/` or `stages/`; the content guard only accepts images that
-can be shared under CC BY-SA.
+bundle leaves them out. Never put them in `examples/`; the content guard only accepts images that can be shared under
+CC BY-SA.
 
 ## Locations and events
 
@@ -62,7 +63,7 @@ is fine.
 
 ## Rights
 
-Images in `locations/` and `stages/` are stage data, licensed **CC BY-SA 4.0** like the stage files. Only submit images
+Images in a location's folder are stage data, licensed **CC BY-SA 4.0** like the stage files when shared. Only submit images
 you may license that way:
 - your own drawings, renders and photos;
 - renders made with this tool from open data (credit the data: IGN, OSM; see [licensing.md](licensing.md));

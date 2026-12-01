@@ -8,7 +8,7 @@
    costs) needs to reproduce the matched path exactly. They are checked by running that router.
 4. The stage's placemarks are projected onto the route and checked: timing points -> [timing], surface changes
    -> route.surface and [[route.surfaces]]. Without surface placemarks the surfaces come from OSM tags.
-5. [route] (with its waypoints and surfaces), [timing] and [source] are replaced in stages/<id>.toml; the
+5. [route] (with its waypoints and surfaces), [timing] and [source] are replaced in locations/<location>/<stage>.toml; the
    reference length is kept. A new stage file is made from the template.
 
 The line itself is never stored: only OSM road nodes and points on the OSM route end up in the stage file.
@@ -31,7 +31,17 @@ from scipy.spatial import cKDTree
 from ..core import registry
 from ..core.area import DATA_DIR, Area
 from ..core.placement import MAX_OFF_M, MIN_AFTER_STOP_M, MIN_RUN_UP_M, project
-from ..core.stage import STAGE_ID, STAGES_DIR, TEMPLATE, RouteConfig, StageError, Timing, parse_stage
+from ..core.stage import (
+    STAGE_ID,
+    TEMPLATE,
+    RouteConfig,
+    StageError,
+    Timing,
+    parse_stage,
+    read_location,
+    stage_file_for,
+    write_location,
+)
 from ..core.surfaces import SURFACES
 from ..core.trace import (
     SURFACE_WORDS,
@@ -906,10 +916,12 @@ def _cached_roads(provider, area: Area, log) -> list[dict]:
     return json.loads(path.read_text(encoding="utf-8"))["features"]
 
 
-def load_stage(stage_id: str) -> tuple[Path, bool, str]:
+def load_stage(stage_id: str, location_id: str | None = None) -> tuple[Path, bool, str]:
+    """The stage file's path (locations/<location>/<stage>.toml), whether it is new, and its text (the template's for
+    a new one)."""
     if not STAGE_ID.match(stage_id):
         raise StageError(f"stage id {stage_id!r} must match {STAGE_ID.pattern}")
-    path = STAGES_DIR / f"{stage_id}.toml"
+    path = stage_file_for(stage_id, location_id)
     created = not path.exists()
     text = (
         TEMPLATE.read_text(encoding="utf-8").replace("{{stage_id}}", stage_id) if created else path.read_text("utf-8")
@@ -932,13 +944,14 @@ def analyse_route(
     marks: list[Mark] | None = None,
     coords: list[tuple[float, float]] | None = None,
     use_trace: Trace | None = None,  # a stage that is not in the file yet (drawn in the GUI)
+    location_id: str | None = None,  # the stage's location (its folder), for a stage file not made yet
     log=print,
 ) -> RouteAnalysis:
     """Match one stage of a route file to OSM roads and place its placemarks. Writes nothing (the roads download
     is cached under data/<stage>/import/). Surfaces: the placemarks if there are any, else `surface` for the whole
     stage, else OSM (tarmac / `gravel`). `features`: OSM roads already loaded (in the stage's CRS), e.g. from an
     earlier analysis of the same stage. `marks`, `coords`: the stage's placemarks and line (lon, lat) instead of the file's (edited in the GUI)."""
-    _, created, text = load_stage(stage_id)
+    _, created, text = load_stage(stage_id, location_id)
     raw = tomllib.loads(text)
     margin = float(raw.get("terrain", {}).get("margin", FETCH_MARGIN_M))
 
@@ -1139,10 +1152,8 @@ def stage_text(
         new_text = set_keys(new_text, "stage", {"name": where or name, "title": full})
         if where:
             new_text = set_keys(new_text, "event", {"code": code})
-    if created and location:
-        new_text = set_keys(new_text, "location", location)
     if re.search(r'(?m)^\[export\.package\]\s*\nid = "TODO"', new_text):  # the template's: named after the stage
-        new_text = set_keys(new_text, "export.package", {"id": package_id(path.stem)})
+        new_text = set_keys(new_text, "export.package", {"id": package_id(a.stage_id)})
     if created and a.crs != "EPSG:2154":
         new_text = re.sub(r'(?m)^crs = "EPSG:2154"', f'crs = "{a.crs}"', new_text, count=1)
 
@@ -1150,13 +1161,14 @@ def stage_text(
     new_raw = tomllib.loads(new_text)
     RouteConfig.model_validate(new_raw["route"])
     Timing.model_validate(new_raw.get("timing", {}))
+    loc = read_location(path.parent) or location  # the location's location.toml, or the one it will get
     try:
-        parse_stage(text, str(path))
+        parse_stage(text, str(path), loc)
         complete = True
     except StageError:
         complete = False  # a new or half-filled stage (TODOs left): only the written tables are checked
     if complete:
-        parse_stage(new_text, str(path))
+        parse_stage(new_text, str(path), loc)
     return new_text
 
 
@@ -1265,10 +1277,11 @@ def import_route(
     author: dict | None = None,  # the route file's author (GUI; else read from the KML)
     log=print,
 ) -> ImportResult:
-    path, created, text = load_stage(stage_id)
+    location_id = (location or {}).get("id")
+    path, created, text = load_stage(stage_id, location_id)
     a = analysis or analyse_route(
         stage_id, trace_file, pick=pick, use_points=use_points, reverse=reverse, surface=surface, gravel=gravel,
-        crs=crs, roads_file=roads_file, log=log,
+        crs=crs, roads_file=roads_file, location_id=location_id, log=log,
     )  # fmt: skip
     if a.errors:
         views = write_views(a)
@@ -1285,6 +1298,9 @@ def import_route(
 
     written = not dry_run
     if written:
+        made = write_location(path.parent, {"id": path.parent.name, **(location or {})})  # a new location only
+        if made:
+            log(f"created {made}")
         path.write_text(new_text, encoding="utf-8", newline="\n")
         log(f"{'created' if created else 'updated'} {path}")
         if created:
@@ -1313,7 +1329,7 @@ def country_at(lon: float, lat: float) -> str | None:
 @dataclass
 class FileStage:
     label: str  # folder or line name, e.g. "SS1 Maurines"
-    stage_id: str  # stages/<stage_id>.toml
+    stage_id: str  # <location>_<stage>: locations/<location>/<stage>.toml
     marks: int  # placemarks of this stage (0: a liaison, or a route still to be marked)
 
 
@@ -1368,7 +1384,7 @@ def import_all(
     **kw,
 ) -> list[ImportResult]:
     """Import every stage of a file: the file is one location (its name, or `location`), each folder (or line) one
-    stage, written as stages/<location id>_<stage code>.toml. Lines without any placemark (liaisons) are skipped.
+    stage, written as locations/<location id>/<stage code>.toml (stage id <location id>_<stage code>). Lines without any placemark (liaisons) are skipped.
     A new stage file gets [location] filled in; existing ones keep theirs."""
     fp = plan_file(trace_file, location=location, prefix=prefix, country=country)
     loc = fp.location
@@ -1378,7 +1394,7 @@ def import_all(
         if not st.marks:
             log(f"\n{st.label}: no placemarks, skipped (a liaison?)")
             continue
-        log(f"\n{st.label} -> stages/{st.stage_id}.toml")
+        log(f"\n{st.label} -> {st.stage_id}")
         try:
             results.append(import_route(st.stage_id, trace_file, pick=st.label, location=loc, log=log, **kw))
         except (RouteImportError, TraceError, StageError) as e:

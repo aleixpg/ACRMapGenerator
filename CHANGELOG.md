@@ -11,10 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The KML files the app writes (Save's `<name>.acrmg.kml`, Export KML) name it in the document's `ExtendedData`:
   `generator` ("ACR Map Generator <version>") and `generator_url`. Other `Data` entries are kept.
-- Example route file `examples/fr_la_fauge/fr_la_fauge.kml`: three stages (SS1 Maurines, SS2, SS3) with timing points, surface
-  tags and side roads, in place of `examples/lozere_maurines.kml`; its three stage files (with centre line stretches
-  drawn by hand, and SS2's pacenote edits) in `examples/fr_la_fauge/stages/`, for reference. `stages/lozere_maurines.toml` is
-  gone: the docs' route-to-stage example and the tests use `examples/fr_la_fauge/stages/fr_la_fauge_ss1.toml`.
+- Example `examples/fr_la_fauge/`: a route file with three stages (SS1 Maurines, SS2, SS3) with timing points, surface
+  tags and side roads, in place of `examples/lozere_maurines.kml`, and its stage files (with centre line stretches
+  drawn by hand, and SS2's pacenote edits), for reference. `stages/lozere_maurines.toml` is gone: the docs'
+  route-to-stage example and the tests use `examples/fr_la_fauge/ss1.toml`.
 - App, Save: the route file opened is only read; Save writes `<name>.acrmg.kml` beside it (`.acrmg.kmz` for a KMZ,
   a GPX or GeoJSON too) and the app then works on that copy. A copy from an earlier save is replaced only when
   confirmed. (Was: the file itself, with a `.bak`.)
@@ -292,6 +292,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Stage files live in locations.** `stages/<id>.toml` is replaced by `locations/<location>/`: the location's
+  `location.toml` (`[location]`: id, menu name, country; schema `acrmg/location`), and one `<stage>.toml` per stage,
+  whose stage id is `<location>_<stage>` (`locations/fr_la_fauge/ss1.toml` is `fr_la_fauge_ss1`, as `import-route
+  --all` named them already). What belongs to a stage sits beside it and starts with its name
+  (`ss2.pacenotes.json`, `ss1.art.png`); the location's `logo.png` and `tile.png` are in the folder too.
+  `locations/` is your own workspace and git-ignored (only `_template.toml`, `LICENSE` and `README.md` are tracked);
+  stages to share go in `examples/<location>/`, in the same layout. A stage file that still has its own `[location]`
+  reads, as long as it agrees with `location.toml`. To move a stage file of before: put it in
+  `locations/<location>/` named after the rest of its id, move its `[location]` into that folder's `location.toml`,
+  and rename its `data/<id>/` folder if the id changed. `new <id>` takes `--location`.
+- The Tour de Corse 1998 SS8 stage is the example `examples/corsica/ss8.toml`, stage id `corsica_ss8` (was
+  `tdc1998_ss8_muracciole_noceta`; its Stage IR id `corsica_muracciole_noceta` is unchanged).
 - The stage package (terrain glb tiles for the Blender viewer) is optional and off by default: the template has
   `[export.package]` commented out and the stage files here no longer have it, so a build no longer remakes it.
   Add the section with an `id` to get one. The app's 3D view and Drive show the Stage IR; Blender is no longer listed

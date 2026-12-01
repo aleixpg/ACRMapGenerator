@@ -174,7 +174,7 @@ def test_docs_list_every_surface():
     from acr_map_generator.core.area import PROJECT_ROOT
     from acr_map_generator.core.surfaces import SURFACE_NAMES
 
-    for doc in ("docs/stage-format.md", "docs/route-import.md", "stages/_template.toml"):
+    for doc in ("docs/stage-format.md", "docs/route-import.md", "locations/_template.toml"):
         text = (PROJECT_ROOT / doc).read_text(encoding="utf-8")
         missing = [n for n in SURFACE_NAMES if f"`{n}`" not in text and n not in text]
         assert not missing, f"{doc} does not list {missing}"

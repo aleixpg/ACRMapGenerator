@@ -1,7 +1,7 @@
 // Step 3: the co-driver's calls on the map. Computed from the line the build uses (as the Stage IR export does), with
 // the edits beside the stage file: a click on a call changes its grade, direction, "don't cut" or words, or removes it;
 // a click on the road where a call is missing adds one. Changes wait in a temporary file until Save writes them under
-// a name (stages/<id>.pacenotes.<name>.json); Update (step 2) puts the saved ones in the Stage IR. Drive runs the stage in
+// a name (<stage>.pacenotes.<name>.json beside the stage file); Update (step 2) puts the saved ones in the Stage IR. Drive runs the stage in
 // 3D with the calls ahead (viewer3d.js), and C there changes the call where the car is (Recce).
 
 const notes = {
@@ -217,7 +217,7 @@ notes.select = async function (o, keepView = false) {
   if (!keepView && v.line && v.line.length) map.fitBounds(L.latLngBounds(v.line.map(ll)).pad(0.08));
 };
 
-// named versions of the edits (stages/<id>.pacenotes.<name>.json): kept aside, one put in use with Load
+// named versions of the edits (<stage>.pacenotes.<name>.json beside the stage file): kept aside, one put in use with Load
 notes.versions = async function () {
   const o = state.stage;
   if (!o) return;
@@ -254,7 +254,7 @@ notes.saveAs = async function (name) {
     if (state.stage !== o) return;
     notes.view = v;
     notes.draw();
-    setStatus(`${shown(o)}: pacenotes saved as "${name}" (stages/${o.stage_id}.pacenotes.${name}.json) · Update (step 2) puts them in the Stage IR`);
+    setStatus(`${shown(o)}: pacenotes saved as "${name}" (${(o.file || o.stage_id).replace(/\.toml$/, "")}.pacenotes.${name}.json) · Update (step 2) puts them in the Stage IR`);
     notes.versions();
     refreshStates();
   } catch (e) {

@@ -36,14 +36,16 @@ This project is developed with the help of AI coding assistants. Every change is
 ## Quick start
 
 ```
-uv run acr-map-generator import-route my_stage rally.kml --pick SS1   # stage file from a KML/KMZ/GPX/GeoJSON route
-#   or: new my_stage                         # stages/my_stage.toml from the template
-#   fill in the TODOs: location, menu name (docs/stage-format.md)
-uv run acr-map-generator validate my_stage   # check the file
-uv run acr-map-generator build my_stage      # download data and run every step
-uv run acr-map-generator status my_stage     # what is built, what is out of date
-uv run acr-map-generator list                # all stages
+uv run acr-map-generator import-route --all rally.kml   # stage files from a KML/KMZ/GPX/GeoJSON route
+#   or copy an example into locations/ (examples/README.md), or: new <id> (a stage file from the template)
+uv run acr-map-generator list                     # all stages, by id: <location>_<stage>, e.g. rally_ss1
+uv run acr-map-generator validate rally_ss1       # check a stage file (fill in any TODOs: docs/stage-format.md)
+uv run acr-map-generator build rally_ss1          # download data and run every step
+uv run acr-map-generator status rally_ss1         # what is built, what is out of date
 ```
+
+Your stages live in `locations/` (one folder per location, one file per stage; git-ignored, so they stay yours):
+[locations/README.md](locations/README.md).
 
 ### The app
 
@@ -195,5 +197,5 @@ Your support helps keep this project alive. Sponsorships are greatly appreciated
 
 - Code and docs: MIT OR Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
 - `builder/`: ACR Extra Stages (cherrymcgerry), MIT OR Apache-2.0, under its own licence files in `builder/`.
-- Stage definitions in `stages/`: [CC BY-SA 4.0](stages/LICENSE).
+- Stage definitions (`locations/`, `examples/`): [CC BY-SA 4.0](locations/LICENSE).
 - Stages built with this tool also carry their source data licences. See [docs/licensing.md](docs/licensing.md).

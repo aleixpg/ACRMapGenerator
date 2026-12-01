@@ -11,7 +11,7 @@ Include what you found, the version (`pyproject.toml`), and how to reproduce it.
 
 ## Scope
 
-ACR Map Generator runs locally. It reads stage files from `stages/` and writes only under `data/<stage>/`.
+ACR Map Generator runs locally. It reads stage files from `locations/` and writes only there (the stage files you edit) and under `data/<stage>/`.
 It makes network requests only to the open-data services it uses (IGN Géoplateforme, the Overpass API), with a
 generic `User-Agent: acr-map-generator/0.1` and no personal data. It never reads or writes game files.
 

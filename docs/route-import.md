@@ -4,11 +4,12 @@
 pick coordinates by hand. How to draw the file (lines, placemark names) is on the wiki page
 [Route files](https://github.com/icq4ever/ACRMapGenerator/wiki/Route-files). The stage file it writes is described
 in [stage-format.md](stage-format.md), with an example from route file to stage file
-([`examples/fr_la_fauge/fr_la_fauge.kml`](../examples/fr_la_fauge/fr_la_fauge.kml), folder `SS1 Maurines` → [`examples/fr_la_fauge/stages/fr_la_fauge_ss1.toml`](../examples/fr_la_fauge/stages/fr_la_fauge_ss1.toml)).
+([`examples/fr_la_fauge/fr_la_fauge.kml`](../examples/fr_la_fauge/fr_la_fauge.kml), folder `SS1 Maurines` → [`examples/fr_la_fauge/ss1.toml`](../examples/fr_la_fauge/ss1.toml)).
+Stage files go in `locations/<location>/` ([locations/README.md](../locations/README.md)).
 
 ```
-uv run acr-map-generator import-route --all lozere.kml               # every stage of the file: stages/lozere_ss1.toml, ...
-uv run acr-map-generator import-route my_stage rally.kml --pick SS1    # one stage, into stages/my_stage.toml
+uv run acr-map-generator import-route --all lozere.kml               # every stage of the file: locations/lozere/ss1.toml, ...
+uv run acr-map-generator import-route lozere_ss1 lozere.kml --pick SS1  # one stage, into locations/lozere/ss1.toml
 uv run acr-map-generator import-route --all lozere.kml --dry-run     # print the stage files, write nothing
 uv run acr-map-generator build lozere_ss1 --to route                  # the route step re-checks the waypoints
 ```
@@ -22,11 +23,12 @@ stages):
 | a folder | stage | `SS1 Maurines`, `SS2 Col de ...` |
 | the line in the folder + its placemarks | route, timing, surfaces | `route`, `start`, `GravelFine` |
 
-`--all` imports every folder as `stages/<location>_<stage code>.toml` and fills in `[location]` of new stage files:
-the name from the file's document name (or `--location`), the id from that name (or `--prefix`), the country from
-the position where it can (France) or `--country`. A line without any placemark is taken for a liaison and skipped.
-Existing stage files keep their `[location]`, `[stage]` and the rest; only `[route]`, `[timing]` and `[source]` are
-replaced.
+`--all` imports every folder as `locations/<location>/<stage code>.toml` (stage id `<location>_<stage code>`) and,
+for a new location, writes its `location.toml`: the name from the file's document name (or `--location`), the id
+from that name (or `--prefix`), the country from the position where it can (France) or `--country`. A line without
+any placemark is taken for a liaison and skipped. An existing `location.toml` is kept, and existing stage files keep
+their `[stage]` and the rest; only `[route]`, `[timing]`, `[junctions]` and `[source]` are replaced. One stage
+(`import-route <id> <file>`) goes to the location folder its id starts with.
 
 ## Formats
 
@@ -123,7 +125,7 @@ styles are ignored. Files over 64 MB are refused.
      them. Each change is written with its reason, e.g. `note = "OSM: Chemin des Espagnols (highway=track), 0.00 km"`.
 7. **Stage file.** `[route]` (with its waypoints and surfaces), `[timing]` and `[source]` are replaced, together
    with the comments right above them. The `length_km` line and the rest of the file are kept. If
-   `stages/<id>.toml` doesn't exist it is made from the template: `[stage] name` and `title` and `[event] code`
+   the stage file doesn't exist it is made from the template: `[stage] name` and `title` and `[event] code`
    come from the line name; the working CRS is Lambert-93 in France and the UTM zone elsewhere (or `--crs`); the
    other TODOs are left for you.
 
@@ -176,7 +178,7 @@ The line only picks roads and the placemarks only mark positions on them. Neithe
 OSM road nodes (ODbL), road refs and points on the OSM route, and the road geometry comes from LiDAR. So a route
 file may come from any source, including one drawn on Google Maps, as long as you only use it here.
 
-Don't commit route files to `stages/` (CC BY-SA 4.0) unless you made them yourself or their source allows it
+Don't commit route files to `examples/` unless you made them yourself or their source allows it
 (e.g. your own GPS recording, or OSM-based routing output, which is ODbL). Google Maps data can't be
 redistributed. Put the page the route came from in `[[links]]`, as for any reference.
 

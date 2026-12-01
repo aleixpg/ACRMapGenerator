@@ -1,22 +1,15 @@
 # Stage file template (schema acrmg/stage, version 1; reference: docs/stage-format.md).
-# Make a stage with `acr-map-generator import-route <id> <route file>` (fills [route], [timing], [source] from a
+# A stage file is locations/<location>/<stage>.toml; its stage id is <location>_<stage> (e.g. locations/fr_la_fauge/
+# ss1.toml is fr_la_fauge_ss1), and the location's own location.toml beside it holds the menu location ([location]).
+# Make a stage with `acr-map-generator import-route --all <route file>` (fills [route], [timing], [source] from a
 # KML/KMZ/GPX/GeoJSON file) or `acr-map-generator new <id>`, fill in the TODOs, then run
 # `acr-map-generator validate <id>` and `acr-map-generator build <id>`.
-# The file name is the stage id: lowercase letters, digits, underscores.
-# Validation fails until the TODO values are replaced.
+# File and folder names: lowercase letters, digits, underscores. Validation fails until the TODO values are replaced.
 
 schema = "acrmg/stage"
 version = 1
 notes = ""                # free text about the real stage; never used for geometry
 
-# The menu location the stage is listed under (ACR DT_TracksLocations).
-[location]
-id = "fr_la_fauge"               # lowercase id, e.g. "lozere"; locations/<id>/ holds its logo and tile
-name = "FR La Fauge"             # menu name, e.g. "Lozère"
-country = "FR"          # ISO 3166-1 alpha-2, e.g. "FR"
-# surface = "Gravel"      # menu category: Gravel, Tarmac or Snow (default: the longer one along the stage)
-
-# The stage (ACR DT_Tracks / DT_TracksVariants).
 [stage]
 name = "Chambon"             # menu name: places only, no event trademarks, e.g. "Maurines"
 title = "SS3 Chambon"                # internal name, may mention the event

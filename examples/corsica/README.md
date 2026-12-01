@@ -1,0 +1,18 @@
+# Corsica: Tour de Corse 1998 SS8, Muracciole – Noceta
+
+| File | |
+|---|---|
+| [`location.toml`](location.toml) | the location: `corsica`, "Corsica", FR |
+| [`ss8.toml`](ss8.toml) | the stage `corsica_ss8`: Muracciole → Vezzani → Rospigliani → Noceta (D 343, D 243, D 43), 16.3 km timed, tarmac |
+
+The first stage built with ACR Map Generator and driven start to finish in the game (2026-11-15). Its waypoints were
+placed by hand at OSM road nodes, before route files: there is no route file, and no start, stop or surface
+placemarks (the start goes to the first straight, level spot). Its Stage IR id is `corsica_muracciole_noceta`.
+
+To use it, copy this folder to `locations/corsica/` ([examples/README.md](../README.md#using-one)), then
+`uv run acr-map-generator build corsica_ss8`.
+
+## Licence
+
+The stage file is CC BY-SA 4.0, as all stage definitions ([locations/LICENSE](../../locations/LICENSE)). Its waypoints
+are OpenStreetMap road nodes (© OpenStreetMap contributors, ODbL); the built stage carries IGN data (Etalab 2.0).

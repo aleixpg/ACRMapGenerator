@@ -24,7 +24,7 @@ IMAGE_DIRS = (  # images allowed only here
     "assets/",
     "docs/media/",
     "locations/",
-    "stages/",
+    "examples/",
     "builder/docs/media/",
     "src/acr_map_generator/gui/web/vendor/",
 )

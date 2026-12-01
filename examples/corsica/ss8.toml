@@ -8,11 +8,6 @@ Ours (centreline, 2026-11-15): 16.55 km of road; elevation 544..910 m; road widt
 point the start is moved to the first straight, level spot (0.21 km), so the timed length is 16.34 km.
 """
 
-[location]
-id = "corsica"
-name = "Corsica"
-country = "FR"
-
 [stage]
 name = "Muracciole – Noceta"
 title = "TdC 1998 SS8 – Muracciole → Noceta"
