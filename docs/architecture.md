@@ -90,9 +90,12 @@ To add a provider:
 3. A new kind goes into `registry.KINDS` first.
 
 A stage can pin a provider per kind in `[terrain] sources = {terrain = "..."}`; otherwise the first
-registered provider that covers the area is used. Nothing outside `sources/` names a provider or a country: the
-working CRS of a new stage is the CRS of the terrain provider at its start (`registry.native_crs`, Lambert-93 in
-France), else the UTM zone, and its country comes from the providers' envelopes (`registry.country_at`).
+registered provider that covers the area is used. Nothing outside `sources/` names a provider or a country.
+The working CRS of a stage (`core/crs.py`, `stage_crs`) is the official CRS of its location's country
+(`NATIONAL_CRS`, e.g. Lambert-93 in France, TM35FIN in Finland), so national data is used as it comes and a
+national provider added later serves stages made before it; else the CRS of the terrain provider at its start;
+else the UTM zone. A new stage's country, when not given, comes from the providers' envelopes
+(`registry.country_at`).
 Canopy, point cloud, surface and imagery are optional steps: where no provider covers the stage they are skipped
 and the steps after them fall back (no canopy: side roads trimmed by sight; no point cloud: the centre line from
 the DTM alone; no imagery: no ground bake). Terrain and roads are required.

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .area import Area
+from .crs import utm_crs
 
 KINDS = ("terrain", "roads", "imagery", "canopy", "pointcloud")
 
@@ -28,8 +29,8 @@ class SourceInfo:
     licence: str
     attribution: str  # text that must accompany derived content
     url: str = ""
-    # Where the provider serves data. Empty / None: anywhere (e.g. OSM). These also give the defaults for a new
-    # stage at a point: the working CRS (native_crs) and the country (country_at); see docs/architecture.md.
+    # Where the provider serves data. Empty / None: anywhere (e.g. OSM). These also give a new stage's country
+    # (country_at) and, where the country has no entry in crs.NATIONAL_CRS, its working CRS (native_crs).
     country: str = ""  # ISO 3166-1 alpha-2, e.g. "FR"
     envelope: tuple[float, float, float, float] | None = None  # WGS84 (west, south, east, north)
     crs: str = ""  # the only working CRS the provider serves, e.g. "EPSG:2154"; empty: any
@@ -110,15 +111,9 @@ def select(kind: str, area: Area, provider_id: str | None = None) -> Provider:
     raise LookupError(f"no {kind} provider covers area {area.name!r}")
 
 
-def utm_crs(lon: float, lat: float) -> str:
-    """WGS84 / UTM zone of a point (EPSG:326xx north, 327xx south)."""
-    zone = min(int((lon + 180) // 6) + 1, 60)
-    return f"EPSG:{(32600 if lat >= 0 else 32700) + zone}"
-
-
 def native_crs(lon: float, lat: float) -> str:
-    """Working CRS for a new stage at a point: the CRS of the first terrain provider there that needs one (IGN in
-    France: Lambert-93), otherwise the UTM zone."""
+    """The CRS of the first terrain provider at a point that needs one (IGN in France: Lambert-93), otherwise the
+    UTM zone. A stage's working CRS comes from crs.stage_crs, which tries the country's official CRS first."""
     for p in providers("terrain"):
         if p.info.crs and p.info.contains(lon, lat):
             return p.info.crs

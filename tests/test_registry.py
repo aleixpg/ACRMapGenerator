@@ -1,6 +1,6 @@
 """Provider registry: where providers serve data, and the defaults a new stage takes from that."""
 
-from acr_map_generator.core import registry
+from acr_map_generator.core import crs, registry
 from acr_map_generator.core.area import Area
 
 
@@ -8,7 +8,7 @@ def test_native_crs_from_the_provider_else_utm():
     assert registry.native_crs(9.0, 42.0) == "EPSG:2154"  # Corsica: IGN LiDAR HD, Lambert-93
     assert registry.native_crs(25.7, 62.2) == "EPSG:32635"  # Finland: no provider with a CRS, UTM 35N
     assert registry.native_crs(174.8, -41.3) == "EPSG:32760"  # New Zealand: UTM 60S
-    assert registry.utm_crs(180.0, 0.0) == "EPSG:32660"
+    assert crs.utm_crs(180.0, 0.0) == "EPSG:32660"
 
 
 def test_country_only_where_a_national_provider_is():
