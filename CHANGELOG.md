@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The app runs on Linux: `--extra gui` installs pywebview's Qt backend there (Qt WebEngine, from wheels), and
+  closing with a build running or edits not saved asks first, as on Windows (a Qt message box; was: closed at once).
+  Not on Linux yet: the co-driver's voice in step 3's Drive (Windows speech only).
+
 ## [0.2.0] - 2026-12-01
 
 ### Added

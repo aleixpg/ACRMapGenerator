@@ -37,6 +37,7 @@ acr-map-generator-gui = "acr_map_generator.gui.app:main"
 [project.optional-dependencies]
 gui = [
     "pywebview>=6.2.1",
+    "pywebview[qt]>=6.2.1; sys_platform == 'linux'",  # Linux: Qt WebEngine (wheels; GTK needs system builds)
 ]
 
 [build-system]

@@ -33,6 +33,8 @@
 ## 준비물
 
 - [uv](https://docs.astral.sh/uv/): 처음 실행할 때 Python 3.12와 필요한 패키지를 설치합니다.
+- 앱은 Windows와 Linux에서 돌아갑니다(Linux에서는 `--extra gui`가 Qt WebEngine을 설치합니다. Drive의 코드라이버
+  음성은 아직 Windows에서만 나옵니다).
 - ACR로 빌드하려면(빌더): Windows, 본인이 가진 Assetto Corsa Rally, [.NET 10 SDK](https://dotnet.microsoft.com/),
   [PowerShell 7](https://github.com/PowerShell/PowerShell), [Rust](https://rustup.rs/)(retoc과 매핑 도구용), git.
   빌더의 작업 폴더는 게임과 같은 드라이브에 있어야 합니다(아래 참고).

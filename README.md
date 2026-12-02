@@ -34,6 +34,8 @@ This project is developed with the help of AI coding assistants. Every change is
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/) (installs Python 3.12 and the dependencies on first run)
+- The app runs on Windows and Linux (on Linux, `--extra gui` brings Qt WebEngine; the co-driver's voice in Drive is
+  Windows only for now)
 - To build into ACR (builder): Windows, your own copy of Assetto Corsa Rally, [.NET 10 SDK](https://dotnet.microsoft.com/),
   [PowerShell 7](https://github.com/PowerShell/PowerShell), [Rust](https://rustup.rs/) (for retoc and the mappings
   tool) and git. The builder's work folder must be on the game's drive (see below).
