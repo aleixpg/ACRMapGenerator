@@ -73,3 +73,20 @@ def test_route_import_default():
     assert default_crs(25.7, 62.2, "FI") == "EPSG:3067"
     assert default_crs(3.1, 44.9, "FR") == "EPSG:2154"
     assert default_crs(3.1, 44.9) == "EPSG:2154"
+
+
+@pytest.mark.parametrize("doc", ["glossary.md", "glossary.ko.md"])
+def test_glossary_table_follows_the_code(doc):
+    """docs/glossary*.md list the same countries and EPSG codes as NATIONAL_CRS."""
+    import re
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "docs" / doc).read_text(encoding="utf-8")
+    rows = re.findall(r"^\| [^|]*\(([A-Z]{2})\) \| [^|]* \| ([\d, ]+) \|", text, re.MULTILINE)
+    listed = {c: [f"EPSG:{n.strip()}" for n in codes.split(",")] for c, codes in rows}
+    assert set(listed) == set(crs.NATIONAL_CRS)
+    for country, entry in crs.NATIONAL_CRS.items():
+        if entry == crs.ETRS89_UTM:
+            assert all(code.startswith("EPSG:258") for code in listed[country]), country
+        else:
+            assert listed[country] == [entry], country
