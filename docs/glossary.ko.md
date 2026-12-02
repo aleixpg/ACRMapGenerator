@@ -114,7 +114,7 @@ EPSG가 여러 개인 나라는 ETRS89 / UTM을 공식으로 쓰는 나라로, �
 : DSM에서 DTM을 뺀 값, 즉 식생이 땅에서 얼마나 높이 서 있는지를 말한다. ACRMG는 이것으로 숲속 도로와 트인 도로를 구분한다. 숲속에서는 DTM의 신뢰성이 낮기 때문이다(`canopy` 레이어, IGN은 MNH라고 부름).
 
 **래스터, GeoTIFF**
-: 래스터는 값(높이, 색)의 격자이다. GeoTIFF는 픽셀에 그런 값을 담고 헤더에 CRS와 위치를 적어 둔 이미지 파일이다. ACRMG는 DTM, 수목고, 반사 세기 타일을 GeoTIFF로 캐시한다.
+: 래스터는 값(높이, 색)의 격자이다. GeoTIFF는 헤더에 CRS와 위치를 적어 둔 이미지 파일로, 높이는 숫자 타입으로 픽셀에 담긴다. ACRMG는 DTM, 수목고, 반사 세기 타일을 GeoTIFF로 캐시한다.
 
 **항공사진 (정사영상, orthophoto)**
 : 지도와 정확히 겹치도록 보정한 항공사진. ACRMG는 지면 색으로 구워 넣는다(`imagery` 레이어, 프랑스는 IGN BD ORTHO).
@@ -129,7 +129,7 @@ EPSG가 여러 개인 나라는 ETRS89 / UTM을 공식으로 쓰는 나라로, �
 
 **Provider**
 : 한 데이터 종류의 출처 하나. 보통 한 나라의 공공 데이터 서비스이다. 예: `ign_lidarhd`(지형, 프랑스),
-  `overpass`(도로, 전 세계). 자기 나라, 범위, CRS, 라이선스를 선언하고(`SourceInfo`), 스테이지는 자기를 지원하는 첫 provider를 쓴다. [architecture.md](architecture.md#data-kinds-and-providers) 참고.
+  `overpass`(도로, 전 세계). 자기 나라, 범위, CRS, 라이선스를 선언하고(`SourceInfo`), 스테이지 빌드는 그 스테이지를 지원하는 첫 provider를 사용한다. [architecture.md](architecture.md#data-kinds-and-providers) 참고.
 
 **Fallback**
 : 그 나라에 어떤 데이터 종류의 provider가 없을 때 대신 쓰는 전 세계 데이터(계획, #38). 받을 때 스테이지의 작업 CRS로 변환한다.
