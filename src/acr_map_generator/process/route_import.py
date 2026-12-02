@@ -105,11 +105,8 @@ def _cumlen(xy: np.ndarray) -> np.ndarray:
 
 
 def default_crs(lon: float, lat: float) -> str:
-    """Lambert-93 for France and Corsica (the IGN providers), otherwise the UTM zone."""
-    if -5.5 <= lon <= 10.0 and 41.0 <= lat <= 51.5:
-        return "EPSG:2154"
-    zone = int((lon + 180) // 6) + 1
-    return f"EPSG:{(32600 if lat >= 0 else 32700) + zone}"
+    """Working CRS for a new stage: the one the terrain provider there needs (France: Lambert-93), else UTM."""
+    return registry.native_crs(lon, lat)
 
 
 # --- matching ---
@@ -966,7 +963,7 @@ def analyse_route(
             raise RouteImportError(f"{stage_id}: the line needs at least two points")
         trace.coords = [(float(lon), float(lat)) for lon, lat in coords]
     lon0, lat0 = trace.coords[0]
-    crs = crs or (default_crs(lon0, lat0) if created else raw.get("terrain", {}).get("crs", "EPSG:2154"))
+    crs = crs or (default_crs(lon0, lat0) if created else raw.get("terrain", {}).get("crs") or default_crs(lon0, lat0))
     t = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
     inv = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
     xy = np.array([t.transform(lon, lat) for lon, lat in trace.coords])
@@ -1331,8 +1328,8 @@ def slug(text: str) -> str:
 
 
 def country_at(lon: float, lat: float) -> str | None:
-    """ISO country for a point where we can tell cheaply (France: the IGN providers' area), else None."""
-    return "FR" if default_crs(lon, lat) == "EPSG:2154" else None
+    """ISO country for a point where we can tell cheaply (a national provider's envelope), else None."""
+    return registry.country_at(lon, lat)
 
 
 @dataclass

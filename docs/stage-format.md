@@ -343,7 +343,7 @@ of each road that leaves the route; paths and bridleways found but off).
 
 | Table | |
 |---|---|
-| `[terrain]` | `crs` (working CRS, metres), `resolution` (DTM cell size), `margin` (fetch area around the waypoints), `sources` (provider per data kind) |
+| `[terrain]` | `crs` (working CRS, metres; default: the terrain provider's at the first waypoint, else the UTM zone), `resolution` (DTM cell size), `margin` (fetch area around the waypoints), `sources` (provider per data kind) |
 | `[[links]]` | `title`, `url`: reference pages about the real stage, carried into the exports, never fetched |
 | `[export.package]` | optional, off unless present: the stage package for the Blender viewer. `id`, `road_width` (fallback) |
 | `[export.stage_ir]` | `id`, `surfaces` (mesh material → surface code overrides), `[[variants]]` (`full`, sections, `fit_host`) |

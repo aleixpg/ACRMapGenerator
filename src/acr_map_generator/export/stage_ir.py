@@ -61,6 +61,19 @@ DEFAULT_SURFACES = mesh_codes()  # terrain-mesh material -> IR surface code (cor
 CODE_TO_PM = code_materials()  # IR surface code -> ACR physical material
 
 
+def _source(area, what: str, kinds: tuple[str, ...]) -> str:
+    """The IR "source" text, e.g. "acr-map-generator vista (<provider> at <res> m + ...)", from the manifest layers."""
+    layers = manifest.load(area)["layers"]
+    parts = []
+    for k in kinds:
+        layer = layers.get(k) or {}
+        if "title" in layer:
+            res = layer.get("resolution_m")
+            parts.append(layer["title"] + (f" at {res:g} m" if res else ""))
+    parts = list(dict.fromkeys(parts))
+    return f"acr-map-generator {what}" + (f" ({' + '.join(parts)})" if parts else "")
+
+
 def _to_ir(v: np.ndarray) -> np.ndarray:
     """Stage frame (X east, Y south, Z up) -> IR (x east, y up, z south)."""
     return v[..., [0, 2, 1]]
@@ -331,7 +344,7 @@ def export_stage_ir(
                 "file": "render/vista.glb",
                 "kind": "vista",
                 "materials": None,
-                "source": "acr-map-generator vista (IGN LiDAR HD 25 m + base DTM)",
+                "source": _source(area, "vista", ("terrain_vista", "terrain")),
                 "nodes": 1,
                 "corridor_m": None,
                 "triangles": int(len(vtri)),
@@ -404,7 +417,7 @@ def export_stage_ir(
         },
         "collision": {
             "file": "collision.glb",
-            "source": "acr-map-generator terrain mesh (IGN LiDAR HD)",
+            "source": _source(area, "terrain mesh", ("terrain", "terrain_fine")),
             "corridor_m": CORRIDOR,
             "triangles": tri_total,
             "bounds": {"min": pos.min(axis=0).round(3).tolist(), "max": pos.max(axis=0).round(3).tolist()},

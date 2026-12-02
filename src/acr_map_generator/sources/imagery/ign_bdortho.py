@@ -7,13 +7,9 @@ Used as ground colour for the stage (export/ground_bake.py). The imagery is fetc
 from __future__ import annotations
 
 import time
-import warnings
 from pathlib import Path
 
-import numpy as np
 import requests
-from rasterio.errors import NotGeoreferencedWarning
-from rasterio.io import MemoryFile
 
 from ...core.area import Area
 from ...core.registry import USER_AGENT, SourceInfo, register
@@ -36,11 +32,13 @@ class IgnBdOrtho:
         licence="Etalab Licence Ouverte 2.0",
         attribution="© IGN – BD ORTHO (Etalab 2.0)",
         url="https://geoservices.ign.fr/bdortho",
+        country="FR",
+        envelope=ENVELOPE,
+        crs=CRS,
     )
 
     def covers(self, area: Area) -> bool:
-        w, s, e, n = ENVELOPE
-        return area.crs == CRS and w <= area.west and area.east <= e and s <= area.south and area.north <= n
+        return self.info.covers(area)
 
     def fetch(self, area: Area, out_dir: Path) -> Path:
         raise NotImplementedError("imagery is fetched per tile around the route: see process/imagery.py")
@@ -69,14 +67,6 @@ class IgnBdOrtho:
                 return r.content
             time.sleep(2 * (attempt + 1))
         raise RuntimeError(f"WMS request failed ({r.status_code if r else '-'}): {r.text[:300] if r else ''}")
-
-
-def read_rgb(jpeg: bytes) -> np.ndarray:
-    """H x W x 3 uint8 from JPEG bytes."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", NotGeoreferencedWarning)  # a plain JPEG: the tile's bounds are known
-        with MemoryFile(jpeg) as mf, mf.open() as src:
-            return np.moveaxis(src.read([1, 2, 3]), 0, -1).copy()
 
 
 register(IgnBdOrtho())

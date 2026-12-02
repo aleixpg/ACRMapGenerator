@@ -123,7 +123,7 @@ def _aerial(crs: str, bbox: tuple[float, float, float, float], px: int = 2000):
     try:
         from .core import registry
         from .core.area import Area
-        from .sources.imagery.ign_bdortho import read_rgb
+        from .core.image import read_rgb
 
         inv = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
         x0, y0, x1, y1 = bbox

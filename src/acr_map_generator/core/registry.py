@@ -28,6 +28,26 @@ class SourceInfo:
     licence: str
     attribution: str  # text that must accompany derived content
     url: str = ""
+    # Where the provider serves data. Empty / None: anywhere (e.g. OSM). These also give the defaults for a new
+    # stage at a point: the working CRS (native_crs) and the country (country_at); see docs/architecture.md.
+    country: str = ""  # ISO 3166-1 alpha-2, e.g. "FR"
+    envelope: tuple[float, float, float, float] | None = None  # WGS84 (west, south, east, north)
+    crs: str = ""  # the only working CRS the provider serves, e.g. "EPSG:2154"; empty: any
+
+    def contains(self, lon: float, lat: float) -> bool:
+        if self.envelope is None:
+            return True
+        w, s, e, n = self.envelope
+        return w <= lon <= e and s <= lat <= n
+
+    def covers(self, area: Area) -> bool:
+        """Envelope and CRS check, the usual `covers()` of a national provider."""
+        if self.crs and area.crs != self.crs:
+            return False
+        if self.envelope is None:
+            return True
+        w, s, e, n = self.envelope
+        return w <= area.west and area.east <= e and s <= area.south and area.north <= n
 
 
 class Provider(Protocol):
@@ -88,3 +108,32 @@ def select(kind: str, area: Area, provider_id: str | None = None) -> Provider:
         if p.covers(area):
             return p
     raise LookupError(f"no {kind} provider covers area {area.name!r}")
+
+
+def utm_crs(lon: float, lat: float) -> str:
+    """WGS84 / UTM zone of a point (EPSG:326xx north, 327xx south)."""
+    zone = min(int((lon + 180) // 6) + 1, 60)
+    return f"EPSG:{(32600 if lat >= 0 else 32700) + zone}"
+
+
+def native_crs(lon: float, lat: float) -> str:
+    """Working CRS for a new stage at a point: the CRS of the first terrain provider there that needs one (IGN in
+    France: Lambert-93), otherwise the UTM zone."""
+    for p in providers("terrain"):
+        if p.info.crs and p.info.contains(lon, lat):
+            return p.info.crs
+    return utm_crs(lon, lat)
+
+
+def country_at(lon: float, lat: float) -> str | None:
+    """ISO country of a point where a national provider covers it, else None (no geocoding, no network)."""
+    for p in providers():
+        if p.info.country and p.info.envelope is not None and p.info.contains(lon, lat):
+            return p.info.country
+    return None
+
+
+def module_file(provider: Provider) -> str:
+    """The provider's source file relative to the package, e.g. "sources/terrain/ign_lidarhd.py"."""
+    mod = type(provider).__module__.split(".", 1)[1]
+    return mod.replace(".", "/") + ".py"

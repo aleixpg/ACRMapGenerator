@@ -1,7 +1,8 @@
 # Data sources
 
 Survey of open data for real-world rally stages, and the decisions behind what this tool uses.
-Currently implemented: IGN LiDAR HD (terrain, France) and OpenStreetMap (route finding).
+Currently implemented: IGN LiDAR HD (terrain, canopy height, point cloud) and BD ORTHO (aerial imagery) in France,
+and OpenStreetMap (roads) everywhere. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerator/issues/38).
 
 ## Why not Street View / Naver / Kakao Roadview
 

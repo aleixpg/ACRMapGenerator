@@ -288,7 +288,8 @@ class JunctionsConfig(_Strict):
 
 
 class TerrainConfig(_Strict):
-    crs: str = Field(default="EPSG:2154", pattern=r"^EPSG:\d+$")
+    # Working CRS in metres. None: the terrain provider's at the first waypoint (France: EPSG:2154), else UTM.
+    crs: str | None = Field(default=None, pattern=r"^EPSG:\d+$")
     resolution: float = Field(default=1.0, gt=0)  # base DTM cell size (m)
     margin: float = Field(default=1000.0, ge=0)  # m around the waypoints for the fetch area
     sources: dict[str, str] = {}  # pin a provider per data kind, e.g. {terrain = "ign_lidarhd"}
@@ -781,6 +782,11 @@ def load_stage(name: str) -> Stage:
         except ValidationError as e:
             raise StageError(f"{side_path}: {e}") from None
     t = cfg.terrain
+    if t.crs is None:
+        from . import registry
+
+        w0 = cfg.route.waypoints[0]
+        t = t.model_copy(update={"crs": registry.native_crs(w0.lon, w0.lat)})
     # Envelope in the projected CRS (metres), expanded by the margin, then back to WGS84.
     fwd = Transformer.from_crs("EPSG:4326", t.crs, always_xy=True)
     inv = Transformer.from_crs(t.crs, "EPSG:4326", always_xy=True)

@@ -40,7 +40,9 @@ class Step:
     params: Callable[[Stage], dict]  # what shapes the output (besides deps and code)
     run: Callable[[Stage], object]
     outputs: Callable[[Stage], list[Path | None]]  # must all exist for the step to count as done
-    code: tuple[str, ...] = ()  # source files (relative to the package) whose changes invalidate the step
+    # Source files (relative to the package) whose changes invalidate the step. "{kind}": the module of the provider
+    # selected for that kind, e.g. "{pointcloud}" -> "sources/pointcloud/ign_lidarhd_copc.py".
+    code: tuple[str, ...] = ()
     doc: str = ""
     optional: Callable[[Stage], bool] = field(default=lambda st: True)  # False: step does not apply to this stage
 
@@ -329,7 +331,7 @@ STEPS: list[Step] = [
         _pointcloud_params,
         _pointcloud,
         _layer("pointcloud"),
-        code=("process/pointcloud.py", "sources/pointcloud/ign_lidarhd_copc.py", "process/junctions.py"),
+        code=("process/pointcloud.py", "{pointcloud}", "process/junctions.py"),
         doc="LiDAR ground intensity along the route (where the road shows)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
     ),
@@ -395,6 +397,7 @@ STEPS: list[Step] = [
             "export/gltf.py",
             "export/vista.py",
             "export/ground_bake.py",
+            "core/image.py",
             "export/dds.py",
             "process/imagery.py",
             "core/raster.py",
@@ -423,10 +426,25 @@ def _code_hash(files: tuple[str, ...]) -> str:
     return h.hexdigest()[:16]
 
 
+def _code_files(st: Stage, step: Step) -> tuple[str, ...]:
+    """step.code with each "{kind}" replaced by the selected provider's module (dropped when none covers the stage)."""
+    out = []
+    for f in step.code:
+        if f.startswith("{") and f.endswith("}"):
+            try:
+                f = registry.module_file(registry.select(f[1:-1], st.area))
+            except LookupError:
+                continue
+        out.append(f)
+    return tuple(out)
+
+
 def _fingerprint(st: Stage, step: Step, recorded: dict) -> str:
     deps = {d: (recorded.get(d) or {}).get("fingerprint") for d in step.deps if BY_NAME[d].optional(st)}
     blob = json.dumps(
-        {"params": step.params(st), "deps": deps, "code": _code_hash(step.code)}, sort_keys=True, default=str
+        {"params": step.params(st), "deps": deps, "code": _code_hash(_code_files(st, step))},
+        sort_keys=True,
+        default=str,
     )
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
