@@ -128,7 +128,7 @@ function renderBuilt(v, fit) {
     $("build-meta").append(
       el("div", {
         className: "notice",
-        textContent: "The line or its placemarks changed since the last build: Update builds from them. The map shows the last build; the blue dashed line is the line now.",
+        textContent: "The line or its placemarks changed since the last build: Update builds from them. The line on the map is the line now; the road edges, widths and the Stage IR are from the last build.",
       })
     );
   }
@@ -388,6 +388,7 @@ function drawBuilt(v) {
     build.layer.clearLayers();
     build.cursor = null;
     drawIr(build.ir);
+    if (lineNow(v)) drawRoad(v, build.layer, false); // the line now, over the Stage IR made from an older one
     if (v.built) drawProfile(v);
     return;
   }
@@ -928,7 +929,7 @@ function viewNote(v) {
   }[build.show];
   const parts = [what];
   if (!v.ir_current) {
-    parts.push(build.show === "ir" ? "It is older than the current centre line: Update to remake it." : "The Stage IR was made from an older line: Update to remake it.");
+    parts.push(build.show === "ir" ? "It was made from an older line (the line now is drawn over it): Update to remake it." : "The Stage IR was made from an older line: Update to remake it.");
   }
   box.textContent = parts.join(" ");
   box.classList.toggle("warn", !v.ir_current);
@@ -1549,18 +1550,18 @@ function lineNow(v) {
 // --- the road: the stage's line as it is now, coloured by surface (its placemarks, as in step 1), and its edges at the
 // last build's LiDAR width (faded when the line changed since) ---
 build.road = { group: null, v: null };
-function drawRoad(v, host) {
-  build.road = { group: L.layerGroup().addTo(host), v };
+function drawRoad(v, host, edges = true) {
+  build.road = { group: L.layerGroup().addTo(host), v, edges };
   fillRoad();
 }
 function fillRoad() {
-  const { group: g, v } = build.road;
+  const { group: g, v, edges } = build.road;
   if (!g) return;
   g.clearLayers();
   const o = state.stage;
   if (!o || !v || !v.built || build.pinEdit) return;
   const stale = !!lineNow(v);
-  for (const side of roadEdges(v.line)) {
+  for (const side of edges ? roadEdges(v.line) : []) {
     L.polyline(side, { color: "#1d2228", weight: 3, opacity: stale ? 0.2 : 0.5, interactive: false }).addTo(g);
     L.polyline(side, { color: "#ffffff", weight: 1.2, opacity: stale ? 0.45 : 1, interactive: false }).addTo(g);
   }
