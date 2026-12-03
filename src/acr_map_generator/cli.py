@@ -1,6 +1,6 @@
 """Command line.
 
-acr-map-generator new <id> [--location L]   create locations/<location>/<stage>.toml from the template
+acr-map-generator new <id> [--location L]   create <location>/<stage>/<stage>.toml from the template
 acr-map-generator import-route <id> <file> [--pick CODE | --points] [--reverse] [--surface S] [--gravel G] [--dry-run]
 acr-map-generator import-route --all <file> [--location NAME] [--prefix ID]   every stage (folder) of a file
                                              route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file
@@ -89,8 +89,9 @@ def cmd_validate(args: argparse.Namespace) -> None:
     print(
         f"{st.name}: OK - {c.stage.name} ({c.location.name}, {c.location.country}), {len(c.route.waypoints)} waypoints, roads {c.route.roads or '-'}"
     )
-    if c.location.id != st.path.parent.name:
-        print(f"  note: the location id {c.location.id!r} is not its folder's name {st.path.parent.name!r}")
+    folder = st.path.parent.parent.name  # the project's
+    if c.location.id != folder:
+        print(f"  note: the location id {c.location.id!r} is not its project folder's name {folder!r}")
     print(f"  area {a.west:.4f},{a.south:.4f} .. {a.east:.4f},{a.north:.4f} ({a.crs}, {a.resolution} m)")
     for kind in registry.KINDS:
         try:
@@ -197,7 +198,7 @@ def main() -> None:
     sub = ap.add_subparsers(dest="command", required=True)
     steps = [s.name for s in pipeline.STEPS]
 
-    p = sub.add_parser("new", help="create locations/<location>/<stage>.toml from the template")
+    p = sub.add_parser("new", help="create <location>/<stage>/<stage>.toml from the template")
     p.add_argument("stage", help="stage id: <location>_<stage>, e.g. la_fauge_ss4")
     p.add_argument("--location", help="the location (folder) when the id alone does not tell it")
     p.set_defaults(func=cmd_new)
@@ -278,7 +279,7 @@ def main() -> None:
 
     p = sub.add_parser(
         "tts-voice",
-        help="fetch Piper voices for the co-driver in the app's 3D drive on Linux (into data/tts/)",
+        help="fetch Piper voices for the co-driver in the app's 3D drive on Linux (into tts/ in the app data folder)",
     )
     p.add_argument(
         "voices",
@@ -293,4 +294,13 @@ def main() -> None:
     p.set_defaults(func=cmd_sources)
 
     args = ap.parse_args()
+    migrate_old_work()
     args.func(args)
+
+
+def migrate_old_work() -> None:
+    """0.2.0 work in the source tree (locations/, data/, out/, local/) moved into projects, once (core/migrate.py)."""
+    from .core import migrate
+
+    if migrate.needed():
+        migrate.migrate_all()

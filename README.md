@@ -44,26 +44,26 @@ This project is developed with the help of AI coding assistants. Every change is
 
 ```
 uv run acr-map-generator import-route --all rally.kml   # stage files from a KML/KMZ/GPX/GeoJSON route
-#   or copy an example into locations/ (examples/README.md), or: new <id> (a stage file from the template)
+#   or copy an example into the projects folder (examples/README.md), or: new <id> (a stage file from the template)
 uv run acr-map-generator list                     # all stages, by id: <location>_<stage>, e.g. rally_ss1
 uv run acr-map-generator validate rally_ss1       # check a stage file (fill in any TODOs: docs/stage-format.md)
 uv run acr-map-generator build rally_ss1          # download data and run every step
 uv run acr-map-generator status rally_ss1         # what is built, what is out of date
 ```
 
-Your stages live in `locations/` (one folder per location, one file per stage; git-ignored, so they stay yours):
-[locations/README.md](locations/README.md).
+Your stages live in projects, one folder per location, in the projects folder (by default `ACR Map Generator` in
+your user folder; outside the source tree, so they stay yours): [docs/projects.md](docs/projects.md).
 
 ### The app
 
 A window instead of the command line (work in progress): `uv run --extra gui acr-map-generator-gui [rally.kml]`.
-It works on all the stages of a route file, in three steps (to try it: `examples/la_fauge/la_fauge.kml`, three stages
-in France, see [examples/](examples/README.md)):
+It works on a project, all the stages of a location, in three steps (to try it: the project `examples/la_fauge/`, three
+stages in France, see [examples/](examples/README.md)):
 
-1. **Route.** Open a route file (KML, KMZ, GPX, GeoJSON) as a folder tree and a map of its stages, or draw stages on
-   the map (clicks joined along the roads). Set start, splits, finish, stop, surface changes and side roads over
-   OpenStreetMap or IGN aerial imagery. The file opened is only read: Save writes `locations/<location>/<location>.acrmg.kml`, beside the stage files,
-   and opening the route file again opens that one.
+1. **Route.** Make a new project and draw its stages on the map (clicks joined along the roads), or import a route
+   file (KML, KMZ, GPX, GeoJSON) as a new project, or open one. Set start, splits, finish, stop, surface changes and
+   side roads over OpenStreetMap or IGN aerial imagery. Save writes the route file and the stage files into the
+   project; an imported file is only read.
    Export KML writes a clean map to share (each stage's centre line with its start, finish and stop).
 2. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
    The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
@@ -74,7 +74,7 @@ in France, see [examples/](examples/README.md)):
 
 In step 3, Drive runs the stage in 3D with the calls ahead and a co-driver reading them: a Windows voice (on Linux a
 [Piper](https://github.com/OHF-Voice/piper1-gpl) voice, fetched with `tts-voice`), or the game's own co-driver once
-extracted from your install (needs the .NET SDK; the recordings stay on your machine, in `data/codriver/`):
+extracted from your install (needs the .NET SDK; the recordings stay on your machine, in the app data folder's `codriver/`):
 
 ```
 uv run acr-map-generator codriver-voice            # the English co-drivers; --list shows every voice in the bank
@@ -90,7 +90,7 @@ the build can also make a stage package (optional: add `[export.package]` with a
 in [Blender](https://www.blender.org/), with a drive-through camera (Space to play):
 
 ```
-blender --python scripts/blender_view_package.py -- data/<stage>/package/<package id>
+blender --python scripts/blender_view_package.py -- <project>/<stage>/build/package/<package id>
 ```
 
 ## Building into ACR
@@ -132,15 +132,15 @@ other producers") and [docs/stage-ir.md](docs/stage-ir.md#building-with-acr-extr
 
 ## Where things are
 
-Three folders, none of them versioned:
+Everything about a location is in its project folder ([docs/projects.md](docs/projects.md)), none of it versioned:
 
-| Folder | What | |
+| Path | What | |
 |---|---|---|
-| `locations/<location>/` | **what you make**: the route file the app saves (`<location>.acrmg.kml`), `location.toml`, a `<stage>.toml` per stage, its pacenote edits | small; keep it, share it ([locations/README.md](locations/README.md)) |
-| `out/<location>/stage_ir/<IR id>/` | **the results**: each stage's **Stage IR** for the builder (`stage.json`, `collision.glb`, `render/`) | about 60 MB a stage; the build makes it again |
-| `data/<stage>/` | **the cache**: what the build downloads and computes on the way | hundreds of MB a stage; can be deleted, at the cost of downloading again |
+| `<location>.acrmg`, `<location>.acrmg.kml`, `<stage>/<stage>.toml` | **what you make**: the project file, the route file, a stage file per stage, its pacenote edits | small; keep it, share it |
+| `<stage>/stage_ir/<IR id>/` | **the results**: each stage's **Stage IR** for the builder (`stage.json`, `collision.glb`, `render/`) | about 60 MB a stage; the build makes it again |
+| `<stage>/build/` | **the cache**: what the build downloads and computes on the way | hundreds of MB a stage; can be deleted, at the cost of downloading again |
 
-In `data/<stage>/`:
+In `<stage>/build/`:
 
 | Path | What |
 |---|---|
@@ -172,6 +172,7 @@ this; it is a request.
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md): code layout, pipeline, adding data sources, stage files, conventions
+- [docs/projects.md](docs/projects.md): projects, the projects folder, moving a project, 0.2.0 work moved in
 - [docs/stage-format.md](docs/stage-format.md): the stage file (`acrmg/stage`), modelled on ACR's tables
 - [docs/route-import.md](docs/route-import.md): a stage's route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file
 - [docs/how-it-works.md](docs/how-it-works.md): centreline, road width and profile, bridges, terrain mesh, vista

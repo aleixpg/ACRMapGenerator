@@ -4,12 +4,12 @@
 pick coordinates by hand. How to draw the file (lines, placemark names) is on the wiki page
 [Route files](https://github.com/icq4ever/ACRMapGenerator/wiki/Route-files). The stage file it writes is described
 in [stage-format.md](stage-format.md), with an example from route file to stage file
-([`examples/la_fauge/la_fauge.kml`](../examples/la_fauge/la_fauge.kml), folder `SS1` (description `Maurines`) → [`examples/la_fauge/ss1.toml`](../examples/la_fauge/ss1.toml)).
-Stage files go in `locations/<location>/` ([locations/README.md](../locations/README.md)).
+([`examples/la_fauge/la_fauge.acrmg.kml`](../examples/la_fauge/la_fauge.acrmg.kml), folder `SS1` (description `Maurines`) → [`examples/la_fauge/ss1/ss1.toml`](../examples/la_fauge/ss1/ss1.toml)).
+Stage files go in the location's project, `<project>/<stage>/<stage>.toml` ([projects.md](projects.md)); in the app, Import makes the project.
 
 ```
-uv run acr-map-generator import-route --all lozere.kml               # every stage of the file: locations/lozere/ss1.toml, ...
-uv run acr-map-generator import-route lozere_ss1 lozere.kml --pick SS1  # one stage, into locations/lozere/ss1.toml
+uv run acr-map-generator import-route --all lozere.kml               # every stage of the file: lozere/ss1/ss1.toml, ...
+uv run acr-map-generator import-route lozere_ss1 lozere.kml --pick SS1  # one stage, into lozere/ss1/ss1.toml
 uv run acr-map-generator import-route --all lozere.kml --dry-run     # print the stage files, write nothing
 uv run acr-map-generator build lozere_ss1 --to route                  # the route step re-checks the waypoints
 ```
@@ -23,10 +23,10 @@ stages):
 | a folder | stage | `SS1` with the description `Maurines` (or the name `SS1 Maurines`) |
 | the line in the folder + its placemarks | route, timing, surfaces | `route`, `start`, `GravelFine` |
 
-`--all` imports every folder as `locations/<location>/<stage code>.toml` (stage id `<location>_<stage code>`) and,
-for a new location, writes its `location.toml`: the name from the file's document name (or `--location`), the id
+`--all` imports every folder as `<location>/<stage code>/<stage code>.toml` in the projects folder (stage id
+`<location>_<stage code>`) and, for a new location, writes its project file `<location>.acrmg`: the name from the file's document name (or `--location`), the id
 from that name (or `--prefix`), the country from the position where it can (France) or `--country`. A line without
-any placemark is taken for a liaison and skipped. An existing `location.toml` is kept, and existing stage files keep
+any placemark is taken for a liaison and skipped. An existing project file is kept, and existing stage files keep
 their `[stage]` and the rest; only `[route]`, `[timing]`, `[junctions]` and `[source]` are replaced. One stage
 (`import-route <id> <file>`) goes to the location folder its id starts with.
 
@@ -98,8 +98,8 @@ styles are ignored. Files over 64 MB are refused.
 ## What it does
 
 1. **Roads.** OSM roads around the line (1 km margin, or the stage's `[terrain] margin`) are fetched from Overpass
-   into `data/<stage>/import/`. `--roads <file.geojson>` uses a file instead (OSM roads in the working CRS, e.g.
-   `data/<stage>/roads/overpass.geojson`).
+   into `<stage>/build/import/`. `--roads <file.geojson>` uses a file instead (OSM roads in the working CRS, e.g.
+   `<stage>/build/roads/overpass.geojson`).
 2. **Matching.** The line is matched to the road graph (OSM roads, tracks, and also paths and bridleways, which
    rallies sometimes open). Each road costs its length, plus more the further it is from the line, and the route
    passes the road node nearest the line every 200 m, so a line that crosses itself or passes a junction twice
@@ -131,7 +131,7 @@ styles are ignored. Files over 64 MB are refused.
 
 It prints how close the line is to the matched route (95th percentile and maximum), the lengths, the roads in order
 with their km, the waypoints and each placemark with its distance along the route. It also writes two check views
-to `data/<stage>/import/`, also with `--dry-run`:
+to `<stage>/build/import/`, also with `--dry-run`:
 
 - `route.png`: OSM roads (grey), the line (red dashes), the matched route (blue), the waypoints (numbered) and the
   placemarks (timing blue, splits red, surfaces amber). No terrain needed.

@@ -3,10 +3,10 @@
     s = Session("lozere.kml")              # the file: one location, one stage per folder
     s.stages                               # [FileStage(label="SS1 Maurines", stage_id="lozere_ss1", marks=7), ...]
     s.preview("SS1 Maurines")              # JSON-ready: route, placemarks, surfaces (and OSM's), warnings, errors
-    s.write("SS1 Maurines")                # locations/lozere/ss1.toml (stage id lozere_ss1)
+    s.write("SS1 Maurines")                # lozere/ss1/ss1.toml (stage id lozere_ss1)
 
 Each stage is analysed once per set of options; the OSM roads are fetched once per stage. Nothing is written until
-`write` (the check views under data/<stage>/import/ included).
+`write` (the check views under <stage>/build/import/ included).
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ from pathlib import Path
 import numpy as np
 
 from .core import stage as stage_mod
-from .core.area import PROJECT_ROOT
 from .core.kml_edit import StageEdit, document_description, line_colors, read_author, save_kml
 from .core.stage import StageError, stage_exists, stage_file_for
 from .core.trace import (
@@ -93,6 +92,10 @@ class Session:
         self._drawer = None  # draws new lines along the roads (process/draw.py)
         self._file_colors: dict[str, str] | None = None  # the line colours in the file
         self._lock = threading.Lock()  # the GUI calls from several threads
+        if stage_mod.is_project(stage_mod.project_dir(self._saved_location)):
+            from .core import paths
+
+            paths.mark_opened(stage_mod.project_dir(self._saved_location))  # the project list: last opened first
 
     @property
     def stages(self) -> list[FileStage]:
@@ -111,15 +114,13 @@ class Session:
         return self.plan.location
 
     def stage_file(self, stage_id: str) -> str:
-        """The stage's file as shown: locations/<location>/<stage>.toml (where it is, or goes when written)."""
+        """The stage's file as shown: <location>/<stage>/<stage>.toml in the project's parent folder (where it is, or
+        goes when written)."""
         try:
             path = stage_file_for(stage_id, self.location["id"])
         except StageError:
             return stage_id
-        try:
-            return path.relative_to(PROJECT_ROOT).as_posix()
-        except ValueError:
-            return path.as_posix()
+        return path.relative_to(stage_mod.project_of(path).parent).as_posix()
 
     def stage(self, key: str) -> FileStage:
         """A stage by its label ("SS1 Maurines") or stage id ("lozere_ss1")."""
@@ -475,7 +476,8 @@ class Session:
         from .process.draw import Drawer
 
         if self._drawer is None:
-            self._drawer = Drawer(f"{self.location['id']}_draw", log=self.log.append)
+            loc = self.location["id"]  # the roads go to the project's _draw/, shared by its stages
+            self._drawer = Drawer(f"{loc}_draw", log=self.log.append, root=stage_mod.project_dir(loc) / "_draw")
         return self._drawer
 
     def add_stage(self, name: str, coords: list, place: str = "") -> str:
@@ -648,18 +650,18 @@ class Session:
 
     @property
     def save_path(self) -> Path:
-        """Where Save writes: the app's route file in the location's folder, locations/<location>/<location>.acrmg.kml
-        (.acrmg.kmz for a KMZ), with the stage files. A route file opened from elsewhere is only read."""
+        """Where Save writes: the app's route file in the project, <location>/<location>.acrmg.kml (.acrmg.kmz for a
+        KMZ), beside the stage folders. A route file opened from elsewhere is only read."""
         loc = self.location["id"]
         ext = ".kmz" if self._parsed().format == "kmz" else ".kml"
-        return stage_mod.LOCATIONS_DIR / loc / f"{loc}{WORK_SUFFIX}{ext}"
+        return stage_mod.project_dir(loc) / f"{loc}{WORK_SUFFIX}{ext}"
 
     @property
     def pending_move(self) -> tuple[str, str] | None:
         """(old, new) location id when the location was renamed (its name, so its id) and its folder is still under
         the old id: Save moves it (apply_moves). None otherwise."""
         old, new = self._saved_location, self.location["id"]
-        return (old, new) if old != new and (stage_mod.LOCATIONS_DIR / old).is_dir() else None
+        return (old, new) if old != new and stage_mod.project_dir(old).is_dir() else None
 
     def _stage_renames(self) -> list[tuple[str, str]]:
         """(old, new) stage id of each stage renamed in the app (its code: SS1 to SS4) whose stage file is in the
@@ -679,7 +681,7 @@ class Session:
         pairs = []
         for st in self.plan.stages:
             stem = st.stage_id[len(new_loc) + 1 :]
-            if not (stage_mod.LOCATIONS_DIR / (old_loc if located else new_loc) / f"{stem}.toml").is_file():
+            if not (stage_mod.project_dir(old_loc if located else new_loc) / stem / f"{stem}.toml").is_file():
                 continue
             before, after = f"{old_loc if located else new_loc}_{stem}", self.stage(st.label).stage_id
             if before != after:
@@ -697,8 +699,9 @@ class Session:
             mv = self.pending_move
             if mv:
                 old, new = mv
+                src = stage_mod.project_dir(old)
+                dst = src.parent / new
                 done += stage_mod.move_location(old, new, self.location.get("name"))
-                src, dst = stage_mod.LOCATIONS_DIR / old, stage_mod.LOCATIONS_DIR / new
                 if self.trace_file.parent.resolve() == src.resolve():
                     name = self.trace_file.name
                     if name.lower().startswith(f"{old}{WORK_SUFFIX}"):
@@ -722,7 +725,7 @@ class Session:
 
     def save(self) -> Path:
         """The edits written to save_path (a renamed location moved first: pending_move); the session then works on
-        that file. The location's menu name and author in location.toml follow the file's."""
+        that file. The location's menu name and author in the project file follow the route file's."""
         if self.planned_moves():
             raise StageError("the location or a stage was renamed: move it first (apply_moves)")
         out = self.save_path
@@ -735,6 +738,10 @@ class Session:
 
             loc.write_text(set_keys(loc.read_text(encoding="utf-8"), "location", {"name": name}), encoding="utf-8")
         stage_mod.set_location_author(out.parent, self.author)  # and its author, the route file's
+        stage_mod.stamp_app_version(out.parent)
+        from .core import paths
+
+        paths.mark_opened(out.parent)
         return out
 
     def _reload(self, path: Path) -> None:
@@ -828,7 +835,7 @@ class Session:
         )
 
     def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:
-        """Write the stage file, locations/<location>/<stage>.toml, from the analysis (and the check views)."""
+        """Write the stage file, <location>/<stage>/<stage>.toml, from the analysis (and the check views)."""
         if not dry_run and self.planned_moves():
             raise StageError("the location or a stage was renamed: Save first, which moves its files and data")
         st = self.stage(key)
@@ -867,7 +874,7 @@ ROUTE_SUFFIXES = (".kml", ".kmz", ".gpx", ".geojson")  # not .json: a location f
 
 
 def route_file_in(folder: str | Path) -> Path | None:
-    """The route file to open for a folder (a location's, locations/<location>/): the app's saved copy
+    """The route file to open for a folder (a project's, <location>/): the app's saved copy
     (<name>.acrmg.kml) when there is one, else the route file. None when there is none, or several to choose from."""
     files = sorted(p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in ROUTE_SUFFIXES)
     saved = [p for p in files if p.stem.lower().endswith(WORK_SUFFIX)]

@@ -15,7 +15,7 @@
   its main-menu tile; the logo is a generated rally plate (scripts/menu-location-logos.ps1). Every value can be overridden.
 
 .EXAMPLE
-  pwsh -File scripts\gen-ir-spec.ps1 -Ir ..\ACRMapGenerator\data\...\stage_ir\corsica_muracciole_noceta_5150_15950 -Id AmgMurNoc01
+  pwsh -File scripts\gen-ir-spec.ps1 -Ir "$HOME\ACR Map Generator\corsica\ss8\stage_ir\corsica_muracciole_noceta_5150_15950" -Id AmgMurNoc01
 #>
 param(
     [Parameter(Mandatory)][string]$Ir,          # Stage IR folder (holds stage.json)

@@ -25,8 +25,9 @@ SNAP_MAX_M = 150.0  # a point further than this from any road node is not snappe
 
 
 class Drawer:
-    def __init__(self, name: str, log=print):
-        self.name = name  # names the roads cache folder: data/<name>/import/
+    def __init__(self, name: str, log=print, root=None):
+        self.name = name
+        self.root = root  # the roads cache: <root>/import/ (a project's _draw/; None: the app cache)
         self.log = log
         self.crs: str | None = None
         self.t = self.inv = None
@@ -55,7 +56,7 @@ class Drawer:
         x0, y0 = min(xs) - DRAW_MARGIN_M, min(ys) - DRAW_MARGIN_M
         x1, y1 = max(xs) + DRAW_MARGIN_M, max(ys) + DRAW_MARGIN_M
         lons, lats = zip(*(self.inv.transform(x, y) for x in (x0, x1) for y in (y0, y1)))
-        area = Area(self.name, self.name, min(lons), min(lats), max(lons), max(lats), self.crs, 1.0)
+        area = Area(self.name, self.name, min(lons), min(lats), max(lons), max(lats), self.crs, 1.0, root=self.root)
         features = _cached_roads(registry.select("roads", area), area, self.log)
         self.graph = RoadGraph(features, [])
         self.bbox = (x0, y0, x1, y1)

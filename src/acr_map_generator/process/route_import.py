@@ -8,7 +8,7 @@
    costs) needs to reproduce the matched path exactly. They are checked by running that router.
 4. The stage's placemarks are projected onto the route and checked: timing points -> [timing], surface changes
    -> route.surface and [[route.surfaces]]. Without surface placemarks the surfaces come from OSM tags.
-5. [route] (with its waypoints and surfaces), [timing] and [source] are replaced in locations/<location>/<stage>.toml; the
+5. [route] (with its waypoints and surfaces), [timing] and [source] are replaced in <location>/<stage>/<stage>.toml; the
    reference length is kept. A new stage file is made from the template.
 
 The line itself is never stored: only OSM road nodes and points on the OSM route end up in the stage file.
@@ -29,7 +29,7 @@ from pyproj import Transformer
 from scipy.spatial import cKDTree
 
 from ..core import registry
-from ..core.area import DATA_DIR, Area
+from ..core.area import Area
 from ..core.placement import MAX_OFF_M, MIN_AFTER_STOP_M, MIN_RUN_UP_M, project
 from ..core.stage import (
     STAGE_ID,
@@ -37,11 +37,14 @@ from ..core.stage import (
     RouteConfig,
     StageError,
     Timing,
+    build_dir,
     parse_stage,
+    project_of,
     read_location,
     read_location_author,
     set_location_author,
     stage_file_for,
+    stamp_app_version,
     write_location,
 )
 from ..core.surfaces import SURFACES
@@ -857,6 +860,7 @@ class RouteAnalysis:
     errors: list[str]
     route_km: float
     trace_km: float
+    build_dir: Path | None = None  # the stage's build folder (<project>/<stage>/build/): the roads and check views
 
     def timing(self) -> dict[str, list[dict]]:
         out: dict[str, list[dict]] = {}
@@ -874,30 +878,34 @@ ROADS_CACHE_DAYS = 7  # an import reuses roads it fetched for the same area this
 
 
 def _cached_roads(provider, area: Area, log) -> list[dict]:
-    """The provider's roads for `area`, reused from data/<stage>/import/ when the same area (bbox, CRS, provider
+    """The provider's roads for `area`, reused from <stage>/build/import/ when the same area (bbox, CRS, provider
     parameters) was fetched within ROADS_CACHE_DAYS. Re-importing a stage, or a GUI reopening a file, then needs
     no download."""
     import contextlib
     import io
-    import time
 
+    from ..core import fetched
+
+    source = provider.info.id
     out_dir = area.kind_dir("import")
-    path = out_dir / f"{provider.info.id}.geojson"
-    meta = out_dir / f"{provider.info.id}.request.json"
+    path = out_dir / f"{source}.geojson"
     request = {
         "bbox": [round(v, 5) for v in (area.west, area.south, area.east, area.north)],
         "crs": area.crs,
         "params": getattr(provider, "params", {}),
     }
-    if path.exists() and meta.exists():
+    old = out_dir / f"{source}.request.json"  # 0.2.0: the request beside the data, its age the data file's time
+    if old.exists():
         try:
-            same = json.loads(meta.read_text(encoding="utf-8")) == request
-        except ValueError:
-            same = False
-        age_days = (time.time() - path.stat().st_mtime) / 86400
-        if same and age_days < ROADS_CACHE_DAYS:
-            log(f"roads: {provider.info.title}, fetched {age_days * 24:.0f} h ago (cached)")
-            return json.loads(path.read_text(encoding="utf-8"))["features"]
+            if path.exists():
+                fetched.put(out_dir, source, json.loads(old.read_text(encoding="utf-8")), path.stat().st_mtime)
+            old.unlink()
+        except (OSError, ValueError):
+            pass
+    rec = fetched.get(out_dir, source) if path.exists() else None
+    if rec and rec.get("request") == request and fetched.age_days(rec) < ROADS_CACHE_DAYS:
+        log(f"roads: {provider.info.title}, fetched {fetched.age_days(rec) * 24:.0f} h ago (cached)")
+        return json.loads(path.read_text(encoding="utf-8"))["features"]
     log(
         f"roads: {provider.info.title} (downloading: can take a few minutes; busy or unreachable servers are retried, then the next server is tried)"
     )
@@ -914,12 +922,12 @@ def _cached_roads(provider, area: Area, log) -> list[dict]:
     else:
         with contextlib.redirect_stdout(_Lines()):
             path = provider.fetch(area, out_dir)
-    meta.write_text(json.dumps(request), encoding="utf-8")
+    fetched.put(out_dir, source, request)  # the project's record: a copied or unzipped project keeps its cache's age
     return json.loads(path.read_text(encoding="utf-8"))["features"]
 
 
 def load_stage(stage_id: str, location_id: str | None = None) -> tuple[Path, bool, str]:
-    """The stage file's path (locations/<location>/<stage>.toml), whether it is new, and its text (the template's for
+    """The stage file's path (<location>/<stage>/<stage>.toml), whether it is new, and its text (the template's for
     a new one)."""
     if not STAGE_ID.match(stage_id):
         raise StageError(f"stage id {stage_id!r} must match {STAGE_ID.pattern}")
@@ -950,10 +958,10 @@ def analyse_route(
     log=print,
 ) -> RouteAnalysis:
     """Match one stage of a route file to OSM roads and place its placemarks. Writes nothing (the roads download
-    is cached under data/<stage>/import/). Surfaces: the placemarks if there are any, else `surface` for the whole
+    is cached under <stage>/build/import/). Surfaces: the placemarks if there are any, else `surface` for the whole
     stage, else OSM (tarmac / `gravel`). `features`: OSM roads already loaded (in the stage's CRS), e.g. from an
     earlier analysis of the same stage. `marks`, `coords`: the stage's placemarks and line (lon, lat) instead of the file's (edited in the GUI)."""
-    _, created, text = load_stage(stage_id, location_id)
+    stage_file, created, text = load_stage(stage_id, location_id)
     raw = tomllib.loads(text)
     margin = float(raw.get("terrain", {}).get("margin", FETCH_MARGIN_M))
 
@@ -998,7 +1006,9 @@ def analyse_route(
         x0, y0 = xy.min(axis=0) - margin
         x1, y1 = xy.max(axis=0) + margin
         lons, lats = zip(*(inv.transform(x, y) for x in (x0, x1) for y in (y0, y1)))
-        area = Area(stage_id, stage_id, min(lons), min(lats), max(lons), max(lats), crs, 1.0)
+        area = Area(
+            stage_id, stage_id, min(lons), min(lats), max(lons), max(lats), crs, 1.0, root=build_dir(stage_file)
+        )
         provider = registry.select("roads", area)
         features = _cached_roads(provider, area, log)
 
@@ -1086,7 +1096,7 @@ def analyse_route(
     return RouteAnalysis(
         stage_id, tf.path, trace, desc, crs, t, inv, xy, features, plan, tags, roads, graph, placed, lead, idx,
         waypoints, road_runs(plan.path, tags), surfaces, osm, warnings, errors, route_len / 1000,
-        float(_cumlen(xy)[-1]) / 1000,
+        float(_cumlen(xy)[-1]) / 1000, build_dir(stage_file),
     )  # fmt: skip
 
 
@@ -1168,7 +1178,7 @@ def stage_text(
     new_raw = tomllib.loads(new_text)
     RouteConfig.model_validate(new_raw["route"])
     Timing.model_validate(new_raw.get("timing", {}))
-    loc = read_location(path.parent) or location  # the location's location.toml, or the one it will get
+    loc = read_location(project_of(path)) or location  # the project file's [location], or the one it will get
     try:
         parse_stage(text, str(path), loc)
         complete = True
@@ -1216,10 +1226,10 @@ def view_marks(a: RouteAnalysis, placed: list[PlacedMark] | None = None) -> list
 
 
 def write_views(a: RouteAnalysis) -> list[Path]:
-    """Check views (not part of the stage): data/<stage>/import/route.png and route.html (OSM map)."""
+    """Check views (not part of the stage): <stage>/build/import/route.png and route.html (OSM map)."""
     from ..preview import render_import, render_import_html
 
-    view_dir = DATA_DIR / a.stage_id / "import"
+    view_dir = (a.build_dir or build_dir(stage_file_for(a.stage_id))) / "import"
     title = f"{a.stage_id}: {a.desc}"
     vm = view_marks(a)
     segments = route_segments(a.plan.path, a.surfaces, a.placed)
@@ -1305,11 +1315,14 @@ def import_route(
 
     written = not dry_run
     if written:
-        made = write_location(path.parent, {"id": path.parent.name, **(location or {})}, author)  # a new one only
+        project = project_of(path)
+        made = write_location(project, {"id": project.name, **(location or {})}, author)  # a new one only
         if made:
             log(f"created {made}")
-        elif author and not read_location_author(path.parent):  # the location's author, when it has none yet
-            set_location_author(path.parent, author)
+        elif author and not read_location_author(project):  # the location's author, when it has none yet
+            set_location_author(project, author)
+        stamp_app_version(project)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(new_text, encoding="utf-8", newline="\n")
         log(f"{'created' if created else 'updated'} {path}")
         if created:
@@ -1338,7 +1351,7 @@ def country_at(lon: float, lat: float) -> str | None:
 @dataclass
 class FileStage:
     label: str  # folder or line name, e.g. "SS1 Maurines"
-    stage_id: str  # <location>_<stage>: locations/<location>/<stage>.toml
+    stage_id: str  # <location>_<stage>: <location>/<stage>/<stage>.toml
     marks: int  # placemarks of this stage (0: a liaison, or a route still to be marked)
 
 
@@ -1365,12 +1378,13 @@ def plan_file(
     tf = read_trace(trace_file)
     name = location or tf.document or ""
     loc_id = prefix or slug(name) or slug(tf.path.stem)
-    lon0, lat0 = tf.lines[0].coords[0] if tf.lines else (tf.points[0].lon, tf.points[0].lat)
+    first = tf.lines[0].coords[0] if tf.lines else (tf.points[0].lon, tf.points[0].lat) if tf.points else None
+    there = country_at(*first) if first else None  # a new project's empty route file has no point yet
     loc = {"id": loc_id}
     if name:
         loc["name"] = name
-    if country or country_at(lon0, lat0):
-        loc["country"] = country or country_at(lon0, lat0)
+    if country or there:
+        loc["country"] = country or there
     stages, used = [], set()
     for label in stage_labels(tf):
         trace = pick_trace(tf, pick=label)
@@ -1393,7 +1407,7 @@ def import_all(
     **kw,
 ) -> list[ImportResult]:
     """Import every stage of a file: the file is one location (its name, or `location`), each folder (or line) one
-    stage, written as locations/<location id>/<stage code>.toml (stage id <location id>_<stage code>). Lines without any placemark (liaisons) are skipped.
+    stage, written as <location id>/<stage code>/<stage code>.toml (stage id <location id>_<stage code>). Lines without any placemark (liaisons) are skipped.
     A new stage file gets [location] filled in; existing ones keep theirs."""
     fp = plan_file(trace_file, location=location, prefix=prefix, country=country)
     loc = fp.location

@@ -8,7 +8,7 @@
 A step's fingerprint hashes its parameters (from the stage file and the module constants that shape its
 output), the fingerprints of the steps it depends on, and, for processing steps, the source of the modules
 that compute it. Download steps leave the code out, so editing code never triggers a re-download.
-Fingerprints are stored in data/<stage>/manifest.json under "steps".
+Fingerprints are stored in <stage>/build/manifest.json under "steps".
 
 This module is the programmatic entry point (CLI and a future web API both call it). Progress is reported
 through an optional on_event(dict) callback; results are plain dicts.
