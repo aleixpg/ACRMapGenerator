@@ -881,13 +881,17 @@ function stageNode(o) {
   const kids = el("ul");
   const line = el(
     "div",
-    { className: "node", title: "the drawn line" },
+    { className: "node", title: "the drawn line · right-click: round it all" },
     el("span", { className: "twisty" }),
     el("span", { className: "lineicon", style: `background:${stageColor(o)}` }),
     el("span", { className: "name", textContent: `line · ${o.trace.length} points` }),
     el("span", { className: "info", textContent: km(o.length_km) })
   );
   line.onclick = () => map.fitBounds(L.latLngBounds(o.trace.map(ll)).pad(0.08));
+  line.oncontextmenu = (e) => {
+    e.preventDefault();
+    contextMenu(e, [["Round the whole line", () => roundLine(o)]]);
+  };
   kids.append(el("li", {}, line));
   if (o.side_roads) kids.append(sideRoadsNode(o));
   const nums = splitNumbers(o.marks);
@@ -2417,6 +2421,18 @@ function drawLineHandles() {
     m.on("dragend", () => commit(insertAt(i, m.getLatLng())));
     m.addTo(lineLayer);
   }
+}
+
+// the whole line rounded (right-click it in the tree): a smooth curve through its vertices as editing shows them
+// (build.js), so it stays within a metre or so of where it was; one edit (Ctrl+Z)
+async function roundLine(o) {
+  if (state.stepNo !== 1) return setStatus("Round the line in step 1 (Route)");
+  if (state.stage !== o) await selectStage(o);
+  const base = o.trace.map((c) => [...c]);
+  const verts = editVertices(base).map((p) => ({ ...p, touched: true }));
+  if (verts.length < 3) return setStatus(`${shown(o)}: the line is straight already`);
+  await commitLineEdit((c) => c.splice(0, c.length, ...lineOf(verts, base)));
+  setStatus(`${shown(o)}: the whole line rounded · Ctrl+Z undoes it; Save keeps it`);
 }
 
 async function commitLineEdit(change) {
