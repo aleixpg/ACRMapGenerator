@@ -915,6 +915,7 @@ function markSelected() {
     li.firstChild.classList.toggle("sel", !!state.stage && li.dataset.label === state.stage.label);
   }
   updateFetchButtons();
+  renderFetchSteps();
 }
 
 // a small menu at the mouse (right-click): items [text, action]
@@ -953,6 +954,14 @@ async function refreshFetch() {
   updateFetchButtons();
   drawFetch();
   markFetch();
+  renderFetchSteps();
+}
+// the selected stage's data steps (step 1), live while a fetch runs
+function renderFetchSteps() {
+  const o = state.stage;
+  const f = o && state.fetch[o.label];
+  if (!f || !f.steps) return $("fetch-steps").replaceChildren(el("li", { className: "muted", textContent: o ? "…" : "" }));
+  renderSteps(f.steps, $("fetch-steps"), o.stage_id);
 }
 function fetchNeed(label) {
   const f = state.fetch[label];

@@ -132,7 +132,7 @@ function renderBuilt(v, fit) {
       })
     );
   }
-  renderSteps(v.status || []);
+  renderSteps(buildRows(v.status || []));
   renderResult(v);
   renderStart(v);
   drawOverview(); // the selected stage: drawn here when built, else as drawn
@@ -146,10 +146,24 @@ function renderBuilt(v, fit) {
   }
 }
 
-function renderSteps(rows) {
+// step 2 lists the build's own steps; the data steps (fetched in step 1) are one row, "data"
+const FETCH_STEPS = ["terrain", "roads", "reach", "side_candidates", "canopy", "junctions", "corridor", "pointcloud", "vista", "imagery"];
+function buildRows(rows) {
+  const data = rows.filter((r) => FETCH_STEPS.includes(r.step) && r.state !== "n/a");
+  const ok = data.every((r) => r.state === "ok");
+  const head = {
+    step: "data",
+    state: ok ? "ok" : data.every((r) => r.state === "missing") ? "missing" : "stale",
+    reason: ok ? "" : "to fetch (step 1; Update fetches it too)",
+    doc: "The stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery): its steps are listed in step 1, Fetch gets it",
+  };
+  return [head, ...rows.filter((r) => !FETCH_STEPS.includes(r.step))];
+}
+
+function renderSteps(rows, box = $("build-steps"), stageId = build.view && build.view.stage_id) {
   const job = build.job;
-  const live = job && job.stage === (build.view && build.view.stage_id) ? job.steps[job.stage] || {} : {};
-  $("build-steps").replaceChildren(
+  const live = job && job.stage === stageId ? job.steps[job.stage] || {} : {};
+  box.replaceChildren(
     ...rows.map((r) => {
       const now = live[r.step];
       const st = now || r.state;
@@ -694,7 +708,8 @@ async function pollBuild() {
     $("build-bar").classList.toggle("indeterminate", total == null);
     $("build-progress-text").textContent = `${j.step || ""}${prog}`;
   }
-  if (build.view && build.view.status && state.stage && state.stage.stage_id === j.stage) renderSteps(build.view.status);
+  if (build.view && build.view.status && state.stage && state.stage.stage_id === j.stage) renderSteps(buildRows(build.view.status));
+  if (state.stepNo === 1) renderFetchSteps();
   updateBuildButtons();
   updateFetchButtons();
   if (!j.running) {

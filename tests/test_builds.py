@@ -54,7 +54,9 @@ def test_a_failed_stage_does_not_stop_the_next(monkeypatch):
 
     def build(stage_id, targets=None, force=False, on_event=None):
         calls.append(stage_id)
-        return fake_build(["terrain"], fail="terrain" if stage_id == "a" else None)(stage_id, force=force, on_event=on_event)
+        return fake_build(["terrain"], fail="terrain" if stage_id == "a" else None)(
+            stage_id, force=force, on_event=on_event
+        )
 
     monkeypatch.setattr(builds.pipeline, "build", build)
     job = builds.BuildJob(["a", "b"]).start()

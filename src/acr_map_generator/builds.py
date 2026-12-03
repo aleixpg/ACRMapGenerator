@@ -1270,15 +1270,19 @@ def fetch_view(stage_id: str, line: list[tuple[float, float]]) -> dict:
 
     from .core import stage as stage_mod
 
-    whole = {"state": "none", "missing": [[list(c) for c in line]] if len(line) > 1 else [], "todo": []}
+    never = [
+        {"step": n, "state": "missing", "reason": "never fetched", "doc": pipeline.BY_NAME[n].doc}
+        for n in pipeline.FETCH_STEPS
+    ]
+    whole = {"state": "none", "missing": [[list(c) for c in line]] if len(line) > 1 else [], "todo": [], "steps": never}
     if stage_mod.stage_path(stage_id) is None or len(line) < 2:
         return whole
     st = load_stage(stage_id)
-    rows = {r["step"]: r["state"] for r in pipeline.status(st) if r["step"] in pipeline.FETCH_STEPS}
-    rows = {k: v for k, v in rows.items() if v != "n/a"}
+    steps = [r for r in pipeline.status(st) if r["step"] in pipeline.FETCH_STEPS and r["state"] != "n/a"]
+    rows = {r["step"]: r["state"] for r in steps}
     reach = st.area.data_dir.joinpath(*stage_mod.REACH_FILE)
     if not reach.is_file() or all(v == "missing" for v in rows.values()):
-        return {**whole, "todo": list(rows)}
+        return {**whole, "todo": list(rows), "steps": steps}
     ref = np.array(json.loads(reach.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
     fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
@@ -1302,4 +1306,4 @@ def fetch_view(stage_id: str, line: list[tuple[float, float]]) -> dict:
             missing.append([[round(float(x), 7), round(float(y), 7)] for x, y in zip(lon, lat)])
             a = None
     todo = [k for k, v in rows.items() if v != "ok"]
-    return {"state": "update" if missing or todo else "current", "missing": missing, "todo": todo}
+    return {"state": "update" if missing or todo else "current", "missing": missing, "todo": todo, "steps": steps}

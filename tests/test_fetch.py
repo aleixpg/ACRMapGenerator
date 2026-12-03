@@ -22,7 +22,8 @@ def test_fetch_view_none_then_current_then_the_stretch_moved(example_location, m
     reach.write_text(json.dumps({"features": [{"geometry": {"coordinates": coords}}]}), encoding="utf-8")
     monkeypatch.setattr(pipeline, "status", lambda s: [{"step": n, "state": "ok"} for n in pipeline.FETCH_STEPS])
     v = builds.fetch_view("x_t", line)
-    assert v == {"state": "current", "missing": [], "todo": []}
+    assert (v["state"], v["missing"], v["todo"]) == ("current", [], [])
+    assert [r["step"] for r in v["steps"]] == list(pipeline.FETCH_STEPS)
 
     # a stretch moved about 25 m (not saved yet): that stretch has no data
     moved = [(lon + (0.0003 if 100 <= i < 120 else 0.0), lat) for i, (lon, lat) in enumerate(line)]
