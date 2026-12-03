@@ -283,7 +283,7 @@ def main() -> None:
     p.add_argument(
         "voices",
         nargs="*",
-        help="voices, e.g. en_GB-alan-medium (default: en_GB-alan-medium, en_GB-northern_english_male-medium)",
+        help="voices, e.g. en_GB-cori-high (default: en_GB-northern_english_male-medium); each under its model card's licence",
     )
     p.add_argument("--list", action="store_true", help="only list the English voices Piper has")
     p.set_defaults(func=cmd_tts_voice)

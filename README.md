@@ -78,7 +78,7 @@ extracted from your install (needs the .NET SDK; the recordings stay on your mac
 
 ```
 uv run acr-map-generator codriver-voice            # the English co-drivers; --list shows every voice in the bank
-uv run --extra gui acr-map-generator tts-voice     # Linux: two British Piper voices; --list shows the English ones
+uv run --extra gui acr-map-generator tts-voice     # Linux: a British Piper voice (northern English male); --list shows the English ones
 ```
 
 `build` only reruns what changed. Editing a waypoint rebuilds the route and everything after it.

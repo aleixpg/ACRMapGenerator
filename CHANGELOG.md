@@ -13,7 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   closing with a build running or edits not saved asks first, as on Windows (a Qt message box; was: closed at once).
 - The co-driver's voice in step 3's Drive on Linux: the calls read with [Piper](https://github.com/OHF-Voice/piper1-gpl)
   voices, neural text-to-speech run on this machine (`--extra gui` installs it there; `acr-map-generator tts-voice`
-  fetches two British voices into `data/tts/`, about 60 MB each, or the ones named; `--list` shows the English ones).
+  fetches a British voice, northern English male (its recordings CC BY-SA 4.0), into `data/tts/`, about 60 MB, or the
+  ones named; `--list` shows the English ones).
   Without a Piper voice, [espeak-ng](https://github.com/espeak-ng/espeak-ng) when it is installed. Calls are read one
   after another, as with the Windows voices.
 

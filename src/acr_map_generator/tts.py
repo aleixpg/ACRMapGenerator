@@ -13,7 +13,8 @@ from pathlib import Path
 from .core.area import DATA_DIR
 
 TTS_DIR = DATA_DIR / "tts"
-DEFAULT_VOICES = ("en_GB-alan-medium", "en_GB-northern_english_male-medium")
+# its model card: trained on CC BY-SA 4.0 recordings (openslr 83). Not alan: "all rights reserved, not for commercial use"
+DEFAULT_VOICES = ("en_GB-northern_english_male-medium",)
 
 
 def installed(folder: Path = TTS_DIR) -> list[dict]:
