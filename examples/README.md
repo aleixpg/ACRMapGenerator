@@ -11,11 +11,11 @@ belongs to it.
 
 ## Using one
 
-Copy the example's folder into your projects folder (by default `ACR Map Generator` in your user folder; the app's
-Settings shows where yours is), then open its `.acrmg` file in the app, or build from the command line:
+Copy the example's folder into your projects folder (by default `ACR Map Generator` in your user folder on Windows,
+in `Documents` on Linux and macOS; the app's Settings shows where yours is), then open its `.acrmg` file in the app, or build from the command line:
 
 ```
-cp -r examples/la_fauge ~/"ACR Map Generator"/     # Windows: xcopy /e /i examples\la_fauge "%USERPROFILE%\ACR Map Generator\la_fauge"
+cp -r examples/la_fauge ~/Documents/"ACR Map Generator"/   # Windows: xcopy /e /i examples\la_fauge "%USERPROFILE%\ACR Map Generator\la_fauge"
 uv run acr-map-generator list                      # la_fauge_ss1, la_fauge_ss2, la_fauge_ss3
 uv run acr-map-generator build la_fauge_ss1
 ```
