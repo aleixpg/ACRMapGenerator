@@ -31,8 +31,10 @@ const state = {
   lineEdit: false, // the selected stage's drawn line can be reshaped
   undo: {}, // stage label -> earlier placemark lists, lines, side roads (Ctrl+Z)
   redo: {}, // stage label -> what Ctrl+Z undid (Ctrl+Y / Ctrl+Shift+Z), until the next edit
-  stepNo: 1, // the app opens on step 1 (Route)
+  stepNo: 1, // the app opens on Route (STEP.route)
 };
+// the steps, in their order: the number is the step's place (its button, Ctrl+1 to Ctrl+5)
+const STEP = { route: 1, notes: 2, menu: 3, build: 4, install: 5 };
 
 const TIMING_COLORS = { start: "#2e9d47", split: "#e08a00", finish: "#d93025", stop: "#8e44ad" };
 const RUN_COLOR = "#8a9099";
@@ -164,9 +166,9 @@ map.on("mousemove", (e) => {
   measure.rubber.setLatLngs([last, q]);
   measure.rubber.bindTooltip(fmtM(map.distance(last, q)), { sticky: true, className: "measure-label" }).openTooltip(q);
 });
-// the layers box: backgrounds and OSM's surfaces (R and M toggle the route and the placemarks); step 2 adds what it
+// the layers box: backgrounds and OSM's surfaces (R and M toggle the route and the placemarks); Build adds what it
 // shows (build.js)
-// the built stage's LiDAR pictures under the route (step 1): what step 2 shows, once the stage was built
+// the built stage's LiDAR pictures under the route (Route): what Build shows, once the stage was built
 map.createPane("lidar").style.zIndex = 350; // above the background (200), under the lines (overlayPane 400)
 const LIDAR = {
   terrain: { title: "LiDAR terrain (shaded)", api: "terrain_view", opacity: 1 },
@@ -195,19 +197,19 @@ async function fillLidar(kind) {
   }
   const v = lidarCache[key];
   if (state.stage !== o || !map.hasLayer(g)) return;
-  if (!v.exists) return setStatus(`${shown(o)}: no ${LIDAR[kind].title.toLowerCase()} yet. ${VIEW_BUILT.includes(kind) ? "Build the stage (step 2)" : "Fetch the stage"} first`);
+  if (!v.exists) return setStatus(`${shown(o)}: no ${LIDAR[kind].title.toLowerCase()} yet. ${VIEW_BUILT.includes(kind) ? "Build the stage" : "Fetch the stage"} first`);
   if (kind === "ir") return drawIr(v, g);
   for (const t of v.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: LIDAR[kind].opacity, interactive: false, pane: "lidar" }).addTo(g);
 }
 function fillAllLidar() {
   for (const k of Object.keys(LIDAR)) if (map.hasLayer(lidarLayers[k])) fillLidar(k);
-  if (state.route3d && state.stepNo === 1) set3d(true); // the stage selected now
+  if (state.route3d && state.stepNo === STEP.route) set3d(true); // the stage selected now
 }
 const layersControl = L.control
   .layers(bases, { "Surfaces from OSM": layers.osm, ...Object.fromEntries(Object.entries(LIDAR).map(([k, d]) => [d.title, lidarLayers[k]])) })
   .addTo(map);
-// the switch over the map (step 1): one LiDAR picture at a time, or none; the layers menu stays in step with it
-// and 3D, over the map like step 2's
+// the switch over the map (Route): one LiDAR picture at a time, or none; the layers menu stays in step with it
+// and 3D, over the map like Build's
 function setRouteView(kind) {
   for (const k of Object.keys(LIDAR)) {
     if (k === kind) lidarLayers[k].addTo(map);
@@ -230,7 +232,7 @@ map.on("overlayremove", syncRouteViews);
 map.on("overlayadd", syncRouteViews);
 map.on("overlayadd", (e) => {
   for (const k of Object.keys(LIDAR)) if (e.layer === lidarLayers[k]) {
-    if (!state.stage) setStatus("Select a stage: the LiDAR pictures are its own (built in step 2)");
+    if (!state.stage) setStatus("Select a stage: the LiDAR pictures are its own (Build makes them)");
     fillLidar(k);
   }
 });
@@ -309,7 +311,7 @@ const Tools = L.Control.extend({
     group("tools-edit", "Edit");
     mk("tool-edit", "editMarks", "E", "Edit the placemarks: drag to move, click the map to add, right-click to delete", () => toggleEdit());
     mk("tool-line", "line", "L", "Edit the line: drag a point to move it, double-click one to round the line through it, drag a faint middle point to add one, right-click to delete", () =>
-      state.stepNo === 2 ? togglePins() : toggleLine()
+      state.stepNo === STEP.build ? togglePins() : toggleLine()
     );
     mk("tool-sideadd", "sideAdd", "A", "Add a side road: start on the route or on a side road, then click its points; the last one again (or Enter) finishes", () => sideDraw.toggle());
     mk("tool-zone", "zone", "Z", "Side-road zone: draw a polygon and give the side roads' length in it", () => zone.toggle());
@@ -332,7 +334,7 @@ function updateTools() {
   if (eb) eb.classList.toggle("active", state.edit);
   const lb = document.getElementById("tool-line");
   if (lb) {
-    const step2 = state.stepNo === 2;
+    const step2 = state.stepNo === STEP.build;
     lb.classList.toggle("active", step2 ? typeof build !== "undefined" && build.pinEdit : state.lineEdit);
     lb.title = step2
       ? "Refine the line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Save keeps it; Update builds the stage from it."
@@ -361,7 +363,7 @@ function isOn(get) {
 function updateModeBanner() {
   const box = document.getElementById("mode-banner");
   if (!box) return;
-  const step2 = state.stepNo === 2;
+  const step2 = state.stepNo === STEP.build;
   const modes = [
     [isOn(() => sideDraw.on), "Adding a side road", "start on the route or a side road · click its points · last point again or Enter: done · Backspace: undo · Esc: cancel"],
     [isOn(() => zone.on), "Drawing a side-road zone", "click its corners · first corner or Enter: close · Backspace: undo · Esc: cancel"],
@@ -401,24 +403,24 @@ document.addEventListener("keydown", (e) => {
   const redoKey = (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"));
   if (!inField && redoKey) {
     e.preventDefault();
-    if (state.stepNo === 2) {
+    if (state.stepNo === STEP.build) {
       const lineRedo = build.redo.length && state.stage && build.vertsKey === state.stage.label;
       if (build.pinEdit || lineRedo) redoManual();
       else redoEdit();
       return;
     }
-    if (state.stepNo === 1) redoEdit();
+    if (state.stepNo === STEP.route) redoEdit();
     return;
   }
   if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
-    if (state.stepNo === 2) {
+    if (state.stepNo === STEP.build) {
       const lineUndo = build.undo.length && state.stage && build.vertsKey === state.stage.label;
       if (build.pinEdit || lineUndo) undoManual(); // the line refined (also by Use on a LiDAR suggestion)
-      else undoEdit(); // e.g. a side road changed in step 2
+      else undoEdit(); // e.g. a side road changed in Build
       return;
     }
-    if (state.stepNo === 3) return notes.undoLast();
+    if (state.stepNo === STEP.notes) return notes.undoLast();
     undoEdit();
     return;
   }
@@ -439,11 +441,11 @@ document.addEventListener("keydown", (e) => {
   }
   if (inField || e.ctrlKey || e.altKey || e.metaKey) return;
   const k = e.key.toLowerCase();
-  if (state.stepNo === 3 && !notes.drive && k === " " && !e.repeat) {
+  if (state.stepNo === STEP.notes && !notes.drive && k === " " && !e.repeat) {
     e.preventDefault();
     return notes.playToggle(); // Map: play / pause the calls along the road
   }
-  if (state.stepNo === 3 && notes.drive) {
+  if (state.stepNo === STEP.notes && notes.drive) {
     // Drive: Space plays / pauses, C changes the call there (Recce), ← → 50 m back / on, Esc closes the call's box
     if (k === " " && !e.repeat) {
       e.preventDefault();
@@ -456,14 +458,14 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (state.stepNo === 2 && build.show === "3d") {
+  if (state.stepNo === STEP.build && build.show === "3d") {
     if (k === " " && !e.repeat) {
       e.preventDefault();
       window.viewer3d && window.viewer3d.space();
     }
     return;
   }
-  if (state.stepNo === 2) {
+  if (state.stepNo === STEP.build) {
     // the build view: B for the background, P to correct the line (pins), hold Space to hide the lines: over a
     // picture (terrain, canopy, point cloud) all of them, in the centre line view the centre line and the side roads
     if (sideDraw.on && !e.repeat && k === "enter") sideDraw.finish();
@@ -487,7 +489,7 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if ((state.stepNo || 1) !== 1) return; // the map's keys belong to step 1
+  if (state.stepNo !== STEP.route) return; // the map's keys belong to Route
   if (k === " ") {
     e.preventDefault();
     if (!peek) {
@@ -984,7 +986,7 @@ function contextMenu(e, items) {
   setTimeout(() => document.addEventListener("mousedown", (ev) => !menu.contains(ev.target) && menu.remove(), { once: true }));
 }
 
-// --- Fetch (step 1): each stage's data, fetched around its line; where its line has none yet ---
+// --- Fetch (Route): each stage's data, fetched around its line; where its line has none yet ---
 state.fetch = {}; // stage label -> fetch_states() row: {state: none / update / current, missing: [[lon, lat], ...]...}
 const fetchLayer = L.layerGroup().addTo(map);
 let fetchTimer = null;
@@ -1007,8 +1009,8 @@ async function refreshFetch(tries = 3) {
   markFetch();
   renderFetchSteps();
 }
-// the selected stage's data steps (step 1), live while a fetch runs
-// step 1's views: each once the stage has what it is made from (Fetch; the road surface and the Stage IR: Build)
+// the selected stage's data steps (Route), live while a fetch runs
+// Route's views: each once the stage has what it is made from (Fetch; the road surface and the Stage IR: Build)
 const VIEW_NEEDS = { terrain: "corridor", canopy: "canopy", pointcloud: "pointcloud", surface: "surface", ir: "stage_ir", "3d": "stage_ir" };
 const VIEW_BUILT = ["surface", "ir", "3d"];
 function updateRouteViews() {
@@ -1032,8 +1034,8 @@ function renderFetchSteps() {
   if (!f || !f.steps) return $("fetch-steps").replaceChildren(el("li", { className: "muted", textContent: o ? "…" : "" }));
   renderSteps(f.steps, $("fetch-steps"), o.stage_id);
 }
-// the selected stage's checks (step 1): the LiDAR suggestion and the stretches to look at, from its last Fetch
-const fetchCursor = L.layerGroup().addTo(map); // the elevation graph's place on the map (step 1)
+// the selected stage's checks (Route): the LiDAR suggestion and the stretches to look at, from its last Fetch
+const fetchCursor = L.layerGroup().addTo(map); // the elevation graph's place on the map (Route)
 function hideProfile() {
   if ($("profile").hidden) return;
   $("profile").hidden = true;
@@ -1051,7 +1053,7 @@ async function loadFetchChecks() {
   }
   try {
     const v = await api("built_view", o.label, state.opts);
-    if (state.stage !== o || state.stepNo !== 1) return;
+    if (state.stage !== o || state.stepNo !== STEP.route) return;
     if (!v.built) {
       hideProfile();
       return box.replaceChildren(el("div", { className: "muted", textContent: "Fetch measures the line on the LiDAR: its checks and its elevation (under the map) show then." }));
@@ -1089,7 +1091,7 @@ function updateFetchButtons() {
 // the stretches of the lines with no data yet: red dashes (the rest of each line has its data)
 function drawFetch() {
   fetchLayer.clearLayers();
-  if (state.stepNo !== 1 || !state.file) return;
+  if (state.stepNo !== STEP.route || !state.file) return;
   for (const o of state.outlines) {
     if (!state.visible.has(o.label)) continue;
     const f = state.fetch[o.label];
@@ -1103,7 +1105,7 @@ function drawFetch() {
   }
 }
 function markFetch() {
-  if (state.stepNo !== 1) return;
+  if (state.stepNo !== STEP.route) return;
   for (const li of $("tree").querySelectorAll("li[data-label]")) {
     const span = li.querySelector(".bstate");
     const s = fetchNeed(li.dataset.label);
@@ -1140,13 +1142,13 @@ function drawOverview() {
   for (const o of state.outlines) {
     if (!state.visible.has(o.label)) continue;
     const selected = state.stage === o;
-    if (selected && (state.stepNo === 2 ? build.view && build.view.built : state.preview)) continue; // drawn in detail
-    if (selected && state.lineEdit && state.stepNo !== 2) continue; // being edited: only the line edited shows
+    if (selected && (state.stepNo === STEP.build ? build.view && build.view.built : state.preview)) continue; // drawn in detail
+    if (selected && state.lineEdit && state.stepNo !== STEP.build) continue; // being edited: only the line edited shows
     // the line is the road: drawn as it is (matching to OSM only adds road names and surfaces)
     const line = L.polyline(o.trace.map(ll), {
       color: stageColor(o),
       weight: selected ? 5 : 4,
-      opacity: state.stage && !selected ? (state.stepNo === 2 ? 0.25 : 0.35) : 0.9,
+      opacity: state.stage && !selected ? (state.stepNo === STEP.build ? 0.25 : 0.35) : 0.9,
     })
       .bindTooltip(`${shown(o)} · ${km(o.length_km)}`, { sticky: true })
       .on("click", () => !measure.on && !state.edit && !state.lineEdit && !drawing.on && selectStage(o))
@@ -1237,7 +1239,7 @@ async function applyLocation() {
 }
 
 function showAll(keepView = false) {
-  if (state.stepNo === 2) {
+  if (state.stepNo === STEP.build) {
     state.stage = null;
     markSelected();
     showBuildNone();
@@ -1269,8 +1271,8 @@ function showAll(keepView = false) {
 // --- one stage ---
 // keepView: the map stays where it is (a step change), else it shows the stage
 async function selectStage(o, keepView = false) {
-  if (state.stepNo === 3) return notes.select(o, keepView);
-  if (state.stepNo === 2) {
+  if (state.stepNo === STEP.notes) return notes.select(o, keepView);
+  if (state.stepNo === STEP.build) {
     state.preview = null;
     build.view = null;
     return build.select(o, keepView);
@@ -1536,9 +1538,9 @@ function drawSideRoads(p) {
     L.circleMarker(pts[pts.length - 1], { radius: 3, color: "#1d2228", weight: 1.5, fillColor: SIDE_COLOR, fillOpacity: 1, interactive: false }).addTo(layers.side);
   });
 }
-// the side roads drawn again after a change: on step 1's map, or over step 2's view (its junctions layer)
+// the side roads drawn again after a change: on Route's map, or over Build's view (its junctions layer)
 function redrawSideRoads(p, legend = true) {
-  if (state.stepNo === 2) return redrawJunctions();
+  if (state.stepNo === STEP.build) return redrawJunctions();
   drawSideRoads(p);
   if (legend) drawLegend(p);
 }
@@ -1886,7 +1888,7 @@ const sideDraw = {
     if (state.edit) toggleEdit(false);
     if (state.lineEdit) toggleLine(false);
     if (measure.on) measure.toggle();
-    if (state.stepNo === 2 && typeof build !== "undefined" && build.pinEdit) togglePins(false);
+    if (state.stepNo === STEP.build && typeof build !== "undefined" && build.pinEdit) togglePins(false);
     this.on = true;
     this.pts = [];
     this.layer.addTo(map);
@@ -2260,7 +2262,7 @@ async function commitMarks(o, ms) {
   try {
     await api("set_marks", o.label, ms);
     await refreshOutline(o);
-    if (state.stepNo === 2) {
+    if (state.stepNo === STEP.build) {
       // an undo in the build view: judge the start again there
       state.preview = null;
       await refreshStates();
@@ -2352,18 +2354,18 @@ async function revertStage() {
 async function afterSave(r, what) {
   const id = state.stage && state.stage.stage_id; // found again by its stage id (its folder may be saved as "SS1")
   const view = { center: map.getCenter(), zoom: map.getZoom() }; // the map stays where it was
-  // step 2's line refining goes on after the save, with its undo (the line saved is the line refined)
-  const refining = state.stepNo === 2 && build.vertsKey ? { pinEdit: build.pinEdit, verts: build.verts, base: build.base, undo: build.undo, redo: build.redo, key: build.vertsKey } : null;
+  // Build's line refining goes on after the save, with its undo (the line saved is the line refined)
+  const refining = state.stepNo === STEP.build && build.vertsKey ? { pinEdit: build.pinEdit, verts: build.verts, base: build.base, undo: build.undo, redo: build.redo, key: build.vertsKey } : null;
   await openFile(r.file, true);
   const o = id && state.outlines.find((x) => x.stage_id === id);
   if (o) await selectStage(o, true); // keep the view: a save changes nothing on the map
-  if (refining && o && o.label === refining.key && state.stepNo === 2) {
+  if (refining && o && o.label === refining.key && state.stepNo === STEP.build) {
     if (refining.pinEdit) togglePins(true);
     Object.assign(build, { verts: refining.verts, base: refining.base, undo: refining.undo, redo: refining.redo, vertsKey: refining.key });
     drawPins(build.view);
   }
   map.setView(view.center, view.zoom, { animate: false });
-  const notesSaved = (r.pacenotes || []).length ? ` · pacenotes of ${r.pacenotes.join(", ")} saved (Update in step 2 puts them in the Stage IR)` : "";
+  const notesSaved = (r.pacenotes || []).length ? ` · pacenotes of ${r.pacenotes.join(", ")} saved (Build puts them in the Stage IR)` : "";
   setStatus(`${what} ${r.path || state.file.project || ""}` + (r.from ? " (the file opened stays as it was; the app now works on the project)" : "") + notesSaved);
 }
 
@@ -2428,7 +2430,7 @@ function toggleLine(on) {
   state.lineEdit = want;
   extendFrom = null;
   map.getContainer().classList.toggle("line-editing", want);
-  // the stage's line as it was drawn (by surface) is hidden while it is edited, as in step 2: only the line edited shows
+  // the stage's line as it was drawn (by surface) is hidden while it is edited, as in Build: only the line edited shows
   if (want) map.removeLayer(layers.route);
   else if (routeOn.value) layers.route.addTo(map);
   drawOverview(); // and its overview line (drawn until it is matched to the roads)
@@ -2441,9 +2443,9 @@ function toggleLine(on) {
   );
 }
 
-// the line's vertices as step 2 shows them (build.js): few where it is straight, more in bends; moved ones are joined
+// the line's vertices as Build shows them (build.js): few where it is straight, more in bends; moved ones are joined
 // by a smooth curve, the line between untouched ones stays as it was. Each change is one edit (Ctrl+Z). The vertices
-// stay while the line is what they made (as in step 2); the line changed otherwise (undo, extended, rounded, another
+// stay while the line is what they made (as in Build); the line changed otherwise (undo, extended, rounded, another
 // stage), they are taken from it again.
 const lineVerts = { label: null, base: null, verts: null, line: null };
 const sameLine = (a, b) => a && b && a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 2e-7 && Math.abs(p[1] - b[i][1]) < 2e-7);
@@ -2894,42 +2896,42 @@ async function reloadStages(select) {
   matchAll();
 }
 
-// --- steps: 1 Route, 2 Build, 3 Pacenotes, 4 Menu, 5 Install; the stage tree stays, the toolbar and the main view
+// --- steps: 1 Route, 2 Pacenotes, 3 Menu, 4 Build, 5 Install (STEP); the stage tree stays, the toolbar and the main view
 // change ---
 function setStep(n) {
-  if (n !== 1) {
+  if (n !== STEP.route) {
     if (drawing.on) drawing.cancel();
     if (drawing.on) return; // kept: the user did not want to throw the line away
     if (state.edit) toggleEdit(false);
     if (state.lineEdit) toggleLine(false);
     if (measure.on) measure.finish();
   }
-  const before = state.stepNo || 1;
+  const before = state.stepNo;
   if (before === n) return;
-  if (before === 1 && state.route3d) set3d(false); // step 1's 3D view stays chosen for when it comes back
-  if (before === 1) hideProfile(); // step 2 draws its own
-  if (before === 2) build.leave();
-  if (before === 3) notes.leave();
+  if (before === STEP.route && state.route3d) set3d(false); // Route's 3D view stays chosen for when it comes back
+  if (before === STEP.route) hideProfile(); // Build draws its own
+  if (before === STEP.build) build.leave();
+  if (before === STEP.notes) notes.leave();
   state.stepNo = n;
   for (const b of document.querySelectorAll("#steps .step")) b.classList.toggle("on", +b.dataset.step === n);
   for (const el of document.querySelectorAll("header .toolbar")) el.hidden = +el.dataset.step !== n;
-  drawFetch(); // step 1 only
+  drawFetch(); // Route only
   markFetch();
   for (const el of document.querySelectorAll("#step-pane .step-card")) el.hidden = +el.dataset.step !== n;
-  const onMap = n === 1 || n === 2 || n === 3;
+  const onMap = n === STEP.route || n === STEP.build || n === STEP.notes;
   $("step-pane").hidden = onMap;
   for (const id of ["map", "legend"]) $(id).style.visibility = onMap ? "" : "hidden";
-  if (n === 2) build.enter();
-  if (n === 3) notes.enter();
-  updateTools(); // L edits the line in step 1, refines it in step 2
-  if (n === 1) {
+  if (n === STEP.build) build.enter();
+  if (n === STEP.notes) notes.enter();
+  updateTools(); // L edits the line in Route, refines it in Build
+  if (n === STEP.route) {
     if (state.route3d) set3d(true);
     map.invalidateSize();
     if (state.routeStale) {
       // back to the route after the build view: the selected stage's preview again, or the overview
       state.routeStale = false;
       build.view = null;
-      if (state.stage) selectStage(state.stage, true); // the map stays where it was in step 2
+      if (state.stage) selectStage(state.stage, true); // the map stays where it was in Build
       else showAll();
     }
   }

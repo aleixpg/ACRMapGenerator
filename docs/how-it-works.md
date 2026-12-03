@@ -5,8 +5,8 @@ The methods behind each step, with the numbers measured on the first stage
 
 ## The line
 
-Each stage's line is in its route file. It is drawn in the app along OSM roads (step 1) and refined on the LiDAR
-terrain, point cloud and aerial imagery (step 2), or imported. The build follows it as it is: it is the road. The
+Each stage's line is in its route file. It is drawn in the app along OSM roads (Route) and refined on the LiDAR
+terrain, point cloud and aerial imagery (Build), or imported. The build follows it as it is: it is the road. The
 data (terrain tiles, canopy, point cloud, imagery, side roads) is fetched around it; while the line stays within
 10 m of the line it was fetched around, nothing is downloaded again. Import prints the OSM surface tags along the
 line as a suggestion for `[[route.surfaces]]`.

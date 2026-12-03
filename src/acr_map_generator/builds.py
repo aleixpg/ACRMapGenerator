@@ -759,7 +759,7 @@ def _block_fill(v: np.ndarray, k: int) -> np.ndarray:
 
 
 def pacenote_view(stage_id: str) -> dict:
-    """The co-driver's calls for the map (the app's step 3): computed from the line the build uses, as the Stage IR
+    """The co-driver's calls for the map (the app's Pacenotes step): computed from the line the build uses, as the Stage IR
     export does, with the stage file's edits. Each corner with its span (lon, lat), its middle point and the point
     where it is read; the edits themselves (the deleted calls show there)."""
     from .core.pacenote_words import (
@@ -1001,7 +1001,7 @@ def set_pacenote_edits(
         **({"name": name} if name else {}),
         **({"based_on": based_on} if based_on and not name else {}),
         **({"draft": True} if draft else {}),
-        "note": "The co-driver's calls changed by hand (the app's step 3): the corner at each point.",
+        "note": "The co-driver's calls changed by hand (the app's Pacenotes step): the corner at each point.",
     }
     body = "".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)},\n" for k, v in head.items())
     edits_text = ("\n" + ",\n".join(rows) + "\n  ") if rows else ""

@@ -1,4 +1,4 @@
-// Step 2, Build: run the build of a stage (or all) in the background, and show what it measured: the road (the
+// Build: run the build of a stage (or all) in the background, and show what it measured: the road (the
 // stage's line coloured by surface, and its edges at the LiDAR width), the timing points on it, where the start really goes (the game
 // needs a straight, level, wide enough stretch there), and the elevation profile. Uses app.js's globals (map, state,
 // api, el, ...).
@@ -48,7 +48,7 @@ build.enter = function () {
   $("build-box").hidden = false;
   map.invalidateSize();
   refreshStates();
-  if (state.stage) build.select(state.stage, true); // the map stays where it was in step 1
+  if (state.stage) build.select(state.stage, true); // the map stays where it was in Route
   else showBuildNone();
 };
 build.leave = function () {
@@ -67,7 +67,7 @@ build.leave = function () {
   map.removeLayer(build.layer);
   build.saved.forEach((g) => g.addTo(map));
   build.saved = [];
-  fillAllLidar(); // the stage may have changed in step 2
+  fillAllLidar(); // the stage may have changed in Build
   $("build-box").hidden = true;
   $("profile").hidden = true;
   $("legend").hidden = true;
@@ -109,7 +109,7 @@ build.select = async function (o, keepView = false) {
 async function loadBuilt(o, fit) {
   try {
     const [v, ir] = await Promise.all([api("built_view", o.label, state.opts), api("ir_view", o.label)]);
-    if (state.stage !== o || state.stepNo !== 2) return;
+    if (state.stage !== o || state.stepNo !== STEP.build) return;
     build.view = v;
     build.ir = ir;
     renderIr(ir);
@@ -146,7 +146,7 @@ function renderBuilt(v, fit) {
   }
 }
 
-// step 2 lists the build's own steps; the data steps (fetched in step 1) are one row, "data"
+// Build lists the build's own steps; the data steps (fetched in Route) are one row, "data"
 const FETCH_STEPS = ["terrain", "roads", "route", "reach", "side_candidates", "canopy", "junctions", "corridor", "pointcloud", "vista", "imagery", "centreline"];
 function buildRows(rows) {
   const data = rows.filter((r) => FETCH_STEPS.includes(r.step) && r.state !== "n/a");
@@ -154,8 +154,8 @@ function buildRows(rows) {
   const head = {
     step: "data",
     state: ok ? "ok" : data.every((r) => r.state === "missing") ? "missing" : "stale",
-    reason: ok ? "" : "to fetch (step 1; Update fetches it too)",
-    doc: "The stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and the centre line measured on it: its steps are listed in step 1, Fetch makes them",
+    reason: ok ? "" : "to fetch (Route; Update fetches it too)",
+    doc: "The stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and the centre line measured on it: its steps are listed in Route, Fetch makes them",
   };
   return [head, ...rows.filter((r) => !FETCH_STEPS.includes(r.step))];
 }
@@ -299,7 +299,7 @@ async function moveStart(o, p) {
 
 // the stage's placemarks as drawn: all of them before a build; after, the surfaces (the timing shows on the centre
 // line). After a build (line given: the built centre line) a surface tag can be moved along the road (dragged, it
-// goes to the nearest point of the line) or removed (right-click), as in step 1: into the route (Save writes it
+// goes to the nearest point of the line) or removed (right-click), as in Route: into the route (Save writes it
 // into the project) and the stage file on the next Update
 function drawRouteMarks(o, surfacesOnly, line = null) {
   o.marks.forEach((m, i) => {
@@ -526,7 +526,7 @@ function drawBuildLegend() {
 }
 
 // --- the elevation profile, under the map ---
-// the elevation along the stage's centre line (step 2, and step 1 once fetched); `layer`: where the cursor on the map
+// the elevation along the stage's centre line (Build, and Route once fetched); `layer`: where the cursor on the map
 // goes
 function drawProfile(v, layer = build.layer) {
   build.profile = { v, layer };
@@ -623,8 +623,8 @@ function profileCursor(i) {
 new ResizeObserver(() => {
   const pr = build.profile;
   if ($("profile").hidden || !pr || !pr.v.built) return;
-  if (state.stepNo === 2 && build.view && build.view.built) drawProfile(build.view);
-  else if (state.stepNo === 1) drawProfile(pr.v, pr.layer);
+  if (state.stepNo === STEP.build && build.view && build.view.built) drawProfile(build.view);
+  else if (state.stepNo === STEP.route) drawProfile(pr.v, pr.layer);
 }).observe($("map-wrap"));
 
 // --- running a build ---
@@ -635,6 +635,14 @@ function buildNeed(label) {
   if (!s || !s.file || s.state === "none" || s.state === "error") return "build";
   const o = state.outlines.find((x) => x.label === label);
   return s.state === "built" && !s.route_changed && !(o && o.edited) ? "current" : "update"; // an edit not saved yet too
+}
+// the 3D view of Pacenotes needs the Stage IR's terrain for the line as it is now; its calls come live from
+// pacenote_view, so a Stage IR out of date only by the calls (or the menu, or the package) is enough
+function ir3dNeed(label) {
+  const s = build.states[label];
+  if (!s || !s.file || s.state === "error" || !s.stage_ir || s.stage_ir === "missing") return true;
+  const o = state.outlines.find((x) => x.label === label);
+  return !!(s.route_changed || (o && o.edited) || (s.todo || []).some((k) => k !== "stage_ir" && k !== "package"));
 }
 function needTitle(label) {
   const s = build.states[label] || {};
@@ -667,7 +675,8 @@ function updateBuildButtons() {
   $("build-cancel").disabled = !!(build.job && build.job.cancelling);
 }
 
-async function startBuild(labels) {
+// targets: what to build (default every step); force: run the steps up to date too (default: Rebuild all steps)
+async function startBuild(labels, targets = null, force = $("build-force").checked) {
   if (!labels.length) return;
   // the build reads the project as saved (the stages' route files): edits not saved are saved first
   if (anyEdits()) {
@@ -677,9 +686,8 @@ async function startBuild(labels) {
     labels = labels.filter((k) => state.outlines.some((o) => o.label === k));
     if (!labels.length) return;
   }
-  const force = $("build-force").checked;
   try {
-    build.job = await api("build", labels, state.opts, force);
+    build.job = await api("build", labels, state.opts, force, targets);
   } catch (e) {
     reportError(e.message);
     return;
@@ -716,7 +724,7 @@ async function pollBuild() {
     $("build-progress-text").textContent = `${j.step || ""}${prog}`;
   }
   if (build.view && build.view.status && state.stage && state.stage.stage_id === j.stage) renderSteps(buildRows(build.view.status));
-  if (state.stepNo === 1) renderFetchSteps();
+  if (state.stepNo === STEP.route) renderFetchSteps();
   updateBuildButtons();
   updateFetchButtons();
   if (!j.running) {
@@ -730,12 +738,15 @@ async function pollBuild() {
     await refreshStates();
     refreshFetch();
     for (const k of Object.keys(lidarCache)) delete lidarCache[k]; // remade by the build
-    if (state.stepNo === 1) {
+    if (state.stepNo === STEP.route) {
       fillAllLidar();
       loadFetchChecks();
     }
     build.sf = build.pc = build.hs = build.cv = null;
-    if (state.stepNo === 2 && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
+    if (state.stepNo === STEP.build && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
+    const then = build.whenDone; // e.g. Pacenotes' 3D, waiting for its Stage IR
+    build.whenDone = null;
+    if (then) then(j);
   }
 }
 
@@ -754,7 +765,7 @@ async function refreshStates() {
     return;
   }
   updateBuildButtons();
-  if (state.stepNo !== 2) return;
+  if (state.stepNo !== STEP.build) return;
   for (const li of $("tree").querySelectorAll("li[data-label]")) {
     const s = build.states[li.dataset.label];
     const span = li.querySelector(".bstate");
@@ -984,7 +995,7 @@ function renderChecks(v) {
 }
 
 // the LiDAR suggestion's stretches and the stretches to check (the centre line step's), each shown on the map on a
-// click; `use`: with a Use button on each suggestion (step 2, where the line is refined)
+// click; `use`: with a Use button on each suggestion (Build, where the line is refined)
 function checkItems(v, use) {
   const kids = [];
   if (v.suggested && v.suggested.length) {
@@ -1048,11 +1059,11 @@ function showCheck(c) {
   map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 18 });
 }
 
-// --- refining the line (L in step 2) ---
-// The stage's line (the route's, as in step 1: the road) is shown as vertices: few where it is straight, more in bends
+// --- refining the line (L in Build) ---
+// The stage's line (the route's, as in Route: the road) is shown as vertices: few where it is straight, more in bends
 // (simplified from it). Drag a vertex, drag a faint middle point to add one, right-click to delete. Moved vertices are
 // joined by a smooth curve (centripetal Catmull-Rom); between untouched vertices the line stays as it was. Each change
-// goes into the line at once (an edit, as in step 1): Save keeps it, Update builds from it.
+// goes into the line at once (an edit, as in Route): Save keeps it, Update builds from it.
 const SIMPLIFY_M = 0.75; // m: how far the shown vertices may let the line stray
 const MAX_GAP_M = 30; // m: longest gap between two shown vertices
 const KEEP_M = 0.1; // m: the line is kept to this (as the project stores it)
@@ -1180,7 +1191,7 @@ async function commitRefined(coords) {
   try {
     await api("set_line", o.label, coords);
     await refreshOutline(o);
-    delete state.matched[o.label]; // step 1 matches it to the roads again
+    delete state.matched[o.label]; // Route matches it to the roads again
     if (state.stage === o && build.view) {
       renderBuilt(build.view); // the line now, over the last build's edges
       loadSidePreview(o); // its surface colours
@@ -1333,7 +1344,7 @@ function togglePins(on) {
 
 // only the vertices in view are shown: redraw them when the map moves
 map.on("moveend", () => {
-  if (state.stepNo === 2 && build.pinEdit && build.view) drawPins(build.view);
+  if (state.stepNo === STEP.build && build.pinEdit && build.view) drawPins(build.view);
 });
 
 // the lines over a picture view (terrain, point cloud) in their own group: holding Space hides them, not the picture
@@ -1517,8 +1528,8 @@ const suggestionRow = (text) => toggleRow("suggest", SUGGEST_COLOR, text, "Show 
 // junctions: each side road that leaves the route, its first metres from OSM (the junctions step); kept ones solid,
 // paths and the like (off by default) dashed; a dot where the side road stops (the tape)
 const JUNCTION_COLOR = "#ff8a3d";
-// step 2 draws the side roads as they are now (step 1's, edited or not: what the next Update uses), editable like
-// in step 1 (a click: their settings); without them yet, those of the last build
+// Build draws the side roads as they are now (Route's, edited or not: what the next Update uses), editable like
+// in Route (a click: their settings); without them yet, those of the last build
 function drawJunctions(v, g) {
   const jg = toggleGroup("junctions", g);
   const sr = state.preview && state.stage && state.preview.label === state.stage.label && state.preview.side_roads;
@@ -1556,18 +1567,18 @@ function drawJunctions(v, g) {
     }
   }
 }
-// the junctions layer drawn again in place (a side road changed in step 2)
+// the junctions layer drawn again in place (a side road changed in Build)
 function redrawJunctions() {
   const t = toggles.junctions;
   if (!t.host) return;
   if (t.group) t.host.removeLayer(t.group);
   drawJunctions(build.view, t.host);
 }
-// step 2 edits the session's side roads too: they come with step 1's preview of the stage
+// Build edits the session's side roads too: they come with Route's preview of the stage
 async function loadSidePreview(o) {
   try {
     const p = await api("preview", o.label, state.opts);
-    if (state.stage !== o || state.stepNo !== 2) return;
+    if (state.stage !== o || state.stepNo !== STEP.build) return;
     state.preview = p;
     redrawJunctions();
     fillRoad();
@@ -1608,7 +1619,7 @@ function lineNow(v) {
   const behind = (v && v.status ? v.status : []).some((r) => (r.step === "route" || r.step === "centreline") && r.state !== "ok");
   return o && v && v.built && (v.route_changed || o.edited || behind) ? o.trace : null;
 }
-// --- the road: the stage's line as it is now, coloured by surface (its placemarks, as in step 1), and its edges at the
+// --- the road: the stage's line as it is now, coloured by surface (its placemarks, as in Route), and its edges at the
 // last build's LiDAR width (faded when the line changed since) ---
 build.road = { group: null, v: null };
 function drawRoad(v, host, edges = true) {

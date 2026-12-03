@@ -437,7 +437,7 @@ class Api:
     def save(self, overwrite: bool = False, move: bool = False) -> dict:
         """The edits into the project, <location>/<location>.acrmg and its stages' route files (a route file
         opened is only read; once saved, the app works on the project), and the pacenote edits not saved yet
-        (step 3: over the named version in use, builds.save_pacenote_drafts). A renamed location or stage moves first:
+        (Pacenotes: over the named version in use, builds.save_pacenote_drafts). A renamed location or stage moves first:
         its folder or files, stage ids, data, results and Stage IR ids; without `move`, that is reported (confirm_move)
         and nothing changes.
         overwrite: replace a file saved there from before; without it, such a file is reported (confirm_overwrite)."""
@@ -503,7 +503,7 @@ class Api:
         res = self._session.write(key, **self._opts(opts))
         return {"path": str(Path(res.stage_path).resolve()), "created": res.created}
 
-    # --- step 2: build ---
+    # --- Build ---
 
     def _stage_by_id(self, stage_id: str):
         for st in self._session.stages:
@@ -521,7 +521,7 @@ class Api:
             return None
         try:
             now = self._session.stage_text(label, **self._opts(opts))
-        except Exception:  # noqa: BLE001 - an analysis error shows in step 1
+        except Exception:  # noqa: BLE001 - an analysis error shows in Route
             return None
 
         from ..process.route_import import replace_blocks
@@ -552,6 +552,7 @@ class Api:
                         else "stale"
                     )
                     row["centreline"] = steps.get("centreline")
+                    row["stage_ir"] = steps.get("stage_ir")  # the 3D view's terrain (Pacenotes builds it when missing)
                     row["todo"] = [k for k, v in steps.items() if v not in ("ok", "n/a")]  # what a build would run
                 except Exception as e:  # noqa: BLE001 - a stage file that does not load
                     row["state"], row["error"] = "error", str(e)
@@ -562,8 +563,9 @@ class Api:
         return {"stages": out, "job": self._job.snapshot() if self._job else None}
 
     @_safe
-    def build(self, keys: list, opts: dict | None = None, force: bool = False) -> dict:
-        """Write each stage's file from the route, then build it (in the background; see build_status)."""
+    def build(self, keys: list, opts: dict | None = None, force: bool = False, targets: list | None = None) -> dict:
+        """Write each stage's file from the route, then build it (in the background; see build_status): every step, or
+        what `targets` need (Pacenotes' 3D: ["stage_ir"])."""
         from ..builds import BuildJob
 
         if self._job and self._job.running:
@@ -576,7 +578,13 @@ class Api:
             res = s.write(by_id[stage_id], **o)
             s.log.append(f"{stage_id}: stage file {'created' if res.created else 'updated'}")
 
-        self._job = BuildJob(list(by_id), force=bool(force), prepare=prepare, log=s.log.append).start()
+        self._job = BuildJob(
+            list(by_id),
+            force=bool(force),
+            prepare=prepare,
+            log=s.log.append,
+            targets=list(targets) if targets else None,
+        ).start()
         return self._job.snapshot()
 
     @_safe
@@ -659,7 +667,7 @@ class Api:
 
     @_safe
     def pacenote_view(self, key: str) -> dict:
-        """The co-driver's calls of a built stage, with the stage file's edits (step 3)."""
+        """The co-driver's calls of a built stage, with the stage file's edits (Pacenotes)."""
         from ..builds import pacenote_view
 
         st = self._session.stage(key)

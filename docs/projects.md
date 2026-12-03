@@ -58,7 +58,7 @@ What is yours and what the app makes again:
   map (right-click the location in the tree: New stage, or N). From a route file (KML, KMZ, GPX, GeoJSON) made
   elsewhere: one stage per folder of the file; the file itself is only read, the project keeps its own copy of each
   stage's route.
-- **Fetch** (step 1) gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
+- **Fetch** (Route) gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
   and measures the line on it: the LiDAR suggestion and the stretches to check are listed under Checks, and the map's
   LiDAR views turn on. It is on for a stage with no data yet or whose line changed; data is downloaded again only
   where the line moved more than 10 m from the line it was fetched around (those stretches show as red dashes).
@@ -69,14 +69,14 @@ What is yours and what the app makes again:
   right-click, Keep stage, takes it back. A folder larger than the recycle bin may be deleted outright by the
   system; a stage installed in the game stays there.
 - **Open**: a project's `.acrmg` file.
-- **Save** (Ctrl+S) writes the project: each stage's route file, and the pacenotes changed in step 3 (over the
+- **Save** (Ctrl+S) writes the project: each stage's route file, and the pacenotes changed in Pacenotes (over the
   version in use).
 
 The location's name (e.g. "La Fauge") is the project's, and the project folder's name is that name as an id
 (`la_fauge`). Write it without the country: the country is the project file's `country`, shown by its flag in
 the game's menu.
 
-**Renaming the location** (step 1) renames the project folder on the next Save, after you confirm: the stage ids
+**Renaming the location** (Route) renames the project folder on the next Save, after you confirm: the stage ids
 (`la_fauge_ss1` becomes `lozere_2026_ss1`), the Stage IR ids that were the stage ids and the stages' route files move
 with it. **Renaming a stage** (its code, e.g. SS1 to SS4) works the same way: `ss1/ss1.toml` becomes `ss4/ss4.toml`,
 with its `ss1.*` files (its route file too), its build, its Stage IRs and its names in the file (`[stage]`, `[event] code`). A stage
