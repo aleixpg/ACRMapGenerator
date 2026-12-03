@@ -767,6 +767,10 @@ async function openFile(result) {
   state.preview = null;
   $("file").textContent = instead ? `${result.file}  (your saved copy of ${instead})` : result.file;
   $("file").classList.remove("muted");
+  // the project is in OneDrive, or was saved by a newer app
+  const warns = result.warnings || [];
+  $("file-warnings").replaceChildren(...warns.map((w) => el("div", { textContent: `⚠ ${w}` })));
+  $("file-warnings").hidden = !warns.length;
   $("stage-box").hidden = true;
   $("toml-panel").hidden = true;
   state.outlines = (await api("outlines")).stages;
@@ -2573,6 +2577,58 @@ function setStep(n) {
   }
 }
 
+// --- projects: New project, Settings (the projects folder) ---
+function wireProjects() {
+  const np = $("new-project-dialog");
+  const showFolder = async () => {
+    const s = await api("settings");
+    $("np-folder").textContent = `In ${s.projects_dir}`;
+  };
+  $("new-project").onclick = async () => {
+    $("np-error").hidden = true;
+    $("np-name").value = "";
+    await showFolder();
+    np.showModal();
+    $("np-name").focus();
+  };
+  $("np-make").onclick = async (e) => {
+    e.preventDefault(); // the dialog stays open on an error
+    if (!$("np-name").reportValidity() || !$("np-country").reportValidity()) return;
+    try {
+      const r = await api("new_project", $("np-name").value, $("np-country").value);
+      np.close();
+      await openFile(r);
+      setStatus(`New project ${r.location.name || r.location.id}: draw its first stage with New stage`);
+    } catch (err) {
+      $("np-error").textContent = err.message;
+      $("np-error").hidden = false;
+    }
+  };
+  const sd = $("settings-dialog");
+  const showSettings = (s) => {
+    $("st-projects-dir").textContent = s.projects_dir;
+    $("st-default").disabled = s.projects_dir === s.default_projects_dir;
+    $("st-warning").textContent = s.warning ? `⚠ ${s.warning}` : "";
+    $("st-warning").hidden = !s.warning;
+  };
+  $("settings").onclick = async () => {
+    showSettings(await api("settings"));
+    sd.showModal();
+  };
+  const change = (call, ...args) => async () => {
+    try {
+      const s = await api(call, ...args);
+      if (s) showSettings(s);
+    } catch (err) {
+      $("st-warning").textContent = err.message;
+      $("st-warning").hidden = false;
+    }
+  };
+  $("st-change").onclick = change("choose_projects_dir");
+  $("st-default").onclick = change("set_projects_dir", null);
+  for (const d of [np, sd]) d.addEventListener("click", (e) => e.target === d && d.close()); // the dimmed backdrop
+}
+
 // --- wiring ---
 window.addEventListener("pywebviewready", async () => {
   state.info = await api("info");
@@ -2589,6 +2645,7 @@ window.addEventListener("pywebviewready", async () => {
     }
   };
   $("show-all").onclick = showAll;
+  wireProjects();
   for (const b of document.querySelectorAll("#steps .step")) b.onclick = () => setStep(+b.dataset.step);
   // the app's name, version, links and the About box
   const app = state.info.app || {};

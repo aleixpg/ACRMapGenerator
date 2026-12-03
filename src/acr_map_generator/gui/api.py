@@ -12,7 +12,11 @@ from ..core.stage import stage_exists, stage_path
 from ..core.surfaces import SURFACES
 from ..session import Session
 
-ROUTE_FILES = ("Route files (*.kml;*.kmz;*.gpx;*.geojson;*.json)", "All files (*.*)")
+ROUTE_FILES = (
+    "Route files and projects (*.kml;*.kmz;*.gpx;*.geojson;*.json;*.acrmg)",
+    "ACR Map Generator projects (*.acrmg)",
+    "All files (*.*)",
+)
 
 # the map's surface colours, close to what the surface looks like (the lines get a casing that contrasts with
 # them, so pale ones such as snow still read on a pale map)
@@ -123,8 +127,22 @@ class Api:
 
     @_safe
     def open_file(self, path: str) -> dict:
-        """Open a route file. When its location has the app's saved route file (<location>/
-        <location>.acrmg.kml), that one opens instead: the edits saved before are there (the file given is only read)."""
+        """Open a route file, or a project (its folder or its .acrmg file: its route file, made empty when it has
+        none). When the location has the app's saved route file (<location>/<location>.acrmg.kml), that one opens
+        instead: the edits saved before are there (the file given is only read). A project outside the projects
+        folder is remembered."""
+        from ..core import paths
+        from ..core import stage as stage_mod
+
+        p = Path(path)
+        if p.is_dir() or p.suffix.lower() == stage_mod.PROJECT_SUFFIX:
+            folder = p if p.is_dir() else p.parent
+            if not stage_mod.is_project(folder):
+                return {"error": f"{folder} is not an ACR Map Generator project (no {folder.name}.acrmg in it)"}
+            p = stage_mod.project_route_file(folder)
+        if stage_mod.is_project(p.parent) and p.parent.parent.resolve() != stage_mod.PROJECTS_DIR.resolve():
+            paths.remember_project(p.parent)
+        path = str(p)
         s = Session(path)
         saved = s.save_path
         instead = None
@@ -136,9 +154,67 @@ class Api:
             info["opened_instead_of"] = instead
         return info
 
+    @_safe
+    def new_project(self, name: str, country: str) -> dict:
+        """A new, empty project in the projects folder, opened: stages are then drawn with New stage."""
+        from ..core.stage import new_project
+
+        return self.open_file(str(new_project(name, country)))
+
+    def settings(self) -> dict:
+        from ..core import paths
+        from ..core import stage as stage_mod
+
+        return {"projects_dir": str(stage_mod.PROJECTS_DIR), "default_projects_dir": str(paths.default_projects_dir())}
+
+    @_safe
+    def choose_projects_dir(self) -> dict | None:
+        """The folder new projects go in, chosen by the user (the projects in the old one stay there, remembered)."""
+        import webview
+
+        from ..core import stage as stage_mod
+
+        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(stage_mod.PROJECTS_DIR))
+        if not chosen:
+            return None
+        return self.set_projects_dir(chosen if isinstance(chosen, str) else chosen[0])
+
+    @_safe
+    def set_projects_dir(self, folder: str | None) -> dict:
+        """Set the projects folder (None: the default). The projects in the old one are remembered, so their stages
+        are still listed."""
+        from ..core import paths
+        from ..core import stage as stage_mod
+
+        old = stage_mod.project_dirs()
+        s = paths.load_settings()
+        if folder and Path(folder).resolve() != paths.default_projects_dir().resolve():
+            s["projects_dir"] = str(Path(folder).resolve())
+        else:
+            s.pop("projects_dir", None)
+        paths.save_settings(s)
+        stage_mod.PROJECTS_DIR = paths.projects_dir()  # the default one is made with the first project
+        if "projects_dir" in s:
+            stage_mod.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+        for p in old:
+            if p.parent.resolve() != stage_mod.PROJECTS_DIR.resolve():
+                paths.remember_project(p)
+        info = self.settings()
+        if paths.onedrive_root(stage_mod.PROJECTS_DIR):
+            info["warning"] = (
+                "This folder is in OneDrive: the builds are many large files, syncing them is slow and can lock files "
+                "mid-build."
+            )
+        return info
+
     def _file_info(self) -> dict:
+        from ..core import stage as stage_mod
+
         s = self._session
+        project = stage_mod.project_dir(s.location["id"])
         return {
+            "warnings": stage_mod.project_warnings(project) if stage_mod.is_project(project) else [],
+            "project": str(project) if stage_mod.is_project(project) else None,
             "file": str(s.trace_file),
             "name": s.trace_file.name,
             "saved": s.trace_file.resolve() == s.save_path.resolve(),  # the project's own route file already

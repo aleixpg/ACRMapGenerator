@@ -1378,12 +1378,13 @@ def plan_file(
     tf = read_trace(trace_file)
     name = location or tf.document or ""
     loc_id = prefix or slug(name) or slug(tf.path.stem)
-    lon0, lat0 = tf.lines[0].coords[0] if tf.lines else (tf.points[0].lon, tf.points[0].lat)
+    first = tf.lines[0].coords[0] if tf.lines else (tf.points[0].lon, tf.points[0].lat) if tf.points else None
+    there = country_at(*first) if first else None  # a new project's empty route file has no point yet
     loc = {"id": loc_id}
     if name:
         loc["name"] = name
-    if country or country_at(lon0, lat0):
-        loc["country"] = country or country_at(lon0, lat0)
+    if country or there:
+        loc["country"] = country or there
     stages, used = [], set()
     for label in stage_labels(tf):
         trace = pick_trace(tf, pick=label)

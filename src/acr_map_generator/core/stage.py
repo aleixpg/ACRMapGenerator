@@ -654,6 +654,72 @@ def stamp_app_version(folder: Path) -> None:
         path.write_text(new, encoding="utf-8", newline="\n")
 
 
+def _version(v: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in re.findall(r"\d+", v.split("+")[0])[:3])
+
+
+def project_warnings(folder: Path) -> list[str]:
+    """What to tell the user when a project opens: in a folder OneDrive syncs, or saved by a newer app."""
+    out = []
+    if paths.onedrive_root(folder):
+        out.append(
+            f"{folder} is in a folder OneDrive syncs: the builds are many large files (gigabytes), syncing them is "
+            "slow and can lock files mid-build. A folder outside OneDrive is better (Settings: projects folder)."
+        )
+    saved, this = project_app_version(folder), paths.app_version()
+    if saved and _version(saved) > _version(this):
+        out.append(
+            f"This project was saved by ACR Map Generator {saved}, newer than this one ({this}): settings this "
+            "version does not know are ignored, and saving here can drop them."
+        )
+    return out
+
+
+def _empty_route_file(path: Path, name: str) -> None:
+    from xml.sax.saxutils import escape
+
+    path.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n'
+        f"<Document><name>{escape(name)}</name></Document>\n</kml>\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+def project_route_file(folder: Path) -> Path:
+    """The project's route file (<project>/<project>.acrmg.kml), made empty when there is none yet."""
+    f = folder / f"{folder.name}.acrmg.kml"
+    if not f.exists() and not f.with_suffix(".kmz").exists():
+        _empty_route_file(f, (read_location(folder) or {}).get("name") or folder.name)
+    return f if f.exists() else f.with_suffix(".kmz")
+
+
+def new_project(name: str, country: str, parent: Path | None = None) -> Path:
+    """A new, empty project <parent>/<id>/ (parent: the projects folder by default; one elsewhere is remembered):
+    its project file and an empty route file. Returns the project folder."""
+    from ..process.route_import import slug
+
+    pid = slug(name)
+    if not pid:
+        raise StageError(f"{name!r}: a project name needs letters or digits")
+    country = country.strip().upper()
+    if not re.fullmatch(r"[A-Z]{2}", country):
+        raise StageError(f"{country!r}: the country is a two-letter ISO code, e.g. FR")
+    folder = (parent or PROJECTS_DIR) / pid
+    if folder.exists():
+        raise StageError(f"{folder} is there already")
+    if any(p.name == pid for p in project_dirs()):
+        raise StageError(f"there is a project {pid!r} already ({project_dir(pid)})")
+    folder.mkdir(parents=True)
+    location_file(folder).write_text(
+        location_text({"id": pid, "name": name.strip(), "country": country}), encoding="utf-8", newline="\n"
+    )
+    _empty_route_file(folder / f"{pid}.acrmg.kml", name.strip())
+    if folder.parent.resolve() != PROJECTS_DIR.resolve():
+        paths.remember_project(folder)
+    return folder
+
+
 def write_location(folder: Path, location: dict, author: dict | None = None) -> Path | None:
     """A project file for a folder that has none yet; an existing one is kept as it is. Returns the new file."""
     path = location_file(folder)

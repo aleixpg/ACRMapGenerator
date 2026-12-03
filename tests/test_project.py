@@ -253,3 +253,51 @@ def test_a_0_2_0_roads_request_moves_into_the_record(tmp_path):
     assert route_import._cached_roads(Provider(), area, log=lambda s: None) == [1]
     assert not (d / "overpass.request.json").exists()
     assert fetched.get(d, "overpass")["request"] == request
+
+
+def test_a_new_project_opens_empty_and_takes_a_stage(tmp_path):
+    from acr_map_generator.gui.api import Api
+
+    api = Api()
+    info = api.new_project("Ardèche", "fr")
+    p = tmp_path / "projects" / "ardeche"
+    assert info["stages"] == [] and info["location"]["id"] == "ardeche" and info["warnings"] == []
+    raw = tomllib.loads((p / "ardeche.acrmg").read_text(encoding="utf-8"))
+    assert raw["location"] == {"id": "ardeche", "name": "Ardèche", "country": "FR"}
+    assert info["file"] == str(p / "ardeche.acrmg.kml") and info["saved"]
+    assert "error" in api.new_project("Ardeche", "FR")  # the same id
+    assert "error" in api.new_project("x", "France")
+
+
+def test_opening_a_project_file_or_folder(tmp_path):
+    from acr_map_generator.gui.api import Api
+
+    p = make_project(tmp_path / "usb" / "x")  # no route file yet: an empty one is made
+    for given in (p / "x.acrmg", p):
+        info = Api().open_file(str(given))
+        assert info["file"] == str(p / "x.acrmg.kml") and info["stages"] == []
+    assert p in paths.remembered_projects()  # outside the projects folder: remembered
+    assert "error" in Api().open_file(str(tmp_path / "usb"))  # not a project
+
+
+def test_project_warnings(tmp_path, monkeypatch):
+    p = make_project(tmp_path / "projects" / "x")
+    stage_mod.stamp_app_version(p)
+    assert stage_mod.project_warnings(p) == []
+    text = (p / "x.acrmg").read_text(encoding="utf-8").replace(paths.app_version(), "99.0.0")
+    (p / "x.acrmg").write_text(text, encoding="utf-8")
+    assert ["99.0.0" in w for w in stage_mod.project_warnings(p)] == [True]
+    monkeypatch.setenv("OneDrive", str(tmp_path))
+    assert len(stage_mod.project_warnings(p)) == 2
+
+
+def test_the_projects_folder_setting(tmp_path):
+    from acr_map_generator.gui.api import Api
+
+    old = make_project(tmp_path / "projects" / "x")
+    s = Api().set_projects_dir(str(tmp_path / "elsewhere"))
+    assert s["projects_dir"] == str((tmp_path / "elsewhere").resolve()) and stage_mod.PROJECTS_DIR.is_dir()
+    assert stage_mod.project_dirs() == [old]  # the old folder's projects: still listed
+    Api().new_project("Y", "FR")
+    assert (tmp_path / "elsewhere" / "y" / "y.acrmg").is_file()
+    assert Api().set_projects_dir(None)["projects_dir"] == str(paths.default_projects_dir())
