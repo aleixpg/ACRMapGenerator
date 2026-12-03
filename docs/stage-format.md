@@ -60,7 +60,7 @@ its stage file. The project file `la_fauge.acrmg`:
 ```toml
 schema = "acrmg/project"
 version = 1
-app_version = "0.3.0"              # the app that saved the project last
+app_version = "0.4.0"              # the app that saved the project last
 
 [location]                         # import: the file's name (the KML document), for a new location
 id = "la_fauge"
