@@ -89,6 +89,31 @@ def forget_project(folder: Path) -> None:
         save_settings(s)
 
 
+def mark_opened(folder: Path, when: float | None = None) -> None:
+    """Note that a project was opened now (the project list puts the last opened first)."""
+    import time
+
+    s = load_settings()
+    s.setdefault("opened", {})[str(Path(folder).resolve())] = round(time.time() if when is None else when)
+    save_settings(s)
+
+
+def opened_at(folder: Path) -> float:
+    """When the project was last opened (unix seconds), 0 when never."""
+    return load_settings().get("opened", {}).get(str(Path(folder).resolve()), 0)
+
+
+def moved_project(src: Path, dst: Path) -> None:
+    """A project folder renamed: what the settings know of it follows."""
+    s = load_settings()
+    a, b = str(Path(src).resolve()), str(Path(dst).resolve())
+    if a in s.get("projects", []):
+        s["projects"] = [b if p == a else p for p in s["projects"]]
+    if a in s.get("opened", {}):
+        s["opened"][b] = s["opened"].pop(a)
+    save_settings(s)
+
+
 ONEDRIVE_VARS = ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")
 
 

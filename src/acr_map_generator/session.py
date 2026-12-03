@@ -92,6 +92,10 @@ class Session:
         self._drawer = None  # draws new lines along the roads (process/draw.py)
         self._file_colors: dict[str, str] | None = None  # the line colours in the file
         self._lock = threading.Lock()  # the GUI calls from several threads
+        if stage_mod.is_project(stage_mod.project_dir(self._saved_location)):
+            from .core import paths
+
+            paths.mark_opened(stage_mod.project_dir(self._saved_location))  # the project list: last opened first
 
     @property
     def stages(self) -> list[FileStage]:
@@ -735,6 +739,9 @@ class Session:
             loc.write_text(set_keys(loc.read_text(encoding="utf-8"), "location", {"name": name}), encoding="utf-8")
         stage_mod.set_location_author(out.parent, self.author)  # and its author, the route file's
         stage_mod.stamp_app_version(out.parent)
+        from .core import paths
+
+        paths.mark_opened(out.parent)
         return out
 
     def _reload(self, path: Path) -> None:

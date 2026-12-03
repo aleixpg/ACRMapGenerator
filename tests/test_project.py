@@ -40,6 +40,18 @@ def test_a_project_elsewhere_is_remembered(tmp_path):
     ).parent.name == "usb"
 
 
+def test_the_last_opened_project_comes_first(tmp_path):
+    a, b, c = (make_project(tmp_path / "projects" / n) for n in ("alpes", "corse", "vosges"))
+    elsewhere = make_project(tmp_path / "usb" / "baltic")
+    paths.remember_project(elsewhere)
+    assert stage_mod.recent_projects() == [a, elsewhere, b, c]  # never opened: by name
+    paths.mark_opened(c, 1_000)
+    paths.mark_opened(elsewhere, 2_000)
+    assert stage_mod.recent_projects() == [elsewhere, c, a, b]
+    stage_mod.move_location("baltic", "latvia")  # renamed: still remembered, still last opened
+    assert stage_mod.recent_projects()[0] == tmp_path / "usb" / "latvia"
+
+
 def test_new_stage_makes_the_project(tmp_path):
     f = stage_mod.new_stage("ardeche_ss1", "ardeche")
     assert f == tmp_path / "projects" / "ardeche" / "ss1" / "ss1.toml" and f.is_file()
@@ -202,15 +214,42 @@ def test_the_roads_cache_age_is_recorded(tmp_path):
             p.write_text('{"features": []}', encoding="utf-8")
             return p
 
-    area = Area("x_t", "x_t", 3.0, 44.0, 3.1, 44.1, "EPSG:2154", 1.0, root=tmp_path / "build")
+    p = make_project(tmp_path / "projects" / "x")
+    area = Area("x_t", "x_t", 3.0, 44.0, 3.1, 44.1, "EPSG:2154", 1.0, root=p / "t" / "build")
     route_import._cached_roads(Provider(), area, log=lambda s: None)
-    cached = tmp_path / "build" / "import" / "overpass.geojson"
+    cached = p / "t" / "build" / "import" / "overpass.geojson"
     os.utime(cached, (1_000_000_000, 1_000_000_000))  # copied long ago: the file's time says nothing
     route_import._cached_roads(Provider(), area, log=lambda s: None)
     assert Provider.fetches == 1  # fetched minutes ago, by the record
-    meta = tmp_path / "build" / "import" / "overpass.request.json"
-    rec = json.loads(meta.read_text(encoding="utf-8"))
-    rec["fetched_at"] = time.time() - 30 * 86400
-    meta.write_text(json.dumps(rec), encoding="utf-8")
+    record = p / ".manifest.json"  # one record file for the whole project
+    data = json.loads(record.read_text(encoding="utf-8"))
+    assert list(data["fetched"]) == ["t/build/import/overpass"]
+    data["fetched"]["t/build/import/overpass"]["fetched_at"] = time.time() - 30 * 86400
+    record.write_text(json.dumps(data), encoding="utf-8")
     route_import._cached_roads(Provider(), area, log=lambda s: None)
     assert Provider.fetches == 2  # a month old: fetched again
+    assert not list(p.rglob("*.request.json"))
+
+
+def test_a_0_2_0_roads_request_moves_into_the_record(tmp_path):
+    from acr_map_generator.core import fetched
+    from acr_map_generator.core.area import Area
+    from acr_map_generator.process import route_import
+
+    p = make_project(tmp_path / "projects" / "x")
+    area = Area("x_draw", "x_draw", 3.0, 44.0, 3.1, 44.1, "EPSG:2154", 1.0, root=p / "_draw")
+    d = area.kind_dir("import")
+    (d / "overpass.geojson").write_text('{"features": [1]}', encoding="utf-8")
+    request = {"bbox": [3.0, 44.0, 3.1, 44.1], "crs": "EPSG:2154", "params": {}}
+    (d / "overpass.request.json").write_text(json.dumps(request), encoding="utf-8")
+
+    class Provider:
+        class info:
+            id, title = "overpass", "OSM"
+
+        def fetch(self, area, out_dir):
+            raise AssertionError("fetched: the cache was not reused")
+
+    assert route_import._cached_roads(Provider(), area, log=lambda s: None) == [1]
+    assert not (d / "overpass.request.json").exists()
+    assert fetched.get(d, "overpass")["request"] == request

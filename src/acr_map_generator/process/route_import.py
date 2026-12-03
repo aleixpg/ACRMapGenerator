@@ -883,27 +883,29 @@ def _cached_roads(provider, area: Area, log) -> list[dict]:
     no download."""
     import contextlib
     import io
-    import time
 
+    from ..core import fetched
+
+    source = provider.info.id
     out_dir = area.kind_dir("import")
-    path = out_dir / f"{provider.info.id}.geojson"
-    meta = out_dir / f"{provider.info.id}.request.json"
+    path = out_dir / f"{source}.geojson"
     request = {
         "bbox": [round(v, 5) for v in (area.west, area.south, area.east, area.north)],
         "crs": area.crs,
         "params": getattr(provider, "params", {}),
     }
-    if path.exists() and meta.exists():
+    old = out_dir / f"{source}.request.json"  # 0.2.0: the request beside the data, its age the data file's time
+    if old.exists():
         try:
-            recorded = json.loads(meta.read_text(encoding="utf-8"))
-        except ValueError:
-            recorded = {}
-        fetched = recorded.pop("fetched_at", None)  # when they were fetched (0.2.0 records: the file's time)
-        same = recorded == request
-        age_days = (time.time() - (fetched if fetched is not None else path.stat().st_mtime)) / 86400
-        if same and age_days < ROADS_CACHE_DAYS:
-            log(f"roads: {provider.info.title}, fetched {age_days * 24:.0f} h ago (cached)")
-            return json.loads(path.read_text(encoding="utf-8"))["features"]
+            if path.exists():
+                fetched.put(out_dir, source, json.loads(old.read_text(encoding="utf-8")), path.stat().st_mtime)
+            old.unlink()
+        except (OSError, ValueError):
+            pass
+    rec = fetched.get(out_dir, source) if path.exists() else None
+    if rec and rec.get("request") == request and fetched.age_days(rec) < ROADS_CACHE_DAYS:
+        log(f"roads: {provider.info.title}, fetched {fetched.age_days(rec) * 24:.0f} h ago (cached)")
+        return json.loads(path.read_text(encoding="utf-8"))["features"]
     log(
         f"roads: {provider.info.title} (downloading: can take a few minutes; busy or unreachable servers are retried, then the next server is tried)"
     )
@@ -920,8 +922,7 @@ def _cached_roads(provider, area: Area, log) -> list[dict]:
     else:
         with contextlib.redirect_stdout(_Lines()):
             path = provider.fetch(area, out_dir)
-    # the record says when, not the file's time: a copied or moved project keeps its cache's age
-    meta.write_text(json.dumps({**request, "fetched_at": round(time.time())}), encoding="utf-8")
+    fetched.put(out_dir, source, request)  # the project's record: a copied or unzipped project keeps its cache's age
     return json.loads(path.read_text(encoding="utf-8"))["features"]
 
 

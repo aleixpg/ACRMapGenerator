@@ -489,6 +489,11 @@ def project_dirs() -> list[Path]:
     return found
 
 
+def recent_projects() -> list[Path]:
+    """Every project, the last opened first (never opened ones after, by name)."""
+    return sorted(project_dirs(), key=lambda p: (-paths.opened_at(p), p.name))
+
+
 def project_dir(location_id: str) -> Path:
     """The project folder of a location: the one there is, else where a new one goes (in the projects folder)."""
     for p in project_dirs():
@@ -720,12 +725,10 @@ def move_location(old: str, new: str, name: str | None = None) -> list[str]:
     if dst.exists():
         raise StageError(f"{dst} is there already: the location {old!r} cannot become {new!r}")
     stages = sorted(f.stem for sid, f in stage_files().items() if project_of(f) == src)
-    remembered = src.resolve() in [p.resolve() for p in paths.remembered_projects()]
+    src_resolved = src.resolve()
     src.rename(dst)
     done = [f"{src} -> {dst}"]
-    if remembered:
-        paths.forget_project(src)
-        paths.remember_project(dst)
+    paths.moved_project(src_resolved, dst)
     for ext in (PROJECT_SUFFIX, ".acrmg.kml", ".acrmg.kmz"):
         if (dst / f"{old}{ext}").is_file():
             (dst / f"{old}{ext}").rename(dst / f"{new}{ext}")
