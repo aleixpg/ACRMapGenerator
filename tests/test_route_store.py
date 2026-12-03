@@ -11,9 +11,12 @@ from acr_map_generator.core.trace import pick_trace, read_trace, stage_entries
 
 
 def _old_project(tmp_path):
-    """The example as a 0.3.0 project: its route in <project>.acrmg.kml."""
+    """The example as a 0.3.0 project: its route in <project>.acrmg.kml (the route file it was imported from)."""
     p = tmp_path / "projects" / "la_fauge"
     shutil.copytree(EXAMPLE, p)
+    for f in p.glob("*/*.route.geojson"):
+        f.unlink()
+    (p / "la_fauge.kml").rename(p / "la_fauge.acrmg.kml")
     return p
 
 
@@ -71,3 +74,17 @@ def test_project_description_and_new_stage(tmp_path):
     s2 = Session(p / "lozere.acrmg")
     assert [st.label for st in s2.stages] == ["SS1"] and s2.location_description == "Spring rally"
     assert s2.outline("SS1")["place"] == "Mende" and s2.location["country"] == "FR"
+
+
+def test_the_example_opens_as_it_is(tmp_path):
+    from acr_map_generator.session import Session
+
+    p = tmp_path / "projects" / "la_fauge"
+    shutil.copytree(EXAMPLE, p)
+    s = Session(stage_mod.project_route_file(p))
+    assert [(st.label, st.stage_id, st.marks) for st in s.stages] == [
+        ("SS1", "la_fauge_ss1", 8),
+        ("SS2", "la_fauge_ss2", 11),
+        ("SS3", "la_fauge_ss3", 10),
+    ]
+    assert (p / "la_fauge.kml").is_file()  # the route file it was imported from: not the project's, left alone
