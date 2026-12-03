@@ -120,6 +120,7 @@ build.leave = function () {
   }
   togglePins(false);
   map.removeLayer(build.pinLayer);
+  map.removeLayer(build.hl);
   $("view-note").hidden = true;
   $("view-switch").hidden = true;
   $("route-views").hidden = false;
@@ -138,6 +139,7 @@ build.leave = function () {
 function showBuildNone() {
   togglePins(false);
   build.pinLayer.clearLayers();
+  build.hl.clearLayers();
   $("view-note").hidden = true;
   $("build-checks").replaceChildren();
   if (build.show === "3d") set3d(true); // every stage
@@ -184,7 +186,7 @@ function renderBuilt(v, fit) {
   const o = state.stage;
   const meta = [v.file + (v.no_file ? " (not written yet: Build writes it from the route)" : "")];
   $("build-meta").replaceChildren(...meta.map((t) => el("div", { className: "muted", textContent: t })));
-  if (v.route_changed) {
+  if (lineNow(v)) {
     $("build-meta").append(
       el("div", {
         className: "notice",
@@ -469,21 +471,7 @@ function drawCentre(v) {
   const L_ = v.line;
   const pts = L_.lat.map((la, i) => [la, L_.lon[i]]);
   const o = state.stage;
-  // the line as it is now (step 1's), thin, to compare with the last build
-  const osm = state.matched[o.label];
-  const og = toggleGroup("osm", build.layer);
-  if (osm) {
-    const changed = v.route_changed;
-    // a dark casing under the dashes, so they read on the light map and on the aerial imagery alike
-    L.polyline(osm.map(ll), { color: "#1d2228", weight: changed ? 6 : 5, opacity: 0.75, interactive: false }).addTo(og);
-    L.polyline(osm.map(ll), {
-      color: changed ? "#4c9aff" : "#ffffff",
-      weight: changed ? 3 : 2.5,
-      opacity: 1,
-      dashArray: changed ? "8 6" : "5 6",
-      interactive: false,
-    }).addTo(og);
-  }
+  drawLineNow(v, build.layer); // the line as it is now, when it differs from the last build
   // the centre line and its bridged spans in their own group: holding Space hides them, the OSM road and the LiDAR
   // suggestion stay to compare with the background (while the line is refined the group is not shown)
   const clg = build.centre;
@@ -592,14 +580,7 @@ function drawBuildLegend() {
     el("div", { className: "legend-sep" }),
     suggestionRow("LiDAR suggestion"),
     junctionRow(build.view),
-    build.view && build.view.route_changed
-      ? toggleRow("osm", "#4c9aff", "route now (edited, not built yet)", "The route as it is now in step 1, edited since the last build: Update to use it. Click to show or hide it.")
-      : toggleRow(
-          "osm",
-          "#fff",
-          "OpenStreetMap road (the build's guide)",
-          "The OpenStreetMap road the build started from; the coloured line is where the LiDAR terrain puts the road. Click to show or hide it."
-        )
+    ...nowRow(build.view)
   );
   $("legend").hidden = false;
 }
@@ -986,9 +967,7 @@ async function drawPointcloud(v) {
   }
   for (const t of pc.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 0.9, interactive: false }).addTo(g);
   const ln = linesOver(g);
-  const osm = state.matched[o.label];
-  const og = toggleGroup("osm", ln);
-  if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
+  drawLineNow(v, ln);
   drawJunctions(v, ln);
   if (v.built) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
@@ -1002,7 +981,7 @@ async function drawPointcloud(v) {
     el("div", { className: "muted", textContent: "faint: under trees, from few ground points (2 m blocks); none: no ground point" }),
     el("div", { className: "legend-sep" }),
     sw("#ffd400", "the line (the road the build uses)"),
-    osmRow("OpenStreetMap road"),
+    ...nowRow(v),
     junctionRow(v),
     el("div", { className: "muted", textContent: `${s.route_km != null ? `${s.route_km} km of road, ${s.open_km} km open` : `${s.open_km} km of open road`} · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
   );
@@ -1100,11 +1079,13 @@ function renderChecks(v) {
   $("pin-edit").onclick = () => togglePins();
 }
 
+build.hl = L.layerGroup(); // the check shown: stays until another one is (or the stage changes)
 function showCheck(c) {
   const pts = c.coords.map(ll);
   if (!pts.length) return;
-  const hl = L.polyline(pts, { color: "#ff2fb4", weight: 14, opacity: 0.45, interactive: false }).addTo(build.pinLayer);
-  setTimeout(() => build.pinLayer.removeLayer(hl), 2500);
+  build.hl.clearLayers();
+  if (!build.hl._map) build.hl.addTo(map);
+  L.polyline(pts, { color: "#ff2fb4", weight: 14, opacity: 0.45, interactive: false }).addTo(build.hl);
   map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 18 });
 }
 
@@ -1236,7 +1217,7 @@ async function commitRefined(coords) {
     await api("set_line", o.label, coords);
     await refreshOutline(o);
     delete state.matched[o.label]; // step 1 matches it to the roads again
-    renderChecks(build.view);
+    if (state.stage === o && build.view) renderBuilt(build.view); // the line now (blue dashed) over the last build
     setStatus(`${shown(o)}: line refined (${coords.length} points) · Save keeps it; Update builds the stage from it`);
   } catch (e) {
     reportError(e.message);
@@ -1298,11 +1279,7 @@ function drawPins(v) {
   if (!build.pinLayer._map) build.pinLayer.addTo(map);
   const o = state.stage;
   if (!o || build.show === "3d") return;
-  if (!build.pinEdit) {
-    // a line refined and not built yet: shown over the built one
-    if (o.edited && v && v.built) L.polyline(o.trace.map(ll), { color: "#ff2fb4", weight: 2, dashArray: "4 6", interactive: false }).addTo(build.pinLayer);
-    return;
-  }
+  if (!build.pinEdit) return; // the line now, when not built yet, is the blue dashed one (drawLineNow)
   if (build.vertsKey !== o.label || !build.verts.length) startEditing(o);
   const verts = build.verts;
   // the line as edited
@@ -1423,9 +1400,7 @@ async function drawSurface(v) {
   for (const t of sf.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
   // the lines over it (holding Space hides them, the surface stays): OSM, side roads, the centre line the build uses
   const ln = linesOver(g);
-  const osm = state.matched[o.label];
-  const og = toggleGroup("osm", ln);
-  if (osm) L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
+  drawLineNow(v, ln);
   drawJunctions(v, ln);
   if (v.built && !build.pinEdit) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
@@ -1438,7 +1413,7 @@ async function drawSurface(v) {
     ...(sf.surfaces || [{ surface: "road surface", color: "rgba(255,138,61,0.6)" }]).map((s) => sw(s.color, s.surface)),
     el("div", { className: "muted", textContent: "under trees (few ground points): a band along the line · yellow: the centre line (hold Space to hide the lines)" }),
     el("div", { className: "legend-sep" }),
-    osmRow("OpenStreetMap road"),
+    ...nowRow(v),
     junctionRow(v)
   );
   $("legend").hidden = false;
@@ -1471,12 +1446,7 @@ async function drawCanopy(v) {
   }
   for (const t of cv.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
   const ln = linesOver(g);
-  const osm = state.matched[o.label];
-  const og = toggleGroup("osm", ln);
-  if (osm) {
-    L.polyline(osm.map(ll), { color: "#1d2228", weight: 5, opacity: 0.6, interactive: false }).addTo(og);
-    L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
-  }
+  drawLineNow(v, ln);
   drawJunctions(v, ln);
   let underKm = 0;
   if (v.built && !build.pinEdit) {
@@ -1509,7 +1479,7 @@ async function drawCanopy(v) {
     el("div", { className: "legend-sep" }),
     sw("#ffd400", "the road the build uses"),
     sw("#9be15d", `road under trees${underKm ? `: ${underKm.toFixed(2)} km` : ""}`, true),
-    osmRow("OpenStreetMap road"),
+    ...nowRow(v),
     junctionRow(v)
   );
   $("legend").hidden = false;
@@ -1542,12 +1512,7 @@ async function drawTerrain(v) {
   }
   for (const t of hs.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
   const ln = linesOver(g);
-  const osm = state.matched[o.label];
-  const og = toggleGroup("osm", ln);
-  if (osm) {
-    L.polyline(osm.map(ll), { color: "#1d2228", weight: 5, opacity: 0.6, interactive: false }).addTo(og);
-    L.polyline(osm.map(ll), { color: "#ffffff", weight: 2.5, dashArray: "5 6", interactive: false }).addTo(og);
-  }
+  drawLineNow(v, ln);
   drawSuggestion(v, ln);
   drawJunctions(v, ln);
   if (v.built && !build.pinEdit) {
@@ -1560,7 +1525,7 @@ async function drawTerrain(v) {
     el("div", { className: "muted", textContent: `ground only: trees and buildings removed · ${hs.res} m · ${hs.buffer_m} m either side` }),
     el("div", { className: "legend-sep" }),
     sw("#ffd400", "the road the build uses"),
-    osmRow("OpenStreetMap road"),
+    ...nowRow(v),
     suggestionRow("LiDAR suggestion (where the terrain finds the road bed)"),
     junctionRow(v)
   );
@@ -1664,4 +1629,19 @@ function toggleRow(key, color, text, title) {
   });
   return el("label", { className: "legend-toggle", title }, box, el("span", { className: "dash", style: `border-color:${color}` }), el("span", { textContent: text }));
 }
-const osmRow = (text) => toggleRow("osm", "#fff", text, "Show or hide the OpenStreetMap road on the map");
+// the stage's line as it is now, when it differs from the last build (refined, or saved and not built yet): the map
+// shows the last build, this blue dashed line is what Update builds from
+function lineNow(v) {
+  const o = state.stage;
+  return o && v && v.built && (v.route_changed || o.edited) ? o.trace : null;
+}
+function drawLineNow(v, host) {
+  const now = lineNow(v);
+  if (!now) return;
+  const g = toggleGroup("osm", host);
+  // a dark casing under the dashes, so they read on the light map and on the aerial imagery alike
+  L.polyline(now.map(ll), { color: "#1d2228", weight: 6, opacity: 0.75, interactive: false }).addTo(g);
+  L.polyline(now.map(ll), { color: "#4c9aff", weight: 3, opacity: 1, dashArray: "8 6", interactive: false }).addTo(g);
+}
+const nowRow = (v) =>
+  lineNow(v) ? [toggleRow("osm", "#4c9aff", "the line now (not built yet)", "The stage's line as it is now, changed since the last build: Update builds from it. Click to show or hide it.")] : [];
