@@ -23,6 +23,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Editing the line in step 1 (L) works as refining it in step 2: the vertices are fewer (more in bends), and the
+  ones moved are joined by a smooth curve, not straight; the line between untouched ones stays as it was. Its ends
+  still extend it (click one, then Shift+click the map).
 - Step 1 toolbar: Import is in New project (from a route file); New stage is on the location's right-click menu
   (and N); Show all goes (click the location); Export KML is at the right end.
 - The line is the road: the build follows the line in the stage's route file as it is (no smoothing, kept to 0.1 m),

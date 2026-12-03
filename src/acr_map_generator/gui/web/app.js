@@ -2316,56 +2316,64 @@ function toggleLine(on) {
   );
 }
 
+// the line's vertices as step 2 shows them (build.js): few where it is straight, more in bends; moved ones are joined
+// by a smooth curve, the line between untouched ones stays as it was. Each change is one edit (Ctrl+Z).
 function drawLineHandles() {
   lineLayer.clearLayers();
   const o = state.stage;
   if (!state.lineEdit || !o) return;
-  const pts = o.trace.map(ll);
-  const poly = L.polyline(pts, { pane: "lineEdit", color: "#d93025", weight: 3, dashArray: "6 5", interactive: false }).addTo(lineLayer);
+  const base = o.trace.map((c) => [...c]);
+  const verts = editVertices(base);
+  const lineFrom = (vs) => lineOf(vs, base).map(([lon, lat]) => [lat, lon]);
+  const poly = L.polyline(base.map(ll), { pane: "lineEdit", color: "#d93025", weight: 3, dashArray: "6 5", interactive: false }).addTo(lineLayer);
   const vIcon = L.divIcon({ className: "", html: '<div class="vtx"></div>', iconSize: [12, 12], iconAnchor: [6, 6] });
   // the line's start and end: larger, and a click (not a drag) chooses one to extend from
   const endIcon = (sel) => L.divIcon({ className: "", html: `<div class="vtx end${sel ? " sel" : ""}"></div>`, iconSize: [18, 18], iconAnchor: [9, 9] });
   const mIcon = L.divIcon({ className: "", html: '<div class="mid"></div>', iconSize: [10, 10], iconAnchor: [5, 5] });
-  pts.forEach((p, i) => {
-    const end = i === 0 ? "start" : i === pts.length - 1 ? "end" : null;
+  // the vertices after a change: the line (a curve through the moved ones) on the map while dragging, then committed
+  const changed = (change) => {
+    const vs = verts.map((p) => ({ ...p }));
+    change(vs);
+    return vs;
+  };
+  const commit = (change) => commitLineEdit((c) => c.splice(0, c.length, ...lineOf(changed(change), base)));
+  const moveTo = (i, q) => (vs) => Object.assign(vs[i], { lat: q.lat, lon: q.lng, touched: true });
+  const insertAt = (i, q) => (vs) => vs.splice(i + 1, 0, { lat: q.lat, lon: q.lng, touched: true });
+  verts.forEach((p, i) => {
+    const end = i === 0 ? "start" : i === verts.length - 1 ? "end" : null;
     const v = end
-      ? L.marker(p, { icon: endIcon(extendFrom === end), draggable: true, zIndexOffset: 2100, title: `the line's ${end}: click to extend it from here (then Shift+click the map) · drag to move · right-click to delete` })
-      : L.marker(p, { icon: vIcon, draggable: true, zIndexOffset: 2000, title: "drag to move · right-click to delete" });
+      ? L.marker([p.lat, p.lon], { icon: endIcon(extendFrom === end), draggable: true, zIndexOffset: 2100, title: `the line's ${end}: click to extend it from here (then Shift+click the map) · drag to move · right-click to delete` })
+      : L.marker([p.lat, p.lon], { icon: vIcon, draggable: true, zIndexOffset: 2000, title: "drag to move · right-click to delete" });
     if (end)
       v.on("click", () => {
         extendFrom = extendFrom === end ? null : end; // a second click lets go of it
         drawLineHandles();
         setStatus(extendFrom ? `Extending ${shown(o)} from its ${end}: Shift+click the map, within ${fmtM(EXTEND_MAX_M)} · click the point again to stop` : "");
       });
-    v.on("drag", (e) => {
-      const ls = pts.slice();
-      ls[i] = e.latlng;
-      poly.setLatLngs(ls);
-    });
-    v.on("dragend", () => {
-      const q = v.getLatLng();
-      commitLineEdit((c) => (c[i] = [q.lng, q.lat]));
-    });
+    v.on("drag", (e) => poly.setLatLngs(lineFrom(changed(moveTo(i, e.latlng)))));
+    v.on("dragend", () => commit(moveTo(i, v.getLatLng())));
     v.on("contextmenu", (e) => {
       L.DomEvent.preventDefault(e.originalEvent);
-      if (pts.length > 2) commitLineEdit((c) => c.splice(i, 1));
+      if (verts.length > 2)
+        commit((vs) => {
+          vs.splice(i, 1);
+          if (vs[i - 1]) vs[i - 1].touched = true;
+          if (vs[i]) vs[i].touched = true;
+        });
     });
     v.addTo(lineLayer);
   });
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const a = pts[i],
-      b = pts[i + 1];
-    const m = L.marker([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], {
+  for (let i = 0; i + 1 < verts.length; i++) {
+    const a = verts[i],
+      b = verts[i + 1];
+    const m = L.marker([(a.lat + b.lat) / 2, (a.lon + b.lon) / 2], {
       icon: mIcon,
       draggable: true,
       zIndexOffset: 1500,
       title: "drag to add a point",
     });
-    m.on("drag", (e) => poly.setLatLngs([...pts.slice(0, i + 1), e.latlng, ...pts.slice(i + 1)]));
-    m.on("dragend", () => {
-      const q = m.getLatLng();
-      commitLineEdit((c) => c.splice(i + 1, 0, [q.lng, q.lat]));
-    });
+    m.on("drag", (e) => poly.setLatLngs(lineFrom(changed(insertAt(i, e.latlng)))));
+    m.on("dragend", () => commit(insertAt(i, m.getLatLng())));
     m.addTo(lineLayer);
   }
 }
