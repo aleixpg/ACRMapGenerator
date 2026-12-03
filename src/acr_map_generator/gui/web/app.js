@@ -2399,13 +2399,20 @@ function toggleLine(on) {
 }
 
 // the line's vertices as step 2 shows them (build.js): few where it is straight, more in bends; moved ones are joined
-// by a smooth curve, the line between untouched ones stays as it was. Each change is one edit (Ctrl+Z).
+// by a smooth curve, the line between untouched ones stays as it was. Each change is one edit (Ctrl+Z). The vertices
+// stay while the line is what they made (as in step 2); the line changed otherwise (undo, extended, rounded, another
+// stage), they are taken from it again.
+const lineVerts = { label: null, base: null, verts: null, line: null };
+const sameLine = (a, b) => a && b && a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 2e-7 && Math.abs(p[1] - b[i][1]) < 2e-7);
 function drawLineHandles() {
   lineLayer.clearLayers();
   const o = state.stage;
   if (!state.lineEdit || !o) return;
-  const base = o.trace.map((c) => [...c]);
-  const verts = editVertices(base);
+  if (lineVerts.label !== o.label || !sameLine(lineVerts.line, o.trace)) {
+    const b = o.trace.map((c) => [...c]);
+    Object.assign(lineVerts, { label: o.label, base: b, verts: editVertices(b), line: b });
+  }
+  const { base, verts } = lineVerts;
   const lineFrom = (vs) => lineOf(vs, base).map(([lon, lat]) => [lat, lon]);
   const poly = L.polyline(base.map(ll), { pane: "lineEdit", color: "#d93025", weight: 3, dashArray: "6 5", interactive: false }).addTo(lineLayer);
   const vIcon = L.divIcon({ className: "", html: '<div class="vtx"></div>', iconSize: [12, 12], iconAnchor: [6, 6] });
@@ -2418,7 +2425,12 @@ function drawLineHandles() {
     change(vs);
     return vs;
   };
-  const commit = (change) => commitLineEdit((c) => c.splice(0, c.length, ...lineOf(changed(change), base)));
+  const commit = (change) => {
+    const vs = changed(change);
+    const line = lineOf(vs, base);
+    Object.assign(lineVerts, { verts: vs, line }); // kept: the next draw finds the line they made
+    return commitLineEdit((c) => c.splice(0, c.length, ...line));
+  };
   const moveTo = (i, q) => (vs) => Object.assign(vs[i], { lat: q.lat, lon: q.lng, touched: true });
   const insertAt = (i, q) => (vs) => vs.splice(i + 1, 0, { lat: q.lat, lon: q.lng, touched: true });
   verts.forEach((p, i) => {
