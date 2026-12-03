@@ -312,8 +312,9 @@ aside > section { flex: none; }
 #build-box .ok { color: #2e9d47; }
 .steps li { align-items: center; }
 .steps .sicon { width: 16px; flex: none; text-align: center; font-weight: 700; }
-.steps .sname { min-width: 76px; flex: none; padding-right: 6px; white-space: nowrap; }
-.steps .sreason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.steps .sname { width: 9.5em; flex: none; padding-right: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps .sreason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; text-align: right; }
+.steps .stime { padding-left: 6px; }
 .steps .stime { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
 .s-ok, .s-built, .s-skipped { color: #2e9d47; }
 .s-stale { color: var(--warn); }
