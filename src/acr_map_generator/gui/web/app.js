@@ -29,7 +29,8 @@ const state = {
   opts: { gravel: "GravelHard" },
   edit: false, // placemarks of the selected stage can be moved, deleted, added
   lineEdit: false, // the selected stage's drawn line can be reshaped
-  undo: {}, // stage label -> earlier placemark lists
+  undo: {}, // stage label -> earlier placemark lists, lines, side roads (Ctrl+Z)
+  redo: {}, // stage label -> what Ctrl+Z undid (Ctrl+Y / Ctrl+Shift+Z), until the next edit
 };
 
 const TIMING_COLORS = { start: "#2e9d47", split: "#e08a00", finish: "#d93025", stop: "#8e44ad" };
@@ -375,6 +376,18 @@ function updateModeBanner() {
 let peek = null; // [layer, the group or map it was taken from] hidden while Space is held
 document.addEventListener("keydown", (e) => {
   const inField = e.target instanceof Element && e.target.closest("input, select, textarea");
+  const redoKey = (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"));
+  if (!inField && redoKey) {
+    e.preventDefault();
+    if (state.stepNo === 2) {
+      const lineRedo = build.redo.length && state.stage && build.vertsKey === state.stage.label;
+      if (build.pinEdit || lineRedo) redoManual();
+      else redoEdit();
+      return;
+    }
+    if (state.stepNo === 1) redoEdit();
+    return;
+  }
   if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
     if (state.stepNo === 2) {
@@ -1631,7 +1644,7 @@ function addOsmButton(o) {
       const r = await api("add_missing_side_roads", o.label);
       setStatus(r.added ? `${shown(o)}: ${r.added} side road${r.added > 1 ? "s" : ""} added from OSM (Save writes them)` : `${shown(o)}: no side road missing`);
       if (r.added) {
-        if (before) (state.undo[o.label] = state.undo[o.label] || []).push({ side: JSON.parse(JSON.stringify({ roads: before.roads, zones: before.zones || [] })) });
+        if (before) pushUndo(o, { side: JSON.parse(JSON.stringify({ roads: before.roads, zones: before.zones || [] })) });
         await sideCall("set_side_zones", (before && before.zones) || [], { remember: false });
       }
     } catch (err) {
@@ -1932,7 +1945,7 @@ function rememberSide() {
     sr = state.preview && state.preview.side_roads;
   if (!o || !sr) return;
   const copy = JSON.parse(JSON.stringify({ roads: sr.roads, zones: sr.zones || [] }));
-  (state.undo[o.label] = state.undo[o.label] || []).push({ side: copy });
+  pushUndo(o, { side: copy });
 }
 async function restoreSide(o, side) {
   if (state.stage !== o) return;
@@ -2162,18 +2175,46 @@ async function editMarks(change) {
   const before = o.marks.map((m) => ({ name: m.name, lat: m.lat, lon: m.lon }));
   const ms = before.map((m) => ({ ...m }));
   change(ms);
-  (state.undo[o.label] = state.undo[o.label] || []).push({ marks: before });
+  pushUndo(o, { marks: before });
   await commitMarks(o, ms);
 }
 
+// an edit kept for Ctrl+Z (what was there before it); a new edit ends what Ctrl+Y could redo
+function pushUndo(o, entry) {
+  (state.undo[o.label] = state.undo[o.label] || []).push(entry);
+  state.redo[o.label] = [];
+}
+// the stage as it is now, in the kind of an undo entry (to go back to it: Ctrl+Y after Ctrl+Z, or the other way)
+function nowLike(o, entry) {
+  if (entry.side) {
+    const sr = state.preview && state.preview.side_roads;
+    return sr ? { side: JSON.parse(JSON.stringify({ roads: sr.roads, zones: sr.zones || [] })) } : null;
+  }
+  if (entry.line) return { line: o.trace.map((c) => [...c]) };
+  return { marks: o.marks.map((m) => ({ name: m.name, lat: m.lat, lon: m.lon })) };
+}
+async function applyEntry(o, entry) {
+  if (entry.side) await restoreSide(o, entry.side);
+  else if (entry.line) await commitLine(o, entry.line);
+  else await commitMarks(o, entry.marks);
+}
 async function undoEdit() {
   const o = state.stage;
   const stack = o && state.undo[o.label];
   if (!stack || !stack.length) return;
   const last = stack.pop();
-  if (last.side) await restoreSide(o, last.side);
-  else if (last.line) await commitLine(o, last.line);
-  else await commitMarks(o, last.marks);
+  const now = nowLike(o, last);
+  if (now) (state.redo[o.label] = state.redo[o.label] || []).push(now);
+  await applyEntry(o, last);
+}
+async function redoEdit() {
+  const o = state.stage;
+  const stack = o && state.redo[o.label];
+  if (!stack || !stack.length) return setStatus("Nothing to redo");
+  const next = stack.pop();
+  const now = nowLike(o, next);
+  if (now) (state.undo[o.label] = state.undo[o.label] || []).push(now);
+  await applyEntry(o, next);
 }
 
 async function commitMarks(o, ms) {
@@ -2261,6 +2302,7 @@ async function revertStage() {
   if (!o || !confirm(`Forget the edits of ${shown(o)} and use the file's placemarks again?`)) return;
   await api("revert", o.label);
   state.undo[o.label] = [];
+  state.redo[o.label] = [];
   await refreshOutline(o);
   drawStageMarks();
   drawLineHandles();
@@ -2272,13 +2314,13 @@ async function afterSave(r, what) {
   const id = state.stage && state.stage.stage_id; // found again by its stage id (its folder may be saved as "SS1")
   const view = { center: map.getCenter(), zoom: map.getZoom() }; // the map stays where it was
   // step 2's line refining goes on after the save, with its undo (the line saved is the line refined)
-  const refining = state.stepNo === 2 && build.vertsKey ? { pinEdit: build.pinEdit, verts: build.verts, base: build.base, undo: build.undo, key: build.vertsKey } : null;
+  const refining = state.stepNo === 2 && build.vertsKey ? { pinEdit: build.pinEdit, verts: build.verts, base: build.base, undo: build.undo, redo: build.redo, key: build.vertsKey } : null;
   await openFile(r.file, true);
   const o = id && state.outlines.find((x) => x.stage_id === id);
   if (o) await selectStage(o, true); // keep the view: a save changes nothing on the map
   if (refining && o && o.label === refining.key && state.stepNo === 2) {
     if (refining.pinEdit) togglePins(true);
-    Object.assign(build, { verts: refining.verts, base: refining.base, undo: refining.undo, vertsKey: refining.key });
+    Object.assign(build, { verts: refining.verts, base: refining.base, undo: refining.undo, redo: refining.redo, vertsKey: refining.key });
     drawPins(build.view);
   }
   map.setView(view.center, view.zoom, { animate: false });
@@ -2440,7 +2482,7 @@ async function commitLineEdit(change) {
   const before = o.trace.map((c) => [...c]);
   const coords = before.map((c) => [...c]);
   change(coords);
-  (state.undo[o.label] = state.undo[o.label] || []).push({ line: before });
+  pushUndo(o, { line: before });
   await commitLine(o, coords);
 }
 

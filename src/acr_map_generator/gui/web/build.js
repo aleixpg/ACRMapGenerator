@@ -1053,6 +1053,7 @@ build.verts = []; // [{lat, lon, touched, i}] (i: index in build.base of an unto
 build.base = []; // the line ([lon, lat]) when editing started: the untouched stretches come from it
 build.vertsKey = null; // the stage the list belongs to
 build.undo = []; // earlier vertex lists
+build.redo = []; // vertex lists Ctrl+Z went back from (Ctrl+Y), until the next edit
 
 function metres(lat0) {
   const k = 111320;
@@ -1193,6 +1194,7 @@ async function commitRefined(coords) {
 
 function editVerts(change) {
   build.undo.push(build.verts.map((p) => ({ ...p })));
+  build.redo = [];
   const verts = build.verts.map((p) => ({ ...p }));
   change(verts);
   build.verts = verts;
@@ -1232,6 +1234,7 @@ function startEditing(o) {
   build.verts = editVertices(build.base);
   build.vertsKey = o.label;
   build.undo = [];
+  build.redo = [];
 }
 
 function drawPins(v) {
@@ -1292,9 +1295,19 @@ function drawPins(v) {
 async function undoManual() {
   const prev = build.undo.pop();
   if (!prev) return;
+  build.redo.push(build.verts.map((p) => ({ ...p })));
   build.verts = prev;
   drawPins(build.view);
   await commitRefined(lineOf(prev, build.base));
+}
+
+async function redoManual() {
+  const next = build.redo.pop();
+  if (!next) return setStatus("Nothing to redo");
+  build.undo.push(build.verts.map((p) => ({ ...p })));
+  build.verts = next;
+  drawPins(build.view);
+  await commitRefined(lineOf(next, build.base));
 }
 
 function togglePins(on) {
