@@ -1563,9 +1563,16 @@ function fillRoad() {
   const o = state.stage;
   if (!o || !v || !v.built || build.pinEdit) return;
   const stale = !!lineNow(v);
+  // the last build: its edges (white), grey and dashed with its line when the line changed since
+  const last = stale ? { color: "#d0d0d0", dashArray: "5 5" } : { color: "#ffffff" };
   for (const side of edges ? roadEdges(v.line) : []) {
-    L.polyline(side, { color: "#1d2228", weight: 3, opacity: stale ? 0.2 : 0.5, interactive: false }).addTo(g);
-    L.polyline(side, { color: "#ffffff", weight: 1.2, opacity: stale ? 0.45 : 1, interactive: false }).addTo(g);
+    L.polyline(side, { color: "#1d2228", weight: 3, opacity: 0.5, interactive: false }).addTo(g);
+    L.polyline(side, { ...last, weight: 1.5, opacity: 1, interactive: false }).addTo(g);
+  }
+  if (stale) {
+    const built = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
+    L.polyline(built, { color: "#1d2228", weight: 4, opacity: 0.5, interactive: false }).addTo(g);
+    L.polyline(built, { ...last, weight: 2, opacity: 1, interactive: false }).bindTooltip("the last build's line", { sticky: true }).addTo(g);
   }
   const p = state.preview;
   const segs = p && p.label === o.label && p.segments;
@@ -1608,6 +1615,8 @@ const roadRows = (v) => {
   const row = (style, text) => el("div", {}, el("span", { className: "swatch", style }), el("span", { textContent: text }));
   return [
     row("background:linear-gradient(90deg,#fbc02d 50%,#8d6e63 50%)", "the line: the road the build uses, coloured by surface"),
-    row("background:#fff;height:2px", lineNow(v) ? "road edges: the LiDAR width of the last build (Update measures again)" : "road edges: the LiDAR width"),
+    lineNow(v)
+      ? row("background:repeating-linear-gradient(90deg,#d0d0d0 0 4px,transparent 4px 8px);height:2px", "grey dashed: the last build (its line and edges); Update builds from the line now")
+      : row("background:#fff;height:2px", "road edges: the LiDAR width"),
   ];
 };
