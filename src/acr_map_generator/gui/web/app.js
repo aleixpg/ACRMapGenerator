@@ -31,6 +31,7 @@ const state = {
   lineEdit: false, // the selected stage's drawn line can be reshaped
   undo: {}, // stage label -> earlier placemark lists, lines, side roads (Ctrl+Z)
   redo: {}, // stage label -> what Ctrl+Z undid (Ctrl+Y / Ctrl+Shift+Z), until the next edit
+  stepNo: 1, // the app opens on step 1 (Route)
 };
 
 const TIMING_COLORS = { start: "#2e9d47", split: "#e08a00", finish: "#d93025", stop: "#8e44ad" };
