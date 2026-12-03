@@ -193,16 +193,15 @@ def _code_place(name: str, place: str | None) -> tuple[str, str]:
     return (code if rest.strip() else name.strip()), place.strip()
 
 
-def write_project(project: Path, tf: TraceFile, edits: list, location_id: str) -> list[Path]:
-    """Every stage of `tf` with the edits (core.kml_edit.StageEdit; new stages too) written as the project's stage
-    route files; route files of stages that are no longer there (renamed, removed) are removed. Returns the files."""
+def project_stages(tf: TraceFile, edits: list, location_id: str) -> list[tuple[str, object]]:
+    """Every stage of `tf` with the edits (core.kml_edit.StageEdit; new stages too), whole: (stage id, a StageEdit
+    with every field: name = its code, place, colour, line, marks without the stage code, side roads and zones)."""
     from ..process.route_import import stage_id_for
-    from .files import write_atomic
-    from .kml_edit import line_colors
+    from .kml_edit import StageEdit, line_colors
 
     by_label = {e.label: e for e in edits}
     colors = line_colors(tf)
-    out: list[tuple[str, dict]] = []
+    out: list[tuple[str, StageEdit]] = []
     entries = stage_entries(tf) if tf.lines else []
     for entry in entries:
         ed = by_label.get(entry.label)
@@ -224,19 +223,29 @@ def write_project(project: Path, tf: TraceFile, edits: list, location_id: str) -
             zones = [(z.length_m, list(z.coords)) for z in tr.side_zones]
         coords = ed.coords if ed and ed.coords is not None else entry.line.coords
         color = (ed.color if ed and ed.color else None) or colors.get(entry.label)
-        doc = stage_document(code, place, color, coords, plain, side, zones)
-        out.append((stage_id_for(location_id, code), doc))
+        whole = StageEdit(entry.label, plain, list(coords), color, code, place, True, side, zones)
+        out.append((stage_id_for(location_id, code), whole))
     for ed in edits:
         if not ed.new:
             continue
         code, place = _code_place(ed.name or ed.label, ed.place)
-        doc = stage_document(code, place, ed.color, ed.coords or [], ed.marks or [], ed.side_roads, ed.side_zones)
-        out.append((stage_id_for(location_id, code), doc))
+        marks, coords = list(ed.marks or []), list(ed.coords or [])
+        whole = StageEdit(ed.label, marks, coords, ed.color, code, place, True, ed.side_roads, ed.side_zones)
+        out.append((stage_id_for(location_id, code), whole))
     ids = [sid for sid, _ in out]
     if len(set(ids)) != len(ids):
         raise TraceError(f"two stages would share a folder: {', '.join(sorted({i for i in ids if ids.count(i) > 1}))}")
+    return out
+
+
+def write_project(project: Path, tf: TraceFile, edits: list, location_id: str) -> list[Path]:
+    """Every stage of `tf` with the edits (core.kml_edit.StageEdit; new stages too) written as the project's stage
+    route files; route files of stages that are no longer there (renamed, removed) are removed. Returns the files."""
+    from .files import write_atomic
+
     written = []
-    for sid, doc in out:
+    for sid, st in project_stages(tf, edits, location_id):
+        doc = stage_document(st.name, st.place, st.color, st.coords, st.marks, st.side_roads, st.side_zones)
         stem = sid[len(location_id) + 1 :]
         path = route_file(project / stem)
         path.parent.mkdir(parents=True, exist_ok=True)

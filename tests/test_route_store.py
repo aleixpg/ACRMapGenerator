@@ -88,3 +88,22 @@ def test_the_example_opens_as_it_is(tmp_path):
         ("SS3", "la_fauge_ss3", 10),
     ]
     assert (p / "la_fauge.kml").is_file()  # the route file it was imported from: not the project's, left alone
+
+
+def test_export_kml_imports_as_the_same_location(tmp_path):
+    from acr_map_generator.core.kml_edit import line_colors, read_author
+    from acr_map_generator.session import Session
+
+    p = tmp_path / "projects" / "la_fauge"
+    shutil.copytree(EXAMPLE, p)
+    s = Session(stage_mod.project_route_file(p))
+    s.set_place("SS3", "Chambon bis")  # edits not saved go too
+    out = s.export_kml(tmp_path / "out.kml")
+    kml, mine = read_trace(out), read_trace(p / "la_fauge.acrmg")
+    assert kml.document == "La Fauge" and read_author(kml)["name"] == read_author(mine)["name"]
+    assert [(e.label, e.place) for e in stage_entries(kml)][2] == ("SS3", "Chambon bis")
+    assert line_colors(kml) == line_colors(mine)
+    for e in stage_entries(mine):
+        a, b = pick_trace(mine, pick=e.label), pick_trace(kml, pick=e.label)
+        assert a.coords == b.coords and [m.name for m in a.marks] == [m.name for m in b.marks]
+        assert [(r.name, r.coords) for r in a.side_roads] == [(r.name, r.coords) for r in b.side_roads]

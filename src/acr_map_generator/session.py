@@ -652,6 +652,17 @@ class Session:
         self._reload(out)
         return out
 
+    def export_kml(self, out: str | Path) -> Path:
+        """The location's stages as they are now (edits not saved included) as one KML to share or to import again
+        (core/kml_edit.location_kml)."""
+        from .core.kml_edit import location_kml
+        from .core.route_store import project_stages
+
+        with self._lock:
+            stages = [st for _, st in project_stages(self._parsed(), self._stage_edits(), self.location["id"])]
+        name = self.location.get("name") or self.location["id"]
+        return location_kml(stages, out, name, self.location_description, self.author)
+
     @property
     def save_path(self) -> Path:
         """Where Save writes: the project, <location>/<location>.acrmg, its stages' route files beside it

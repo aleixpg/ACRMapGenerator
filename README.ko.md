@@ -63,7 +63,8 @@ uv run acr-map-generator status rally_ss1         # 무엇이 만들어졌고 �
    GPX, GeoJSON)을 Import해 새 프로젝트로 만들거나, 프로젝트를 엽니다. OpenStreetMap이나 IGN 항공사진 위에서 출발,
    구간, 도착, 정지 지점과 노면 변화, 사이드로드를 정합니다. Save(Ctrl+S)는 스테이지마다 경로를 프로젝트에
    저장하고(`<스테이지>/<스테이지>.route.geojson`), 3단계에서 고친 콜도 같이 저장합니다. Import한 파일은 읽기만 합니다.
-   Export KML은 공유용 지도(스테이지마다 중심선과 출발, 도착, 정지 지점만)를 씁니다.
+   Export KML은 로케이션의 모든 스테이지를 KML 하나로 씁니다(Google Earth, My Maps로 공유). Import하면 다시
+   프로젝트가 됩니다.
 2. **빌드.** 스테이지 파일을 쓰고 스테이지별로 진행 상황을 보며 빌드합니다. Update는 낡은 단계만 다시 돌립니다.
    LiDAR 지형, 포인트클라우드, 식생 높이, 노면, Stage IR을 지도에서 보고, 3D 보기와 고도 그래프도 있습니다. 그 위에서
    중심선을 손으로 고치고 노면 태그를 옮길 수 있습니다.

@@ -1303,7 +1303,8 @@ window.addEventListener("pywebviewready", () => {
   $("export-kml").onclick = async () => {
     try {
       const r = await api("export_kml");
-      if (r) setStatus(`${r.stages} built stage${r.stages > 1 ? "s" : ""} written to ${r.path}`);
+      if (r && r.error) return reportError(r.error);
+      if (r) setStatus(`${r.stages} stage${r.stages > 1 ? "s" : ""} written to ${r.path} (Import makes a project of it again)`);
     } catch (e) {
       reportError(e.message);
     }

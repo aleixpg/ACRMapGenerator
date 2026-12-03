@@ -598,6 +598,31 @@ def _document(
     return buf.getvalue()
 
 
+def location_kml(
+    stages: list[StageEdit], out: str | Path, name: str, description: str = "", author: dict | None = None
+) -> Path:
+    """A location's stages as one KML (Export KML): one folder per stage, named by its code with its place as the
+    description, holding its line "route" (in its colour), its placemarks and its sideRoads folder. Imported again,
+    it makes the same project."""
+    root = ET.Element(_k("kml"))
+    doc = ET.SubElement(root, _k("Document"))
+    ET.SubElement(doc, _k("name")).text = name
+    if description:
+        ET.SubElement(doc, _k("description")).text = description
+    for st in stages:
+        doc.append(_stage_folder(st))
+    if author:
+        _set_author(root, author)
+    set_generator(root)
+    tree = ET.ElementTree(root)
+    ET.indent(tree, space="  ")
+    out = Path(out)
+    tmp = out.with_name(out.name + ".tmp")
+    tree.write(tmp, encoding="utf-8", xml_declaration=True)
+    os.replace(tmp, out)
+    return out
+
+
 def save_kml(
     tf: TraceFile,
     edits: list[StageEdit],

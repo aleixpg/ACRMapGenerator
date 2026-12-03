@@ -461,23 +461,17 @@ class Api:
 
     @_safe
     def export_kml(self) -> dict | None:
-        """The built stages of the file as a new KML to share (their refined centre lines, start, finish and stop only),
-        where the user chooses; the route file stays as it is."""
+        """The location's stages, all of them, as one KML where the user chooses (their lines, placemarks and side
+        roads as they are now): to share, or to import again. The project stays as it is."""
         import webview
 
-        from ..builds import stage_for_kml
-        from ..export.kml import write_stages_kml
-
         s = self._session
-        stages = [
-            x for st in s.stages if stage_exists(st.stage_id) for x in [stage_for_kml(st.stage_id, st.label)] if x
-        ]
-        if not stages:
-            return {"error": "No stage is built yet: build one in step 2 first."}
+        if not s.stages:
+            return {"error": "No stage yet: draw one first."}
         chosen = self._window.create_file_dialog(
             webview.FileDialog.SAVE,
-            directory=str(s.trace_file.parent),
-            save_filename=f"{s.trace_file.stem} (built).kml",
+            directory=str(Path.home()),
+            save_filename=f"{s.location['id']}.kml",
             file_types=("KML (*.kml)",),
         )
         if not chosen:
@@ -485,8 +479,8 @@ class Api:
         path = chosen if isinstance(chosen, str) else chosen[0]
         if not path.lower().endswith(".kml"):
             path += ".kml"
-        out = write_stages_kml(path, f"{s.location.get('name') or s.trace_file.stem} (built)", stages)
-        return {"path": str(out), "stages": len(stages)}
+        out = s.export_kml(path)
+        return {"path": str(out), "stages": len(s.stages)}
 
     @_safe
     def preview(self, key: str, opts: dict | None = None) -> dict:
