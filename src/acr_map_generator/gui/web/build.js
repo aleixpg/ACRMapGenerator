@@ -415,6 +415,7 @@ function set3d(on) {
 }
 
 function drawBuilt(v) {
+  if (!state.stage) return; // between reopening the project (after a save) and selecting the stage again
   set3d(build.show === "3d");
   if (build.show === "3d") return;
   for (const r of build.box.querySelectorAll("input[name=build-mode]")) r.disabled = build.show === "ir";
