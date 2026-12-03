@@ -30,7 +30,7 @@ Each step also has a command-line form, so stages can be made and rebuilt withou
 
 | Step | What it does | State |
 |---|---|---|
-| **1. Route** | Open a route file or draw stages on the map (clicks joined along the roads), set start / splits / finish / stop, surfaces and side roads, match to OSM, check, save the KML and write the stage files. Location name, description and author live in the KML. | done |
+| **1. Route** | Open a route file or draw stages on the map (clicks joined along the roads), set start / splits / finish / stop, surfaces and side roads, match to OSM, check, save the project (each stage's route file) and write the stage files. Location name, description and author live in the project file. | done |
 | **2. Build** | Run the build per stage with progress; LiDAR terrain, canopy, point cloud, surface and Stage IR on the map, a 3D view and the elevation profile; refine the centre line by hand. | done |
 | **3. Pacenotes** | The co-driver's calls computed from the centre line, on the map: change, add or remove calls, words only a person knows (caution, jump, over crest), surface calls; saved under a name; drive the stage top-down or in 3D with the calls. | done |
 | **4. Menu** | Location logo and tile, stage artwork, descriptions and credits ([menu-images.md](menu-images.md)). The build already makes the menu images; no app step yet. | planned |

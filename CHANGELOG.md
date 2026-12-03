@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Each stage's route in a file of its own, `<stage>/<stage>.route.geojson` (GeoJSON: its line, its marks, its side
+  roads and zones, its code, place and colour; [docs/projects.md](docs/projects.md#route-files)), in place of one
+  KML for the whole project (`<location>.acrmg.kml`). A 0.3.0 project's KML is moved into them on the first start
+  (or when it opens), checked by reading them back; the stage files stay the same, so nothing needs building again.
+  Route files (KML, KMZ, GPX, GeoJSON) are only read, by Import.
+- One Save: Save (Ctrl+S) writes the route and the pacenotes changed in step 3 together (over the named version in
+  use, else in use only). Step 3 keeps Save as, Load and Revert; its own Save button goes.
+- The location's description is kept in the project file (`[project] description`).
+- `examples/la_fauge/`: the stages' route files, and the route file it was imported from as `la_fauge.kml`.
 - Editing a line (L), extending it takes a click on its start or end (now larger points; the one chosen stays chosen
   as the line grows), then a Shift+click on the map, 1 km at most at a time (a farther click says so). Was: any click
   away from the line added a leg along the roads, to whichever end was nearer. A click made to pan or to let go of
