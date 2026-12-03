@@ -356,8 +356,8 @@ function updateModeBanner() {
     [isOn(() => sideDraw.on), "Adding a side road", "start on the route or a side road · click its points · last point again or Enter: done · Backspace: undo · Esc: cancel"],
     [isOn(() => zone.on), "Drawing a side-road zone", "click its corners · first corner or Enter: close · Backspace: undo · Esc: cancel"],
     [state.edit, "Editing the placemarks", "drag to move · click the map to add · right-click to delete · E: done"],
-    [!step2 && state.lineEdit, "Editing the line", "drag a point · drag a faint middle point to add one · right-click to delete · Shift+click the map: extend · L: done"],
-    [step2 && isOn(() => build.pinEdit), "Drawing the centre line", "drag a point · drag a faint middle point to add one · right-click to delete · Shift+click the map: extend · L: done"],
+    [!step2 && state.lineEdit, "Editing the line", "drag a point · drag a faint middle point to add one · right-click to delete · click the start or end, then Shift+click the map: extend · L: done"],
+    [step2 && isOn(() => build.pinEdit), "Drawing the centre line", "drag a point · drag a faint middle point to add one · right-click to delete · L: done"],
     [measure.on, "Measuring", "click to add points · Backspace: undo · Esc: finish"],
   ];
   const on = modes.find((m) => m[0]);
