@@ -915,14 +915,13 @@ function drawOverview() {
     if (!state.visible.has(o.label)) continue;
     const selected = state.stage === o;
     if (selected && (state.stepNo === 2 ? build.view && build.view.built : state.preview)) continue; // drawn in detail
-    const onRoads = state.matched[o.label];
-    const line = L.polyline((onRoads || o.trace).map(ll), {
+    // the line is the road: drawn as it is (matching to OSM only adds road names and surfaces)
+    const line = L.polyline(o.trace.map(ll), {
       color: stageColor(o),
       weight: selected ? 5 : 4,
       opacity: state.stage && !selected ? (state.stepNo === 2 ? 0.25 : 0.35) : 0.9,
-      dashArray: onRoads ? null : "6 6",
     })
-      .bindTooltip(`${shown(o)} · ${km(o.length_km)}${onRoads ? "" : " (as drawn; matching to OSM roads…)"}`, { sticky: true })
+      .bindTooltip(`${shown(o)} · ${km(o.length_km)}`, { sticky: true })
       .on("click", () => !measure.on && !state.edit && !state.lineEdit && !drawing.on && selectStage(o))
       .addTo(layers.overview);
     if (!state.stage) {
