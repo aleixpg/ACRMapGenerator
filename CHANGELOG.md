@@ -7,13 +7,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-04
+
+Your work moves out of the source tree into projects ([docs/projects.md](docs/projects.md)). 0.2.0 work is moved in
+on the first start.
+
 ### Added
+
+- Projects: one folder per location, `<location>/` with its project file `<location>.acrmg` (was `location.toml`; now
+  with `app_version`, the app that saved it last), its route file `<location>.acrmg.kml`, and one folder per stage,
+  `<stage>/` with `<stage>.toml`, its pacenote files, its build (`build/`, was `data/<stage>/`) and its Stage IRs
+  (`stage_ir/<IR id>/`, was `out/<location>/stage_ir/`). Roads for drawing are in `_draw/`.
+- The projects folder, outside the source tree: by default `%USERPROFILE%\ACR Map Generator` on Windows (outside
+  what OneDrive syncs by default), `~/Documents/ACR Map Generator` on Linux and macOS. A project opened from
+  elsewhere works where it is and is remembered. The co-driver's recordings, the Piper voices, local menu images and
+  the settings are in the app data folder (Windows `%LOCALAPPDATA%\ACRMapGenerator`).
+- 0.2.0 work moved in on the first start (app or command line): each `locations/<location>/` with its `data/` and
+  `out/` folders into a project, and `data/codriver/`, `data/tts/`, `local/` into the app data folder. Everything is
+  copied and checked (every file, its size) before the old folders are removed; when anything fails, nothing is
+  removed and nothing half-made is left.
+- App: **New project** (a name and a country), **Import** (a route file, KML, KMZ, GPX or GeoJSON, becomes a new
+  project; the file is only read), **Open** (a project's `.acrmg` file; no other file), and **Settings** with the
+  projects folder. Changing it asks whether to move or copy the projects there (all of each, builds included);
+  refused while a build runs; nothing changes when it fails half-way.
+- App: opening a project warns when it is in a folder OneDrive syncs, or was saved by a newer version of the app.
+- App: switching to another project with edits not saved asks first.
+- The project list, last opened first.
+- One record of what was downloaded for a project, and when: `.manifest.json` in the project folder (hidden on
+  Windows), in place of a `<source>.request.json` beside each download (old ones are moved in).
+
+### Changed
+
+- Examples are projects: `examples/la_fauge/` (`la_fauge.acrmg`, `la_fauge.acrmg.kml`, `ss1/ss1.toml`, ...) and
+  `examples/corsica/`; copy one into the projects folder to use it.
+- `locations/` in the source tree keeps only the stage template and the licence.
+
+### Removed
+
+- App: Save as. A project is moved or copied with the projects folder (Settings), or by hand as a zip.
+
+### Added (Linux)
 
 - The app runs on Linux: `--extra gui` installs pywebview's Qt backend there (Qt WebEngine, from wheels), and
   closing with a build running or edits not saved asks first, as on Windows (a Qt message box; was: closed at once).
 - The co-driver's voice in step 3's Drive on Linux: the calls read with [Piper](https://github.com/OHF-Voice/piper1-gpl)
   voices, neural text-to-speech run on this machine (`--extra gui` installs it there; `acr-map-generator tts-voice`
-  fetches two British voices into `data/tts/`, about 60 MB each, or the ones named; `--list` shows the English ones).
+  fetches two British voices into `tts/` in the app data folder, about 60 MB each, or the ones named; `--list` shows the English ones).
   Without a Piper voice, [espeak-ng](https://github.com/espeak-ng/espeak-ng) when it is installed. Calls are read one
   after another, as with the Windows voices.
 
