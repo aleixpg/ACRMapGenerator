@@ -174,6 +174,24 @@ def cmd_codriver_voice(args: argparse.Namespace) -> None:
     print(codriver.extract(game, args.voices).splitlines()[-1])
 
 
+def cmd_tts_voice(args: argparse.Namespace) -> None:
+    from . import tts
+
+    try:
+        import piper  # noqa: F401
+    except ImportError:
+        raise SystemExit("needs piper-tts (Linux): uv run --extra gui acr-map-generator tts-voice") from None
+    if args.list:
+        print("\n".join(tts.available()))
+        return
+    voices = args.voices or list(tts.DEFAULT_VOICES)
+    print(f"fetching {', '.join(voices)} into {tts.TTS_DIR} (about 60 MB each) ...")
+    fetched = tts.download(voices)
+    print(f"fetched: {', '.join(fetched) or 'none (all there already)'}")
+    for v in tts.installed():
+        print(f"  {v['name']} ({v['lang']})")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="acr-map-generator", description="Rally stages for ACR from open geodata.")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -257,6 +275,18 @@ def main() -> None:
     p.add_argument("--voices", default="3,4,5", help="voices to extract (default: the English ones, 3,4,5), or all")
     p.add_argument("--list", action="store_true", help="only list the voices in the bank")
     p.set_defaults(func=cmd_codriver_voice)
+
+    p = sub.add_parser(
+        "tts-voice",
+        help="fetch Piper voices for the co-driver in the app's 3D drive on Linux (into data/tts/)",
+    )
+    p.add_argument(
+        "voices",
+        nargs="*",
+        help="voices, e.g. en_GB-alan-medium (default: en_GB-alan-medium, en_GB-northern_english_male-medium)",
+    )
+    p.add_argument("--list", action="store_true", help="only list the English voices Piper has")
+    p.set_defaults(func=cmd_tts_voice)
 
     p = sub.add_parser("sources", help="list data providers")
     p.add_argument("kind", nargs="?", choices=registry.KINDS)

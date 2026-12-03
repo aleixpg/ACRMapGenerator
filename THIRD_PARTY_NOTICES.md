@@ -44,6 +44,15 @@ pyproj's wheels bundle **PROJ 9.8.1** (MIT). Their licence files ship inside the
 | [Bottle](https://bottlepy.org) | 0.13.5 | MIT | pywebview's local web server |
 | [pythonnet](https://github.com/pythonnet/pythonnet) / clr-loader | 3.2.1 / 0.3.1 | MIT / MIT | pywebview on Windows (WebView2) |
 | proxy_tools, cffi, pycparser, typing_extensions | 0.1.0, 2.1.1, 3.12, 4.16.0 | MIT, MIT-0, BSD-3-Clause, PSF-2.0 | their dependencies |
+| [PySide6](https://doc.qt.io/qtforpython-6/) (+ shiboken6, Qt WebEngine) / [QtPy](https://github.com/spyder-ide/qtpy) | 6.12.1 / 2.4.3 | LGPL-3.0-only (of LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only) / MIT | pywebview on Linux (Qt) |
+| [piper-tts](https://github.com/OHF-Voice/piper1-gpl) | 1.8.0 | GPL-3.0-or-later | the co-driver's voice on Linux (`gui/speech.py`, `tts.py`) |
+| [ONNX Runtime](https://onnxruntime.ai) (+ protobuf, flatbuffers, packaging, pathvalidate) | 1.32.0 | MIT (BSD-3-Clause, Apache-2.0, Apache-2.0 OR BSD-2-Clause, MIT) | piper-tts's model runtime |
+
+On Linux the GUI loads piper-tts, which is GPL-3.0-or-later, into its own process. Nothing of it is in this repository
+and no binaries are distributed from it: `uv` installs it from PyPI on your machine. Anyone who bundles the GUI with
+piper-tts into a program they distribute has to follow the GPL for that bundle. Piper's voice models are not installed
+with it: `acr-map-generator tts-voice` fetches them from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices)
+into `data/tts/` (git-ignored), each under the licence in its model card.
 
 **Bundled:** [Inter](https://rsms.me/inter/) 4.1 (SIL Open Font License 1.1, © The Inter Project Authors), the type of
 the GUI page, is copied unchanged into `src/acr_map_generator/gui/web/vendor/inter/` (`InterVariable.woff2`) with its

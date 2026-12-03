@@ -33,6 +33,8 @@
 ## 준비물
 
 - [uv](https://docs.astral.sh/uv/): 처음 실행할 때 Python 3.12와 필요한 패키지를 설치합니다.
+- 앱은 Windows와 Linux에서 돌아갑니다(Linux에서는 `--extra gui`가 Qt WebEngine을 설치합니다. Drive의 코드라이버
+  음성용 Piper도 함께 설치합니다. 목소리는 `uv run --extra gui acr-map-generator tts-voice`로 받습니다).
 - ACR로 빌드하려면(빌더): Windows, 본인이 가진 Assetto Corsa Rally, [.NET 10 SDK](https://dotnet.microsoft.com/),
   [PowerShell 7](https://github.com/PowerShell/PowerShell), [Rust](https://rustup.rs/)(retoc과 매핑 도구용), git.
   빌더의 작업 폴더는 게임과 같은 드라이브에 있어야 합니다(아래 참고).
@@ -69,11 +71,12 @@ uv run acr-map-generator status rally_ss1         # 무엇이 만들어졌고 �
    말(caution, jump, over crest)을 붙이거나 말만 있는 콜을 넣을 수 있습니다. 이름을 붙여 저장하면 다음 Update 때
    Stage IR에 들어갑니다.
 
-3단계의 Drive는 앞쪽 콜을 보여 주고 코드라이버가 읽어 주며 스테이지를 3D로 달립니다. 목소리는 Windows 음성이나,
-설치된 게임에서 뽑아낸 게임 코드라이버입니다(.NET SDK 필요, 녹음은 본인 PC의 `data/codriver/`에만 남습니다).
+3단계의 Drive는 앞쪽 콜을 보여 주고 코드라이버가 읽어 주며 스테이지를 3D로 달립니다. 목소리는
+Windows 음성(Linux에서는 `tts-voice`로 받은 [Piper](https://github.com/OHF-Voice/piper1-gpl) 목소리)이나, 설치된 게임에서 뽑아낸 게임 코드라이버입니다(.NET SDK 필요, 녹음은 본인 PC의 `data/codriver/`에만 남습니다).
 
 ```
 uv run acr-map-generator codriver-voice            # 영어 코드라이버; --list로 뱅크의 모든 목소리 보기
+uv run --extra gui acr-map-generator tts-voice     # Linux: 영국 영어 Piper 목소리 두 개; --list로 영어 목소리 보기
 ```
 
 `build`는 바뀐 부분만 다시 실행합니다. 경유 지점을 고치면 경로부터 그 뒤 단계가 다시 만들어지고,

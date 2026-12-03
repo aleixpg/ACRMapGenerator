@@ -80,13 +80,22 @@ def confirm_close(api) -> bool:
 
 
 def ask(title: str, text: str) -> bool:
-    """OK / Cancel, as a native message box (Windows); elsewhere always OK."""
-    if sys.platform != "win32":
-        return True
-    import ctypes
+    """OK / Cancel, as a native message box: Windows' own, or Qt's where the window is Qt (Linux); elsewhere always
+    OK. Qt runs the closing handler on its GUI thread, so the box is shown here directly: pywebview's own
+    create_confirmation_dialog waits for that same thread and would never return."""
+    if sys.platform == "win32":
+        import ctypes
 
-    MB_OKCANCEL, MB_ICONWARNING, MB_TOPMOST, IDOK = 0x1, 0x30, 0x40000, 1
-    return ctypes.windll.user32.MessageBoxW(None, text, title, MB_OKCANCEL | MB_ICONWARNING | MB_TOPMOST) == IDOK
+        MB_OKCANCEL, MB_ICONWARNING, MB_TOPMOST, IDOK = 0x1, 0x30, 0x40000, 1
+        return ctypes.windll.user32.MessageBoxW(None, text, title, MB_OKCANCEL | MB_ICONWARNING | MB_TOPMOST) == IDOK
+    try:
+        from qtpy.QtWidgets import QApplication, QMessageBox
+    except ImportError:
+        return True
+    if QApplication.instance() is None:
+        return True
+    buttons = QMessageBox.StandardButton
+    return QMessageBox.warning(None, title, text, buttons.Ok | buttons.Cancel, buttons.Ok) == buttons.Ok
 
 
 def storage_dir() -> Path:

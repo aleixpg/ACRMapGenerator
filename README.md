@@ -34,6 +34,8 @@ This project is developed with the help of AI coding assistants. Every change is
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/) (installs Python 3.12 and the dependencies on first run)
+- The app runs on Windows and Linux (on Linux, `--extra gui` brings Qt WebEngine and Piper for the co-driver's voice
+  in Drive; its voices: `uv run --extra gui acr-map-generator tts-voice`)
 - To build into ACR (builder): Windows, your own copy of Assetto Corsa Rally, [.NET 10 SDK](https://dotnet.microsoft.com/),
   [PowerShell 7](https://github.com/PowerShell/PowerShell), [Rust](https://rustup.rs/) (for retoc and the mappings
   tool) and git. The builder's work folder must be on the game's drive (see below).
@@ -70,12 +72,13 @@ in France, see [examples/](examples/README.md)):
    or remove calls, add words only a person knows (caution, jump, over crest), or a call of words alone. Saved under
    a name; the next Update puts them in the Stage IR.
 
-In step 3, Drive runs the stage in 3D with the calls ahead and a co-driver reading them: a Windows voice, or the
-game's own co-driver once extracted from your install (needs the .NET SDK; the recordings stay on your machine, in
-`data/codriver/`):
+In step 3, Drive runs the stage in 3D with the calls ahead and a co-driver reading them: a Windows voice (on Linux a
+[Piper](https://github.com/OHF-Voice/piper1-gpl) voice, fetched with `tts-voice`), or the game's own co-driver once
+extracted from your install (needs the .NET SDK; the recordings stay on your machine, in `data/codriver/`):
 
 ```
 uv run acr-map-generator codriver-voice            # the English co-drivers; --list shows every voice in the bank
+uv run --extra gui acr-map-generator tts-voice     # Linux: two British Piper voices; --list shows the English ones
 ```
 
 `build` only reruns what changed. Editing a waypoint rebuilds the route and everything after it.
