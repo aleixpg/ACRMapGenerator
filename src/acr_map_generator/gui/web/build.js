@@ -612,7 +612,8 @@ new ResizeObserver(() => {
 function buildNeed(label) {
   const s = build.states[label];
   if (!s || !s.file || s.state === "none" || s.state === "error") return "build";
-  return s.state === "built" && !s.route_changed ? "current" : "update";
+  const o = state.outlines.find((x) => x.label === label);
+  return s.state === "built" && !s.route_changed && !(o && o.edited) ? "current" : "update"; // an edit not saved yet too
 }
 function needTitle(label) {
   const s = build.states[label] || {};
@@ -1142,6 +1143,7 @@ async function commitRefined(coords) {
       renderBuilt(build.view); // the line now, over the last build's edges
       loadSidePreview(o); // its surface colours
     }
+    refreshStates(); // Update for this stage, at once
     setStatus(`${shown(o)}: line refined (${coords.length} points) · Save keeps it; Update builds the stage from it`);
   } catch (e) {
     reportError(e.message);
