@@ -15,7 +15,7 @@
     <span class="link"></span>
     <button data-step="2" class="step" title="Terrain, centre line and Stage IR from LiDAR and imagery (Ctrl+2)"><span class="n">2</span>Build</button>
     <span class="link"></span>
-    <button data-step="3" class="step" title="The co-driver's calls, from the LiDAR centre line, edited on the map (Ctrl+3)"><span class="n">3</span>Pacenotes</button>
+    <button data-step="3" class="step" title="The co-driver's calls, from the stage's line, edited on the map (Ctrl+3)"><span class="n">3</span>Pacenotes</button>
     <span class="link"></span>
     <button data-step="4" class="step" title="Menu images, descriptions and credits (Ctrl+4)"><span class="n">4</span>Menu</button>
     <span class="link"></span>
@@ -40,10 +40,10 @@
     <button id="show-all" title="Every stage on the map" disabled>Show all</button>
   </div>
   <div class="toolbar" data-step="2" hidden>
-    <button id="build-stage" class="primary" title="Write the selected stage's file from the route, then build what is out of date: LiDAR terrain, centre line, Stage IR" disabled>Build stage</button>
+    <button id="build-stage" class="primary" title="Build the selected stage from the project as saved (edits are saved first): LiDAR terrain, centre line, Stage IR" disabled>Build stage</button>
     <button id="build-all" title="Build every stage of the file, one after the other" disabled>Build all</button>
     <button id="build-cancel" title="Stop after the step that is running" hidden>Cancel</button>
-    <button id="pin-edit-top" title="Draw the centre line by hand (L): drag a vertex, drag a faint middle point to add one, right-click to delete. The line follows at once and is kept in the stage file; Update remakes the Stage IR.">Draw the line</button>
+    <button id="pin-edit-top" title="Refine the stage's line (L): drag a vertex, drag a faint middle point to add one, right-click to delete. The line is the road: Save keeps it, Update builds the stage from it.">Draw the line</button>
     <label class="row tight" title="Run every step again, even those that are up to date"><input type="checkbox" id="build-force"> Rebuild all steps</label>
   </div>
   <div class="toolbar" data-step="3" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls. Changes are kept in a temporary file until Save (Ctrl+S, with the rest of the project; over the version in use) or Save as… under a name (&lt;stage&gt;.pacenotes.&lt;name&gt;.json beside the stage file); Update in step 2 puts the saved ones in the Stage IR. Ctrl+Z undoes.</span></div>
@@ -170,7 +170,7 @@
     </div>
     <div id="mode-banner" hidden></div>
     <div id="view-switch" hidden>
-      <button data-show="centreline" class="on" title="The road's centre line measured from LiDAR, on the map">Centre line</button>
+      <button data-show="centreline" class="on" title="The map (the background picked in the layers box: map, aerial, infrared) with the road: the stage's line coloured by surface, and its edges at the LiDAR width">Map</button>
       <button data-show="terrain" title="The LiDAR terrain along the route, shaded: trees and buildings are removed, so road cuts, banks and ditches show, also under trees">Terrain</button>
       <button data-show="canopy" title="Vegetation along the route: the LiDAR canopy height (trees and shrubs above the ground), green by height; the stretches the build treats as road under trees">Canopy</button>
       <button data-show="ir" title="The Stage IR the build made (what the builder makes the game mod from), on the map: road edges, gates, timing, calls">Stage IR</button>

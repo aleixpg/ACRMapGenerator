@@ -87,7 +87,7 @@ def cmd_validate(args: argparse.Namespace) -> None:
         raise SystemExit(1) from None
     c, a = st.config, st.area
     print(
-        f"{st.name}: OK - {c.stage.name} ({c.location.name}, {c.location.country}), {len(c.route.waypoints)} waypoints, roads {c.route.roads or '-'}"
+        f"{st.name}: OK - {c.stage.name} ({c.location.name}, {c.location.country}), {len(st.line)} line points, roads {c.route.roads or '-'}"
     )
     folder = st.path.parent.parent.name  # the project's
     if c.location.id != folder:
@@ -151,7 +151,7 @@ def cmd_preview(args: argparse.Namespace) -> None:
     from .preview import render_preview
 
     st = load_stage(args.stage)
-    print(f"wrote {render_preview(st.area, waypoints=[(w.lon, w.lat) for w in st.waypoints])}")
+    print(f"wrote {render_preview(st.area, waypoints=[st.line[0], st.line[-1]])}")
 
 
 def cmd_sources(args: argparse.Namespace) -> None:
@@ -304,8 +304,3 @@ def migrate_old_work() -> None:
 
     if migrate.needed():
         migrate.migrate_all()
-    from .core import stage as stage_mod
-    from .core.route_store import migrate_kml
-
-    for project in stage_mod.project_dirs():  # 0.3.0 projects: their route file into their stages' route files
-        migrate_kml(project)

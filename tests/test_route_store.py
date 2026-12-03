@@ -1,4 +1,4 @@
-"""A project's route as one GeoJSON file per stage (core/route_store.py); 0.3.0 projects' route file moved in."""
+"""A project's route as one GeoJSON file per stage (core/route_store.py)."""
 
 import json
 import shutil
@@ -10,48 +10,16 @@ from acr_map_generator.core import stage as stage_mod
 from acr_map_generator.core.trace import pick_trace, read_trace, stage_entries
 
 
-def _old_project(tmp_path):
-    """The example as a 0.3.0 project: its route in <project>.acrmg.kml (the route file it was imported from)."""
+def _project(tmp_path):
     p = tmp_path / "projects" / "la_fauge"
     shutil.copytree(EXAMPLE, p)
-    for f in p.glob("*/*.route.geojson"):
-        f.unlink()
-    (p / "la_fauge.kml").rename(p / "la_fauge.acrmg.kml")
     return p
-
-
-def test_a_0_3_project_route_file_moves_into_its_stages(tmp_path):
-    p = _old_project(tmp_path)
-    kml = read_trace(p / "la_fauge.acrmg.kml")
-    assert stage_mod.project_route_file(p) == p / "la_fauge.acrmg"  # opening it moves the route
-    assert not (p / "la_fauge.acrmg.kml").exists()
-    assert [f.name for f in route_store.stage_folders(p)] == ["ss1", "ss2", "ss3"]
-    tf = read_trace(p / "la_fauge.acrmg")
-    places = [(e.label, e.place) for e in stage_entries(tf)]
-    assert places == [("SS1", "Maurines"), ("SS2", "Fridefont"), ("SS3", "Chambon")]
-    for e in stage_entries(kml):
-        a, b = pick_trace(kml, pick=e.label), pick_trace(tf, pick=e.label)
-        assert len(a.coords) == len(b.coords) and [m.name for m in a.marks] == [m.name for m in b.marks]
-        assert [s.name for s in a.side_roads or []] == [s.name for s in b.side_roads or []]
-    assert not route_store.migrate_kml(p)  # once
-
-
-def test_a_route_file_that_does_not_read_back_stays(tmp_path, monkeypatch):
-    p = _old_project(tmp_path)
-
-    def differs(a, b):
-        raise ValueError("differs")
-
-    monkeypatch.setattr(route_store, "_same", differs)
-    assert not route_store.migrate_kml(p, log=lambda *_: None)
-    assert (p / "la_fauge.acrmg.kml").is_file() and route_store.stage_folders(p) == []  # nothing half-made
 
 
 def test_a_stage_renamed_or_gone_leaves_no_route_file(tmp_path):
     from acr_map_generator.session import Session
 
-    p = _old_project(tmp_path)
-    stage_mod.project_route_file(p)
+    p = _project(tmp_path)
     s = Session(p / "la_fauge.acrmg")
     s.rename("SS3", "SS4")  # its stage folder moves first (apply_moves), then Save writes its route file
     s.apply_moves()
@@ -85,7 +53,7 @@ def test_the_example_opens_as_it_is(tmp_path):
     assert [(st.label, st.stage_id, st.marks) for st in s.stages] == [
         ("SS1", "la_fauge_ss1", 8),
         ("SS2", "la_fauge_ss2", 11),
-        ("SS3", "la_fauge_ss3", 10),
+        ("SS3", "la_fauge_ss3", 11),
     ]
     assert (p / "la_fauge.kml").is_file()  # the route file it was imported from: not the project's, left alone
 
@@ -107,3 +75,44 @@ def test_export_kml_imports_as_the_same_location(tmp_path):
         a, b = pick_trace(mine, pick=e.label), pick_trace(kml, pick=e.label)
         assert a.coords == b.coords and [m.name for m in a.marks] == [m.name for m in b.marks]
         assert a.side_roads and not b.side_roads  # the side roads stay in the project
+
+
+def test_thin_keeps_the_line_to_a_tenth_of_a_metre():
+    # a straight line every metre with a 0.3 m bump in it: the straight points go, the bump and the ends stay
+    k = 111320.0
+    pts = [(3.0 + i / k, 44.0) for i in range(101)]
+    pts[50] = (pts[50][0], 44.0 + 0.3 / k)
+    thin = route_store.thin(pts)
+    assert thin[0] == pts[0] and thin[-1] == pts[-1] and pts[50] in thin and len(thin) == 5
+    assert route_store.thin(pts, tol=0.5) == [pts[0], pts[-1]]
+
+
+def test_the_build_follows_the_line_and_fetches_around_it_while_it_stays_close(example_location):
+    import numpy as np
+    from pyproj import Transformer
+
+    from acr_map_generator.process.route import build_reach, build_route
+
+    folder = example_location("ss2")
+    st = stage_mod.load_stage("x_t")
+    line = route_store.read_line(folder)
+    assert st.line == tuple(line)
+    fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
+    xy = np.array([fwd.transform(*p) for p in line])
+    guide = json.loads(build_route(st).read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"]
+    assert np.allclose(guide, xy, atol=1e-3)  # the line as it is: not snapped, not smoothed
+    build_reach(st)
+
+    def moved(dx):  # the line moved dx m east, saved
+        doc = json.loads(route_store.route_file(folder).read_text(encoding="utf-8"))
+        inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+        for f in doc["features"]:
+            if f["properties"]["role"] == "route":
+                f["geometry"]["coordinates"] = [list(inv.transform(x + dx, y)) for x, y in xy]
+        route_store.route_file(folder).write_text(json.dumps(doc), encoding="utf-8")
+        return stage_mod.load_stage("x_t")
+
+    near = moved(stage_mod.REACH_M - 2)
+    assert near.reach == st.reach and near.area == st.area  # nothing to fetch again
+    far = moved(stage_mod.REACH_M + 2)
+    assert far.reach != st.reach and far.area != st.area

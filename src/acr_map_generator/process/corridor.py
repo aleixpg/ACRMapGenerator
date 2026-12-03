@@ -37,7 +37,7 @@ def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
     area = stage.area
     # The OSM route guide, not the centreline: the centreline is within a few metres of it (well inside BUFFER),
     # and using the guide lets the centreline be computed once, on the fine terrain.
-    cl_path = manifest.layer_path(area, "route")
+    cl_path = manifest.layer_path(area, "reach")
     if cl_path is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
     cl = np.array(json.loads(cl_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]

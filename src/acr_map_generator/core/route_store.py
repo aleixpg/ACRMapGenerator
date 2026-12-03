@@ -12,7 +12,10 @@ Each file is a FeatureCollection (RFC 7946, WGS84 lon / lat) with the stage's ow
 The app reads a project as a route file of format "acrmg" (core/trace.read_trace on <project>.acrmg): one stage
 folder per stage, named by its code with its place as the folder's description, as a route file the app saved before
 0.4.0 had them. Save writes every stage's file (write_project). Route files (KML, KMZ, GPX, GeoJSON) are only read,
-by Import; a project's <project>.acrmg.kml from before is moved into the stage files once (migrate_kml).
+by Import.
+
+The line is the road: the build uses it as the stage's centre line as it is (read_line). It is kept to THIN_M: a point
+that lies within THIN_M of the straight line between its neighbours adds nothing and is left out (thin).
 """
 
 from __future__ import annotations
@@ -31,19 +34,68 @@ from .trace import (
     TraceLine,
     TracePoint,
     pick_trace,
-    stage_code,
     stage_entries,
 )
 
 SUFFIX = ".route.geojson"  # <stage>/<stage>.route.geojson
 SCHEMA = "acrmg/route"
 VERSION = 1
+THIN_M = 0.1  # m: the line is kept to this (thin)
 SIDE_FOLDER = "sideRoads"  # the stage's side roads, as a sub-folder of its own in the TraceFile
 assert SIDE_FOLDER.casefold() == SIDE_ROADS_FOLDER
 
 
 def route_file(stage_folder: Path) -> Path:
     return stage_folder / f"{stage_folder.name}{SUFFIX}"
+
+
+def read_line(stage_folder: Path) -> list[tuple[float, float]]:
+    """The stage's line (lon, lat each, in driving order) from its route file."""
+    path = route_file(stage_folder)
+    where = f"{stage_folder.name}/{path.name}"
+    if not path.is_file():
+        raise FileNotFoundError(f"{where}: no route file (draw or import the stage's line in the app, then Save)")
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+        raise TraceError(f"{where}: {e}") from None
+    for f in doc.get("features") or []:
+        g = f.get("geometry") or {}
+        if (f.get("properties") or {}).get("role") == "route" and g.get("type") == "LineString":
+            line = [_pos(x, where) for x in g.get("coordinates") or []]
+            if len(line) >= 2:
+                return line
+    raise TraceError(f'{where}: no line (a feature with the role "route", two points or more)')
+
+
+def thin(coords, tol: float = THIN_M) -> list[tuple[float, float]]:
+    """The line (lon, lat each) without the points that lie within `tol` m of the straight line between the points
+    kept either side of them (Douglas-Peucker, in metres around the line's first point). The ends stay."""
+    import numpy as np
+
+    pts = [(float(c[0]), float(c[1])) for c in coords]
+    if len(pts) < 3:
+        return pts
+    a = np.array(pts)
+    k = 111320.0
+    xy = np.column_stack([(a[:, 0] - a[0, 0]) * k * np.cos(np.radians(a[0, 1])), (a[:, 1] - a[0, 1]) * k])
+    keep = np.zeros(len(a), dtype=bool)
+    keep[[0, -1]] = True
+    stack = [(0, len(a) - 1)]
+    while stack:
+        i, j = stack.pop()
+        if j - i < 2:
+            continue
+        d = xy[j] - xy[i]
+        n = float(np.hypot(*d))
+        rel = xy[i + 1 : j] - xy[i]
+        dist = np.abs(d[0] * rel[:, 1] - d[1] * rel[:, 0]) / n if n > 1e-9 else np.hypot(rel[:, 0], rel[:, 1])
+        w = int(dist.argmax())
+        if dist[w] > tol:
+            m = i + 1 + w
+            keep[m] = True
+            stack += [(i, m), (m, j)]
+    return [pts[i] for i in np.flatnonzero(keep)]
 
 
 def stage_folders(project: Path) -> list[Path]:
@@ -143,7 +195,7 @@ def stage_document(
     side_zones: list[tuple[float, list]] | None,
 ) -> dict:
     """One stage's route file, as a dict to write as JSON."""
-    line = {"type": "LineString", "coordinates": [_ll(c) for c in coords]}
+    line = {"type": "LineString", "coordinates": [_ll(c) for c in thin(coords)]}
     feats = [{"type": "Feature", "properties": {"role": "route"}, "geometry": line}]
     for m in marks:
         feats.append(
@@ -259,59 +311,3 @@ def write_project(project: Path, tf: TraceFile, edits: list, location_id: str) -
             if not any(folder.iterdir()):
                 folder.rmdir()
     return written
-
-
-def migrate_kml(project: Path, log=print) -> bool:
-    """A project whose route is still the app's route file from before 0.4.0 (<project>.acrmg.kml or .kmz, and no
-    stage route file yet): its stages written as stage route files, read back and checked against it (lines, marks,
-    side roads), then the old file removed. Returns True when it moved; on any difference nothing is kept."""
-    from .stage import location_file
-
-    olds = [project / f"{project.name}.acrmg{ext}" for ext in (".kml", ".kmz")]
-    old = next((p for p in olds if p.is_file()), None)
-    if old is None or stage_folders(project):
-        return False
-    from .trace import read_trace
-
-    try:
-        tf = read_trace(old)
-        written = write_project(project, tf, [], project.name) if tf.lines else []
-        back = read_project(location_file(project))
-        _same(tf, back)
-    except (TraceError, OSError, ValueError) as e:
-        for folder in stage_folders(project):
-            route_file(folder).unlink()
-            if not any(folder.iterdir()):
-                folder.rmdir()
-        log(f"route: {old.name} not moved into the stages' route files ({e}); it stays as it is")
-        return False
-    old.unlink()
-    log(f"route: {old.name} -> {len(written)} stage route file(s) (<stage>/<stage>{SUFFIX})")
-    return True
-
-
-def _same(a: TraceFile, b: TraceFile) -> None:
-    """The stages of two route files carry the same lines, marks, places and side roads (to 1e-6 degrees)."""
-
-    def close(p, q) -> bool:
-        return len(p) == len(q) and all(abs(x[0] - y[0]) < 1e-6 and abs(x[1] - y[1]) < 1e-6 for x, y in zip(p, q))
-
-    ea, eb = stage_entries(a) if a.lines else [], stage_entries(b) if b.lines else []
-    if len(ea) != len(eb):
-        raise ValueError(f"{len(ea)} stages, read back {len(eb)}")
-    for x, y in zip(ea, eb):
-        ta, tb = pick_trace(a, pick=x.label), pick_trace(b, pick=y.label)
-        if stage_code(x.label) != stage_code(y.label) or x.place != y.place:
-            raise ValueError(f"{x.label}: read back as {y.label} ({y.place})")
-        if not close(ta.coords, tb.coords):
-            raise ValueError(f"{x.label}: its line differs read back")
-        if [(m.timing, m.surface) for m in ta.marks] != [(m.timing, m.surface) for m in tb.marks] or not close(
-            [(m.lon, m.lat) for m in ta.marks], [(m.lon, m.lat) for m in tb.marks]
-        ):
-            raise ValueError(f"{x.label}: its marks differ read back")
-        sa = [(s.name, s.coords) for s in ta.side_roads or []]
-        sb = [(s.name, s.coords) for s in tb.side_roads or []]
-        if (ta.side_roads is None) != (tb.side_roads is None) or len(sa) != len(sb):
-            raise ValueError(f"{x.label}: its side roads differ read back")
-        if any(n1 != n2 or not close(c1, c2) for (n1, c1), (n2, c2) in zip(sa, sb)):
-            raise ValueError(f"{x.label}: its side roads differ read back")

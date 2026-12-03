@@ -325,7 +325,7 @@ function updateTools() {
     const step2 = state.stepNo === 2;
     lb.classList.toggle("active", step2 ? typeof build !== "undefined" && build.pinEdit : state.lineEdit);
     lb.title = step2
-      ? "Draw the centre line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Kept in the stage file at once; Update puts it in the Stage IR."
+      ? "Refine the line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Save keeps it; Update builds the stage from it."
       : "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo";
   }
   const mb = document.getElementById("tool-measure");
@@ -357,7 +357,7 @@ function updateModeBanner() {
     [isOn(() => zone.on), "Drawing a side-road zone", "click its corners · first corner or Enter: close · Backspace: undo · Esc: cancel"],
     [state.edit, "Editing the placemarks", "drag to move · click the map to add · right-click to delete · E: done"],
     [!step2 && state.lineEdit, "Editing the line", "drag a point · drag a faint middle point to add one · right-click to delete · click the start or end, then Shift+click the map: extend · L: done"],
-    [step2 && isOn(() => build.pinEdit), "Drawing the centre line", "drag a point · drag a faint middle point to add one · right-click to delete · L: done"],
+    [step2 && isOn(() => build.pinEdit), "Refining the line", "drag a point · drag a faint middle point to add one · right-click to delete · L: done"],
     [measure.on, "Measuring", "click to add points · Backspace: undo · Esc: finish"],
   ];
   const on = modes.find((m) => m[0]);
@@ -370,7 +370,8 @@ document.addEventListener("keydown", (e) => {
   if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
     if (state.stepNo === 2) {
-      if (build.pinEdit) undoManual();
+      const lineUndo = build.undo.length && state.stage && build.vertsKey === state.stage.label;
+      if (build.pinEdit || lineUndo) undoManual(); // the line refined (also by Use on a LiDAR suggestion)
       else undoEdit(); // e.g. a side road changed in step 2
       return;
     }
@@ -758,7 +759,7 @@ function roadAt(runs, k) {
 })();
 
 // --- file: tree and overview ---
-async function openFile(result) {
+async function openFile(result, keepView = false) {
   if (!result) return;
   const instead = result.opened_instead_of; // a route file whose saved copy is beside it opens as that copy
   setStatus(instead ? `Opening ${result.name}, the saved copy of ${instead}…` : `Opening ${result.name}…`);
@@ -779,7 +780,7 @@ async function openFile(result) {
   for (const id of ["export-kml", "new-stage", "show-all"]) $(id).disabled = false;
   updateSave();
   buildTree();
-  showAll();
+  showAll(keepView);
   matchAll();
 }
 
@@ -915,14 +916,13 @@ function drawOverview() {
     if (!state.visible.has(o.label)) continue;
     const selected = state.stage === o;
     if (selected && (state.stepNo === 2 ? build.view && build.view.built : state.preview)) continue; // drawn in detail
-    const onRoads = state.matched[o.label];
-    const line = L.polyline((onRoads || o.trace).map(ll), {
+    // the line is the road: drawn as it is (matching to OSM only adds road names and surfaces)
+    const line = L.polyline(o.trace.map(ll), {
       color: stageColor(o),
       weight: selected ? 5 : 4,
       opacity: state.stage && !selected ? (state.stepNo === 2 ? 0.25 : 0.35) : 0.9,
-      dashArray: onRoads ? null : "6 6",
     })
-      .bindTooltip(`${shown(o)} · ${km(o.length_km)}${onRoads ? "" : " (as drawn; matching to OSM roads…)"}`, { sticky: true })
+      .bindTooltip(`${shown(o)} · ${km(o.length_km)}`, { sticky: true })
       .on("click", () => !measure.on && !state.edit && !state.lineEdit && !drawing.on && selectStage(o))
       .addTo(layers.overview);
     if (!state.stage) {
@@ -1009,14 +1009,14 @@ async function applyLocation() {
   }
 }
 
-function showAll() {
+function showAll(keepView = false) {
   if (state.stepNo === 2) {
     state.stage = null;
     markSelected();
     showBuildNone();
     drawOverview();
     const all = state.outlines.filter((o) => state.visible.has(o.label)).flatMap((o) => o.trace.map(ll));
-    if (all.length > 1) map.fitBounds(L.latLngBounds(all).pad(0.08));
+    if (all.length > 1 && !keepView) map.fitBounds(L.latLngBounds(all).pad(0.08));
     return;
   }
   $("location-edit").hidden = true;
@@ -1036,7 +1036,7 @@ function showAll() {
   markSelected();
   drawOverview();
   const pts = state.outlines.filter((o) => state.visible.has(o.label)).flatMap((o) => o.trace.map(ll));
-  if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.08));
+  if (pts.length > 1 && !keepView) map.fitBounds(L.latLngBounds(pts).pad(0.08));
 }
 
 // --- one stage ---
@@ -1159,7 +1159,7 @@ function render(p) {
   })();
   stageMeta([
     ["file", p.file + (state.stage.exists ? " (exists)" : " (new)")],
-    ["route", `${km(p.route_km)} on OSM roads` + (timedKm ? `, timed ${timedKm}` : "")],
+    ["route", km(p.route_km) + (timedKm ? `, timed ${timedKm}` : "")],
     ["roads", p.roads.join(", ") || "no numbered roads"],
   ]);
   $("errors").replaceChildren(...p.errors.map((n) => noteItem("div", n)));
@@ -2062,9 +2062,16 @@ async function revertStage() {
 async function afterSave(r, what) {
   const id = state.stage && state.stage.stage_id; // found again by its stage id (its folder may be saved as "SS1")
   const view = { center: map.getCenter(), zoom: map.getZoom() }; // the map stays where it was
-  await openFile(r.file);
+  // step 2's line refining goes on after the save, with its undo (the line saved is the line refined)
+  const refining = state.stepNo === 2 && build.vertsKey ? { pinEdit: build.pinEdit, verts: build.verts, base: build.base, undo: build.undo, key: build.vertsKey } : null;
+  await openFile(r.file, true);
   const o = id && state.outlines.find((x) => x.stage_id === id);
-  if (o) await selectStage(o);
+  if (o) await selectStage(o, true); // keep the view: a save changes nothing on the map
+  if (refining && o && o.label === refining.key && state.stepNo === 2) {
+    if (refining.pinEdit) togglePins(true);
+    Object.assign(build, { verts: refining.verts, base: refining.base, undo: refining.undo, vertsKey: refining.key });
+    drawPins(build.view);
+  }
   map.setView(view.center, view.zoom, { animate: false });
   const notesSaved = (r.pacenotes || []).length ? ` · pacenotes of ${r.pacenotes.join(", ")} saved (Update in step 2 puts them in the Stage IR)` : "";
   setStatus(`${what} ${r.path || state.file.project || ""}` + (r.from ? " (the file opened stays as it was; the app now works on the project)" : "") + notesSaved);
@@ -2587,7 +2594,7 @@ function setStep(n) {
   for (const id of ["map", "legend"]) $(id).style.visibility = onMap ? "" : "hidden";
   if (n === 2) build.enter();
   if (n === 3) notes.enter();
-  updateTools(); // L means the route line in step 1, the centre line in step 2
+  updateTools(); // L edits the line in step 1, refines it in step 2
   if (n === 1) {
     map.invalidateSize();
     if (state.routeStale) {
@@ -2714,7 +2721,7 @@ window.addEventListener("pywebviewready", async () => {
       reportError(e.message);
     }
   };
-  $("show-all").onclick = showAll;
+  $("show-all").onclick = () => showAll();
   wireProjects();
   for (const b of document.querySelectorAll("#steps .step")) b.onclick = () => setStep(+b.dataset.step);
   // the app's name, version, links and the About box

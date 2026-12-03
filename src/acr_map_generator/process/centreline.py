@@ -1,11 +1,10 @@
-"""Centre line: the OSM route guide, smoothed, with the stretches drawn by hand; its heights, width and crossfall
-from the LiDAR terrain.
+"""Centre line: the stage's line (its route file, as drawn and refined in the app) as it is; its heights, width and
+crossfall from the LiDAR terrain.
 
-The guide is resampled every STEP metres and smoothed (GUIDE_SIGMA); hand-drawn stretches ([[centreline.manual]])
-replace it between their ends. The road edges are measured from that line in the DTM.
+The line is resampled every STEP metres; it is not moved or smoothed. The road edges are measured from it in the DTM.
 
 The terrain search for the road bed is kept beside it as a suggestion (shown in the app), never applied by itself: at
-every STEP metres a cross-section of the DTM is taken perpendicular to the guide (±HALF metres), each candidate centre
+every STEP metres a cross-section of the DTM is taken perpendicular to the line (±HALF metres), each candidate centre
 offset is scored by how much a road-wide window around it looks like a road bed (nearly level across, planar; the
 point cloud's road strip and the canopy weigh in), and Viterbi picks the cheapest smooth sequence of offsets. Where the
 terrain shows no clear road bed under the line (low confidence) the share of such samples is reported for review.
@@ -27,8 +26,7 @@ STEP = 2.0  # m between cross-sections
 HALF = 12.0  # m search half-width either side of the guide
 D_OFF = 0.5  # m offset resolution
 WINDOW = 4.0  # m road-bed window (narrower than the road so it fits inside)
-GUIDE_SIGMA = 6.0  # m smoothing of the guide before taking normals
-OUT_SIGMA = 3.0  # m smoothing of the final centreline
+OUT_SIGMA = 3.0  # m smoothing of the LiDAR suggestion
 K_RMS = 5.0  # weight of window planarity residual (1/m) vs cross slope (m/m)
 PRIOR = 0.15  # cost at |offset| = HALF, quadratic: keeps ambiguous spots near the guide
 SMOOTH = 0.04  # transition cost per (m of offset change)^2 between consecutive sections
@@ -50,7 +48,7 @@ EDGE_DEV = 0.10  # m off the road deck = cut slope, ditch or drop-off
 EDGE_INNER = 1.0  # m: edges are searched beyond this offset
 HALF_MIN, HALF_MAX = 2.0, 4.5  # m per side (4-9 m road)
 # Road under trees: few laser pulses reach the ground there, so the terrain model is interpolated and its flattest
-# strip may be anywhere. Where the canopy model shows trees over the road, the search stays near the OSM guide.
+# strip may be anywhere. Where the canopy model shows trees over the road, the search stays near the line.
 COVERED_HALF = 4.0  # m: search half-width under trees
 COVERED_PRIOR = 1.0  # cost at |offset| = COVERED_HALF under trees (vs PRIOR at HALF in the open)
 # Road seen in the point cloud (open road only): a strip WINDOW wide whose ground intensity differs in the same
@@ -59,9 +57,6 @@ COVERED_PRIOR = 1.0  # cost at |offset| = COVERED_HALF under trees (vs PRIOR at 
 INT_SIDE = (1.5, 4.5)  # m beyond the window's edges: the sides
 INT_MIN_SHARE = 0.5  # share of cells with ground points needed in the window and in each side
 INT_CAP = 0.3  # relative contrast that earns the full bonus
-# Hand-drawn stretches ([[centreline.manual]] in the stage file) replace the automatic line between their first and
-# last point: a smooth curve (centripetal Catmull-Rom) through the points, resampled every STEP m.
-MANUAL_ENDS = 25.0  # m: a stretch's first and last points must be this close to the line (they join it there)
 K_INT = 0.3  # the full bonus, in cost units (a flat window costs ~0.05, PRIOR at HALF is 0.15)
 HALF_DEFAULT = 2.75  # m per side when no edge is found on either side
 WIDTH_WINDOW = 21.0  # m along the road for the low-percentile filter
@@ -167,82 +162,6 @@ def _intensity_bonus(inten: np.ndarray) -> np.ndarray:
     return np.where(ok, np.clip(c / INT_CAP, 0, 1), 0.0)
 
 
-def _catmull_rom(pts: np.ndarray, per_seg: int = 24) -> np.ndarray:
-    """A smooth curve through the points (centripetal Catmull-Rom), densely sampled."""
-    pts = np.asarray(pts, dtype=float)
-    keep = np.r_[True, np.hypot(*np.diff(pts, axis=0).T) > 1e-6]
-    pts = pts[keep]
-    if len(pts) < 3:
-        return pts
-    p = np.vstack([2 * pts[0] - pts[1], pts, 2 * pts[-1] - pts[-2]])
-    out = [pts[0]]
-    for i in range(1, len(p) - 2):
-        p0, p1, p2, p3 = p[i - 1], p[i], p[i + 1], p[i + 2]
-        t0 = 0.0
-        t1 = t0 + np.linalg.norm(p1 - p0) ** 0.5 + 1e-9
-        t2 = t1 + np.linalg.norm(p2 - p1) ** 0.5 + 1e-9
-        t3 = t2 + np.linalg.norm(p3 - p2) ** 0.5 + 1e-9
-        for t in np.linspace(t1, t2, per_seg + 1)[1:]:
-            a1 = (t1 - t) / (t1 - t0) * p0 + (t - t0) / (t1 - t0) * p1
-            a2 = (t2 - t) / (t2 - t1) * p1 + (t - t1) / (t2 - t1) * p2
-            a3 = (t3 - t) / (t3 - t2) * p2 + (t - t2) / (t3 - t2) * p3
-            b1 = (t2 - t) / (t2 - t0) * a1 + (t - t0) / (t2 - t0) * a2
-            b2 = (t3 - t) / (t3 - t1) * a2 + (t - t1) / (t3 - t1) * a3
-            out.append((t2 - t) / (t2 - t1) * b1 + (t - t1) / (t2 - t1) * b2)
-    return np.array(out)
-
-
-def _manual(stage: Stage, xy: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The line with the hand-drawn stretches spliced in: (xy, source index of each sample in the input, hand-drawn
-    mask)."""
-    stretches = stage.config.centreline.manual
-    if not stretches:
-        return xy, np.arange(len(xy)), np.zeros(len(xy), dtype=bool)
-    from pyproj import Transformer
-
-    fwd = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
-    pieces = []
-    along = np.r_[0.0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
-    for k, m in enumerate(stretches):
-        pts = np.array([fwd.transform(lon, lat) for lon, lat in m.points])
-        d0, d1 = np.hypot(*(xy - pts[0]).T), np.hypot(*(xy - pts[-1]).T)
-        a, b = int(d0.argmin()), int(d1.argmin())
-        if min(d0[a], d1[b]) > MANUAL_ENDS:
-            print(f"  hand-drawn stretch {k + 1}: its ends are not on the line ({d0[a]:.0f} / {d1[b]:.0f} m), ignored")
-            continue
-        if a > b:
-            pts, a, b = pts[::-1], b, a
-        # a moved end of the line (the app's first or last vertex, off the line now, near its end): the line ends there
-        if along[a] <= MANUAL_ENDS and np.hypot(*(xy[a] - pts[0])) > 1.0:
-            a = 0
-        if along[-1] - along[b] <= MANUAL_ENDS and np.hypot(*(xy[b] - pts[-1])) > 1.0:
-            b = len(xy) - 1
-        if a == b:
-            continue
-        pieces.append((a, b, _resample(_catmull_rom(pts), STEP)))
-    pieces.sort(key=lambda q: q[0])
-    out, src, man, cur = [], [], [], 0
-    for a, b, curve in pieces:
-        if a < cur - 1:
-            print("  hand-drawn stretches overlap: the later one is ignored")
-            continue
-        if a == cur - 1:  # it starts where the one before ends (the app's two edits either side of one vertex)
-            curve, a = curve[1:], cur
-            if not len(curve):
-                continue
-        out.append(xy[cur:a])
-        src.append(np.arange(cur, a))
-        man.append(np.zeros(a - cur, dtype=bool))
-        out.append(curve)
-        src.append(np.round(np.linspace(a, b, len(curve))).astype(int))
-        man.append(np.ones(len(curve), dtype=bool))
-        cur = b + 1
-    out.append(xy[cur:])
-    src.append(np.arange(cur, len(xy)))
-    man.append(np.zeros(len(xy) - cur, dtype=bool))
-    return np.vstack(out), np.concatenate(src), np.concatenate(man)
-
-
 def _viterbi(cost: np.ndarray, offs: np.ndarray) -> np.ndarray:
     n, m = cost.shape
     dj = offs[None, :] - offs[:, None]
@@ -326,10 +245,10 @@ def extract_centreline(stage: Stage) -> Path:
     dtm_path = manifest.layer_path(area, "terrain")
     if guide_path is None or dtm_path is None:
         raise FileNotFoundError(f"needs terrain + route; run: build {stage.name}")
-    guide = np.array(json.loads(guide_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])
+    line = np.array(json.loads(guide_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])
     dtm = load_terrain(area)  # base DTM + fine corridor tiles when fetched
 
-    base = _smooth(_resample(guide[:, :2], STEP), GUIDE_SIGMA / STEP)
+    base = _resample(line[:, :2], STEP)
     nrm = _normals(base)
     offs = np.arange(-HALF, HALF + 1e-9, D_OFF)
     px = base[:, 0:1] + nrm[:, 0:1] * offs[None, :]
@@ -350,22 +269,17 @@ def extract_centreline(stage: Stage) -> Path:
         covered &= np.isfinite(cost[:, ~far]).any(axis=1)  # keep a choice in every cross-section
         cost[np.ix_(covered, far)] = np.inf
         cost[covered] += COVERED_PRIOR * (offs / COVERED_HALF) ** 2
-    # The line is the OSM route (smoothed) and the hand-drawn stretches. The LiDAR search above is kept as a
-    # suggestion only (a second feature in the file, shown in the app), never applied by itself.
+    # The line is the road. The LiDAR search above is kept as a suggestion only (a second feature in the file, shown
+    # in the app), never applied by itself.
     path = _viterbi(cost, offs)
-    off = offs[path]  # how far the LiDAR suggestion is from the OSM line
+    off = offs[path]  # how far the LiDAR suggestion is from the line
     j0 = int(np.abs(offs).argmin())
     low = slope[:, j0] > LOW_CONF_SLOPE  # no clear road bed under the line itself
     if intensity is not None:
         seen = bonus[:, j0] >= 0.5  # the point cloud shows a road strip under the line itself
     suggestion = _smooth(base + nrm * off[:, None], OUT_SIGMA / STEP)
 
-    xy = base.copy()
-    # hand-drawn stretches replace the OSM line there; the per-sample diagnostics follow
-    xy, src, manual = _manual(stage, xy)
-    off, low, covered, seen = off[src].copy(), low[src].copy(), covered[src].copy(), seen[src].copy()
-    low[manual] = covered[manual] = False
-
+    xy = base
     # Road width: both edges measured from the line (the line is not moved)
     s0 = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
     _, pre_structures = _bridge_profile(s0, dtm.sample(xy[:, 0], xy[:, 1]))
@@ -399,7 +313,6 @@ def extract_centreline(stage: Stage) -> Path:
         "low_confidence_pct": round(float(low.mean() * 100), 1),
         "under_trees_pct": round(float(covered.mean() * 100), 1),
         "road_seen_pct": round(float(seen.mean() * 100), 1),
-        "manual_pct": round(float(manual.mean() * 100), 1),
         "elevation_m": [round(float(zc.min()), 1), round(float(zc.max()), 1)],
         "start_elevation_m": round(float(zc[0]), 1),
         "finish_elevation_m": round(float(zc[-1]), 1),
@@ -412,7 +325,7 @@ def extract_centreline(stage: Stage) -> Path:
     }
     print(
         f"  {length / 1000:.3f} km ({length_3d / 1000:.3f} km 3D), "
-        f"offset from guide mean {stats['offset_mean_abs_m']} m / p95 {stats['offset_p95_abs_m']} m, "
+        f"LiDAR suggestion from the line mean {stats['offset_mean_abs_m']} m / p95 {stats['offset_p95_abs_m']} m, "
         f"low confidence {stats['low_confidence_pct']}%"
     )
     print(f"  elevation {zc[0]:.0f} m -> {zc[-1]:.0f} m (range {zc.min():.0f}..{zc.max():.0f} m)")
@@ -438,9 +351,8 @@ def extract_centreline(stage: Stage) -> Path:
                     # z(offset_left) = z_centre + crossfall * offset_left
                     "crossfall": crossfall.round(4).tolist(),
                     "low_confidence": low.astype(int).tolist(),
-                    "under_trees": covered.astype(int).tolist(),  # canopy over the road: search kept near OSM
+                    "under_trees": covered.astype(int).tolist(),  # canopy over the road: search kept near the line
                     "road_seen": seen.astype(int).tolist(),  # the point cloud shows a road strip under the line
-                    "manual": manual.astype(int).tolist(),  # drawn by hand ([[centreline.manual]])
                     "half_width_m": half_width.round(2).tolist(),  # road half width (centred, symmetric)
                 },
                 "geometry": {"type": "LineString", "coordinates": coords.tolist()},

@@ -9,10 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The line is the road: the build follows the line in the stage's route file as it is (no smoothing, kept to 0.1 m),
+  in place of an OSM route through the stage file's waypoints with hand-drawn stretches. `[[route.waypoints]]` and
+  `[[centreline.manual]]` are gone (a stage file with them is refused). The LiDAR search stays a suggestion.
+- The data is fetched around the line (new step `reach`): while the line stays within 10 m of the line it was
+  fetched around, refining it downloads nothing again.
+- Step 2 refines the line itself: a moved point or "Use" on a LiDAR suggestion changes the stage's line at once;
+  Save keeps it, Update builds it. Build with unsaved changes asks to save first. "Back to automatic" is gone.
 - Each stage's route in a file of its own, `<stage>/<stage>.route.geojson` (GeoJSON: its line, its marks, its side
   roads and zones, its code, place and colour; [docs/projects.md](docs/projects.md#route-files)), in place of one
-  KML for the whole project (`<location>.acrmg.kml`). A 0.3.0 project's KML is moved into them on the first start
-  (or when it opens), checked by reading them back; the stage files stay the same, so nothing needs building again.
+  KML for the whole project (`<location>.acrmg.kml`). 0.3.0 projects are not converted (Import their KML again).
   Route files (KML, KMZ, GPX, GeoJSON) are only read, by Import.
 - One Save: Save (Ctrl+S) writes the route and the pacenotes changed in step 3 together (over the named version in
   use, else in use only). Step 3 keeps Save as, Load and Revert; its own Save button goes.

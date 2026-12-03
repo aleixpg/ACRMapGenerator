@@ -19,34 +19,12 @@ code = "SS8"
 date = 1998-05-05
 
 [source]
-note = "Waypoints placed by hand at OSM nodes (2026-11-15). Start and finish as published, approximate."
+note = "The line: the centre line built from waypoints placed by hand at OSM nodes (2026-11-15). Start and finish as published, approximate."
 
 [route]
 roads = ["D 343", "D 243", "D 43"]
 length_km = 16.48     # published stage length
 surface = "TarmacSmooth"
-
-# Line start: D343 entering Muracciole from the SW (OSM way boundary), also the published start.
-# Line end: the point on D43 at 16.53 km, 470 m before the Noceta entrance. Junctions are exact OSM nodes.
-[[route.waypoints]]
-name = "line start (Muracciole SW entrance on D343)"
-lat = 42.16898
-lon = 9.18296
-
-[[route.waypoints]]
-name = "D343 -> D243 junction (osm node 990222309)"
-lat = 42.1788449
-lon = 9.2436949
-
-[[route.waypoints]]
-name = "roundabout, D243 -> D43"
-lat = 42.1842
-lon = 9.2479
-
-[[route.waypoints]]
-name = "line end (D43, 16.53 km from the line start)"
-lat = 42.193974
-lon = 9.208485
 
 # No start point: the start is 80+ m into the route, moved to a straight, level spot (see notes).
 [timing]

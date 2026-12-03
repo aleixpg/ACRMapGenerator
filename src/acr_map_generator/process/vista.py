@@ -21,7 +21,7 @@ RES = 25.0  # m
 
 def fetch_vista(stage: Stage, margin: float = MARGIN, res: float = RES) -> Path:
     area = stage.area
-    cl_path = manifest.layer_path(area, "route")  # the OSM route guide is close enough for a 5 km margin
+    cl_path = manifest.layer_path(area, "reach")  # the OSM route guide is close enough for a 5 km margin
     if cl_path is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
     cl = np.array(json.loads(cl_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]

@@ -5,13 +5,13 @@ pick coordinates by hand. How to draw the file (lines, placemark names) is on th
 [Route files](https://github.com/icq4ever/ACRMapGenerator/wiki/Route-files). The stage file it writes is described
 in [stage-format.md](stage-format.md), with an example from route file to stage file
 ([`examples/la_fauge/la_fauge.kml`](../examples/la_fauge/la_fauge.kml), folder `SS1` (description `Maurines`) → [`examples/la_fauge/ss1/ss1.toml`](../examples/la_fauge/ss1/ss1.toml)).
-Stage files go in the location's project, `<project>/<stage>/<stage>.toml` ([projects.md](projects.md)); in the app, Import makes the project.
+Stages go in the location's project: `<project>/<stage>/<stage>.toml` and its route file `<stage>.route.geojson`,
+whose line the build follows as the road ([projects.md](projects.md)); in the app, Import makes the project.
 
 ```
 uv run acr-map-generator import-route --all lozere.kml               # every stage of the file: lozere/ss1/ss1.toml, ...
 uv run acr-map-generator import-route lozere_ss1 lozere.kml --pick SS1  # one stage, into lozere/ss1/ss1.toml
 uv run acr-map-generator import-route --all lozere.kml --dry-run     # print the stage files, write nothing
-uv run acr-map-generator build lozere_ss1 --to route                  # the route step re-checks the waypoints
 ```
 
 **One file is one location, one folder is one stage**, as in the game's menu (a location such as Wales lists its
@@ -21,7 +21,7 @@ stages):
 |---|---|---|
 | the file (its document name) | location | `Lozère` |
 | a folder | stage | `SS1` with the description `Maurines` (or the name `SS1 Maurines`) |
-| the line in the folder + its placemarks | route, timing, surfaces | `route`, `start`, `GravelFine` |
+| the line in the folder + its placemarks | the road (as drawn), timing, surfaces | `route`, `start`, `GravelFine` |
 
 `--all` imports every folder as `<location>/<stage code>/<stage code>.toml` in the projects folder (stage id
 `<location>_<stage code>`) and, for a new location, writes its project file `<location>.acrmg`: the name from the file's document name (or `--location`), the id
@@ -100,18 +100,17 @@ styles are ignored. Files over 64 MB are refused.
 1. **Roads.** OSM roads around the line (1 km margin, or the stage's `[terrain] margin`) are fetched from Overpass
    into `<stage>/build/import/`. `--roads <file.geojson>` uses a file instead (OSM roads in the working CRS, e.g.
    `<stage>/build/roads/overpass.geojson`).
-2. **Matching.** The line is matched to the road graph (OSM roads, tracks, and also paths and bridleways, which
-   rallies sometimes open). Each road costs its length, plus more the further it is from the line, and the route
-   passes the road node nearest the line every 200 m, so a line that crosses itself or passes a junction twice
-   keeps its loops. Roads more than 150 m from the line are not used. Short out-and-back spurs are removed.
-   Where the line is more than 60 m from any OSM road for 100 m or more, the route follows the drawn line instead
-   (a point every 20 m, written as `link = "line"` waypoints); the LiDAR centreline step finds the road there.
-3. **Roads list.** The OSM `ref`s the route follows for at least 100 m become `route.roads`, in order.
-4. **Waypoints.** The line start and end, plus the fewest extra road nodes that make the route step's router
-   (`process/route.py`, same graph, same costs) give exactly the matched route. They are read back at the precision
-   they are written (7 decimals) and routed again as a check.
-5. **Placemarks.** Each one is projected onto the matched route and checked (below). Timing points go to
-   `[timing]`. The stage file stores the points on the OSM route, not where they were drawn.
+2. **The line is the road.** The build uses the line as the road's centre line as it is: it is not snapped to OSM
+   or smoothed, so draw it along the road (the app's step 1 follows OSM roads while you draw; step 2 refines the
+   line on the terrain, the point cloud and the aerial imagery).
+3. **Matching.** For what OSM knows about it, the line is matched to the road graph (OSM roads, tracks, and also
+   paths and bridleways, which rallies sometimes open). Each road costs its length, plus more the further it is from
+   the line, and the match passes the road node nearest the line every 200 m, so a line that crosses itself or
+   passes a junction twice keeps its loops. Roads more than 150 m from the line are not used. Short out-and-back
+   spurs are removed. Where the line is more than 60 m from any OSM road for 100 m or more, there is no OSM road to
+   match: those stretches have no road name or OSM surface.
+4. **Roads list.** The OSM `ref`s the line follows for at least 100 m become `route.roads`, in order.
+5. **Placemarks.** Each one is projected onto the line and checked (below). Timing points go to `[timing]`.
 6. **Surfaces**, in this order:
    - **Surface placemarks**, if the stage has any: they decide everything. One within 25 m of the line start sets
      `route.surface` (without one, OSM's surface at the line start, see below; with `--surface`, that one); the
@@ -123,17 +122,18 @@ styles are ignored. Files over 64 MB are refused.
      `tracktype=grade1`; every other road → tarmac). Tarmac is `TarmacSmooth`, gravel `--gravel` (default
      `GravelHard`). Stretches under 50 m join the one before; stretches with no OSM road keep the surface before
      them. Each change is written with its reason, e.g. `note = "OSM: Chemin des Espagnols (highway=track), 0.00 km"`.
-7. **Stage file.** `[route]` (with its waypoints and surfaces), `[timing]` and `[source]` are replaced, together
+7. **Stage file.** `[route]` (with its surfaces), `[timing]` and `[source]` are replaced, together
    with the comments right above them. The `length_km` line and the rest of the file are kept. If
    the stage file doesn't exist it is made from the template: `[stage] name` and `title` and `[event] code`
    come from the line name; the working CRS is Lambert-93 in France and the UTM zone elsewhere (or `--crs`); the
-   other TODOs are left for you.
+   other TODOs are left for you. The stage's route file (`<stage>.route.geojson`: the line, the placemarks, the
+   side roads) is written beside it.
 
-It prints how close the line is to the matched route (95th percentile and maximum), the lengths, the roads in order
-with their km, the waypoints and each placemark with its distance along the route. It also writes two check views
+It prints how close the line is to OSM's roads (95th percentile and maximum), its length, the roads in order with
+their km and each placemark with its distance along the line. It also writes two check views
 to `<stage>/build/import/`, also with `--dry-run`:
 
-- `route.png`: OSM roads (grey), the line (red dashes), the matched route (blue), the waypoints (numbered) and the
+- `route.png`: OSM roads (grey), the line (red dashes), the roads it was matched to (blue) and the
   placemarks (timing blue, splits red, surfaces amber). No terrain needed.
 - `route.html`: the same on OpenStreetMap tiles, to open in a browser (the browser loads the tiles).
 
@@ -143,30 +143,28 @@ The import fixes what it can and says so; it stops only where it cannot tell wha
 
 It stops when:
 
-- a placemark is more than **30 m** from the route;
+- a placemark is more than **30 m** from the line;
 - the timing placemarks are out of order: start < split < split < finish < stop;
 - `start`, `finish` or `stop` appears twice, or there are more than two `split`s.
 
 It fixes, with a warning:
 
-- **Short run-up** (less than **80 m** of road before `start`): the route is extended backwards along the road to
-  100 m of run-up (straight on at junctions). If the road ends there, the build moves the start forward instead.
-- **Short end** (less than **15 m** after `stop`, or **150 m** after `finish` when there is no `stop`): the route is
-  extended forwards along the road the same way.
-- **No OSM road** along a stretch of the line: the route follows the drawn line there (see Matching).
+- **Short run-up** (less than **80 m** of line before `start`): the build moves the start forward. Draw the line
+  further back to keep the start where it is.
+- **Short end** (less than **15 m** after `stop`, or **150 m** after `finish` when there is no `stop`): draw the line
+  further on.
 - **One `split`:** ignored; the build puts two at 1/3 and 2/3 (ACR has three sectors).
 
 It also warns about surface stretches shorter than 50 m and a placemark with the stage's code but an unknown
 name. A surface placemark that repeats the surface before it changes nothing and is left out, without a warning
-(handy when you are not sure where a surface starts). The build checks the timing again on the LiDAR
-centreline and moves the start forward to a straight, level spot.
+(handy when you are not sure where a surface starts). The build checks the timing again on the line and moves the
+start forward to a straight, level spot.
 
 Other things to look at:
 
-- **Line far from the route** (`<-- the trace leaves the OSM roads`): the line runs where OSM has no road, or the
-  match took a parallel road. Look at the "along" line and the check views.
-- **Line start or end far from a road node:** the stage starts or ends mid-way along a long OSM segment. The
-  waypoint is the nearest node.
+- **Line far from OSM's roads** (`<-- the line is up to ... m from OSM roads`): the line runs where OSM has no road,
+  or the match took a parallel road: road names and OSM surfaces may be off there. Look at the "along" line and the
+  check views.
 - **Disconnected roads:** an OSM gap (missing link, a barrier mapped as a break) near the line. Fix OSM, or use
   `--points`.
 - **U-turns:** a stage that turns back on the same road is folded into one pass (the out-and-back removal).
@@ -174,13 +172,10 @@ Other things to look at:
 
 ## Where route files may come from
 
-The line only picks roads and the placemarks only mark positions on them. Neither is stored: the stage file gets
-OSM road nodes (ODbL), road refs and points on the OSM route, and the road geometry comes from LiDAR. So a route
-file may come from any source, including one drawn on Google Maps, as long as you only use it here.
-
-Don't commit route files to `examples/` unless you made them yourself or their source allows it
-(e.g. your own GPS recording, or OSM-based routing output, which is ODbL). Google Maps data can't be
-redistributed. Put the page the route came from in `[[links]]`, as for any reference.
+The line is stored (in the stage's route file) and the build follows it as the road, so it carries the rights of
+where it came from: draw it yourself (in the app, along OSM roads, which is ODbL) or take it from a source that
+allows it (your own GPS recording, OSM-based routing output). A line traced from Google Maps can't be used.
+Put the page the route came from in `[[links]]`, as for any reference.
 
 ## Not yet
 

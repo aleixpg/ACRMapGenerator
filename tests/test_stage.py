@@ -22,12 +22,6 @@ name = "A – B"
 [route]
 roads = ["D 1"]
 surface = "TarmacSmooth"
-[[route.waypoints]]
-lat = 42.0
-lon = 9.0
-[[route.waypoints]]
-lat = 42.01
-lon = 9.01
 
 [export.stage_ir]
 id = "test_stage"
@@ -78,10 +72,14 @@ def test_bad_country_rejected():
         parse_stage(VALID.replace('"FR"', '"France"'))
 
 
-def test_one_waypoint_rejected():
-    text = VALID.replace("[[route.waypoints]]\nlat = 42.01\nlon = 9.01\n", "")
-    with pytest.raises(StageError, match="route.waypoints"):
-        parse_stage(text)
+def test_waypoints_and_hand_drawn_stretches_are_gone():
+    # the line (the stage's route file) is the road: no waypoints, no hand-drawn stretches in the stage file
+    for extra in (
+        "[[route.waypoints]]\nlat = 42.0\nlon = 9.0\n",
+        "[[centreline.manual]]\npoints = [[9.0, 42.0], [9.0, 42.01]]\n",
+    ):
+        with pytest.raises(StageError, match="Extra inputs"):
+            parse_stage(VALID.replace("[export.stage_ir]", extra + "\n[export.stage_ir]"))
 
 
 def test_one_split_rejected():

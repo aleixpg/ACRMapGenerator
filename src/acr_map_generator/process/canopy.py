@@ -44,7 +44,7 @@ def covered_along(area, pts: np.ndarray, nrm: np.ndarray, step: float = 2.0) -> 
 
 def fetch_canopy(stage: Stage) -> Path:
     area = stage.area
-    guide = manifest.layer_path(area, "route")
+    guide = manifest.layer_path(area, "reach")
     if guide is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
     line = np.array(json.loads(guide.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]

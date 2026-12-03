@@ -90,19 +90,13 @@ latitude), so any GIS tool reads it. It is a FeatureCollection whose `properties
 | `side_zone` | Polygon | where side roads reach `length_m` |
 
 The app writes these files; a route file (KML, KMZ, GPX, GeoJSON) is only read, by Import, which makes a project of
-it. The build does not read the route files: Write stage file and Build turn each into its stage file (waypoints,
-timing, surfaces, side roads).
+it. The build reads each stage's route file: its line is the road the build follows; Write stage file and Build
+put the rest (timing, surfaces, side roads) in its stage file.
 
 ## Moving a project to another computer
 
 Zip its folder and unzip it into the other computer's projects folder. To keep the zip small, leave out the stages'
 `build/` and `stage_ir/` and `_draw/`: the build makes them again.
-
-## From 0.3.0
-
-0.3.0 kept the route of all the stages in one KML, `<location>.acrmg.kml`. The first start of 0.4.0 (or opening the
-project) moves it into the stages' route files, reads them back and checks them against it (lines, marks, side roads),
-then removes it; when they differ, it stays as it was. The stage files are unchanged, so nothing needs building again.
 
 ## From 0.2.0
 

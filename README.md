@@ -82,7 +82,8 @@ uv run acr-map-generator codriver-voice            # the English co-drivers; --l
 uv run --extra gui acr-map-generator tts-voice     # Linux: a British Piper voice (northern English male); --list shows the English ones
 ```
 
-`build` only reruns what changed. Editing a waypoint rebuilds the route and everything after it.
+`build` only reruns what changed. Editing the line rebuilds the centre line and everything after it; while it
+stays within 10 m of where the data was fetched, nothing is downloaded again.
 Editing a road-surface stretch reruns the road surface and the exports.
 
 To look at the result, the app's 3D view (step 2) and Drive (step 3) show the Stage IR as the game gets it:

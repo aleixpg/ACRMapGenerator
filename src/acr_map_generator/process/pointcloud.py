@@ -35,7 +35,7 @@ STEP = 2.0  # m between route samples
 
 def _route_samples(stage: Stage) -> tuple[np.ndarray, np.ndarray]:
     """The OSM route guide every STEP m and its left normals."""
-    guide = manifest.layer_path(stage.area, "route")
+    guide = manifest.layer_path(stage.area, "reach")
     if guide is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
     line = np.array(json.loads(guide.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
