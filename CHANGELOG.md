@@ -19,9 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Editing a line (L), Shift+click on the map extends it (was: any click away from the line). A plain click, made to
-  pan or to let go of something, added a leg along the roads to where it landed without a word: kilometres, once.
-  Now it only says how to extend.
+- Editing a line (L), extending it takes a click on its start or end (now larger points; the one chosen stays chosen
+  as the line grows), then a Shift+click on the map, 1 km at most at a time (a farther click says so). Was: any click
+  away from the line added a leg along the roads, to whichever end was nearer. A click made to pan or to let go of
+  something did it without a word: kilometres, once (la_fauge SS2, 1.95 km before its start).
 
 ## [0.2.0] - 2026-12-01
 
