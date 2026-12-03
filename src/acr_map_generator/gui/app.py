@@ -29,8 +29,10 @@ def main() -> None:
         import webview
     except ImportError:
         sys.exit("the GUI needs pywebview: uv run --extra gui acr-map-generator-gui")
+    from ..cli import migrate_old_work
     from .api import Api
 
+    migrate_old_work()  # before anything reads the projects
     api = Api(initial_file(sys.argv[1]) if len(sys.argv) > 1 else None)
     window = webview.create_window(
         "ACR Map Generator", str(WEB / "index.html"), js_api=api, width=1400, height=900, min_size=(900, 600)
@@ -99,11 +101,19 @@ def ask(title: str, text: str) -> bool:
 
 
 def storage_dir() -> Path:
-    """The window's browser data folder: %LOCALAPPDATA%/ACRMapGenerator/webview (ACRMG_GUI_STORAGE overrides)."""
+    """The window's browser data folder: webview/ in the app cache (core/paths.py; ACRMG_GUI_STORAGE overrides). The
+    one of 0.2.0 (webview/ in the app data folder) moves there, with the viewer's settings in it."""
     if os.environ.get("ACRMG_GUI_STORAGE"):
         return Path(os.environ["ACRMG_GUI_STORAGE"])
-    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
-    path = base / "ACRMapGenerator" / "webview"
+    from ..core.paths import app_data_dir, cache_dir
+
+    path, old = cache_dir() / "webview", app_data_dir() / "webview"
+    if old.is_dir() and not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            old.rename(path)
+        except OSError:  # in use, or on another drive: keep using it
+            return old
     path.mkdir(parents=True, exist_ok=True)
     return path
 

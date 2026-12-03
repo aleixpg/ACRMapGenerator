@@ -1,6 +1,6 @@
 """The co-driver's own voice for the app's 3D drive: the recorded calls of Assetto Corsa Rally, extracted from the
-user's own install (tools/codriver-voice, an FMOD bank reader) into data/codriver/voiceNN/ (git-ignored). Nothing of
-the game is in this repository; `acr-map-generator codriver-voice` does the extracting.
+user's own install (tools/codriver-voice, an FMOD bank reader) into the app data folder, codriver/voiceNN/
+(core/paths.py). Nothing of the game is in this repository; `acr-map-generator codriver-voice` does the extracting.
 
 The bank holds every call once per voice (language / co-driver). In game 0.7 voices 3 and 4 are the two English
 co-drivers (EN0, EN1) and 5 a part of one (found with the Windows en-US speech recognizer: "two right", "square
@@ -13,11 +13,11 @@ import re
 import subprocess
 from pathlib import Path
 
-from .core.area import DATA_DIR, PROJECT_ROOT
+from .core.paths import INSTALL_DIR, app_data_dir
 
-CODRIVER_DIR = DATA_DIR / "codriver"
+CODRIVER_DIR = app_data_dir() / "codriver"
 BANK = Path("acr/Content/FMod/Desktop/Dialogue/General/FMB_Pacenotes.assets.bank")
-TOOL = PROJECT_ROOT / "tools" / "codriver-voice"
+TOOL = INSTALL_DIR / "tools" / "codriver-voice"
 ENGLISH = (3, 4, 5)
 CLIP = re.compile(r"^PN_(.+)_Any_(Any|Start|Mid|End)_(\d+)\.ogg$")
 

@@ -939,7 +939,7 @@ function drawOverview() {
 
 // edits waiting to be saved: a stage's, or the location's
 function anyEdits() {
-  // edits, or a route file opened that is not the project's own yet: Save makes locations/<location>/<location>.acrmg.kml
+  // edits, or a route file opened that is not the project's own yet: Save makes <location>/<location>.acrmg.kml
   return state.outlines.some((x) => x.edited) || !!(state.file && (state.file.location_edited || !state.file.saved));
 }
 
@@ -2074,7 +2074,7 @@ async function saveFile() {
       // the location or a stage was renamed: its folder or files, stage ids, data and Stage IR ids move
       const m = r.confirm_move;
       const ids = m.stages.map(([a, b]) => `  ${a} → ${b}`).join("\n");
-      const where = m.from !== m.to ? `The location's name changed, so it moves: locations/${m.from} → locations/${m.to}` : "A stage's name changed, so its files move.";
+      const where = m.from !== m.to ? `The location's name changed, so it moves: ${m.from} → ${m.to}` : "A stage's name changed, so its files move.";
       if (!confirm(`${where}${ids ? `
 
 Stage ids (and their data, Stage IR ids):

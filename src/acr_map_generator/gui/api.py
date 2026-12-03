@@ -123,7 +123,7 @@ class Api:
 
     @_safe
     def open_file(self, path: str) -> dict:
-        """Open a route file. When its location has the app's saved route file (locations/<location>/
+        """Open a route file. When its location has the app's saved route file (<location>/
         <location>.acrmg.kml), that one opens instead: the edits saved before are there (the file given is only read)."""
         s = Session(path)
         saved = s.save_path
@@ -273,7 +273,7 @@ class Api:
 
     @_safe
     def save(self, overwrite: bool = False, move: bool = False) -> dict:
-        """The edits into the app's route file, locations/<location>/<location>.acrmg.kml, with the stage files (the
+        """The edits into the app's route file, <location>/<location>.acrmg.kml, with the stage files (the
         file opened is only read; once saved, the app works on that one). A renamed location or stage moves first:
         its folder or files, stage ids, data, results and Stage IR ids; without `move`, that is reported (confirm_move)
         and nothing changes.

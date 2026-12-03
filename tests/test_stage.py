@@ -171,7 +171,7 @@ def test_timing_placed_and_checked():
 
 def test_docs_list_every_surface():
     # adding a surface to core/surfaces.py means documenting it where stage-file authors look
-    from acr_map_generator.core.area import PROJECT_ROOT
+    from acr_map_generator.core.paths import INSTALL_DIR as PROJECT_ROOT
     from acr_map_generator.core.surfaces import SURFACE_NAMES
 
     for doc in ("docs/stage-format.md", "docs/route-import.md", "locations/_template.toml"):

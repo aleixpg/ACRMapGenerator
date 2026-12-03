@@ -5,7 +5,7 @@ A side road is an OSM way at a route node that the route does not take. It is fo
 STUB_M m, the end of the road or the route again; where it forks within STUB_M m it is cut there and each branch
 goes on as a side road of its own, starting at the fork (so each piece has its own name and surface).
 
-Output: data/<stage>/junctions/junctions.geojson, one LineString per side road (from the junction outward, working
+Output: <stage>/build/junctions/junctions.geojson, one LineString per side road (from the junction outward, working
 CRS), with where it joins the route (m along the OSM route guide), which side, the angle to the direction of travel,
 OSM's road class, surface and name, its length and why it stops. Paths and bridleways are found but off by default
 (not roads for cars). OSM-derived (ODbL): used to measure and draw, never exported as is.

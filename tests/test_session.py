@@ -88,15 +88,14 @@ def test_placemarks_decide_and_osm_differences_are_reported(tmp_path):
 
 def test_write_stage_file(tmp_path, monkeypatch):
     kml, roads = _files(tmp_path)
-    from acr_map_generator.core import stage as stage_mod
-
-    monkeypatch.setattr(stage_mod, "LOCATIONS_DIR", tmp_path / "locations")
     monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
     res = Session(kml, roads_file=roads).write("SS1 Test")
-    folder = tmp_path / "locations" / "testville"  # the location: the route file's name
-    assert res.stage_path == folder / "ss1.toml"  # stage id testville_ss1
-    raw = tomllib.loads((folder / "ss1.toml").read_text(encoding="utf-8"))
-    loc = tomllib.loads((folder / "location.toml").read_text(encoding="utf-8"))["location"]
+    folder = tmp_path / "projects" / "testville"  # the project: the route file's name
+    assert res.stage_path == folder / "ss1" / "ss1.toml"  # stage id testville_ss1
+    raw = tomllib.loads((folder / "ss1" / "ss1.toml").read_text(encoding="utf-8"))
+    project = tomllib.loads((folder / "testville.acrmg").read_text(encoding="utf-8"))
+    loc = project["location"]
+    assert project["schema"] == "acrmg/project" and "app_version" in project
     assert "location" not in raw and loc["name"] == "Testville" and loc["id"] == "testville"
     assert res.written and raw["stage"]["title"] == "SS1 Test"
     assert raw["route"]["surface"] == "TarmacSmooth" and raw["route"]["roads"] == ["D 1"]
@@ -166,7 +165,7 @@ def test_save_writes_the_apps_copy_and_leaves_the_route_file(tmp_path):
     s = Session(kml, roads_file=roads)
     o = s.outline("SS1 Test")
     s.set_marks("SS1 Test", [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"][:2]])  # no stop
-    copy = tmp_path / "locations" / "testville" / "testville.acrmg.kml"  # in the location's folder
+    copy = tmp_path / "projects" / "testville" / "testville.acrmg.kml"  # in the project
     assert s.save() == copy
     assert kml.read_bytes() == original  # the route file opened is only read
     assert s.edited == [] and s.trace_file == copy  # saved: the session works on the copy, edits cleared
@@ -184,7 +183,7 @@ def test_save_writes_the_apps_copy_and_leaves_the_route_file(tmp_path):
         z.writestr("files/icon.png", b"png")
     s = Session(kmz, roads_file=roads)
     s.set_marks("SS1 Test", [{"name": "start", "lon": o["marks"][0]["lon"], "lat": o["marks"][0]["lat"]}])
-    kmz_copy = tmp_path / "locations" / "testville" / "testville.acrmg.kmz"
+    kmz_copy = tmp_path / "projects" / "testville" / "testville.acrmg.kmz"
     assert s.save() == kmz_copy
     with zipfile.ZipFile(kmz_copy) as z:
         assert sorted(z.namelist()) == ["doc.kml", "files/icon.png"]
@@ -194,33 +193,31 @@ def test_save_writes_the_apps_copy_and_leaves_the_route_file(tmp_path):
 def test_a_renamed_location_moves_with_its_stages_and_data(tmp_path, monkeypatch):
     import json
 
-    from acr_map_generator.core import area
     from acr_map_generator.core import stage as stage_mod
 
-    monkeypatch.setattr(area, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
     kml, roads = _files(tmp_path)
     s = Session(kml, roads_file=roads)
-    s.write("SS1 Test")  # locations/testville/ss1.toml, stage id testville_ss1
+    s.write("SS1 Test")  # testville/ss1/ss1.toml, stage id testville_ss1
     s.save()
-    old = tmp_path / "locations" / "testville"
-    (tmp_path / "data" / "testville_ss1").mkdir(parents=True)  # its data, as a build leaves it
-    (old / "ss1.pacenotes.json").write_text(json.dumps({"schema": "acrmg/pacenotes", "stage": "testville_ss1"}))
-    (tmp_path / "out" / "testville" / "stage_ir" / "testville_ss1").mkdir(parents=True)  # its Stage IR
+    old = tmp_path / "projects" / "testville"
+    (old / "ss1" / "build").mkdir(parents=True)  # its build, as a build leaves it
+    (old / "ss1" / "ss1.pacenotes.json").write_text(json.dumps({"schema": "acrmg/pacenotes", "stage": "testville_ss1"}))
+    (old / "ss1" / "stage_ir" / "testville_ss1").mkdir(parents=True)  # its Stage IR
 
     s.edit_location("Lozère 2026")
     assert s.pending_move == ("testville", "lozere_2026")
     with pytest.raises(stage_mod.StageError):
         s.write("SS1 Test")  # not before the move: it would start a second location
     s.move_location()
-    new = tmp_path / "locations" / "lozere_2026"
-    assert not old.exists() and (new / "ss1.toml").is_file() and (tmp_path / "data" / "lozere_2026_ss1").is_dir()
+    new = tmp_path / "projects" / "lozere_2026"
+    assert not old.exists() and (new / "ss1" / "ss1.toml").is_file() and (new / "ss1" / "build").is_dir()
+    assert (new / "lozere_2026.acrmg").is_file() and not (new / "testville.acrmg").exists()
     st = stage_mod.load_stage("lozere_2026_ss1")
     assert st.config.location.id == "lozere_2026" and st.config.location.name == "Lozère 2026"
     assert st.config.export.stage_ir.id == "lozere_2026_ss1"  # the Stage IR id followed the stage id
-    assert json.loads((new / "ss1.pacenotes.json").read_text())["stage"] == "lozere_2026_ss1"
-    assert (tmp_path / "out" / "lozere_2026" / "stage_ir" / "lozere_2026_ss1").is_dir()  # the results moved too
-    assert not (tmp_path / "out" / "testville").exists()
+    assert json.loads((new / "ss1" / "ss1.pacenotes.json").read_text())["stage"] == "lozere_2026_ss1"
+    assert (new / "ss1" / "stage_ir" / "lozere_2026_ss1").is_dir()  # the Stage IR folder follows its id
     assert s.save() == new / "lozere_2026.acrmg.kml" and s.trace_file == new / "lozere_2026.acrmg.kml"
     assert not (new / "testville.acrmg.kml").exists() and s.pending_move is None
 
@@ -592,35 +589,34 @@ def test_the_locations_author_follows_the_route_files(tmp_path, monkeypatch):
     kml, roads = _files(tmp_path)
     s = Session(kml, roads_file=roads)
     s.edit_author("Rally Mapper", "", "https://example.org/rally")
-    s.write("SS1 Test")  # a new location: location.toml with the author
-    folder = tmp_path / "locations" / "testville"
+    s.write("SS1 Test")  # a new location: the project file with the author
+    folder = tmp_path / "projects" / "testville"
     assert stage_mod.read_location_author(folder) == {"name": "Rally Mapper", "url": "https://example.org/rally"}
-    assert 'author = "Rally Mapper"' in (folder / "ss1.toml").read_text(encoding="utf-8")  # the stage file too
+    assert 'author = "Rally Mapper"' in (folder / "ss1" / "ss1.toml").read_text(encoding="utf-8")  # the stage file too
     s.edit_author("Rally Mapper", "mapper@example.org", "https://example.org/rally")
-    s.save()  # Save carries the route file's author into location.toml
+    s.save()  # Save carries the route file's author into the project file
     assert stage_mod.read_location_author(folder)["email"] == "mapper@example.org"
-    raw = tomllib.loads((folder / "location.toml").read_text(encoding="utf-8"))
+    raw = tomllib.loads((folder / "testville.acrmg").read_text(encoding="utf-8"))
     assert raw["location"]["id"] == "testville" and raw["author"]["name"] == "Rally Mapper"
 
 
 def test_a_renamed_stage_moves_with_its_files_and_data(tmp_path, monkeypatch):
     import json
 
-    from acr_map_generator.core import area
     from acr_map_generator.core import stage as stage_mod
     from acr_map_generator.gui.api import Api
 
-    monkeypatch.setattr(area, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
     kml, roads = _files(tmp_path)
     s = Session(kml, roads_file=roads)
-    s.write("SS1 Test")  # locations/testville/ss1.toml, stage id testville_ss1
+    s.write("SS1 Test")  # testville/ss1/ss1.toml, stage id testville_ss1
     s.save()
-    folder = tmp_path / "locations" / "testville"
+    project = tmp_path / "projects" / "testville"
+    folder = project / "ss1"
     (folder / "ss1.pacenotes.json").write_text(json.dumps({"schema": "acrmg/pacenotes", "stage": "testville_ss1"}))
     (folder / "ss1.art.png").write_bytes(b"png")
-    (tmp_path / "data" / "testville_ss1").mkdir(parents=True)
-    (tmp_path / "out" / "testville" / "stage_ir" / "testville_ss1").mkdir(parents=True)
+    (folder / "build").mkdir(parents=True)
+    (folder / "stage_ir" / "testville_ss1").mkdir(parents=True)
 
     s.rename("SS1 Test", "SS4 Test")
     assert s.planned_moves() == {"from": "testville", "to": "testville", "stages": [["testville_ss1", "testville_ss4"]]}
@@ -630,10 +626,11 @@ def test_a_renamed_stage_moves_with_its_files_and_data(tmp_path, monkeypatch):
     api._session = s
     assert api.save()["confirm_move"]["stages"] == [["testville_ss1", "testville_ss4"]]  # asked first
     api.save(False, True)
-    assert not (folder / "ss1.toml").exists() and (folder / "ss4.toml").is_file()
-    assert (folder / "ss4.art.png").is_file() and (tmp_path / "data" / "testville_ss4").is_dir()
+    assert not folder.exists()
+    folder = project / "ss4"
+    assert (folder / "ss4.toml").is_file() and (folder / "ss4.art.png").is_file() and (folder / "build").is_dir()
     assert json.loads((folder / "ss4.pacenotes.json").read_text())["stage"] == "testville_ss4"
-    assert (tmp_path / "out" / "testville" / "stage_ir" / "testville_ss4").is_dir()
+    assert (folder / "stage_ir" / "testville_ss4").is_dir()
     st = stage_mod.load_stage("testville_ss4")
     assert st.config.export.stage_ir.id == "testville_ss4" and s.planned_moves() is None
     s.write("SS4 Test")  # the stage file written again: its names follow the new one

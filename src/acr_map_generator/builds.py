@@ -569,7 +569,7 @@ GROUND_PX = 8192  # the 3D view's ground texture, longer side
 
 def ir_scene(stage_id: str, variant: str | None = None) -> dict:
     """What the 3D view loads for a Stage IR: its folder and files (collision.glb, render/vista.glb), one aerial
-    texture for the ground (made from the imagery tiles and kept in data/<stage>/viewer/), and the centre line,
+    texture for the ground (made from the imagery tiles and kept in <stage>/build/viewer/), and the centre line,
     gates, timing and steep stretches in IR coordinates (x east, y up, z south, metres from the origin)."""
     st = load_stage(stage_id)
     paths = [p for p in _ir_paths(st) if p.exists()]
@@ -643,7 +643,7 @@ def _ground_texture(st, area: list[float], out: Path, newer_than: float) -> Path
 
 
 def pointcloud_view(stage_id: str) -> dict:
-    """The point cloud's ground intensity for the map: one grey PNG per tile (made once into data/<stage>/viewer/),
+    """The point cloud's ground intensity for the map: one grey PNG per tile (made once into <stage>/build/viewer/),
     with its corners in lon/lat, and how much was read. A cell with no ground point (under trees: few reach the
     ground) takes the mean of its GAP_BLOCK x GAP_BLOCK block, half transparent; transparent where that is empty too."""
     from PIL import Image
@@ -1093,7 +1093,7 @@ def _shade(z: np.ndarray, res: float) -> np.ndarray:
 
 def terrain_view(stage_id: str) -> dict:
     """The 0.5 m LiDAR terrain along the route, shaded (trees and buildings removed: road cuts, banks and ditches
-    show), one PNG per corridor tile made once into data/<stage>/viewer/, with its corners in lon/lat."""
+    show), one PNG per corridor tile made once into <stage>/build/viewer/, with its corners in lon/lat."""
     import rasterio
     from PIL import Image
 
@@ -1139,7 +1139,7 @@ CANOPY_FULL_M = 20.0  # the darkest green from this height on
 
 def surface_view(stage_id: str) -> dict:
     """The road surface (process/surface.py) for the map: one PNG per tile, each road cell in its surface's colour (the
-    route's colours), transparent elsewhere (made once into data/<stage>/viewer/), with its corners in lon/lat."""
+    route's colours), transparent elsewhere (made once into <stage>/build/viewer/), with its corners in lon/lat."""
     import rasterio
     from PIL import Image
 
@@ -1196,7 +1196,7 @@ def canopy_colours(h: np.ndarray) -> np.ndarray:
 
 def canopy_view(stage_id: str) -> dict:
     """The canopy height model along the route (vegetation height above the ground, IGN LiDAR HD MNH) for the map:
-    one PNG per tile (made once into data/<stage>/viewer/), green by height, with its corners in lon/lat."""
+    one PNG per tile (made once into <stage>/build/viewer/), green by height, with its corners in lon/lat."""
     import rasterio
     from PIL import Image
 

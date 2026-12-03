@@ -312,7 +312,7 @@ def export_stage_ir(
     if unknown:
         raise KeyError(f"surface codes without an ACR material: {unknown}")
 
-    out = ir_dir(stage, ir_id)  # out/<location>/stage_ir/<IR id>/
+    out = ir_dir(stage, ir_id)  # <location>/<stage>/stage_ir/<IR id>/
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)

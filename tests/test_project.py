@@ -1,0 +1,158 @@
+"""Projects (0.3.0): one folder per location, found in the projects folder or remembered; 0.2.0 work moved in."""
+
+import json
+import os
+import shutil
+import tomllib
+
+import pytest
+from conftest import EXAMPLE, make_project
+
+from acr_map_generator.core import migrate, paths
+from acr_map_generator.core import stage as stage_mod
+
+
+def test_stages_are_folders_of_a_project(tmp_path):
+    p = make_project(tmp_path / "projects" / "lozere")
+    (p / "ss1").mkdir()
+    shutil.copy(EXAMPLE / "ss1.toml", p / "ss1" / "ss1.toml")
+    (p / "ss2").mkdir()  # no stage file: not a stage
+    (p / "_draw").mkdir()
+    (tmp_path / "projects" / "not_a_project" / "ss1").mkdir(parents=True)  # no project file
+    assert stage_mod.stage_files() == {"lozere_ss1": p / "ss1" / "ss1.toml"}
+    st = stage_mod.load_stage("lozere_ss1")
+    assert st.area.data_dir == p / "ss1" / "build"
+    assert stage_mod.ir_dir(st, "lozere_ss1") == p / "ss1" / "stage_ir" / "lozere_ss1"
+    assert stage_mod.stage_file_for("lozere_ss9") == p / "ss9" / "ss9.toml"  # a new stage of the project
+
+
+def test_a_project_elsewhere_is_remembered(tmp_path):
+    p = make_project(tmp_path / "usb" / "corsica")
+    (p / "ss8").mkdir()
+    shutil.copy(EXAMPLE / "ss1.toml", p / "ss8" / "ss8.toml")
+    assert stage_mod.stage_files() == {}
+    paths.remember_project(p)
+    assert stage_mod.stage_files() == {"corsica_ss8": p / "ss8" / "ss8.toml"}
+    assert stage_mod.project_dir("corsica") == p
+    stage_mod.move_location("corsica", "corse")  # renamed where it is, and still remembered
+    assert (tmp_path / "usb" / "corse" / "corse.acrmg").is_file() and stage_mod.project_dir(
+        "corse"
+    ).parent.name == "usb"
+
+
+def test_new_stage_makes_the_project(tmp_path):
+    f = stage_mod.new_stage("ardeche_ss1", "ardeche")
+    assert f == tmp_path / "projects" / "ardeche" / "ss1" / "ss1.toml" and f.is_file()
+    raw = tomllib.loads((f.parent.parent / "ardeche.acrmg").read_text(encoding="utf-8"))
+    assert raw["schema"] == "acrmg/project" and raw["app_version"] == paths.app_version()
+
+
+def test_app_version_is_stamped(tmp_path):
+    p = make_project(tmp_path / "projects" / "x")
+    assert stage_mod.project_app_version(p) == ""  # a 0.2.0 location.toml has none
+    stage_mod.stamp_app_version(p)
+    text = (p / "x.acrmg").read_text(encoding="utf-8")
+    assert text.count("app_version") == 1 and stage_mod.project_app_version(p) == paths.app_version()
+    stage_mod.stamp_app_version(p)  # again: the same one line
+    assert (p / "x.acrmg").read_text(encoding="utf-8") == text
+
+
+def _legacy(root):
+    """A 0.2.0 source tree: one location with two stages, their data, roads for drawing, Stage IRs."""
+    loc = root / "locations" / "la_fauge"
+    loc.mkdir(parents=True)
+    shutil.copy(EXAMPLE / "location.toml", loc / "location.toml")
+    for s in ("ss1", "ss2"):
+        shutil.copy(EXAMPLE / f"{s}.toml", loc / f"{s}.toml")
+    (loc / "ss2.pacenotes.json").write_text("{}", encoding="utf-8")
+    (loc / "ss2.pacenotes.~draft.json").write_text("{}", encoding="utf-8")
+    (loc / "la_fauge.acrmg.kml").write_text("<kml/>", encoding="utf-8")
+    (loc / "logo.png").write_bytes(b"png")
+    for s in ("ss1", "ss2"):
+        d = root / "data" / f"la_fauge_{s}"
+        (d / "terrain").mkdir(parents=True)
+        (d / "terrain" / "t.tif").write_bytes(b"x" * 100)
+        manifest = {
+            "area": f"la_fauge_{s}",
+            "layers": {"stage_ir": {"file": f"../../out/la_fauge/stage_ir/la_fauge_{s}/stage.json"}},
+        }
+        (d / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        ir = root / "out" / "la_fauge" / "stage_ir" / f"la_fauge_{s}"
+        ir.mkdir(parents=True)
+        (ir / "stage.json").write_text("{}", encoding="utf-8")
+    os.utime(root / "data" / "la_fauge_ss1" / "terrain" / "t.tif", (1_000_000_000, 1_000_000_000))
+    (root / "data" / "la_fauge_draw" / "import").mkdir(parents=True)
+    (root / "data" / "la_fauge_draw" / "import" / "overpass.geojson").write_text("{}", encoding="utf-8")
+    (root / "data" / "codriver" / "voice03").mkdir(parents=True)
+    (root / "data" / "codriver" / "voice03" / "a.ogg").write_bytes(b"ogg")
+    (root / "locations" / "_template.toml").write_text("", encoding="utf-8")  # the tree's own: stays
+    return loc
+
+
+def test_legacy_work_moves_into_a_project(tmp_path):
+    root = tmp_path / "tree"
+    _legacy(root)
+    log = []
+    made = migrate.migrate_all(root, log=log.append)
+    p = tmp_path / "projects" / "la_fauge"
+    assert made == [p], log
+    assert stage_mod.stage_files() == {f"la_fauge_{s}": p / s / f"{s}.toml" for s in ("ss1", "ss2")}
+    raw = tomllib.loads((p / "la_fauge.acrmg").read_text(encoding="utf-8"))
+    assert raw["schema"] == "acrmg/project" and raw["location"]["id"] == "la_fauge" and "app_version" in raw
+    assert (p / "la_fauge.acrmg.kml").is_file() and (p / "logo.png").is_file()
+    assert (p / "ss2" / "ss2.pacenotes.json").is_file() and (p / "ss2" / "ss2.pacenotes.~draft.json").is_file()
+    assert (p / "ss1" / "build" / "terrain" / "t.tif").stat().st_mtime == 1_000_000_000  # times kept
+    assert (p / "_draw" / "import" / "overpass.geojson").is_file()
+    assert (p / "ss2" / "stage_ir" / "la_fauge_ss2" / "stage.json").is_file()
+    m = json.loads((p / "ss1" / "build" / "manifest.json").read_text(encoding="utf-8"))
+    assert m["layers"]["stage_ir"]["file"] == "../stage_ir/la_fauge_ss1/stage.json"
+    st = stage_mod.load_stage("la_fauge_ss1")
+    assert (st.area.data_dir / m["layers"]["stage_ir"]["file"]).is_file()  # the manifest finds the IR
+    assert (paths.app_data_dir() / "codriver" / "voice03" / "a.ogg").is_file()
+    # the old folders are gone; the tree's own files stay
+    assert not (root / "locations" / "la_fauge").exists() and not (root / "out" / "la_fauge").exists()
+    assert sorted(p.name for p in (root / "data").iterdir()) == []
+    assert (root / "locations" / "_template.toml").is_file()
+    assert not migrate.needed(root)
+
+
+def test_a_failed_copy_leaves_the_old_work(tmp_path, monkeypatch):
+    root = tmp_path / "tree"
+    _legacy(root)
+    real = migrate._copy
+
+    def failing(src, dst):
+        if src.name == "terrain":
+            raise OSError("disk full")
+        real(src, dst)
+
+    monkeypatch.setattr(migrate, "_copy", failing)
+    log = []
+    assert migrate.migrate_all(root, log=log.append) == []
+    assert any("not moved" in line for line in log)
+    assert (root / "locations" / "la_fauge" / "ss1.toml").is_file() and (root / "data" / "la_fauge_ss1").is_dir()
+    assert not (tmp_path / "projects" / "la_fauge").exists()
+    assert [p.name for p in (tmp_path / "projects").iterdir()] == []  # nothing half-made left
+
+
+def test_an_existing_project_is_left_alone(tmp_path):
+    root = tmp_path / "tree"
+    _legacy(root)
+    make_project(tmp_path / "projects" / "la_fauge")
+    log = []
+    assert migrate.migrate_all(root, log=log.append) == []
+    assert (root / "locations" / "la_fauge").is_dir() and any("there already" in line for line in log)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="junctions are Windows'")
+def test_a_linked_location_is_unlinked_not_emptied(tmp_path):
+    import subprocess
+
+    root = tmp_path / "tree"
+    loc = _legacy(root)
+    real = tmp_path / "notes" / "la_fauge"
+    real.parent.mkdir()
+    loc.rename(real)
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(loc), str(real)], check=True, capture_output=True)
+    assert migrate.migrate_all(root, log=lambda s: None) == [tmp_path / "projects" / "la_fauge"]
+    assert not loc.exists() and (real / "ss1.toml").is_file()  # the link went, what it pointed at stayed
