@@ -53,3 +53,40 @@ def test_providers_load_once_for_every_thread(monkeypatch):
     for th in threads:
         th.join()
     assert seen and min(seen) > 0
+
+
+def test_tiles_of_an_earlier_line_are_kept_for_the_map(tmp_path):
+    from acr_map_generator.process.corridor import kept_tiles
+
+    for n in ("tile_1_2.tif", "tile_3_4.tif", "tile_x.tif", "other.tif"):
+        (tmp_path / n).write_bytes(b"")
+    now = [{"file": "tile_1_2.tif", "ix": 1, "iy": 2}]
+    assert kept_tiles(tmp_path, "tile_", now) == [{"file": "tile_3_4.tif", "ix": 3, "iy": 4}]
+
+
+def test_a_point_cloud_tile_written_again_keeps_what_it_held(tmp_path):
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_origin
+
+    from acr_map_generator.process.pointcloud import _keep_old
+
+    def write(f, v):
+        with rasterio.open(
+            f, "w", driver="GTiff", width=2, height=1, count=1, dtype="float32", transform=from_origin(0, 1, 1, 1)
+        ) as d:
+            d.write(np.array([v], np.float32), 1)
+
+    def read(f):
+        with rasterio.open(f) as r:
+            return r.read(1)[0].tolist()
+
+    f, old = tmp_path / "int_0_0.tif", tmp_path / "old_int_0_0.tif"
+    _keep_old(f, old)  # nothing there yet: nothing kept
+    assert not old.exists()
+    write(f, [1.0, np.nan])
+    _keep_old(f, old)
+    assert read(old)[0] == 1.0
+    write(f, [np.nan, 2.0])  # the next line's
+    _keep_old(f, old)
+    assert read(old) == [1.0, 2.0]  # both earlier lines'

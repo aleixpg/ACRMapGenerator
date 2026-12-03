@@ -8,7 +8,8 @@ side roads at junctions (junctions step) are read too, to measure them.
 
 Output: 0.5 m tiles of the mean intensity of ground, last-return points within BAND m of the route (NaN where
 there is none), data/<stage>/pointcloud/int_<ix>_<iy>.tif + index.json, in the corridor's tile grid. The raw
-responses are cached in data/<stage>/pointcloud/cache/ so a rebuild downloads nothing.
+responses are cached in data/<stage>/pointcloud/cache/ so a rebuild downloads nothing. What a tile held around an
+earlier line is kept in old_int_<ix>_<iy>.tif (index "kept", for the map only: the build reads "tiles").
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from scipy.spatial import cKDTree
 from ..core import manifest, registry
 from ..core.stage import Stage
 from .canopy import covered_along
-from .corridor import route_tiles
+from .corridor import kept_tiles, route_tiles
 from .junctions import side_road_points
 
 RES = 0.5  # m
@@ -45,6 +46,19 @@ def _route_samples(stage: Stage) -> tuple[np.ndarray, np.ndarray]:
     d = np.gradient(pts, axis=0)
     d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
     return pts, np.column_stack([-d[:, 1], d[:, 0]])
+
+
+def _keep_old(f: Path, old: Path) -> None:
+    """Before tile f is written for the line now: what it holds goes into `old` (over what that held before)."""
+    if not f.exists():
+        return
+    with rasterio.open(f) as r:
+        v, profile = r.read(1), r.profile
+    if old.exists():
+        with rasterio.open(old) as r:
+            v = np.where(np.isnan(v), r.read(1), v)
+    with rasterio.open(old, "w", **profile) as dst:
+        dst.write(v, 1)
 
 
 def fetch_pointcloud(stage: Stage) -> Path:
@@ -99,6 +113,7 @@ def fetch_pointcloud(stage: Stage) -> Path:
         count = np.bincount(idx, minlength=n_px * n_px)
         img = np.where(count > 0, total / np.maximum(count, 1), np.nan).astype(np.float32).reshape(n_px, n_px)
         f = out_dir / f"int_{ix}_{iy}.tif"
+        _keep_old(f, out_dir / f"old_int_{ix}_{iy}.tif")
         with rasterio.open(
             f,
             "w",
@@ -126,7 +141,8 @@ def fetch_pointcloud(stage: Stage) -> Path:
         "intensity_p5_p95": [round(float(q), 1) for q in np.percentile(v, [5, 95])] if len(v) else None,
         **cost,
     }
-    index.write_text(json.dumps({**stats, "tiles": files}, indent=1), encoding="utf-8")
+    kept = kept_tiles(out_dir, "old_int_", []) + kept_tiles(out_dir, "int_", files)
+    index.write_text(json.dumps({**stats, "tiles": files, "kept": kept}, indent=1), encoding="utf-8")
     manifest.record(area, provider, index, extra=stats)
     print(f"  {len(v):,} ground points, {cost['requests']} requests, {cost['bytes'] / 1e6:.1f} MB")
     return index

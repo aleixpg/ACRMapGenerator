@@ -707,9 +707,12 @@ def pointcloud_view(stage_id: str) -> dict:
     viewer = _Viewer(st, "pointcloud")
     out_dir = viewer.dir
     tiles = []
-    for t in meta["tiles"]:
+    for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
         src = index.parent / t["file"]
-        png = out_dir / f"pc_{t['ix']}_{t['iy']}.png"
+        if not src.exists():
+            continue
+        old = "old_" if t["file"].startswith("old_") else ""
+        png = out_dir / f"pc_{old}{t['ix']}_{t['iy']}.png"
         if not viewer.current(png, src):
             import rasterio
 
@@ -1103,8 +1106,10 @@ def terrain_view(stage_id: str) -> dict:
     viewer = _Viewer(st, "corridor")
     out_dir = viewer.dir
     tiles = []
-    for t in meta["tiles"]:
+    for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
         src = index.parent / t["file"]
+        if not src.exists():
+            continue
         png = out_dir / f"hs_{t['ix']}_{t['iy']}.png"
         with rasterio.open(src) as r:
             b = r.bounds
@@ -1212,7 +1217,7 @@ def canopy_view(stage_id: str) -> dict:
     viewer = _Viewer(st, "canopy")
     out_dir = viewer.dir
     tiles = []
-    for t in meta["tiles"]:
+    for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
         src = index.parent / t["file"]
         if not src.exists():
             continue
