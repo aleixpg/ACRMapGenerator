@@ -370,7 +370,8 @@ document.addEventListener("keydown", (e) => {
   if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
     if (state.stepNo === 2) {
-      if (build.pinEdit) undoManual();
+      const lineUndo = build.undo.length && state.stage && build.vertsKey === state.stage.label;
+      if (build.pinEdit || lineUndo) undoManual(); // the line refined (also by Use on a LiDAR suggestion)
       else undoEdit(); // e.g. a side road changed in step 2
       return;
     }
@@ -2061,9 +2062,16 @@ async function revertStage() {
 async function afterSave(r, what) {
   const id = state.stage && state.stage.stage_id; // found again by its stage id (its folder may be saved as "SS1")
   const view = { center: map.getCenter(), zoom: map.getZoom() }; // the map stays where it was
+  // step 2's line refining goes on after the save, with its undo (the line saved is the line refined)
+  const refining = state.stepNo === 2 && build.vertsKey ? { pinEdit: build.pinEdit, verts: build.verts, base: build.base, undo: build.undo, key: build.vertsKey } : null;
   await openFile(r.file, true);
   const o = id && state.outlines.find((x) => x.stage_id === id);
   if (o) await selectStage(o, true); // keep the view: a save changes nothing on the map
+  if (refining && o && o.label === refining.key && state.stepNo === 2) {
+    if (refining.pinEdit) togglePins(true);
+    Object.assign(build, { verts: refining.verts, base: refining.base, undo: refining.undo, vertsKey: refining.key });
+    drawPins(build.view);
+  }
   map.setView(view.center, view.zoom, { animate: false });
   const notesSaved = (r.pacenotes || []).length ? ` · pacenotes of ${r.pacenotes.join(", ")} saved (Update in step 2 puts them in the Stage IR)` : "";
   setStatus(`${what} ${r.path || state.file.project || ""}` + (r.from ? " (the file opened stays as it was; the app now works on the project)" : "") + notesSaved);
