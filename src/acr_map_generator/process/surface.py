@@ -16,7 +16,7 @@ result is for seeing in the app (Surface view); paved yards next to the road can
 Each road cell takes the surface of the nearest line: the route's at that point (route.surface and its changes),
 a side road's own (its name's last word / OSM's).
 
-Output: <stage>/build/surface/mask_<ix>_<iy>.tif (uint8: 0 = not road, k = surfaces[k - 1] in index.json; the point
+Output: data/<stage>/surface/mask_<ix>_<iy>.tif (uint8: 0 = not road, k = surfaces[k - 1] in index.json; the point
 cloud's tile grid) + index.json.
 """
 
