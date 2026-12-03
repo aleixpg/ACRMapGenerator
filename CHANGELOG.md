@@ -29,7 +29,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   ones moved are joined by a smooth curve, not straight; the line between untouched ones stays as it was. Its ends
   still extend it (click one, then Shift+click the map).
 - Double-click a vertex while editing the line (steps 1 and 2): the line is rounded through it, where it is.
-- Round the whole line: right-click the stage's line in the tree (step 1); Ctrl+Z undoes it.
 - Redo (Ctrl+Y or Ctrl+Shift+Z) in steps 1 and 2: what Ctrl+Z undid, until the next edit. Undo and redo go on after a
   Save.
 - Step 1 toolbar: Import is in New project (from a route file); New stage is on the location's right-click menu
