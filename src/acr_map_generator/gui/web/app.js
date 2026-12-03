@@ -2726,6 +2726,7 @@ function newStage() {
     return;
   }
   showAll();
+  if (!routeOn.value) setRoute(true); // the lines hidden (R): the new one would not show once drawn
   drawing.start(name);
   drawing.place = place;
 }
