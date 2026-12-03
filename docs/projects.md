@@ -54,9 +54,15 @@ What is yours and what the app makes again:
 
 ## In the app
 
-- **New project**: a name and a country (two-letter ISO code, e.g. `FR`); the stages are then drawn on the map.
-- **Import**: a route file (KML, KMZ, GPX, GeoJSON) made elsewhere becomes a new project, one stage per folder of
-  the file. The file itself is only read: the project keeps its own copy of each stage's route.
+- **New project**: a name and a country (two-letter ISO code, e.g. `FR`). Empty: the stages are then drawn on the
+  map (right-click the location in the tree: New stage, or N). From a route file (KML, KMZ, GPX, GeoJSON) made
+  elsewhere: one stage per folder of the file; the file itself is only read, the project keeps its own copy of each
+  stage's route.
+- **Fetch** (step 1) gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
+  and measures the line on it: the LiDAR suggestion and the stretches to check are listed under Checks, and the map's
+  LiDAR views turn on. It is on for a stage with no data yet or whose line changed; data is downloaded again only
+  where the line moved more than 10 m from the line it was fetched around (those stretches show as red dashes).
+  Edits are saved first.
 - **Open**: a project's `.acrmg` file.
 - **Save** (Ctrl+S) writes the project: each stage's route file, and the pacenotes changed in step 3 (over the
   version in use).
@@ -89,7 +95,7 @@ latitude), so any GIS tool reads it. It is a FeatureCollection whose `properties
 | `side_road` | LineString | a side road from its junction to the tape, named `<name> <surface>` |
 | `side_zone` | Polygon | where side roads reach `length_m` |
 
-The app writes these files; a route file (KML, KMZ, GPX, GeoJSON) is only read, by Import, which makes a project of
+The app writes these files; a route file (KML, KMZ, GPX, GeoJSON) is only read, by New project, which makes a project of
 it. The build reads each stage's route file: its line is the road the build follows; Write stage file and Build
 put the rest (timing, surfaces, side roads) in its stage file.
 

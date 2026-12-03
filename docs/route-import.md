@@ -6,7 +6,7 @@ pick coordinates by hand. How to draw the file (lines, placemark names) is on th
 in [stage-format.md](stage-format.md), with an example from route file to stage file
 ([`examples/la_fauge/la_fauge.kml`](../examples/la_fauge/la_fauge.kml), folder `SS1` (description `Maurines`) → [`examples/la_fauge/ss1/ss1.toml`](../examples/la_fauge/ss1/ss1.toml)).
 Stages go in the location's project: `<project>/<stage>/<stage>.toml` and its route file `<stage>.route.geojson`,
-whose line the build follows as the road ([projects.md](projects.md)); in the app, Import makes the project.
+whose line the build follows as the road ([projects.md](projects.md)); in the app, New project (from a route file) makes the project.
 
 ```
 uv run acr-map-generator import-route --all lozere.kml               # every stage of the file: lozere/ss1/ss1.toml, ...

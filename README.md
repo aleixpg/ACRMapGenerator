@@ -60,12 +60,16 @@ A window instead of the command line (work in progress): `uv run --extra gui acr
 It works on a project, all the stages of a location, in three steps (to try it: the project `examples/la_fauge/`, three
 stages in France, see [examples/](examples/README.md)):
 
-1. **Route.** Make a new project and draw its stages on the map (clicks joined along the roads), or import a route
-   file (KML, KMZ, GPX, GeoJSON) as a new project, or open one. Set start, splits, finish, stop, surface changes and
+1. **Route.** Make a new project, empty (then right-click the location: New stage, and draw it on the map, clicks
+   joined along the roads) or from a route file (KML, KMZ, GPX, GeoJSON), or open one. Set start, splits, finish, stop, surface changes and
    side roads over OpenStreetMap or IGN aerial imagery. Save (Ctrl+S) writes each stage's route into the project
-   (`<stage>/<stage>.route.geojson`) with the pacenotes changed in step 3; an imported file is only read.
-   Export KML writes all the location's stages (lines and placemarks, no side roads) as one KML to share (Google Earth, My Maps); Import makes a project
-   of it again.
+   (`<stage>/<stage>.route.geojson`) with the pacenotes changed in step 3; a route file a project is made from is
+   only read. Fetch gets each stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
+   and measures the line on it: the LiDAR suggestion and the stretches to check are listed, and the LiDAR views show
+   on the map. Data is downloaded only for a stage with none yet, or where its line moved more than 10 m (red dashes
+   on the map). Export KML writes
+   all the location's stages (lines and placemarks, no side roads) as one KML to share (Google Earth, My Maps); New
+   project from a route file makes a project of it again.
 2. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
    The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
    elevation profile. The centre line can be drawn by hand over them, and the surface tags moved along it.

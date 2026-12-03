@@ -8,7 +8,8 @@ side roads at junctions (junctions step) are read too, to measure them.
 
 Output: 0.5 m tiles of the mean intensity of ground, last-return points within BAND m of the route (NaN where
 there is none), data/<stage>/pointcloud/int_<ix>_<iy>.tif + index.json, in the corridor's tile grid. The raw
-responses are cached in data/<stage>/pointcloud/cache/ so a rebuild downloads nothing.
+responses are cached in data/<stage>/pointcloud/cache/ so a rebuild downloads nothing. What a tile held around an
+earlier line is kept in old_int_<ix>_<iy>.tif (index "kept", for the map only: the build reads "tiles").
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from scipy.spatial import cKDTree
 from ..core import manifest, registry
 from ..core.stage import Stage
 from .canopy import covered_along
-from .corridor import route_tiles
+from .corridor import kept_tiles, route_tiles
 from .junctions import side_road_points
 
 RES = 0.5  # m
@@ -47,6 +48,19 @@ def _route_samples(stage: Stage) -> tuple[np.ndarray, np.ndarray]:
     return pts, np.column_stack([-d[:, 1], d[:, 0]])
 
 
+def _keep_old(f: Path, old: Path) -> None:
+    """Before tile f is written for the line now: what it holds goes into `old` (over what that held before)."""
+    if not f.exists():
+        return
+    with rasterio.open(f) as r:
+        v, profile = r.read(1), r.profile
+    if old.exists():
+        with rasterio.open(old) as r:
+            v = np.where(np.isnan(v), r.read(1), v)
+    with rasterio.open(old, "w", **profile) as dst:
+        dst.write(v, 1)
+
+
 def fetch_pointcloud(stage: Stage) -> Path:
     area = stage.area
     provider = registry.select("pointcloud", area)
@@ -61,15 +75,15 @@ def fetch_pointcloud(stage: Stage) -> Path:
         f"  point cloud: {len(pts) * STEP / 1000:.2f} km of road, {open_.sum() * STEP / 1000:.2f} km of it open,"
         f" and {len(side) * STEP / 1000:.2f} km of side roads"
     )
-    cost = {"tiles": 0, "chunks": 0, "requests": 0, "bytes": 0}
+    cost = {"tiles": 0, "chunks": 0, "cached": 0, "requests": 0, "bytes": 0}
     xs, ys, ints = [], [], []
     if len(near):
         lo, hi = near.min(axis=0) - BAND, near.max(axis=0) + BAND
         tiles = provider.tiles((lo[0], lo[1], hi[0], hi[1]), cache)
         for k, t in enumerate(tiles, 1):
             p, c = provider.read_near(t["url"], near, BAND, cache)
-            for key in ("chunks", "requests", "bytes"):
-                cost[key] += c[key]
+            for key in ("chunks", "cached", "requests", "bytes"):
+                cost[key] += c.get(key, 0)
             cost["tiles"] += 1
             g = (p.classification == 2) & p.last_return
             if g.any():
@@ -78,7 +92,10 @@ def fetch_pointcloud(stage: Stage) -> Path:
                 xs.append(p.x[g][k_])
                 ys.append(p.y[g][k_])
                 ints.append(p.intensity[g][k_].astype(np.float32))
-            print(f"  tile {t['name']} ({k}/{len(tiles)}): {c['requests']} requests, {c['bytes'] / 1e6:.1f} MB")
+            print(
+                f"  tile {t['name']} ({k}/{len(tiles)}): {c['requests']} requests, {c['bytes'] / 1e6:.1f} MB"
+                f" ({c.get('cached', 0)}/{c['chunks']} chunks read before)"
+            )
     x = np.concatenate(xs) if xs else np.empty(0)
     y = np.concatenate(ys) if ys else np.empty(0)
     v = np.concatenate(ints) if ints else np.empty(0, np.float32)
@@ -99,6 +116,7 @@ def fetch_pointcloud(stage: Stage) -> Path:
         count = np.bincount(idx, minlength=n_px * n_px)
         img = np.where(count > 0, total / np.maximum(count, 1), np.nan).astype(np.float32).reshape(n_px, n_px)
         f = out_dir / f"int_{ix}_{iy}.tif"
+        _keep_old(f, out_dir / f"old_int_{ix}_{iy}.tif")
         with rasterio.open(
             f,
             "w",
@@ -126,7 +144,8 @@ def fetch_pointcloud(stage: Stage) -> Path:
         "intensity_p5_p95": [round(float(q), 1) for q in np.percentile(v, [5, 95])] if len(v) else None,
         **cost,
     }
-    index.write_text(json.dumps({**stats, "tiles": files}, indent=1), encoding="utf-8")
+    kept = kept_tiles(out_dir, "old_int_", []) + kept_tiles(out_dir, "int_", files)
+    index.write_text(json.dumps({**stats, "tiles": files, "kept": kept}, indent=1), encoding="utf-8")
     manifest.record(area, provider, index, extra=stats)
     print(f"  {len(v):,} ground points, {cost['requests']} requests, {cost['bytes'] / 1e6:.1f} MB")
     return index

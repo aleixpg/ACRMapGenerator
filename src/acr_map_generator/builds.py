@@ -89,9 +89,11 @@ class BuildJob:
         force: bool = False,
         prepare: Callable[[str], None] | None = None,
         log: Callable[[str], None] | None = None,
+        targets: list[str] | None = None,
     ):
         self.stage_ids = list(stage_ids)
         self.force = force
+        self.targets = targets  # the steps to bring up to date (with what they need); None: all (a build)
         self.prepare = prepare
         self.log = log or (lambda line: None)
         self._lock = threading.Lock()
@@ -133,6 +135,7 @@ class BuildJob:
                 "step": self.step,
                 "progress": self.progress,
                 "stages": self.stage_ids,
+                "fetch": self.targets is not None,
                 "steps": {k: dict(v) for k, v in self.steps.items()},
                 "errors": dict(self.errors),
                 "seconds": round((self.finished or time.time()) - self.started, 1),
@@ -185,7 +188,7 @@ class BuildJob:
                         with self._lock:
                             self.step = "stage file"
                         self.prepare(sid)
-                    res = pipeline.build(sid, force=self.force, on_event=self._event)
+                    res = pipeline.build(sid, targets=self.targets, force=self.force, on_event=self._event)
                 except Cancelled:
                     state = "cancelled"
                     self.log(f"{sid}: cancelled")
@@ -704,9 +707,12 @@ def pointcloud_view(stage_id: str) -> dict:
     viewer = _Viewer(st, "pointcloud")
     out_dir = viewer.dir
     tiles = []
-    for t in meta["tiles"]:
+    for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
         src = index.parent / t["file"]
-        png = out_dir / f"pc_{t['ix']}_{t['iy']}.png"
+        if not src.exists():
+            continue
+        old = "old_" if t["file"].startswith("old_") else ""
+        png = out_dir / f"pc_{old}{t['ix']}_{t['iy']}.png"
         if not viewer.current(png, src):
             import rasterio
 
@@ -1100,8 +1106,10 @@ def terrain_view(stage_id: str) -> dict:
     viewer = _Viewer(st, "corridor")
     out_dir = viewer.dir
     tiles = []
-    for t in meta["tiles"]:
+    for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
         src = index.parent / t["file"]
+        if not src.exists():
+            continue
         png = out_dir / f"hs_{t['ix']}_{t['iy']}.png"
         with rasterio.open(src) as r:
             b = r.bounds
@@ -1209,7 +1217,7 @@ def canopy_view(stage_id: str) -> dict:
     viewer = _Viewer(st, "canopy")
     out_dir = viewer.dir
     tiles = []
-    for t in meta["tiles"]:
+    for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
         src = index.parent / t["file"]
         if not src.exists():
             continue
@@ -1257,3 +1265,59 @@ def _thin(pts: np.ndarray, tol: float) -> np.ndarray:
             keep[a + 1 + i] = True
             stack += [(a, a + 1 + i), (a + 1 + i, b)]
     return pts[keep]
+
+
+def fetch_view(stage_id: str, line: list[tuple[float, float]]) -> dict:
+    """What the stage's data covers (the app's Fetch): `state` none (nothing fetched), update (a fetch step out of
+    date, or the line now strays more than REACH_M from the line the data was fetched around) or current; `missing`:
+    the stretches of the line ([[lon, lat], ...] each) farther than that from it, so not covered."""
+    from scipy.spatial import cKDTree
+
+    from .core import stage as stage_mod
+
+    never = [
+        {"step": n, "state": "missing", "reason": "never fetched", "doc": pipeline.BY_NAME[n].doc}
+        for n in pipeline.FETCH_STEPS
+    ]
+    whole = {
+        "state": "none",
+        "missing": [[list(c) for c in line]] if len(line) > 1 else [],
+        "todo": [],
+        "steps": never,
+        "have": [],
+    }
+    if stage_mod.stage_path(stage_id) is None or len(line) < 2:
+        return whole
+    st = load_stage(stage_id)
+    every = pipeline.status(st)
+    have = [r["step"] for r in every if r["state"] in ("ok", "stale")]  # made once at least: its view can show
+    steps = [r for r in every if r["step"] in pipeline.FETCH_STEPS and r["state"] != "n/a"]
+    rows = {r["step"]: r["state"] for r in steps}
+    reach = st.area.data_dir.joinpath(*stage_mod.REACH_FILE)
+    if not reach.is_file() or all(v == "missing" for v in rows.values()):
+        return {**whole, "todo": list(rows), "steps": steps, "have": have}
+    ref = np.array(json.loads(reach.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
+    fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    ll = np.asarray(line, dtype=float)
+    xy = np.column_stack(fwd.transform(ll[:, 0], ll[:, 1]))
+
+    def dense(a: np.ndarray, step: float) -> np.ndarray:
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(a, axis=0).T))]
+        t = np.union1d(s, np.arange(0, s[-1], step))
+        return np.column_stack([np.interp(t, s, a[:, 0]), np.interp(t, s, a[:, 1])])
+
+    pts = dense(xy, 2.0)
+    off = cKDTree(dense(ref, 0.5)).query(pts)[0] > stage_mod.REACH_M
+    missing, a = [], None
+    for i, o in enumerate(np.r_[off, False]):
+        if o and a is None:
+            a = max(i - 1, 0)
+        elif not o and a is not None:
+            seg = pts[a : min(i + 1, len(pts))]
+            lon, lat = inv.transform(seg[:, 0], seg[:, 1])
+            missing.append([[round(float(x), 7), round(float(y), 7)] for x, y in zip(lon, lat)])
+            a = None
+    todo = [k for k, v in rows.items() if v != "ok"]
+    state = "update" if missing or todo else "current"
+    return {"state": state, "missing": missing, "todo": todo, "steps": steps, "have": have}

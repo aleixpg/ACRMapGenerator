@@ -11,7 +11,7 @@ import numpy as np
 
 from ..core import manifest, registry
 from ..core.stage import Stage
-from .corridor import route_tiles
+from .corridor import kept_tiles, route_tiles
 
 RES = 1.0  # m (the model is 0.5 m; 1 m is enough to tell trees over the road)
 TILE = 256.0  # m
@@ -68,7 +68,17 @@ def fetch_canopy(stage: Stage) -> Path:
             print(f"  {n}/{len(keys)}")
     index = out_dir / "index.json"
     index.write_text(
-        json.dumps({"res": RES, "tile_m": TILE, "buffer_m": BUFFER, "tiles": tiles}, indent=1), encoding="utf-8"
+        json.dumps(
+            {
+                "res": RES,
+                "tile_m": TILE,
+                "buffer_m": BUFFER,
+                "tiles": tiles,
+                "kept": kept_tiles(out_dir, "tile_", tiles),
+            },
+            indent=1,
+        ),
+        encoding="utf-8",
     )
     manifest.record(area, provider, index, extra={"resolution_m": RES, "tiles": len(tiles)})
     return index

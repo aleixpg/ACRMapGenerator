@@ -312,8 +312,9 @@ aside > section { flex: none; }
 #build-box .ok { color: #2e9d47; }
 .steps li { align-items: center; }
 .steps .sicon { width: 16px; flex: none; text-align: center; font-weight: 700; }
-.steps .sname { width: 76px; flex: none; }
-.steps .sreason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.steps .sname { width: 9.5em; flex: none; padding-right: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps .sreason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; text-align: right; }
+.steps .stime { padding-left: 6px; }
 .steps .stime { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
 .s-ok, .s-built, .s-skipped { color: #2e9d47; }
 .s-stale { color: var(--warn); }
@@ -330,6 +331,11 @@ aside > section { flex: none; }
 .checks li.bad { color: var(--error); }
 /* the build state of each stage in the tree */
 .bstate { flex: none; font-size: 11px; font-weight: 700; }
+.bstate.f-none { color: #ff5252; }
+.bstate.f-update { color: #ffb300; }
+.ctx-menu { position: fixed; z-index: 3000; background: var(--panel, #22262c); border: 1px solid var(--line); border-radius: 4px; padding: 3px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+.ctx-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 12px; }
+.ctx-menu button:hover { background: var(--line); }
 .b-built { color: #2e9d47; }
 .b-stale { color: var(--warn); }
 .b-none { color: var(--muted); }
@@ -511,7 +517,7 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 #view-switch, #route-views { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 660; display: flex;
   border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 #view-switch[hidden], #route-views[hidden] { display: none; }
-#view-switch button, #route-views button { border: none; border-radius: 0; background: var(--panel); padding: 6px 14px; }
+#view-switch button, #route-views button { border: none; border-radius: 0; background: var(--panel); padding: 6px 14px; white-space: nowrap; }
 #view-switch button + button, #route-views button + button { border-left: 1px solid var(--line); }
 #view-switch button.on, #route-views button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
 /* step 2: which line the build uses, and pins */

@@ -568,6 +568,41 @@ class Api:
         self._job = BuildJob(list(by_id), force=bool(force), prepare=prepare, log=s.log.append).start()
         return self._job.snapshot()
 
+    @_safe
+    def fetch(self, keys: list, opts: dict | None = None) -> dict:
+        """Write each stage's file from the route, then fetch its data around its line (in the background, as a build;
+        see build_status): the build's download steps only (pipeline.FETCH_STEPS)."""
+        from .. import pipeline
+        from ..builds import BuildJob
+
+        if self._job and self._job.running:
+            raise RuntimeError("a build or a fetch is running")
+        s = self._session
+        by_id = {s.stage(k).stage_id: s.stage(k).label for k in keys}
+        o = self._opts(opts)
+
+        def prepare(stage_id: str) -> None:
+            res = s.write(by_id[stage_id], **o)
+            s.log.append(f"{stage_id}: stage file {'created' if res.created else 'updated'}")
+
+        self._job = BuildJob(list(by_id), prepare=prepare, log=s.log.append, targets=list(pipeline.FETCH_STEPS)).start()
+        return self._job.snapshot()
+
+    @_safe
+    def fetch_states(self) -> dict:
+        """Per stage of the open file, what its data covers for its line as it is now (saved or not): none, update or
+        current, and the stretches of the line not covered (builds.fetch_view)."""
+        from ..builds import fetch_view
+
+        out = {}
+        for st in self._session.stages:
+            line = [tuple(c) for c in self._session.outline(st.label)["trace"]]
+            try:
+                out[st.label] = fetch_view(st.stage_id, line)
+            except Exception as e:  # noqa: BLE001 - a stage file that does not load: fetching writes it again
+                out[st.label] = {"state": "update", "missing": [], "todo": [], "error": str(e)}
+        return {"stages": out, "job": self._job.snapshot() if self._job else None}
+
     def build_status(self) -> dict | None:
         """The build's progress: stage, step, download progress [n, total], per-step results."""
         return self._job.snapshot() if self._job else None

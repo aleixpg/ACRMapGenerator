@@ -33,6 +33,22 @@ def route_tiles(line: np.ndarray, buffer: float, tile: float) -> list[tuple[int,
     return sorted({(int(k[0]), int(k[1])) for k in np.floor(cloud / tile)})
 
 
+def kept_tiles(out_dir: Path, prefix: str, current: list[dict]) -> list[dict]:
+    """The tiles fetched around an earlier line (`<prefix><ix>_<iy>.tif` in out_dir) that the line now does not
+    reach: listed apart in the index ("kept"), for the map only; the build reads "tiles"."""
+    now = {t["file"] for t in current}
+    out = []
+    for f in sorted(out_dir.glob(f"{prefix}*.tif")):
+        if f.name in now:
+            continue
+        try:
+            ix, iy = (int(v) for v in f.stem[len(prefix) :].split("_"))
+        except ValueError:
+            continue
+        out.append({"file": f.name, "ix": ix, "iy": iy})
+    return out
+
+
 def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
     area = stage.area
     # The OSM route guide, not the centreline: the centreline is within a few metres of it (well inside BUFFER),
@@ -67,7 +83,17 @@ def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
 
     index = out_dir / "index.json"
     index.write_text(
-        json.dumps({"res": res, "tile_m": TILE, "overlap_m": OVERLAP, "buffer_m": BUFFER, "tiles": tiles}, indent=1),
+        json.dumps(
+            {
+                "res": res,
+                "tile_m": TILE,
+                "overlap_m": OVERLAP,
+                "buffer_m": BUFFER,
+                "tiles": tiles,
+                "kept": kept_tiles(out_dir, "tile_", tiles),
+            },
+            indent=1,
+        ),
         encoding="utf-8",
     )
     manifest.record(area, provider, index, kind="terrain_fine", extra={"resolution_m": res, "tiles": len(tiles)})
