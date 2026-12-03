@@ -1001,7 +1001,7 @@ async function drawPointcloud(v) {
     sw("#ddd", "light: grass, gravel, fields"),
     el("div", { className: "muted", textContent: "faint: under trees, from few ground points (2 m blocks); none: no ground point" }),
     el("div", { className: "legend-sep" }),
-    sw("#ffd400", "LiDAR centre line"),
+    sw("#ffd400", "the line (the road the build uses)"),
     osmRow("OpenStreetMap road"),
     junctionRow(v),
     el("div", { className: "muted", textContent: `${s.route_km != null ? `${s.route_km} km of road, ${s.open_km} km open` : `${s.open_km} km of open road`} · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
@@ -1010,9 +1010,8 @@ async function drawPointcloud(v) {
 }
 
 // --- which line is the game's, and drawing it by hand in every map view ---
-// The coloured (or yellow) LiDAR centre line is the road the build uses; the Stage IR and the 3D view show what the
-// last build made from it. Where the automatic search gets it wrong (tight hairpins, road under trees, a field beside
-// the road), the line is drawn by hand (L): the stretches live in the stage file and the line follows at once.
+// The coloured (or yellow) line is the stage's line, the road the build uses; the Stage IR and the 3D view show what
+// the last build made from it. It is refined here (L): the stage's line changes at once, Save keeps it.
 build.pinEdit = false; // drawing the line by hand
 build.pinLayer = L.layerGroup();
 
