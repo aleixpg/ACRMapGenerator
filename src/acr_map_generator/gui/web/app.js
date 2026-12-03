@@ -1042,6 +1042,9 @@ function updateFetchButtons() {
   const any = state.outlines.some((x) => fetchNeed(x.label) !== "current");
   $("fetch-all").textContent = any ? "Fetch all" : "All fetched";
   $("fetch-all").disabled = running || !state.outlines.length || !any;
+  // something to fetch: the buttons stand out (orange, as the tree's ◐ and the map's red dashes say)
+  $("fetch-stage").classList.toggle("todo", !$("fetch-stage").disabled);
+  $("fetch-all").classList.toggle("todo", !$("fetch-all").disabled);
   $("fetch-cancel").hidden = !running;
 }
 // the stretches of the lines with no data yet: red dashes (the rest of each line has its data)
