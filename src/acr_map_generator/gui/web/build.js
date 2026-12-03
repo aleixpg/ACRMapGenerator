@@ -1098,13 +1098,15 @@ function editVertices(line) {
   return simplify(pts);
 }
 
-// a smooth curve through the vertices (centripetal Catmull-Rom), as [lat, lon]
-function curveThrough(verts) {
-  if (verts.length < 3) return verts.map((p) => [p.lat, p.lon]);
-  const xy = verts.map(metres(verts[0].lat));
+// a smooth curve through the vertices (centripetal Catmull-Rom), as [lat, lon]; `before` and `after`, the vertices
+// beyond its ends (when there are), set its direction there: it leaves and joins the line around it without a corner
+function curveThrough(verts, before = null, after = null) {
+  if (verts.length < 2 || (verts.length < 3 && !before && !after)) return verts.map((p) => [p.lat, p.lon]);
+  const m = metres(verts[0].lat);
+  const xy = verts.map(m);
   const k = 111320,
     c = Math.cos((verts[0].lat * Math.PI) / 180);
-  const P = [[2 * xy[0][0] - xy[1][0], 2 * xy[0][1] - xy[1][1]], ...xy, [2 * xy.at(-1)[0] - xy.at(-2)[0], 2 * xy.at(-1)[1] - xy.at(-2)[1]]];
+  const P = [before ? m(before) : [2 * xy[0][0] - xy[1][0], 2 * xy[0][1] - xy[1][1]], ...xy, after ? m(after) : [2 * xy.at(-1)[0] - xy.at(-2)[0], 2 * xy.at(-1)[1] - xy.at(-2)[1]]];
   const lerp = (a, b, ta, tb, t) => [((tb - t) * a[0] + (t - ta) * b[0]) / (tb - ta), ((tb - t) * a[1] + (t - ta) * b[1]) / (tb - ta)];
   const out = [[verts[0].lat, verts[0].lon]];
   for (let i = 1; i < P.length - 2; i++) {
@@ -1130,8 +1132,10 @@ function curveThrough(verts) {
 }
 
 // the whole line ([lon, lat]) from the vertices: the line as it was between untouched vertices, a smooth curve
-// through each run of moved ones (from the untouched vertex before it to the one after)
+// through each run of moved ones and the vertex either side of it (from the untouched vertex before those to the one
+// after: the curve leaves the line and joins it again in its own direction, without a corner)
 function lineOf(verts, base) {
+  const bent = verts.map((p, i) => !!(p.touched || (verts[i - 1] && verts[i - 1].touched) || (verts[i + 1] && verts[i + 1].touched)));
   const out = [];
   const push = ([lon, lat]) => {
     const q = out.at(-1);
@@ -1142,14 +1146,14 @@ function lineOf(verts, base) {
   while (k < verts.length - 1) {
     const a = verts[k],
       b = verts[k + 1];
-    if (!a.touched && !b.touched && a.i !== undefined && b.i !== undefined && b.i > a.i) {
+    if (!bent[k] && !bent[k + 1] && a.i !== undefined && b.i !== undefined && b.i > a.i) {
       for (let i = a.i; i <= b.i; i++) push(base[i]); // untouched: the line as it was
       k++;
       continue;
     }
     let j = k + 1; // a curve from k through the moved vertices to the next untouched one (or the end)
-    while (j < verts.length - 1 && verts[j].touched) j++;
-    for (const [lat, lon] of curveThrough(verts.slice(k, j + 1))) push([lon, lat]);
+    while (j < verts.length - 1 && bent[j]) j++;
+    for (const [lat, lon] of curveThrough(verts.slice(k, j + 1), verts[k - 1], verts[j + 1])) push([lon, lat]);
     k = j;
   }
   return simplify(out.map(([lon, lat]) => ({ lat, lon })), KEEP_M, Infinity).map((p) => [p.lon, p.lat]);
