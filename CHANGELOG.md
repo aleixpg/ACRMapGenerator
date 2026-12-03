@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The co-driver's voice in step 3's Drive on Linux: the calls read with [Piper](https://github.com/OHF-Voice/piper1-gpl)
   voices, neural text-to-speech run on this machine (`--extra gui` installs it there; `acr-map-generator tts-voice`
   fetches a British voice, northern English male (its recordings CC BY-SA 4.0), into `data/tts/`, about 60 MB, or the
-  ones named; `--list` shows the English ones).
+  ones named; `--list` shows the English ones). Without it, the voice list offers to download it from the app.
   Without a Piper voice, [espeak-ng](https://github.com/espeak-ng/espeak-ng) when it is installed. Calls are read one
   after another, as with the Windows voices.
 

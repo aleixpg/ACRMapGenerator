@@ -1008,8 +1008,11 @@ async function fillVoices() {
   const pick = document.getElementById("v3-voice-pick");
   const api = window.pywebview && window.pywebview.api;
   let app = [];
+  let fetchable = []; // Piper voices this machine could fetch (Linux, Piper installed, none fetched yet)
   try {
-    app = api && api.voices ? (await api.voices()).voices || [] : [];
+    const r = api && api.voices ? await api.voices() : {};
+    app = r.voices || [];
+    fetchable = r.fetch || [];
   } catch (_) {}
   const page = window.speechSynthesis ? speechSynthesis.getVoices() : [];
   const acr = await loadAcrVoices();
@@ -1029,6 +1032,9 @@ async function fillVoices() {
     })(),
     opt("", "default"),
     ...app.filter((v) => /^en/.test(v.lang)).map((v) => opt(`app:${v.name}`, `${short(v.name)} (${region(v.lang)})`, v.name)),
+    ...(fetchable.length
+      ? [opt(FETCH_VOICE, `Piper northern English male: download (${60 * fetchable.length} MB)`, "a natural British voice for the calls, fetched once into the app's data folder")]
+      : []),
     ...page
       .filter((v) => /^en/.test(v.lang) && !seen.has(short(v.name)))
       .map((v) => opt(`page:${v.name}`, `${short(v.name)} (${region(v.lang)})`, `${v.name} (the page's voice)`)),
@@ -1037,7 +1043,38 @@ async function fillVoices() {
   for (const sel of document.querySelectorAll("#v3-voice-pick, #np-voice-pick")) sel.replaceChildren(...options());
 }
 // a voice chosen in either list: kept, both lists show it, and a call is read with it
+const FETCH_VOICE = "fetch:piper";
+// the Piper voice fetched (the lists say so meanwhile), then chosen
+async function fetchVoice() {
+  const lists = [...document.querySelectorAll("#v3-voice-pick, #np-voice-pick")];
+  for (const sel of lists) {
+    sel.disabled = true;
+    const o = [...sel.options].find((o) => o.value === FETCH_VOICE);
+    if (o) o.textContent = "Piper northern English male: downloading…";
+  }
+  let r = {};
+  try {
+    r = await window.pywebview.api.fetch_voices();
+  } catch (e) {
+    r = { error: String(e) };
+  }
+  for (const sel of lists) sel.disabled = false;
+  if (r.error) {
+    console.warn(r.error);
+    await fillVoices();
+    for (const sel of lists) {
+      const o = [...sel.options].find((o) => o.value === FETCH_VOICE);
+      if (o) o.textContent = "Piper northern English male: download failed, try again";
+      sel.value = localStorage.getItem(VOICE_KEY) || "";
+    }
+    return;
+  }
+  const v = (r.voices || []).find((v) => /^Piper northern/i.test(v.name));
+  await fillVoices();
+  pickVoice(v ? `app:${v.name}` : "");
+}
 function pickVoice(value) {
+  if (value === FETCH_VOICE) return fetchVoice();
   localStorage.setItem(VOICE_KEY, value);
   for (const sel of document.querySelectorAll("#v3-voice-pick, #np-voice-pick")) sel.value = value;
   hush();

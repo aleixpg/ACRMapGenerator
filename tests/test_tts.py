@@ -45,3 +45,19 @@ def test_download_moves_whole_voices_and_skips_those_there(tmp_path, monkeypatch
         "en_GB-cori-high.onnx",
         "en_GB-cori-high.onnx.json",
     ]
+
+
+def test_the_app_offers_the_default_voice_where_piper_reads(monkeypatch):
+    import sys
+    import types
+
+    from acr_map_generator.gui import speech
+
+    monkeypatch.setattr(speech._piper, "_player", None)
+    assert speech.piper_to_fetch() == []  # no player (Windows): Piper not used
+    monkeypatch.setattr(speech._piper, "_player", "/usr/bin/pw-play")
+    monkeypatch.setitem(sys.modules, "piper", types.ModuleType("piper"))
+    monkeypatch.setattr(tts, "installed", lambda folder=None: [])
+    assert speech.piper_to_fetch() == ["en_GB-northern_english_male-medium"]
+    monkeypatch.setattr(tts, "installed", lambda folder=None: [{"id": "en_GB-northern_english_male-medium"}])
+    assert speech.piper_to_fetch() == []  # fetched already

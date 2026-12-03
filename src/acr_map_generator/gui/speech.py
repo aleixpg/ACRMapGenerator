@@ -57,6 +57,21 @@ def _linux():
     return next((b for b in (_piper, _espeak) if b.available()), None)
 
 
+def piper_to_fetch() -> list[str]:
+    """The default Piper voices this machine could read with but has not fetched yet (Piper installed, a player
+    there); empty where Piper is not used."""
+    from ..tts import DEFAULT_VOICES, installed
+
+    if _piper._player is None:
+        return []
+    try:
+        import piper  # noqa: F401
+    except ImportError:
+        return []
+    have = {v["id"] for v in installed()}
+    return [v for v in DEFAULT_VOICES if v not in have]
+
+
 def voices() -> list[dict]:
     """The system's voices: [{name, lang}] (empty without speech)."""
     if (b := _linux()) is not None:
