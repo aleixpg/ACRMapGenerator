@@ -137,7 +137,7 @@ id = "la_fauge_ss1"
 
 | Field | Filled by | From |
 |---|---|---|
-| the line (route file, not this file) | the app (drawn, imported, refined in step 2), `import-route` | the route file's line |
+| the line (route file, not this file) | the app (drawn, imported, refined in Build), `import-route` | the route file's line |
 | `[route] roads` | `import-route` | the line, matched to OSM roads |
 | `[route] surface`, `[[route.surfaces]]` | `import-route` | surface placemarks; without any, `--surface`, else OSM (tarmac / `--gravel`) |
 | `[timing]` | `import-route` | `<code> start / split / finish / stop` placemarks |
@@ -255,7 +255,7 @@ whole road to the line end is kept; without one, 150 m after the finish.
 
 ### Pacenote edits: `<stage>.pacenotes.json` (optional, written by the app)
 
-The co-driver's calls changed by hand (the app's step 3) live **beside** the stage file, so they can change often
+The co-driver's calls changed by hand (the app's Pacenotes step) live **beside** the stage file, so they can change often
 without touching it. The calls are computed from the line the build uses; each edit applies to the corner at its
 point (`at`, `[lon, lat]`, within 15 m along the road), so it holds after a new build. The build reads the file when it
 is there.

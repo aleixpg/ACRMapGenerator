@@ -86,7 +86,7 @@ styles are ignored. Files over 64 MB are refused.
   stage folder itself. `sideRoads` holds the **side roads** at its junctions, one line each from the junction to
   where the road is taped off (the drawn length is the tape; either direction). They are not stages; they go to the
   stage file's `[junctions]`. Folder names are matched ignoring case, spaces, `_` and `-`. A stage without a
-  `sideRoads` folder gets its side roads from OSM at build time. The app (step 1) fills a stage without the folder
+  `sideRoads` folder gets its side roads from OSM at build time. The app (Route) fills a stage without the folder
   from OSM and shows them; Save writes the folder into the file. A side road's surface is the last word of its
   name (`Chemin du Col GravelHard`). A **polygon** in `sideRoads` named with a length (`150 m`) is a zone: the side
   roads whose junction is in it reach that length (the app traces them along OSM; Z draws one).
@@ -101,7 +101,7 @@ styles are ignored. Files over 64 MB are refused.
    into `<stage>/build/import/`. `--roads <file.geojson>` uses a file instead (OSM roads in the working CRS, e.g.
    `<stage>/build/roads/overpass.geojson`).
 2. **The line is the road.** The build uses the line as the road's centre line as it is: it is not snapped to OSM
-   or smoothed, so draw it along the road (the app's step 1 follows OSM roads while you draw; step 2 refines the
+   or smoothed, so draw it along the road (the app's Route step follows OSM roads while you draw; Build refines the
    line on the terrain, the point cloud and the aerial imagery).
 3. **Matching.** For what OSM knows about it, the line is matched to the road graph (OSM roads, tracks, and also
    paths and bridleways, which rallies sometimes open). Each road costs its length, plus more the further it is from

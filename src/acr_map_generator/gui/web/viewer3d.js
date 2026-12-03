@@ -1,7 +1,7 @@
-// The 3D view of a Stage IR (step 2, Show: 3D): the collision mesh (terrain and road, what the car drives on) with
+// The 3D view of a Stage IR (Build and Pacenotes, Show: 3D): the collision mesh (terrain and road, what the car drives on) with
 // the aerial imagery draped over it, the distant scenery, the centre line, gates, timing gates and steep stretches.
 // Orbit with the mouse, or drive along the centre line. Coordinates are the IR's: x east, y up, z south (metres).
-// Step 3 drives with the co-driver's calls: the corners on the road and as cards ahead (visual pacenotes), read
+// Pacenotes drives with the co-driver's calls: the corners on the road and as cards ahead (visual pacenotes), read
 // aloud if wanted, at a speed the bends allow (auto).
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -24,7 +24,7 @@ const v3 = {
   line: null, // { pts: Vector3[], s: number[] } the centre line with distances
   drive: { on: false, playing: false, s: 0, speed: "auto", v: 0 }, // speed: km/h, or "auto" (the bends'); v: m/s now
   profile: null, // auto: the speed the road allows at each centre-line point (m/s)
-  notes: { view: null, group: null, calls: [], groups: [], key: "", voice: localStorage.getItem("acrmg.voice.on") === "1" }, // the calls (step 3)
+  notes: { view: null, group: null, calls: [], groups: [], key: "", voice: localStorage.getItem("acrmg.voice.on") === "1" }, // the calls (Pacenotes)
   last: 0,
   visible: false,
   loading: 0,
@@ -294,7 +294,7 @@ function placeCamera(scs, groups) {
   v3.controls.update();
 }
 
-// driving, a click on a corner's label (or its strip on the road) hands the call to whoever listens (step 3 opens it
+// driving, a click on a corner's label (or its strip on the road) hands the call to whoever listens (Pacenotes opens it
 // to change)
 function pickCall(e) {
   if (!v3.drive.on || !v3.notes.group || !window.viewer3d.onCall) return;
@@ -557,7 +557,7 @@ function speedAt(s) {
   return v3.profile[i - 1] + (v3.profile[i] - v3.profile[i - 1]) * t;
 }
 
-// --- the co-driver's calls (step 3): pacenote_view() with the places in the IR frame (x, z) ---
+// --- the co-driver's calls (Pacenotes): pacenote_view() with the places in the IR frame (x, z) ---
 const SEV_COLORS = {
   1: "#d32f2f", 2: "#f4511e", 3: "#fb8c00", 4: "#fdd835", 5: "#9ccc65", 6: "#43a047",
   flat: "#2e7d32", kink: "#26a69a", square: "#5e35b1", hairpin: "#8e24aa", acute_hairpin: "#6a1b9a", open_hairpin: "#ba68c8",
@@ -818,7 +818,7 @@ const CARD_COLORS = {
   left_right: "#f2a43c", right_left: "#f2a43c", chicane: "#f2a43c", chicane_entry: "#f2a43c",
 }; // fmt: skip
 // how the cards write a corner's words: null, the co-driver's words (BRAKE, AT JUNCTION); or the page's notation,
-// {link(c), pre(c), grade(c), post(c)} giving HTML (step 3 sets it from its legend)
+// {link(c), pre(c), grade(c), post(c)} giving HTML (Pacenotes sets it from its legend)
 let cardFormat = null;
 function makeCard(calls) {
   const f = cardFormat;
@@ -1294,7 +1294,7 @@ window.viewer3d = {
   step,
   goTo,
   goToM,
-  // for the map's player (step 3): the calls read with the voice chosen here, no 3D needed
+  // for the map's player (Pacenotes): the calls read with the voice chosen here, no 3D needed
   speakCall: (calls) => speak({ xs: calls.map((c) => ({ c })) }),
   setVoice: (on) => {
     v3.notes.voice = !!on;

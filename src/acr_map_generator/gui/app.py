@@ -78,7 +78,7 @@ def confirm_close(api) -> bool:
     if notes:
         lines.append(
             f"Pacenotes not saved: {', '.join(notes)}. They are kept in a temporary file and show again next time;"
-            " Save keeps them; Update in step 2 puts the saved ones in the Stage IR."
+            " Save keeps them; Build puts the saved ones in the Stage IR."
         )
     lines.append("Close anyway?")
     return ask("ACR Map Generator", "\n\n".join(lines))

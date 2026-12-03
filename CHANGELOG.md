@@ -9,14 +9,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The steps in the order of the work: 1 Route, 2 Pacenotes, 3 Menu, 4 Build, 5 Install (Ctrl+1–5); was Route, Build,
+  Pacenotes. The calls need only the line as fetched, so they come before the build; Build makes the Stage IR with
+  them, last. Pacenotes' 3D and Drive build the stage's Stage IR (its terrain) when it has none or its line changed:
+  they ask first, build in the background (about 30 s) and open once it is done; the calls in 3D are the ones being
+  edited, not those of the last build.
 - Delete stage (right-click a stage in the tree): struck through until Save, which puts the stage's folder into the
   recycle bin (Send2Trash); Keep stage takes it back before that.
-- Fetch (step 1): gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and
-  measures the line on it (the centre line step: the LiDAR suggestion and the stretches to check, listed in step 1).
+- Fetch (Route): gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and
+  measures the line on it (the centre line step: the LiDAR suggestion and the stretches to check, listed in Route).
   On for a stage with no data yet or whose line changed: the data is downloaded again only where the line moved more
   than 10 m from where it was fetched (red dashes on the map); the stage shows in the tree as ○ (none) or ◐ (to
   update). Fetch all does every stage that needs it. Edits are saved first.
-- Step 1's map views are step 2's (Map, Terrain, Canopy, Stage IR, Surface, Point cloud, 3D), each on once the stage
+- Route's map views are Build's (Map, Terrain, Canopy, Stage IR, Surface, Point cloud, 3D), each on once the stage
   has what it shows: Fetch for the LiDAR pictures, Build for the road surface and the Stage IR.
 - A line moved and fetched again: what was fetched around the earlier line stays on the map (terrain, canopy, point
   cloud); the build uses the data around the line now only. The point cloud's chunks are kept on the disk one by
@@ -25,32 +30,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Editing the line in step 1 (L) works as refining it in step 2: the vertices are fewer (more in bends), and the
+- Editing the line in Route (L) works as refining it in Build: the vertices are fewer (more in bends), and the
   ones moved are joined by a smooth curve, not straight; the line between untouched ones stays as it was. Its ends
   still extend it (click one, then Shift+click the map).
-- Double-click a vertex while editing the line (steps 1 and 2): the line is rounded through it, where it is.
-- Redo (Ctrl+Y or Ctrl+Shift+Z) in steps 1 and 2: what Ctrl+Z undid, until the next edit. Undo and redo go on after a
+- Double-click a vertex while editing the line (Route and Build): the line is rounded through it, where it is.
+- Redo (Ctrl+Y or Ctrl+Shift+Z) in Route and Build: what Ctrl+Z undid, until the next edit. Undo and redo go on after a
   Save.
 - Keys go where the mouse is: over the map, a field, list or button clicked before lets go of the focus, so the map's
   keys work; a checkbox or button clicked does not keep it (Space toggled the last checkbox clicked).
 - Fetch buttons are orange while there is something to fetch.
-- Step 1 shows the selected stage's elevation under the map once it is fetched (the centre line's, as step 2 does):
+- Route shows the selected stage's elevation under the map once it is fetched (the centre line's, as Build does):
   move over it to see the place on the map, click to go there.
-- Step 1 toolbar: Import is in New project (from a route file); New stage is on the location's right-click menu
+- Route toolbar: Import is in New project (from a route file); New stage is on the location's right-click menu
   (and N); Show all goes (click the location); Export KML is at the right end.
 - The line is the road: the build follows the line in the stage's route file as it is (no smoothing, kept to 0.1 m),
   in place of an OSM route through the stage file's waypoints with hand-drawn stretches. `[[route.waypoints]]` and
   `[[centreline.manual]]` are gone (a stage file with them is refused). The LiDAR search stays a suggestion.
 - The data is fetched around the line (new step `reach`): while the line stays within 10 m of the line it was
   fetched around, refining it downloads nothing again.
-- Step 2 refines the line itself: a moved point or "Use" on a LiDAR suggestion changes the stage's line at once;
+- Build refines the line itself: a moved point or "Use" on a LiDAR suggestion changes the stage's line at once;
   Save keeps it, Update builds it. Build with unsaved changes asks to save first. "Back to automatic" is gone.
 - Each stage's route in a file of its own, `<stage>/<stage>.route.geojson` (GeoJSON: its line, its marks, its side
   roads and zones, its code, place and colour; [docs/projects.md](docs/projects.md#route-files)), in place of one
   KML for the whole project (`<location>.acrmg.kml`). 0.3.0 projects are not converted (Import their KML again).
   Route files (KML, KMZ, GPX, GeoJSON) are only read, by Import.
-- One Save: Save (Ctrl+S) writes the route and the pacenotes changed in step 3 together (over the named version in
-  use, else in use only). Step 3 keeps Save as, Load and Revert; its own Save button goes.
+- One Save: Save (Ctrl+S) writes the route and the pacenotes changed in Pacenotes together (over the named version in
+  use, else in use only). Pacenotes keeps Save as, Load and Revert; its own Save button goes.
 - Export KML writes all the location's stages as one KML, as they are now: one folder per stage with its line (in
   its colour) and its placemarks, without the side roads; Import makes the same project of it again. (Was: the built stages'
   centre lines with start, finish and stop only.)

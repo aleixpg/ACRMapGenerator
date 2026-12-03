@@ -6,9 +6,9 @@
 
 공개 지리 데이터(항공 LiDAR 지형과 OpenStreetMap 도로)로 **Assetto Corsa Rally**용 랠리 스테이지를 만드는 도구입니다.
 
-[![앱 3단계: 지도에서 스테이지를 따라 코드라이버 콜을 재생하는 화면, 오른쪽에 다음 콜 카드, 아래에 고도](docs/media/app-step3-play.jpg)](docs/media/app-step3-play.jpg)
+[![앱 Pacenotes 단계: 지도에서 스테이지를 따라 코드라이버 콜을 재생하는 화면, 오른쪽에 다음 콜 카드, 아래에 고도](docs/media/app-step3-play.jpg)](docs/media/app-step3-play.jpg)
 
-*앱 3단계: La Fauge 예제의 SS2를 따라 코드라이버 콜을 재생하는 화면. 다음 콜은 카드로, 아래는 고도 그래프.
+*앱 Pacenotes 단계: La Fauge 예제의 SS2를 따라 코드라이버 콜을 재생하는 화면. 다음 콜은 카드로, 아래는 고도 그래프.
 지도 © OpenStreetMap contributors. 더 보기: [Screenshots](https://github.com/icq4ever/ACRMapGenerator/wiki/Screenshots).*
 
 ```
@@ -56,26 +56,28 @@ uv run acr-map-generator status rally_ss1         # 무엇이 만들어졌고 �
 ### 앱
 
 명령줄 대신 창으로 쓸 수도 있습니다(개발 중): `uv run --extra gui acr-map-generator-gui [프로젝트]`.
-프로젝트 하나, 곧 로케이션 하나의 모든 스테이지를 세 단계로 다룹니다(써 보려면 프랑스의 세 스테이지가 든 프로젝트
+프로젝트 하나, 곧 로케이션 하나의 모든 스테이지를 다섯 단계로 다룹니다(써 보려면 프랑스의 세 스테이지가 든 프로젝트
 `examples/la_fauge/`, [examples/](examples/README.md) 참고).
 
 1. **경로.** 새 프로젝트를 빈 것으로 만들거나(로케이션을 우클릭해 New stage로 지도에 그립니다. 클릭한 점을 도로를
    따라 잇습니다) 경로 파일(KML, KMZ, GPX, GeoJSON)에서 만들거나, 프로젝트를 엽니다. OpenStreetMap이나 IGN 항공사진 위에서 출발,
    구간, 도착, 정지 지점과 노면 변화, 사이드로드를 정합니다. Save(Ctrl+S)는 스테이지마다 경로를 프로젝트에
-   저장하고(`<스테이지>/<스테이지>.route.geojson`), 3단계에서 고친 콜도 같이 저장합니다. 프로젝트를 만든 경로 파일은
+   저장하고(`<스테이지>/<스테이지>.route.geojson`), Pacenotes 단계에서 고친 콜도 같이 저장합니다. 프로젝트를 만든 경로 파일은
    읽기만 합니다. Fetch는 스테이지마다 선 주변의 데이터(지형, OSM 도로, 나무 높이, 포인트클라우드, 항공사진)를 받고, 그
    위에서 선을 잽니다: LiDAR 제안과 확인할 구간이 목록으로 나오고, LiDAR 보기가 지도에 켜집니다. 데이터는 아직 없거나
    선이 10 m 넘게 옮겨진 곳만 받습니다(지도에 빨간 점선). Export KML은 로케이션의 모든
    스테이지(선과 지점, 사이드로드 제외)를 KML 하나로 씁니다(Google Earth, My Maps로 공유). 그 파일로 새 프로젝트를 만들면
    다시 프로젝트가 됩니다.
-2. **빌드.** 스테이지 파일을 쓰고 스테이지별로 진행 상황을 보며 빌드합니다. Update는 낡은 단계만 다시 돌립니다.
+2. **페이스노트.** (Fetch로 잰) 중심선에서 계산한 콜을 지도와 고도 타임라인에서 봅니다. 콜을 바꾸고, 더하고, 지우고,
+   사람만 아는 말(caution, jump, over crest)을 붙이거나 말만 있는 콜을 넣을 수 있습니다. 이름을 붙여 저장하면 Build 때
+   Stage IR에 들어갑니다. 3D와 Drive는 Stage IR이 없거나 선이 바뀌었으면 먼저 빌드합니다(물어본 뒤, 30초쯤).
+3. **메뉴** (준비 중).
+4. **빌드.** 스테이지 파일을 쓰고 스테이지별로 진행 상황을 보며 빌드합니다. Update는 낡은 단계만 다시 돌립니다.
    LiDAR 지형, 포인트클라우드, 식생 높이, 노면, Stage IR을 지도에서 보고, 3D 보기와 고도 그래프도 있습니다. 그 위에서
    중심선을 손으로 고치고 노면 태그를 옮길 수 있습니다.
-3. **페이스노트.** 중심선에서 계산한 콜을 지도와 고도 타임라인에서 봅니다. 콜을 바꾸고, 더하고, 지우고, 사람만 아는
-   말(caution, jump, over crest)을 붙이거나 말만 있는 콜을 넣을 수 있습니다. 이름을 붙여 저장하면 다음 Update 때
-   Stage IR에 들어갑니다.
+5. **설치** (준비 중).
 
-3단계의 Drive는 앞쪽 콜을 보여 주고 코드라이버가 읽어 주며 스테이지를 3D로 달립니다. 목소리는
+Pacenotes 단계의 Drive는 앞쪽 콜을 보여 주고 코드라이버가 읽어 주며 스테이지를 3D로 달립니다. 목소리는
 Windows 음성(Linux에서는 `tts-voice`로 받은 [Piper](https://github.com/OHF-Voice/piper1-gpl) 목소리)이나, 설치된 게임에서 뽑아낸 게임 코드라이버입니다(.NET SDK 필요, 녹음은 본인 PC의 앱 데이터 폴더 `codriver/`에만 남습니다).
 
 ```
@@ -86,7 +88,7 @@ uv run --extra gui acr-map-generator tts-voice     # Linux: 영국 영어 Piper 
 `build`는 바뀐 부분만 다시 실행합니다. 경유 지점을 고치면 경로부터 그 뒤 단계가 다시 만들어지고,
 노면 구간을 고치면 노면 단계와 내보내기 단계가 다시 실행됩니다.
 
-결과는 앱의 3D 보기(2단계)와 Drive(3단계)에서 게임이 받는 그대로의 Stage IR로 볼 수 있습니다: 지면, 먼 지형,
+결과는 앱의 3D 보기(Build 단계)와 Drive(Pacenotes 단계)에서 게임이 받는 그대로의 Stage IR로 볼 수 있습니다: 지면, 먼 지형,
 그 위의 항공사진, 중심선과 게이트. 메시를 자세히 보려면 빌드가
 스테이지 패키지도 만들게 할 수 있습니다(선택: 스테이지 파일에 `[export.package]`와 `id`를 넣기). 이 패키지는
 [Blender](https://www.blender.org/)에서 열리며, 차 시점으로 스테이지를 따라가는 카메라가 들어 있습니다(Space로 재생).

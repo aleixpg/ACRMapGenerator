@@ -22,7 +22,7 @@ their **source data** and of the **stage definition** they were built from.
 | IGN BD ORTHO (ground colour) | Etalab Licence Ouverte 2.0 | attribute "© IGN – BD ORTHO (Etalab 2.0)"; commercial use allowed |
 | OpenStreetMap (route finding only) | ODbL 1.0 | attribute "© OpenStreetMap contributors"; OSM-derived *data* must stay ODbL |
 
-OSM is used to draw the line (the app's step 1 follows OSM roads while drawing) and for road names, surfaces and side
+OSM is used to draw the line (the app's Route step follows OSM roads while drawing) and for road names, surfaces and side
 roads; layers derived from OSM are flagged `osm_derived` in the manifest and never exported. The road the game gets
 follows the stage's line: drawn along OSM roads, then refined on the LiDAR terrain, point cloud and aerial imagery;
 its heights and width are measured from LiDAR. A project holds a few OSM-derived things per stage: its line where it

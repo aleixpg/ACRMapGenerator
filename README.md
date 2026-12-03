@@ -7,9 +7,9 @@
 Builds rally stages for **Assetto Corsa Rally** from open geodata: airborne LiDAR terrain and
 OpenStreetMap roads.
 
-[![The app's step 3: the co-driver's calls played along a stage on the map, the next calls as cards on the right, the stage's height below](docs/media/app-step3-play.jpg)](docs/media/app-step3-play.jpg)
+[![The app's Pacenotes step: the co-driver's calls played along a stage on the map, the next calls as cards on the right, the stage's height below](docs/media/app-step3-play.jpg)](docs/media/app-step3-play.jpg)
 
-*The app, step 3: the co-driver's calls played along SS2 of the La Fauge example, the next ones as cards, the height
+*The app, Pacenotes: the co-driver's calls played along SS2 of the La Fauge example, the next ones as cards, the height
 profile below. Map © OpenStreetMap contributors. More: [Screenshots](https://github.com/icq4ever/ACRMapGenerator/wiki/Screenshots).*
 
 ```
@@ -57,27 +57,30 @@ your user folder; outside the source tree, so they stay yours): [docs/projects.m
 ### The app
 
 A window instead of the command line (work in progress): `uv run --extra gui acr-map-generator-gui [project]`.
-It works on a project, all the stages of a location, in three steps (to try it: the project `examples/la_fauge/`, three
+It works on a project, all the stages of a location, in five steps (to try it: the project `examples/la_fauge/`, three
 stages in France, see [examples/](examples/README.md)):
 
 1. **Route.** Make a new project, empty (then right-click the location: New stage, and draw it on the map, clicks
    joined along the roads) or from a route file (KML, KMZ, GPX, GeoJSON), or open one. Set start, splits, finish, stop, surface changes and
    side roads over OpenStreetMap or IGN aerial imagery. Save (Ctrl+S) writes each stage's route into the project
-   (`<stage>/<stage>.route.geojson`) with the pacenotes changed in step 3; a route file a project is made from is
+   (`<stage>/<stage>.route.geojson`) with the pacenotes changed in Pacenotes; a route file a project is made from is
    only read. Fetch gets each stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
    and measures the line on it: the LiDAR suggestion and the stretches to check are listed, and the LiDAR views show
    on the map. Data is downloaded only for a stage with none yet, or where its line moved more than 10 m (red dashes
    on the map). Export KML writes
    all the location's stages (lines and placemarks, no side roads) as one KML to share (Google Earth, My Maps); New
    project from a route file makes a project of it again.
-2. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
+2. **Pacenotes.** The co-driver's calls computed from the centre line (once fetched), on the map and a height
+   timeline: change, add or remove calls, add words only a person knows (caution, jump, over crest), or a call of
+   words alone. Saved under a name; Build puts them in the Stage IR. 3D and Drive build the stage's Stage IR first
+   when it has none or its line changed (asked; about 30 s).
+3. **Menu** (coming later).
+4. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
    The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
    elevation profile. The centre line can be drawn by hand over them, and the surface tags moved along it.
-3. **Pacenotes.** The co-driver's calls computed from the centre line, on the map and a height timeline: change, add
-   or remove calls, add words only a person knows (caution, jump, over crest), or a call of words alone. Saved under
-   a name; the next Update puts them in the Stage IR.
+5. **Install** (coming later).
 
-In step 3, Drive runs the stage in 3D with the calls ahead and a co-driver reading them: a Windows voice (on Linux a
+In Pacenotes, Drive runs the stage in 3D with the calls ahead and a co-driver reading them: a Windows voice (on Linux a
 [Piper](https://github.com/OHF-Voice/piper1-gpl) voice, fetched with `tts-voice`), or the game's own co-driver once
 extracted from your install (needs the .NET SDK; the recordings stay on your machine, in the app data folder's `codriver/`):
 
@@ -90,7 +93,7 @@ uv run --extra gui acr-map-generator tts-voice     # Linux: a British Piper voic
 stays within 10 m of where the data was fetched, nothing is downloaded again.
 Editing a road-surface stretch reruns the road surface and the exports.
 
-To look at the result, the app's 3D view (step 2) and Drive (step 3) show the Stage IR as the game gets it:
+To look at the result, the app's 3D view (Build) and Drive (Pacenotes) show the Stage IR as the game gets it:
 the ground, the distant scenery, the aerial imagery on it, the centre line and gates. To look at the meshes themselves,
 the build can also make a stage package (optional: add `[export.package]` with an `id` to the stage file) that opens
 in [Blender](https://www.blender.org/), with a drive-through camera (Space to play):
