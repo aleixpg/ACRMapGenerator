@@ -7,8 +7,8 @@ What applies to this repository and to stages built with it. This is a summary, 
 | Part | Licence |
 |---|---|
 | Code (`src/`, `scripts/`, `tests/`) | MIT OR Apache-2.0, at your option ([LICENSE-MIT](../LICENSE-MIT), [LICENSE-APACHE](../LICENSE-APACHE)) |
-| Stage definitions (`locations/`, `examples/*/*.toml`) | CC BY-SA 4.0 ([locations/LICENSE](../locations/LICENSE)) |
-| Example route files (`examples/*/*.kml`) | ODbL 1.0: they follow OpenStreetMap roads ("© OpenStreetMap contributors") |
+| Stage definitions (stage and project files, `examples/*/*.acrmg`, `examples/*/*/*.toml`) | CC BY-SA 4.0 ([locations/LICENSE](../locations/LICENSE)) |
+| Example route files (`examples/*/*.acrmg.kml`) | ODbL 1.0: they follow OpenStreetMap roads ("© OpenStreetMap contributors") |
 | Documentation (`docs/`, README) | MIT OR Apache-2.0, like the code |
 
 The licence of a program does not cover what it produces. Stages built with this tool carry the obligations of
@@ -29,7 +29,7 @@ changes (from OSM `surface` / `highway` tags). These are a handful of facts per 
 insubstantial extract under ODbL, not an OSM database (see the OSM Foundation's
 [Substantial guideline](https://osmfoundation.org/wiki/Licence/Community_Guidelines/Substantial_-_Guideline):
 fewer than 100 features, not extracted systematically). So a built stage is a produced work that needs the OSM
-attribution but does not have to be released under ODbL. `data/<stage>/manifest.json` lists the attribution per
+attribution but does not have to be released under ODbL. `<stage>/build/manifest.json` lists the attribution per
 stage.
 
 ## Crediting the tool

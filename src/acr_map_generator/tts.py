@@ -1,7 +1,7 @@
 """Piper voices for the co-driver on Linux (the app's 3D drive): neural text-to-speech that runs on this machine
 (https://github.com/OHF-Voice/piper1-gpl). The voice models (~60 MB each, from huggingface.co/rhasspy/piper-voices,
-each with its own licence in its model card) go into data/tts/ (git-ignored); `acr-map-generator tts-voice` fetches
-them."""
+each with its own licence in its model card) go into the app data folder, tts/ (core/paths.py);
+`acr-map-generator tts-voice` fetches them."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from .core.area import DATA_DIR
+from .core.paths import app_data_dir
 
-TTS_DIR = DATA_DIR / "tts"
+TTS_DIR = app_data_dir() / "tts"
 DEFAULT_VOICES = ("en_GB-alan-medium", "en_GB-northern_english_male-medium")
 
 

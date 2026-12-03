@@ -12,7 +12,9 @@ from ..core.stage import stage_exists, stage_path
 from ..core.surfaces import SURFACES
 from ..session import Session
 
-ROUTE_FILES = ("Route files (*.kml;*.kmz;*.gpx;*.geojson;*.json)", "All files (*.*)")
+PROJECT_FILES = ("ACR Map Generator projects (*.acrmg)",)
+ROUTE_FILES = ("Route files (*.kml;*.kmz;*.gpx;*.geojson)",)  # imported as a new project
+OPENS = {".acrmg", ".kml", ".kmz", ".gpx", ".geojson"}  # a project, or a route file (the app started with one)
 
 # the map's surface colours, close to what the surface looks like (the lines get a casing that contrasts with
 # them, so pale ones such as snow still read on a pale map)
@@ -118,13 +120,75 @@ class Api:
     def choose_file(self) -> dict | None:
         import webview
 
-        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=ROUTE_FILES)
+        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=PROJECT_FILES)
         return self.open_file(paths[0]) if paths else None
 
     @_safe
+    def choose_import(self) -> dict | None:
+        """A route file chosen to import as a new project: its name, the project id and country it would get, and
+        whether that project is there already (the page then asks for the name)."""
+        import webview
+
+        from ..core.stage import project_dirs
+        from ..process.route_import import plan_file
+
+        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=ROUTE_FILES)
+        if not paths:
+            return None
+        plan = plan_file(paths[0])
+        loc = plan.location
+        return {
+            "path": str(paths[0]),
+            "file": Path(paths[0]).name,
+            "name": loc.get("name") or Path(paths[0]).stem,
+            "country": loc.get("country") or "",
+            "stages": len(plan.stages),
+            "exists": any(p.name == loc["id"] for p in project_dirs()),
+        }
+
+    @_safe
+    def import_route(self, path: str, name: str, country: str) -> dict:
+        """A route file imported as a new project named `name`: the project made, the file written into it as its
+        route file (<id>.acrmg.kml; a KMZ stays KMZ), then opened. The file itself is left as it is."""
+        from ..core.stage import new_project
+
+        folder = new_project(name, country)
+        try:
+            s = Session(path)
+            s.edit_location(name=name.strip())  # the KML document's name is the location: the project's
+            saved = s.save()
+        except Exception:
+            from ..core.migrate import _remove
+
+            _remove(folder)  # no half-made project
+            raise
+        empty = folder / f"{folder.name}.acrmg.kml"
+        if saved != empty and empty.exists():
+            empty.unlink()  # a KMZ's: the empty KML made with the project goes
+        return self.open_file(str(saved))
+
+    @_safe
     def open_file(self, path: str) -> dict:
-        """Open a route file. When its location has the app's saved route file (locations/<location>/
-        <location>.acrmg.kml), that one opens instead: the edits saved before are there (the file given is only read)."""
+        """Open a route file, or a project (its folder or its .acrmg file: its route file, made empty when it has
+        none). When the location has the app's saved route file (<location>/<location>.acrmg.kml), that one opens
+        instead: the edits saved before are there (the file given is only read). A project outside the projects
+        folder is remembered."""
+        from ..core import paths
+        from ..core import stage as stage_mod
+
+        p = Path(path)
+        if not p.is_dir() and (p.suffix.lower() not in OPENS or p.name.startswith(".")):
+            return {
+                "error": f"{p.name} is not a project (.acrmg) or a route file: Open takes a project, Import a route file"
+            }
+        if p.is_dir() or p.suffix.lower() == stage_mod.PROJECT_SUFFIX:
+            folder = p if p.is_dir() else p.parent
+            if not stage_mod.is_project(folder):
+                return {"error": f"{folder} is not an ACR Map Generator project (no {folder.name}.acrmg in it)"}
+            p = stage_mod.project_route_file(folder)
+        if stage_mod.is_project(p.parent) and p.parent.parent.resolve() != stage_mod.PROJECTS_DIR.resolve():
+            paths.remember_project(p.parent)
+        path = str(p)
         s = Session(path)
         saved = s.save_path
         instead = None
@@ -136,9 +200,91 @@ class Api:
             info["opened_instead_of"] = instead
         return info
 
+    @_safe
+    def new_project(self, name: str, country: str) -> dict:
+        """A new, empty project in the projects folder, opened: stages are then drawn with New stage."""
+        from ..core.stage import new_project
+
+        return self.open_file(str(new_project(name, country)))
+
+    def settings(self) -> dict:
+        from ..core import paths
+        from ..core import stage as stage_mod
+
+        return {"projects_dir": str(stage_mod.PROJECTS_DIR), "default_projects_dir": str(paths.default_projects_dir())}
+
+    @_safe
+    def choose_projects_dir(self) -> dict | None:
+        """A new projects folder chosen by the user: see set_projects_dir."""
+        import webview
+
+        from ..core import stage as stage_mod
+
+        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(stage_mod.PROJECTS_DIR))
+        if not chosen:
+            return None
+        return self.set_projects_dir(chosen if isinstance(chosen, str) else chosen[0])
+
+    @_safe
+    def set_projects_dir(self, folder: str | None, mode: str | None = None) -> dict:
+        """Change the projects folder (None: the default). The projects in the old folder go with it, whole: mode
+        "move" or "copy" (a copy's originals are then not listed). Without a mode, when there are any, nothing changes
+        and {"ask": {...}} says what would go (the page asks). When a move or copy fails, nothing changes."""
+        from ..core import paths, relocate
+        from ..core import stage as stage_mod
+
+        new = Path(folder).resolve() if folder else paths.default_projects_dir()
+        old_dir = stage_mod.PROJECTS_DIR
+        if new == old_dir.resolve():
+            return self.settings()
+        inside = [p for p in stage_mod.project_dirs() if p.parent.resolve() == old_dir.resolve()]
+        if inside and mode is None:
+            return {
+                **self.settings(),
+                "ask": {
+                    "folder": str(new),
+                    "projects": [p.name for p in inside],
+                    "bytes": sum(relocate.size_of(p) for p in inside),
+                    "same_drive": relocate.same_drive(old_dir, new),
+                },
+            }
+        if inside and self._job and self._job.running:
+            return {"error": "A build is running: change the projects folder once it is done"}
+        open_project = stage_mod.project_dir(self._session.location["id"]) if self._session else None
+        moved = relocate.transfer(inside, new, mode, log=print) if inside else relocate.Transfer()
+        s = paths.load_settings()
+        if new != paths.default_projects_dir().resolve():
+            s["projects_dir"] = str(new)
+        else:
+            s.pop("projects_dir", None)
+        paths.save_settings(s)
+        stage_mod.PROJECTS_DIR = paths.projects_dir()  # the default one is made with the first project
+        if "projects_dir" in s:
+            stage_mod.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+        for p in inside:  # left in the old folder (a name taken in the new one): still listed
+            if p.exists() and mode == "move":
+                paths.remember_project(p)
+        info = self.settings()
+        info["moved"] = [p.name for _, p in moved.done]
+        info["notes"] = moved.skipped
+        if paths.onedrive_root(stage_mod.PROJECTS_DIR):
+            info["warning"] = (
+                "This folder is in OneDrive: the builds are many large files, syncing them is slow and can lock files "
+                "mid-build."
+            )
+        for old, now in moved.done:  # the project open went too: open it where it is now
+            if open_project and old.resolve() == open_project.resolve():
+                info["file"] = self.open_file(str(stage_mod.project_route_file(now)))
+        return info
+
     def _file_info(self) -> dict:
+        from ..core import stage as stage_mod
+
         s = self._session
+        project = stage_mod.project_dir(s.location["id"])
         return {
+            "warnings": stage_mod.project_warnings(project) if stage_mod.is_project(project) else [],
+            "project": str(project) if stage_mod.is_project(project) else None,
             "file": str(s.trace_file),
             "name": s.trace_file.name,
             "saved": s.trace_file.resolve() == s.save_path.resolve(),  # the project's own route file already
@@ -273,7 +419,7 @@ class Api:
 
     @_safe
     def save(self, overwrite: bool = False, move: bool = False) -> dict:
-        """The edits into the app's route file, locations/<location>/<location>.acrmg.kml, with the stage files (the
+        """The edits into the app's route file, <location>/<location>.acrmg.kml, with the stage files (the
         file opened is only read; once saved, the app works on that one). A renamed location or stage moves first:
         its folder or files, stage ids, data, results and Stage IR ids; without `move`, that is reported (confirm_move)
         and nothing changes.
@@ -321,26 +467,6 @@ class Api:
             path += ".kml"
         out = write_stages_kml(path, f"{s.location.get('name') or s.trace_file.stem} (built)", stages)
         return {"path": str(out), "stages": len(stages)}
-
-    @_safe
-    def save_as(self) -> dict | None:
-        """The route file with the edits as a new file chosen by the user; the window then works on it."""
-        import webview
-
-        s = self._session
-        kmz = s.trace_file.suffix.lower() == ".kmz"
-        chosen = self._window.create_file_dialog(
-            webview.FileDialog.SAVE,
-            directory=str(s.trace_file.parent),
-            save_filename=f"{s.trace_file.stem} (edited).kml",
-            file_types=("KML (*.kml)", "KMZ (*.kmz)") if kmz else ("KML (*.kml)",),
-        )
-        if not chosen:
-            return None
-        path = chosen if isinstance(chosen, str) else chosen[0]
-        if not path.lower().endswith((".kml", ".kmz")):
-            path += ".kml"
-        return {"path": str(s.save_kml(path)), "file": self._file_info()}
 
     @_safe
     def preview(self, key: str, opts: dict | None = None) -> dict:

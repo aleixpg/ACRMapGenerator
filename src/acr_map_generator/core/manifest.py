@@ -1,4 +1,4 @@
-"""data/<area>/manifest.json: which provider produced each layer, with licence and attribution.
+"""<stage>/build/manifest.json: which provider produced each layer, with licence and attribution.
 
 Downstream steps locate their inputs through the manifest rather than hard-coded file names,
 and attribution for derived content is generated from it.

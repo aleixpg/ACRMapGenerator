@@ -22,15 +22,15 @@ Use 8-bit RGB or RGBA PNG, under 1 MB each.
 ## Where the files live
 
 ```
-locations/<location>/location.toml      [location]: id, name (menu text), country (ISO 3166 alpha-2)
-locations/<location>/logo.png
-locations/<location>/tile.png
-locations/<location>/<stage>.toml       a stage
-locations/<location>/<stage>.art.png    its art
+<location>/<location>.acrmg            [location]: id, name (menu text), country (ISO 3166 alpha-2)
+<location>/logo.png
+<location>/tile.png
+<location>/<stage>/<stage>.toml         a stage
+<location>/<stage>/<stage>.art.png      its art
 ```
 
-They sit in the stage's location folder ([locations/README.md](../locations/README.md)); a shared location in
-`examples/<location>/` has the same layout.
+They sit in the stage's project ([projects.md](projects.md)); a shared project in `examples/<location>/` has the
+same layout.
 
 The Stage IR export copies them into `menu/` in each IR folder (implemented). The builder reads `menu/logo.png`
 today; tile and art come later. stage.json `menu` records each file's origin. Stages that share a location ship the same logo and
@@ -42,7 +42,7 @@ tile. When a file is missing:
 ## Local-only images
 
 Images you may use privately but not publish, such as an event's real rally plate with its organiser and
-federation marks, go in the git-ignored `local/` folder with the same layout:
+federation marks, go in `local/` in the app data folder, outside every project:
 
 ```
 local/locations/<location>/logo.png
@@ -50,7 +50,7 @@ local/locations/<location>/tile.png
 local/locations/<location>/<stage>.art.png
 ```
 
-`local/` wins over the repository's files. The IR marks such images with `"origin": "local"`, so a public release
+`local/` wins over the project's files. The IR marks such images with `"origin": "local"`, so a public release
 bundle leaves them out. Never put them in `examples/`; the content guard only accepts images that can be shared under
 CC BY-SA.
 

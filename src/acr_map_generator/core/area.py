@@ -7,9 +7,7 @@ from pathlib import Path
 
 from pyproj import Transformer
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-DATA_DIR = PROJECT_ROOT / "data"  # the cache: downloads and what is computed from them, per stage
-OUT_DIR = PROJECT_ROOT / "out"  # the results: out/<location>/stage_ir/<IR id>/ (the Stage IR), for the builder
+from .paths import cache_dir
 
 
 @dataclass(frozen=True)
@@ -25,10 +23,13 @@ class Area:
     resolution: float  # DTM cell size in metres
     # Explicit provider per data kind, e.g. {"terrain": "ign_lidarhd"}. Missing kinds are auto-selected.
     sources: dict[str, str] = field(default_factory=dict)
+    # Where its downloads and results go: a stage's build folder (<project>/<stage>/build/), the project's _draw/.
+    # None: an area that is no stage (a view): the app cache.
+    root: Path | None = field(default=None, compare=False, repr=False)
 
     @property
     def data_dir(self) -> Path:
-        d = DATA_DIR / self.name
+        d = self.root if self.root is not None else cache_dir() / "areas" / self.name
         d.mkdir(parents=True, exist_ok=True)
         return d
 

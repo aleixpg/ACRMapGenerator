@@ -1,9 +1,9 @@
 # Stage file format (`acrmg/stage` version 1)
 
-A stage is one TOML file in its location's folder, `locations/<location>/<stage>.toml`; the location's own
-`location.toml` beside it holds the menu location (`[location]`). The stage id is `<location>_<stage>`
-(`locations/la_fauge/ss1.toml` is `la_fauge_ss1`; lowercase letters, digits, underscores). The layout and how
-to get stages there: [locations/README.md](../locations/README.md). The models in `src/acr_map_generator/core/stage.py`
+A stage is one TOML file in its own folder in the location's project, `<location>/<stage>/<stage>.toml`; the
+project file `<location>.acrmg` holds the menu location (`[location]`). The stage id is `<location>_<stage>`
+(`la_fauge/ss1/ss1.toml` is `la_fauge_ss1`; lowercase letters, digits, underscores). The layout and how
+to get stages there: [projects.md](projects.md). The models in `src/acr_map_generator/core/stage.py`
 are the source of truth; this page explains them. Make a file with `import-route --all <route file>`
 ([route-import.md](route-import.md)) or `new <id>` (copies [`locations/_template.toml`](../locations/_template.toml)),
 then `validate <id>`.
@@ -16,7 +16,7 @@ modelled on rally-maps.com stage pages (see [From the deprecated format](#from-t
 
 | Stage file | ACR |
 |---|---|
-| `[location]` (in `location.toml`) | `DT_TracksLocations` row: menu location, country, surface category |
+| `[location]` (in the project file) | `DT_TracksLocations` row: menu location, country, surface category |
 | `[stage]` | `DT_Tracks` / `DT_TracksVariants` row: the stage's menu name |
 | `[timing] start` | `RaceSector0`: start line; the car waits and the start trigger stands just before it |
 | `[timing] splits` | `RaceSector1`, `RaceSector2`: ACR always has three sectors, so two splits |
@@ -29,7 +29,7 @@ Values ACR shows in the menu are measured at build time from the LiDAR road, not
 
 ## Example: route file to stage file
 
-The route file [`examples/la_fauge/la_fauge.kml`](../examples/la_fauge/la_fauge.kml) has one folder per stage: its name
+The route file [`examples/la_fauge/la_fauge.acrmg.kml`](../examples/la_fauge/la_fauge.acrmg.kml) has one folder per stage: its name
 is the stage code and its description the place (the menu name), the line in it is just `route`, the placemarks need no stage code, and a `sideRoads` folder holds the
 side roads (shortened):
 
@@ -51,12 +51,13 @@ side roads (shortened):
 </Folder>
 ```
 
-`uv run acr-map-generator import-route --all examples/la_fauge/la_fauge.kml` makes the location
-`locations/la_fauge/` and turns each folder into a stage file there. The location's `location.toml`:
+Importing it (the app's Import, or `uv run acr-map-generator import-route --all <route file>`) makes the project
+`la_fauge/` and turns each folder into a stage file there. The project file `la_fauge.acrmg`:
 
 ```toml
-schema = "acrmg/location"
+schema = "acrmg/project"
 version = 1
+app_version = "0.3.0"              # the app that saved the project last
 
 [location]                         # import: the file's name (the KML document), for a new location
 id = "la_fauge"
@@ -69,7 +70,7 @@ email = "icq4ever@gmail.com"       # optional
 url = "https://studio42.kr"        # optional
 ```
 
-and the first stage, `ss1.toml` (as in [`examples/la_fauge/ss1.toml`](../examples/la_fauge/ss1.toml);
+and the first stage, `ss1/ss1.toml` (as in [`examples/la_fauge/ss1/ss1.toml`](../examples/la_fauge/ss1/ss1.toml);
 shortened, comments mark who filled in what):
 
 ```toml
@@ -85,7 +86,7 @@ title = "SS1 Maurines"             # import: code and place
 code = "SS1"                       # import: first word of the folder name
 
 [source]                           # import
-file = "la_fauge.kml"
+file = "la_fauge.acrmg.kml"
 line = "SS1"
 imported = 2026-12-01
 author = "Yi donghoon"              # import: the KML's atom:author (with author_email, author_url)
@@ -156,8 +157,8 @@ id = "la_fauge_ss1"
 | `[timing]` | `import-route` | `<code> start / split / finish / stop` placemarks |
 | `[source]` | `import-route` | the file, the stage's folder or line name, the file's author |
 | `[stage] name`, `title`; `[event] code` | `import-route` (new file only) | the stage's folder name (or line name) `<code> <place>` |
-| `location.toml`: `[location]` id, name, country | `import-route` (new location), then you | the route file's name and position; the menu name is yours to set |
-| `location.toml`: `[location] surface` | you, optional | default: measured |
+| project file: `[location]` id, name, country | `import-route` (new location), then you | the route file's name and position; the menu name is yours to set |
+| project file: `[location] surface` | you, optional | default: measured |
 | `[event]` name, year, date; `notes`; `[[links]]` | you, optional | |
 | `[route] length_km` | you, optional | the published timed length, for comparison |
 | `[export.package] id` | **you**, when you want one | package folder name (optional: the Blender viewer's stage package) |
@@ -165,7 +166,7 @@ id = "la_fauge_ss1"
 | length, elevations, width, surface mix, sectors | the build | measured from LiDAR, never in the file |
 
 Running `import-route` again on an existing stage replaces only `[route]`, `[timing]`, `[junctions]` and `[source]`,
-so your fields stay; an existing `location.toml` is left as it is. A new stage file keeps `TODO` in the "you" fields until you fill them in; `validate` lists them.
+so your fields stay; an existing project file is left as it is. A new stage file keeps `TODO` in the "you" fields until you fill them in; `validate` lists them.
 
 ## Tables
 
@@ -176,22 +177,22 @@ so your fields stay; an existing `location.toml` is left as it is. A new stage f
 | `schema`, `version` | `"acrmg/stage"`, `1` |
 | `notes` | free text about the real stage; never used for geometry |
 
-### `[location]`: the menu location (in `location.toml`)
+### `[location]`: the menu location (in the project file)
 
-The location's folder holds it once, in `location.toml` (`schema = "acrmg/location"`, `version = 1`), for all its
-stages. A stage file from before locations had it in the stage file itself; that still reads, as long as it agrees
-with `location.toml`.
+The project holds it once, in its project file `<location>.acrmg` (`schema = "acrmg/project"`, `version = 1`,
+`app_version`; 0.2.0 called it `location.toml`, schema `acrmg/location`), for all its stages. A stage file from
+before locations had it in the stage file itself; that still reads, as long as it agrees with the project file.
 
 | Key | |
 |---|---|
-| `id` | lowercase id, the folder's name (`validate` notes a difference); the folder holds its logo and tile ([menu-images.md](menu-images.md)) |
+| `id` | lowercase id, the project folder's name (`validate` notes a difference); the folder holds its logo and tile ([menu-images.md](menu-images.md)) |
 | `name` | menu name, e.g. "Lozère" |
 | `country` | ISO 3166-1 alpha-2, e.g. "FR" |
 | `surface` | optional menu category: `Gravel`, `Tarmac` or `Snow`. Default: the longer of Gravel / Tarmac over the timed length |
 
 Stages with the same location are listed together.
 
-`location.toml` also has the location's `[author]` (`name`, optional `email` and `url`): who made its routes, the
+The project file also has the location's `[author]` (`name`, optional `email` and `url`): who made its routes, the
 route file's author. The import writes it for a new location (and for one without it), and the app's Save keeps it
 the same as the route file's. Each stage file has it too, in `[source]` (`author`, `author_email`, `author_url`), so a
 stage file shared on its own keeps its credit.
@@ -377,5 +378,5 @@ Files with `schema = "acr-map-generator/stage"` are refused with a pointer to th
 | `route.length_km` (reference length) | `route.length_km` = published timed length |
 | `[reference]` (e.g. `rally_maps`) | removed; use `notes`, `[event]` and `[[links]]` |
 
-The Corsica example ([`examples/corsica/ss8.toml`](../examples/corsica/ss8.toml)) was converted this way. It keeps its waypoints and builds the same
+The Corsica example ([`examples/corsica/ss8/ss8.toml`](../examples/corsica/ss8/ss8.toml)) was converted this way. It keeps its waypoints and builds the same
 route, gates and timing.
