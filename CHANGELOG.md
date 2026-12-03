@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Delete stage (right-click a stage in the tree): struck through until Save, which puts the stage's folder into the
+  recycle bin (Send2Trash); Keep stage takes it back before that.
 - Fetch (step 1): gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and
   measures the line on it (the centre line step: the LiDAR suggestion and the stretches to check, listed in step 1).
   On for a stage with no data yet or whose line changed: the data is downloaded again only where the line moved more

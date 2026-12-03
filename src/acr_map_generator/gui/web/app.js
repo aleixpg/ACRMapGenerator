@@ -852,13 +852,13 @@ function stageNode(o) {
   const box = el("input", { type: "checkbox", checked: state.visible.has(o.label), title: "Show on the map" });
   const head = el(
     "div",
-    { className: "node stage", title: o.file + (o.exists ? " (exists)" : " (new)") },
+    { className: `node stage${o.deleted ? " deleted" : ""}`, title: o.file + (o.exists ? " (exists)" : " (new)") + (o.deleted ? " · deleted: gone on Save (right-click: Keep stage)" : "") },
     twisty,
     box,
     stageSwatch(o),
     stageName(o),
     el("span", { className: "bstate" }),
-    el("span", { className: "info", textContent: `${o.new ? "new · " : o.edited ? "edited · " : ""}${km(o.length_km)}${o.exists ? " · ✎" : ""}` })
+    el("span", { className: "info", textContent: `${o.deleted ? "deleted · " : o.new ? "new · " : o.edited ? "edited · " : ""}${km(o.length_km)}${o.exists ? " · ✎" : ""}` })
   );
   twisty.onclick = (e) => {
     e.stopPropagation();
@@ -872,6 +872,10 @@ function stageNode(o) {
     drawOverview();
   };
   head.onclick = () => selectStage(o);
+  head.oncontextmenu = (e) => {
+    e.preventDefault();
+    contextMenu(e, [o.deleted ? ["Keep stage", () => keepStage(o)] : ["Delete stage…", () => deleteStage(o)]]);
+  };
   li.append(head);
 
   const kids = el("ul");
@@ -2203,6 +2207,38 @@ async function refreshOutline(o) {
   updateSave();
   $("revert").hidden = !o.edited;
   $("revert").textContent = o.new ? "Remove stage" : "Revert";
+}
+
+// Delete stage (right-click in the tree): a new one at once; one in the project is struck through until Save, which
+// puts its folder into the recycle bin
+async function deleteStage(o) {
+  const what = o.new
+    ? `Remove the new stage ${shown(o)}? It is not saved yet.`
+    : `Delete ${shown(o)}?
+
+On Save its folder goes into the recycle bin, whole: its route, stage file, pacenotes, the data fetched and its Stage IRs (restored from there, it is back when the project opens again). Until then it is struck through, and right-click, Keep stage, takes it back.
+
+A folder larger than the recycle bin may be deleted outright by the system. A stage installed in the game stays there: remove it there.`;
+  if (!confirm(what)) return;
+  try {
+    const r = await api("delete_stage", o.label);
+    state.file = r.file;
+    if (o.new) return await reloadStages(null);
+    await refreshOutline(o);
+    setStatus(`${shown(o)} deleted: Save removes it (right-click it: Keep stage)`);
+  } catch (e) {
+    reportError(e.message);
+  }
+}
+async function keepStage(o) {
+  try {
+    const r = await api("keep_stage", o.label);
+    state.file = r.file;
+    await refreshOutline(o);
+    setStatus("");
+  } catch (e) {
+    reportError(e.message);
+  }
 }
 
 async function revertStage() {

@@ -116,3 +116,36 @@ def test_the_build_follows_the_line_and_fetches_around_it_while_it_stays_close(e
     assert near.reach == st.reach and near.area == st.area  # nothing to fetch again
     far = moved(stage_mod.REACH_M + 2)
     assert far.reach != st.reach and far.area != st.area
+
+
+def test_a_stage_deleted_is_struck_until_save_then_its_folder_goes_to_the_recycle_bin(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    from acr_map_generator.session import Session
+
+    p = _project(tmp_path)
+    (p / "ss2" / "ss2.pacenotes.json").write_text("{}", encoding="utf-8")
+    binned = []
+    bin_ = types.ModuleType("send2trash")  # the GUI's dependency, not installed for the tests
+    bin_.send2trash = lambda path: (binned.append(path), shutil.rmtree(path))
+    monkeypatch.setitem(sys.modules, "send2trash", bin_)
+    s = Session(p / "la_fauge.acrmg")
+    s.delete_stage("SS2")
+    assert s.outline("SS2")["deleted"] and "SS2" in s.edited
+    s.keep_stage("SS2")  # taken back
+    assert not s.outline("SS2")["deleted"] and "SS2" not in s.edited
+    s.delete_stage("SS2")
+    s.save()
+    assert binned == [str(p / "ss2")]  # the whole folder: its pacenotes, its build
+    assert [st.label for st in Session(p / "la_fauge.acrmg").stages] == ["SS1", "SS3"]
+
+
+def test_a_new_stage_deleted_is_dropped_at_once(tmp_path):
+    from acr_map_generator.session import Session
+
+    p = _project(tmp_path)
+    s = Session(p / "la_fauge.acrmg")
+    s.add_stage("SS4", [[3.5, 44.5], [3.51, 44.51]])
+    s.delete_stage("SS4")
+    assert [st.label for st in s.stages] == ["SS1", "SS2", "SS3"] and not s.edited
