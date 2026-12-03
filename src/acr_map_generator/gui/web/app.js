@@ -306,7 +306,7 @@ const Tools = L.Control.extend({
     mk("tool-marks", "marks", "M", "Placemarks on/off", () => setMarks(!map.hasLayer(layers.marks)));
     group("tools-edit", "Edit");
     mk("tool-edit", "editMarks", "E", "Edit the placemarks: drag to move, click the map to add, right-click to delete", () => toggleEdit());
-    mk("tool-line", "line", "L", "Edit the line: drag a point to move it, drag a faint middle point to add one, right-click to delete", () =>
+    mk("tool-line", "line", "L", "Edit the line: drag a point to move it, double-click one to round the line through it, drag a faint middle point to add one, right-click to delete", () =>
       state.stepNo === 2 ? togglePins() : toggleLine()
     );
     mk("tool-sideadd", "sideAdd", "A", "Add a side road: start on the route or on a side road, then click its points; the last one again (or Enter) finishes", () => sideDraw.toggle());
@@ -334,7 +334,7 @@ function updateTools() {
     lb.classList.toggle("active", step2 ? typeof build !== "undefined" && build.pinEdit : state.lineEdit);
     lb.title = step2
       ? "Refine the line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Save keeps it; Update builds the stage from it."
-      : "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo";
+      : "Edit the selected stage's line (L): drag a point to move it, double-click one to round the line through it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo";
   }
   const mb = document.getElementById("tool-measure");
   if (mb) mb.classList.toggle("active", measure.on);
@@ -2347,7 +2347,7 @@ function toggleLine(on) {
   drawLineHandles();
   setStatus(
     want
-      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · to extend it: click its start or end (the larger points), then Shift+click the map (${drawing.follow ? "along the roads" : "straight"}, F; ${fmtM(EXTEND_MAX_M)} at a time) · Ctrl+Z undo · L done`
+      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, double-click one to round the line through it, drag a faint middle point to add one, right-click a point to delete it · to extend it: click its start or end (the larger points), then Shift+click the map (${drawing.follow ? "along the roads" : "straight"}, F; ${fmtM(EXTEND_MAX_M)} at a time) · Ctrl+Z undo · L done`
       : ""
   );
 }
@@ -2379,7 +2379,7 @@ function drawLineHandles() {
     const end = i === 0 ? "start" : i === verts.length - 1 ? "end" : null;
     const v = end
       ? L.marker([p.lat, p.lon], { icon: endIcon(extendFrom === end), draggable: true, zIndexOffset: 2100, title: `the line's ${end}: click to extend it from here (then Shift+click the map) · drag to move · right-click to delete` })
-      : L.marker([p.lat, p.lon], { icon: vIcon, draggable: true, zIndexOffset: 2000, title: "drag to move · right-click to delete" });
+      : L.marker([p.lat, p.lon], { icon: vIcon, draggable: true, zIndexOffset: 2000, title: "drag to move · double-click to round the line through it · right-click to delete" });
     if (end)
       v.on("click", () => {
         extendFrom = extendFrom === end ? null : end; // a second click lets go of it
@@ -2387,6 +2387,11 @@ function drawLineHandles() {
         setStatus(extendFrom ? `Extending ${shown(o)} from its ${end}: Shift+click the map, within ${fmtM(EXTEND_MAX_M)} · click the point again to stop` : "");
       });
     v.on("drag", (e) => poly.setLatLngs(lineFrom(changed(moveTo(i, e.latlng)))));
+    if (!end)
+      v.on("dblclick", (e) => {
+        L.DomEvent.stop(e.originalEvent); // not the map's zoom
+        if (!p.touched) commit((vs) => (vs[i].touched = true)); // where it is: the line rounded through it
+      });
     v.on("dragend", () => commit(moveTo(i, v.getLatLng())));
     v.on("contextmenu", (e) => {
       L.DomEvent.preventDefault(e.originalEvent);

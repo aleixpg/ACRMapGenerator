@@ -970,7 +970,7 @@ function renderChecks(v) {
     ...(state.stage && state.stage.edited ? [el("span", { className: "muted", textContent: "edited: Save keeps it, Update builds from it" })] : [])
   );
   const kids = [head];
-  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road (the two ends too: the line then starts or ends there), drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are the ones moved. The line is the road: Save keeps it, Update builds the stage from it." }));
+  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road (the two ends too: the line then starts or ends there), double-click one to round the line through it, drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are the ones moved. The line is the road: Save keeps it, Update builds the stage from it." }));
   kids.push(...checkItems(v, true));
   box.replaceChildren(...kids);
   $("pin-edit").onclick = () => togglePins();
@@ -1256,6 +1256,10 @@ function drawPins(v) {
       editVerts((vs) => Object.assign(vs[i], { lat: q.lat, lon: q.lng, touched: true }));
     });
     if (end) return; // an end stays (it can be moved, not removed)
+    m.on("dblclick", (e) => {
+      L.DomEvent.stop(e.originalEvent); // not the map's zoom
+      if (!p.touched) editVerts((vs) => (vs[i].touched = true)); // where it is: the line rounded through it
+    });
     m.on("contextmenu", (e) => {
       L.DomEvent.preventDefault(e.originalEvent);
       editVerts((vs) => {
