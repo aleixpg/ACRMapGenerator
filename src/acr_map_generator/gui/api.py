@@ -4,7 +4,6 @@ come back as {"error": message} so the page can show them."""
 from __future__ import annotations
 
 import os
-import threading
 import traceback
 from pathlib import Path
 
@@ -91,7 +90,6 @@ class Api:
         self._initial = initial_file
         self._job = None  # the running or last BuildJob
         self._files = None  # FileServer for the 3D view, started when first needed
-        self._draw_lock = threading.Lock()
 
     def _opts(self, opts: dict | None) -> dict:
         opts = opts or {}
@@ -166,8 +164,7 @@ class Api:
 
     @_safe
     def open_file(self, path: str) -> dict:
-        """Open a project (its folder or its .acrmg file; one from before 0.4.0 has its route file moved into its
-        stages first, core/route_store.migrate_kml), or a route file. A route file whose location is a project opens
+        """Open a project (its folder or its .acrmg file), or a route file. A route file whose location is a project opens
         that project instead: the edits saved before are there (the file given is only read). A project outside the
         projects folder is remembered."""
         from ..core import paths
@@ -597,7 +594,9 @@ class Api:
         marks = self._session.outline(key)["marks"]
         sm = next((m for m in marks if m.get("timing") == "start"), None)
         v = built_view(st.stage_id, (sm["lon"], sm["lat"]) if sm else None)
-        v["route_changed"] = self._route_changed(key, opts)
+        steps = {r["step"]: r["state"] for r in v.get("status") or []}
+        # the placemarks changed since the stage file was written, or the line (saved) since the last build
+        v["route_changed"] = self._route_changed(key, opts) or steps.get("route") == "stale"
         v["file"] = self._session.stage_file(st.stage_id)
         return v
 
@@ -673,46 +672,6 @@ class Api:
         st = self._session.stage(key)
         change_pacenote_edits(st.stage_id, edits)
         return pacenote_view(st.stage_id)
-
-    @_safe
-    def use_built_line(self, key: str) -> dict:
-        """The stage's line in the route (step 1, the KML on Save) made the built centre line, refined by the build
-        and drawn by hand in step 2. The stage file does not change with it (its waypoints come from the roads), so
-        nothing needs building again. changed: false when the line was that already."""
-        from ..builds import built_route_line
-
-        st = self._session.stage(key)
-        line = built_route_line(st.stage_id)
-        if line is None:
-            return {"changed": False, "edited": self._session.edited}
-        now = [[round(lon, 7), round(lat, 7)] for lon, lat in self._session.outline(st.label)["trace"]]
-        if now == line:
-            return {"changed": False, "edited": self._session.edited}
-        self._session.set_line(st.label, line)
-        return {"changed": True, "points": len(line), "edited": self._session.edited}
-
-    @_safe
-    def set_manual(self, key: str, stretches: list) -> dict:
-        """The stage's hand-drawn centre line stretches ([[lon, lat], ...] each), saved in its stage file; the centre
-        line is then computed again at once (no download, about a second), so the map follows. The Stage IR
-        waits for the next Update."""
-        from .. import pipeline
-        from ..builds import _sink_stdout, set_manual
-
-        if self._job and self._job.running:
-            raise RuntimeError("a build is running: draw the line when it has finished")
-        st = self._session.stage(key)
-        with self._draw_lock:  # one save and centre line at a time
-            path = set_manual(st.stage_id, stretches)
-            _sink_stdout(self._session.log.append)  # the centre line step's report goes to the log
-            try:
-                res = pipeline.build(st.stage_id, only=["centreline"])
-            finally:
-                _sink_stdout(None)
-        failed = [r for r in res if r["status"] == "failed"]
-        if failed:
-            raise RuntimeError(f"centre line: {failed[0]['error']}")
-        return {"path": str(path), "stretches": len(stretches)}
 
     @_safe
     def terrain_view(self, key: str) -> dict:

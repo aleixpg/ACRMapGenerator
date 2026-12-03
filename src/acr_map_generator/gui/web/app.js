@@ -325,7 +325,7 @@ function updateTools() {
     const step2 = state.stepNo === 2;
     lb.classList.toggle("active", step2 ? typeof build !== "undefined" && build.pinEdit : state.lineEdit);
     lb.title = step2
-      ? "Draw the centre line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Kept in the stage file at once; Update puts it in the Stage IR."
+      ? "Refine the line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Save keeps it; Update builds the stage from it."
       : "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo";
   }
   const mb = document.getElementById("tool-measure");
@@ -357,7 +357,7 @@ function updateModeBanner() {
     [isOn(() => zone.on), "Drawing a side-road zone", "click its corners · first corner or Enter: close · Backspace: undo · Esc: cancel"],
     [state.edit, "Editing the placemarks", "drag to move · click the map to add · right-click to delete · E: done"],
     [!step2 && state.lineEdit, "Editing the line", "drag a point · drag a faint middle point to add one · right-click to delete · click the start or end, then Shift+click the map: extend · L: done"],
-    [step2 && isOn(() => build.pinEdit), "Drawing the centre line", "drag a point · drag a faint middle point to add one · right-click to delete · L: done"],
+    [step2 && isOn(() => build.pinEdit), "Refining the line", "drag a point · drag a faint middle point to add one · right-click to delete · L: done"],
     [measure.on, "Measuring", "click to add points · Backspace: undo · Esc: finish"],
   ];
   const on = modes.find((m) => m[0]);
@@ -1159,7 +1159,7 @@ function render(p) {
   })();
   stageMeta([
     ["file", p.file + (state.stage.exists ? " (exists)" : " (new)")],
-    ["route", `${km(p.route_km)} on OSM roads` + (timedKm ? `, timed ${timedKm}` : "")],
+    ["route", km(p.route_km) + (timedKm ? `, timed ${timedKm}` : "")],
     ["roads", p.roads.join(", ") || "no numbered roads"],
   ]);
   $("errors").replaceChildren(...p.errors.map((n) => noteItem("div", n)));
@@ -2587,7 +2587,7 @@ function setStep(n) {
   for (const id of ["map", "legend"]) $(id).style.visibility = onMap ? "" : "hidden";
   if (n === 2) build.enter();
   if (n === 3) notes.enter();
-  updateTools(); // L means the route line in step 1, the centre line in step 2
+  updateTools(); // L edits the line in step 1, refines it in step 2
   if (n === 1) {
     map.invalidateSize();
     if (state.routeStale) {

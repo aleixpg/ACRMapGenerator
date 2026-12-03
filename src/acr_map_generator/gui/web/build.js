@@ -188,7 +188,7 @@ function renderBuilt(v, fit) {
     $("build-meta").append(
       el("div", {
         className: "notice",
-        textContent: "The route or its placemarks changed since the last build: Update to use them. The map shows the last build; the blue dashed line is the route now.",
+        textContent: "The line or its placemarks changed since the last build: Update builds from them. The map shows the last build; the blue dashed line is the line now.",
       })
     );
   }
@@ -469,7 +469,7 @@ function drawCentre(v) {
   const L_ = v.line;
   const pts = L_.lat.map((la, i) => [la, L_.lon[i]]);
   const o = state.stage;
-  // the OSM route the build started from, thin, to compare
+  // the line as it is now (step 1's), thin, to compare with the last build
   const osm = state.matched[o.label];
   const og = toggleGroup("osm", build.layer);
   if (osm) {
@@ -485,7 +485,7 @@ function drawCentre(v) {
     }).addTo(og);
   }
   // the centre line and its bridged spans in their own group: holding Space hides them, the OSM road and the LiDAR
-  // suggestion stay to compare with the background (while the line is drawn by hand the group is not shown)
+  // suggestion stay to compare with the background (while the line is refined the group is not shown)
   const clg = build.centre;
   clg.clearLayers();
   if (!build.pinEdit) clg.addTo(build.layer);
@@ -498,7 +498,7 @@ function drawCentre(v) {
         .addTo(clg);
     }
   }
-  // the computed centre line: hidden while the line is drawn by hand (the pink curve is the line then)
+  // the built centre line: hidden while the line is refined (the pink curve is the line then)
   L.polyline(pts, { color: "#111", weight: 10, opacity: 0.55, interactive: false }).addTo(clg);
   const b = bins();
   let a = 0;
@@ -710,7 +710,7 @@ function buildNeed(label) {
 function needTitle(label) {
   const s = build.states[label] || {};
   const need = buildNeed(label);
-  if (need === "build") return "Write the stage file from the route, then build it: LiDAR terrain, centre line, Stage IR";
+  if (need === "build") return "Build the stage from the project as saved (edits are saved first): LiDAR terrain, centre line, Stage IR";
   if (need === "current") return "Built and up to date. Tick Rebuild all steps to run every step again.";
   const what = s.route_changed ? "the route or its placemarks changed" : "something changed since the last build";
   return `Update: ${what}. Runs only what is out of date${s.todo && s.todo.length ? `: ${s.todo.join(", ")}` : ""}.`;
@@ -740,6 +740,14 @@ function updateBuildButtons() {
 
 async function startBuild(labels) {
   if (!labels.length) return;
+  // the build reads the project as saved (the stages' route files): edits not saved are saved first
+  if (anyEdits()) {
+    if (!confirm("There are edits not saved. The build uses the project as saved.\n\nSave now, then build?")) return;
+    await saveFile();
+    if (anyEdits()) return; // not saved (cancelled or failed)
+    labels = labels.filter((k) => state.outlines.some((o) => o.label === k));
+    if (!labels.length) return;
+  }
   const force = $("build-force").checked;
   try {
     build.job = await api("build", labels, state.opts, force);
@@ -788,26 +796,10 @@ async function pollBuild() {
     const word = { done: "Built", failed: "Build failed", cancelled: "Build stopped" }[j.state] || j.state;
     setStatus(`${word} in ${j.seconds} s${errs.length ? `: ${errs.map(([k, v]) => `${k}: ${v}`).join("; ")}` : ""}`);
     $("build-errors").replaceChildren(...errs.map(([k, v]) => el("div", { textContent: `${k}: ${v}` })));
-    for (const id of j.stages) if (!j.errors[id]) await useBuiltLine(state.outlines.find((x) => x.stage_id === id));
     await refreshStates();
     for (const k of Object.keys(lidarCache)) delete lidarCache[k]; // remade by the build
     build.sf = build.pc = build.hs = build.cv = null;
     if (state.stepNo === 2 && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
-  }
-}
-
-// the route's line (step 1, the KML on Save) made the line the build uses: refined by the build and drawn by hand
-// here. The stage file stays as it is (its waypoints come from the roads)
-async function useBuiltLine(o) {
-  if (!o) return;
-  try {
-    const r = await api("use_built_line", o.label);
-    if (r.changed) {
-      await refreshOutline(o);
-      setStatus(`${shown(o)}: the route's line is now the built centre line (${r.points} points) · Save writes it into the project`);
-    }
-  } catch (e) {
-    reportError(e.message);
   }
 }
 
@@ -1000,7 +992,7 @@ async function drawPointcloud(v) {
   drawJunctions(v, ln);
   if (v.built) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
-    if (!build.pinEdit) L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("LiDAR centre line", { sticky: true }).addTo(ln);
+    if (!build.pinEdit) L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("centre line", { sticky: true }).addTo(ln);
   }
   const s = pc.stats || {};
   $("legend").replaceChildren(
@@ -1051,16 +1043,14 @@ function renderChecks(v) {
     box.replaceChildren();
     return;
   }
-  const n = v.manual.length;
   const head = el(
     "div",
     { className: "actions tight" },
-    el("button", { id: "pin-edit", className: build.pinEdit ? "on" : "", textContent: build.pinEdit ? "Done" : "Draw the line (L)", title: "Edit the centre line like the route line: drag a vertex, drag a faint middle point to add one, right-click to delete. Works in every map view." }),
-    el("span", { className: "muted", textContent: n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "drawn automatically" }),
-    ...(n ? [el("button", { id: "manual-clear", textContent: "Back to automatic", title: "Remove every hand-drawn stretch" })] : [])
+    el("button", { id: "pin-edit", className: build.pinEdit ? "on" : "", textContent: build.pinEdit ? "Done" : "Draw the line (L)", title: "Refine the stage's line (the road): drag a vertex, drag a faint middle point to add one, right-click to delete. Works in every map view." }),
+    ...(state.stage && state.stage.edited ? [el("span", { className: "muted", textContent: "edited: Save keeps it, Update builds from it" })] : [])
   );
   const kids = [head];
-  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road (the two ends too: the line then starts or ends there), drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are hand-drawn. The line follows at once and is kept in the stage file; Update puts it in the Stage IR." }));
+  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road (the two ends too: the line then starts or ends there), drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are the ones moved. The line is the road: Save keeps it, Update builds the stage from it." }));
   if (v.suggested && v.suggested.length) {
     kids.push(el("div", { className: "muted", textContent: "Where the LiDAR suggestion (blue dashed) differs from the line: check it against the aerial or the terrain view, and use it if it is right." }));
     kids.push(
@@ -1068,11 +1058,10 @@ function renderChecks(v) {
         "ol",
         { className: "list checks-list" },
         ...v.suggested.map((g) => {
-          const use = el("button", { className: "use", textContent: "Use", title: "Make this stretch follow the LiDAR suggestion (saved as a hand-drawn stretch: L edits or removes it)" });
+          const use = el("button", { className: "use", textContent: "Use", title: "Make this stretch of the line follow the LiDAR suggestion (L edits it further; Save keeps it)" });
           use.onclick = (e) => {
             e.stopPropagation();
-            build.verts = [];
-            saveManual([...v.manual, g.points]);
+            useSuggestion(g.points);
           };
           const li = el(
             "li",
@@ -1088,7 +1077,7 @@ function renderChecks(v) {
       )
     );
   }
-  const label = { off: "off OSM", low: "no road bed", trees: "under trees" };
+  const label = { off: "LiDAR", low: "no road bed", trees: "under trees" };
   if (v.checks.length) {
     kids.push(
       el(
@@ -1110,7 +1099,6 @@ function renderChecks(v) {
   } else kids.push(el("div", { className: "muted", textContent: "Nothing to check: the line stays with the road everywhere." }));
   box.replaceChildren(...kids);
   $("pin-edit").onclick = () => togglePins();
-  if ($("manual-clear")) $("manual-clear").onclick = () => confirm("Remove every hand-drawn stretch of this stage?") && (build.verts = [], saveManual([]));
 }
 
 function showCheck(c) {
@@ -1121,15 +1109,16 @@ function showCheck(c) {
   map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 18 });
 }
 
-// --- drawing the centre line by hand (L in step 2) ---
-// The line is shown as vertices: few where it is straight, more in bends (simplified from the built line), and the
-// hand-drawn stretches' own points. Drag a vertex, drag a faint middle point to add one, right-click to delete.
-// Each change is saved as hand-drawn stretches ([[centreline.manual]]: the changed vertices with one unchanged
-// neighbour at each end), and the centre line is computed again at once.
-const SIMPLIFY_M = 0.75; // m: how far the simplified auto line may stray from the built one
-const MAX_GAP_M = 30; // m: longest gap between two vertices of the auto line
-const DRAWN_TOL = 0.25; // m: a hand-drawn point closer than this to the line between its neighbours is dropped
-build.verts = []; // [{lat, lon, touched}], kept while editing
+// --- refining the line (L in step 2) ---
+// The stage's line (the route's, as in step 1: the road) is shown as vertices: few where it is straight, more in bends
+// (simplified from it). Drag a vertex, drag a faint middle point to add one, right-click to delete. Moved vertices are
+// joined by a smooth curve (centripetal Catmull-Rom); between untouched vertices the line stays as it was. Each change
+// goes into the line at once (an edit, as in step 1): Save keeps it, Update builds from it.
+const SIMPLIFY_M = 0.75; // m: how far the shown vertices may let the line stray
+const MAX_GAP_M = 30; // m: longest gap between two shown vertices
+const KEEP_M = 0.1; // m: the line is kept to this (as the project stores it)
+build.verts = []; // [{lat, lon, touched, i}] (i: index in build.base of an untouched vertex), kept while editing
+build.base = []; // the line ([lon, lat]) when editing started: the untouched stretches come from it
 build.vertsKey = null; // the stage the list belongs to
 build.undo = []; // earlier vertex lists
 
@@ -1138,7 +1127,7 @@ function metres(lat0) {
   return (p) => [p.lon * k * Math.cos((lat0 * Math.PI) / 180), p.lat * k];
 }
 
-// Douglas-Peucker on points {lat, lon}, keeping a vertex at least every MAX_GAP_M
+// Douglas-Peucker on points {lat, lon}, keeping a vertex at least every maxGap m
 function simplify(pts, tol = SIMPLIFY_M, maxGap = MAX_GAP_M) {
   if (pts.length < 3) return pts.slice();
   const xy = pts.map(metres(pts[0].lat));
@@ -1171,75 +1160,13 @@ function simplify(pts, tol = SIMPLIFY_M, maxGap = MAX_GAP_M) {
   return pts.filter((_, i) => keep[i]);
 }
 
-// the editable vertices of the built line: auto stretches simplified, hand-drawn stretches as drawn
-function editVertices(v) {
-  const L_ = v.line;
-  const n = L_.m.length;
-  const near = (lon, lat) => {
-    let best = 0,
-      bd = Infinity;
-    for (let i = 0; i < n; i++) {
-      const d = (L_.lat[i] - lat) ** 2 + ((L_.lon[i] - lon) * Math.cos((lat * Math.PI) / 180)) ** 2;
-      if (d < bd) {
-        bd = d;
-        best = i;
-      }
-    }
-    return best;
-  };
-  const stretches = v.manual
-    .map((pts) => {
-      let a = near(pts[0][0], pts[0][1]),
-        b = near(pts[pts.length - 1][0], pts[pts.length - 1][1]);
-      let p = pts;
-      if (a > b) {
-        [a, b] = [b, a];
-        p = pts.slice().reverse();
-      }
-      return { a, b, pts: p };
-    })
-    .sort((x, y) => x.a - y.a);
-  const out = [];
-  let cur = 0;
-  const auto = (i0, i1) => {
-    const run = [];
-    for (let i = i0; i <= i1; i++) run.push({ lat: L_.lat[i], lon: L_.lon[i], touched: false });
-    return simplify(run);
-  };
-  for (const st of stretches) {
-    if (st.a < cur - 1) continue; // overlaps the one before (the build ignores it too)
-    const joined = cur > 0 && st.a === cur - 1; // starts on the last point of the one before: that point once
-    if (st.a > cur) out.push(...auto(cur, st.a).slice(0, -1));
-    // hand-drawn points that lie on a straight line between their neighbours add nothing: dropped
-    const drawn = simplify(st.pts.map(([lon, lat]) => ({ lat, lon, touched: true })), DRAWN_TOL, Infinity);
-    out.push(...(joined ? drawn.slice(1) : drawn));
-    cur = st.b + 1;
-  }
-  if (cur < n) out.push(...auto(cur, n - 1));
-  return out;
+// the editable vertices of the line: simplified, each with its index in the line
+function editVertices(line) {
+  const pts = line.map(([lon, lat], i) => ({ lat, lon, touched: false, i }));
+  return simplify(pts);
 }
 
-// hand-drawn stretches from the vertices: runs of touched vertices with one untouched neighbour at each end
-function stretchesOf(verts) {
-  const out = [];
-  let i = 0;
-  while (i < verts.length) {
-    if (!verts[i].touched) {
-      i++;
-      continue;
-    }
-    let j = i;
-    // touched runs one untouched vertex apart: one stretch (two would share that vertex)
-    while (j + 1 < verts.length && (verts[j + 1].touched || (j + 2 < verts.length && verts[j + 2].touched))) j++;
-    const a = Math.max(0, i - 1),
-      b = Math.min(verts.length - 1, j + 1);
-    out.push(simplify(verts.slice(a, b + 1), DRAWN_TOL, Infinity).map((p) => [p.lon, p.lat]));
-    i = j + 1;
-  }
-  return out;
-}
-
-// a smooth curve through the vertices (centripetal Catmull-Rom, as the build draws it), for the instant preview
+// a smooth curve through the vertices (centripetal Catmull-Rom), as [lat, lon]
 function curveThrough(verts) {
   if (verts.length < 3) return verts.map((p) => [p.lat, p.lon]);
   const xy = verts.map(metres(verts[0].lat));
@@ -1255,8 +1182,9 @@ function curveThrough(verts) {
       t1 = t0 + d(p0, p1),
       t2 = t1 + d(p1, p2),
       t3 = t2 + d(p2, p3);
-    for (let s = 1; s <= 8; s++) {
-      const t = t1 + ((t2 - t1) * s) / 8;
+    const n = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 2)); // a point every ~2 m
+    for (let s = 1; s <= n; s++) {
+      const t = t1 + ((t2 - t1) * s) / n;
       const a1 = lerp(p0, p1, t0, t1, t),
         a2 = lerp(p1, p2, t1, t2, t),
         a3 = lerp(p2, p3, t2, t3, t);
@@ -1269,32 +1197,56 @@ function curveThrough(verts) {
   return out;
 }
 
-let saving = false,
+// the whole line ([lon, lat]) from the vertices: the line as it was between untouched vertices, a smooth curve
+// through each run of moved ones (from the untouched vertex before it to the one after)
+function lineOf(verts, base) {
+  const out = [];
+  const push = ([lon, lat]) => {
+    const q = out.at(-1);
+    if (!q || q[0] !== lon || q[1] !== lat) out.push([lon, lat]);
+  };
+  if (verts.length === 1) push([verts[0].lon, verts[0].lat]);
+  let k = 0;
+  while (k < verts.length - 1) {
+    const a = verts[k],
+      b = verts[k + 1];
+    if (!a.touched && !b.touched && a.i !== undefined && b.i !== undefined && b.i > a.i) {
+      for (let i = a.i; i <= b.i; i++) push(base[i]); // untouched: the line as it was
+      k++;
+      continue;
+    }
+    let j = k + 1; // a curve from k through the moved vertices to the next untouched one (or the end)
+    while (j < verts.length - 1 && verts[j].touched) j++;
+    for (const [lat, lon] of curveThrough(verts.slice(k, j + 1))) push([lon, lat]);
+    k = j;
+  }
+  return simplify(out.map(([lon, lat]) => ({ lat, lon })), KEEP_M, Infinity).map((p) => [p.lon, p.lat]);
+}
+
+let committing = false,
   queued = null;
-async function saveManual(stretches) {
+async function commitRefined(coords) {
   const o = state.stage;
-  if (!o || !build.view) return;
-  if (saving) {
-    queued = stretches; // computed after the one running: only the latest edit
+  if (!o) return;
+  if (committing) {
+    queued = coords; // after the one running: only the latest edit
     return;
   }
-  saving = true;
+  committing = true;
   try {
-    setStatus(`${shown(o)}: computing the centre line…`);
-    await api("set_manual", o.label, stretches);
-    await loadBuilt(o, false);
-    await useBuiltLine(o); // step 1 shows the line as drawn here
-    refreshStates(); // the Stage IR is now out of date: the button says Update
-    const n = stretches.length;
-    setStatus(`${shown(o)}: ${n ? `${n} hand-drawn stretch${n > 1 ? "es" : ""}` : "no hand-drawn stretch"} · saved in the stage file; Update to remake the Stage IR`);
+    await api("set_line", o.label, coords);
+    await refreshOutline(o);
+    delete state.matched[o.label]; // step 1 matches it to the roads again
+    renderChecks(build.view);
+    setStatus(`${shown(o)}: line refined (${coords.length} points) · Save keeps it; Update builds the stage from it`);
   } catch (e) {
     reportError(e.message);
   } finally {
-    saving = false;
+    committing = false;
     if (queued) {
       const next = queued;
       queued = null;
-      saveManual(next);
+      commitRefined(next);
     }
   }
 }
@@ -1304,23 +1256,60 @@ function editVerts(change) {
   const verts = build.verts.map((p) => ({ ...p }));
   change(verts);
   build.verts = verts;
-  drawPins(build.view); // the vertices move at once; the line follows when computed
-  saveManual(stretchesOf(verts));
+  drawPins(build.view);
+  commitRefined(lineOf(verts, build.base));
+}
+
+// the LiDAR suggestion's stretch put into the line: the vertices between its ends replaced by its points
+function useSuggestion(points) {
+  const o = state.stage;
+  if (!o) return;
+  if (build.vertsKey !== o.label || !build.verts.length) startEditing(o);
+  const near = (lon, lat) => {
+    let best = 0,
+      bd = Infinity;
+    build.verts.forEach((p, i) => {
+      const d = (p.lat - lat) ** 2 + ((p.lon - lon) * Math.cos((lat * Math.PI) / 180)) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    });
+    return best;
+  };
+  let a = near(points[0][0], points[0][1]),
+    b = near(points.at(-1)[0], points.at(-1)[1]);
+  let pts = points;
+  if (a > b) {
+    [a, b] = [b, a];
+    pts = points.slice().reverse();
+  }
+  editVerts((vs) => vs.splice(a + 1, Math.max(0, b - a - 1), ...pts.slice(1, -1).map(([lon, lat]) => ({ lat, lon, touched: true }))));
+}
+
+function startEditing(o) {
+  build.base = o.trace.map((c) => [...c]);
+  build.verts = editVertices(build.base);
+  build.vertsKey = o.label;
+  build.undo = [];
 }
 
 function drawPins(v) {
   build.pinLayer.clearLayers();
   if (!build.pinLayer._map) build.pinLayer.addTo(map);
-  if (!v || !v.built || !build.pinEdit || build.show === "3d") return;
-  if (build.vertsKey !== state.stage.label || !build.verts.length) {
-    build.verts = editVertices(v);
-    build.vertsKey = state.stage.label;
-    build.undo = [];
+  const o = state.stage;
+  if (!o || build.show === "3d") return;
+  if (!build.pinEdit) {
+    // a line refined and not built yet: shown over the built one
+    if (o.edited && v && v.built) L.polyline(o.trace.map(ll), { color: "#ff2fb4", weight: 2, dashArray: "4 6", interactive: false }).addTo(build.pinLayer);
+    return;
   }
+  if (build.vertsKey !== o.label || !build.verts.length) startEditing(o);
   const verts = build.verts;
-  // the line as edited, drawn at once; the computed centre line underneath catches up
-  L.polyline(curveThrough(verts), { color: "#1d2228", weight: 6, opacity: 0.5, interactive: false }).addTo(build.pinLayer);
-  L.polyline(curveThrough(verts), { color: "#ff2fb4", weight: 3, opacity: 0.95, interactive: false }).addTo(build.pinLayer);
+  // the line as edited
+  const shownLine = lineOf(verts, build.base).map(([lon, lat]) => [lat, lon]);
+  L.polyline(shownLine, { color: "#1d2228", weight: 6, opacity: 0.5, interactive: false }).addTo(build.pinLayer);
+  L.polyline(shownLine, { color: "#ff2fb4", weight: 3, opacity: 0.95, interactive: false }).addTo(build.pinLayer);
   const view = map.getBounds().pad(0.3);
   verts.forEach((p, i) => {
     if (!view.contains([p.lat, p.lon])) return;
@@ -1343,7 +1332,6 @@ function drawPins(v) {
         if (vs[i]) vs[i].touched = true;
       });
     });
-    // the faint middle point after this vertex: drag it to add a vertex there
   });
   for (let i = 0; i + 1 < verts.length; i++) {
     const a = verts[i],
@@ -1366,7 +1354,7 @@ async function undoManual() {
   if (!prev) return;
   build.verts = prev;
   drawPins(build.view);
-  await saveManual(stretchesOf(prev));
+  await commitRefined(lineOf(prev, build.base));
 }
 
 function togglePins(on) {
