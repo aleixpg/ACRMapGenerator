@@ -1099,6 +1099,7 @@ function drawOverview() {
     if (!state.visible.has(o.label)) continue;
     const selected = state.stage === o;
     if (selected && (state.stepNo === 2 ? build.view && build.view.built : state.preview)) continue; // drawn in detail
+    if (selected && state.lineEdit && state.stepNo !== 2) continue; // being edited: only the line edited shows
     // the line is the road: drawn as it is (matching to OSM only adds road names and surfaces)
     const line = L.polyline(o.trace.map(ll), {
       color: stageColor(o),
@@ -2388,6 +2389,7 @@ function toggleLine(on) {
   // the stage's line as it was drawn (by surface) is hidden while it is edited, as in step 2: only the line edited shows
   if (want) map.removeLayer(layers.route);
   else if (routeOn.value) layers.route.addTo(map);
+  drawOverview(); // and its overview line (drawn until it is matched to the roads)
   updateTools();
   drawLineHandles();
   setStatus(
