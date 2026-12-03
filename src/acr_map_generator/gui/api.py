@@ -812,10 +812,20 @@ class Api:
         return speak(text, voice)
 
     def voices(self) -> dict:
-        """The system's voices for the co-driver."""
+        """The system's voices for the co-driver, and the Piper voices that could be fetched (Linux)."""
+        from .speech import piper_to_fetch, voices
+
+        return {"voices": voices(), "fetch": piper_to_fetch()}
+
+    @_safe
+    def fetch_voices(self) -> dict:
+        """Fetch the default Piper voices (about 60 MB each) into the app data folder; -> the voices then."""
+        from .. import tts
         from .speech import voices
 
-        return {"voices": voices()}
+        fetched = tts.download()
+        names = {v["id"]: v["name"] for v in tts.installed()}
+        return {"voices": voices(), "fetched": [names.get(v, v) for v in fetched]}
 
     def stop_speaking(self) -> None:
         from .speech import stop

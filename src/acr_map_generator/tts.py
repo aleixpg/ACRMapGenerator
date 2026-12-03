@@ -13,11 +13,12 @@ from pathlib import Path
 from .core.paths import app_data_dir
 
 TTS_DIR = app_data_dir() / "tts"
-DEFAULT_VOICES = ("en_GB-alan-medium", "en_GB-northern_english_male-medium")
+# its model card: trained on CC BY-SA 4.0 recordings (openslr 83). Not alan: "all rights reserved, not for commercial use"
+DEFAULT_VOICES = ("en_GB-northern_english_male-medium",)
 
 
 def installed(folder: Path = TTS_DIR) -> list[dict]:
-    """The voices in the folder: [{id, name, lang, model}], name e.g. "Piper alan", lang e.g. "en-GB"."""
+    """The voices in the folder: [{id, name, lang, model}], name e.g. "Piper northern english male", lang e.g. "en-GB"."""
     found = []
     for model in sorted(folder.glob("*.onnx")):
         config = model.with_name(model.name + ".json")

@@ -76,7 +76,7 @@ Windows 음성(Linux에서는 `tts-voice`로 받은 [Piper](https://github.com/O
 
 ```
 uv run acr-map-generator codriver-voice            # 영어 코드라이버; --list로 뱅크의 모든 목소리 보기
-uv run --extra gui acr-map-generator tts-voice     # Linux: 영국 영어 Piper 목소리 두 개; --list로 영어 목소리 보기
+uv run --extra gui acr-map-generator tts-voice     # Linux: 영국 영어 Piper 목소리(northern English male); --list로 영어 목소리 보기
 ```
 
 `build`는 바뀐 부분만 다시 실행합니다. 경유 지점을 고치면 경로부터 그 뒤 단계가 다시 만들어지고,
