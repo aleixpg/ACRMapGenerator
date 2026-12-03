@@ -2718,7 +2718,9 @@ function newStage() {
   if (!state.file || drawing.on) return;
   const name = (prompt("Stage code of the new stage (e.g. SS3):", nextStageName().trim()) || "").trim();
   if (!name) return;
-  const place = (prompt(`Place of ${name}, its menu name (e.g. Fridefont; can be left empty):`, "") || "").trim();
+  const asked = prompt(`Place of ${name}, its menu name (e.g. Fridefont; can be left empty):`, "");
+  if (asked === null) return; // Esc / Cancel: no new stage (OK on an empty box leaves the place empty)
+  const place = asked.trim();
   if (state.outlines.some((o) => shown(o).toLowerCase() === name.toLowerCase())) {
     reportError(`another stage is called ${name}`);
     return;
