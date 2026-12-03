@@ -106,4 +106,4 @@ def test_export_kml_imports_as_the_same_location(tmp_path):
     for e in stage_entries(mine):
         a, b = pick_trace(mine, pick=e.label), pick_trace(kml, pick=e.label)
         assert a.coords == b.coords and [m.name for m in a.marks] == [m.name for m in b.marks]
-        assert [(r.name, r.coords) for r in a.side_roads] == [(r.name, r.coords) for r in b.side_roads]
+        assert a.side_roads and not b.side_roads  # the side roads stay in the project

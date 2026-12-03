@@ -12,7 +12,7 @@ import io
 import os
 import xml.etree.ElementTree as ET
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .trace import (
@@ -602,15 +602,15 @@ def location_kml(
     stages: list[StageEdit], out: str | Path, name: str, description: str = "", author: dict | None = None
 ) -> Path:
     """A location's stages as one KML (Export KML): one folder per stage, named by its code with its place as the
-    description, holding its line "route" (in its colour), its placemarks and its sideRoads folder. Imported again,
-    it makes the same project."""
+    description, holding its line "route" (in its colour) and its placemarks. No side roads: those are the app's
+    working data (Import finds them again from OpenStreetMap). Imported again, it makes the same project."""
     root = ET.Element(_k("kml"))
     doc = ET.SubElement(root, _k("Document"))
     ET.SubElement(doc, _k("name")).text = name
     if description:
         ET.SubElement(doc, _k("description")).text = description
     for st in stages:
-        doc.append(_stage_folder(st))
+        doc.append(_stage_folder(replace(st, side_roads=None, side_zones=None)))
     if author:
         _set_author(root, author)
     set_generator(root)

@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - One Save: Save (Ctrl+S) writes the route and the pacenotes changed in step 3 together (over the named version in
   use, else in use only). Step 3 keeps Save as, Load and Revert; its own Save button goes.
 - Export KML writes all the location's stages as one KML, as they are now: one folder per stage with its line (in
-  its colour), its placemarks and its side roads; Import makes the same project of it again. (Was: the built stages'
+  its colour) and its placemarks, without the side roads; Import makes the same project of it again. (Was: the built stages'
   centre lines with start, finish and stop only.)
 - The location's description is kept in the project file (`[project] description`).
 - `examples/la_fauge/`: the stages' route files, and the route file it was imported from as `la_fauge.kml`.

@@ -64,7 +64,7 @@ stages in France, see [examples/](examples/README.md)):
    file (KML, KMZ, GPX, GeoJSON) as a new project, or open one. Set start, splits, finish, stop, surface changes and
    side roads over OpenStreetMap or IGN aerial imagery. Save (Ctrl+S) writes each stage's route into the project
    (`<stage>/<stage>.route.geojson`) with the pacenotes changed in step 3; an imported file is only read.
-   Export KML writes all the location's stages as one KML to share (Google Earth, My Maps); Import makes a project
+   Export KML writes all the location's stages (lines and placemarks, no side roads) as one KML to share (Google Earth, My Maps); Import makes a project
    of it again.
 2. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
    The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
