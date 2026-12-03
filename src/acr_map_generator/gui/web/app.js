@@ -356,8 +356,8 @@ function updateModeBanner() {
     [isOn(() => sideDraw.on), "Adding a side road", "start on the route or a side road · click its points · last point again or Enter: done · Backspace: undo · Esc: cancel"],
     [isOn(() => zone.on), "Drawing a side-road zone", "click its corners · first corner or Enter: close · Backspace: undo · Esc: cancel"],
     [state.edit, "Editing the placemarks", "drag to move · click the map to add · right-click to delete · E: done"],
-    [!step2 && state.lineEdit, "Editing the line", "drag a point · drag a faint middle point to add one · right-click to delete · L: done"],
-    [step2 && isOn(() => build.pinEdit), "Drawing the centre line", "drag a point · drag a faint middle point to add one · right-click to delete · L: done"],
+    [!step2 && state.lineEdit, "Editing the line", "drag a point · drag a faint middle point to add one · right-click to delete · Shift+click the map: extend · L: done"],
+    [step2 && isOn(() => build.pinEdit), "Drawing the centre line", "drag a point · drag a faint middle point to add one · right-click to delete · Shift+click the map: extend · L: done"],
     [measure.on, "Measuring", "click to add points · Backspace: undo · Esc: finish"],
   ];
   const on = modes.find((m) => m[0]);
@@ -2138,7 +2138,7 @@ function toggleLine(on) {
   drawLineHandles();
   setStatus(
     want
-      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · click the map to extend the line from its nearer end (${drawing.follow ? "along the roads" : "straight"}, F) · Ctrl+Z undo · L done`
+      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · Shift+click the map to extend the line from its nearer end (${drawing.follow ? "along the roads" : "straight"}, F) · Ctrl+Z undo · L done`
       : ""
   );
 }
@@ -2465,7 +2465,8 @@ map.on("mousemove", (e) => {
 });
 map.on("click", (e) => drawing.on && drawing.add(e.latlng));
 
-// extending a stage's line: while its line is edited, a click on the map adds a leg from the nearer end to there
+// extending a stage's line: while its line is edited, a Shift+click on the map adds a leg from the nearer end to
+// there. Shift only: a plain click (to pan, or to let go of something) added kilometres of road unnoticed
 let extending = false;
 map.on("click", async (e) => {
   if (!state.lineEdit || drawing.on || measure.on || extending || !state.stage) return;
@@ -2473,6 +2474,10 @@ map.on("click", async (e) => {
   // a click right by the line was meant for it (a handle), not for extending
   const at = map.latLngToContainerPoint(e.latlng);
   if (o.trace.some((c) => map.latLngToContainerPoint(ll(c)).distanceTo(at) < 30)) return;
+  if (!e.originalEvent.shiftKey) {
+    setStatus(`Shift+click the map to extend the line of ${shown(o)} from its nearer end`);
+    return;
+  }
   const first = o.trace[0],
     last = o.trace[o.trace.length - 1];
   const atEnd = map.distance(e.latlng, ll(last)) <= map.distance(e.latlng, ll(first));

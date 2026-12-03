@@ -17,6 +17,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Without a Piper voice, [espeak-ng](https://github.com/espeak-ng/espeak-ng) when it is installed. Calls are read one
   after another, as with the Windows voices.
 
+### Changed
+
+- Editing a line (L), Shift+click on the map extends it (was: any click away from the line). A plain click, made to
+  pan or to let go of something, added a leg along the roads to where it landed without a word: kilometres, once.
+  Now it only says how to extend.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added
