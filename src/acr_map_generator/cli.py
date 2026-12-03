@@ -304,3 +304,8 @@ def migrate_old_work() -> None:
 
     if migrate.needed():
         migrate.migrate_all()
+    from .core import stage as stage_mod
+    from .core.route_store import migrate_kml
+
+    for project in stage_mod.project_dirs():  # 0.3.0 projects: their route file into their stages' route files
+        migrate_kml(project)

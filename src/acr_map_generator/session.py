@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import threading
+import tomllib
 from dataclasses import replace
 from pathlib import Path
 
@@ -605,9 +606,7 @@ class Session:
             )
         )
 
-    def save_kml(self, out: str | Path) -> Path:
-        """The route file with the edits written to `out` (.kml, or .kmz for a KMZ; see core/kml_edit.py). The
-        session then works on `out`, with the edits saved."""
+    def _stage_edits(self) -> list[StageEdit]:
         edits = []
         for k in self.edited:
             if k in self._new:
@@ -637,9 +636,14 @@ class Session:
                         side_zones=self._zones.get(k),
                     )
                 )
+        return edits
+
+    def save_kml(self, out: str | Path) -> Path:
+        """The route with the edits written to `out` as a KML (.kml, or .kmz for a KMZ; see core/kml_edit.py). The
+        session then works on `out`, with the edits saved."""
         out = save_kml(
             self._parsed(),
-            edits,
+            self._stage_edits(),
             out,
             document=self._location_name,
             description=self._location_description,
@@ -650,11 +654,9 @@ class Session:
 
     @property
     def save_path(self) -> Path:
-        """Where Save writes: the app's route file in the project, <location>/<location>.acrmg.kml (.acrmg.kmz for a
-        KMZ), beside the stage folders. A route file opened from elsewhere is only read."""
-        loc = self.location["id"]
-        ext = ".kmz" if self._parsed().format == "kmz" else ".kml"
-        return stage_mod.project_dir(loc) / f"{loc}{WORK_SUFFIX}{ext}"
+        """Where Save writes: the project, <location>/<location>.acrmg, its stages' route files beside it
+        (<stage>/<stage>.route.geojson, core/route_store.py). A route file opened from elsewhere is only read."""
+        return stage_mod.location_file(stage_mod.project_dir(self.location["id"]))
 
     @property
     def pending_move(self) -> tuple[str, str] | None:
@@ -728,20 +730,29 @@ class Session:
         that file. The location's menu name and author in the project file follow the route file's."""
         if self.planned_moves():
             raise StageError("the location or a stage was renamed: move it first (apply_moves)")
-        out = self.save_path
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out = self.save_kml(out)
-        loc = stage_mod.location_file(out.parent)
-        name = self.location.get("name")
-        if loc.is_file() and name and (stage_mod.read_location(out.parent) or {}).get("name") != name:
-            from .process.route_import import set_keys
-
-            loc.write_text(set_keys(loc.read_text(encoding="utf-8"), "location", {"name": name}), encoding="utf-8")
-        stage_mod.set_location_author(out.parent, self.author)  # and its author, the route file's
-        stage_mod.stamp_app_version(out.parent)
         from .core import paths
+        from .core.route_store import write_project
+        from .process.route_import import replace_blocks, set_keys
 
-        paths.mark_opened(out.parent)
+        out = self.save_path
+        project = out.parent
+        project.mkdir(parents=True, exist_ok=True)
+        author, description = self.author, self.location_description
+        with self._lock:
+            write_project(project, self._parsed(), self._stage_edits(), self.location["id"])
+        if not out.is_file():
+            stage_mod.write_location(project, dict(self.location), author)
+        name = self.location.get("name")
+        if name and (stage_mod.read_location(project) or {}).get("name") != name:
+            out.write_text(set_keys(out.read_text(encoding="utf-8"), "location", {"name": name}), encoding="utf-8")
+        text = out.read_text(encoding="utf-8")
+        block = f"[project]\ndescription = {stage_mod._q(description)}\n" if description else ""
+        if description != (tomllib.loads(text).get("project") or {}).get("description", ""):
+            out.write_text(replace_blocks(text, {"project": block}).rstrip("\n") + "\n", encoding="utf-8")
+        stage_mod.set_location_author(project, author)  # and its author
+        stage_mod.stamp_app_version(project)
+        paths.mark_opened(project)
+        self._reload(out)
         return out
 
     def _reload(self, path: Path) -> None:

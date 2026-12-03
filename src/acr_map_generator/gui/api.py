@@ -148,8 +148,8 @@ class Api:
 
     @_safe
     def import_route(self, path: str, name: str, country: str) -> dict:
-        """A route file imported as a new project named `name`: the project made, the file written into it as its
-        route file (<id>.acrmg.kml; a KMZ stays KMZ), then opened. The file itself is left as it is."""
+        """A route file imported as a new project named `name`: the project made, its stages written into it as
+        their route files (<stage>/<stage>.route.geojson), then opened. The file itself is left as it is."""
         from ..core.stage import new_project
 
         folder = new_project(name, country)
@@ -162,17 +162,14 @@ class Api:
 
             _remove(folder)  # no half-made project
             raise
-        empty = folder / f"{folder.name}.acrmg.kml"
-        if saved != empty and empty.exists():
-            empty.unlink()  # a KMZ's: the empty KML made with the project goes
         return self.open_file(str(saved))
 
     @_safe
     def open_file(self, path: str) -> dict:
-        """Open a route file, or a project (its folder or its .acrmg file: its route file, made empty when it has
-        none). When the location has the app's saved route file (<location>/<location>.acrmg.kml), that one opens
-        instead: the edits saved before are there (the file given is only read). A project outside the projects
-        folder is remembered."""
+        """Open a project (its folder or its .acrmg file; one from before 0.4.0 has its route file moved into its
+        stages first, core/route_store.migrate_kml), or a route file. A route file whose location is a project opens
+        that project instead: the edits saved before are there (the file given is only read). A project outside the
+        projects folder is remembered."""
         from ..core import paths
         from ..core import stage as stage_mod
 
@@ -419,8 +416,8 @@ class Api:
 
     @_safe
     def save(self, overwrite: bool = False, move: bool = False) -> dict:
-        """The edits into the app's route file, <location>/<location>.acrmg.kml, with the stage files (the
-        file opened is only read; once saved, the app works on that one). A renamed location or stage moves first:
+        """The edits into the project, <location>/<location>.acrmg and its stages' route files (a route file
+        opened is only read; once saved, the app works on the project). A renamed location or stage moves first:
         its folder or files, stage ids, data, results and Stage IR ids; without `move`, that is reported (confirm_move)
         and nothing changes.
         overwrite: replace a file saved there from before; without it, such a file is reported (confirm_overwrite)."""
@@ -432,9 +429,11 @@ class Api:
             if not move:
                 return {"confirm_move": plan}
             s.apply_moves()
+        from ..core.route_store import stage_folders
+
         out = s.save_path
-        if out.exists() and out.resolve() != s.trace_file.resolve() and not overwrite:
-            return {"confirm_overwrite": str(out)}
+        if stage_folders(out.parent) and out.resolve() != s.trace_file.resolve() and not overwrite:
+            return {"confirm_overwrite": str(out)}  # a route file opened from elsewhere, onto a project's stages
         first = out.resolve() != s.trace_file.resolve()
         path = s.save()
         return {"path": str(path), "from": str(s.trace_file) if first else None, "file": self._file_info()}
@@ -492,8 +491,7 @@ class Api:
     def _route_changed(self, label: str, opts: dict | None = None) -> bool | None:
         """The route or placemarks were edited since the stage file was written (None: cannot tell, e.g. the route
         has errors). [source] (the route file's name, the import date, the author) and comment lines are left out of
-        the comparison: the build uses neither, and the file's name (in both) changes when the app saves its copy
-        (<name>.acrmg.kml)."""
+        the comparison: the build uses neither, and the file's name changes when the app saves into the project."""
         st = self._session.stage(label)
         path = stage_path(st.stage_id)
         if path is None:

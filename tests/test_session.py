@@ -1,5 +1,4 @@
 import json
-import re
 import tomllib
 
 import numpy as np
@@ -165,29 +164,30 @@ def test_save_writes_the_apps_copy_and_leaves_the_route_file(tmp_path):
     s = Session(kml, roads_file=roads)
     o = s.outline("SS1 Test")
     s.set_marks("SS1 Test", [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"][:2]])  # no stop
-    copy = tmp_path / "projects" / "testville" / "testville.acrmg.kml"  # in the project
+    project = tmp_path / "projects" / "testville"
+    copy = project / "testville.acrmg"  # the project
     assert s.save() == copy
     assert kml.read_bytes() == original  # the route file opened is only read
-    assert s.edited == [] and s.trace_file == copy  # saved: the session works on the copy, edits cleared
+    assert s.edited == [] and s.trace_file == copy  # saved: the session works on the project, edits cleared
     assert [m.timing for m in pick_trace(read_trace(copy), pick="SS1 Test").marks] == ["start", "finish"]
-    assert s.save_path == copy  # saved again: into the copy itself
+    route = json.loads((project / "ss1" / "ss1.route.geojson").read_text(encoding="utf-8"))
+    assert route["properties"]["schema"] == "acrmg/route" and route["properties"]["code"] == "SS1"
+    assert [f["properties"]["role"] for f in route["features"]] == ["route", "mark", "mark"]
+    assert s.save_path == copy  # saved again: into the project itself
     s.set_marks("SS1 Test", [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"][:1]])
-    s.save()  # twice: the generator entry is updated, not repeated
-    gen = re.findall(r'<Data name="generator">\s*<value>([^<]*)</value>', copy.read_text(encoding="utf-8"))
-    assert len(gen) == 1 and gen[0].startswith("ACR Map Generator")  # the file names the app that wrote it
+    s.save()
+    assert [m.timing for m in pick_trace(read_trace(copy), pick="SS1 Test").marks] == ["start"]
+    assert not list(project.glob("*.kml"))  # no route file of its own any more
 
-    # a KMZ stays a KMZ, its other members kept
+    # a KMZ is read the same
     kmz = tmp_path / "test.kmz"
     with zipfile.ZipFile(kmz, "w") as z:
         z.writestr("doc.kml", original)
         z.writestr("files/icon.png", b"png")
     s = Session(kmz, roads_file=roads)
     s.set_marks("SS1 Test", [{"name": "start", "lon": o["marks"][0]["lon"], "lat": o["marks"][0]["lat"]}])
-    kmz_copy = tmp_path / "projects" / "testville" / "testville.acrmg.kmz"
-    assert s.save() == kmz_copy
-    with zipfile.ZipFile(kmz_copy) as z:
-        assert sorted(z.namelist()) == ["doc.kml", "files/icon.png"]
-    assert [m.timing for m in pick_trace(read_trace(kmz_copy), pick="SS1 Test").marks] == ["start"]
+    assert s.save() == copy
+    assert [m.timing for m in pick_trace(read_trace(copy), pick="SS1 Test").marks] == ["start"]
 
 
 def test_a_renamed_location_moves_with_its_stages_and_data(tmp_path, monkeypatch):
@@ -218,8 +218,8 @@ def test_a_renamed_location_moves_with_its_stages_and_data(tmp_path, monkeypatch
     assert st.config.export.stage_ir.id == "lozere_2026_ss1"  # the Stage IR id followed the stage id
     assert json.loads((new / "ss1" / "ss1.pacenotes.json").read_text())["stage"] == "lozere_2026_ss1"
     assert (new / "ss1" / "stage_ir" / "lozere_2026_ss1").is_dir()  # the Stage IR folder follows its id
-    assert s.save() == new / "lozere_2026.acrmg.kml" and s.trace_file == new / "lozere_2026.acrmg.kml"
-    assert not (new / "testville.acrmg.kml").exists() and s.pending_move is None
+    assert s.save() == new / "lozere_2026.acrmg" and s.trace_file == new / "lozere_2026.acrmg"
+    assert (new / "ss1" / "ss1.route.geojson").is_file() and s.pending_move is None
 
 
 def test_a_repeated_surface_is_left_out_quietly(tmp_path):
@@ -239,8 +239,7 @@ def test_line_colour_read_and_saved(tmp_path):
     s.set_color("SS1 Test", "#FBC02D")
     assert s.outline("SS1 Test")["color"] == "#fbc02d" and s.edited == ["SS1 Test"]
     s.save()
-    assert line_colors(read_trace(s.trace_file)) == {"SS1": "#fbc02d"}  # as a KML LineStyle (aabbggrr: ff2dc0fb)
-    assert "ff2dc0fb" in s.trace_file.read_text(encoding="utf-8")
+    assert line_colors(read_trace(s.trace_file)) == {"SS1": "#fbc02d"}  # in the stage's route file
 
 
 def test_rename_a_stage(tmp_path):
@@ -278,8 +277,8 @@ def test_rename_a_stage(tmp_path):
     s.rename("SS1 Somewhere", "SS4 Somewhere")
     s.save()
     tf = read_trace(s.trace_file)
-    assert stage_labels(tf) == ["SS4 Somewhere"]
-    assert sorted(m.name for m in pick_trace(tf, pick="SS4 Somewhere").marks) == ["SS4 finish", "SS4 start"]
+    assert stage_labels(tf) == ["SS4"] and [e.place for e in stage_entries(tf)] == ["Somewhere"]  # a folder now
+    assert sorted(m.name for m in pick_trace(tf, pick="SS4").marks) == ["finish", "start"]
 
 
 def test_add_a_new_stage_and_save(tmp_path):
@@ -646,9 +645,7 @@ def test_import_makes_a_project_and_leaves_the_file(tmp_path):
     api = Api()
     info = api.import_route(str(kml), "Test Ville", "FR")
     p = tmp_path / "projects" / "test_ville"
-    assert info["file"] == str(p / "test_ville.acrmg.kml") and [s["stage_id"] for s in info["stages"]] == [
-        "test_ville_ss1"
-    ]
+    assert info["file"] == str(p / "test_ville.acrmg") and [s["stage_id"] for s in info["stages"]] == ["test_ville_ss1"]
     assert (p / "test_ville.acrmg").is_file() and kml.read_bytes() == before
     assert "error" in api.import_route(str(kml), "Test Ville", "FR")  # the name is taken
     assert "error" in api.open_file(str(p / ".manifest.json"))  # Open takes a project or a route file only

@@ -256,7 +256,9 @@ def _url_color(url: ET.Element | None, ids: dict, depth: int) -> str | None:
 
 
 def line_colors(tf: TraceFile) -> dict[str, str]:
-    """Stage label -> its line colour ("#rrggbb") as the file gives it (KML / KMZ only)."""
+    """Stage label -> its line colour ("#rrggbb") as the file gives it (KML / KMZ, a project)."""
+    if tf.format == "acrmg":
+        return dict(tf.meta.get("colors") or {})
     if tf.format not in ("kml", "kmz"):
         return {}
     root = ET.fromstring(_kml_bytes(tf))
@@ -473,7 +475,10 @@ def _a(tag: str) -> str:
 
 def read_author(tf: TraceFile) -> dict:
     """The KML document's author: {name, email, url} (atom:author with atom:name / atom:email / atom:uri, and an
-    atom:link href as the url when there is no atom:uri); {} when there is none or the file is not a KML."""
+    atom:link href as the url when there is no atom:uri); {} when there is none or the file is not a KML. A
+    project's: its project file's [author]."""
+    if tf.format == "acrmg":
+        return dict(tf.meta.get("author") or {})
     if tf.format not in ("kml", "kmz"):
         return {}
     doc = _doc_of(ET.fromstring(_kml_bytes(tf)))
@@ -530,7 +535,10 @@ def _set_document(root: ET.Element, name: str | None, description: str | None) -
 
 
 def document_description(tf: TraceFile) -> str:
-    """The KML document's description (empty for other formats)."""
+    """The KML document's description (a project's: its project file's [project] description; empty for other
+    formats)."""
+    if tf.format == "acrmg":
+        return str(tf.meta.get("description") or "")
     if tf.format not in ("kml", "kmz"):
         return ""
     doc = _doc_of(ET.fromstring(_kml_bytes(tf)))

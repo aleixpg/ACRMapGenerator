@@ -1304,7 +1304,7 @@ def import_route(
         views = write_views(a)
         raise RouteImportError(f"{a.desc}:\n  " + "\n  ".join(a.errors) + f"\n  See {views[1]}.")
     check_waypoints(a)
-    if author is None and a.trace_file.suffix.lower() in (".kml", ".kmz"):
+    if author is None and a.trace_file.suffix.lower() in (".kml", ".kmz", ".acrmg"):
         from ..core.kml_edit import read_author
 
         author = read_author(read_trace(a.trace_file))
@@ -1378,6 +1378,11 @@ def plan_file(
     tf = read_trace(trace_file)
     name = location or tf.document or ""
     loc_id = prefix or slug(name) or slug(tf.path.stem)
+    if tf.format == "acrmg":  # a project: its own [location], unless renamed (`location`)
+        own = read_location(tf.path.parent) or {}
+        name = location or own.get("name") or name
+        loc_id = prefix or (slug(location) if location else own.get("id") or tf.path.parent.name)
+        country = country or own.get("country")
     first = tf.lines[0].coords[0] if tf.lines else (tf.points[0].lon, tf.points[0].lat) if tf.points else None
     there = country_at(*first) if first else None  # a new project's empty route file has no point yet
     loc = {"id": loc_id}
