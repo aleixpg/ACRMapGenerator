@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import tomllib
 
@@ -15,7 +16,7 @@ from acr_map_generator.core import stage as stage_mod
 def test_stages_are_folders_of_a_project(tmp_path):
     p = make_project(tmp_path / "projects" / "lozere")
     (p / "ss1").mkdir()
-    shutil.copy(EXAMPLE / "ss1.toml", p / "ss1" / "ss1.toml")
+    shutil.copy(EXAMPLE / "ss1" / "ss1.toml", p / "ss1" / "ss1.toml")
     (p / "ss2").mkdir()  # no stage file: not a stage
     (p / "_draw").mkdir()
     (tmp_path / "projects" / "not_a_project" / "ss1").mkdir(parents=True)  # no project file
@@ -29,7 +30,7 @@ def test_stages_are_folders_of_a_project(tmp_path):
 def test_a_project_elsewhere_is_remembered(tmp_path):
     p = make_project(tmp_path / "usb" / "corsica")
     (p / "ss8").mkdir()
-    shutil.copy(EXAMPLE / "ss1.toml", p / "ss8" / "ss8.toml")
+    shutil.copy(EXAMPLE / "ss1" / "ss1.toml", p / "ss8" / "ss8.toml")
     assert stage_mod.stage_files() == {}
     paths.remember_project(p)
     assert stage_mod.stage_files() == {"corsica_ss8": p / "ss8" / "ss8.toml"}
@@ -61,6 +62,8 @@ def test_new_stage_makes_the_project(tmp_path):
 
 def test_app_version_is_stamped(tmp_path):
     p = make_project(tmp_path / "projects" / "x")
+    f = p / "x.acrmg"
+    f.write_text(re.sub(r"(?m)^app_version = .*\n", "", f.read_text(encoding="utf-8")), encoding="utf-8")
     assert stage_mod.project_app_version(p) == ""  # a 0.2.0 location.toml has none
     stage_mod.stamp_app_version(p)
     text = (p / "x.acrmg").read_text(encoding="utf-8")
@@ -73,9 +76,10 @@ def _legacy(root):
     """A 0.2.0 source tree: one location with two stages, their data, roads for drawing, Stage IRs."""
     loc = root / "locations" / "la_fauge"
     loc.mkdir(parents=True)
-    shutil.copy(EXAMPLE / "location.toml", loc / "location.toml")
+    old = (EXAMPLE / "la_fauge.acrmg").read_text(encoding="utf-8").replace("acrmg/project", "acrmg/location")
+    (loc / "location.toml").write_text(re.sub(r"(?m)^app_version = .*\n", "", old), encoding="utf-8")
     for s in ("ss1", "ss2"):
-        shutil.copy(EXAMPLE / f"{s}.toml", loc / f"{s}.toml")
+        shutil.copy(EXAMPLE / s / f"{s}.toml", loc / f"{s}.toml")
     (loc / "ss2.pacenotes.json").write_text("{}", encoding="utf-8")
     (loc / "ss2.pacenotes.~draft.json").write_text("{}", encoding="utf-8")
     (loc / "la_fauge.acrmg.kml").write_text("<kml/>", encoding="utf-8")

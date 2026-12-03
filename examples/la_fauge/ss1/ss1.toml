@@ -1,6 +1,6 @@
 # Stage file template (schema acrmg/stage, version 1; reference: docs/stage-format.md).
-# A stage file is locations/<location>/<stage>.toml; its stage id is <location>_<stage> (e.g. locations/la_fauge/
-# ss1.toml is la_fauge_ss1), and the location's own location.toml beside it holds the menu location ([location]).
+# A stage file is <project>/<stage>/<stage>.toml; its stage id is <project>_<stage> (e.g. la_fauge/ss1/ss1.toml
+# is la_fauge_ss1), and the project's file <project>.acrmg holds the menu location ([location]).
 # Make a stage with `acr-map-generator import-route --all <route file>` (fills [route], [timing], [source] from a
 # KML/KMZ/GPX/GeoJSON file) or `acr-map-generator new <id>`, fill in the TODOs, then run
 # `acr-map-generator validate <id>` and `acr-map-generator build <id>`.
@@ -20,7 +20,7 @@ name = ""
 code = "SS1"                 # stage code, e.g. "SS1"
 
 [source]
-file = "la_fauge.kml"
+file = "la_fauge.acrmg.kml"
 line = "SS1"
 imported = 2026-11-30
 note = "Route hint only: geometry comes from OSM and LiDAR."

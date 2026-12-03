@@ -16,9 +16,9 @@ def _own_projects(tmp_path, monkeypatch):
 
 
 def make_project(folder: Path, location_toml: Path | None = None) -> Path:
-    """A project folder with its project file (from a 0.2.0 location.toml)."""
+    """A project folder with its project file (the example's, or the given file)."""
     folder.mkdir(parents=True, exist_ok=True)
-    text = (location_toml or EXAMPLE / "location.toml").read_text(encoding="utf-8")
+    text = (location_toml or EXAMPLE / "la_fauge.acrmg").read_text(encoding="utf-8")
     (folder / f"{folder.name}.acrmg").write_text(text, encoding="utf-8")
     return folder
 
@@ -31,7 +31,7 @@ def example_location(tmp_path):
     def make(stage: str = "ss1") -> Path:
         folder = make_project(tmp_path / "projects" / "x") / "t"
         folder.mkdir(exist_ok=True)
-        shutil.copy(EXAMPLE / f"{stage}.toml", folder / "t.toml")
+        shutil.copy(EXAMPLE / stage / f"{stage}.toml", folder / "t.toml")
         return folder
 
     return make
