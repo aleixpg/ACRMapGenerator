@@ -767,12 +767,16 @@ async function openFile(result) {
   state.preview = null;
   $("file").textContent = instead ? `${result.file}  (your saved copy of ${instead})` : result.file;
   $("file").classList.remove("muted");
+  // the project is in OneDrive, or was saved by a newer app
+  const warns = result.warnings || [];
+  $("file-warnings").replaceChildren(...warns.map((w) => el("div", { textContent: `⚠ ${w}` })));
+  $("file-warnings").hidden = !warns.length;
   $("stage-box").hidden = true;
   $("toml-panel").hidden = true;
   state.outlines = (await api("outlines")).stages;
   state.visible = new Set(state.outlines.map((o) => o.label));
   state.matched = {};
-  for (const id of ["save-as", "export-kml", "new-stage", "show-all"]) $(id).disabled = false;
+  for (const id of ["export-kml", "new-stage", "show-all"]) $(id).disabled = false;
   updateSave();
   buildTree();
   showAll();
@@ -939,7 +943,7 @@ function drawOverview() {
 
 // edits waiting to be saved: a stage's, or the location's
 function anyEdits() {
-  // edits, or a route file opened that is not the project's own yet: Save makes locations/<location>/<location>.acrmg.kml
+  // edits, or a route file opened that is not the project's own yet: Save makes <location>/<location>.acrmg.kml
   return state.outlines.some((x) => x.edited) || !!(state.file && (state.file.location_edited || !state.file.saved));
 }
 
@@ -2074,7 +2078,7 @@ async function saveFile() {
       // the location or a stage was renamed: its folder or files, stage ids, data and Stage IR ids move
       const m = r.confirm_move;
       const ids = m.stages.map(([a, b]) => `  ${a} → ${b}`).join("\n");
-      const where = m.from !== m.to ? `The location's name changed, so it moves: locations/${m.from} → locations/${m.to}` : "A stage's name changed, so its files move.";
+      const where = m.from !== m.to ? `The location's name changed, so it moves: ${m.from} → ${m.to}` : "A stage's name changed, so its files move.";
       if (!confirm(`${where}${ids ? `
 
 Stage ids (and their data, Stage IR ids):
@@ -2093,16 +2097,6 @@ Replace it with these edits? (Cancel: keep it; Save as… writes elsewhere)`)) r
       r = await api("save", true, true);
     }
     await afterSave(r, "Saved");
-  } catch (e) {
-    reportError(e.message);
-  }
-}
-
-async function saveAs() {
-  if (!state.file || !(await applyLocation())) return;
-  try {
-    const r = await api("save_as");
-    if (r) await afterSave(r, "Saved as");
   } catch (e) {
     reportError(e.message);
   }
@@ -2604,6 +2598,104 @@ function setStep(n) {
   }
 }
 
+// --- projects: New project, Import, Settings (the projects folder) ---
+// another project replaces the one open: its unsaved edits would be lost, asked first
+function leaveOk() {
+  return !state.file || !anyEdits() || confirm(`${state.file.location.name || state.file.location.id} has edits not saved yet: they are lost. Go on?`);
+}
+function wireProjects() {
+  const np = $("new-project-dialog");
+  const showFolder = async () => {
+    const s = await api("settings");
+    $("np-folder").textContent = `In ${s.projects_dir}`;
+  };
+  let importing = null; // the route file being imported (the dialog then names its project)
+  const showDialog = async (imp) => {
+    importing = imp;
+    $("np-title").textContent = imp ? "Import as a new project" : "New project";
+    $("np-from").textContent = imp ? `From ${imp.file}: ${imp.stages} stage line${imp.stages === 1 ? "" : "s"}. The file is left as it is.` : "";
+    $("np-from").hidden = !imp;
+    $("np-name").value = imp ? imp.name : "";
+    if (imp && imp.country) $("np-country").value = imp.country;
+    $("np-error").textContent = imp && imp.exists ? "A project of this name is there already: give it another name" : "";
+    $("np-error").hidden = !(imp && imp.exists);
+    await showFolder();
+    np.showModal();
+    $("np-name").focus();
+  };
+  $("new-project").onclick = async () => {
+    if (leaveOk()) await showDialog(null);
+  };
+  $("import").onclick = async () => {
+    if (!leaveOk()) return;
+    try {
+      const imp = await api("choose_import");
+      if (imp) await showDialog(imp);
+    } catch (err) {
+      reportError(err.message);
+    }
+  };
+  $("np-make").onclick = async (e) => {
+    e.preventDefault(); // the dialog stays open on an error
+    if (!$("np-name").reportValidity() || !$("np-country").reportValidity()) return;
+    try {
+      const name = $("np-name").value;
+      const r = importing ? await api("import_route", importing.path, name, $("np-country").value) : await api("new_project", name, $("np-country").value);
+      np.close();
+      await openFile(r);
+      if (!importing) setStatus(`New project ${r.location.name || r.location.id}: draw its first stage with New stage`);
+    } catch (err) {
+      $("np-error").textContent = err.message;
+      $("np-error").hidden = false;
+    }
+  };
+  const sd = $("settings-dialog");
+  const showSettings = (s) => {
+    $("st-projects-dir").textContent = s.projects_dir;
+    $("st-default").disabled = s.projects_dir === s.default_projects_dir;
+    $("st-warning").textContent = s.warning ? `⚠ ${s.warning}` : "";
+    $("st-warning").hidden = !s.warning;
+  };
+  $("settings").onclick = async () => {
+    showSettings(await api("settings"));
+    sd.showModal();
+  };
+  // the projects in the old folder go with it: move or copy, asked
+  const askMove = (a) =>
+    new Promise((done) => {
+      const md = $("move-dialog");
+      const n = a.projects.length;
+      const gb = a.bytes / 1e9;
+      const size = gb >= 0.1 ? `${gb.toFixed(1)} GB` : `${Math.max(1, Math.round(a.bytes / 1e6))} MB`;
+      const slow = a.same_drive ? "" : " Another drive: a copy, it can take minutes.";
+      $("mv-what").textContent = `${n} project${n > 1 ? "s" : ""} (${a.projects.join(", ")}; ${size}) to ${a.folder}.${slow}`;
+      md.returnValue = "cancel";
+      md.addEventListener("close", () => done(md.returnValue), { once: true });
+      md.showModal();
+    });
+  const change = (call, ...args) => async () => {
+    try {
+      let s = await api(call, ...args);
+      if (s && s.ask) {
+        const mode = await askMove(s.ask);
+        if (mode !== "move" && mode !== "copy") return;
+        setStatus(`${mode === "move" ? "Moving" : "Copying"} the projects to ${s.ask.folder}…`);
+        s = await api("set_projects_dir", s.ask.folder, mode);
+        setStatus(`Projects ${mode === "move" ? "moved" : "copied"} to ${s.projects_dir}${s.notes.length ? ` (${s.notes.join("; ")})` : ""}`);
+      }
+      if (s) showSettings(s);
+      if (s && s.file) await openFile(s.file); // the project open went too
+    } catch (err) {
+      setStatus("");
+      $("st-warning").textContent = err.message;
+      $("st-warning").hidden = false;
+    }
+  };
+  $("st-change").onclick = change("choose_projects_dir");
+  $("st-default").onclick = change("set_projects_dir", null);
+  for (const d of [np, sd, $("move-dialog")]) d.addEventListener("click", (e) => e.target === d && d.close()); // the dimmed backdrop
+}
+
 // --- wiring ---
 window.addEventListener("pywebviewready", async () => {
   state.info = await api("info");
@@ -2613,6 +2705,7 @@ window.addEventListener("pywebviewready", async () => {
     if (state.stage) loadPreview();
   };
   $("open").onclick = async () => {
+    if (!leaveOk()) return;
     try {
       await openFile(await api("choose_file"));
     } catch (e) {
@@ -2620,6 +2713,7 @@ window.addEventListener("pywebviewready", async () => {
     }
   };
   $("show-all").onclick = showAll;
+  wireProjects();
   for (const b of document.querySelectorAll("#steps .step")) b.onclick = () => setStep(+b.dataset.step);
   // the app's name, version, links and the About box
   const app = state.info.app || {};
@@ -2664,7 +2758,6 @@ window.addEventListener("pywebviewready", async () => {
     recolour();
   };
   $("save").onclick = saveFile;
-  $("save-as").onclick = saveAs;
   $("new-stage").onclick = newStage;
   $("loc-apply").onclick = applyAndSave;
   for (const id of ["loc-name", "loc-desc", "author-name", "author-email", "author-url"]) {

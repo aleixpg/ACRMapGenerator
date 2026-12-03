@@ -38,7 +38,7 @@ class Provider(Protocol):
         ...
 
     def fetch(self, area: Area, out_dir: Path) -> Path:
-        """Download into out_dir (data/<area>/<kind>/) and return the written file."""
+        """Download into out_dir (<stage>/build/<kind>/) and return the written file."""
         ...
 
 

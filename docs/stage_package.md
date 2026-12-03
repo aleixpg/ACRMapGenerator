@@ -143,6 +143,6 @@ PNG, transparent background. **(TBD)** pixel sizes and style from stock `MapSmal
 
 - Never put OSM-derived geometry into a package (manifest `osm_derived: true`). Use the LiDAR
   centreline for the spline and road.
-- `attribution` is copied from `data/<stage>/manifest.json`.
+- `attribution` is copied from `<stage>/build/manifest.json`.
 - v1 output: `road` is null and the road is built into the terrain tiles (`road_<surface>`, `verge`).
   Tiles are 1024 m. Normals of shared edge vertices are merged across tiles, so there are no shading seams.

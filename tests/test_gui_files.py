@@ -47,7 +47,7 @@ def test_closing_asks_only_while_building_or_unsaved(monkeypatch, tmp_path):
     from acr_map_generator.core import stage as stage_mod
     from acr_map_generator.gui import app
 
-    monkeypatch.setattr(stage_mod, "LOCATIONS_DIR", tmp_path)  # no pacenotes left unsaved there
+    monkeypatch.setattr(stage_mod, "PROJECTS_DIR", tmp_path)  # no pacenotes left unsaved there
 
     asked = []
     monkeypatch.setattr(app, "ask", lambda title, text: asked.append(text) or False)

@@ -264,6 +264,20 @@ aside > section { flex: none; }
 .about dt { color: var(--muted); }
 .about dd { margin: 0; }
 .about .small { font-size: 11px; }
+/* New project, Settings */
+.small-dialog { border: 1px solid var(--line); border-radius: 10px; padding: 0; background: var(--panel);
+  color: var(--text); width: min(460px, 90vw); box-shadow: 0 10px 40px rgba(0,0,0,.4); }
+.small-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.small-dialog form { padding: 18px 22px; } /* the dialog itself unpadded: a click on it is a click on the backdrop */
+.small-dialog h2 { margin: 0 0 6px; font-size: 16px; }
+.small-dialog label { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 13px; }
+.small-dialog input:not([size]) { flex: 1; }
+.small-dialog .small { font-size: 11px; }
+.small-dialog .error { color: var(--error); }
+.small-dialog .warning { color: var(--warn); }
+.small-dialog code { word-break: break-all; }
+.small-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+#file-warnings { color: var(--warn); font-size: 12px; margin: 4px 0; }
 
 /* the top line: the steps, and the app at the right */
 #topbar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--bg);

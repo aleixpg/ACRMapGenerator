@@ -26,7 +26,7 @@ src/acr_map_generator/
     trace.py       route files (GPX / KML / KMZ / GeoJSON): stage lines and placemark names (import-route)
     placement.py   timing and surface points on a centreline (metres along it), with checks
     registry.py    data kinds, Provider protocol, provider selection
-    manifest.py    data/<stage>/manifest.json: layers, licences, attribution, step fingerprints
+    manifest.py    <stage>/build/manifest.json: layers, licences, attribution, step fingerprints
     raster.py      bilinear DTM sampling, LayeredRaster, load_terrain()
   sources/<kind>/<provider>.py   one module per data provider, self-registering
     terrain/ign_lidarhd.py       IGN LiDAR HD MNT via Géoplateforme WMS-R
@@ -64,13 +64,11 @@ src/acr_map_generator/
                    files.py serves a Stage IR's files to the page's 3D view (127.0.0.1, registered folders only)
   preview.py       hillshade preview PNG
   codriver.py      the game's co-driver voice for the app's 3D drive: found in the user's own install, extracted by
-                   tools/codriver-voice into data/codriver/voiceNN/ (git-ignored; nothing of the game in the repo)
+                   tools/codriver-voice into codriver/voiceNN/ in the app data folder (nothing of the game in the repo)
 scripts/blender_view_package.py   Blender viewer (runs inside Blender)
 tools/codriver-voice/   .NET tool (Fmod5Sharp): the pacenote FMOD bank -> .ogg per voice
-locations/         your locations and stages (git-ignored; _template.toml, LICENSE and README tracked)
-examples/          shared locations: route files and stage files (CC BY-SA 4.0), laid out as in locations/
-out/               results (git-ignored): out/<location>/stage_ir/<IR id>/, the Stage IRs for the builder
-data/              the cache (git-ignored): data/<stage>/, downloads and what is computed from them
+locations/         the stage template and the stage files' licence (0.2.0 work found here is moved into projects)
+examples/          shared projects: route files and stage files (CC BY-SA 4.0), laid out as projects (docs/projects.md)
 tests/             offline tests on synthetic data
 builder/           IR -> ACR stage mod builder (ACR Extra Stages fork, git subtree; own docs in builder/docs/)
 ```
@@ -108,9 +106,9 @@ files fit the same model:
 
 ## Stage files
 
-`locations/<location>/<stage>.toml`, schema `acrmg/stage` version 1, described in [stage-format.md](stage-format.md);
-the stage id is `<location>_<stage>`, and the folder's `location.toml` holds `[location]`
-([locations/README.md](../locations/README.md)). The models in `core/stage.py` are the single source of truth; its
+`<project>/<stage>/<stage>.toml`, schema `acrmg/stage` version 1, described in [stage-format.md](stage-format.md);
+the stage id is `<project>_<stage>`, and the project file `<project>.acrmg` holds `[location]`
+([projects.md](projects.md)). The models in `core/stage.py` are the single source of truth; its
 `stage_files()`, `stage_path()` and `stage_file_for()` are the only places that know the layout. Start from a route
 file with `import-route --all <file>` ([route-import.md](route-import.md)) or from `locations/_template.toml`
 (`new <id>`).
