@@ -20,7 +20,7 @@ name = ""
 code = "SS2"                 # stage code, e.g. "SS1"
 
 [source]
-file = "la_fauge.acrmg.kml"
+file = "la_fauge.acrmg"
 line = "SS2"
 imported = 2026-12-01
 note = "Route hint only: geometry comes from OSM and LiDAR."

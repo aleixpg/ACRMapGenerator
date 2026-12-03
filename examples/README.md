@@ -1,8 +1,7 @@
 # Examples
 
 Each example is a project, laid out as the app keeps one ([docs/projects.md](../docs/projects.md)): its project file
-`<location>.acrmg`, its route file `<location>.acrmg.kml`, and one folder per stage with the stage file and what
-belongs to it.
+`<location>.acrmg`, and one folder per stage with its route file, its stage file and what belongs to it.
 
 | Example | |
 |---|---|

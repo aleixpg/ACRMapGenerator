@@ -29,7 +29,7 @@ Values ACR shows in the menu are measured at build time from the LiDAR road, not
 
 ## Example: route file to stage file
 
-The route file [`examples/la_fauge/la_fauge.acrmg.kml`](../examples/la_fauge/la_fauge.acrmg.kml) has one folder per stage: its name
+The route file [`examples/la_fauge/la_fauge.kml`](../examples/la_fauge/la_fauge.kml) has one folder per stage: its name
 is the stage code and its description the place (the menu name), the line in it is just `route`, the placemarks need no stage code, and a `sideRoads` folder holds the
 side roads (shortened):
 
@@ -86,7 +86,7 @@ title = "SS1 Maurines"             # import: code and place
 code = "SS1"                       # import: first word of the folder name
 
 [source]                           # import
-file = "la_fauge.acrmg.kml"
+file = "la_fauge.acrmg"
 line = "SS1"
 imported = 2026-12-01
 author = "Yi donghoon"              # import: the KML's atom:author (with author_email, author_url)

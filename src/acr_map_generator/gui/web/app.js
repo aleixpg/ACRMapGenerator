@@ -594,7 +594,7 @@ function stageColor(o) {
 // the stage's colour in the tree: a swatch, or (one colour per stage) a picker that saves into the file
 function stageSwatch(o) {
   if (view.oneColour) return el("span", { className: "lineicon", style: `background:${stageColor(o)}` });
-  const pick = el("input", { type: "color", className: "stage-colour", value: stageColor(o), title: "The stage's line colour (saved into the KML)" });
+  const pick = el("input", { type: "color", className: "stage-colour", value: stageColor(o), title: "The stage's line colour (saved into the project)" });
   pick.onclick = (e) => e.stopPropagation();
   pick.onchange = async () => {
     try {
@@ -943,8 +943,9 @@ function drawOverview() {
 
 // edits waiting to be saved: a stage's, or the location's
 function anyEdits() {
-  // edits, or a route file opened that is not the project's own yet: Save makes <location>/<location>.acrmg.kml
-  return state.outlines.some((x) => x.edited) || !!(state.file && (state.file.location_edited || !state.file.saved));
+  // edits, a route file opened that is not the project yet (Save writes it into the project), pacenotes not saved
+  const f = state.file;
+  return state.outlines.some((x) => x.edited) || !!(f && (f.location_edited || !f.saved || (f.pacenotes_unsaved || []).length));
 }
 
 // the location panel: the KML document's name and description
@@ -2065,7 +2066,8 @@ async function afterSave(r, what) {
   const o = id && state.outlines.find((x) => x.stage_id === id);
   if (o) await selectStage(o);
   map.setView(view.center, view.zoom, { animate: false });
-  setStatus(`${what} ${r.path}` + (r.from ? " (the file opened stays as it was; the app now works on this copy)" : ""));
+  const notesSaved = (r.pacenotes || []).length ? ` · pacenotes of ${r.pacenotes.join(", ")} saved (Update in step 2 puts them in the Stage IR)` : "";
+  setStatus(`${what} ${r.path || state.file.project || ""}` + (r.from ? " (the file opened stays as it was; the app now works on the project)" : "") + notesSaved);
 }
 
 async function saveFile() {

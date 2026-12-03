@@ -23,7 +23,7 @@ from pathlib import Path
 
 from .surfaces import SURFACE_NAMES
 
-FORMATS = {".gpx": "gpx", ".kml": "kml", ".kmz": "kmz", ".geojson": "geojson", ".json": "geojson"}
+FORMATS = {".gpx": "gpx", ".kml": "kml", ".kmz": "kmz", ".geojson": "geojson", ".json": "geojson", ".acrmg": "acrmg"}
 MAX_BYTES = 64 * 1024 * 1024  # larger files (or KMZ members) are refused
 JOIN_M = 50.0  # lines whose ends are this close are joined into one trace
 SIDE_ROADS_FOLDER = "sideroads"  # a stage's sub-folder of side roads (matched by _fold)
@@ -87,6 +87,7 @@ class TraceFile:
     side_roads: list[TraceLine] = field(default_factory=list)  # lines in sideRoads folders; folder = the stage's
     folders: set[str] = field(default_factory=set)  # every KML folder path, empty ones too
     side_zones: list[SideZone] = field(default_factory=list)  # polygons in sideRoads folders
+    meta: dict = field(default_factory=dict)  # a project (format "acrmg"): description, author, colors (by code)
 
 
 @dataclass
@@ -297,6 +298,10 @@ def read_trace(path: str | Path) -> TraceFile:
     fmt = FORMATS.get(path.suffix.lower())
     if fmt is None:
         raise TraceError(f"{path.name}: unknown format; supported: {', '.join(sorted(FORMATS))}")
+    if fmt == "acrmg":  # a project: its stages' route files (core/route_store.py)
+        from .route_store import read_project
+
+        return read_project(path)
     if path.stat().st_size > MAX_BYTES:
         raise TraceError(f"{path.name}: larger than {MAX_BYTES // 2**20} MB")
     data = path.read_bytes()

@@ -5,11 +5,11 @@ A project is one location, a folder named after its id (core/paths.py says where
     la_fauge/
       la_fauge.acrmg          the project file: the menu location ([location]: id, name, country), [author],
                               app_version (the app that saved it last)
-      la_fauge.acrmg.kml      the route file the app saves
       .manifest.json          records the app keeps for the whole project
       _draw/                  OSM roads fetched for drawing lines (step 1)
       ss2/                    a stage: stage id "<location>_<stage folder>", la_fauge_ss2
         ss2.toml              the stage file; files that belong to it start with its name (ss2.pacenotes.json)
+        ss2.route.geojson     its route as drawn and refined in the app: line, marks, side roads (core/route_store.py)
         build/                what the build fetches and computes (manifest.json, terrain/, imagery/, ...)
         stage_ir/<IR id>/     the Stage IR, for the builder
  A stage is a route (waypoints along named roads, from where the road begins to where it ends),
@@ -675,28 +675,18 @@ def project_warnings(folder: Path) -> list[str]:
     return out
 
 
-def _empty_route_file(path: Path, name: str) -> None:
-    from xml.sax.saxutils import escape
-
-    path.write_text(
-        '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n'
-        f"<Document><name>{escape(name)}</name></Document>\n</kml>\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-
-
 def project_route_file(folder: Path) -> Path:
-    """The project's route file (<project>/<project>.acrmg.kml), made empty when there is none yet."""
-    f = folder / f"{folder.name}.acrmg.kml"
-    if not f.exists() and not f.with_suffix(".kmz").exists():
-        _empty_route_file(f, (read_location(folder) or {}).get("name") or folder.name)
-    return f if f.exists() else f.with_suffix(".kmz")
+    """What the app opens for a project: its project file, its route in its stages' route files (one from before
+    0.4.0, <project>.acrmg.kml, moved into them first: core/route_store.migrate_kml)."""
+    from .route_store import migrate_kml
+
+    migrate_kml(folder)
+    return location_file(folder)
 
 
 def new_project(name: str, country: str, parent: Path | None = None) -> Path:
     """A new, empty project <parent>/<id>/ (parent: the projects folder by default; one elsewhere is remembered):
-    its project file and an empty route file. Returns the project folder."""
+    its project file. Returns the project folder."""
     from ..process.route_import import slug
 
     pid = slug(name)
@@ -714,7 +704,6 @@ def new_project(name: str, country: str, parent: Path | None = None) -> Path:
     location_file(folder).write_text(
         location_text({"id": pid, "name": name.strip(), "country": country}), encoding="utf-8", newline="\n"
     )
-    _empty_route_file(folder / f"{pid}.acrmg.kml", name.strip())
     if folder.parent.resolve() != PROJECTS_DIR.resolve():
         paths.remember_project(folder)
     return folder

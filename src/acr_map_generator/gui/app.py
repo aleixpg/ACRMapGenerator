@@ -1,5 +1,5 @@
-"""The GUI window: `acr-map-generator-gui [route file | location folder]` (a folder: the route file in it, its saved
-copy <name>.acrmg.kml first). ACRMG_GUI_DEBUG=1 opens the web inspector."""
+"""The GUI window: `acr-map-generator-gui [project | route file]` (a project: its folder or its .acrmg; another
+folder: the route file in it). ACRMG_GUI_DEBUG=1 opens the web inspector."""
 
 from __future__ import annotations
 
@@ -12,8 +12,11 @@ ICON = Path(__file__).parent / "icon.ico"  # from assets/icon/acrmg.svg (16-24 p
 
 
 def initial_file(arg: str) -> str | None:
-    """The file to open at start: a route file as given, or for a folder (a location's) the route file in it."""
-    if not Path(arg).is_dir():
+    """The file to open at start: a project (its folder or its .acrmg) or a route file as given, or for another
+    folder the route file in it."""
+    from ..core.stage import is_project
+
+    if not Path(arg).is_dir() or is_project(Path(arg)):
         return arg
     from ..session import route_file_in
 
@@ -71,11 +74,11 @@ def confirm_close(api) -> bool:
             " goes on from there."
         )
     if edited:
-        lines.append(f"Edits not saved to the route file: {', '.join(session.edited)}.")
+        lines.append(f"Edits not saved to the project: {', '.join(session.edited)}.")
     if notes:
         lines.append(
             f"Pacenotes not saved: {', '.join(notes)}. They are kept in a temporary file and show again next time;"
-            " Save in step 3 keeps them; Update in step 2 puts the saved ones in the Stage IR."
+            " Save keeps them; Update in step 2 puts the saved ones in the Stage IR."
         )
     lines.append("Close anyway?")
     return ask("ACR Map Generator", "\n\n".join(lines))

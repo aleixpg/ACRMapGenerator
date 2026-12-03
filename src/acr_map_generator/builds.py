@@ -1099,6 +1099,25 @@ def load_pacenote_version(stage_id: str, name: str) -> Path:
     return out
 
 
+def save_pacenote_drafts(stage_ids: list[str]) -> list[str]:
+    """The app's Save, for the pacenotes: each of these stages' edits not saved yet (a draft) put in use, over the
+    named version in use when there is one (as Save as with its name), else in use only. Returns the stage ids."""
+    from .core.stage import pacenotes_draft_path, stage_exists
+
+    done = []
+    for sid in stage_ids:
+        if not stage_exists(sid) or not pacenotes_draft_path(sid).exists():
+            continue
+        name = pacenote_based_on(sid)
+        if name:
+            save_pacenotes(sid, name)
+        else:
+            set_pacenote_edits(sid, pacenote_draft(sid) or [])
+            discard_pacenote_draft(sid)
+        done.append(sid)
+    return done
+
+
 def unsaved_pacenotes() -> list[str]:
     """The stages with pacenote edits not saved (a draft)."""
     from .core.stage import stage_files

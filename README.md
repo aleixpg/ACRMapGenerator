@@ -56,15 +56,16 @@ your user folder; outside the source tree, so they stay yours): [docs/projects.m
 
 ### The app
 
-A window instead of the command line (work in progress): `uv run --extra gui acr-map-generator-gui [rally.kml]`.
+A window instead of the command line (work in progress): `uv run --extra gui acr-map-generator-gui [project]`.
 It works on a project, all the stages of a location, in three steps (to try it: the project `examples/la_fauge/`, three
 stages in France, see [examples/](examples/README.md)):
 
 1. **Route.** Make a new project and draw its stages on the map (clicks joined along the roads), or import a route
    file (KML, KMZ, GPX, GeoJSON) as a new project, or open one. Set start, splits, finish, stop, surface changes and
-   side roads over OpenStreetMap or IGN aerial imagery. Save writes the route file and the stage files into the
-   project; an imported file is only read.
-   Export KML writes a clean map to share (each stage's centre line with its start, finish and stop).
+   side roads over OpenStreetMap or IGN aerial imagery. Save (Ctrl+S) writes each stage's route into the project
+   (`<stage>/<stage>.route.geojson`) with the pacenotes changed in step 3; an imported file is only read.
+   Export KML writes all the location's stages (lines and placemarks, no side roads) as one KML to share (Google Earth, My Maps); Import makes a project
+   of it again.
 2. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
    The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
    elevation profile. The centre line can be drawn by hand over them, and the surface tags moved along it.
@@ -136,7 +137,7 @@ Everything about a location is in its project folder ([docs/projects.md](docs/pr
 
 | Path | What | |
 |---|---|---|
-| `<location>.acrmg`, `<location>.acrmg.kml`, `<stage>/<stage>.toml` | **what you make**: the project file, the route file, a stage file per stage, its pacenote edits | small; keep it, share it |
+| `<location>.acrmg`, `<stage>/<stage>.route.geojson`, `<stage>/<stage>.toml` | **what you make**: the project file, each stage's route, its stage file, its pacenote edits | small; keep it, share it |
 | `<stage>/stage_ir/<IR id>/` | **the results**: each stage's **Stage IR** for the builder (`stage.json`, `collision.glb`, `render/`) | about 60 MB a stage; the build makes it again |
 | `<stage>/build/` | **the cache**: what the build downloads and computes on the way | hundreds of MB a stage; can be deleted, at the cost of downloading again |
 
@@ -214,5 +215,5 @@ Your support helps keep this project alive. Sponsorships are greatly appreciated
 
 - Code and docs: MIT OR Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
 - `builder/`: ACR Extra Stages (cherrymcgerry), MIT OR Apache-2.0, under its own licence files in `builder/`.
-- Stage definitions (`locations/`, `examples/`): [CC BY-SA 4.0](locations/LICENSE).
+- Stage definitions (project files, stage files and routes, `examples/`): [CC BY-SA 4.0](locations/LICENSE).
 - Stages built with this tool also carry their source data licences. See [docs/licensing.md](docs/licensing.md).

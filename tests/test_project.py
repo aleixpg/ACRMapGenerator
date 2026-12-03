@@ -269,7 +269,7 @@ def test_a_new_project_opens_empty_and_takes_a_stage(tmp_path):
     assert info["stages"] == [] and info["location"]["id"] == "ardeche" and info["warnings"] == []
     raw = tomllib.loads((p / "ardeche.acrmg").read_text(encoding="utf-8"))
     assert raw["location"] == {"id": "ardeche", "name": "Ardèche", "country": "FR"}
-    assert info["file"] == str(p / "ardeche.acrmg.kml") and info["saved"]
+    assert info["file"] == str(p / "ardeche.acrmg") and info["saved"]
     assert "error" in api.new_project("Ardeche", "FR")  # the same id
     assert "error" in api.new_project("x", "France")
 
@@ -277,10 +277,10 @@ def test_a_new_project_opens_empty_and_takes_a_stage(tmp_path):
 def test_opening_a_project_file_or_folder(tmp_path):
     from acr_map_generator.gui.api import Api
 
-    p = make_project(tmp_path / "usb" / "x")  # no route file yet: an empty one is made
+    p = make_project(tmp_path / "usb" / "x")  # no stage yet
     for given in (p / "x.acrmg", p):
         info = Api().open_file(str(given))
-        assert info["file"] == str(p / "x.acrmg.kml") and info["stages"] == []
+        assert info["file"] == str(p / "x.acrmg") and info["stages"] == []
     assert p in paths.remembered_projects()  # outside the projects folder: remembered
     assert "error" in Api().open_file(str(tmp_path / "usb"))  # not a project
 

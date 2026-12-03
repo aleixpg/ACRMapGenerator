@@ -285,7 +285,7 @@ function renderStart(v) {
   };
   if (s.off_road) kids.push(el("div", { className: "error", textContent: `The start placemark is off the road: ${s.off_road}` }));
   if (s.pending) {
-    kids.push(el("div", { className: "notice", textContent: "The start placemark has moved since the last build: Build again to use it (Save keeps it in the KML)." }));
+    kids.push(el("div", { className: "notice", textContent: "The start placemark has moved since the last build: Build again to use it (Save keeps it in the project)." }));
   }
   kids.push(where(req, `${s.requested_given ? "Start placemark" : "No start placemark: from"} at ${km(req.m / 1000)}:`));
   kids.push(el("ul", { className: "checks" }, ...checkText(s.check, r)));
@@ -316,7 +316,7 @@ function renderStart(v) {
 // a button that moves the stage's start placemark to p (a start that is also a surface change leaves the surface
 // where it was); the stage file follows on the next build
 function startHere(p, text) {
-  const b = el("button", { className: "start-here", textContent: text, title: "Moves the start placemark (saved into the KML with Save); Build again to use it" });
+  const b = el("button", { className: "start-here", textContent: text, title: "Moves the start placemark (saved into the project with Save); Build again to use it" });
   b.onclick = () => moveStart(state.stage, p);
   return el("div", {}, b);
 }
@@ -345,8 +345,8 @@ async function moveStart(o, p) {
 
 // the stage's placemarks as drawn: all of them before a build; after, the surfaces (the timing shows on the centre
 // line). After a build (line given: the built centre line) a surface tag can be moved along the road (dragged, it
-// goes to the nearest point of the line) or removed (right-click), as in step 1: into the route (Save writes the
-// KML) and the stage file on the next Update
+// goes to the nearest point of the line) or removed (right-click), as in step 1: into the route (Save writes it
+// into the project) and the stage file on the next Update
 function drawRouteMarks(o, surfacesOnly, line = null) {
   o.marks.forEach((m, i) => {
     if (surfacesOnly && !m.surface) return;
@@ -387,7 +387,7 @@ async function changeSurfaceMark(o, i, p) {
     state.preview = null;
     await refreshStates();
     if (state.stage === o) await loadBuilt(o, false);
-    setStatus(`${shown(o)}: ${m.surface} ${p ? `moved to ${km(p.m / 1000)}` : "tag removed"} · Save keeps it in the KML; Update uses it`);
+    setStatus(`${shown(o)}: ${m.surface} ${p ? `moved to ${km(p.m / 1000)}` : "tag removed"} · Save keeps it in the project; Update uses it`);
   } catch (e) {
     reportError(e.message);
   }
@@ -804,7 +804,7 @@ async function useBuiltLine(o) {
     const r = await api("use_built_line", o.label);
     if (r.changed) {
       await refreshOutline(o);
-      setStatus(`${shown(o)}: the route's line is now the built centre line (${r.points} points) · Save writes it into the KML`);
+      setStatus(`${shown(o)}: the route's line is now the built centre line (${r.points} points) · Save writes it into the project`);
     }
   } catch (e) {
     reportError(e.message);

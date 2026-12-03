@@ -24,6 +24,7 @@ src/acr_map_generator/
     area.py        Area: WGS84 bbox -> projected grid
     stage.py       stage file schema (pydantic), load/validate/new
     trace.py       route files (GPX / KML / KMZ / GeoJSON): stage lines and placemark names (import-route)
+    route_store.py a project's route: one <stage>/<stage>.route.geojson per stage, read as a route file
     placement.py   timing and surface points on a centreline (metres along it), with checks
     registry.py    data kinds, Provider protocol, provider selection
     manifest.py    <stage>/build/manifest.json: layers, licences, attribution, step fingerprints
@@ -55,7 +56,7 @@ src/acr_map_generator/
   pipeline.py      ordered build steps with fingerprints (the API for the CLI and a future web UI)
   builds.py        the GUI's builds: BuildJob (pipeline.build in a background thread, progress, cancel) and
                    built_view (LiDAR centre line, width, grade, timing, where the start goes)
-  session.py       a route file being turned into stage files (stages, outlines, per-stage preview data, write),
+  session.py       a project (or a route file being imported) turned into stage files (stages, outlines, per-stage preview data, write),
                    shared by the CLI and the GUI; analyses and OSM roads cached per stage
   cli.py           command line
   gui/             desktop GUI (optional extra `gui`): app.py opens a pywebview window on web/index.html,
