@@ -147,7 +147,7 @@ function renderBuilt(v, fit) {
 }
 
 // step 2 lists the build's own steps; the data steps (fetched in step 1) are one row, "data"
-const FETCH_STEPS = ["terrain", "roads", "reach", "side_candidates", "canopy", "junctions", "corridor", "pointcloud", "vista", "imagery"];
+const FETCH_STEPS = ["terrain", "roads", "route", "reach", "side_candidates", "canopy", "junctions", "corridor", "pointcloud", "vista", "imagery", "centreline"];
 function buildRows(rows) {
   const data = rows.filter((r) => FETCH_STEPS.includes(r.step) && r.state !== "n/a");
   const ok = data.every((r) => r.state === "ok");
@@ -155,7 +155,7 @@ function buildRows(rows) {
     step: "data",
     state: ok ? "ok" : data.every((r) => r.state === "missing") ? "missing" : "stale",
     reason: ok ? "" : "to fetch (step 1; Update fetches it too)",
-    doc: "The stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery): its steps are listed in step 1, Fetch gets it",
+    doc: "The stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and the centre line measured on it: its steps are listed in step 1, Fetch makes them",
   };
   return [head, ...rows.filter((r) => !FETCH_STEPS.includes(r.step))];
 }
@@ -723,6 +723,10 @@ async function pollBuild() {
     await refreshStates();
     refreshFetch();
     for (const k of Object.keys(lidarCache)) delete lidarCache[k]; // remade by the build
+    if (state.stepNo === 1) {
+      fillAllLidar();
+      loadFetchChecks();
+    }
     build.sf = build.pc = build.hs = build.cv = null;
     if (state.stepNo === 2 && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
   }
@@ -819,8 +823,7 @@ function renderIr(ir) {
   box.replaceChildren(...rows);
 }
 
-function drawIr(ir) {
-  const g = build.layer;
+function drawIr(ir, g = build.layer) {
   // surfaces under the road
   for (const s of ir.surfaces) {
     if (s.coords.length > 1) {
@@ -968,6 +971,15 @@ function renderChecks(v) {
   );
   const kids = [head];
   if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road (the two ends too: the line then starts or ends there), drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are the ones moved. The line is the road: Save keeps it, Update builds the stage from it." }));
+  kids.push(...checkItems(v, true));
+  box.replaceChildren(...kids);
+  $("pin-edit").onclick = () => togglePins();
+}
+
+// the LiDAR suggestion's stretches and the stretches to check (the centre line step's), each shown on the map on a
+// click; `use`: with a Use button on each suggestion (step 2, where the line is refined)
+function checkItems(v, use) {
+  const kids = [];
   if (v.suggested && v.suggested.length) {
     kids.push(el("div", { className: "muted", textContent: "Where the LiDAR suggestion (blue dashed) differs from the line: check it against the aerial or the terrain view, and use it if it is right." }));
     kids.push(
@@ -975,19 +987,21 @@ function renderChecks(v) {
         "ol",
         { className: "list checks-list" },
         ...v.suggested.map((g) => {
-          const use = el("button", { className: "use", textContent: "Use", title: "Make this stretch of the line follow the LiDAR suggestion (L edits it further; Save keeps it)" });
-          use.onclick = (e) => {
-            e.stopPropagation();
-            useSuggestion(g.points);
-          };
           const li = el(
             "li",
             { className: "where check-suggest", title: "Show on the map" },
             el("span", { className: "km", textContent: `${(g.from_m / 1000).toFixed(2)}` }),
             el("span", { className: "tag", textContent: "LiDAR" }),
-            el("span", { textContent: `up to ${g.max_m} m beside the line, ${Math.round(g.to_m - g.from_m)} m long` }),
-            use
+            el("span", { textContent: `up to ${g.max_m} m beside the line, ${Math.round(g.to_m - g.from_m)} m long` })
           );
+          if (use) {
+            const b = el("button", { className: "use", textContent: "Use", title: "Make this stretch of the line follow the LiDAR suggestion (L edits it further; Save keeps it)" });
+            b.onclick = (e) => {
+              e.stopPropagation();
+              useSuggestion(g.points);
+            };
+            li.append(b);
+          }
           li.onclick = () => showCheck({ coords: g.points });
           return li;
         })
@@ -1014,8 +1028,7 @@ function renderChecks(v) {
       )
     );
   } else kids.push(el("div", { className: "muted", textContent: "Nothing to check: the line stays with the road everywhere." }));
-  box.replaceChildren(...kids);
-  $("pin-edit").onclick = () => togglePins();
+  return kids;
 }
 
 build.hl = L.layerGroup(); // the check shown: stays until another one is (or the stage changes)

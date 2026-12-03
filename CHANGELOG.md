@@ -9,10 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Fetch (step 1): gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery), on
-  for a stage with no data yet or whose line moved more than 10 m from where its data was fetched; those stretches
-  show as red dashes on the map, the stage in the tree as ○ (none) or ◐ (to update). Fetch all does every stage that
-  needs it. Edits are saved first.
+- Fetch (step 1): gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and
+  measures the line on it (the centre line step: the LiDAR suggestion and the stretches to check, listed in step 1).
+  On for a stage with no data yet or whose line changed: the data is downloaded again only where the line moved more
+  than 10 m from where it was fetched (red dashes on the map); the stage shows in the tree as ○ (none) or ◐ (to
+  update). Fetch all does every stage that needs it. Edits are saved first.
+- Step 1's map views are step 2's (Map, Terrain, Canopy, Stage IR, Surface, Point cloud, 3D), each on once the stage
+  has what it shows: Fetch for the LiDAR pictures, Build for the road surface and the Stage IR.
 
 ### Changed
 

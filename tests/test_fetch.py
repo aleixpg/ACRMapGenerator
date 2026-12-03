@@ -24,6 +24,7 @@ def test_fetch_view_none_then_current_then_the_stretch_moved(example_location, m
     v = builds.fetch_view("x_t", line)
     assert (v["state"], v["missing"], v["todo"]) == ("current", [], [])
     assert [r["step"] for r in v["steps"]] == list(pipeline.FETCH_STEPS)
+    assert v["have"] == list(pipeline.FETCH_STEPS)  # what the views are made from
 
     # a stretch moved about 25 m (not saved yet): that stretch has no data
     moved = [(lon + (0.0003 if 100 <= i < 120 else 0.0), lat) for i, (lon, lat) in enumerate(line)]
@@ -32,10 +33,10 @@ def test_fetch_view_none_then_current_then_the_stretch_moved(example_location, m
     assert all(len(seg) > 1 for seg in v["missing"])
 
 
-def test_fetch_runs_the_download_steps_only():
+def test_fetch_runs_the_data_steps_and_the_centre_line_only():
     names = pipeline._closure(list(pipeline.FETCH_STEPS))
-    assert set(names) == set(pipeline.FETCH_STEPS)
-    assert not {"surface", "centreline", "stage_ir"} & set(names)
+    assert set(names) == set(pipeline.FETCH_STEPS) and "centreline" in names
+    assert not {"surface", "package", "stage_ir"} & set(names)
 
 
 def test_providers_load_once_for_every_thread(monkeypatch):

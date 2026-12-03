@@ -34,7 +34,7 @@
     <button id="open" class="primary" title="Open a project (its .acrmg file)">Open…</button>
     <button id="save" title="Save the edits (Ctrl+S) into the project (each stage's route file, &lt;stage&gt;.route.geojson); a route file opened from elsewhere stays as it was" disabled>Save</button>
     <span class="sep"></span>
-    <button id="fetch-stage" title="Fetch the selected stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery): only when there is none yet, or its line moved more than 10 m from where it was fetched (edits are saved first)" disabled>Fetch</button>
+    <button id="fetch-stage" title="Fetch the selected stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and measure the line on it (width, heights, the LiDAR suggestion and the stretches to check): when there is none yet, or the line changed (edits are saved first)" disabled>Fetch</button>
     <button id="fetch-all" title="Fetch the data of every stage that needs it, one after the other" disabled>Fetch all</button>
     <button id="fetch-cancel" title="Stop after the step that is running" hidden>Cancel</button>
   </div>
@@ -87,6 +87,9 @@
 
       <h4 title="The stage's data, fetched around its line (Fetch): what the build makes the road from">Data</h4>
       <ol id="fetch-steps" class="list steps"></ol>
+
+      <h4 title="What Fetch found measuring the line on the LiDAR (its centre line step): where the LiDAR suggests another line, and the stretches to look at; a click shows one on the map">Checks</h4>
+      <div id="fetch-checks"></div>
 
       <h4>Surfaces</h4>
       <div id="surface-source" class="muted"></div>
@@ -166,12 +169,14 @@
       </div>
     </div>
     <div id="legend" hidden></div>
-    <div id="route-views" class="view-switch" title="The built stage's LiDAR pictures under the route (also in the layers menu)">
+    <div id="route-views" class="view-switch" title="The stage's LiDAR pictures under the route, once fetched (also in the layers menu)">
       <button data-lidar="" class="on" title="The background map only">Map</button>
-      <button data-lidar="terrain" title="The LiDAR terrain along the route, shaded (built stages)">Terrain</button>
-      <button data-lidar="canopy" title="Vegetation along the route: canopy height (built stages)">Canopy</button>
-      <button data-lidar="surface" title="The road surface found from the point cloud (built stages)">Surface</button>
-      <button data-lidar="pointcloud" title="The point cloud's ground intensity: asphalt dark, gravel and grass light (built stages)">Point cloud</button>
+      <button data-lidar="terrain" title="The LiDAR terrain along the route, shaded">Terrain</button>
+      <button data-lidar="canopy" title="Vegetation along the route: canopy height">Canopy</button>
+      <button data-lidar="ir" title="The Stage IR the last build made, on the map: road edges, gates, timing">Stage IR</button>
+      <button data-lidar="surface" title="The road surface found from the point cloud">Surface</button>
+      <button data-lidar="pointcloud" title="The point cloud's ground intensity: asphalt dark, gravel and grass light">Point cloud</button>
+      <button data-lidar="3d" title="The Stage IR's terrain in 3D with the aerial imagery">3D</button>
     </div>
     <div id="mode-banner" hidden></div>
     <div id="view-switch" hidden>

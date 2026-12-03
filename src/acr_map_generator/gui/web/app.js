@@ -171,6 +171,7 @@ const LIDAR = {
   canopy: { title: "Vegetation (canopy height)", api: "canopy_view", opacity: 1 },
   pointcloud: { title: "Point cloud (ground intensity)", api: "pointcloud_view", opacity: 0.9 },
   surface: { title: "Road surface (from the point cloud)", api: "surface_view", opacity: 1 },
+  ir: { title: "Stage IR (the last build)", api: "ir_view", opacity: 1 },
 };
 const lidarLayers = Object.fromEntries(Object.keys(LIDAR).map((k) => [k, L.layerGroup()]));
 const lidarCache = {}; // "kind|label" -> the view (tiles)
@@ -192,27 +193,34 @@ async function fillLidar(kind) {
   }
   const v = lidarCache[key];
   if (state.stage !== o || !map.hasLayer(g)) return;
-  if (!v.exists) return setStatus(`${shown(o)}: no ${LIDAR[kind].title.toLowerCase()} yet. Build the stage first (step 2)`);
+  if (!v.exists) return setStatus(`${shown(o)}: no ${LIDAR[kind].title.toLowerCase()} yet. ${VIEW_BUILT.includes(kind) ? "Build the stage (step 2)" : "Fetch the stage"} first`);
+  if (kind === "ir") return drawIr(v, g);
   for (const t of v.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: LIDAR[kind].opacity, interactive: false, pane: "lidar" }).addTo(g);
 }
 function fillAllLidar() {
   for (const k of Object.keys(LIDAR)) if (map.hasLayer(lidarLayers[k])) fillLidar(k);
+  if (state.route3d && state.stepNo === 1) set3d(true); // the stage selected now
 }
 const layersControl = L.control
   .layers(bases, { "Surfaces from OSM": layers.osm, ...Object.fromEntries(Object.entries(LIDAR).map(([k, d]) => [d.title, lidarLayers[k]])) })
   .addTo(map);
 // the switch over the map (step 1): one LiDAR picture at a time, or none; the layers menu stays in step with it
+// and 3D, over the map like step 2's
 function setRouteView(kind) {
   for (const k of Object.keys(LIDAR)) {
     if (k === kind) lidarLayers[k].addTo(map);
     else map.removeLayer(lidarLayers[k]);
   }
+  const was = state.route3d;
+  state.route3d = kind === "3d";
+  if (state.route3d || was) set3d(state.route3d);
   syncRouteViews();
 }
 function syncRouteViews() {
   for (const b of document.querySelectorAll("#route-views button")) {
     const k = b.dataset.lidar;
-    b.classList.toggle("on", k ? map.hasLayer(lidarLayers[k]) : !Object.values(lidarLayers).some((g) => map.hasLayer(g)));
+    const on = k === "3d" ? state.route3d : k ? map.hasLayer(lidarLayers[k]) : !state.route3d && !Object.values(lidarLayers).some((g) => map.hasLayer(g));
+    b.classList.toggle("on", !!on);
   }
 }
 for (const b of document.querySelectorAll("#route-views button")) b.onclick = () => setRouteView(b.dataset.lidar);
@@ -961,12 +969,46 @@ async function refreshFetch(tries = 3) {
   renderFetchSteps();
 }
 // the selected stage's data steps (step 1), live while a fetch runs
-function renderFetchSteps() {
+// step 1's views: each once the stage has what it is made from (Fetch; the road surface and the Stage IR: Build)
+const VIEW_NEEDS = { terrain: "corridor", canopy: "canopy", pointcloud: "pointcloud", surface: "surface", ir: "stage_ir", "3d": "stage_ir" };
+const VIEW_BUILT = ["surface", "ir", "3d"];
+function updateRouteViews() {
   const o = state.stage;
+  const f = o && state.fetch[o.label];
+  for (const b of document.querySelectorAll("#route-views button")) {
+    const k = b.dataset.lidar;
+    if (!k) continue;
+    const ok = !!(f && (f.have || []).includes(VIEW_NEEDS[k]));
+    b.disabled = !ok;
+    b.title = b.title.replace(/ \((Fetch|Build) first\)$/, "") + (ok ? "" : VIEW_BUILT.includes(k) ? " (Build first)" : " (Fetch first)");
+    if (!ok && (k === "3d" ? state.route3d : map.hasLayer(lidarLayers[k]))) setRouteView("");
+  }
+}
+function renderFetchSteps() {
+  updateRouteViews();
+  const o = state.stage;
+  if (!o) $("fetch-checks").replaceChildren();
   const f = o && state.fetch[o.label];
   if (f && f.error) return $("fetch-steps").replaceChildren(el("li", { className: "error", textContent: f.error }));
   if (!f || !f.steps) return $("fetch-steps").replaceChildren(el("li", { className: "muted", textContent: o ? "…" : "" }));
   renderSteps(f.steps, $("fetch-steps"), o.stage_id);
+}
+// the selected stage's checks (step 1): the LiDAR suggestion and the stretches to look at, from its last Fetch
+async function loadFetchChecks() {
+  const o = state.stage;
+  const box = $("fetch-checks");
+  build.hl.clearLayers();
+  if (!o) return box.replaceChildren();
+  try {
+    const v = await api("built_view", o.label, state.opts);
+    if (state.stage !== o || state.stepNo !== 1) return;
+    if (!v.built) return box.replaceChildren(el("div", { className: "muted", textContent: "Fetch measures the line on the LiDAR: its checks are listed here." }));
+    const kids = checkItems(v, false);
+    if (lineNow(v)) kids.unshift(el("div", { className: "muted", textContent: "From the line as it was at the last Fetch: Fetch again for the line now." }));
+    box.replaceChildren(...kids);
+  } catch (e) {
+    box.replaceChildren(el("div", { className: "error", textContent: e.message }));
+  }
 }
 function fetchNeed(label) {
   const f = state.fetch[label];
@@ -1193,6 +1235,7 @@ async function selectStage(o, keepView = false) {
   drawStageMarks();
   if (!keepView) map.fitBounds(L.latLngBounds(o.trace.map(ll)).pad(0.08));
   fillAllLidar();
+  loadFetchChecks();
   await loadPreview();
 }
 
@@ -2709,6 +2752,7 @@ function setStep(n) {
   }
   const before = state.stepNo || 1;
   if (before === n) return;
+  if (before === 1 && state.route3d) set3d(false); // step 1's 3D view stays chosen for when it comes back
   if (before === 2) build.leave();
   if (before === 3) notes.leave();
   state.stepNo = n;
@@ -2724,6 +2768,7 @@ function setStep(n) {
   if (n === 3) notes.enter();
   updateTools(); // L edits the line in step 1, refines it in step 2
   if (n === 1) {
+    if (state.route3d) set3d(true);
     map.invalidateSize();
     if (state.routeStale) {
       // back to the route after the build view: the selected stage's preview again, or the overview

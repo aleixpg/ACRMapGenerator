@@ -64,8 +64,10 @@ stages in France, see [examples/](examples/README.md)):
    joined along the roads) or from a route file (KML, KMZ, GPX, GeoJSON), or open one. Set start, splits, finish, stop, surface changes and
    side roads over OpenStreetMap or IGN aerial imagery. Save (Ctrl+S) writes each stage's route into the project
    (`<stage>/<stage>.route.geojson`) with the pacenotes changed in step 3; a route file a project is made from is
-   only read. Fetch gets each stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery):
-   only for a stage with none yet, or where its line moved more than 10 m (red dashes on the map). Export KML writes
+   only read. Fetch gets each stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
+   and measures the line on it: the LiDAR suggestion and the stretches to check are listed, and the LiDAR views show
+   on the map. Data is downloaded only for a stage with none yet, or where its line moved more than 10 m (red dashes
+   on the map). Export KML writes
    all the location's stages (lines and placemarks, no side roads) as one KML to share (Google Earth, My Maps); New
    project from a route file makes a project of it again.
 2. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.

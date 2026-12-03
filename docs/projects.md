@@ -58,9 +58,11 @@ What is yours and what the app makes again:
   map (right-click the location in the tree: New stage, or N). From a route file (KML, KMZ, GPX, GeoJSON) made
   elsewhere: one stage per folder of the file; the file itself is only read, the project keeps its own copy of each
   stage's route.
-- **Fetch** (step 1) gets a stage's data around its line: terrain, OSM roads, canopy, point cloud, aerial imagery.
-  It is on for a stage with no data yet, or whose line moved more than 10 m from the line its data was fetched
-  around (those stretches show as red dashes); edits are saved first.
+- **Fetch** (step 1) gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
+  and measures the line on it: the LiDAR suggestion and the stretches to check are listed under Checks, and the map's
+  LiDAR views turn on. It is on for a stage with no data yet or whose line changed; data is downloaded again only
+  where the line moved more than 10 m from the line it was fetched around (those stretches show as red dashes).
+  Edits are saved first.
 - **Open**: a project's `.acrmg` file.
 - **Save** (Ctrl+S) writes the project: each stage's route file, and the pacenotes changed in step 3 (over the
   version in use).
