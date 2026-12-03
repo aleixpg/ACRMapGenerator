@@ -36,3 +36,19 @@ def test_fetch_runs_the_download_steps_only():
     names = pipeline._closure(list(pipeline.FETCH_STEPS))
     assert set(names) == set(pipeline.FETCH_STEPS)
     assert not {"surface", "centreline", "stage_ir"} & set(names)
+
+
+def test_providers_load_once_for_every_thread(monkeypatch):
+    # the app calls from several threads: none may see the providers half registered
+    import threading
+
+    from acr_map_generator.core import registry
+
+    monkeypatch.setattr(registry, "_loaded", False)
+    seen = []
+    threads = [threading.Thread(target=lambda: seen.append(len(registry.providers("terrain")))) for _ in range(8)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert seen and min(seen) > 0

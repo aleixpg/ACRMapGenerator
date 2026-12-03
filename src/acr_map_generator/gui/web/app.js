@@ -803,6 +803,7 @@ async function matchAll() {
     }
   }
   if (run === state.matching && !state.stage && $("status").textContent.startsWith("Matching all")) setStatus("");
+  if (run === state.matching && !Object.keys(state.fetch).length) refreshFetch(); // not read while matching
 }
 
 function buildTree() {
@@ -944,11 +945,14 @@ function refreshFetchSoon() {
   clearTimeout(fetchTimer);
   fetchTimer = setTimeout(refreshFetch, 500);
 }
-async function refreshFetch() {
+async function refreshFetch(tries = 3) {
   if (!state.file) return;
   try {
     state.fetch = (await api("fetch_states")).stages || {};
-  } catch (_) {
+  } catch (e) {
+    // e.g. while the project opens and its stages are matched to the roads: tried again, then said
+    if (tries > 1) setTimeout(() => refreshFetch(tries - 1), 1500);
+    else reportError(`What each stage's data covers could not be read: ${e.message}`);
     return;
   }
   updateFetchButtons();
@@ -960,6 +964,7 @@ async function refreshFetch() {
 function renderFetchSteps() {
   const o = state.stage;
   const f = o && state.fetch[o.label];
+  if (f && f.error) return $("fetch-steps").replaceChildren(el("li", { className: "error", textContent: f.error }));
   if (!f || !f.steps) return $("fetch-steps").replaceChildren(el("li", { className: "muted", textContent: o ? "…" : "" }));
   renderSteps(f.steps, $("fetch-steps"), o.stage_id);
 }
