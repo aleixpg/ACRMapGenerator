@@ -525,7 +525,9 @@ def location_file(folder: Path) -> Path:
 
 
 def read_location(folder: Path) -> dict | None:
-    """The [location] of a project's file, or None without that file."""
+    """The [location] of a project's file, or None without that file. Its id is the folder's name: a project folder
+    copied or renamed by hand is a project of its own (its file's id is set to it on Save), never the one it came
+    from."""
     path = location_file(folder)
     if not path.is_file():
         return None
@@ -536,7 +538,7 @@ def read_location(folder: Path) -> dict | None:
     loc = raw.get("location")
     if not isinstance(loc, dict):
         raise StageError(f"{path}: needs a [location] table (id, name, country)")
-    return loc
+    return {**loc, "id": folder.name}
 
 
 def _q(value: str) -> str:

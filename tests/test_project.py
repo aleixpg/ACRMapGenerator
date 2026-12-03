@@ -372,3 +372,23 @@ def test_the_download_record_is_hidden(tmp_path):
     assert fetched.get(d, "overpass")["request"] == {"a": 2}
     if os.name == "nt":
         assert (p / ".manifest.json").stat().st_file_attributes & 0x2
+
+
+def test_a_project_folder_copied_by_hand_is_its_own(tmp_path):
+    # the folder decides the project: a copy opens and saves itself, never the one it was copied from
+    from acr_map_generator.gui.api import Api
+
+    projects = tmp_path / "projects"
+    shutil.copytree(EXAMPLE, projects / "la_fauge")
+    copy = projects / "la_fauge_test"
+    shutil.copytree(EXAMPLE, copy)
+    (copy / "la_fauge.acrmg").rename(copy / "la_fauge_test.acrmg")
+    before = (projects / "la_fauge" / "la_fauge.acrmg").read_text(encoding="utf-8")
+    api = Api()
+    info = api.open_file(str(copy))
+    assert info["file"] == str(copy / "la_fauge_test.acrmg") and "opened_instead_of" not in info
+    assert {s["stage_id"] for s in info["stages"]} >= {"la_fauge_test_ss1"}
+    api._session.save()
+    raw = tomllib.loads((copy / "la_fauge_test.acrmg").read_text(encoding="utf-8"))
+    assert raw["location"]["id"] == "la_fauge_test"
+    assert (projects / "la_fauge" / "la_fauge.acrmg").read_text(encoding="utf-8") == before

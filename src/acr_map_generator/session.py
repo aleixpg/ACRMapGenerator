@@ -756,6 +756,9 @@ class Session:
         if name and (stage_mod.read_location(project) or {}).get("name") != name:
             out.write_text(set_keys(out.read_text(encoding="utf-8"), "location", {"name": name}), encoding="utf-8")
         text = out.read_text(encoding="utf-8")
+        if (tomllib.loads(text).get("location") or {}).get("id") != project.name:  # a folder copied or renamed by hand
+            text = set_keys(text, "location", {"id": project.name})
+            out.write_text(text, encoding="utf-8")
         block = f"[project]\ndescription = {stage_mod._q(description)}\n" if description else ""
         if description != (tomllib.loads(text).get("project") or {}).get("description", ""):
             out.write_text(replace_blocks(text, {"project": block}).rstrip("\n") + "\n", encoding="utf-8")
