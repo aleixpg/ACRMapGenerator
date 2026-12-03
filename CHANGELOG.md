@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Editing a line (L), extending it takes a click on its start or end (now larger points; the one chosen stays chosen
+  as the line grows), then a Shift+click on the map, 1 km at most at a time (a farther click says so). Was: any click
+  away from the line added a leg along the roads, to whichever end was nearer. A click made to pan or to let go of
+  something did it without a word: kilometres, once (la_fauge SS2, 1.95 km before its start).
+
 ## [0.3.0] - 2026-12-04
 
 Your work moves out of the source tree into projects ([docs/projects.md](docs/projects.md)). 0.2.0 work is moved in
@@ -55,13 +62,6 @@ on the first start.
   fetches two British voices into `tts/` in the app data folder, about 60 MB each, or the ones named; `--list` shows the English ones).
   Without a Piper voice, [espeak-ng](https://github.com/espeak-ng/espeak-ng) when it is installed. Calls are read one
   after another, as with the Windows voices.
-
-### Changed
-
-- Editing a line (L), extending it takes a click on its start or end (now larger points; the one chosen stays chosen
-  as the line grows), then a Shift+click on the map, 1 km at most at a time (a farther click says so). Was: any click
-  away from the line added a leg along the roads, to whichever end was nearer. A click made to pan or to let go of
-  something did it without a word: kilometres, once (la_fauge SS2, 1.95 km before its start).
 
 ## [0.2.0] - 2026-12-01
 
