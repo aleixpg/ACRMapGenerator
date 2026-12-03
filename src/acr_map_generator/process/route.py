@@ -1,8 +1,8 @@
-"""Route guide: chain OSM road ways through the stage waypoints.
+"""The stage's line in the working CRS, for the build: the route step (the road's centre line, as drawn and refined in
+the app) and the reach step (the line the data is fetched around: core/stage.fetch_line).
 
-The result follows OSM geometry, so it is OSM-derived (ODbL) and used internally only, as the
-search guide for the LiDAR centreline. Ways whose `ref` is listed in the stage's `roads` are
-preferred. Other ways (e.g. untagged roundabouts) cost OFF_ROUTE_PENALTY times their length.
+RoadGraph chains OSM road ways between points (drawing a line in the app, importing a route file): ways whose `ref` is
+in `roads` are preferred, other ways (e.g. untagged roundabouts) cost OFF_ROUTE_PENALTY times their length.
 """
 
 from __future__ import annotations
@@ -121,52 +121,35 @@ class RoadGraph:
         return path
 
 
-def build_route(stage: Stage) -> Path:
+def _write_line(stage: Stage, kind: str, name: str, role: str, xy: np.ndarray, stats: dict, digits=3) -> Path:
     area = stage.area
-    roads_path = manifest.layer_path(area, "roads")
-    if roads_path is None:
-        raise FileNotFoundError(f"no roads layer; run: build {stage.name}")
-    features = json.loads(roads_path.read_text(encoding="utf-8"))["features"]
+    out = area.kind_dir(kind) / name
+    fc = {
+        "type": "FeatureCollection",
+        "crs": {"type": "name", "properties": {"name": area.crs}},
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"role": role, **stats},
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": (xy if digits is None else np.round(xy, digits)).tolist(),
+                },
+            }
+        ],
+    }
+    out.write_text(json.dumps(fc), encoding="utf-8")
+    # the line was drawn along OSM roads (snapped to them): OSM-derived, used internally only
+    manifest.record_derived(area, kind, out, inputs=[], osm_derived=True, stats=stats)
+    return out
 
-    graph = RoadGraph(features, stage.roads)
-    edge_surface = graph.edge_surface
-    t = Transformer.from_crs("EPSG:4326", area.crs, always_xy=True)
 
-    snapped: list[Node] = []
-    snaps = []
-    for w in stage.waypoints:
-        x, y = t.transform(w.lon, w.lat)
-        if w.link == "line":  # used where it is (a stretch OSM has no road for)
-            node = graph.place(x, y)
-            d = float(np.hypot(node[0] - x, node[1] - y))
-        else:
-            node, d = graph.snap(x, y)
-        snapped.append(node)
-        snaps.append({"waypoint": w.name, "snap_m": round(d, 1)})
-        flag = "  <-- check waypoint" if d > SNAP_WARN_M else ""
-        print(f"  snap {w.name}: {d:.1f} m{flag}")
-
-    path = graph.route(snapped, [w.link for w in stage.waypoints])
-
-    xy = np.array(path)
+def build_route(stage: Stage) -> Path:
+    """The stage's line (its route file) in the working CRS: the road's centre line for the steps after."""
+    t = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
+    xy = np.array([t.transform(lon, lat) for lon, lat in stage.line])
     length = float(np.hypot(*np.diff(xy, axis=0).T).sum())
-    stats = {"length_m": round(length, 1), "snaps": snaps}
-
-    # OSM surface tags along the route: a suggestion for [[route.surfaces]] only (OSM-derived, never exported)
-    runs, pos = [], 0.0
-    for a, b in zip(path, path[1:]):
-        seg = float(np.hypot(b[0] - a[0], b[1] - a[1]))
-        tag = edge_surface.get((a, b), "untagged")
-        if runs and runs[-1]["osm_surface"] == tag:
-            runs[-1]["to_km"] = round((pos + seg) / 1000, 2)
-        else:
-            runs.append({"from_km": round(pos / 1000, 2), "to_km": round((pos + seg) / 1000, 2), "osm_surface": tag})
-        pos += seg
-    stats["osm_surface_runs"] = runs
-    print(
-        "  OSM surface tags (a hint for route.surface / [[route.surfaces]]): "
-        + ", ".join(f"{r['osm_surface']} {r['from_km']}-{r['to_km']} km" for r in runs)
-    )
+    stats = {"length_m": round(length, 1), "points": len(xy)}
     # the published length is start -> finish: measure that stretch when [timing] has both
     timed, what = length, "route"
     tm = stage.config.timing
@@ -187,19 +170,12 @@ def build_route(stage: Stage) -> Path:
         )
     else:
         print(f"  length {length / 1000:.3f} km" + (f", {what} {timed / 1000:.3f} km" if timed != length else ""))
+    return _write_line(stage, "route", "guide.geojson", "line", xy, stats)
 
-    out = area.kind_dir("route") / "guide.geojson"
-    fc = {
-        "type": "FeatureCollection",
-        "crs": {"type": "name", "properties": {"name": area.crs}},
-        "features": [
-            {
-                "type": "Feature",
-                "properties": {"role": "osm_guide", **stats},
-                "geometry": {"type": "LineString", "coordinates": xy.tolist()},
-            }
-        ],
-    }
-    out.write_text(json.dumps(fc), encoding="utf-8")
-    manifest.record_derived(area, "route", out, inputs=["roads"], osm_derived=True, stats=stats)
-    return out
+
+def build_reach(stage: Stage) -> Path:
+    """The line the data is fetched around (core/stage.fetch_line), for the fetch steps; the stage's fetch area is
+    its envelope plus the margin."""
+    xy = np.array(stage.reach)
+    # not rounded: read back (core/stage.fetch_line), it gives the same fetch area and fingerprints
+    return _write_line(stage, "reach", "reach.geojson", "reach", xy, {"points": len(xy)}, digits=None)

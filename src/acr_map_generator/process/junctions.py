@@ -329,7 +329,7 @@ def _read(area, kind: str) -> list[dict]:
 
 
 def _guide(area) -> np.ndarray:
-    guide_path = manifest.layer_path(area, "route")
+    guide_path = manifest.layer_path(area, "reach")
     if guide_path is None:
         raise FileNotFoundError("needs the route guide first")
     return np.array(json.loads(guide_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])

@@ -5,19 +5,15 @@ import pytest
 
 from acr_map_generator.core.stage import parse_stage
 from acr_map_generator.core.trace import Mark
-from acr_map_generator.process.route import RoadGraph
 from acr_map_generator.process.route_import import (
     PlacedMark,
     _edge_tags,
     check_marks,
     country_at,
-    extend_path,
     length_line,
     match_trace,
-    minimal_waypoints,
     package_id,
     plan_route,
-    plan_waypoints,
     replace_blocks,
     roads_along,
     route_block,
@@ -42,7 +38,7 @@ def _ladder():
     ]
 
 
-def test_trace_on_the_unnumbered_road_needs_waypoints():
+def test_trace_on_the_unnumbered_road_stays_on_it():
     feats = _ladder()
     rng = np.random.default_rng(0)
     trace = np.array([[0, 0], [0, 100], *[[x, 100] for x in range(50, 2000, 50)], [2000, 100], [2000, 0]], float)
@@ -54,20 +50,15 @@ def test_trace_on_the_unnumbered_road_needs_waypoints():
 
     tags = _edge_tags(feats)
     assert roads_along(m.path, tags) == []  # R1 is never driven
-    graph = RoadGraph(feats, [])
-    wps = minimal_waypoints(graph, m.path)
-    assert wps[0] == 0 and wps[-1] == len(m.path) - 1 and len(wps) >= 3  # start/finish alone take R1
-    assert graph.route([m.path[i] for i in wps]) == m.path
 
 
-def test_trace_on_the_numbered_road_needs_only_start_and_finish():
+def test_trace_on_the_numbered_road_names_it():
     feats = _ladder()
     trace = np.array([[x, 3.0] for x in range(0, 2001, 40)], float)
     m = match_trace(feats, trace, "line")
     tags = _edge_tags(feats)
     roads = roads_along(m.path, tags)
     assert roads == ["R1"]
-    assert minimal_waypoints(RoadGraph(feats, roads), m.path) == [0, len(m.path) - 1]
 
 
 def test_points_trace_goes_through_the_points():
@@ -93,17 +84,6 @@ roads = ["D 1"]
 length_km = 12.5   # published
 surface = "GravelHard"
 
-# start and finish
-[[route.waypoints]]
-name = "start"
-lat = 42.0
-lon = 9.0
-
-[[route.waypoints]]
-name = "finish"
-lat = 42.1
-lon = 9.1
-
 # a gravel bit
 [[route.surfaces]]
 surface = "GravelFine"
@@ -116,7 +96,6 @@ margin = 500
 
 
 def test_replace_blocks_keeps_everything_else():
-    wps = [{"name": "line start", "lat": 42.01, "lon": 9.01}, {"name": "line end", "lat": 42.2, "lon": 9.2}]
     changes = [{"surface": "TarmacSmooth", "lat": 42.1, "lon": 9.1, "note": "SS1 tarmac, 1.15 km"}]
     timing = {
         "start": [{"lat": 42.02, "lon": 9.02, "note": "SS1 start"}],
@@ -124,14 +103,13 @@ def test_replace_blocks_keeps_everything_else():
         "finish": [{"lat": 42.15, "lon": 9.15, "note": ""}],
     }
     assert length_line(STAGE).startswith("length_km = 12.5")
-    route = route_block(["D 2"], length_line(STAGE), "GravelFine", "from 'SS1 loose'", wps, changes, ["from a test"])
+    route = route_block(["D 2"], length_line(STAGE), "GravelFine", "from 'SS1 loose'", changes, ["from a test"])
     new = replace_blocks(
         STAGE, {"route": route, "source": source_block("f.kml", "SS1 X", "hint"), "timing": timing_block(timing, [])}
     )
     raw, old = tomllib.loads(new), tomllib.loads(STAGE)
     assert raw["route"]["roads"] == ["D 2"] and raw["route"]["length_km"] == 12.5
     assert raw["route"]["surface"] == "GravelFine"
-    assert [w["name"] for w in raw["route"]["waypoints"]] == ["line start", "line end"]
     assert raw["route"]["surfaces"] == [
         {"surface": "TarmacSmooth", "lat": 42.1, "lon": 9.1, "note": "SS1 tarmac, 1.15 km"}
     ]
@@ -140,7 +118,7 @@ def test_replace_blocks_keeps_everything_else():
     assert raw["terrain"] == old["terrain"] and raw["stage"] == old["stage"] and raw["location"] == old["location"]
     assert new.index("[source]") < new.index("[timing]") < new.index("[terrain]")  # missing tables go before [terrain]
     assert "# from a test" in new
-    assert "# about the route" not in new and "# start and finish" not in new and "# a gravel bit" not in new
+    assert "# about the route" not in new and "# a gravel bit" not in new
     assert "\n\n\n" not in new
     parse_stage(new)
 
@@ -210,23 +188,6 @@ def test_stretch_without_osm_road_follows_the_drawn_line():
     assert len(plan.off_road) == 1
     a, b = plan.off_road[0]
     assert 1000 < a < 1100 and 1300 < b < 1400
-    graph = RoadGraph(feats, [])
-    idx = plan_waypoints(graph, plan.path, plan.free)
-    links = ["line" if plan.free[i] else "road" for i in idx]
-    assert "line" in links and links[0] == "road" and links[-1] == "road"
-    # the route step's router, given these waypoints and links, gives the same path
-    assert graph.route([plan.path[i] for i in idx], links) == plan.path
-
-
-def test_extend_path_along_the_road():
-    feats = [_way(_dense([-500, 0], [1000, 0]), highway="track")]
-    graph = RoadGraph(feats, [])
-    path = [(float(x), 0.0) for x in range(0, 1001, 50)]
-    path = [n for n in path if n in graph.adj]
-    new, free, added = extend_path(graph, path, [False] * len(path), True, 120)
-    assert 120 <= added < 250 and new[0][0] < 0 and new[len(new) - len(path) :] == path
-    _, _, added = extend_path(graph, path, [False] * len(path), False, 50)
-    assert added == 0  # the road ends at 1000 m
 
 
 def _dense(a, b, step=50.0):

@@ -43,7 +43,6 @@ from .process.route_import import (
     RouteImportError,
     SurfacePlan,
     analyse_route,
-    check_waypoints,
     import_route,
     load_stage,
     plan_file,
@@ -810,13 +809,11 @@ class Session:
             "file": self.stage_file(st.stage_id),
             "location": self.location,
             "crs": a.crs,
-            "trace_km": round(a.trace_km, 3),
             "route_km": round(a.route_km, 3),
             "roads": a.roads,
             "road_runs": a.runs,
             "trace": [[round(lon, 7), round(lat, 7)] for lon, lat in a.trace.coords],
-            "route": [ll(x, y) for x, y in a.plan.path],
-            "waypoints": a.waypoints,
+            "route": [ll(x, y) for x, y in a.path],  # the line (the road), as the km and the marks are along it
             "marks": [
                 {
                     "name": p.mark.name,
@@ -833,7 +830,7 @@ class Session:
             "osm_surfaces": _surface_json(a.osm),
             "segments": [
                 {"style": style, "coords": [ll(x, y) for x, y in xy]}
-                for xy, style in route_segments(a.plan.path, a.surfaces, a.placed)
+                for xy, style in route_segments(a.path, a.surfaces, a.placed)
             ],
             "warnings": [_note_json(w) for w in a.warnings],
             "errors": [_note_json(e) for e in a.errors],
@@ -847,7 +844,6 @@ class Session:
         a = self.analyse(key, **opts)
         if a.errors:
             raise RouteImportError(f"{a.desc}:\n  " + "\n  ".join(a.errors))
-        check_waypoints(a)
         with self._lock:
             self._fill_side_roads(st, a)
         a = self._with_side_roads(st.label, a)

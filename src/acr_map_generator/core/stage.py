@@ -12,13 +12,16 @@ A project is one location, a folder named after its id (core/paths.py says where
         ss2.route.geojson     its route as drawn and refined in the app: line, marks, side roads (core/route_store.py)
         build/                what the build fetches and computes (manifest.json, terrain/, imagery/, ...)
         stage_ir/<IR id>/     the Stage IR, for the builder
- A stage is a route (waypoints along named roads, from where the road begins to where it ends),
+ A stage is a route (its line, in its route file: from where the road begins to where it ends; the build uses it as
+the road's centre line),
 timing points and surface changes on it, and export settings. The names follow ACR's tables (location, stage, three
 sectors, stop zone; surfaces named as ACR's physical materials). Start a new one with `acr-map-generator new <id>`
 (copies locations/_template.toml) and check it with `acr-map-generator validate <id>`. The models below are the single
 source of truth for the format; the same models can back a web API later.
 
-A stage's fetch area (core.area.Area) is the waypoint envelope plus a margin.
+A stage's fetch area (core.area.Area) is the envelope of the line the data was fetched around plus a margin. That
+line is the stage's line when it was last fetched for, kept while the line stays within REACH_M of it (so refining the
+line fetches nothing again), else the line as it is now (Stage.reach).
 """
 
 from __future__ import annotations
@@ -49,16 +52,6 @@ STAGE_ID = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class Waypoint(_Strict):
-    name: str = ""
-    lat: float = Field(ge=-90, le=90)
-    lon: float = Field(ge=-180, le=180)
-    # "road": snapped to an OSM road node and reached along OSM roads (default).
-    # "line": used where it is and reached by a straight line from the waypoint before: for stretches OSM has no
-    # road for (the LiDAR centreline step still finds the road there).
-    link: Literal["road", "line"] = "road"
 
 
 # Road surfaces, named as ACR's physical materials (PM_Surface<name>); the table is core/surfaces.py
@@ -129,8 +122,6 @@ class Source(_Strict):
 class RouteConfig(_Strict):
     roads: list[str] = []  # road refs the route follows (OSM `ref`), preferred by the router
     length_km: float | None = Field(default=None, gt=0)  # published timed length (start to finish), checked
-    # line start (where the road begins, before the start line), junctions, line end (after the stop)
-    waypoints: list[Waypoint] = Field(min_length=2)
     surface: Surface  # surface at the line start
     surfaces: list[SurfaceChange] = []  # surface changes along the route, "from here on"
 
@@ -149,27 +140,6 @@ class Timing(_Strict):
         if len(v) not in (0, 2):
             raise ValueError(f"give no splits or two, not {len(v)} (ACR has three sectors)")
         return v
-
-
-class ManualStretch(_Strict):
-    """A stretch of the centre line drawn by hand (the app's step 2), for roads the automatic search cannot find
-    (tight hairpins, road under trees): points [lon, lat] in driving order, joined by a smooth curve. The build uses
-    this shape as it is; heights, width and crossfall still come from the terrain."""
-
-    points: list[tuple[float, float]] = Field(min_length=2)
-    note: str = ""
-
-    @field_validator("points")
-    @classmethod
-    def _lon_lat(cls, v):
-        for lon, lat in v:
-            if not (-180 <= lon <= 180 and -90 <= lat <= 90):
-                raise ValueError(f"[{lon}, {lat}] is not [lon, lat]")
-        return v
-
-
-class CentrelineConfig(_Strict):
-    manual: list[ManualStretch] = []
 
 
 class PacenoteEdit(_Strict):
@@ -302,7 +272,7 @@ class JunctionsConfig(_Strict):
 class TerrainConfig(_Strict):
     crs: str = Field(default="EPSG:2154", pattern=r"^EPSG:\d+$")
     resolution: float = Field(default=1.0, gt=0)  # base DTM cell size (m)
-    margin: float = Field(default=1000.0, ge=0)  # m around the waypoints for the fetch area
+    margin: float = Field(default=1000.0, ge=0)  # m around the line for the fetch area
     sources: dict[str, str] = {}  # pin a provider per data kind, e.g. {terrain = "ign_lidarhd"}
 
 
@@ -345,7 +315,6 @@ class StageConfig(_Strict):
     route: RouteConfig
     timing: Timing = Timing()
     terrain: TerrainConfig = TerrainConfig()
-    centreline: CentrelineConfig = CentrelineConfig()  # stretches of the LiDAR centre line drawn by hand
     junctions: JunctionsConfig = JunctionsConfig()  # side roads at the junctions (route file's sideRoads folder)
     pacenotes: PacenotesConfig = PacenotesConfig()  # the co-driver's calls changed by hand (the app's step 3)
     links: list[Link] = []  # reference pages, carried into the exports
@@ -387,6 +356,8 @@ class Stage:
     config: StageConfig
     area: Area
     path: Path
+    line: tuple[tuple[float, float], ...] = ()  # the road's centre line (lon, lat), from the route file
+    reach: tuple[tuple[float, float], ...] = ()  # the line the data is fetched around, in the working CRS (x, y)
 
     # shortcuts used by the processing steps
     @property
@@ -400,10 +371,6 @@ class Stage:
     @property
     def length_km(self) -> float | None:
         return self.config.route.length_km
-
-    @property
-    def waypoints(self) -> list[Waypoint]:
-        return self.config.route.waypoints
 
     @property
     def location_id(self) -> str:
@@ -676,11 +643,7 @@ def project_warnings(folder: Path) -> list[str]:
 
 
 def project_route_file(folder: Path) -> Path:
-    """What the app opens for a project: its project file, its route in its stages' route files (one from before
-    0.4.0, <project>.acrmg.kml, moved into them first: core/route_store.migrate_kml)."""
-    from .route_store import migrate_kml
-
-    migrate_kml(folder)
+    """What the app opens for a project: its project file (its route is in its stages' route files)."""
     return location_file(folder)
 
 
@@ -916,7 +879,11 @@ def load_stage(name: str) -> Stage:
     # Envelope in the projected CRS (metres), expanded by the margin, then back to WGS84.
     fwd = Transformer.from_crs("EPSG:4326", t.crs, always_xy=True)
     inv = Transformer.from_crs(t.crs, "EPSG:4326", always_xy=True)
-    xs, ys = zip(*(fwd.transform(w.lon, w.lat) for w in cfg.route.waypoints))
+    from .route_store import read_line
+
+    line = tuple(read_line(path.parent))
+    reach = fetch_line(build_dir(path), [fwd.transform(lon, lat) for lon, lat in line])
+    xs, ys = zip(*reach)
     x0, y0, x1, y1 = min(xs) - t.margin, min(ys) - t.margin, max(xs) + t.margin, max(ys) + t.margin
     lons, lats = zip(*(inv.transform(x, y) for x in (x0, x1) for y in (y0, y1)))
     area = Area(
@@ -931,7 +898,42 @@ def load_stage(name: str) -> Stage:
         sources=dict(t.sources),
         root=build_dir(path),
     )
-    return Stage(name=sid, config=cfg, area=area, path=path)
+    return Stage(name=sid, config=cfg, area=area, path=path, line=line, reach=tuple(reach))
+
+
+REACH_M = 10.0  # m: a line that stays this close to the one the data was fetched around fetches nothing again
+REACH_FILE = ("reach", "reach.geojson")  # in the build folder: that line (the reach step writes it)
+
+
+def fetch_line(build: Path, xy: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The line to fetch around (working CRS): the one fetched around before (build/reach/reach.geojson) while the
+    line `xy` stays within REACH_M of it, else `xy`."""
+    import json
+
+    import numpy as np
+
+    f = build.joinpath(*REACH_FILE)
+    try:
+        old = np.array(json.loads(f.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return list(xy)
+    if len(old) < 2 or _off(np.asarray(xy, dtype=float), old) > REACH_M:
+        return list(xy)
+    return [(float(x), float(y)) for x, y in old]
+
+
+def _off(line, ref) -> float:
+    """How far (m) the line strays from the polyline ref at most: each of its points, and points every metre between
+    them, to the nearest point of ref sampled every half metre."""
+    import numpy as np
+    from scipy.spatial import cKDTree
+
+    def dense(a, step):
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(a, axis=0).T))]
+        t = np.union1d(s, np.arange(0, s[-1], step))
+        return np.column_stack([np.interp(t, s, a[:, 0]), np.interp(t, s, a[:, 1])])
+
+    return float(cKDTree(dense(ref, 0.5)).query(dense(line, 1.0))[0].max())
 
 
 def new_stage(stage_id: str, location_id: str | None = None) -> Path:

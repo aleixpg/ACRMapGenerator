@@ -302,8 +302,7 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                     if cx["straight"] and cx["level"]:
                         start["plain_alternative"] = {**at(x), "check": _check_json(cx)}
                         break
-    # hand-drawn stretches (their points), and the stretches worth checking against the imagery
-    manual = [[list(p) for p in m.points] for m in st.config.centreline.manual]
+    # the stretches worth checking against the imagery
 
     def arr(key, default=0):
         return np.array(props.get(key, np.full(n, default)), dtype=float)
@@ -364,8 +363,7 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
         dense = np.arange(0, ss[-1], 0.5)
         sd = np.column_stack([np.interp(dense, ss, sug[:, 0]), np.interp(dense, ss, sug[:, 1])])
         d, k = cKDTree(sd).query(cl[:, :2])
-        hand = np.array(props.get("manual", np.zeros(n)), dtype=bool)
-        for i, j in runs((d > SUGGEST_M) & ~hand, 20.0):
+        for i, j in runs(d > SUGGEST_M, 20.0):
             a = max(0, int(np.searchsorted(s, s[i] - SUGGEST_PAD)))
             b = min(n - 1, int(np.searchsorted(s, s[j] + SUGGEST_PAD)))
             ka, kb = int(k[i]), int(k[j])
@@ -401,7 +399,6 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
             "ir_time": ir_time,
             # made from this centre line: the Stage IR step is built from the centre line's record (fingerprints)
             "ir_current": bool(ir_paths) and steps.get("stage_ir", {}).get("state") == "ok",
-            "manual": manual,
             "checks": checks,
             "suggestion": suggestion,
             "suggested": suggested,
@@ -418,7 +415,6 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                 "low": [int(v) for v in props.get("low_confidence", np.zeros(n))],
                 "seen": [int(v) for v in props.get("road_seen", np.zeros(n))],
                 "trees": [int(v) for v in props.get("under_trees", np.zeros(n))],
-                "manual": [int(v) for v in props.get("manual", np.zeros(n))],
             },
             "timing": timing,
             "start": start,
@@ -887,55 +883,6 @@ def _ir_origin(st) -> tuple[float, float] | None:
     return None
 
 
-def stage_for_kml(stage_id: str, name: str) -> dict | None:
-    """A built stage for export/kml.py: its centre line (simplified, as built_route_line) and its start, finish and
-    stop ([lon, lat]; start where the build starts it); None if not built. Nothing else: no calls, no surfaces."""
-    v = built_view(stage_id)
-    if not v.get("built"):
-        return None
-    t, s = v.get("timing") or {}, v.get("start") or {}
-    pt = lambda p: [p["lon"], p["lat"]] if p else None  # noqa: E731
-    return {
-        "name": name,
-        "line": built_route_line(stage_id),
-        "start": pt(s.get("at") or s.get("requested")),
-        "finish": pt(t.get("finish")),
-        "stop": pt(t.get("stop")),
-    }
-
-
-ROUTE_LINE_TOL_M = 0.5  # m: how far the route line made from the built centre line may stray from it
-
-
-def built_route_line(stage_id: str, tol: float = ROUTE_LINE_TOL_M) -> list[list[float]] | None:
-    """The built centre line as a route line ([[lon, lat], ...], driving order): few points on straights, more in
-    bends (Douglas-Peucker, tol m). None before a build. The route file's line then is the line the build uses."""
-    v = built_view(stage_id)
-    if not v.get("built"):
-        return None
-    lon, lat = np.asarray(v["line"]["lon"], float), np.asarray(v["line"]["lat"], float)
-    if len(lon) < 2:
-        return None
-    k = 111320.0
-    xy = np.column_stack([lon * k * np.cos(np.radians(lat[0])), lat * k])
-    keep = np.zeros(len(xy), dtype=bool)
-    keep[[0, -1]] = True
-    stack = [(0, len(xy) - 1)]
-    while stack:
-        a, b = stack.pop()
-        if b - a < 2:
-            continue
-        d = xy[b] - xy[a]
-        n = float(np.hypot(*d)) or 1e-9
-        r = xy[a + 1 : b] - xy[a]
-        dist = np.abs(d[0] * r[:, 1] - d[1] * r[:, 0]) / n
-        i = int(dist.argmax())
-        if dist[i] > tol:
-            keep[a + 1 + i] = True
-            stack += [(a, a + 1 + i), (a + 1 + i, b)]
-    return [[round(float(x), 7), round(float(y), 7)] for x, y in zip(lon[keep], lat[keep])]
-
-
 def pacenote_guess(stage_id: str, lonlat: tuple[float, float]) -> dict:
     """The bend of the line the build uses at a point: a new call's direction and grade (export/pacenotes.guess_corner)."""
     from .export.pacenotes import guess_corner
@@ -1123,30 +1070,6 @@ def unsaved_pacenotes() -> list[str]:
     from .core.stage import stage_files
 
     return sorted(sid for sid, f in stage_files().items() if f.with_name(f"{f.stem}.pacenotes.~draft.json").exists())
-
-
-def set_manual(stage_id: str, stretches: list[list[list[float]]]) -> Path:
-    """Write the stage file's [[centreline.manual]] (each a list of [lon, lat]); the centre line follows them."""
-    from .core.stage import parse_stage_file, stage_path
-    from .process.route_import import replace_blocks
-
-    path = stage_path(stage_id)
-    if path is None:
-        raise FileNotFoundError(f"no stage file for {stage_id}")
-    text = path.read_text(encoding="utf-8")
-    block = ""
-    stretches = [s for s in stretches if len(s) >= 2]
-    if stretches:
-        block = "# Stretches of the centre line drawn by hand (the app's step 2): [lon, lat] points in driving order.\n"
-        for s in stretches:
-            pts = ", ".join(f"[{float(lon):.7f}, {float(lat):.7f}]" for lon, lat in s)
-            block += f"[[centreline.manual]]\npoints = [{pts}]\n\n"
-    new = replace_blocks(text, {"centreline": block}).rstrip("\n") + "\n"
-    parse_stage_file(new, path)  # a broken file is never written
-    from .core.files import write_atomic
-
-    write_atomic(path, new)
-    return path
 
 
 def _shade(z: np.ndarray, res: float) -> np.ndarray:

@@ -17,6 +17,7 @@ def test_stages_are_folders_of_a_project(tmp_path):
     p = make_project(tmp_path / "projects" / "lozere")
     (p / "ss1").mkdir()
     shutil.copy(EXAMPLE / "ss1" / "ss1.toml", p / "ss1" / "ss1.toml")
+    shutil.copy(EXAMPLE / "ss1" / "ss1.route.geojson", p / "ss1" / "ss1.route.geojson")
     (p / "ss2").mkdir()  # no stage file: not a stage
     (p / "_draw").mkdir()
     (tmp_path / "projects" / "not_a_project" / "ss1").mkdir(parents=True)  # no project file
@@ -122,8 +123,8 @@ def test_legacy_work_moves_into_a_project(tmp_path):
     assert (p / "ss2" / "stage_ir" / "la_fauge_ss2" / "stage.json").is_file()
     m = json.loads((p / "ss1" / "build" / "manifest.json").read_text(encoding="utf-8"))
     assert m["layers"]["stage_ir"]["file"] == "../stage_ir/la_fauge_ss1/stage.json"
-    st = stage_mod.load_stage("la_fauge_ss1")
-    assert (st.area.data_dir / m["layers"]["stage_ir"]["file"]).is_file()  # the manifest finds the IR
+    build = stage_mod.build_dir(p / "ss1" / "ss1.toml")
+    assert (build / m["layers"]["stage_ir"]["file"]).is_file()  # the manifest finds the IR
     assert (paths.app_data_dir() / "codriver" / "voice03" / "a.ogg").is_file()
     # the old folders are gone; the tree's own files stay
     assert not (root / "locations" / "la_fauge").exists() and not (root / "out" / "la_fauge").exists()

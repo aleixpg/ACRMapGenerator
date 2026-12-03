@@ -26,12 +26,14 @@ def make_project(folder: Path, location_toml: Path | None = None) -> Path:
 @pytest.fixture
 def example_location(tmp_path):
     """A project x in the projects folder holding a copy of an example stage as its stage t (stage id x_t):
-    make(stage="ss1") returns the stage folder, x/t/ (t.toml and its pacenote files are there)."""
+    make(stage="ss1") returns the stage folder, x/t/ (t.toml, its route file t.route.geojson and its pacenote files
+    are there)."""
 
     def make(stage: str = "ss1") -> Path:
         folder = make_project(tmp_path / "projects" / "x") / "t"
         folder.mkdir(exist_ok=True)
         shutil.copy(EXAMPLE / stage / f"{stage}.toml", folder / "t.toml")
+        shutil.copy(EXAMPLE / stage / f"{stage}.route.geojson", folder / "t.route.geojson")
         return folder
 
     return make
