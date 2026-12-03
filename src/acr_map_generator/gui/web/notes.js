@@ -239,11 +239,16 @@ notes.versions = async function () {
 notes.showSaved = function () {
   const v = notes.view || {};
   const b = v.based_on;
-  $("notes-based").textContent = `${b ? `version: ${b}` : "no version saved yet"}${v.unsaved ? " · changes not saved" : b ? " · saved" : ""}`;
+  $("notes-based").textContent = `${b ? `version: ${b}` : "no named version"}${v.unsaved ? " · changes not saved" : " · saved"}`;
   $("notes-based").classList.toggle("warn", !!v.unsaved);
-  $("notes-save").disabled = !v.unsaved;
-  $("notes-save").title = b ? `Save the changes as "${b}" (the build uses them)` : "Save the changes under a name (the build uses them)";
   $("notes-revert").disabled = !v.unsaved;
+  const o = state.stage; // the one Save (Ctrl+S) saves them: it knows which stages have changes
+  if (o && state.file) {
+    const ids = new Set(state.file.pacenotes_unsaved || []);
+    v.unsaved ? ids.add(o.stage_id) : ids.delete(o.stage_id);
+    state.file.pacenotes_unsaved = [...ids];
+    updateSave();
+  }
 };
 // Save / Save as: the edits shown become the named version, the one the build uses
 notes.saveAs = async function (name) {
@@ -264,14 +269,6 @@ notes.saveAs = async function (name) {
 const askVersionName = (dflt, text = "Save the pacenotes as (a name: letters, digits, _ and -; an existing one is overwritten):") =>
   (prompt(text, dflt || "") || "").trim();
 window.addEventListener("pywebviewready", () => {
-  $("notes-save").onclick = () => {
-    if (!notes.view) return;
-    if (notes.view.based_on) return notes.saveAs(notes.view.based_on); // over the version in use, no question
-    // no version in use yet: the one chosen in the list (or the latest) is offered, OK overwrites it
-    const sel = $("notes-version");
-    const dflt = sel.value || (sel.options.length > 1 ? sel.options[sel.options.length - 1].value : "");
-    notes.saveAs(askVersionName(dflt, dflt ? `No version is in use yet. Overwrite "${dflt}"? (or type another name)` : undefined));
-  };
   $("notes-save-as").onclick = () => {
     if (!notes.view) return;
     notes.saveAs(askVersionName(notes.view.based_on));

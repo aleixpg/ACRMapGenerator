@@ -274,6 +274,16 @@ class Api:
                 info["file"] = self.open_file(str(stage_mod.project_route_file(now)))
         return info
 
+    def _unsaved_notes(self) -> list[str]:
+        """The open project's stages with pacenote edits not saved yet (a draft)."""
+        from ..core.stage import pacenotes_draft_path
+
+        return [
+            st.stage_id
+            for st in self._session.stages
+            if stage_exists(st.stage_id) and pacenotes_draft_path(st.stage_id).exists()
+        ]
+
     def _file_info(self) -> dict:
         from ..core import stage as stage_mod
 
@@ -284,7 +294,8 @@ class Api:
             "project": str(project) if stage_mod.is_project(project) else None,
             "file": str(s.trace_file),
             "name": s.trace_file.name,
-            "saved": s.trace_file.resolve() == s.save_path.resolve(),  # the project's own route file already
+            "saved": s.trace_file.resolve() == s.save_path.resolve(),  # the project itself, not a route file
+            "pacenotes_unsaved": self._unsaved_notes(),
             "location": s.location,
             "location_edited": s.location_edited,
             "description": s.location_description,
@@ -417,7 +428,8 @@ class Api:
     @_safe
     def save(self, overwrite: bool = False, move: bool = False) -> dict:
         """The edits into the project, <location>/<location>.acrmg and its stages' route files (a route file
-        opened is only read; once saved, the app works on the project). A renamed location or stage moves first:
+        opened is only read; once saved, the app works on the project), and the pacenote edits not saved yet
+        (step 3: over the named version in use, builds.save_pacenote_drafts). A renamed location or stage moves first:
         its folder or files, stage ids, data, results and Stage IR ids; without `move`, that is reported (confirm_move)
         and nothing changes.
         overwrite: replace a file saved there from before; without it, such a file is reported (confirm_overwrite)."""
@@ -429,14 +441,23 @@ class Api:
             if not move:
                 return {"confirm_move": plan}
             s.apply_moves()
+        from ..builds import save_pacenote_drafts
         from ..core.route_store import stage_folders
 
         out = s.save_path
-        if stage_folders(out.parent) and out.resolve() != s.trace_file.resolve() and not overwrite:
-            return {"confirm_overwrite": str(out)}  # a route file opened from elsewhere, onto a project's stages
         first = out.resolve() != s.trace_file.resolve()
-        path = s.save()
-        return {"path": str(path), "from": str(s.trace_file) if first else None, "file": self._file_info()}
+        if stage_folders(out.parent) and first and not overwrite:
+            return {"confirm_overwrite": str(out)}  # a route file opened from elsewhere, onto a project's stages
+        path = None
+        if first or s.edited or s.location_edited:
+            path = str(s.save())
+        notes = save_pacenote_drafts([st.stage_id for st in s.stages])
+        return {
+            "path": path,
+            "from": str(s.trace_file) if first else None,
+            "pacenotes": notes,
+            "file": self._file_info(),
+        }
 
     @_safe
     def export_kml(self) -> dict | None:
