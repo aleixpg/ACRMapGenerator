@@ -7,8 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
 ### Added
 
+- [docs/projects.md](docs/projects.md): the idea of a project (location, stages, one line each, the data fetched
+  around it, the steps) and what is in each folder, `build/` too.
 - The steps in the order of the work: 1 Route, 2 Pacenotes, 3 Menu, 4 Build, 5 Install (Ctrl+1–5); was Route, Build,
   Pacenotes. The calls need only the line as fetched, so they come before the build; Build makes the Stage IR with
   them, last. Pacenotes' 3D and Drive build the stage's Stage IR (its terrain) when it has none or its line changed:

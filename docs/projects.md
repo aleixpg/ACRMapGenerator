@@ -1,7 +1,32 @@
 # Projects
 
 A project is one location (a menu entry in the game) and its stages, in one folder. Everything you make for it, and
-everything the build makes from it, is in that folder.
+everything the app fetches and builds from it, is in that folder.
+
+## The idea
+
+- **A location** is a place in the game's menu ("La Fauge", France). **A project is one location**: one folder, one
+  project file, any number of stages.
+- **A stage** is one special stage of it (SS1, SS2, ...): a code, a place (its menu name, "Maurines") and **one
+  line**. The line is the road, in the stage's route file: drawn on the map along OSM roads, or imported from a route
+  file (KML, KMZ, GPX, GeoJSON), then refined by hand. The build follows it as it is. Start, splits, finish, stop,
+  surface changes and side roads are placed along it.
+- **The data is fetched around the line**: terrain (LiDAR), OSM roads, canopy height, point cloud, aerial imagery,
+  each kept in the stage's `build/` folder. A line moved later only downloads again where it moved more than 10 m.
+- **The steps** follow the work, each from what the one before made:
+
+```
+                      you                                  the app
+ 1 Route      draw the line, its marks ───── Fetch ───► data around the line, centre line measured on it
+ 2 Pacenotes  change, add, remove calls ◄──────────────  calls computed from the centre line
+ 3 Menu       images, descriptions, credits
+ 4 Build                                     ─────────► Stage IR: ground, scenery, road, gates, calls, menu
+ 5 Install                                   ─────────► the builder makes the ACR mod from the Stage IR
+```
+
+- **What is yours** is small (the route files, the stage files, your pacenote changes, images): keep it, share it.
+  **What the app makes** is large and can always be made again: the data fetched (a cache) and the Stage IRs (the
+  results).
 
 ## The projects folder
 
@@ -20,19 +45,34 @@ ACR Map Generator/              the projects folder
   la_fauge/                     a project (folder name = location id)
     la_fauge.acrmg                the project file: [location] id, menu name, country; [author]; app_version
     logo.png, tile.png            the location's menu images (optional, docs/menu-images.md)
-    .manifest.json                what was downloaded for the project, and when (hidden)
+    .manifest.json                what was downloaded for the project, from where and when (hidden)
     _draw/                        roads for drawing on the map (a cache)
     ss1/                          a stage: stage id la_fauge_ss1
       ss1.route.geojson             its route: the line, its marks, its side roads (see Route files below)
-      ss1.toml                      the stage file (docs/stage-format.md)
+      ss1.toml                      the stage file: timing, surfaces, side roads, settings (docs/stage-format.md)
       ss1.art.png                   its menu art (optional)
       ss1.pacenotes.json            its pacenotes changed by hand
       ss1.pacenotes.fast.json       a named version of them
-      build/                        what the build downloads and computes (a cache)
-      stage_ir/<IR id>/             the Stage IRs for the builder (docs/stage-ir.md)
+      build/                        the cache: what Fetch and Build download and compute
+        manifest.json                 each step's fingerprint, licences and attribution (what is out of date)
+        terrain/ terrain_fine/        LiDAR terrain: the stage area, and 0.5 m along the line ("corridor")
+        terrain_vista/                25 m terrain ~5 km around (the distant scenery)
+        roads/ route/ reach/          OSM roads; the line as the build reads it; the line the data was fetched around
+        side_candidates/ junctions/   side roads: those that may be kept, those kept
+        canopy/ pointcloud/ imagery/  canopy height, LiDAR ground intensity (pointcloud/cache/: its chunks), aerial imagery
+        centreline/                   the centre line measured on the data: width, profile, the LiDAR suggestion
+        surface/ package/             Build: the road surface as an area; the stage package (optional)
+        viewer/ import/               pictures for the app's map
+      stage_ir/<IR id>/             the results: the Stage IR the builder reads (docs/stage-ir.md)
     ss2/
     ...
 ```
+
+`terrain/` to `centreline/` are what **Fetch** makes; `surface/`, `package/` and `stage_ir/` what **Build** makes.
+The tile folders keep what was fetched around an earlier line too (shown on the map, not used by the build).
+
+Outside the projects, the app data folder (`%LOCALAPPDATA%\ACRMapGenerator` on Windows) has the settings, the
+co-driver's voices (`codriver/`) and the app's own cache.
 
 Three rules:
 

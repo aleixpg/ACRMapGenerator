@@ -1,6 +1,6 @@
 # Stage file template (schema acrmg/stage, version 1; reference: docs/stage-format.md).
-# A stage file is locations/<location>/<stage>.toml; its stage id is <location>_<stage> (e.g. locations/fr_la_fauge/
-# ss1.toml is fr_la_fauge_ss1), and the location's own location.toml beside it holds the menu location ([location]).
+# A stage file is <project>/<stage>/<stage>.toml; its stage id is <project>_<stage> (e.g. la_fauge/ss1/ss1.toml
+# is la_fauge_ss1), and the project's file <project>.acrmg holds the menu location ([location]).
 # The stage's line (the road: the build follows it as drawn) is in its route file, <stage>/<stage>.route.geojson.
 # Make a stage in the app, or with `acr-map-generator import-route --all <route file>` (writes the route file and
 # fills [route], [timing], [source] from a KML/KMZ/GPX/GeoJSON file), fill in the TODOs, then run
