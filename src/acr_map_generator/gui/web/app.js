@@ -758,7 +758,7 @@ function roadAt(runs, k) {
 })();
 
 // --- file: tree and overview ---
-async function openFile(result) {
+async function openFile(result, keepView = false) {
   if (!result) return;
   const instead = result.opened_instead_of; // a route file whose saved copy is beside it opens as that copy
   setStatus(instead ? `Opening ${result.name}, the saved copy of ${instead}…` : `Opening ${result.name}…`);
@@ -779,7 +779,7 @@ async function openFile(result) {
   for (const id of ["export-kml", "new-stage", "show-all"]) $(id).disabled = false;
   updateSave();
   buildTree();
-  showAll();
+  showAll(keepView);
   matchAll();
 }
 
@@ -1008,14 +1008,14 @@ async function applyLocation() {
   }
 }
 
-function showAll() {
+function showAll(keepView = false) {
   if (state.stepNo === 2) {
     state.stage = null;
     markSelected();
     showBuildNone();
     drawOverview();
     const all = state.outlines.filter((o) => state.visible.has(o.label)).flatMap((o) => o.trace.map(ll));
-    if (all.length > 1) map.fitBounds(L.latLngBounds(all).pad(0.08));
+    if (all.length > 1 && !keepView) map.fitBounds(L.latLngBounds(all).pad(0.08));
     return;
   }
   $("location-edit").hidden = true;
@@ -1035,7 +1035,7 @@ function showAll() {
   markSelected();
   drawOverview();
   const pts = state.outlines.filter((o) => state.visible.has(o.label)).flatMap((o) => o.trace.map(ll));
-  if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.08));
+  if (pts.length > 1 && !keepView) map.fitBounds(L.latLngBounds(pts).pad(0.08));
 }
 
 // --- one stage ---
@@ -2061,9 +2061,9 @@ async function revertStage() {
 async function afterSave(r, what) {
   const id = state.stage && state.stage.stage_id; // found again by its stage id (its folder may be saved as "SS1")
   const view = { center: map.getCenter(), zoom: map.getZoom() }; // the map stays where it was
-  await openFile(r.file);
+  await openFile(r.file, true);
   const o = id && state.outlines.find((x) => x.stage_id === id);
-  if (o) await selectStage(o);
+  if (o) await selectStage(o, true); // keep the view: a save changes nothing on the map
   map.setView(view.center, view.zoom, { animate: false });
   const notesSaved = (r.pacenotes || []).length ? ` · pacenotes of ${r.pacenotes.join(", ")} saved (Update in step 2 puts them in the Stage IR)` : "";
   setStatus(`${what} ${r.path || state.file.project || ""}` + (r.from ? " (the file opened stays as it was; the app now works on the project)" : "") + notesSaved);
@@ -2713,7 +2713,7 @@ window.addEventListener("pywebviewready", async () => {
       reportError(e.message);
     }
   };
-  $("show-all").onclick = showAll;
+  $("show-all").onclick = () => showAll();
   wireProjects();
   for (const b of document.querySelectorAll("#steps .step")) b.onclick = () => setStep(+b.dataset.step);
   // the app's name, version, links and the About box
