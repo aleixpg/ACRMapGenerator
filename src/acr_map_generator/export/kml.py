@@ -1,6 +1,6 @@
 """The stages as they were built, out to a KML file (Google Earth, Google My Maps): per stage its centre line as the
 build refined it (LiDAR, hand-drawn stretches) and its start, finish and stop. Nothing else (no calls, no surface tags):
-a clean map to share. The route file the app saves (<name>.acrmg.kml) is the one to work on."""
+a clean map to share. The project (its stages' route files) is the one to work on."""
 
 from __future__ import annotations
 
