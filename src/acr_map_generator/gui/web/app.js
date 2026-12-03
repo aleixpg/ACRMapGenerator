@@ -2133,12 +2133,13 @@ function toggleLine(on) {
   if (want && state.edit) toggleEdit(false);
   if (want && measure.on) measure.finish();
   state.lineEdit = want;
+  extendFrom = null;
   map.getContainer().classList.toggle("line-editing", want);
   updateTools();
   drawLineHandles();
   setStatus(
     want
-      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · Shift+click the map to extend the line from its nearer end (${drawing.follow ? "along the roads" : "straight"}, F) · Ctrl+Z undo · L done`
+      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · to extend it: click its start or end (the larger points), then Shift+click the map (${drawing.follow ? "along the roads" : "straight"}, F; ${fmtM(EXTEND_MAX_M)} at a time) · Ctrl+Z undo · L done`
       : ""
   );
 }
@@ -2150,9 +2151,20 @@ function drawLineHandles() {
   const pts = o.trace.map(ll);
   const poly = L.polyline(pts, { pane: "lineEdit", color: "#d93025", weight: 3, dashArray: "6 5", interactive: false }).addTo(lineLayer);
   const vIcon = L.divIcon({ className: "", html: '<div class="vtx"></div>', iconSize: [12, 12], iconAnchor: [6, 6] });
+  // the line's start and end: larger, and a click (not a drag) chooses one to extend from
+  const endIcon = (sel) => L.divIcon({ className: "", html: `<div class="vtx end${sel ? " sel" : ""}"></div>`, iconSize: [18, 18], iconAnchor: [9, 9] });
   const mIcon = L.divIcon({ className: "", html: '<div class="mid"></div>', iconSize: [10, 10], iconAnchor: [5, 5] });
   pts.forEach((p, i) => {
-    const v = L.marker(p, { icon: vIcon, draggable: true, zIndexOffset: 2000, title: "drag to move · right-click to delete" });
+    const end = i === 0 ? "start" : i === pts.length - 1 ? "end" : null;
+    const v = end
+      ? L.marker(p, { icon: endIcon(extendFrom === end), draggable: true, zIndexOffset: 2100, title: `the line's ${end}: click to extend it from here (then Shift+click the map) · drag to move · right-click to delete` })
+      : L.marker(p, { icon: vIcon, draggable: true, zIndexOffset: 2000, title: "drag to move · right-click to delete" });
+    if (end)
+      v.on("click", () => {
+        extendFrom = extendFrom === end ? null : end; // a second click lets go of it
+        drawLineHandles();
+        setStatus(extendFrom ? `Extending ${shown(o)} from its ${end}: Shift+click the map, within ${fmtM(EXTEND_MAX_M)} · click the point again to stop` : "");
+      });
     v.on("drag", (e) => {
       const ls = pts.slice();
       ls[i] = e.latlng;
@@ -2465,28 +2477,42 @@ map.on("mousemove", (e) => {
 });
 map.on("click", (e) => drawing.on && drawing.add(e.latlng));
 
-// extending a stage's line: while its line is edited, a Shift+click on the map adds a leg from the nearer end to
-// there. Shift only: a plain click (to pan, or to let go of something) added kilometres of road unnoticed
+// extending a stage's line: while its line is edited, its start or end chosen (a click on it), a Shift+click on the map
+// adds a leg from that end to there. Both asked for: a plain click (to pan, or to let go of something) added
+// kilometres of road unnoticed, to whichever end was nearer. A leg is
+// EXTEND_MAX_M at most (along the roads; a click farther than that in a straight line is refused before any download):
+// a longer stretch is extended in steps
+const EXTEND_MAX_M = 1000;
 let extending = false;
+let extendFrom = null; // "start" or "end": the end of the line chosen to extend from (a click on it)
 map.on("click", async (e) => {
   if (!state.lineEdit || drawing.on || measure.on || extending || !state.stage) return;
   const o = state.stage;
   // a click right by the line was meant for it (a handle), not for extending
   const at = map.latLngToContainerPoint(e.latlng);
   if (o.trace.some((c) => map.latLngToContainerPoint(ll(c)).distanceTo(at) < 30)) return;
-  if (!e.originalEvent.shiftKey) {
-    setStatus(`Shift+click the map to extend the line of ${shown(o)} from its nearer end`);
+  if (!extendFrom || !e.originalEvent.shiftKey) {
+    setStatus(
+      extendFrom
+        ? `Shift+click the map to extend ${shown(o)} from its ${extendFrom}`
+        : `To extend ${shown(o)}: click its start or end (the larger points), then Shift+click the map`
+    );
     return;
   }
   const first = o.trace[0],
     last = o.trace[o.trace.length - 1];
-  const atEnd = map.distance(e.latlng, ll(last)) <= map.distance(e.latlng, ll(first));
+  const atEnd = extendFrom === "end";
   const p = [e.latlng.lng, e.latlng.lat];
+  const tooFar = (m) => setStatus(`Too far to extend in one go (${fmtM(m)}): Shift+click within ${fmtM(EXTEND_MAX_M)} of the line's ${atEnd ? "end" : "start"}, and again from there`);
+  const straight = map.distance(e.latlng, ll(atEnd ? last : first));
+  if (straight > EXTEND_MAX_M) return tooFar(straight);
   extending = true;
   setStatus(`Extending ${shown(o)} ${atEnd ? "at its end" : "at its start"}… (a new area downloads its roads first)`);
   try {
     const r = atEnd ? await api("draw_leg", last, p, drawing.follow) : await api("draw_leg", p, first, drawing.follow);
     const leg = r.coords;
+    const along = leg.slice(1).reduce((s, q, i) => s + map.distance(ll(leg[i]), ll(q)), 0);
+    if (along > EXTEND_MAX_M) return tooFar(along); // the roads go round: longer than the click looks
     await commitLineEdit((c) => {
       if (atEnd) c.push(...leg.filter((q, i) => !(i === 0 && q[0] === last[0] && q[1] === last[1])));
       else c.unshift(...leg.filter((q, i) => !(i === leg.length - 1 && q[0] === first[0] && q[1] === first[1])));
