@@ -636,3 +636,19 @@ def test_a_renamed_stage_moves_with_its_files_and_data(tmp_path, monkeypatch):
     s.write("SS4 Test")  # the stage file written again: its names follow the new one
     st = stage_mod.load_stage("testville_ss4")
     assert st.config.event.code == "SS4" and st.config.stage.title == "SS4 Test"
+
+
+def test_import_makes_a_project_and_leaves_the_file(tmp_path):
+    from acr_map_generator.gui.api import Api
+
+    kml, _ = _files(tmp_path)
+    before = kml.read_bytes()
+    api = Api()
+    info = api.import_route(str(kml), "Test Ville", "FR")
+    p = tmp_path / "projects" / "test_ville"
+    assert info["file"] == str(p / "test_ville.acrmg.kml") and [s["stage_id"] for s in info["stages"]] == [
+        "test_ville_ss1"
+    ]
+    assert (p / "test_ville.acrmg").is_file() and kml.read_bytes() == before
+    assert "error" in api.import_route(str(kml), "Test Ville", "FR")  # the name is taken
+    assert "error" in api.open_file(str(p / ".manifest.json"))  # Open takes a project or a route file only

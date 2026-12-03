@@ -31,7 +31,8 @@
 <header>
   <div class="toolbar" data-step="1">
     <button id="new-project" title="A new, empty project (one location) in the projects folder: then draw its stages with New stage">New project…</button>
-    <button id="open" class="primary" title="Open a project (.acrmg) or a route file (KML, KMZ, GPX, GeoJSON)">Open…</button>
+    <button id="import" title="Import a route file (KML, KMZ, GPX or GeoJSON) as a new project: its lines become the stages. The file itself is left as it is: the project keeps its own copy">Import…</button>
+    <button id="open" class="primary" title="Open a project (its .acrmg file)">Open…</button>
     <button id="save" title="Save the edits (Ctrl+S) into the project (its &lt;name&gt;.acrmg.kml); a route file opened from elsewhere stays as it was" disabled>Save</button>
     <button id="export-kml" title="The built stages as a clean KML to share (Google Earth, My Maps): their centre lines with start, finish and stop only. To keep working, Save (.acrmg.kml)" disabled>Export KML…</button>
     <span class="sep"></span>
@@ -48,7 +49,7 @@
   <div class="toolbar" data-step="3" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls. Changes are kept in a temporary file until you Save them under a name (&lt;stage&gt;.pacenotes.&lt;name&gt;.json beside the stage file); Update in step 2 puts the saved ones in the Stage IR. Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="4" hidden><span class="muted">Menu: coming later</span></div>
   <div class="toolbar" data-step="5" hidden><span class="muted">Install: coming later</span></div>
-  <span id="file" class="muted">New project, or open one (.acrmg) or a route file (KML, KMZ, GPX, GeoJSON): one file is a location, one folder a stage</span>
+  <span id="file" class="muted">New project, Import a route file (KML, GPX…) as one, or Open one (.acrmg): a project is a location, its stages are its lines</span>
   <div id="file-warnings" hidden></div>
 </header>
 <main>
@@ -246,7 +247,8 @@
 </dialog>
 <dialog id="new-project-dialog" class="small-dialog">
   <form method="dialog">
-    <h2>New project</h2>
+    <h2 id="np-title">New project</h2>
+    <p id="np-from" class="small" hidden></p>
     <p class="muted small">One project is one location: the menu entry its stages are listed under. It is made in the projects folder (Settings).</p>
     <label>Name <input id="np-name" required placeholder="e.g. Ardèche" autocomplete="off"></label>
     <label>Country <input id="np-country" required maxlength="2" size="3" value="FR" title="ISO 3166-1 alpha-2, e.g. FR"></label>

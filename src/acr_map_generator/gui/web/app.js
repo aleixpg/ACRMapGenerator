@@ -2567,28 +2567,52 @@ function setStep(n) {
   }
 }
 
-// --- projects: New project, Settings (the projects folder) ---
+// --- projects: New project, Import, Settings (the projects folder) ---
+// another project replaces the one open: its unsaved edits would be lost, asked first
+function leaveOk() {
+  return !state.file || !anyEdits() || confirm(`${state.file.location.name || state.file.location.id} has edits not saved yet: they are lost. Go on?`);
+}
 function wireProjects() {
   const np = $("new-project-dialog");
   const showFolder = async () => {
     const s = await api("settings");
     $("np-folder").textContent = `In ${s.projects_dir}`;
   };
-  $("new-project").onclick = async () => {
-    $("np-error").hidden = true;
-    $("np-name").value = "";
+  let importing = null; // the route file being imported (the dialog then names its project)
+  const showDialog = async (imp) => {
+    importing = imp;
+    $("np-title").textContent = imp ? "Import as a new project" : "New project";
+    $("np-from").textContent = imp ? `From ${imp.file}: ${imp.stages} stage line${imp.stages === 1 ? "" : "s"}. The file is left as it is.` : "";
+    $("np-from").hidden = !imp;
+    $("np-name").value = imp ? imp.name : "";
+    if (imp && imp.country) $("np-country").value = imp.country;
+    $("np-error").textContent = imp && imp.exists ? "A project of this name is there already: give it another name" : "";
+    $("np-error").hidden = !(imp && imp.exists);
     await showFolder();
     np.showModal();
     $("np-name").focus();
+  };
+  $("new-project").onclick = async () => {
+    if (leaveOk()) await showDialog(null);
+  };
+  $("import").onclick = async () => {
+    if (!leaveOk()) return;
+    try {
+      const imp = await api("choose_import");
+      if (imp) await showDialog(imp);
+    } catch (err) {
+      reportError(err.message);
+    }
   };
   $("np-make").onclick = async (e) => {
     e.preventDefault(); // the dialog stays open on an error
     if (!$("np-name").reportValidity() || !$("np-country").reportValidity()) return;
     try {
-      const r = await api("new_project", $("np-name").value, $("np-country").value);
+      const name = $("np-name").value;
+      const r = importing ? await api("import_route", importing.path, name, $("np-country").value) : await api("new_project", name, $("np-country").value);
       np.close();
       await openFile(r);
-      setStatus(`New project ${r.location.name || r.location.id}: draw its first stage with New stage`);
+      if (!importing) setStatus(`New project ${r.location.name || r.location.id}: draw its first stage with New stage`);
     } catch (err) {
       $("np-error").textContent = err.message;
       $("np-error").hidden = false;
@@ -2650,6 +2674,7 @@ window.addEventListener("pywebviewready", async () => {
     if (state.stage) loadPreview();
   };
   $("open").onclick = async () => {
+    if (!leaveOk()) return;
     try {
       await openFile(await api("choose_file"));
     } catch (e) {

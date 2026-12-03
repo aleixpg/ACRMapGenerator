@@ -15,6 +15,7 @@ done once more, nothing else.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -62,6 +63,15 @@ def put(folder: Path, source: str, request: dict, fetched_at: float | None = Non
         data = _read(f)
         data.setdefault("fetched", {})[_key(prefix, source)] = rec
         write_atomic(f, json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False))
+        _hide(f)
+
+
+def _hide(f: Path) -> None:
+    """Hidden on Windows too (a dot hides it elsewhere): not a file to open."""
+    if os.name == "nt":
+        import ctypes
+
+        ctypes.windll.kernel32.SetFileAttributesW(str(f), 0x2)  # FILE_ATTRIBUTE_HIDDEN
 
 
 def age_days(rec: dict) -> float:

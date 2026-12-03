@@ -199,6 +199,7 @@ def test_view_images_follow_the_build_record_not_file_times(example_location):
 def test_the_roads_cache_age_is_recorded(tmp_path):
     import time
 
+    from acr_map_generator.core import fetched
     from acr_map_generator.core.area import Area
     from acr_map_generator.process import route_import
 
@@ -224,8 +225,8 @@ def test_the_roads_cache_age_is_recorded(tmp_path):
     record = p / ".manifest.json"  # one record file for the whole project
     data = json.loads(record.read_text(encoding="utf-8"))
     assert list(data["fetched"]) == ["t/build/import/overpass"]
-    data["fetched"]["t/build/import/overpass"]["fetched_at"] = time.time() - 30 * 86400
-    record.write_text(json.dumps(data), encoding="utf-8")
+    rec = data["fetched"]["t/build/import/overpass"]
+    fetched.put(p / "t" / "build" / "import", "overpass", rec["request"], time.time() - 30 * 86400)
     route_import._cached_roads(Provider(), area, log=lambda s: None)
     assert Provider.fetches == 2  # a month old: fetched again
     assert not list(p.rglob("*.request.json"))
@@ -353,3 +354,16 @@ def test_a_name_taken_in_the_new_folder_stays(tmp_path):
     assert r["moved"] == [] and "there already" in r["notes"][0] and old.is_dir()
     # listed: the new folder's x (one name, one project); the old one is left where it is, as the note says
     assert stage_mod.project_dirs() == [tmp_path / "new" / "x"]
+
+
+def test_the_download_record_is_hidden(tmp_path):
+    from acr_map_generator.core import fetched
+
+    p = make_project(tmp_path / "projects" / "x")
+    d = p / "_draw" / "import"
+    d.mkdir(parents=True)
+    fetched.put(d, "overpass", {"a": 1})
+    fetched.put(d, "overpass", {"a": 2})  # written again over the hidden file
+    assert fetched.get(d, "overpass")["request"] == {"a": 2}
+    if os.name == "nt":
+        assert (p / ".manifest.json").stat().st_file_attributes & 0x2

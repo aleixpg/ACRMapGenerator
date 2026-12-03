@@ -12,11 +12,9 @@ from ..core.stage import stage_exists, stage_path
 from ..core.surfaces import SURFACES
 from ..session import Session
 
-ROUTE_FILES = (
-    "Route files and projects (*.kml;*.kmz;*.gpx;*.geojson;*.json;*.acrmg)",
-    "ACR Map Generator projects (*.acrmg)",
-    "All files (*.*)",
-)
+PROJECT_FILES = ("ACR Map Generator projects (*.acrmg)",)
+ROUTE_FILES = ("Route files (*.kml;*.kmz;*.gpx;*.geojson)",)  # imported as a new project
+OPENS = {".acrmg", ".kml", ".kmz", ".gpx", ".geojson"}  # a project, or a route file (the app started with one)
 
 # the map's surface colours, close to what the surface looks like (the lines get a casing that contrasts with
 # them, so pale ones such as snow still read on a pale map)
@@ -122,8 +120,52 @@ class Api:
     def choose_file(self) -> dict | None:
         import webview
 
-        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=ROUTE_FILES)
+        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=PROJECT_FILES)
         return self.open_file(paths[0]) if paths else None
+
+    @_safe
+    def choose_import(self) -> dict | None:
+        """A route file chosen to import as a new project: its name, the project id and country it would get, and
+        whether that project is there already (the page then asks for the name)."""
+        import webview
+
+        from ..core.stage import project_dirs
+        from ..process.route_import import plan_file
+
+        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=ROUTE_FILES)
+        if not paths:
+            return None
+        plan = plan_file(paths[0])
+        loc = plan.location
+        return {
+            "path": str(paths[0]),
+            "file": Path(paths[0]).name,
+            "name": loc.get("name") or Path(paths[0]).stem,
+            "country": loc.get("country") or "",
+            "stages": len(plan.stages),
+            "exists": any(p.name == loc["id"] for p in project_dirs()),
+        }
+
+    @_safe
+    def import_route(self, path: str, name: str, country: str) -> dict:
+        """A route file imported as a new project named `name`: the project made, the file written into it as its
+        route file (<id>.acrmg.kml; a KMZ stays KMZ), then opened. The file itself is left as it is."""
+        from ..core.stage import new_project
+
+        folder = new_project(name, country)
+        try:
+            s = Session(path)
+            s.edit_location(name=name.strip())  # the KML document's name is the location: the project's
+            saved = s.save()
+        except Exception:
+            from ..core.migrate import _remove
+
+            _remove(folder)  # no half-made project
+            raise
+        empty = folder / f"{folder.name}.acrmg.kml"
+        if saved != empty and empty.exists():
+            empty.unlink()  # a KMZ's: the empty KML made with the project goes
+        return self.open_file(str(saved))
 
     @_safe
     def open_file(self, path: str) -> dict:
@@ -135,6 +177,10 @@ class Api:
         from ..core import stage as stage_mod
 
         p = Path(path)
+        if not p.is_dir() and (p.suffix.lower() not in OPENS or p.name.startswith(".")):
+            return {
+                "error": f"{p.name} is not a project (.acrmg) or a route file: Open takes a project, Import a route file"
+            }
         if p.is_dir() or p.suffix.lower() == stage_mod.PROJECT_SUFFIX:
             folder = p if p.is_dir() else p.parent
             if not stage_mod.is_project(folder):
