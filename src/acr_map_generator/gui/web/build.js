@@ -1,27 +1,9 @@
-// Step 2, Build: run the build of a stage (or all) in the background, and show what it measured: the LiDAR centre
-// line coloured by road width, grade or confidence, the timing points on it, where the start really goes (the game
+// Step 2, Build: run the build of a stage (or all) in the background, and show what it measured: the road (the
+// stage's line coloured by surface, and its edges at the LiDAR width), the timing points on it, where the start really goes (the game
 // needs a straight, level, wide enough stretch there), and the elevation profile. Uses app.js's globals (map, state,
 // api, el, ...).
 "use strict";
 
-const WIDTH_BINS = [
-  { max: 4.5, color: "#d32f2f", label: "under 4.5 m" },
-  { max: 5, color: "#f57c00", label: "4.5–5 m" },
-  { max: 6, color: "#fbc02d", label: "5–6 m" },
-  { max: 7, color: "#7cb342", label: "6–7 m" },
-  { max: Infinity, color: "#2e7d32", label: "7 m and more" },
-];
-const GRADE_BINS = [
-  { max: 0.03, color: "#2e7d32", label: "under 3 %" },
-  { max: 0.06, color: "#7cb342", label: "3–6 %" },
-  { max: 0.1, color: "#fbc02d", label: "6–10 %" },
-  { max: 0.15, color: "#f57c00", label: "10–15 %" },
-  { max: Infinity, color: "#d32f2f", label: "15 % and more" },
-];
-const CONF_BINS = [
-  { max: 0.5, color: "#1f6feb", label: "road bed found" },
-  { max: Infinity, color: "#d32f2f", label: "no clear road bed (follows OSM)" },
-];
 const STEP_ICONS = { ok: "✓", stale: "●", missing: "○", "n/a": "–", running: "", built: "✓", skipped: "✓", failed: "✗" };
 const STATE_TITLES = {
   built: "built and up to date",
@@ -33,7 +15,6 @@ const STATE_TITLES = {
 
 const build = {
   layer: L.layerGroup(),
-  mode: "width",
   view: null, // built_view() of the selected stage
   states: {}, // stage label -> build_states() row
   job: null, // build_status() while a build runs
@@ -45,52 +26,9 @@ const build = {
   ir: null, // ir_view() of the selected stage
 };
 
-function bins() {
-  return build.mode === "grade" ? GRADE_BINS : build.mode === "confidence" ? CONF_BINS : WIDTH_BINS;
-}
-function valueAt(line, i) {
-  if (build.mode === "grade") return Math.abs(line.grade[i]);
-  if (build.mode === "confidence") return line.low[i];
-  return line.width[i];
-}
-function binOf(v) {
-  const b = bins();
-  for (let k = 0; k < b.length; k++) if (v < b[k].max) return k;
-  return b.length - 1;
-}
 const pct = (g) => `${g >= 0 ? "+" : ""}${(g * 100).toFixed(1)} %`;
 
 // --- entering and leaving the step ---
-// step 2's part of the layers box: what to show, and how the centre line is coloured
-build.box = (() => {
-  const d = L.DomUtil.create("div", "lc-build");
-  const group = (name, title, items) => {
-    const g = el("div", { className: "lc-group" }, el("div", { className: "lc-head", textContent: title }));
-    for (const [value, text, tip] of items) {
-      const input = el("input", { type: "radio", name, value, checked: value === build[name === "build-show" ? "show" : "mode"] });
-      input.className = "leaflet-control-layers-selector";
-      input.onchange = () => {
-        if (name === "build-show") build.show = value;
-        else build.mode = value;
-        applyShow();
-      };
-      g.append(el("label", { title: tip || "" }, el("span", {}, input, el("span", { textContent: ` ${text}` }))));
-    }
-    return g;
-  };
-  d.append(
-    el("div", { className: "leaflet-control-layers-separator" }),
-    group("build-mode", "Colour by", [
-      ["width", "Road width"],
-      ["grade", "Grade"],
-      ["confidence", "Road bed found"],
-    ])
-  );
-  L.DomEvent.disableClickPropagation(d);
-  layersControl._section.append(d);
-  return d;
-})();
-
 build.enter = function () {
   // the Route step's map tools (route, marks, edit, line) do not apply here: B and D stay
   for (const id of ["tools-view", "tool-edit"]) {
@@ -418,7 +356,6 @@ function drawBuilt(v) {
   if (!state.stage) return; // between reopening the project (after a save) and selecting the stage again
   set3d(build.show === "3d");
   if (build.show === "3d") return;
-  for (const r of build.box.querySelectorAll("input[name=build-mode]")) r.disabled = build.show === "ir";
   if (build.show === "terrain") {
     build.layer.clearLayers();
     build.cursor = null;
@@ -472,7 +409,6 @@ function drawCentre(v) {
   const L_ = v.line;
   const pts = L_.lat.map((la, i) => [la, L_.lon[i]]);
   const o = state.stage;
-  drawLineNow(v, build.layer); // the line as it is now, when it differs from the last build
   // the centre line and its bridged spans in their own group: holding Space hides them, the OSM road and the LiDAR
   // suggestion stay to compare with the background (while the line is refined the group is not shown)
   const clg = build.centre;
@@ -487,17 +423,7 @@ function drawCentre(v) {
         .addTo(clg);
     }
   }
-  // the built centre line: hidden while the line is refined (the pink curve is the line then)
-  L.polyline(pts, { color: "#111", weight: 10, opacity: 0.55, interactive: false }).addTo(clg);
-  const b = bins();
-  let a = 0;
-  for (let i = 1; i <= pts.length; i++) {
-    const k = binOf(valueAt(L_, a));
-    if (i === pts.length || binOf(valueAt(L_, i)) !== k) {
-      L.polyline(pts.slice(a, Math.min(i + 1, pts.length)), { color: b[k].color, weight: 6, opacity: 1, interactive: false }).addTo(clg);
-      a = i;
-    }
-  }
+  drawRoad(v, clg); // hidden while the line is refined (the pink curve is the line then)
   drawSuggestion(v, build.layer);
   drawJunctions(v, build.layer);
   const hover = L.polyline(pts, { weight: 20, opacity: 0 }).addTo(build.layer);
@@ -569,19 +495,17 @@ function nearest(pts, latlng) {
 function pointText(line, i) {
   return (
     `${km(line.m[i] / 1000)} · width ${line.width[i].toFixed(1)} m · grade ${pct(line.grade[i])} · ${line.z[i].toFixed(0)} m` +
-    (line.low[i] ? " · no clear road bed" : "")
+    (lineNow(build.view) ? " (last build)" : "")
   );
 }
 
 function drawBuildLegend() {
-  const head = { width: "Road width (LiDAR)", grade: "Grade (over 20 m)", confidence: "Road bed" }[build.mode];
   $("legend").replaceChildren(
-    el("div", { className: "legend-head", textContent: head }),
-    ...bins().map((b) => el("div", {}, el("span", { className: "swatch", style: `background:${b.color}` }), el("span", { textContent: b.label }))),
+    el("div", { className: "legend-head", textContent: "The road" }),
+    ...roadRows(build.view),
     el("div", { className: "legend-sep" }),
     suggestionRow("LiDAR suggestion"),
-    junctionRow(build.view),
-    ...nowRow(build.view)
+    junctionRow(build.view)
   );
   $("legend").hidden = false;
 }
@@ -968,12 +892,8 @@ async function drawPointcloud(v) {
   }
   for (const t of pc.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 0.9, interactive: false }).addTo(g);
   const ln = linesOver(g);
-  drawLineNow(v, ln);
   drawJunctions(v, ln);
-  if (v.built) {
-    const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
-    if (!build.pinEdit) L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("centre line", { sticky: true }).addTo(ln);
-  }
+  drawRoad(v, ln);
   const s = pc.stats || {};
   $("legend").replaceChildren(
     el("div", { className: "legend-head", textContent: "Ground intensity (LiDAR)" }),
@@ -981,8 +901,7 @@ async function drawPointcloud(v) {
     sw("#ddd", "light: grass, gravel, fields"),
     el("div", { className: "muted", textContent: "faint: under trees, from few ground points (2 m blocks); none: no ground point" }),
     el("div", { className: "legend-sep" }),
-    sw("#ffd400", "the line (the road the build uses)"),
-    ...nowRow(v),
+    ...roadRows(v),
     junctionRow(v),
     el("div", { className: "muted", textContent: `${s.route_km != null ? `${s.route_km} km of road, ${s.open_km} km open` : `${s.open_km} km of open road`} · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
   );
@@ -1002,9 +921,9 @@ function viewNote(v) {
     return;
   }
   const what = {
-    centreline: "The coloured line is the road the build uses.",
-    terrain: "The yellow line is the road the build uses, over the shaded LiDAR terrain.",
-    pointcloud: "The yellow line is the road the build uses.",
+    centreline: "The line (coloured by surface) is the road the build uses; the white lines are its edges.",
+    terrain: "The line (coloured by surface) is the road the build uses, over the shaded LiDAR terrain.",
+    pointcloud: "The line (coloured by surface) is the road the build uses; hold Space to hide it.",
     ir: "This is the Stage IR the last build made: what the builder makes the game mod from.",
   }[build.show];
   const parts = [what];
@@ -1218,7 +1137,10 @@ async function commitRefined(coords) {
     await api("set_line", o.label, coords);
     await refreshOutline(o);
     delete state.matched[o.label]; // step 1 matches it to the roads again
-    if (state.stage === o && build.view) renderBuilt(build.view); // the line now (blue dashed) over the last build
+    if (state.stage === o && build.view) {
+      renderBuilt(build.view); // the line now, over the last build's edges
+      loadSidePreview(o); // its surface colours
+    }
     setStatus(`${shown(o)}: line refined (${coords.length} points) · Save keeps it; Update builds the stage from it`);
   } catch (e) {
     reportError(e.message);
@@ -1280,7 +1202,7 @@ function drawPins(v) {
   if (!build.pinLayer._map) build.pinLayer.addTo(map);
   const o = state.stage;
   if (!o || build.show === "3d") return;
-  if (!build.pinEdit) return; // the line now, when not built yet, is the blue dashed one (drawLineNow)
+  if (!build.pinEdit) return; // the line itself is drawn with the road (fillRoad)
   if (build.vertsKey !== o.label || !build.verts.length) startEditing(o);
   const verts = build.verts;
   // the line as edited
@@ -1401,20 +1323,15 @@ async function drawSurface(v) {
   for (const t of sf.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
   // the lines over it (holding Space hides them, the surface stays): OSM, side roads, the centre line the build uses
   const ln = linesOver(g);
-  drawLineNow(v, ln);
   drawJunctions(v, ln);
-  if (v.built && !build.pinEdit) {
-    const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
-    L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(ln);
-    L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("the road the build uses", { sticky: true }).addTo(ln);
-  }
+  drawRoad(v, ln);
   $("legend").replaceChildren(
     el("div", { className: "legend-head", textContent: "Road surface (first cut)" }),
     el("div", { className: "muted", textContent: `grown from the OSM lines over the point cloud · ${((sf.road_m2 || 0) / 10000).toFixed(2)} ha` }),
     ...(sf.surfaces || [{ surface: "road surface", color: "rgba(255,138,61,0.6)" }]).map((s) => sw(s.color, s.surface)),
     el("div", { className: "muted", textContent: "under trees (few ground points): a band along the line · yellow: the centre line (hold Space to hide the lines)" }),
     el("div", { className: "legend-sep" }),
-    ...nowRow(v),
+    ...roadRows(v),
     junctionRow(v)
   );
   $("legend").hidden = false;
@@ -1447,13 +1364,11 @@ async function drawCanopy(v) {
   }
   for (const t of cv.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
   const ln = linesOver(g);
-  drawLineNow(v, ln);
   drawJunctions(v, ln);
+  drawRoad(v, ln);
   let underKm = 0;
   if (v.built && !build.pinEdit) {
     const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
-    L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(ln);
-    L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("the road the build uses", { sticky: true }).addTo(ln);
     // the stretches under trees (the centre line keeps near OSM there; the point cloud sees little)
     let a = -1;
     for (let i = 0; i <= pts.length; i++) {
@@ -1478,9 +1393,9 @@ async function drawCanopy(v) {
     sw("rgb(95,160,80)", `trees (${cv.tree_m} m and taller)`),
     sw("rgb(18,92,34)", `tall trees (${cv.full_m} m and taller)`),
     el("div", { className: "legend-sep" }),
-    sw("#ffd400", "the road the build uses"),
+    ...roadRows(v),
     sw("#9be15d", `road under trees${underKm ? `: ${underKm.toFixed(2)} km` : ""}`, true),
-    ...nowRow(v),
+    ...roadRows(v),
     junctionRow(v)
   );
   $("legend").hidden = false;
@@ -1513,20 +1428,14 @@ async function drawTerrain(v) {
   }
   for (const t of hs.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
   const ln = linesOver(g);
-  drawLineNow(v, ln);
   drawSuggestion(v, ln);
   drawJunctions(v, ln);
-  if (v.built && !build.pinEdit) {
-    const pts = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
-    L.polyline(pts, { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(ln);
-    L.polyline(pts, { color: "#ffd400", weight: 3, opacity: 1 }).bindTooltip("the road the build uses", { sticky: true }).addTo(ln);
-  }
+  drawRoad(v, ln);
   $("legend").replaceChildren(
     el("div", { className: "legend-head", textContent: "Terrain (LiDAR, shaded)" }),
     el("div", { className: "muted", textContent: `ground only: trees and buildings removed · ${hs.res} m · ${hs.buffer_m} m either side` }),
     el("div", { className: "legend-sep" }),
-    sw("#ffd400", "the road the build uses"),
-    ...nowRow(v),
+    ...roadRows(v),
     suggestionRow("LiDAR suggestion (where the terrain finds the road bed)"),
     junctionRow(v)
   );
@@ -1600,6 +1509,7 @@ async function loadSidePreview(o) {
     if (state.stage !== o || state.stepNo !== 2) return;
     state.preview = p;
     redrawJunctions();
+    fillRoad();
   } catch (_) {} // the stage's roads not matched (no file yet): the last build's side roads stay
 }
 const junctionRow = (v) => {
@@ -1636,13 +1546,65 @@ function lineNow(v) {
   const o = state.stage;
   return o && v && v.built && (v.route_changed || o.edited) ? o.trace : null;
 }
-function drawLineNow(v, host) {
-  const now = lineNow(v);
-  if (!now) return;
-  const g = toggleGroup("osm", host);
-  // a dark casing under the dashes, so they read on the light map and on the aerial imagery alike
-  L.polyline(now.map(ll), { color: "#1d2228", weight: 6, opacity: 0.75, interactive: false }).addTo(g);
-  L.polyline(now.map(ll), { color: "#4c9aff", weight: 3, opacity: 1, dashArray: "8 6", interactive: false }).addTo(g);
+// --- the road: the stage's line as it is now, coloured by surface (its placemarks, as in step 1), and its edges at the
+// last build's LiDAR width (faded when the line changed since) ---
+build.road = { group: null, v: null };
+function drawRoad(v, host) {
+  build.road = { group: L.layerGroup().addTo(host), v };
+  fillRoad();
 }
-const nowRow = (v) =>
-  lineNow(v) ? [toggleRow("osm", "#4c9aff", "the line now (not built yet)", "The stage's line as it is now, changed since the last build: Update builds from it. Click to show or hide it.")] : [];
+function fillRoad() {
+  const { group: g, v } = build.road;
+  if (!g) return;
+  g.clearLayers();
+  const o = state.stage;
+  if (!o || !v || !v.built || build.pinEdit) return;
+  const stale = !!lineNow(v);
+  for (const side of roadEdges(v.line)) {
+    L.polyline(side, { color: "#1d2228", weight: 3, opacity: stale ? 0.2 : 0.5, interactive: false }).addTo(g);
+    L.polyline(side, { color: "#ffffff", weight: 1.2, opacity: stale ? 0.45 : 1, interactive: false }).addTo(g);
+  }
+  const p = state.preview;
+  const segs = p && p.label === o.label && p.segments;
+  if (!segs) {
+    L.polyline(o.trace.map(ll), { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(g);
+    L.polyline(o.trace.map(ll), { color: "#ffd400", weight: 3, opacity: 1, interactive: false }).addTo(g);
+    return;
+  }
+  for (const seg of segs) {
+    const run = seg.style === "runup" || seg.style === "runout";
+    L.polyline(seg.coords.map(ll), { color: run ? "#ffffff" : casingFor(surfaceColor(seg.style)), weight: run ? 5 : 7, opacity: 0.9, interactive: false }).addTo(g);
+  }
+  for (const seg of segs) {
+    const run = seg.style === "runup" || seg.style === "runout";
+    L.polyline(seg.coords.map(ll), { color: run ? RUN_COLOR : surfaceColor(seg.style), weight: run ? 3 : 4, dashArray: run ? "6 6" : null, opacity: 1, interactive: false }).addTo(g);
+  }
+}
+// the edges of the built road ([[lat, lon], ...] left and right): its width either side of its line
+function roadEdges(line) {
+  const k = 111320,
+    c = Math.cos((line.lat[0] * Math.PI) / 180);
+  const n = line.lat.length,
+    left = [],
+    right = [];
+  for (let i = 0; i < n; i++) {
+    const i0 = Math.max(0, i - 1),
+      i1 = Math.min(n - 1, i + 1);
+    const dx = (line.lon[i1] - line.lon[i0]) * k * c,
+      dy = (line.lat[i1] - line.lat[i0]) * k;
+    const d = Math.hypot(dx, dy) || 1,
+      h = line.width[i] / 2;
+    const ex = (-dy / d) * h,
+      ey = (dx / d) * h;
+    left.push([line.lat[i] + ey / k, line.lon[i] + ex / (k * c)]);
+    right.push([line.lat[i] - ey / k, line.lon[i] - ex / (k * c)]);
+  }
+  return [left, right];
+}
+const roadRows = (v) => {
+  const row = (style, text) => el("div", {}, el("span", { className: "swatch", style }), el("span", { textContent: text }));
+  return [
+    row("background:linear-gradient(90deg,#fbc02d 50%,#8d6e63 50%)", "the line: the road the build uses, coloured by surface"),
+    row("background:#fff;height:2px", lineNow(v) ? "road edges: the LiDAR width of the last build (Update measures again)" : "road edges: the LiDAR width"),
+  ];
+};
