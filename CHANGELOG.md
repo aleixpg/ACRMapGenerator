@@ -7,8 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Fetch (step 1): gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery), on
+  for a stage with no data yet or whose line moved more than 10 m from where its data was fetched; those stretches
+  show as red dashes on the map, the stage in the tree as ○ (none) or ◐ (to update). Fetch all does every stage that
+  needs it. Edits are saved first.
+
 ### Changed
 
+- Step 1 toolbar: Import is in New project (from a route file); New stage is on the location's right-click menu
+  (and N); Show all goes (click the location); Export KML is at the right end.
 - The line is the road: the build follows the line in the stage's route file as it is (no smoothing, kept to 0.1 m),
   in place of an OSM route through the stage file's waypoints with hand-drawn stretches. `[[route.waypoints]]` and
   `[[centreline.manual]]` are gone (a stage file with them is refused). The LiDAR search stays a suggestion.

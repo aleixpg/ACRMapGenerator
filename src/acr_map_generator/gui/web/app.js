@@ -777,11 +777,13 @@ async function openFile(result, keepView = false) {
   state.outlines = (await api("outlines")).stages;
   state.visible = new Set(state.outlines.map((o) => o.label));
   state.matched = {};
-  for (const id of ["export-kml", "new-stage", "show-all"]) $(id).disabled = false;
+  $("export-kml").disabled = false;
   updateSave();
   buildTree();
   showAll(keepView);
   matchAll();
+  state.fetch = {};
+  refreshFetch();
 }
 
 // every stage matched to OSM roads in the background, one after the other, so the overview shows road shapes
@@ -822,7 +824,11 @@ function buildTree() {
     showAll();
     showLocation();
   };
-  root.firstChild.title += " · click to edit the location's name and description";
+  root.firstChild.oncontextmenu = (e) => {
+    e.preventDefault();
+    contextMenu(e, [["New stage (N)", newStage]]);
+  };
+  root.firstChild.title += " · click: every stage on the map, and the location's name and description · right-click: New stage";
   const stages = el("ul");
   for (const o of state.outlines) stages.append(stageNode(o));
   root.append(stages);
@@ -908,6 +914,110 @@ function markSelected() {
   for (const li of $("tree").querySelectorAll("li[data-label]")) {
     li.firstChild.classList.toggle("sel", !!state.stage && li.dataset.label === state.stage.label);
   }
+  updateFetchButtons();
+}
+
+// a small menu at the mouse (right-click): items [text, action]
+function contextMenu(e, items) {
+  document.querySelectorAll(".ctx-menu").forEach((m) => m.remove());
+  const menu = el("div", { className: "ctx-menu" });
+  for (const [text, run] of items) {
+    const b = el("button", { textContent: text });
+    b.onclick = () => {
+      menu.remove();
+      run();
+    };
+    menu.append(b);
+  }
+  menu.style.left = `${e.clientX}px`;
+  menu.style.top = `${e.clientY}px`;
+  document.body.append(menu);
+  setTimeout(() => document.addEventListener("mousedown", (ev) => !menu.contains(ev.target) && menu.remove(), { once: true }));
+}
+
+// --- Fetch (step 1): each stage's data, fetched around its line; where its line has none yet ---
+state.fetch = {}; // stage label -> fetch_states() row: {state: none / update / current, missing: [[lon, lat], ...]...}
+const fetchLayer = L.layerGroup().addTo(map);
+let fetchTimer = null;
+function refreshFetchSoon() {
+  clearTimeout(fetchTimer);
+  fetchTimer = setTimeout(refreshFetch, 500);
+}
+async function refreshFetch() {
+  if (!state.file) return;
+  try {
+    state.fetch = (await api("fetch_states")).stages || {};
+  } catch (_) {
+    return;
+  }
+  updateFetchButtons();
+  drawFetch();
+  markFetch();
+}
+function fetchNeed(label) {
+  const f = state.fetch[label];
+  return f ? f.state : null; // null: not known yet
+}
+function updateFetchButtons() {
+  if (!$("fetch-stage")) return;
+  const running = !!(build.job && build.job.running);
+  const o = state.stage;
+  const code = o ? codeOf(o) || "stage" : "stage";
+  const need = o ? fetchNeed(o.label) : null;
+  $("fetch-stage").textContent = !o ? "Fetch" : need === "current" ? `${code} fetched` : `Fetch ${code}`;
+  $("fetch-stage").disabled = running || !o || need === "current";
+  const any = state.outlines.some((x) => fetchNeed(x.label) !== "current");
+  $("fetch-all").textContent = any ? "Fetch all" : "All fetched";
+  $("fetch-all").disabled = running || !state.outlines.length || !any;
+  $("fetch-cancel").hidden = !running;
+}
+// the stretches of the lines with no data yet: red dashes (the rest of each line has its data)
+function drawFetch() {
+  fetchLayer.clearLayers();
+  if (state.stepNo !== 1 || !state.file) return;
+  for (const o of state.outlines) {
+    if (!state.visible.has(o.label)) continue;
+    const f = state.fetch[o.label];
+    for (const seg of (f && f.missing) || []) {
+      if (seg.length < 2) continue;
+      L.polyline(seg.map(ll), { color: "#1d2228", weight: 9, opacity: 0.45, interactive: false }).addTo(fetchLayer);
+      L.polyline(seg.map(ll), { color: "#ff5252", weight: 5, opacity: 1, dashArray: "3 7" })
+        .bindTooltip(`${shown(o)}: no data here yet: Fetch gets it`, { sticky: true })
+        .addTo(fetchLayer);
+    }
+  }
+}
+function markFetch() {
+  if (state.stepNo !== 1) return;
+  for (const li of $("tree").querySelectorAll("li[data-label]")) {
+    const span = li.querySelector(".bstate");
+    const s = fetchNeed(li.dataset.label);
+    if (!span) continue;
+    span.textContent = s === "none" ? "○" : s === "update" ? "◐" : "";
+    span.className = `bstate f-${s}`;
+    span.title = { none: "no data fetched yet: Fetch", update: "its data to fetch (again) where the line moved, or something changed: Fetch" }[s] || "";
+  }
+}
+async function startFetch(labels) {
+  if (!labels.length) return;
+  // the fetch reads the project as saved (the stages' route files): edits not saved are saved first
+  if (anyEdits()) {
+    if (!confirm("There are edits not saved. Fetch gets the data for the project as saved.\n\nSave now, then fetch?")) return;
+    await saveFile();
+    if (anyEdits()) return;
+    labels = labels.filter((k) => state.outlines.some((o) => o.label === k));
+    if (!labels.length) return;
+  }
+  try {
+    build.job = await api("fetch", labels, state.opts);
+  } catch (e) {
+    reportError(e.message);
+    return;
+  }
+  setBusy(+1);
+  updateFetchButtons();
+  pollBuild();
+  build.timer = setInterval(pollBuild, 700);
 }
 
 function drawOverview() {
@@ -939,6 +1049,7 @@ function drawOverview() {
     }
     line.bringToBack();
   }
+  drawFetch(); // a stage shown or hidden: its stretches with no data too
 }
 
 // edits waiting to be saved: a stage's, or the location's
@@ -2020,6 +2131,7 @@ async function commitMarks(o, ms) {
 
 async function refreshOutline(o) {
   Object.assign(o, await api("outline", o.label));
+  refreshFetchSoon(); // the line may have left its data
   const old = $("tree").querySelector(`li[data-label="${CSS.escape(o.label)}"]`);
   if (old) {
     const open = !old.classList.contains("collapsed");
@@ -2588,6 +2700,8 @@ function setStep(n) {
   state.stepNo = n;
   for (const b of document.querySelectorAll("#steps .step")) b.classList.toggle("on", +b.dataset.step === n);
   for (const el of document.querySelectorAll("header .toolbar")) el.hidden = +el.dataset.step !== n;
+  drawFetch(); // step 1 only
+  markFetch();
   for (const el of document.querySelectorAll("#step-pane .step-card")) el.hidden = +el.dataset.step !== n;
   const onMap = n === 1 || n === 2 || n === 3;
   $("step-pane").hidden = onMap;
@@ -2629,19 +2743,19 @@ function wireProjects() {
     $("np-error").textContent = imp && imp.exists ? "A project of this name is there already: give it another name" : "";
     $("np-error").hidden = !(imp && imp.exists);
     await showFolder();
-    np.showModal();
+    if (!np.open) np.showModal();
     $("np-name").focus();
   };
   $("new-project").onclick = async () => {
     if (leaveOk()) await showDialog(null);
   };
-  $("import").onclick = async () => {
-    if (!leaveOk()) return;
+  $("np-file").onclick = async () => {
     try {
       const imp = await api("choose_import");
       if (imp) await showDialog(imp);
     } catch (err) {
-      reportError(err.message);
+      $("np-error").textContent = err.message;
+      $("np-error").hidden = false;
     }
   };
   $("np-make").onclick = async (e) => {
@@ -2652,7 +2766,7 @@ function wireProjects() {
       const r = importing ? await api("import_route", importing.path, name, $("np-country").value) : await api("new_project", name, $("np-country").value);
       np.close();
       await openFile(r);
-      if (!importing) setStatus(`New project ${r.location.name || r.location.id}: draw its first stage with New stage`);
+      if (!importing) setStatus(`New project ${r.location.name || r.location.id}: draw its first stage: right-click the location, New stage (or N)`);
     } catch (err) {
       $("np-error").textContent = err.message;
       $("np-error").hidden = false;
@@ -2721,7 +2835,9 @@ window.addEventListener("pywebviewready", async () => {
       reportError(e.message);
     }
   };
-  $("show-all").onclick = () => showAll();
+  $("fetch-stage").onclick = () => state.stage && startFetch([state.stage.label]);
+  $("fetch-all").onclick = () => startFetch(state.outlines.filter((o) => fetchNeed(o.label) !== "current").map((o) => o.label));
+  $("fetch-cancel").onclick = () => api("build_cancel");
   wireProjects();
   for (const b of document.querySelectorAll("#steps .step")) b.onclick = () => setStep(+b.dataset.step);
   // the app's name, version, links and the About box
@@ -2767,7 +2883,6 @@ window.addEventListener("pywebviewready", async () => {
     recolour();
   };
   $("save").onclick = saveFile;
-  $("new-stage").onclick = newStage;
   $("loc-apply").onclick = applyAndSave;
   for (const id of ["loc-name", "loc-desc", "author-name", "author-email", "author-url"]) {
     $(id).onchange = applyLocation; // when the field is left

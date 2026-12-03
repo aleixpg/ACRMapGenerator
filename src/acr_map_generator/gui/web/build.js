@@ -684,7 +684,7 @@ async function pollBuild() {
   const prog = j.progress ? ` ${j.progress[0]}/${j.progress[1]}` : "";
   if (j.running) {
     setStatus(
-      `${j.cancelling ? "Stopping after this step: " : "Building "}${o ? shown(o) : j.stage}${j.stages.length > 1 ? ` (${n}/${j.stages.length})` : ""}: ${j.step || "…"}${prog}`
+      `${j.cancelling ? "Stopping after this step: " : j.fetch ? "Fetching " : "Building "}${o ? shown(o) : j.stage}${j.stages.length > 1 ? ` (${n}/${j.stages.length})` : ""}: ${j.step || "…"}${prog}`
     );
   }
   $("build-progress").hidden = !j.running;
@@ -696,15 +696,17 @@ async function pollBuild() {
   }
   if (build.view && build.view.status && state.stage && state.stage.stage_id === j.stage) renderSteps(build.view.status);
   updateBuildButtons();
+  updateFetchButtons();
   if (!j.running) {
     clearInterval(build.timer);
     build.timer = null;
     setBusy(-1);
     const errs = Object.entries(j.errors);
-    const word = { done: "Built", failed: "Build failed", cancelled: "Build stopped" }[j.state] || j.state;
+    const word = (j.fetch ? { done: "Fetched", failed: "Fetch failed", cancelled: "Fetch stopped" } : { done: "Built", failed: "Build failed", cancelled: "Build stopped" })[j.state] || j.state;
     setStatus(`${word} in ${j.seconds} s${errs.length ? `: ${errs.map(([k, v]) => `${k}: ${v}`).join("; ")}` : ""}`);
     $("build-errors").replaceChildren(...errs.map(([k, v]) => el("div", { textContent: `${k}: ${v}` })));
     await refreshStates();
+    refreshFetch();
     for (const k of Object.keys(lidarCache)) delete lidarCache[k]; // remade by the build
     build.sf = build.pc = build.hs = build.cv = null;
     if (state.stepNo === 2 && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);

@@ -9,7 +9,7 @@ from acr_map_generator.export.stage_ir import start_check
 
 
 def fake_build(steps, *, fail=None, delay=0.0, prints=()):
-    def build(stage_id, force=False, on_event=None):
+    def build(stage_id, targets=None, force=False, on_event=None):
         res = []
         for name in steps:
             on_event({"step": name, "event": "start", "reason": "never built"})
@@ -52,7 +52,7 @@ def test_progress_is_read_from_the_prints():
 def test_a_failed_stage_does_not_stop_the_next(monkeypatch):
     calls = []
 
-    def build(stage_id, force=False, on_event=None):
+    def build(stage_id, targets=None, force=False, on_event=None):
         calls.append(stage_id)
         return fake_build(["terrain"], fail="terrain" if stage_id == "a" else None)(stage_id, force, on_event)
 

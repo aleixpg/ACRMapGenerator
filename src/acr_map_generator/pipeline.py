@@ -418,6 +418,20 @@ STEPS: list[Step] = [
     ),
 ]
 BY_NAME = {s.name: s for s in STEPS}
+# the data a stage needs, fetched around its line (the app's Fetch, in step 1): everything but what the build makes
+# of it (road surface, centre line, Stage IR)
+FETCH_STEPS = (
+    "terrain",
+    "roads",
+    "reach",
+    "side_candidates",
+    "canopy",
+    "junctions",
+    "corridor",
+    "pointcloud",
+    "vista",
+    "imagery",
+)
 
 
 _AST_CACHE: dict[tuple[str, float], str] = {}

@@ -30,14 +30,13 @@
 </div>
 <header>
   <div class="toolbar" data-step="1">
-    <button id="new-project" title="A new, empty project (one location) in the projects folder: then draw its stages with New stage">New project…</button>
-    <button id="import" title="Import a route file (KML, KMZ, GPX or GeoJSON) as a new project: its lines become the stages. The file itself is left as it is: the project keeps its own copy">Import…</button>
+    <button id="new-project" title="A new project (one location) in the projects folder: empty (then draw its stages: right-click the location, New stage) or from a route file (KML, KMZ, GPX or GeoJSON)">New project…</button>
     <button id="open" class="primary" title="Open a project (its .acrmg file)">Open…</button>
     <button id="save" title="Save the edits (Ctrl+S) into the project (each stage's route file, &lt;stage&gt;.route.geojson); a route file opened from elsewhere stays as it was" disabled>Save</button>
-    <button id="export-kml" title="All the location's stages as one KML (Google Earth, My Maps): their lines and placemarks as they are now (no side roads). Import makes a project of it again" disabled>Export KML…</button>
     <span class="sep"></span>
-    <button id="new-stage" title="Draw a new stage on the map (N)" disabled>New stage</button>
-    <button id="show-all" title="Every stage on the map" disabled>Show all</button>
+    <button id="fetch-stage" title="Fetch the selected stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery): only when there is none yet, or its line moved more than 10 m from where it was fetched (edits are saved first)" disabled>Fetch</button>
+    <button id="fetch-all" title="Fetch the data of every stage that needs it, one after the other" disabled>Fetch all</button>
+    <button id="fetch-cancel" title="Stop after the step that is running" hidden>Cancel</button>
   </div>
   <div class="toolbar" data-step="2" hidden>
     <button id="build-stage" class="primary" title="Build the selected stage from the project as saved (edits are saved first): LiDAR terrain, centre line, Stage IR" disabled>Build stage</button>
@@ -49,7 +48,10 @@
   <div class="toolbar" data-step="3" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls. Changes are kept in a temporary file until Save (Ctrl+S, with the rest of the project; over the version in use) or Save as… under a name (&lt;stage&gt;.pacenotes.&lt;name&gt;.json beside the stage file); Update in step 2 puts the saved ones in the Stage IR. Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="4" hidden><span class="muted">Menu: coming later</span></div>
   <div class="toolbar" data-step="5" hidden><span class="muted">Install: coming later</span></div>
-  <span id="file" class="muted">New project, Import a route file (KML, GPX…) as one, or Open one (.acrmg): a project is a location, its stages are its lines</span>
+  <span id="file" class="muted">New project (empty, or from a route file: KML, GPX…), or Open one (.acrmg): a project is a location, its stages are its lines</span>
+  <div class="toolbar" data-step="1">
+    <button id="export-kml" title="All the location's stages as one KML (Google Earth, My Maps): their lines and placemarks as they are now (no side roads). New project from a route file makes a project of it again" disabled>Export KML…</button>
+  </div>
   <div id="file-warnings" hidden></div>
 </header>
 <main>
@@ -249,6 +251,7 @@
     <h2 id="np-title">New project</h2>
     <p id="np-from" class="small" hidden></p>
     <p class="muted small">One project is one location: the menu entry its stages are listed under. It is made in the projects folder (Settings).</p>
+    <p class="small"><button type="button" id="np-file" title="A route file (KML, KMZ, GPX or GeoJSON): its lines become the stages. The file itself is left as it is: the project keeps its own copy">From a route file…</button> <span class="muted">or an empty one, to draw its stages</span></p>
     <label>Name <input id="np-name" required placeholder="e.g. Ardèche" autocomplete="off"></label>
     <label>Country <input id="np-country" required maxlength="2" size="3" value="FR" title="ISO 3166-1 alpha-2, e.g. FR"></label>
     <p id="np-folder" class="muted small"></p>
