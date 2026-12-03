@@ -2415,7 +2415,8 @@ function drawLineHandles() {
   }
   const { base, verts } = lineVerts;
   const lineFrom = (vs) => lineOf(vs, base).map(([lon, lat]) => [lat, lon]);
-  const poly = L.polyline(base.map(ll), { pane: "lineEdit", color: "#d93025", weight: 3, dashArray: "6 5", interactive: false }).addTo(lineLayer);
+  // the line now (the vertices kept may have made it from `base`, the line when editing started)
+  const poly = L.polyline(o.trace.map(ll), { pane: "lineEdit", color: "#d93025", weight: 3, dashArray: "6 5", interactive: false }).addTo(lineLayer);
   const vIcon = L.divIcon({ className: "", html: '<div class="vtx"></div>', iconSize: [12, 12], iconAnchor: [6, 6] });
   // the line's start and end: larger, and a click (not a drag) chooses one to extend from
   const endIcon = (sel) => L.divIcon({ className: "", html: `<div class="vtx end${sel ? " sel" : ""}"></div>`, iconSize: [18, 18], iconAnchor: [9, 9] });
