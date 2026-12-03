@@ -34,8 +34,9 @@ src/acr_map_generator/
     roads/overpass.py            OSM roads via Overpass
     imagery/ign_bdortho.py       IGN BD ORTHO aerial imagery (20 cm) via Géoplateforme WMS-R
   process/
-    route.py       OSM route guide through the waypoints (internal only)
-    route_import.py  import-route: route file -> OSM route -> waypoints, timing, surfaces in the stage file;
+    route.py       the stage's line (its route file) for the build, and the reach (the line the data is fetched around)
+    route_import.py  import-route: route file -> the stage's route file (line, marks); roads, timing, surfaces in the
+                     stage file;
                      analyse_route() computes (RouteAnalysis), report() / stage_text() / write_views() print and
                      write; surfaces from OSM tags when the file has no surface placemark
     corridor.py    0.5 m DTM tiles around the route
@@ -119,9 +120,9 @@ file with `import-route --all <file>` ([route-import.md](route-import.md)) or fr
 | `[location]` | menu location (ACR `DT_TracksLocations`): id, name, country, optional surface category |
 | `[stage]` | menu name (no event trademarks), internal title |
 | `[event]`, `[source]` | the real event; where the route came from |
-| `[route]` | road refs, published timed length, surface at the line start, waypoints (line start to line end), `[[route.surfaces]]` changes |
+| `[route]` | road refs, published timed length, surface at the line start, `[[route.surfaces]]` changes (the line itself is in the stage's route file) |
 | `[timing]` | start, two splits, finish, stop (ACR `RaceSector0..3` and the stop zone), as points |
-| `[centreline]`, `[junctions]` | hand-drawn stretches of the centre line (app); side roads from the route file's `sideRoads` folder |
+| `[junctions]` | side roads from the route file's `sideRoads` folder |
 | `[terrain]` | CRS, base resolution, margin, provider pins |
 | `[export.package]` | optional (the Blender viewer's stage package): package id, fallback road width |
 | `[export.stage_ir]` | IR id, surface-code overrides, `[[variants]]` (e.g. full and host-fit) |
@@ -138,15 +139,17 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 |---|---|---|
 | terrain | – | base DTM for the stage area |
 | roads | – | OSM roads for the stage area |
-| route | roads | OSM route guide (`route/guide.geojson`) |
-| side_candidates | route | side roads that may be kept: the route file's sideRoads folder, else OSM's to 200 m, cut at forks; paths off |
-| canopy | route, side_candidates | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) and 25 m around the side roads |
-| junctions | terrain, route, side_candidates, canopy | the side roads kept: the route file's as drawn; OSM's from 40 m on cut where they go into the woods (canopy) or out of sight of the junction (terrain) |
-| corridor | route, junctions | 0.5 m DTM tiles within 60 m of the route and 25 m around the side roads |
-| pointcloud | route, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open) |
+| route | – | the stage's line from its route file (`route/guide.geojson`): the road the build follows |
+| reach | – | the line the data is fetched around (`reach/reach.geojson`): the line when it was last fetched, kept while the line stays within 10 m of it, so refining the line downloads nothing again |
+| side_candidates | roads, reach | side roads that may be kept: the route file's sideRoads folder, else OSM's to 200 m, cut at forks; paths off |
+| canopy | reach, side_candidates | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) and 25 m around the side roads |
+| junctions | terrain, reach, side_candidates, canopy | the side roads kept: the route file's as drawn; OSM's from 40 m on cut where they go into the woods (canopy) or out of sight of the junction (terrain) |
+| corridor | reach, junctions | 0.5 m DTM tiles within 60 m of the route and 25 m around the side roads |
+| pointcloud | reach, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open) |
 | surface | route, junctions, pointcloud | road surface as an area (0.5 m mask tiles): grown from the route and side roads over the ground intensity; a band along the line where there are few ground points |
-| vista | route | 25 m DTM ~5 km around the route |
-| centreline | terrain, route, corridor, canopy, pointcloud | LiDAR centreline with width, crossfall, bridges |
+| vista | reach | 25 m DTM ~5 km around the route |
+| imagery | reach | aerial imagery around the route |
+| centreline | terrain, route, corridor, canopy, pointcloud | the line every 2 m with heights, width, crossfall, bridges from LiDAR; the LiDAR search as a suggestion |
 | package | terrain, corridor, centreline | stage package |
 | stage_ir | terrain, corridor, vista, imagery, centreline, surface | Stage IR, one folder per variant |
 

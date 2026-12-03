@@ -22,10 +22,12 @@ their **source data** and of the **stage definition** they were built from.
 | IGN BD ORTHO (ground colour) | Etalab Licence Ouverte 2.0 | attribute "© IGN – BD ORTHO (Etalab 2.0)"; commercial use allowed |
 | OpenStreetMap (route finding only) | ODbL 1.0 | attribute "© OpenStreetMap contributors"; OSM-derived *data* must stay ODbL |
 
-OSM is used only to locate the route; shipped geometry is measured from LiDAR, and layers derived from OSM are
-flagged `osm_derived` in the manifest and never exported. A stage file holds a few OSM-derived points: the
-waypoints (OSM road nodes) and, when the route file has no surface placemarks, the points where the surface
-changes (from OSM `surface` / `highway` tags). These are a handful of facts per stage, which we treat as an
+OSM is used to draw the line (the app's step 1 follows OSM roads while drawing) and for road names, surfaces and side
+roads; layers derived from OSM are flagged `osm_derived` in the manifest and never exported. The road the game gets
+follows the stage's line: drawn along OSM roads, then refined on the LiDAR terrain, point cloud and aerial imagery;
+its heights and width are measured from LiDAR. A project holds a few OSM-derived things per stage: its line where it
+still follows OSM as drawn and, when the route file has no surface placemarks, the points where the surface changes
+(from OSM `surface` / `highway` tags). These are a handful of facts per stage, which we treat as an
 insubstantial extract under ODbL, not an OSM database (see the OSM Foundation's
 [Substantial guideline](https://osmfoundation.org/wiki/Licence/Community_Guidelines/Substantial_-_Guideline):
 fewer than 100 features, not extracted systematically). So a built stage is a produced work that needs the OSM

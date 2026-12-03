@@ -6,7 +6,7 @@ Each example is a project, laid out as the app keeps one ([docs/projects.md](../
 | Example | |
 |---|---|
 | [`la_fauge/`](la_fauge/README.md) | La Fauge, France: three stages (SS1 Maurines, SS2 Fridefont, SS3 Chambon) with timing points, surface tags, side roads, centre line stretches drawn by hand and pacenote edits; the route file |
-| [`corsica/`](corsica/README.md) | Corsica: Tour de Corse 1998 SS8 Muracciole – Noceta, 16.3 km of tarmac, the first stage built and driven in the game (waypoints placed by hand, no route file) |
+| [`corsica/`](corsica/README.md) | Corsica: Tour de Corse 1998 SS8 Muracciole – Noceta, 16.3 km of tarmac, the first stage built and driven in the game (its line from its first build) |
 
 ## Using one
 

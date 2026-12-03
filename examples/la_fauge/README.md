@@ -11,9 +11,9 @@
 To use it, copy this folder into your projects folder ([examples/README.md](../README.md#using-one)), then open
 `la_fauge.acrmg` in the app or build a stage (`uv run acr-map-generator build la_fauge_ss1`).
 
-The stage files are a snapshot of the author's, for reference. Made again from the route file alone (in the app:
+The stage files are a snapshot of the author's, for reference. Made again from `la_fauge.kml` alone (in the app:
 Import), they have the route, timing, surfaces and side roads, but not what was done in the app afterwards (the
-hand-drawn centre line, the pacenote edits). Which field comes from where:
+line refined in step 2, the pacenote edits: the stages' route files and pacenote files have them). Which field comes from where:
 [docs/stage-format.md](../../docs/stage-format.md#who-fills-in-what).
 
 ## Licence
