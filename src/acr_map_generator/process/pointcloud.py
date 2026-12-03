@@ -75,15 +75,15 @@ def fetch_pointcloud(stage: Stage) -> Path:
         f"  point cloud: {len(pts) * STEP / 1000:.2f} km of road, {open_.sum() * STEP / 1000:.2f} km of it open,"
         f" and {len(side) * STEP / 1000:.2f} km of side roads"
     )
-    cost = {"tiles": 0, "chunks": 0, "requests": 0, "bytes": 0}
+    cost = {"tiles": 0, "chunks": 0, "cached": 0, "requests": 0, "bytes": 0}
     xs, ys, ints = [], [], []
     if len(near):
         lo, hi = near.min(axis=0) - BAND, near.max(axis=0) + BAND
         tiles = provider.tiles((lo[0], lo[1], hi[0], hi[1]), cache)
         for k, t in enumerate(tiles, 1):
             p, c = provider.read_near(t["url"], near, BAND, cache)
-            for key in ("chunks", "requests", "bytes"):
-                cost[key] += c[key]
+            for key in ("chunks", "cached", "requests", "bytes"):
+                cost[key] += c.get(key, 0)
             cost["tiles"] += 1
             g = (p.classification == 2) & p.last_return
             if g.any():
@@ -92,7 +92,10 @@ def fetch_pointcloud(stage: Stage) -> Path:
                 xs.append(p.x[g][k_])
                 ys.append(p.y[g][k_])
                 ints.append(p.intensity[g][k_].astype(np.float32))
-            print(f"  tile {t['name']} ({k}/{len(tiles)}): {c['requests']} requests, {c['bytes'] / 1e6:.1f} MB")
+            print(
+                f"  tile {t['name']} ({k}/{len(tiles)}): {c['requests']} requests, {c['bytes'] / 1e6:.1f} MB"
+                f" ({c.get('cached', 0)}/{c['chunks']} chunks read before)"
+            )
     x = np.concatenate(xs) if xs else np.empty(0)
     y = np.concatenate(ys) if ys else np.empty(0)
     v = np.concatenate(ints) if ints else np.empty(0, np.float32)

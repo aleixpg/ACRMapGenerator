@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   update). Fetch all does every stage that needs it. Edits are saved first.
 - Step 1's map views are step 2's (Map, Terrain, Canopy, Stage IR, Surface, Point cloud, 3D), each on once the stage
   has what it shows: Fetch for the LiDAR pictures, Build for the road surface and the Stage IR.
+- A line moved and fetched again: what was fetched around the earlier line stays on the map (terrain, canopy, point
+  cloud); the build uses the data around the line now only. The point cloud's chunks are kept on the disk one by
+  one, so a chunk read before is not asked for again (the server takes one request a second); a cache from before
+  is split on the next fetch.
 
 ### Changed
 
