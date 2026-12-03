@@ -374,8 +374,29 @@ function updateModeBanner() {
   if (on) box.replaceChildren(el("b", { textContent: on[1] }), el("span", { textContent: ` · ${on[2]}` }));
 }
 let peek = null; // [layer, the group or map it was taken from] hidden while Space is held
+// keys go where the mouse is: over the map (or the 3D view over it), what was clicked before (a field, a list, a
+// button) lets go of the focus, so the map's keys work; elsewhere a field keeps its keys (typing a name)
+let overMap = false;
+$("map-wrap").addEventListener("mouseenter", () => (overMap = true));
+$("map-wrap").addEventListener("mouseleave", () => (overMap = false));
+document.addEventListener(
+  "keydown",
+  () => {
+    const f = document.activeElement;
+    if (overMap && f && f !== document.body && !$("map-wrap").contains(f) && !f.closest("dialog")) f.blur();
+  },
+  true // before every other key handler
+);
+// a checkbox or button clicked with the mouse does not keep the focus: Space and Enter are the app's keys, not a
+// second click on it (the keyboard can still tab to one: that keeps it)
+document.addEventListener("click", (e) => {
+  if (!e.detail) return; // from the keyboard
+  const c = e.target instanceof Element && e.target.closest("button, input[type=checkbox], input[type=radio]");
+  if (c && !c.closest("dialog")) c.blur();
+});
 document.addEventListener("keydown", (e) => {
-  const inField = e.target instanceof Element && e.target.closest("input, select, textarea");
+  const f = document.activeElement; // the focus now (let go of above when the mouse is over the map)
+  const inField = f instanceof Element && f.closest("input, select, textarea");
   const redoKey = (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"));
   if (!inField && redoKey) {
     e.preventDefault();

@@ -31,6 +31,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Double-click a vertex while editing the line (steps 1 and 2): the line is rounded through it, where it is.
 - Redo (Ctrl+Y or Ctrl+Shift+Z) in steps 1 and 2: what Ctrl+Z undid, until the next edit. Undo and redo go on after a
   Save.
+- Keys go where the mouse is: over the map, a field, list or button clicked before lets go of the focus, so the map's
+  keys work; a checkbox or button clicked does not keep it (Space toggled the last checkbox clicked).
+- Fetch buttons are orange while there is something to fetch.
 - Step 1 toolbar: Import is in New project (from a route file); New stage is on the location's right-click menu
   (and N); Show all goes (click the location); Export KML is at the right end.
 - The line is the road: the build follows the line in the stage's route file as it is (no smoothing, kept to 0.1 m),
