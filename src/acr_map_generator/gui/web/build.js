@@ -526,7 +526,10 @@ function drawBuildLegend() {
 }
 
 // --- the elevation profile, under the map ---
-function drawProfile(v) {
+// the elevation along the stage's centre line (step 2, and step 1 once fetched); `layer`: where the cursor on the map
+// goes
+function drawProfile(v, layer = build.layer) {
+  build.profile = { v, layer };
   const box = $("profile");
   box.hidden = false;
   map.invalidateSize();
@@ -604,20 +607,24 @@ function drawProfile(v) {
   box.replaceChildren(svg);
 }
 function profileCursor(i) {
-  const v = build.view;
+  const { v, layer } = build.profile || {};
   if (!v || !v.built) return;
   if (build.profileAt) build.profileAt(i);
   if (i == null) {
-    if (build.cursor) build.layer.removeLayer(build.cursor);
+    if (build.cursor) layer.removeLayer(build.cursor);
     build.cursor = null;
     return;
   }
   const p = [v.line.lat[i], v.line.lon[i]];
-  if (!build.cursor) build.cursor = L.circleMarker(p, { radius: 7, color: "#fff", weight: 3, fillColor: "#111", fillOpacity: 1, interactive: false }).addTo(build.layer);
+  if (build.cursor && !layer.hasLayer(build.cursor)) build.cursor = null; // the layer was cleared meanwhile
+  if (!build.cursor) build.cursor = L.circleMarker(p, { radius: 7, color: "#fff", weight: 3, fillColor: "#111", fillOpacity: 1, interactive: false }).addTo(layer);
   else build.cursor.setLatLng(p);
 }
 new ResizeObserver(() => {
-  if (state.stepNo === 2 && build.view && build.view.built && !$("profile").hidden) drawProfile(build.view);
+  const pr = build.profile;
+  if ($("profile").hidden || !pr || !pr.v.built) return;
+  if (state.stepNo === 2 && build.view && build.view.built) drawProfile(build.view);
+  else if (state.stepNo === 1) drawProfile(pr.v, pr.layer);
 }).observe($("map-wrap"));
 
 // --- running a build ---

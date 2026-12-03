@@ -1032,15 +1032,32 @@ function renderFetchSteps() {
   renderSteps(f.steps, $("fetch-steps"), o.stage_id);
 }
 // the selected stage's checks (step 1): the LiDAR suggestion and the stretches to look at, from its last Fetch
+const fetchCursor = L.layerGroup().addTo(map); // the elevation graph's place on the map (step 1)
+function hideProfile() {
+  if ($("profile").hidden) return;
+  $("profile").hidden = true;
+  fetchCursor.clearLayers();
+  build.cursor = null;
+  map.invalidateSize();
+}
 async function loadFetchChecks() {
   const o = state.stage;
   const box = $("fetch-checks");
   build.hl.clearLayers();
-  if (!o) return box.replaceChildren();
+  if (!o) {
+    hideProfile();
+    return box.replaceChildren();
+  }
   try {
     const v = await api("built_view", o.label, state.opts);
     if (state.stage !== o || state.stepNo !== 1) return;
-    if (!v.built) return box.replaceChildren(el("div", { className: "muted", textContent: "Fetch measures the line on the LiDAR: its checks are listed here." }));
+    if (!v.built) {
+      hideProfile();
+      return box.replaceChildren(el("div", { className: "muted", textContent: "Fetch measures the line on the LiDAR: its checks and its elevation (under the map) show then." }));
+    }
+    fetchCursor.clearLayers();
+    build.cursor = null;
+    drawProfile(v, fetchCursor); // the elevation along it, under the map
     const kids = checkItems(v, false);
     if (lineNow(v)) kids.unshift(el("div", { className: "muted", textContent: "From the line as it was at the last Fetch: Fetch again for the line now." }));
     box.replaceChildren(...kids);
@@ -2889,6 +2906,7 @@ function setStep(n) {
   const before = state.stepNo || 1;
   if (before === n) return;
   if (before === 1 && state.route3d) set3d(false); // step 1's 3D view stays chosen for when it comes back
+  if (before === 1) hideProfile(); // step 2 draws its own
   if (before === 2) build.leave();
   if (before === 3) notes.leave();
   state.stepNo = n;
