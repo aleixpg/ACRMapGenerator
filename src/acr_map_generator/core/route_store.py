@@ -257,6 +257,8 @@ def project_stages(tf: TraceFile, edits: list, location_id: str) -> list[tuple[s
     entries = stage_entries(tf) if tf.lines else []
     for entry in entries:
         ed = by_label.get(entry.label)
+        if ed and ed.deleted:
+            continue
         tr = pick_trace(tf, pick=entry.label)
         name = (ed.name if ed and ed.name else None) or entry.label
         place = ed.place if ed and ed.place is not None else entry.place

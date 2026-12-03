@@ -406,6 +406,17 @@ class Api:
         return {"file": self._file_info()}
 
     @_safe
+    def delete_stage(self, key: str) -> dict:
+        """Delete a stage: a new one at once, one in the project on Save (keep_stage takes it back until then)."""
+        self._session.delete_stage(key)
+        return {"file": self._file_info()}
+
+    @_safe
+    def keep_stage(self, key: str) -> dict:
+        self._session.keep_stage(key)
+        return {"file": self._file_info()}
+
+    @_safe
     def edit_location(self, name: str | None = None, description: str | None = None) -> dict:
         """The location's name and description (saved as the KML document's); the stage ids follow the name."""
         self._session.edit_location(name, description)

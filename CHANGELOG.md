@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Delete stage (right-click a stage in the tree): struck through until Save, which puts the stage's folder into the
+  recycle bin (Send2Trash); Keep stage takes it back before that.
 - Fetch (step 1): gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and
   measures the line on it (the centre line step: the LiDAR suggestion and the stretches to check, listed in step 1).
   On for a stage with no data yet or whose line changed: the data is downloaded again only where the line moved more
@@ -23,6 +25,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Editing the line in step 1 (L) works as refining it in step 2: the vertices are fewer (more in bends), and the
+  ones moved are joined by a smooth curve, not straight; the line between untouched ones stays as it was. Its ends
+  still extend it (click one, then Shift+click the map).
+- Double-click a vertex while editing the line (steps 1 and 2): the line is rounded through it, where it is.
+- Redo (Ctrl+Y or Ctrl+Shift+Z) in steps 1 and 2: what Ctrl+Z undid, until the next edit. Undo and redo go on after a
+  Save.
+- Keys go where the mouse is: over the map, a field, list or button clicked before lets go of the focus, so the map's
+  keys work; a checkbox or button clicked does not keep it (Space toggled the last checkbox clicked).
+- Fetch buttons are orange while there is something to fetch.
+- Step 1 shows the selected stage's elevation under the map once it is fetched (the centre line's, as step 2 does):
+  move over it to see the place on the map, click to go there.
 - Step 1 toolbar: Import is in New project (from a route file); New stage is on the location's right-click menu
   (and N); Show all goes (click the location); Export KML is at the right end.
 - The line is the road: the build follows the line in the stage's route file as it is (no smoothing, kept to 0.1 m),

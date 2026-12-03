@@ -63,6 +63,11 @@ What is yours and what the app makes again:
   LiDAR views turn on. It is on for a stage with no data yet or whose line changed; data is downloaded again only
   where the line moved more than 10 m from the line it was fetched around (those stretches show as red dashes).
   Edits are saved first.
+- **Delete stage** (right-click a stage in the tree): a new stage not saved yet is removed at once. A stage in the
+  project is struck through until Save, which puts its whole folder (route, stage file, pacenotes, the data fetched,
+  Stage IRs) into the recycle bin; restored from there, it is back when the project opens again. Until Save,
+  right-click, Keep stage, takes it back. A folder larger than the recycle bin may be deleted outright by the
+  system; a stage installed in the game stays there.
 - **Open**: a project's `.acrmg` file.
 - **Save** (Ctrl+S) writes the project: each stage's route file, and the pacenotes changed in step 3 (over the
   version in use).

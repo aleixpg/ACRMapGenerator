@@ -573,3 +573,8 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 #notes-list li.surface-row { color: var(--muted); font-style: italic; align-items: center; }
 #notes-based { margin: 2px 0 4px; font-size: 12px; }
 #notes-based.warn { color: var(--warn); }
+/* a stage deleted, gone on Save */
+.node.stage.deleted .name { text-decoration: line-through; opacity: .55; }
+/* Fetch with something to fetch */
+button.todo { background: #ffb300; border-color: #ffb300; color: #1d1d1d; font-weight: 600; }
+button.todo:hover { background: #ffc233; border-color: #ffc233; }

@@ -84,6 +84,7 @@ class Session:
         self._location_description: str | None = None  # its new description (the KML document's), GUI
         self._author: dict | None = None  # the route file's author as edited: {name, email, url}, GUI
         self._new: dict[str, list[tuple[float, float]]] = {}  # new stages (GUI): label -> line as drawn
+        self._deleted: set[str] = set()  # stages deleted (GUI): gone on Save
         # side roads (GUI): label -> [(name, [(lon, lat), ...]), ...], as edited or filled in from OSM (not saved yet)
         self._side: dict[str, list[tuple[str, list[tuple[float, float]]]]] = {}
         self._side_auto: set[str] = set()  # stages whose side roads were filled in from OSM, not edited since
@@ -188,6 +189,7 @@ class Session:
             "in_folder": self._in_folder(st.label),  # placemark names need no stage code
             "code": self._code(st.label),
             "new": st.label in self._new,
+            "deleted": st.label in self._deleted,
             "unknown": tr.unknown,  # placemarks with this stage's code but no known name
             "side_roads": self._side_json(st.label, tr),  # None until known (filled in from OSM by preview)
         }
@@ -504,6 +506,21 @@ class Session:
             for k in [k for k in self._analyses if k[0] == st.stage_id]:
                 del self._analyses[k]
 
+    def delete_stage(self, key: str) -> None:
+        """A stage deleted: a new one is dropped at once; one in the project is gone on Save (its folder into the
+        recycle bin), until then keep_stage takes it back."""
+        st = self.stage(key)
+        if st.label in self._new:
+            self.remove_stage(key)
+            return
+        with self._lock:
+            self._deleted.add(st.label)
+
+    def keep_stage(self, key: str) -> None:
+        """A stage deleted but not saved yet: kept after all."""
+        with self._lock:
+            self._deleted.discard(self.stage(key).label)
+
     def edit_location(self, name: str | None = None, description: str | None = None) -> None:
         """The location is the route file: its name is the KML document's name (the location id, and so every stage
         file id, follow it), its description the document's description. Written into the file when saved."""
@@ -585,6 +602,7 @@ class Session:
             self._side.pop(st.label, None)
             self._side_auto.discard(st.label)
             self._zones.pop(st.label, None)
+            self._deleted.discard(st.label)
             for k in [k for k in self._analyses if k[0] == st.stage_id]:
                 del self._analyses[k]
 
@@ -601,6 +619,7 @@ class Session:
                     *self._places,
                     *self._side,
                     *self._zones,
+                    *self._deleted,
                 ]
             )
         )
@@ -633,6 +652,7 @@ class Session:
                         self._places.get(k),
                         side_roads=self._side.get(k),
                         side_zones=self._zones.get(k),
+                        deleted=k in self._deleted,
                     )
                 )
         return edits
@@ -749,6 +769,7 @@ class Session:
         project.mkdir(parents=True, exist_ok=True)
         author, description = self.author, self.location_description
         with self._lock:
+            self._trash_deleted(project)
             write_project(project, self._parsed(), self._stage_edits(), self.location["id"])
         if not out.is_file():
             stage_mod.write_location(project, dict(self.location), author)
@@ -768,6 +789,21 @@ class Session:
         self._reload(out)
         return out
 
+    def _trash_deleted(self, project: Path) -> None:
+        """The deleted stages' folders (route file, stage file, pacenotes, build, Stage IRs) into the recycle bin,
+        whole: restored from there, the stage is back when the project opens again."""
+        if not self._deleted:
+            return
+        from send2trash import send2trash
+
+        loc = self.location["id"]
+        for st in self.plan.stages:
+            if st.label not in self._deleted:
+                continue
+            folder = project / self.stage(st.label).stage_id[len(loc) + 1 :]
+            if folder.is_dir():
+                send2trash(str(folder))
+
     def _reload(self, path: Path) -> None:
         """Work on `path` (just written with the edits): edits cleared, the roads kept."""
         with self._lock:
@@ -784,6 +820,7 @@ class Session:
             self._names.clear()
             self._places.clear()
             self._new.clear()
+            self._deleted.clear()
             self._side.clear()
             self._side_auto.clear()
             self._zones.clear()

@@ -526,7 +526,10 @@ function drawBuildLegend() {
 }
 
 // --- the elevation profile, under the map ---
-function drawProfile(v) {
+// the elevation along the stage's centre line (step 2, and step 1 once fetched); `layer`: where the cursor on the map
+// goes
+function drawProfile(v, layer = build.layer) {
+  build.profile = { v, layer };
   const box = $("profile");
   box.hidden = false;
   map.invalidateSize();
@@ -604,20 +607,24 @@ function drawProfile(v) {
   box.replaceChildren(svg);
 }
 function profileCursor(i) {
-  const v = build.view;
+  const { v, layer } = build.profile || {};
   if (!v || !v.built) return;
   if (build.profileAt) build.profileAt(i);
   if (i == null) {
-    if (build.cursor) build.layer.removeLayer(build.cursor);
+    if (build.cursor) layer.removeLayer(build.cursor);
     build.cursor = null;
     return;
   }
   const p = [v.line.lat[i], v.line.lon[i]];
-  if (!build.cursor) build.cursor = L.circleMarker(p, { radius: 7, color: "#fff", weight: 3, fillColor: "#111", fillOpacity: 1, interactive: false }).addTo(build.layer);
+  if (build.cursor && !layer.hasLayer(build.cursor)) build.cursor = null; // the layer was cleared meanwhile
+  if (!build.cursor) build.cursor = L.circleMarker(p, { radius: 7, color: "#fff", weight: 3, fillColor: "#111", fillOpacity: 1, interactive: false }).addTo(layer);
   else build.cursor.setLatLng(p);
 }
 new ResizeObserver(() => {
-  if (state.stepNo === 2 && build.view && build.view.built && !$("profile").hidden) drawProfile(build.view);
+  const pr = build.profile;
+  if ($("profile").hidden || !pr || !pr.v.built) return;
+  if (state.stepNo === 2 && build.view && build.view.built) drawProfile(build.view);
+  else if (state.stepNo === 1) drawProfile(pr.v, pr.layer);
 }).observe($("map-wrap"));
 
 // --- running a build ---
@@ -970,7 +977,7 @@ function renderChecks(v) {
     ...(state.stage && state.stage.edited ? [el("span", { className: "muted", textContent: "edited: Save keeps it, Update builds from it" })] : [])
   );
   const kids = [head];
-  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road (the two ends too: the line then starts or ends there), drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are the ones moved. The line is the road: Save keeps it, Update builds the stage from it." }));
+  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road (the two ends too: the line then starts or ends there), double-click one to round the line through it, drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are the ones moved. The line is the road: Save keeps it, Update builds the stage from it." }));
   kids.push(...checkItems(v, true));
   box.replaceChildren(...kids);
   $("pin-edit").onclick = () => togglePins();
@@ -1053,6 +1060,7 @@ build.verts = []; // [{lat, lon, touched, i}] (i: index in build.base of an unto
 build.base = []; // the line ([lon, lat]) when editing started: the untouched stretches come from it
 build.vertsKey = null; // the stage the list belongs to
 build.undo = []; // earlier vertex lists
+build.redo = []; // vertex lists Ctrl+Z went back from (Ctrl+Y), until the next edit
 
 function metres(lat0) {
   const k = 111320;
@@ -1098,13 +1106,15 @@ function editVertices(line) {
   return simplify(pts);
 }
 
-// a smooth curve through the vertices (centripetal Catmull-Rom), as [lat, lon]
-function curveThrough(verts) {
-  if (verts.length < 3) return verts.map((p) => [p.lat, p.lon]);
-  const xy = verts.map(metres(verts[0].lat));
+// a smooth curve through the vertices (centripetal Catmull-Rom), as [lat, lon]; `before` and `after`, the vertices
+// beyond its ends (when there are), set its direction there: it leaves and joins the line around it without a corner
+function curveThrough(verts, before = null, after = null) {
+  if (verts.length < 2 || (verts.length < 3 && !before && !after)) return verts.map((p) => [p.lat, p.lon]);
+  const m = metres(verts[0].lat);
+  const xy = verts.map(m);
   const k = 111320,
     c = Math.cos((verts[0].lat * Math.PI) / 180);
-  const P = [[2 * xy[0][0] - xy[1][0], 2 * xy[0][1] - xy[1][1]], ...xy, [2 * xy.at(-1)[0] - xy.at(-2)[0], 2 * xy.at(-1)[1] - xy.at(-2)[1]]];
+  const P = [before ? m(before) : [2 * xy[0][0] - xy[1][0], 2 * xy[0][1] - xy[1][1]], ...xy, after ? m(after) : [2 * xy.at(-1)[0] - xy.at(-2)[0], 2 * xy.at(-1)[1] - xy.at(-2)[1]]];
   const lerp = (a, b, ta, tb, t) => [((tb - t) * a[0] + (t - ta) * b[0]) / (tb - ta), ((tb - t) * a[1] + (t - ta) * b[1]) / (tb - ta)];
   const out = [[verts[0].lat, verts[0].lon]];
   for (let i = 1; i < P.length - 2; i++) {
@@ -1130,8 +1140,10 @@ function curveThrough(verts) {
 }
 
 // the whole line ([lon, lat]) from the vertices: the line as it was between untouched vertices, a smooth curve
-// through each run of moved ones (from the untouched vertex before it to the one after)
+// through each run of moved ones and the vertex either side of it (from the untouched vertex before those to the one
+// after: the curve leaves the line and joins it again in its own direction, without a corner)
 function lineOf(verts, base) {
+  const bent = verts.map((p, i) => !!(p.touched || (verts[i - 1] && verts[i - 1].touched) || (verts[i + 1] && verts[i + 1].touched)));
   const out = [];
   const push = ([lon, lat]) => {
     const q = out.at(-1);
@@ -1142,14 +1154,14 @@ function lineOf(verts, base) {
   while (k < verts.length - 1) {
     const a = verts[k],
       b = verts[k + 1];
-    if (!a.touched && !b.touched && a.i !== undefined && b.i !== undefined && b.i > a.i) {
+    if (!bent[k] && !bent[k + 1] && a.i !== undefined && b.i !== undefined && b.i > a.i) {
       for (let i = a.i; i <= b.i; i++) push(base[i]); // untouched: the line as it was
       k++;
       continue;
     }
     let j = k + 1; // a curve from k through the moved vertices to the next untouched one (or the end)
-    while (j < verts.length - 1 && verts[j].touched) j++;
-    for (const [lat, lon] of curveThrough(verts.slice(k, j + 1))) push([lon, lat]);
+    while (j < verts.length - 1 && bent[j]) j++;
+    for (const [lat, lon] of curveThrough(verts.slice(k, j + 1), verts[k - 1], verts[j + 1])) push([lon, lat]);
     k = j;
   }
   return simplify(out.map(([lon, lat]) => ({ lat, lon })), KEEP_M, Infinity).map((p) => [p.lon, p.lat]);
@@ -1189,6 +1201,7 @@ async function commitRefined(coords) {
 
 function editVerts(change) {
   build.undo.push(build.verts.map((p) => ({ ...p })));
+  build.redo = [];
   const verts = build.verts.map((p) => ({ ...p }));
   change(verts);
   build.verts = verts;
@@ -1228,6 +1241,7 @@ function startEditing(o) {
   build.verts = editVertices(build.base);
   build.vertsKey = o.label;
   build.undo = [];
+  build.redo = [];
 }
 
 function drawPins(v) {
@@ -1256,6 +1270,10 @@ function drawPins(v) {
       editVerts((vs) => Object.assign(vs[i], { lat: q.lat, lon: q.lng, touched: true }));
     });
     if (end) return; // an end stays (it can be moved, not removed)
+    m.on("dblclick", (e) => {
+      L.DomEvent.stop(e.originalEvent); // not the map's zoom
+      if (!p.touched) editVerts((vs) => (vs[i].touched = true)); // where it is: the line rounded through it
+    });
     m.on("contextmenu", (e) => {
       L.DomEvent.preventDefault(e.originalEvent);
       editVerts((vs) => {
@@ -1284,9 +1302,19 @@ function drawPins(v) {
 async function undoManual() {
   const prev = build.undo.pop();
   if (!prev) return;
+  build.redo.push(build.verts.map((p) => ({ ...p })));
   build.verts = prev;
   drawPins(build.view);
   await commitRefined(lineOf(prev, build.base));
+}
+
+async function redoManual() {
+  const next = build.redo.pop();
+  if (!next) return setStatus("Nothing to redo");
+  build.undo.push(build.verts.map((p) => ({ ...p })));
+  build.verts = next;
+  drawPins(build.view);
+  await commitRefined(lineOf(next, build.base));
 }
 
 function togglePins(on) {

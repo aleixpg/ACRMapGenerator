@@ -42,6 +42,7 @@ pyproj's wheels bundle **PROJ 9.8.1** (MIT). Their licence files ship inside the
 |---|---|---|---|
 | [pywebview](https://pywebview.flowrl.com) | 6.2.1 | BSD-3-Clause | the desktop window |
 | [Bottle](https://bottlepy.org) | 0.13.5 | MIT | pywebview's local web server |
+| [Send2Trash](https://github.com/arsenetar/send2trash) | 2.2.0 | BSD-3-Clause | Delete stage: its folder into the recycle bin |
 | [pythonnet](https://github.com/pythonnet/pythonnet) / clr-loader | 3.2.1 / 0.3.1 | MIT / MIT | pywebview on Windows (WebView2) |
 | proxy_tools, cffi, pycparser, typing_extensions | 0.1.0, 2.1.1, 3.12, 4.16.0 | MIT, MIT-0, BSD-3-Clause, PSF-2.0 | their dependencies |
 | [PySide6](https://doc.qt.io/qtforpython-6/) (+ shiboken6, Qt WebEngine) / [QtPy](https://github.com/spyder-ide/qtpy) | 6.12.1 / 2.4.3 | LGPL-3.0-only (of LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only) / MIT | pywebview on Linux (Qt) |
