@@ -169,7 +169,7 @@ class Api:
 
     @_safe
     def choose_projects_dir(self) -> dict | None:
-        """The folder new projects go in, chosen by the user (the projects in the old one stay there, remembered)."""
+        """A new projects folder chosen by the user: see set_projects_dir."""
         import webview
 
         from ..core import stage as stage_mod
@@ -180,31 +180,55 @@ class Api:
         return self.set_projects_dir(chosen if isinstance(chosen, str) else chosen[0])
 
     @_safe
-    def set_projects_dir(self, folder: str | None) -> dict:
-        """Set the projects folder (None: the default). The projects in the old one are remembered, so their stages
-        are still listed."""
-        from ..core import paths
+    def set_projects_dir(self, folder: str | None, mode: str | None = None) -> dict:
+        """Change the projects folder (None: the default). The projects in the old folder go with it, whole: mode
+        "move" or "copy" (a copy's originals are then not listed). Without a mode, when there are any, nothing changes
+        and {"ask": {...}} says what would go (the page asks). When a move or copy fails, nothing changes."""
+        from ..core import paths, relocate
         from ..core import stage as stage_mod
 
-        old = stage_mod.project_dirs()
+        new = Path(folder).resolve() if folder else paths.default_projects_dir()
+        old_dir = stage_mod.PROJECTS_DIR
+        if new == old_dir.resolve():
+            return self.settings()
+        inside = [p for p in stage_mod.project_dirs() if p.parent.resolve() == old_dir.resolve()]
+        if inside and mode is None:
+            return {
+                **self.settings(),
+                "ask": {
+                    "folder": str(new),
+                    "projects": [p.name for p in inside],
+                    "bytes": sum(relocate.size_of(p) for p in inside),
+                    "same_drive": relocate.same_drive(old_dir, new),
+                },
+            }
+        if inside and self._job and self._job.running:
+            return {"error": "A build is running: change the projects folder once it is done"}
+        open_project = stage_mod.project_dir(self._session.location["id"]) if self._session else None
+        moved = relocate.transfer(inside, new, mode, log=print) if inside else relocate.Transfer()
         s = paths.load_settings()
-        if folder and Path(folder).resolve() != paths.default_projects_dir().resolve():
-            s["projects_dir"] = str(Path(folder).resolve())
+        if new != paths.default_projects_dir().resolve():
+            s["projects_dir"] = str(new)
         else:
             s.pop("projects_dir", None)
         paths.save_settings(s)
         stage_mod.PROJECTS_DIR = paths.projects_dir()  # the default one is made with the first project
         if "projects_dir" in s:
             stage_mod.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
-        for p in old:
-            if p.parent.resolve() != stage_mod.PROJECTS_DIR.resolve():
+        for p in inside:  # left in the old folder (a name taken in the new one): still listed
+            if p.exists() and mode == "move":
                 paths.remember_project(p)
         info = self.settings()
+        info["moved"] = [p.name for _, p in moved.done]
+        info["notes"] = moved.skipped
         if paths.onedrive_root(stage_mod.PROJECTS_DIR):
             info["warning"] = (
                 "This folder is in OneDrive: the builds are many large files, syncing them is slow and can lock files "
                 "mid-build."
             )
+        for old, now in moved.done:  # the project open went too: open it where it is now
+            if open_project and old.resolve() == open_project.resolve():
+                info["file"] = self.open_file(str(stage_mod.project_route_file(now)))
         return info
 
     def _file_info(self) -> dict:
@@ -397,26 +421,6 @@ class Api:
             path += ".kml"
         out = write_stages_kml(path, f"{s.location.get('name') or s.trace_file.stem} (built)", stages)
         return {"path": str(out), "stages": len(stages)}
-
-    @_safe
-    def save_as(self) -> dict | None:
-        """The route file with the edits as a new file chosen by the user; the window then works on it."""
-        import webview
-
-        s = self._session
-        kmz = s.trace_file.suffix.lower() == ".kmz"
-        chosen = self._window.create_file_dialog(
-            webview.FileDialog.SAVE,
-            directory=str(s.trace_file.parent),
-            save_filename=f"{s.trace_file.stem} (edited).kml",
-            file_types=("KML (*.kml)", "KMZ (*.kmz)") if kmz else ("KML (*.kml)",),
-        )
-        if not chosen:
-            return None
-        path = chosen if isinstance(chosen, str) else chosen[0]
-        if not path.lower().endswith((".kml", ".kmz")):
-            path += ".kml"
-        return {"path": str(s.save_kml(path)), "file": self._file_info()}
 
     @_safe
     def preview(self, key: str, opts: dict | None = None) -> dict:

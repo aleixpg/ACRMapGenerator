@@ -32,8 +32,7 @@
   <div class="toolbar" data-step="1">
     <button id="new-project" title="A new, empty project (one location) in the projects folder: then draw its stages with New stage">New project…</button>
     <button id="open" class="primary" title="Open a project (.acrmg) or a route file (KML, KMZ, GPX, GeoJSON)">Open…</button>
-    <button id="save" title="Save the edits (Ctrl+S) into &lt;name&gt;.acrmg.kml beside the file opened, which stays as it was" disabled>Save</button>
-    <button id="save-as" title="Save the route file with the edits as a new file" disabled>Save as…</button>
+    <button id="save" title="Save the edits (Ctrl+S) into the project (its &lt;name&gt;.acrmg.kml); a route file opened from elsewhere stays as it was" disabled>Save</button>
     <button id="export-kml" title="The built stages as a clean KML to share (Google Earth, My Maps): their centre lines with start, finish and stop only. To keep working, Save (.acrmg.kml)" disabled>Export KML…</button>
     <span class="sep"></span>
     <button id="new-stage" title="Draw a new stage on the map (N)" disabled>New stage</button>
@@ -261,9 +260,17 @@
     <h2>Settings</h2>
     <label>Projects folder</label>
     <p><code id="st-projects-dir"></code></p>
-    <p class="muted small">New projects go here, and the projects in it are listed. Changing it moves nothing: the projects in the old folder stay there, and are still listed.</p>
+    <p class="muted small">New projects go here, and the projects in it are listed. Changing it moves or copies its projects into the new one (you choose).</p>
     <p id="st-warning" class="warning small" hidden></p>
     <div class="actions"><button type="button" id="st-default">Default</button><button type="button" id="st-change">Change…</button><button value="close" class="primary">Close</button></div>
+  </form>
+</dialog>
+<dialog id="move-dialog" class="small-dialog">
+  <form method="dialog">
+    <h2>The projects go with it</h2>
+    <p id="mv-what"></p>
+    <p class="muted small">Move: they are taken out of the old folder. Copy: the old folder keeps them as they are (not listed any more). Builds and Stage IRs go too.</p>
+    <div class="actions"><button value="cancel">Cancel</button><button value="copy">Copy</button><button value="move" class="primary">Move</button></div>
   </form>
 </dialog>
 <footer id="statusbar">

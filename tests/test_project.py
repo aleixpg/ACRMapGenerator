@@ -291,13 +291,65 @@ def test_project_warnings(tmp_path, monkeypatch):
     assert len(stage_mod.project_warnings(p)) == 2
 
 
-def test_the_projects_folder_setting(tmp_path):
+def _with_build(p):
+    (p / "s" / "build" / "terrain").mkdir(parents=True)
+    (p / "s" / "build" / "terrain" / "t.tif").write_bytes(b"x" * 1000)
+    return p
+
+
+def test_a_new_projects_folder_asks_then_moves_the_projects(tmp_path):
+    from acr_map_generator.gui.api import Api
+
+    old = _with_build(make_project(tmp_path / "projects" / "x"))
+    usb = make_project(tmp_path / "usb" / "u")
+    paths.remember_project(usb)
+    api = Api()
+    r = api.set_projects_dir(str(tmp_path / "new"))
+    assert r["ask"]["projects"] == ["x"] and r["ask"]["bytes"] >= 1000  # the remembered one elsewhere is not asked
+    assert stage_mod.PROJECTS_DIR == tmp_path / "projects" and old.is_dir()  # nothing changed yet
+    paths.mark_opened(old, 5_000)
+    r = api.set_projects_dir(str(tmp_path / "new"), "move")
+    new = tmp_path / "new" / "x"
+    assert r["moved"] == ["x"] and not old.exists() and (new / "s" / "build" / "terrain" / "t.tif").is_file()
+    assert stage_mod.project_dirs() == [new, usb] and paths.opened_at(new) == 5_000
+    assert api.set_projects_dir(None)["ask"]["projects"] == ["x"]  # back to the default: asked again
+
+
+def test_a_copy_leaves_the_old_folder_as_it_was(tmp_path):
+    from acr_map_generator.gui.api import Api
+
+    old = _with_build(make_project(tmp_path / "projects" / "x"))
+    r = Api().set_projects_dir(str(tmp_path / "new"), "copy")
+    assert r["moved"] == ["x"] and (old / "s" / "build" / "terrain" / "t.tif").is_file()
+    assert stage_mod.project_dirs() == [tmp_path / "new" / "x"]  # only the copies are listed
+
+
+def test_a_failed_copy_changes_nothing(tmp_path, monkeypatch):
+    from acr_map_generator.core import relocate
+    from acr_map_generator.gui.api import Api
+
+    a = _with_build(make_project(tmp_path / "projects" / "a"))
+    b = make_project(tmp_path / "projects" / "b")
+    real = relocate._copy
+
+    def failing(src, dst):
+        if src.name == "b":
+            raise OSError("disk full")
+        real(src, dst)
+
+    monkeypatch.setattr(relocate, "_copy", failing)
+    monkeypatch.setattr(relocate, "same_drive", lambda x, y: False)  # copied, as to another drive
+    assert "disk full" in Api().set_projects_dir(str(tmp_path / "new"), "move")["error"]
+    assert a.is_dir() and b.is_dir() and stage_mod.PROJECTS_DIR == tmp_path / "projects"
+    assert list((tmp_path / "new").iterdir()) == []  # nothing half-made left
+
+
+def test_a_name_taken_in_the_new_folder_stays(tmp_path):
     from acr_map_generator.gui.api import Api
 
     old = make_project(tmp_path / "projects" / "x")
-    s = Api().set_projects_dir(str(tmp_path / "elsewhere"))
-    assert s["projects_dir"] == str((tmp_path / "elsewhere").resolve()) and stage_mod.PROJECTS_DIR.is_dir()
-    assert stage_mod.project_dirs() == [old]  # the old folder's projects: still listed
-    Api().new_project("Y", "FR")
-    assert (tmp_path / "elsewhere" / "y" / "y.acrmg").is_file()
-    assert Api().set_projects_dir(None)["projects_dir"] == str(paths.default_projects_dir())
+    make_project(tmp_path / "new" / "x")
+    r = Api().set_projects_dir(str(tmp_path / "new"), "move")
+    assert r["moved"] == [] and "there already" in r["notes"][0] and old.is_dir()
+    # listed: the new folder's x (one name, one project); the old one is left where it is, as the note says
+    assert stage_mod.project_dirs() == [tmp_path / "new" / "x"]

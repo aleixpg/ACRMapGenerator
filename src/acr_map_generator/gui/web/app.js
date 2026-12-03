@@ -776,7 +776,7 @@ async function openFile(result) {
   state.outlines = (await api("outlines")).stages;
   state.visible = new Set(state.outlines.map((o) => o.label));
   state.matched = {};
-  for (const id of ["save-as", "export-kml", "new-stage", "show-all"]) $(id).disabled = false;
+  for (const id of ["export-kml", "new-stage", "show-all"]) $(id).disabled = false;
   updateSave();
   buildTree();
   showAll();
@@ -2102,16 +2102,6 @@ Replace it with these edits? (Cancel: keep it; Save as… writes elsewhere)`)) r
   }
 }
 
-async function saveAs() {
-  if (!state.file || !(await applyLocation())) return;
-  try {
-    const r = await api("save_as");
-    if (r) await afterSave(r, "Saved as");
-  } catch (e) {
-    reportError(e.message);
-  }
-}
-
 // OSM's surfaces as placemarks: the start surface at the line start, a placemark at each change; then edit them
 async function osmToMarks() {
   const p = state.preview;
@@ -2615,18 +2605,40 @@ function wireProjects() {
     showSettings(await api("settings"));
     sd.showModal();
   };
+  // the projects in the old folder go with it: move or copy, asked
+  const askMove = (a) =>
+    new Promise((done) => {
+      const md = $("move-dialog");
+      const n = a.projects.length;
+      const gb = a.bytes / 1e9;
+      const size = gb >= 0.1 ? `${gb.toFixed(1)} GB` : `${Math.max(1, Math.round(a.bytes / 1e6))} MB`;
+      const slow = a.same_drive ? "" : " Another drive: a copy, it can take minutes.";
+      $("mv-what").textContent = `${n} project${n > 1 ? "s" : ""} (${a.projects.join(", ")}; ${size}) to ${a.folder}.${slow}`;
+      md.returnValue = "cancel";
+      md.addEventListener("close", () => done(md.returnValue), { once: true });
+      md.showModal();
+    });
   const change = (call, ...args) => async () => {
     try {
-      const s = await api(call, ...args);
+      let s = await api(call, ...args);
+      if (s && s.ask) {
+        const mode = await askMove(s.ask);
+        if (mode !== "move" && mode !== "copy") return;
+        setStatus(`${mode === "move" ? "Moving" : "Copying"} the projects to ${s.ask.folder}…`);
+        s = await api("set_projects_dir", s.ask.folder, mode);
+        setStatus(`Projects ${mode === "move" ? "moved" : "copied"} to ${s.projects_dir}${s.notes.length ? ` (${s.notes.join("; ")})` : ""}`);
+      }
       if (s) showSettings(s);
+      if (s && s.file) await openFile(s.file); // the project open went too
     } catch (err) {
+      setStatus("");
       $("st-warning").textContent = err.message;
       $("st-warning").hidden = false;
     }
   };
   $("st-change").onclick = change("choose_projects_dir");
   $("st-default").onclick = change("set_projects_dir", null);
-  for (const d of [np, sd]) d.addEventListener("click", (e) => e.target === d && d.close()); // the dimmed backdrop
+  for (const d of [np, sd, $("move-dialog")]) d.addEventListener("click", (e) => e.target === d && d.close()); // the dimmed backdrop
 }
 
 // --- wiring ---
@@ -2690,7 +2702,6 @@ window.addEventListener("pywebviewready", async () => {
     recolour();
   };
   $("save").onclick = saveFile;
-  $("save-as").onclick = saveAs;
   $("new-stage").onclick = newStage;
   $("loc-apply").onclick = applyAndSave;
   for (const id of ["loc-name", "loc-desc", "author-name", "author-email", "author-url"]) {
