@@ -1,6 +1,6 @@
 """The co-driver's voice in the 3D drive (step 3): the calls read aloud with the system's speech (Windows: the SAPI
 voices through System.Speech, which pythonnet, pywebview's own bridge there, loads; Linux: the Piper voices in
-data/tts/, see tts.py, else espeak-ng). The page's own speech (speechSynthesis) is not dependable in WebView2 and has no
+tts/ in the app data folder, see tts.py, else espeak-ng). The page's own speech (speechSynthesis) is not dependable in WebView2 and has no
 voices in Qt WebEngine, so the page asks here first."""
 
 from __future__ import annotations
