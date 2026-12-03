@@ -156,3 +156,61 @@ def test_a_linked_location_is_unlinked_not_emptied(tmp_path):
     subprocess.run(["cmd", "/c", "mklink", "/J", str(loc), str(real)], check=True, capture_output=True)
     assert migrate.migrate_all(root, log=lambda s: None) == [tmp_path / "projects" / "la_fauge"]
     assert not loc.exists() and (real / "ss1.toml").is_file()  # the link went, what it pointed at stayed
+
+
+def test_view_images_follow_the_build_record_not_file_times(example_location):
+    from acr_map_generator import builds
+    from acr_map_generator.core import manifest
+
+    example_location()
+    st = stage_mod.load_stage("x_t")
+    src = st.area.data_dir / "canopy" / "c.tif"
+    src.parent.mkdir(parents=True)
+    src.write_bytes(b"tif")
+    m = manifest.load(st.area)
+    m["steps"] = {"canopy": {"fingerprint": "aaa", "built_at": "2026-12-01T10:00:00+00:00"}}
+    manifest.save(st.area, m)
+
+    v = builds._Viewer(st, "canopy")
+    png = v.dir / "cv_0_0.png"
+    assert not v.current(png, src)
+    png.write_bytes(b"png")
+    v.made(png)
+    v.save()
+    os.utime(src, (2_000_000_000, 2_000_000_000))  # copied: the source looks newer than the image
+    assert builds._Viewer(st, "canopy").current(png, src)  # still made from the same build
+    m["steps"]["canopy"]["built_at"] = "2026-12-03T10:00:00+00:00"  # built again
+    manifest.save(st.area, m)
+    assert not builds._Viewer(st, "canopy").current(png, src)
+
+
+def test_the_roads_cache_age_is_recorded(tmp_path):
+    import time
+
+    from acr_map_generator.core.area import Area
+    from acr_map_generator.process import route_import
+
+    class Provider:
+        class info:
+            id, title = "overpass", "OSM"
+
+        fetches = 0
+
+        def fetch(self, area, out_dir):
+            Provider.fetches += 1
+            p = out_dir / "overpass.geojson"
+            p.write_text('{"features": []}', encoding="utf-8")
+            return p
+
+    area = Area("x_t", "x_t", 3.0, 44.0, 3.1, 44.1, "EPSG:2154", 1.0, root=tmp_path / "build")
+    route_import._cached_roads(Provider(), area, log=lambda s: None)
+    cached = tmp_path / "build" / "import" / "overpass.geojson"
+    os.utime(cached, (1_000_000_000, 1_000_000_000))  # copied long ago: the file's time says nothing
+    route_import._cached_roads(Provider(), area, log=lambda s: None)
+    assert Provider.fetches == 1  # fetched minutes ago, by the record
+    meta = tmp_path / "build" / "import" / "overpass.request.json"
+    rec = json.loads(meta.read_text(encoding="utf-8"))
+    rec["fetched_at"] = time.time() - 30 * 86400
+    meta.write_text(json.dumps(rec), encoding="utf-8")
+    route_import._cached_roads(Provider(), area, log=lambda s: None)
+    assert Provider.fetches == 2  # a month old: fetched again

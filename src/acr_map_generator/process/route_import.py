@@ -895,10 +895,12 @@ def _cached_roads(provider, area: Area, log) -> list[dict]:
     }
     if path.exists() and meta.exists():
         try:
-            same = json.loads(meta.read_text(encoding="utf-8")) == request
+            recorded = json.loads(meta.read_text(encoding="utf-8"))
         except ValueError:
-            same = False
-        age_days = (time.time() - path.stat().st_mtime) / 86400
+            recorded = {}
+        fetched = recorded.pop("fetched_at", None)  # when they were fetched (0.2.0 records: the file's time)
+        same = recorded == request
+        age_days = (time.time() - (fetched if fetched is not None else path.stat().st_mtime)) / 86400
         if same and age_days < ROADS_CACHE_DAYS:
             log(f"roads: {provider.info.title}, fetched {age_days * 24:.0f} h ago (cached)")
             return json.loads(path.read_text(encoding="utf-8"))["features"]
@@ -918,7 +920,8 @@ def _cached_roads(provider, area: Area, log) -> list[dict]:
     else:
         with contextlib.redirect_stdout(_Lines()):
             path = provider.fetch(area, out_dir)
-    meta.write_text(json.dumps(request), encoding="utf-8")
+    # the record says when, not the file's time: a copied or moved project keeps its cache's age
+    meta.write_text(json.dumps({**request, "fetched_at": round(time.time())}), encoding="utf-8")
     return json.loads(path.read_text(encoding="utf-8"))["features"]
 
 
