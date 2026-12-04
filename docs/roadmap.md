@@ -4,7 +4,7 @@ ACR Map Generator turns open geodata (LiDAR, OpenStreetMap, aerial imagery) into
 plan is one desktop app that takes a stage from a route drawn on a map to the game, in five steps:
 
 ```
-(1) Route ── (2) Build ── (3) Pacenotes ── (4) Menu ── (5) Install
+(1) Route ── (2) Pacenotes ── (3) Menu ── (4) Build ── (5) Install
 ```
 
 Each step also has a command-line form, so stages can be made and rebuilt without the app.
@@ -13,8 +13,9 @@ Each step also has a command-line form, so stages can be made and rebuilt withou
 
 - **Data pipeline.** IGN LiDAR HD terrain, OSM roads and IGN aerial imagery as pluggable providers per data kind, a
   provenance manifest, a fingerprinted `build` that only reruns what changed (`status`, `list`).
-- **Road from LiDAR.** OSM is only a search guide: the road bed is found in DTM cross-sections (Viterbi), with its
-  width, crossfall and bridges; a road-adaptive, crack-free terrain mesh around it.
+- **Road from LiDAR.** The stage's line is the road (drawn along OSM, refined by hand); its width, crossfall, height
+  and bridges are measured on the LiDAR terrain, whose own road-bed search (Viterbi over DTM cross-sections) is a
+  suggestion to refine by; a road-adaptive, crack-free terrain mesh around it.
 - **Stage IR** for the builder: sections and variants, start rule, timing, surfaces, distant scenery, ground colour
   from aerial imagery, pacenotes calibrated on the stock tarmac stages.
 - **Builder in the repository** (`builder/`, a fork of ACR Extra Stages): builds a Stage IR into an ACR mod with its
@@ -30,10 +31,10 @@ Each step also has a command-line form, so stages can be made and rebuilt withou
 
 | Step | What it does | State |
 |---|---|---|
-| **1. Route** | Open a route file or draw stages on the map (clicks joined along the roads), set start / splits / finish / stop, surfaces and side roads, match to OSM, check, save the project (each stage's route file) and write the stage files. Location name, description and author live in the project file. | done |
-| **2. Build** | Run the build per stage with progress; LiDAR terrain, canopy, point cloud, surface and Stage IR on the map, a 3D view and the elevation profile; refine the centre line by hand. | done |
-| **3. Pacenotes** | The co-driver's calls computed from the centre line, on the map: change, add or remove calls, words only a person knows (caution, jump, over crest), surface calls; saved under a name; drive the stage top-down or in 3D with the calls. | done |
-| **4. Menu** | Location logo and tile, stage artwork, descriptions and credits ([menu-images.md](menu-images.md)). The build already makes the menu images; no app step yet. | planned |
+| **1. Route** | Draw stages on the map (clicks joined along the roads) or make a project from a route file; start / splits / finish / stop, surfaces and side roads; Fetch the data around each line and refine the line over LiDAR and aerial imagery; save the project (each stage's route file). | done (0.4.0) |
+| **2. Pacenotes** | The co-driver's calls computed from the fetched centre line, on the map: change, add or remove calls, words only a person knows (caution, jump, over crest), surface calls; saved under a name; drive the stage top-down or in 3D with the calls (3D builds the Stage IR first when needed). | done |
+| **3. Menu** | Location logo and tile, stage artwork, descriptions and credits ([menu-images.md](menu-images.md)). The build already makes the menu images; no app step yet. | planned |
+| **4. Build** | The Stage IR per stage with progress; surface and Stage IR on the map, a 3D view. | done |
 | **5. Install** | Build the mod with the builder, install it, show what is installed. For now with the builder's scripts, outside the app. | planned |
 
 Then: a Windows download (zip) on GitHub Releases, so the app runs without installing Python.

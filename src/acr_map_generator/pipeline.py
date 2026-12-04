@@ -418,7 +418,7 @@ STEPS: list[Step] = [
     ),
 ]
 BY_NAME = {s.name: s for s in STEPS}
-# the app's Fetch (step 1): the data a stage needs, fetched around its line, and the centre line measured on it (its
+# the app's Fetch (Route): the data a stage needs, fetched around its line, and the centre line measured on it (its
 # LiDAR suggestion and the stretches to check, under a second); the build makes the rest (road surface, Stage IR)
 FETCH_STEPS = (
     "terrain",

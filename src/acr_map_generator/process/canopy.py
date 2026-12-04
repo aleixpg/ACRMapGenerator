@@ -1,5 +1,5 @@
 """Canopy height along the route: tiles of the canopy height model (vegetation height above the ground) within
-BUFFER m of the OSM route guide. The centre line search uses it to tell road under trees (where the terrain model
+BUFFER m of the route guide (the stage's line). The centre line search uses it to tell road under trees (where the terrain model
 is interpolated from few ground points) from open road."""
 
 from __future__ import annotations

@@ -51,8 +51,8 @@ def kept_tiles(out_dir: Path, prefix: str, current: list[dict]) -> list[dict]:
 
 def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
     area = stage.area
-    # The OSM route guide, not the centreline: the centreline is within a few metres of it (well inside BUFFER),
-    # and using the guide lets the centreline be computed once, on the fine terrain.
+    # The reach (the line the data is fetched around), not the centreline: the centreline is within a few metres of
+    # it (well inside BUFFER), and using the reach lets the centreline be computed once, on the fine terrain.
     cl_path = manifest.layer_path(area, "reach")
     if cl_path is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
