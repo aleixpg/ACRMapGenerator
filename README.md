@@ -67,7 +67,7 @@ stages in France, see [examples/](examples/README.md)):
    only read. Fetch gets each stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
    and measures the line on it: the LiDAR suggestion and the stretches to check are listed, and the LiDAR views show
    on the map. Data is downloaded only for a stage with none yet, or where its line moved more than 10 m (red dashes
-   on the map). Export KML writes
+   on the map). The line is then refined over them (L): vertices moved by hand, joined by smooth curves. Export KML writes
    all the location's stages (lines and placemarks, no side roads) as one KML to share (Google Earth, My Maps); New
    project from a route file makes a project of it again.
 2. **Pacenotes.** The co-driver's calls computed from the centre line (once fetched), on the map and a height
@@ -77,7 +77,7 @@ stages in France, see [examples/](examples/README.md)):
 3. **Menu** (coming later).
 4. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
    The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
-   elevation profile. The centre line can be drawn by hand over them, and the surface tags moved along it.
+   elevation profile. The line can be refined there too, and the surface tags moved along it.
 5. **Install** (coming later).
 
 In Pacenotes, Drive runs the stage in 3D with the calls ahead and a co-driver reading them: a Windows voice (on Linux a
@@ -154,7 +154,7 @@ In `<stage>/build/`:
 | Path | What |
 |---|---|
 | `package/<id>/` | Stage package: tiled terrain glb, spline, metadata, menu images (optional, for the Blender viewer) |
-| `centreline/centreline.geojson` | 3D road centre line: the OSM route smoothed, with the stretches drawn by hand; heights, width, crossfall and bridges from LiDAR; the LiDAR's own road-bed search as a suggestion |
+| `centreline/centreline.geojson` | 3D road centre line: the stage's line as drawn; heights, width, crossfall and bridges from LiDAR; the LiDAR's own road-bed search as a suggestion |
 | `terrain*/`, `roads/`, `route/` | Downloaded data and intermediate layers |
 | `manifest.json` | Where every layer came from, licences, build state |
 
