@@ -6,7 +6,7 @@ A project is one location, a folder named after its id (core/paths.py says where
       la_fauge.acrmg          the project file: the menu location ([location]: id, name, country), [author],
                               app_version (the app that saved it last)
       .manifest.json          records the app keeps for the whole project
-      _draw/                  OSM roads fetched for drawing lines (step 1)
+      _draw/                  OSM roads fetched for drawing lines (Route)
       ss2/                    a stage: stage id "<location>_<stage folder>", la_fauge_ss2
         ss2.toml              the stage file; files that belong to it start with its name (ss2.pacenotes.json)
         ss2.route.geojson     its route as drawn and refined in the app: line, marks, side roads (core/route_store.py)
@@ -143,7 +143,7 @@ class Timing(_Strict):
 
 
 class PacenoteEdit(_Strict):
-    """A change to the co-driver's call of the corner at a point (the app's step 3): its grade, its direction, don't
+    """A change to the co-driver's call of the corner at a point (the app's Pacenotes step): its grade, its direction, don't
     cut, or no call at all. The point ([lon, lat], on the corner) finds the corner again after a new build."""
 
     at: tuple[float, float]
@@ -316,7 +316,7 @@ class StageConfig(_Strict):
     timing: Timing = Timing()
     terrain: TerrainConfig = TerrainConfig()
     junctions: JunctionsConfig = JunctionsConfig()  # side roads at the junctions (route file's sideRoads folder)
-    pacenotes: PacenotesConfig = PacenotesConfig()  # the co-driver's calls changed by hand (the app's step 3)
+    pacenotes: PacenotesConfig = PacenotesConfig()  # the co-driver's calls changed by hand (the app's Pacenotes step)
     links: list[Link] = []  # reference pages, carried into the exports
     notes: str = ""  # free text about the real stage; never used for geometry
     export: ExportConfig = ExportConfig()
@@ -790,7 +790,7 @@ def pacenotes_path(stage_id: str, name: str | None = None) -> Path:
 
 
 def pacenotes_draft_path(stage_id: str) -> Path:
-    """The pacenote edits not saved yet (the app's step 3 writes each change here; Save turns them into a named
+    """The pacenote edits not saved yet (the app's Pacenotes step writes each change here; Save turns them into a named
     version and the ones in use): <stage>.pacenotes.~draft.json. The build does not read it."""
     return _beside(stage_id, ".pacenotes.~draft.json")
 

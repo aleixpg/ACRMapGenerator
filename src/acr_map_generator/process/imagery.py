@@ -5,7 +5,7 @@ grid in the projected CRS, so every Stage IR variant (each with its own origin) 
 image covers its `bounds`: the grid square (`assign`, where the builder assigns triangles to it) plus a margin, so
 triangles that reach past the square stay inside the texture.
 
-Fetched tiles are cached as JPEG under data/<stage>/imagery/<provider>/; index.json lists them.
+Fetched tiles are cached as JPEG under <stage>/build/imagery/<provider>/; index.json lists them.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import numpy as np
 from ..core import manifest, registry
 from ..core.stage import Stage
 
-FETCH_SLACK = 30.0  # m added to each band here: the OSM route guide is used, not the LiDAR centreline
+FETCH_SLACK = 30.0  # m added to each band here: the route guide (the stage's line) is used, not the LiDAR centreline
 
 
 @dataclass(frozen=True)
