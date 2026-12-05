@@ -28,7 +28,9 @@ from .canopy import covered_along
 from .corridor import kept_tiles, route_tiles
 from .junctions import side_road_points
 
-RES = 0.5  # m
+RES = 0.5  # m: the grid where the point cloud is dense (DENSE points/m² or more, as IGN LiDAR HD)
+SPARSE_RES = 1.0  # m: the grid where it is sparser, so a cell holds about as many ground points
+DENSE = 8.0  # points/m²
 TILE = 256.0  # m
 BAND = 20.0  # m either side of the route guide
 STEP = 2.0  # m between route samples
@@ -61,9 +63,16 @@ def _keep_old(f: Path, old: Path) -> None:
         dst.write(v, 1)
 
 
+def cell_size(density: float) -> float:
+    """The grid's cell for a point cloud of `density` points/m² (the provider's; 0: unknown, taken as dense): the
+    surface and centre line steps judge by the share of cells with ground points, tuned at RES on dense data."""
+    return SPARSE_RES if 0 < density < DENSE else RES
+
+
 def fetch_pointcloud(stage: Stage) -> Path:
     area = stage.area
     provider = registry.select("pointcloud", area)
+    res = cell_size(provider.info.density)
     pts, nrm = _route_samples(stage)
     open_ = ~covered_along(area, pts, nrm)
     # the whole route (under trees for reference: few ground points; in the open as road evidence) and the side roads
@@ -102,12 +111,12 @@ def fetch_pointcloud(stage: Stage) -> Path:
 
     # mean intensity on the corridor's tile grid
     keys = route_tiles(near, BAND, TILE) if len(near) > 1 else []
-    n_px = int(round(TILE / RES))
+    n_px = int(round(TILE / res))
     files = []
     for ix, iy in keys:
         x0, y1 = ix * TILE, (iy + 1) * TILE
-        col = np.floor((x - x0) / RES).astype(np.int64)
-        row = np.floor((y1 - y) / RES).astype(np.int64)
+        col = np.floor((x - x0) / res).astype(np.int64)
+        row = np.floor((y1 - y) / res).astype(np.int64)
         k = (col >= 0) & (col < n_px) & (row >= 0) & (row < n_px)
         if not k.any():
             continue
@@ -126,7 +135,7 @@ def fetch_pointcloud(stage: Stage) -> Path:
             count=1,
             dtype="float32",
             crs=area.crs,
-            transform=from_origin(x0, y1, RES, RES),
+            transform=from_origin(x0, y1, res, res),
             nodata=np.nan,
             compress="deflate",
         ) as dst:
@@ -134,7 +143,7 @@ def fetch_pointcloud(stage: Stage) -> Path:
         files.append({"file": f.name, "ix": ix, "iy": iy})
     index = out_dir / "index.json"
     stats = {
-        "res": RES,
+        "res": res,
         "tile_m": TILE,
         "band_m": BAND,
         "route_km": round(float(len(pts) * STEP / 1000), 3),

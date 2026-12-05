@@ -11,10 +11,15 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from .area import Area
 from .crs import utm_crs
+
+if TYPE_CHECKING:
+    import numpy as np
+
+    from .copc import Points
 
 KINDS = ("terrain", "roads", "imagery", "canopy", "pointcloud")
 
@@ -35,6 +40,9 @@ class SourceInfo:
     country: str = ""  # ISO 3166-1 alpha-2, e.g. "FR"
     envelope: tuple[float, float, float, float] | None = None  # WGS84 (west, south, east, north)
     crs: str = ""  # the only working CRS the provider serves, e.g. "EPSG:2154"; empty: any
+    # Point cloud: points per m² (all returns; e.g. 10 for IGN LiDAR HD). It sets the grid the point cloud is read
+    # into (process/pointcloud.cell_size). 0: unknown, taken as dense.
+    density: float = 0.0
 
     def contains(self, lon: float, lat: float) -> bool:
         if self.envelope is None:
@@ -61,6 +69,43 @@ class Provider(Protocol):
 
     def fetch(self, area: Area, out_dir: Path) -> Path:
         """Download into out_dir (<stage>/build/<kind>/) and return the written file."""
+        ...
+
+
+# What each kind's providers offer besides fetch(), as the steps call it. Coordinates are in the stage's working CRS
+# (`crs`); a provider whose data is in another CRS reprojects (core/warp.py for grids), or declares its CRS in
+# SourceInfo.crs so that covers() only takes stages in it.
+
+
+class GridProvider(Provider, Protocol):
+    """terrain (heights above sea level, m) and canopy (height above the ground, m): a float32 GeoTIFF on a grid."""
+
+    def fetch_bbox(
+        self, bbox: tuple[float, float, float, float], res: float, out: Path, crs: str, quiet: bool = True
+    ) -> Path:
+        """Write `out`: the grid over bbox (minx, miny, maxx, maxy; a multiple of res) at res m in `crs`, nodata where
+        the source has none. Corridor, vista and canopy steps call it tile by tile."""
+        ...
+
+
+class PointCloudProvider(Provider, Protocol):
+    """pointcloud: classified points (ASPRS classes, 2 = ground) read near a line only (process/pointcloud.py)."""
+
+    def tiles(self, bbox: tuple[float, float, float, float], cache: Path) -> list[dict]:
+        """The files over bbox: [{"name", "url", ...}]. Requests may be cached under cache/."""
+        ...
+
+    def read_near(self, tile_url: str, pts: np.ndarray, band: float, cache: Path) -> tuple[Points, dict]:
+        """A file's points within about `band` m of pts (n x 2, the line sampled every few metres), and what it cost
+        ({"chunks", "requests", "bytes", "cached"}). COPC files: core/copc.Reader.read_near."""
+        ...
+
+
+class ImageryProvider(Provider, Protocol):
+    """imagery: colour pictures, north up (process/imagery.py; the map's background, gui/satellite.py)."""
+
+    def fetch_jpeg(self, bbox: tuple[float, float, float, float], px: int, crs: str) -> bytes:
+        """A JPEG of bbox in `crs`, px x px."""
         ...
 
 

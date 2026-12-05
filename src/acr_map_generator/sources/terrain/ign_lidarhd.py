@@ -72,14 +72,22 @@ class IgnLidarHD:
         if area.crs != CRS:
             raise ValueError(f"IGN LiDAR HD is served in {CRS}; set crs accordingly")
         out = out_dir / f"{self.info.id}.tif"
-        self.fetch_bbox(area.projected_bbox(), area.resolution, out)
+        self.fetch_bbox(area.projected_bbox(), area.resolution, out, area.crs, quiet=False)
         return out
 
     def fetch_bbox(
-        self, bbox: tuple[float, float, float, float], res: float, out: Path, quiet: bool = False, layer: str = LAYER
+        self,
+        bbox: tuple[float, float, float, float],
+        res: float,
+        out: Path,
+        crs: str = CRS,
+        quiet: bool = True,
+        layer: str = LAYER,
     ) -> Path:
         """Fetch an arbitrary EPSG:2154 bbox (snapped to res) at res metres into a GeoTIFF (layer: the WMS-R layer,
-        the terrain model by default)."""
+        the terrain model by default). The service serves EPSG:2154 only."""
+        if crs != CRS:
+            raise ValueError(f"IGN LiDAR HD is served in {CRS}, not {crs}")
         minx, miny, maxx, maxy = bbox
         width = round((maxx - minx) / res)
         height = round((maxy - miny) / res)

@@ -93,7 +93,7 @@ def test_a_point_cloud_tile_written_again_keeps_what_it_held(tmp_path):
 
 
 def test_point_cloud_chunks_read_before_are_not_asked_again(tmp_path, monkeypatch):
-    from acr_map_generator.sources.pointcloud import ign_lidarhd_copc as copc
+    from acr_map_generator.core import copc
 
     blob = bytes(range(256)) * 40  # the file: 10240 bytes
     asked = []
@@ -110,26 +110,24 @@ def test_point_cloud_chunks_read_before_are_not_asked_again(tmp_path, monkeypatc
         return R(a, b + 1)
 
     monkeypatch.setattr(copc.requests, "get", get)
-    monkeypatch.setattr(copc, "REQUEST_GAP", 0)
-    monkeypatch.setattr(copc, "MERGE_GAP", 0)
+    reader = copc.Reader(gap=0, merge_gap=0)
     first = [(0, 100, 1), (100, 50, 1), (1000, 200, 1)]
-    got = copc._chunks("u", tmp_path, first)
+    got = reader.chunks("u", tmp_path, first)
     assert asked == [(0, 150), (1000, 1200)] and got.cached == 0
     assert got.data[100] == blob[100:150] and got.data[1000] == blob[1000:1200]
     asked.clear()
     moved = [(100, 50, 1), (150, 50, 1), (1000, 200, 1)]  # the line moved: one chunk new
-    got = copc._chunks("u", tmp_path, moved)
+    got = reader.chunks("u", tmp_path, moved)
     assert asked == [(150, 200)] and got.cached == 2
     assert got.data[150] == blob[150:200]
 
 
 def test_point_cloud_cache_of_merged_requests_is_split(tmp_path, monkeypatch):
-    from acr_map_generator.sources.pointcloud import ign_lidarhd_copc as copc
+    from acr_map_generator.core import copc
 
     blob = bytes(range(200))
-    monkeypatch.setattr(copc, "MERGE_GAP", 0)
     copc._put(copc._path(tmp_path, "u", (0, 150)), blob[:150])  # as cached before: one file for the request
     monkeypatch.setattr(copc.requests, "get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked")))
-    got = copc._chunks("u", tmp_path, [(0, 100, 1), (100, 50, 1)])
+    got = copc.Reader(merge_gap=0).chunks("u", tmp_path, [(0, 100, 1), (100, 50, 1)])
     assert got.cached == 2 and got.data[100] == blob[100:150]
     assert not copc._path(tmp_path, "u", (0, 150)).exists() and copc._path(tmp_path, "u", (100, 150)).exists()
