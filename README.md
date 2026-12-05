@@ -62,7 +62,7 @@ stages in France, see [examples/](examples/README.md)):
 
 1. **Route.** Make a new project, empty (then right-click the location: New stage, and draw it on the map, clicks
    joined along the roads) or from a route file (KML, KMZ, GPX, GeoJSON), or open one. Set start, splits, finish, stop, surface changes and
-   side roads over OpenStreetMap or IGN aerial imagery. Save (Ctrl+S) writes each stage's route into the project
+   side roads over OpenStreetMap or aerial imagery (IGN in France, Sentinel-2 satellite elsewhere). Save (Ctrl+S) writes each stage's route into the project
    (`<stage>/<stage>.route.geojson`) with the pacenotes changed in Pacenotes; a route file a project is made from is
    only read. Fetch gets each stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
    and measures the line on it: the LiDAR suggestion and the stretches to check are listed, and the LiDAR views show
@@ -169,9 +169,10 @@ In `<stage>/build/`:
 | Vegetation height (50 cm) | IGN LiDAR HD canopy height model (MNH) | Etalab Licence Ouverte 2.0 |
 | Roads (route finding only) | OpenStreetMap via Overpass | ODbL |
 | Ground colour (20 cm) | IGN BD ORTHO aerial imagery | Etalab Licence Ouverte 2.0 |
+| Ground colour, map background (10 m, outside France) | Copernicus Sentinel-2 satellite imagery (Earth Search on AWS) | Copernicus Sentinel data (commercial use allowed, with attribution) |
 
 Credit the sources in anything made with this tool: **© IGN – LiDAR HD (Etalab 2.0)**,
-**© IGN – BD ORTHO (Etalab 2.0)** (when the imagery step ran) and **© OpenStreetMap contributors (ODbL)**.
+**© IGN – BD ORTHO (Etalab 2.0)** or **Contains modified Copernicus Sentinel data** (when the imagery step ran, whichever was used) and **© OpenStreetMap contributors (ODbL)**.
 `manifest.json` lists the attribution for each stage.
 Shipped road geometry is measured from LiDAR. OSM is used only to find the route.
 
