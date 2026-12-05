@@ -26,7 +26,7 @@ The same place has different numbers depending on the coordinate system. ACRMG m
 
 | Coordinates | Unit | Typical | Where ACRMG uses them |
 |---|---|---|---|
-| Longitude, latitude | degrees | WGS84 (`EPSG:4326`) | route files, OSM roads, waypoints in stage files, the app's map |
+| Longitude, latitude | degrees | WGS84 (`EPSG:4326`) | route files (the stages' lines), OSM roads, the app's map |
 | Projected | metres | national CRSs, UTM | national data, all computing in a stage build |
 
 ### Basic terms
