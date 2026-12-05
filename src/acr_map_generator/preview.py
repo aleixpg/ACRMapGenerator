@@ -134,7 +134,7 @@ def _aerial(crs: str, bbox: tuple[float, float, float, float], px: int = 2000):
         fetch = getattr(provider, "fetch_jpeg", None)
         if fetch is None:
             return None, None
-        return read_rgb(fetch(bbox, px)), provider.info.attribution
+        return read_rgb(fetch(bbox, px, crs)), provider.info.attribution
     except Exception as e:  # no provider here, or the service is down: the plot falls back to OSM roads
         print(f"  (no aerial background: {e})")
         return None, None
