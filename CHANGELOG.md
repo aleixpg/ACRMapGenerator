@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Imagery outside France: Copernicus Sentinel-2 (10 m true colour, anywhere on land) where no aerial imagery
   serves. Fetch reads only the stage's tiles from the clearest recent scenes (under 5% cloud, sun at least 35° up),
   warped to the stage's CRS; the ground bake uses them as it uses IGN's.
+- The map's background "Aerial / satellite" (was "IGN aerial (France)"): IGN's aerial imagery in France, elsewhere
+  Sentinel-2, made by the app from the clearest scenes for the tiles in view only (from zoom 11, about 20 km across;
+  enlarged past about 10 m a pixel) and kept in the app's cache folder; zoomed out further, the OSM map.
 
 ### Changed
 

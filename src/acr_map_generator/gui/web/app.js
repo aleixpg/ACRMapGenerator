@@ -41,8 +41,10 @@ const RUN_COLOR = "#8a9099";
 const STAGE_COLORS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#46a5a5", "#f032e6", "#9a6324", "#808000", "#000075"];
 
 // --- map ---
-const map = L.map("map", { zoomControl: true }).setView([46.5, 2.5], 6);
 const MAX_ZOOM = 22; // closer than the tiles go (19): to place points on a hairpin; the tiles are enlarged
+// the zoom range set here, not taken from the layers: a background made of layers with ranges of their own (the aerial
+// one: the OSM map up to zoom 10 under it) would otherwise pull the map out as they are added one by one
+const map = L.map("map", { zoomControl: true, minZoom: 0, maxZoom: MAX_ZOOM }).setView([46.5, 2.5], 6);
 const IGN = (layer) =>
   "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&STYLE=normal&TILEMATRIXSET=PM" +
   `&LAYER=${layer}&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg`;
@@ -52,11 +54,17 @@ const bases = {
     maxZoom: MAX_ZOOM,
     attribution: "© OpenStreetMap contributors",
   }),
-  "IGN aerial (France)": L.tileLayer(IGN("ORTHOIMAGERY.ORTHOPHOTOS"), {
-    maxNativeZoom: 19, // the last level the server has; past it the tiles are enlarged
-    maxZoom: MAX_ZOOM,
-    attribution: "© IGN – BD ORTHO (Etalab 2.0)",
-  }),
+  // the best imagery there is: IGN's aerial (20 cm) in France, over Sentinel-2 (10 m, made by the app from
+  // zoom 11: satellite.js below) elsewhere; zoomed out further, the OSM map under them
+  "Aerial / satellite": L.layerGroup([
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 10, zIndex: 0, attribution: "© OpenStreetMap contributors" }),
+    L.tileLayer(IGN("ORTHOIMAGERY.ORTHOPHOTOS"), {
+      maxNativeZoom: 19, // the last level the server has; past it the tiles are enlarged
+      maxZoom: MAX_ZOOM,
+      zIndex: 2,
+      attribution: "© IGN – BD ORTHO (Etalab 2.0)",
+    }),
+  ]),
   "IGN infrared (France)": L.tileLayer(IGN("ORTHOIMAGERY.ORTHOPHOTOS.IRC"), {
     maxNativeZoom: 19, // the last level the server has; past it the tiles are enlarged
     maxZoom: MAX_ZOOM,
@@ -64,6 +72,20 @@ const bases = {
   }),
 };
 bases.OpenStreetMap.addTo(map);
+// Sentinel-2 under IGN's, once the app gives its tile address (pywebviewready)
+async function addSatellite() {
+  const s = await window.pywebview.api.satellite_tiles();
+  if (!s || s.error) return;
+  bases["Aerial / satellite"].addLayer(
+    L.tileLayer(s.url, {
+      minZoom: s.min_zoom,
+      maxNativeZoom: s.native_zoom, // about 10 m per pixel: Sentinel-2's own; closer, the tiles are enlarged
+      maxZoom: MAX_ZOOM,
+      zIndex: 1,
+      attribution: "Contains modified Copernicus Sentinel data (Sentinel-2)",
+    }),
+  );
+}
 const layers = {
   overview: L.layerGroup().addTo(map), // every visible stage as drawn
   osm: L.layerGroup(), // OSM surfaces of the selected stage
@@ -317,7 +339,7 @@ const Tools = L.Control.extend({
     mk("tool-zone", "zone", "Z", "Side-road zone: draw a polygon and give the side roads' length in it", () => zone.toggle());
     group("tools-tools", "Tools");
     mk("tool-measure", "measure", "D", "Measure distances: click to add points; near the route they snap to it", () => measure.toggle());
-    mk("tool-base", "base", "B", "Next background: OpenStreetMap, IGN aerial, IGN infrared", nextBase);
+    mk("tool-base", "base", "B", "Next background: OpenStreetMap, aerial / satellite, IGN infrared", nextBase);
     L.DomEvent.disableClickPropagation(d);
     return d;
   },
@@ -3037,6 +3059,7 @@ function wireProjects() {
 
 // --- wiring ---
 window.addEventListener("pywebviewready", async () => {
+  addSatellite();
   state.info = await api("info");
   $("gravel").replaceChildren(...state.info.gravels.map((g) => el("option", { value: g, textContent: g })));
   $("gravel").onchange = () => {

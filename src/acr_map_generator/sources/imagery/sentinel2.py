@@ -70,8 +70,11 @@ class Sentinel2:
     def fetch(self, area: Area, out_dir: Path) -> Path:
         raise NotImplementedError("imagery is fetched per tile around the route: see process/imagery.py")
 
-    def fetch_jpeg(self, bbox: tuple[float, float, float, float], px: int, crs: str) -> bytes:
-        """JPEG of a bbox (minx, miny, maxx, maxy) in `crs` at px x px, north up: the clearest scenes, warped."""
+    def fetch_jpeg(
+        self, bbox: tuple[float, float, float, float], px: int, crs: str, scenes: list[dict] | None = None
+    ) -> bytes:
+        """JPEG of a bbox (minx, miny, maxx, maxy) in `crs` at px x px, north up: the clearest scenes, warped.
+        `scenes`: found already (STAC items, clearest first), e.g. for a wider area the bbox is in."""
         import rasterio
         from PIL import Image
         from pyproj import Transformer
@@ -80,9 +83,10 @@ class Sentinel2:
         from rasterio.vrt import WarpedVRT
 
         minx, miny, maxx, maxy = bbox
-        inv = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
-        lons, lats = zip(*(inv.transform(x, y) for x in (minx, maxx) for y in (miny, maxy)))
-        scenes = search((min(lons), min(lats), max(lons), max(lats)))
+        if scenes is None:
+            inv = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+            lons, lats = zip(*(inv.transform(x, y) for x in (minx, maxx) for y in (miny, maxy)))
+            scenes = search((min(lons), min(lats), max(lons), max(lats)))
         if not scenes:
             raise RuntimeError(f"no Sentinel-2 scene under {MAX_CLOUD:g}% cloud over {bbox} in {YEARS} years")
         out = np.zeros((3, px, px), np.uint8)
