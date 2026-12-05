@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The map no longer zooms in on a double-click (it did whenever no tool was on): zoom with the wheel or the +/- buttons.
 - Imagery is fetched no finer than its source: each tier at the coarser of its own resolution and the source's
   (Sentinel-2: one 10 m tier). France is unchanged (25 cm and 1 m).
 
