@@ -13,9 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (`core/registry.py`: grids, point clouds, imagery) and take the stage's CRS; reading COPC point clouds is shared
   (`core/copc.py`, LAS point formats 6 to 10, with the server's request limit per provider); grids from rasters in
   another CRS and canopy as surface minus terrain are shared (`core/warp.py`); a point cloud sparser than 8
-  points/m² is read into 1 m cells (0.5 m as before for IGN). France gets the same results; the steps whose code
-  moved run once more on the next build (the terrain tiles, canopy and point cloud from what was fetched; the vista
-  is fetched again).
+  points/m² is read into 1 m cells (0.5 m as before for IGN). France gets the same results; the next build runs the
+  point cloud step once more (from what it fetched, nothing downloaded) and the steps that use it (surface, centre
+  line, Stage IR).
 
 - No code outside the data providers assumes France any more ([#38](https://github.com/icq4ever/ACRMapGenerator/issues/38)).
   Providers declare their country, area and CRS. A new stage's working CRS is the official CRS of its location's
