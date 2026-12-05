@@ -71,3 +71,38 @@ def test_tiers_follow_the_source_resolution():
     assert [(t.name, t.res, t.band) for t in s2] == [("low", 10.0, 280.0)]
     index = {"tiers": [{**asdict(t), "size_m": t.size, "step_m": t.step} for t in s2]}
     assert index_tiers(index) == s2  # read back from index.json as the ground bake does
+
+
+def test_ground_texture_scales_only_the_part_of_a_big_tile(tmp_path, monkeypatch):
+    """A 20 km Sentinel-2 tile under a 2 km stage: only its part over the stage is scaled (whole, it would take
+    gigabytes), and it lands where it is."""
+    import json
+    import resource
+
+    from PIL import Image
+
+    from acr_map_generator import builds
+
+    tile = np.zeros((2048, 2048, 3), np.uint8)
+    tile[:1024, :, 0] = 200  # the north half red, the south half black
+    Image.fromarray(tile).save(tmp_path / "low.jpg")
+    index = tmp_path / "index.json"
+    index.write_text(json.dumps({"tiers": [{"name": "low"}], "tiles": [
+        {"tier": "low", "file": "low.jpg", "bounds": [0.0, 0.0, 20480.0, 20480.0]}]}))  # fmt: skip
+
+    class Viewer:
+        def __init__(self, *a):
+            pass
+
+        current = staticmethod(lambda *a: False)
+        made = save = staticmethod(lambda *a: None)
+
+    monkeypatch.setattr(builds.manifest, "layer_path", lambda area, kind: index)
+    monkeypatch.setattr(builds, "_Viewer", Viewer)
+    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    out = builds._ground_texture(type("St", (), {"area": None})(), [9240.0, 9240.0, 11240.0, 11240.0],
+                                 tmp_path / "g.jpg", tmp_path / "ir.json")  # fmt: skip
+    assert resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before < 500_000  # kB: well under 0.5 GB
+    img = np.asarray(Image.open(out))
+    assert img.shape[:2] == (8192, 8192)
+    assert img[100, 4000, 0] > 150 and img[-100, 4000, 0] < 60  # the tile's middle: red north, black south
