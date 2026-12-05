@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Terrain anywhere (#38): Copernicus DEM GLO-30 (30 m) where no national terrain serves, read from the public AWS
+  COGs and warped to the stage's CRS. It is a surface model: under trees it gives the tree tops, so a forest road
+  comes out too high; a fallback until the country has a provider. Selection now tries national providers (with an
+  envelope) before worldwide ones, whatever the import order.
+
 ### Changed
 
 - Ready for providers of other countries (#38): each kind's provider methods are written down

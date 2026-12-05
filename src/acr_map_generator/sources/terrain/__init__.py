@@ -1,3 +1,4 @@
-"""Terrain (DTM) providers, highest resolution first."""
+"""Terrain (DTM) providers, highest resolution first: national ones, then Copernicus DEM (30 m, anywhere) where
+none serves."""
 
-from . import ign_lidarhd  # noqa: F401
+from . import copernicus_dem, ign_lidarhd  # noqa: F401

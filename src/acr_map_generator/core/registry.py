@@ -2,8 +2,9 @@
 
 Data is organised by *kind* (terrain, roads, ...). Each kind has one or more interchangeable
 *providers*, typically one per national/regional open-data service. A provider declares what it
-covers and how to fetch it into the area's data directory. Registration order is priority order
-for automatic selection, so list the best (highest-resolution) providers first.
+covers and how to fetch it into the area's data directory. Automatic selection tries national providers (those with
+an envelope) before worldwide ones (no envelope: the fallback anywhere), each in registration order, so list the best
+(highest-resolution) providers first.
 """
 
 from __future__ import annotations
@@ -134,9 +135,11 @@ def _load() -> None:
 
 
 def providers(kind: str | None = None) -> list[Provider]:
+    """The providers of a kind (or all), in the order select() tries them: those with an envelope (a national service)
+    before those without (worldwide, e.g. Copernicus, Sentinel-2), each group in registration order."""
     _load()
     kinds = [kind] if kind else list(KINDS)
-    return [p for k in kinds for p in _REGISTRY[k].values()]
+    return [p for k in kinds for p in sorted(_REGISTRY[k].values(), key=lambda p: p.info.envelope is None)]
 
 
 def get(kind: str, provider_id: str) -> Provider:

@@ -34,6 +34,7 @@ src/acr_map_generator/
     raster.py      bilinear DTM sampling, LayeredRaster, load_terrain()
   sources/<kind>/<provider>.py   one module per data provider, self-registering
     terrain/ign_lidarhd.py       IGN LiDAR HD MNT via Géoplateforme WMS-R
+    terrain/copernicus_dem.py    Copernicus DEM GLO-30 (30 m, surface model), anywhere: the fallback
     roads/overpass.py            OSM roads via Overpass
     imagery/ign_bdortho.py       IGN BD ORTHO aerial imagery (20 cm) via Géoplateforme WMS-R
   process/
@@ -97,7 +98,8 @@ To add a provider:
    - imagery (`ImageryProvider`): `fetch_jpeg(bbox, px, crs)`; `SourceInfo.res` (m per pixel) keeps it from being
      fetched finer than it is.
 2. Call `register(...)` at module level and import the module in `sources/<kind>/__init__.py`.
-   The import order sets the auto-selection priority.
+   Selection tries providers with an envelope (national) before those without (worldwide fallbacks: Copernicus
+   DEM, Sentinel-2), each group in import order.
 3. A new kind goes into `registry.KINDS` first.
 
 A stage can pin a provider per kind in `[terrain] sources = {terrain = "..."}`; otherwise the first
