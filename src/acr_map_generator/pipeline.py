@@ -168,7 +168,11 @@ def _pointcloud(st: Stage):
 def _pointcloud_params(st: Stage) -> dict:
     from .process import pointcloud as pc
 
-    return {"res": pc.RES, "tile": pc.TILE, "band": pc.BAND, "provider": _provider(st, "pointcloud")}
+    try:
+        density = registry.select("pointcloud", st.area).info.density
+    except LookupError:
+        density = 0.0
+    return {"res": pc.cell_size(density), "tile": pc.TILE, "band": pc.BAND, "provider": _provider(st, "pointcloud")}
 
 
 def _surface(st: Stage):

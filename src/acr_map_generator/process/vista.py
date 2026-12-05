@@ -36,6 +36,6 @@ def fetch_vista(stage: Stage, margin: float = MARGIN, res: float = RES) -> Path:
         np.ceil(hi[1] / res) * res,
     )
     out = area.kind_dir("terrain_vista") / f"{provider.info.id}_{int(res)}m.tif"
-    provider.fetch_bbox(bbox, res, out)
+    provider.fetch_bbox(bbox, res, out, area.crs, quiet=False)
     manifest.record(area, provider, out, kind="terrain_vista", extra={"resolution_m": res, "margin_m": margin})
     return out

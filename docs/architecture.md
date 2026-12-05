@@ -26,7 +26,10 @@ src/acr_map_generator/
     trace.py       route files (GPX / KML / KMZ / GeoJSON): stage lines and placemark names (import-route)
     route_store.py a project's route: one <stage>/<stage>.route.geojson per stage, read as a route file
     placement.py   timing and surface points on a centreline (metres along it), with checks
-    registry.py    data kinds, Provider protocol, provider selection
+    registry.py    data kinds, Provider protocol and each kind's (GridProvider, PointCloudProvider, ImageryProvider),
+                   provider selection
+    copc.py        reading COPC point clouds over HTTP near a line (any provider that serves COPC.LAZ)
+    warp.py        grids from rasters in any CRS (write_grid), canopy as surface minus terrain (difference)
     manifest.py    <stage>/build/manifest.json: layers, licences, attribution, step fingerprints
     raster.py      bilinear DTM sampling, LayeredRaster, load_terrain()
   sources/<kind>/<provider>.py   one module per data provider, self-registering
@@ -84,8 +87,16 @@ interchangeable **providers**, usually one per national open-data service.
 To add a provider:
 1. Create `sources/<kind>/<id>.py` with a class exposing `info` (`SourceInfo`: id, kind, title, coverage,
    licence, attribution, and for a national service `country`, WGS84 `envelope` and the `crs` it serves),
-   `covers(area)` (cheap, no network; usually `self.info.covers(area)`) and `fetch(area, out_dir)`.
-   Terrain providers also implement `fetch_bbox(bbox, res, out)`, which the corridor and vista steps use.
+   `covers(area)` (cheap, no network; usually `self.info.covers(area)`) and `fetch(area, out_dir)`, then what its
+   kind's protocol in `core/registry.py` asks for:
+   - terrain and canopy (`GridProvider`): `fetch_bbox(bbox, res, out, crs)`, a float32 grid over a bbox in the
+     stage's CRS (corridor, vista and canopy steps). Sources in another CRS or in many files: `core/warp.write_grid`;
+     a canopy from a surface and a terrain model: `core/warp.difference`.
+   - point cloud (`PointCloudProvider`): `tiles(bbox, cache)` and `read_near(url, pts, band, cache)`, classified
+     points (ASPRS, 2 = ground) near the line. COPC: `core/copc.Reader` (its `gap` is the server's request limit).
+     `SourceInfo.density` (points/m²) sets the grid it is read into (0.5 m, or 1 m under 8 points/m²).
+   - imagery (`ImageryProvider`): `fetch_jpeg(bbox, px, crs)`; `SourceInfo.res` (m per pixel) keeps it from being
+     fetched finer than it is.
 2. Call `register(...)` at module level and import the module in `sources/<kind>/__init__.py`.
    The import order sets the auto-selection priority.
 3. A new kind goes into `registry.KINDS` first.

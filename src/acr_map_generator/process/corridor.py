@@ -76,7 +76,7 @@ def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
         f = out_dir / f"tile_{ix}_{iy}.tif"
         if not f.exists():
             bbox = (ix * TILE - OVERLAP, iy * TILE - OVERLAP, (ix + 1) * TILE + OVERLAP, (iy + 1) * TILE + OVERLAP)
-            provider.fetch_bbox(bbox, res, f, quiet=True)
+            provider.fetch_bbox(bbox, res, f, area.crs)
         tiles.append({"file": f.name, "ix": ix, "iy": iy})
         if n % 10 == 0 or n == len(keys):
             print(f"  {n}/{len(keys)}")

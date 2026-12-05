@@ -33,8 +33,10 @@ class IgnLidarHDCanopy:
     def fetch(self, area: Area, out_dir: Path) -> Path:
         raise NotImplementedError("canopy is fetched along the route only: process/canopy.py")
 
-    def fetch_bbox(self, bbox: tuple[float, float, float, float], res: float, out: Path, quiet: bool = True) -> Path:
-        return IgnLidarHD().fetch_bbox(bbox, res, out, quiet=quiet, layer=LAYER)
+    def fetch_bbox(
+        self, bbox: tuple[float, float, float, float], res: float, out: Path, crs: str = CRS, quiet: bool = True
+    ) -> Path:
+        return IgnLidarHD().fetch_bbox(bbox, res, out, crs, quiet=quiet, layer=LAYER)
 
 
 register(IgnLidarHDCanopy())

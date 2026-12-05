@@ -62,7 +62,7 @@ def fetch_canopy(stage: Stage) -> Path:
         f = out_dir / f"tile_{ix}_{iy}.tif"
         if not f.exists():
             bbox = (ix * TILE - OVERLAP, iy * TILE - OVERLAP, (ix + 1) * TILE + OVERLAP, (iy + 1) * TILE + OVERLAP)
-            provider.fetch_bbox(bbox, RES, f)
+            provider.fetch_bbox(bbox, RES, f, area.crs)
         tiles.append({"file": f.name, "ix": ix, "iy": iy})
         if n % 10 == 0 or n == len(keys):
             print(f"  {n}/{len(keys)}")

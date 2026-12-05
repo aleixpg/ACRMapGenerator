@@ -695,11 +695,43 @@ def _ground_texture(st, area: list[float], out: Path, ir_json: Path) -> Path | N
     return out
 
 
+def _overlay(
+    png: Path, make: Callable[[], np.ndarray] | None, origin: tuple[float, float], res: float, crs: str
+) -> dict:
+    """A map overlay tile: png (made by make(): RGBA, north at the top, on the stage's grid from origin (x0, y1, its
+    top-left corner) at res m) warped to EPSG:3857, the map's own, so the picture lies where it is whatever its grid's
+    turn against north (the British grid in Wales: about 1.3°; Lambert-93 near 3° E: none). make None: png is there
+    already; its corners are read beside it (.json). Returns {"path", "south_west", "north_east"} ([lat, lon])."""
+    from PIL import Image
+    from rasterio.transform import from_origin
+    from rasterio.warp import Resampling, calculate_default_transform, reproject
+
+    corners = png.with_suffix(".json")
+    if make is None and corners.exists():
+        return {"path": str(png), **json.loads(corners.read_text(encoding="utf-8"))}
+    rgba = make()
+    h, w = rgba.shape[:2]
+    src_t = from_origin(origin[0], origin[1], res, res)
+    left, top = origin
+    dst_t, dw, dh = calculate_default_transform(crs, "EPSG:3857", w, h, left, top - h * res, left + w * res, top)
+    out = np.zeros((4, dh, dw), np.uint8)
+    for b in range(4):  # colours smoothly, transparency as it is
+        method = Resampling.bilinear if b < 3 else Resampling.nearest
+        reproject(rgba[..., b], out[b], src_transform=src_t, src_crs=crs, dst_transform=dst_t, dst_crs="EPSG:3857",
+                  resampling=method)  # fmt: skip
+    Image.fromarray(np.moveaxis(out, 0, -1), "RGBA").save(png)
+    inv = Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True)
+    lon0, lat0 = inv.transform(dst_t.c, dst_t.f + dh * dst_t.e)
+    lon1, lat1 = inv.transform(dst_t.c + dw * dst_t.a, dst_t.f)
+    c = {"south_west": [lat0, lon0], "north_east": [lat1, lon1]}
+    corners.write_text(json.dumps(c), encoding="utf-8")
+    return {"path": str(png), **c}
+
+
 def pointcloud_view(stage_id: str) -> dict:
     """The point cloud's ground intensity for the map: one grey PNG per tile (made once into <stage>/build/viewer/),
     with its corners in lon/lat, and how much was read. A cell with no ground point (under trees: few reach the
     ground) takes the mean of its GAP_BLOCK x GAP_BLOCK block, half transparent; transparent where that is empty too."""
-    from PIL import Image
 
     st = load_stage(stage_id)
     index = manifest.layer_path(st.area, "pointcloud")
@@ -707,7 +739,6 @@ def pointcloud_view(stage_id: str) -> dict:
         return {"stage_id": stage_id, "exists": False}
     meta = json.loads(index.read_text(encoding="utf-8"))
     lo, hi = meta.get("intensity_p5_p95") or (0.0, 1.0)
-    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
     viewer = _Viewer(st, "pointcloud")
     out_dir = viewer.dir
     tiles = []
@@ -716,8 +747,9 @@ def pointcloud_view(stage_id: str) -> dict:
         if not src.exists():
             continue
         old = "old_" if t["file"].startswith("old_") else ""
-        png = out_dir / f"pc_{old}{t['ix']}_{t['iy']}.png"
-        if not viewer.current(png, src):
+        png = out_dir / f"pc3_{old}{t['ix']}_{t['iy']}.png"  # 3: warped to the map's projection
+
+        def make(src=src):
             import rasterio
 
             with rasterio.open(src) as r:
@@ -727,12 +759,13 @@ def pointcloud_view(stage_id: str) -> dict:
             rgba = np.zeros((*v.shape, 4), np.uint8)
             rgba[..., :3] = (np.nan_to_num(g) * 255).astype(np.uint8)[..., None]
             rgba[..., 3] = np.where(np.isfinite(v), 255, np.where(np.isfinite(filled), 150, 0))
-            Image.fromarray(rgba, "RGBA").save(png)
+            return rgba
+
+        fresh = viewer.current(png, src)
+        x0, y1 = t["ix"] * meta["tile_m"], (t["iy"] + 1) * meta["tile_m"]
+        tiles.append(_overlay(png, None if fresh else make, (x0, y1), float(meta["res"]), st.area.crs))
+        if not fresh:
             viewer.made(png)
-        x0, y0 = t["ix"] * meta["tile_m"], t["iy"] * meta["tile_m"]
-        lon0, lat0 = inv.transform(x0, y0)
-        lon1, lat1 = inv.transform(x0 + meta["tile_m"], y0 + meta["tile_m"])
-        tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
     viewer.save()
     return {
         "stage_id": stage_id,
@@ -1099,14 +1132,12 @@ def terrain_view(stage_id: str) -> dict:
     """The 0.5 m LiDAR terrain along the route, shaded (trees and buildings removed: road cuts, banks and ditches
     show), one PNG per corridor tile made once into <stage>/build/viewer/, with its corners in lon/lat."""
     import rasterio
-    from PIL import Image
 
     st = load_stage(stage_id)
     index = manifest.layer_path(st.area, "terrain_fine")
     if index is None or not index.exists():
         return {"stage_id": stage_id, "exists": False}
     meta = json.loads(index.read_text(encoding="utf-8"))
-    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
     viewer = _Viewer(st, "corridor")
     out_dir = viewer.dir
     tiles = []
@@ -1114,10 +1145,11 @@ def terrain_view(stage_id: str) -> dict:
         src = index.parent / t["file"]
         if not src.exists():
             continue
-        png = out_dir / f"hs_{t['ix']}_{t['iy']}.png"
+        png = out_dir / f"hs3_{t['ix']}_{t['iy']}.png"  # 3: warped to the map's projection
         with rasterio.open(src) as r:
-            b = r.bounds
-            if not viewer.current(png, src):
+            b, res = r.bounds, abs(r.transform.a)
+
+            def make(r=r):
                 z = r.read(1).astype(np.float64)
                 if r.nodata is not None:
                     z[z == r.nodata] = np.nan
@@ -1126,11 +1158,12 @@ def terrain_view(stage_id: str) -> dict:
                 rgba = np.zeros((*z.shape, 4), np.uint8)
                 rgba[..., :3] = (g * 255).astype(np.uint8)[..., None]
                 rgba[..., 3] = np.where(ok, 255, 0)
-                Image.fromarray(rgba, "RGBA").save(png)
-                viewer.made(png)
-        lon0, lat0 = inv.transform(b.left, b.bottom)
-        lon1, lat1 = inv.transform(b.right, b.top)
-        tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+                return rgba
+
+            fresh = viewer.current(png, src)
+            tiles.append(_overlay(png, None if fresh else make, (b.left, b.top), res, st.area.crs))
+        if not fresh:
+            viewer.made(png)
     viewer.save()
     return {
         "stage_id": stage_id,
@@ -1149,7 +1182,6 @@ def surface_view(stage_id: str) -> dict:
     """The road surface (process/surface.py) for the map: one PNG per tile, each road cell in its surface's colour (the
     route's colours), transparent elsewhere (made once into <stage>/build/viewer/), with its corners in lon/lat."""
     import rasterio
-    from PIL import Image
 
     st = load_stage(stage_id)
     index = manifest.layer_path(st.area, "surface")
@@ -1164,22 +1196,24 @@ def surface_view(stage_id: str) -> dict:
     for k, name in enumerate(names, start=1):
         hexc = surface_color(name) if name != "road" else "#ff8a3d"
         lut[k] = (int(hexc[1:3], 16), int(hexc[3:5], 16), int(hexc[5:7], 16), 170)
-    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
     viewer = _Viewer(st, "surface")
     out_dir = viewer.dir
     tiles = []
     for t in meta["tiles"]:
         src = index.parent / t["file"]
-        png = out_dir / f"sf2_{t['ix']}_{t['iy']}.png"  # sf2: by surface (sf_ were one colour)
-        if not viewer.current(png, src if src.stat().st_mtime >= index.stat().st_mtime else index):
+        png = out_dir / f"sf3_{t['ix']}_{t['iy']}.png"  # sf3: by surface, warped to the map's projection
+
+        def make(src=src):
             with rasterio.open(src) as r:
-                rgba = lut[r.read(1)]
-            Image.fromarray(rgba, "RGBA").save(png)
+                return lut[r.read(1)]
+
+        fresh = viewer.current(png, src if src.stat().st_mtime >= index.stat().st_mtime else index)
+        x0, y1 = t["ix"] * meta["tile_m"], (t["iy"] + 1) * meta["tile_m"]
+        with rasterio.open(src) as r:
+            res = abs(r.transform.a)
+        tiles.append(_overlay(png, None if fresh else make, (x0, y1), res, st.area.crs))
+        if not fresh:
             viewer.made(png)
-        x0, y0 = t["ix"] * meta["tile_m"], t["iy"] * meta["tile_m"]
-        lon0, lat0 = inv.transform(x0, y0)
-        lon1, lat1 = inv.transform(x0 + meta["tile_m"], y0 + meta["tile_m"])
-        tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
     viewer.save()
     return {
         "stage_id": stage_id,
@@ -1208,7 +1242,6 @@ def canopy_view(stage_id: str) -> dict:
     """The canopy height model along the route (vegetation height above the ground, IGN LiDAR HD MNH) for the map:
     one PNG per tile (made once into <stage>/build/viewer/), green by height, with its corners in lon/lat."""
     import rasterio
-    from PIL import Image
 
     from .process.canopy import CANOPY_H
 
@@ -1217,7 +1250,6 @@ def canopy_view(stage_id: str) -> dict:
     if index is None or not index.exists():
         return {"stage_id": stage_id, "exists": False}
     meta = json.loads(index.read_text(encoding="utf-8"))
-    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
     viewer = _Viewer(st, "canopy")
     out_dir = viewer.dir
     tiles = []
@@ -1225,18 +1257,20 @@ def canopy_view(stage_id: str) -> dict:
         src = index.parent / t["file"]
         if not src.exists():
             continue
-        png = out_dir / f"cv_{t['ix']}_{t['iy']}.png"
+        png = out_dir / f"cv3_{t['ix']}_{t['iy']}.png"  # 3: warped to the map's projection
         with rasterio.open(src) as r:
-            b = r.bounds
-            if not viewer.current(png, src):
+            b, res = r.bounds, abs(r.transform.a)
+
+            def make(r=r):
                 h = r.read(1).astype(np.float64)
                 if r.nodata is not None:
                     h[h == r.nodata] = np.nan
-                Image.fromarray(canopy_colours(h), "RGBA").save(png)
-                viewer.made(png)
-        lon0, lat0 = inv.transform(b.left, b.bottom)
-        lon1, lat1 = inv.transform(b.right, b.top)
-        tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+                return canopy_colours(h)
+
+            fresh = viewer.current(png, src)
+            tiles.append(_overlay(png, None if fresh else make, (b.left, b.top), res, st.area.crs))
+        if not fresh:
+            viewer.made(png)
     viewer.save()
     return {
         "stage_id": stage_id,

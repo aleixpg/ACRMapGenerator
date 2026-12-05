@@ -21,6 +21,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Ready for providers of other countries (#38): each kind's provider methods are written down
+  (`core/registry.py`: grids, point clouds, imagery) and take the stage's CRS; reading COPC point clouds is shared
+  (`core/copc.py`, LAS point formats 6 to 10, with the server's request limit per provider); grids from rasters in
+  another CRS and canopy as surface minus terrain are shared (`core/warp.py`); a point cloud sparser than 8
+  points/m² is read into 1 m cells (0.5 m as before for IGN). France gets the same results; the next build runs the
+  point cloud step once more (from what it fetched, nothing downloaded) and the steps that use it (surface, centre
+  line, Stage IR).
+- The map's pictures from the stage's data (terrain, canopy, surface, point cloud) are warped to the map's projection
+  when they are made, so they lie where they are on any grid: a national grid turned against north (the British grid
+  in Wales, about 1.3°) showed as tiles shifted against each other and the roads. Made again once.
 - The map no longer zooms in on a double-click (it did whenever no tool was on): zoom with the wheel or the +/- buttons.
 - Imagery is fetched no finer than its source: each tier at the coarser of its own resolution and the source's
   (Sentinel-2: one 10 m tier). France is unchanged (25 cm and 1 m).
