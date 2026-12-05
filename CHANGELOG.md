@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   points/m² is read into 1 m cells (0.5 m as before for IGN). France gets the same results; the next build runs the
   point cloud step once more (from what it fetched, nothing downloaded) and the steps that use it (surface, centre
   line, Stage IR).
+- The map's pictures from the stage's data (terrain, canopy, surface, point cloud) are warped to the map's projection
+  when they are made, so they lie where they are on any grid: a national grid turned against north (the British grid
+  in Wales, about 1.3°) showed as tiles shifted against each other and the roads. Made again once.
 
 - No code outside the data providers assumes France any more ([#38](https://github.com/icq4ever/ACRMapGenerator/issues/38)).
   Providers declare their country, area and CRS. A new stage's working CRS is the official CRS of its location's
