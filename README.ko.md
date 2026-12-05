@@ -160,6 +160,7 @@ producers"), [docs/stage-ir.md](docs/stage-ir.md#building-with-acr-extrastages).
 | 데이터 | 출처 | 라이선스 |
 |---|---|---|
 | 지형 (0.5–25 m) | IGN LiDAR HD (프랑스, 코르시카 포함) | Etalab Licence Ouverte 2.0 |
+| 그 밖의 지형 (30 m, 지표면 모델) | Copernicus DEM GLO-30 (AWS) | Copernicus WorldDEM-30 라이선스 ([licensing](docs/licensing.md) 참고) |
 | 노면 영역, 사이드로드 (~34 점/m²) | IGN LiDAR HD 분류 포인트클라우드 | Etalab Licence Ouverte 2.0 |
 | 식생 높이 (50 cm) | IGN LiDAR HD 수관 높이 모델 (MNH) | Etalab Licence Ouverte 2.0 |
 | 도로 (경로 찾기에만 사용) | OpenStreetMap (Overpass API) | ODbL |

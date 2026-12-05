@@ -53,6 +53,20 @@ def save(area: Area, m: dict) -> None:
     _write(_path(area), m)
 
 
+def made_by(area: Area, layer: str) -> str | None:
+    """The id of the provider that made a layer, or None (not made, or not by a provider)."""
+    return (load(area)["layers"].get(layer) or {}).get("provider")
+
+
+def drop_other_source(area: Area, layer: str, provider_id: str, files: list[Path]) -> None:
+    """Remove a layer's files (tiles kept between fetches) when another provider made them: tiles from the earlier
+    source must not be taken for the new one's (a country's own terrain added where Copernicus served)."""
+    made = made_by(area, layer)
+    if made and made != provider_id:
+        for f in files:
+            f.unlink(missing_ok=True)
+
+
 def record(area: Area, provider: Provider, file: Path, kind: str | None = None, extra: dict | None = None) -> None:
     """kind defaults to the provider's kind; pass e.g. "terrain_fine" for a second layer of that kind."""
     m = load(area)

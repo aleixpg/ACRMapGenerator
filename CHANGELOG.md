@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Terrain anywhere (#38): Copernicus DEM GLO-30 (30 m) where no national terrain serves, read from the public AWS
+  COGs and warped to the stage's CRS. It is a surface model: under trees it gives the tree tops, so a forest road
+  comes out too high; a fallback until the country has a provider. Selection now tries national providers (with an
+  envelope) before worldwide ones, whatever the import order.
+- A stage's terrain tiles, canopy tiles and vista are fetched again when the data source chosen for them changes
+  (a country's own data added where Copernicus served, or a provider pinned): the tiles kept from the earlier
+  source are dropped (were: kept, and taken for the new source's).
 - Imagery outside France: Copernicus Sentinel-2 (10 m true colour, anywhere on land) where no aerial imagery
   serves. Fetch reads only the stage's tiles from the clearest recent scenes (under 5% cloud, sun at least 35° up),
   warped to the stage's CRS; the ground bake uses them as it uses IGN's.
