@@ -45,7 +45,7 @@ src/acr_map_generator/
     pointcloud.py  ground intensity of the LiDAR point cloud along the route (0.5 m tiles)
     surface.py     road surface as an area: grown from the OSM lines over the point cloud (first cut)
     vista.py       25 m DTM ~5 km around the route
-    imagery.py     aerial imagery tiles around the route (two tiers, projected grid, cached JPEG)
+    imagery.py     aerial imagery tiles around the route (two tiers, no finer than the source; projected grid, cached JPEG)
     centreline.py  LiDAR road centreline, width, crossfall, bridges
   export/
     terrain_mesh.py  road-adaptive, tiled, crack-free terrain mesh

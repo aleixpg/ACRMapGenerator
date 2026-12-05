@@ -35,6 +35,9 @@ class SourceInfo:
     country: str = ""  # ISO 3166-1 alpha-2, e.g. "FR"
     envelope: tuple[float, float, float, float] | None = None  # WGS84 (west, south, east, north)
     crs: str = ""  # the only working CRS the provider serves, e.g. "EPSG:2154"; empty: any
+    # Imagery: metres per pixel of the source's images (e.g. 0.2 for IGN BD ORTHO, 10 for Sentinel-2): it is not
+    # fetched finer than that (process/imagery.tiers_for). 0: unknown, fetched as fine as the build asks.
+    res: float = 0.0
 
     def contains(self, lon: float, lat: float) -> bool:
         if self.envelope is None:

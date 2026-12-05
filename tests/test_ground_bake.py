@@ -1,6 +1,7 @@
 """BC1/DDS writer and the imagery tile grid (no network)."""
 
 import struct
+from dataclasses import asdict
 
 import numpy as np
 
@@ -58,3 +59,15 @@ def test_grid_squares_and_ir_bounds():
     e = _tile_entry(tier, 0, 0, "t_0_0", 100.0, 200.0)
     assert e["size_m"] == box["max_x"] - box["min_x"] == box["max_z"] - box["min_z"]
     assert e["assign_bounds"] == {"min_x": -100, "min_z": 80, "max_x": 20, "max_z": 200}
+
+
+def test_tiers_follow_the_source_resolution():
+    from acr_map_generator.process.imagery import TIERS, index_tiers, tiers_for
+
+    assert tiers_for(0.0) == tiers_for(0.2) == TIERS  # IGN (20 cm) and unknown: as the build asks
+    half = tiers_for(0.5)  # a 50 cm source: high at 50 cm, low still 1 m
+    assert [(t.name, t.res) for t in half] == [("high", 0.5), ("low", 1.0)]
+    s2 = tiers_for(10.0)  # Sentinel-2: one tier, never stored finer than 10 m
+    assert [(t.name, t.res, t.band) for t in s2] == [("low", 10.0, 280.0)]
+    index = {"tiers": [{**asdict(t), "size_m": t.size, "step_m": t.step} for t in s2]}
+    assert index_tiers(index) == s2  # read back from index.json as the ground bake does

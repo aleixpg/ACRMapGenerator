@@ -35,6 +35,7 @@ class IgnBdOrtho:
         country="FR",
         envelope=ENVELOPE,
         crs=CRS,
+        res=NATIVE_RES,
     )
 
     def covers(self, area: Area) -> bool:
