@@ -1,6 +1,7 @@
 """BC1/DDS writer and the imagery tile grid (no network)."""
 
 import struct
+from dataclasses import asdict
 
 import numpy as np
 
@@ -58,3 +59,57 @@ def test_grid_squares_and_ir_bounds():
     e = _tile_entry(tier, 0, 0, "t_0_0", 100.0, 200.0)
     assert e["size_m"] == box["max_x"] - box["min_x"] == box["max_z"] - box["min_z"]
     assert e["assign_bounds"] == {"min_x": -100, "min_z": 80, "max_x": 20, "max_z": 200}
+
+
+def test_tiers_follow_the_source_resolution():
+    from acr_map_generator.process.imagery import TIERS, index_tiers, tiers_for
+
+    assert tiers_for(0.0) == tiers_for(0.2) == TIERS  # IGN (20 cm) and unknown: as the build asks
+    half = tiers_for(0.5)  # a 50 cm source: high at 50 cm, low still 1 m
+    assert [(t.name, t.res) for t in half] == [("high", 0.5), ("low", 1.0)]
+    s2 = tiers_for(10.0)  # Sentinel-2: one tier, never stored finer than 10 m
+    assert [(t.name, t.res, t.band) for t in s2] == [("low", 10.0, 280.0)]
+    index = {"tiers": [{**asdict(t), "size_m": t.size, "step_m": t.step} for t in s2]}
+    assert index_tiers(index) == s2  # read back from index.json as the ground bake does
+
+
+def test_ground_texture_scales_only_the_part_of_a_big_tile(tmp_path, monkeypatch):
+    """A 20 km Sentinel-2 tile under a 2 km stage: only its part over the stage is scaled (whole, it would take
+    gigabytes), and it lands where it is."""
+    import json
+
+    from PIL import Image
+
+    from acr_map_generator import builds
+
+    tile = np.zeros((2048, 2048, 3), np.uint8)
+    tile[:1024, :, 0] = 200  # the north half red, the south half black
+    Image.fromarray(tile).save(tmp_path / "low.jpg")
+    index = tmp_path / "index.json"
+    index.write_text(json.dumps({"tiers": [{"name": "low"}], "tiles": [
+        {"tier": "low", "file": "low.jpg", "bounds": [0.0, 0.0, 20480.0, 20480.0]}]}))  # fmt: skip
+
+    class Viewer:
+        def __init__(self, *a):
+            pass
+
+        current = staticmethod(lambda *a: False)
+        made = save = staticmethod(lambda *a: None)
+
+    monkeypatch.setattr(builds.manifest, "layer_path", lambda area, kind: index)
+    monkeypatch.setattr(builds, "_Viewer", Viewer)
+    sizes = []  # what the tiles are scaled to: never past the texture (checked before anything that big is made)
+    resize = Image.Image.resize
+
+    def checked(self, size, *a, **k):
+        sizes.append(size)
+        assert max(size) <= builds.GROUND_PX
+        return resize(self, size, *a, **k)
+
+    monkeypatch.setattr(Image.Image, "resize", checked)
+    out = builds._ground_texture(type("St", (), {"area": None})(), [9240.0, 9240.0, 11240.0, 11240.0],
+                                 tmp_path / "g.jpg", tmp_path / "ir.json")  # fmt: skip
+    assert sizes == [(8192, 8192)]
+    img = np.asarray(Image.open(out))
+    assert img.shape[:2] == (8192, 8192)
+    assert img[100, 4000, 0] > 150 and img[-100, 4000, 0] < 60  # the tile's middle: red north, black south

@@ -229,7 +229,15 @@ def _imagery_params(st: Stage) -> dict:
 
     from .process import imagery as im
 
-    return {"tiers": [asdict(t) for t in im.TIERS], "slack": im.FETCH_SLACK, "provider": _provider(st, "imagery")}
+    try:
+        res = registry.select("imagery", st.area).info.res
+    except LookupError:
+        res = 0.0
+    return {
+        "tiers": [asdict(t) for t in im.tiers_for(res)],
+        "slack": im.FETCH_SLACK,
+        "provider": _provider(st, "imagery"),
+    }
 
 
 def _provider(st: Stage, kind: str) -> str | None:

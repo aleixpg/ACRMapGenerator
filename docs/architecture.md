@@ -36,6 +36,7 @@ src/acr_map_generator/
     terrain/ign_lidarhd.py       IGN LiDAR HD MNT via Géoplateforme WMS-R
     roads/overpass.py            OSM roads via Overpass
     imagery/ign_bdortho.py       IGN BD ORTHO aerial imagery (20 cm) via Géoplateforme WMS-R
+    imagery/sentinel2.py         Copernicus Sentinel-2 true colour (10 m, anywhere), clearest scenes via Earth Search
   process/
     route.py       the stage's line (its route file) for the build, and the reach (the line the data is fetched around)
     route_import.py  import-route: route file -> the stage's route file (line, marks); roads, timing, surfaces in the
@@ -48,7 +49,7 @@ src/acr_map_generator/
     pointcloud.py  ground intensity of the LiDAR point cloud along the route (0.5 m tiles)
     surface.py     road surface as an area: grown from the OSM lines over the point cloud (first cut)
     vista.py       25 m DTM ~5 km around the route
-    imagery.py     aerial imagery tiles around the route (two tiers, projected grid, cached JPEG)
+    imagery.py     aerial imagery tiles around the route (two tiers, no finer than the source; projected grid, cached JPEG)
     centreline.py  LiDAR road centreline, width, crossfall, bridges
   export/
     terrain_mesh.py  road-adaptive, tiled, crack-free terrain mesh

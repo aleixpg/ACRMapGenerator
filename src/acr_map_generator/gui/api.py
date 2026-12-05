@@ -728,6 +728,17 @@ class Api:
         return pacenote_view(st.stage_id)
 
     @_safe
+    def satellite_tiles(self) -> dict:
+        """The map's satellite background outside France (gui/satellite.py): its tile URL template and zoom range."""
+        from . import satellite
+        from .files import FileServer
+
+        if self._files is None:
+            self._files = FileServer()
+        url = self._files.made_url(satellite.from_path, "image/jpeg") + "{z}/{x}/{y}.jpg"
+        return {"url": url, "min_zoom": satellite.MIN_ZOOM, "native_zoom": satellite.NATIVE_ZOOM}
+
+    @_safe
     def terrain_view(self, key: str) -> dict:
         """The LiDAR terrain along the route, shaded, as map overlays (served locally)."""
         from ..builds import terrain_view
