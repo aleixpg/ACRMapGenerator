@@ -14,8 +14,8 @@ def test_tile_names_over_a_bbox():
 
 def test_national_terrain_first_copernicus_anywhere_else():
     france = Area("f", "f", 3.08, 44.88, 3.10, 44.90, "EPSG:2154", 1.0)
-    wales = Area("w", "w", -3.72, 52.44, -3.64, 52.50, "EPSG:27700", 1.0)
+    brazil = Area("b", "b", -60.1, -15.1, -60.0, -15.0, "EPSG:31981", 1.0)
     assert registry.select("terrain", france).info.id == "ign_lidarhd"
-    assert registry.select("terrain", wales).info.id == "copernicus_dem30"
+    assert registry.select("terrain", brazil).info.id == "copernicus_dem30"
     ids = [p.info.id for p in registry.providers("terrain")]
     assert ids.index("ign_lidarhd") < ids.index("copernicus_dem30")  # whatever the import order

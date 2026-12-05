@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Wales (#38): the Welsh Government LiDAR (2020-2023, 1 m) for terrain, and for canopy as its surface model minus
+  its terrain model; one COG each for all of Wales, read where the stage is. Open Government Licence v3.0.
 - Terrain anywhere (#38): Copernicus DEM GLO-30 (30 m) where no national terrain serves, read from the public AWS
   COGs and warped to the stage's CRS. It is a surface model: under trees it gives the tree tops, so a forest road
   comes out too high; a fallback until the country has a provider. Selection now tries national providers (with an
