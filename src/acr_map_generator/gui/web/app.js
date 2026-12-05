@@ -64,6 +64,9 @@ bases.OpenStreetMap.addTo(map);
 // the provider's area
 const NATIONAL = {}; // name -> its area
 const SHARPEST = []; // a country's sharpest aerial imagery: what B shows there
+// a country's sharpest aerial in "Aerial / satellite", there only while the view overlaps its area (else its
+// attribution would show far from it): [layer, area]
+const OVER_SATELLITE = [];
 const shownBases = () => Object.keys(bases).filter((n) => !NATIONAL[n] || NATIONAL[n].contains(map.getCenter()));
 // the imagery backgrounds the app gives (pywebviewready): Sentinel-2, and each country's own over it in its area
 async function addBackgrounds() {
@@ -88,7 +91,7 @@ async function addBackgrounds() {
     NATIONAL[n.name] = area;
     if (n.sharpest) {
       SHARPEST.push(n.name);
-      bases["Aerial / satellite"].addLayer(L.tileLayer(n.url, { ...opts, zIndex: 2 }));
+      OVER_SATELLITE.push([L.tileLayer(n.url, { ...opts, zIndex: 2 }), area]);
     }
   }
   listNational();
@@ -293,6 +296,12 @@ function nextBase() {
 // goes back to the aerial / satellite one
 const listed = new Set(shownBases());
 function listNational() {
+  const view = map.getBounds();
+  for (const [layer, area] of OVER_SATELLITE) {
+    const g = bases["Aerial / satellite"];
+    if (view.intersects(area)) g.hasLayer(layer) || g.addLayer(layer);
+    else if (g.hasLayer(layer)) g.removeLayer(layer);
+  }
   for (const [name, area] of Object.entries(NATIONAL)) {
     const here = area.contains(map.getCenter());
     if (here && !listed.has(name)) {
