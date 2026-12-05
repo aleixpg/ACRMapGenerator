@@ -65,6 +65,12 @@ const bases = {
       attribution: "© IGN – BD ORTHO (Etalab 2.0)",
     }),
   ]),
+  // a country's own imagery, listed while the map is over that country (NATIONAL below)
+  "IGN aerial (France)": L.tileLayer(IGN("ORTHOIMAGERY.ORTHOPHOTOS"), {
+    maxNativeZoom: 19, // the last level the server has; past it the tiles are enlarged
+    maxZoom: MAX_ZOOM,
+    attribution: "© IGN – BD ORTHO (Etalab 2.0)",
+  }),
   "IGN infrared (France)": L.tileLayer(IGN("ORTHOIMAGERY.ORTHOPHOTOS.IRC"), {
     maxNativeZoom: 19, // the last level the server has; past it the tiles are enlarged
     maxZoom: MAX_ZOOM,
@@ -72,6 +78,11 @@ const bases = {
   }),
 };
 bases.OpenStreetMap.addTo(map);
+// where each country's own background serves (IGN: metropolitan France and Corsica, as sources/imagery/ign_bdortho.py)
+const FRANCE = L.latLngBounds([41.3, -5.5], [51.2, 9.7]);
+const NATIONAL = { "IGN aerial (France)": FRANCE, "IGN infrared (France)": FRANCE };
+const SHARPEST = ["IGN aerial (France)"]; // a country's high-resolution aerial imagery: what B shows there
+const shownBases = () => Object.keys(bases).filter((n) => !NATIONAL[n] || NATIONAL[n].contains(map.getCenter()));
 // Sentinel-2 under IGN's, once the app gives its tile address (pywebviewready)
 async function addSatellite() {
   const s = await window.pywebview.api.satellite_tiles();
@@ -228,7 +239,7 @@ function fillAllLidar() {
   if (state.route3d && state.stepNo === STEP.route) set3d(true); // the stage selected now
 }
 const layersControl = L.control
-  .layers(bases, { "Surfaces from OSM": layers.osm, ...Object.fromEntries(Object.entries(LIDAR).map(([k, d]) => [d.title, lidarLayers[k]])) })
+  .layers(Object.fromEntries(shownBases().map((n) => [n, bases[n]])), { "Surfaces from OSM": layers.osm, ...Object.fromEntries(Object.entries(LIDAR).map(([k, d]) => [d.title, lidarLayers[k]])) })
   .addTo(map);
 // the switch over the map (Route): one LiDAR picture at a time, or none; the layers menu stays in step with it
 // and 3D, over the map like Build's
@@ -270,16 +281,36 @@ legendControl.onAdd = () => {
 legendControl.addTo(map);
 
 // --- compare with the aerial: toggles and keys (R route, M marks, B background, hold Space to peek) ---
-const baseNames = Object.keys(bases);
-let baseIndex = 0;
-map.on("baselayerchange", (e) => (baseIndex = baseNames.indexOf(e.name)));
-function nextBase() {
-  map.removeLayer(bases[baseNames[baseIndex]]);
-  baseIndex = (baseIndex + 1) % baseNames.length;
-  bases[baseNames[baseIndex]].addTo(map);
-  map.fire("baselayerchange", { name: baseNames[baseIndex], layer: bases[baseNames[baseIndex]] });
+let baseName = "OpenStreetMap";
+map.on("baselayerchange", (e) => (baseName = e.name));
+function setBase(name) {
+  map.removeLayer(bases[baseName]);
+  bases[name].addTo(map);
+  map.fire("baselayerchange", { name, layer: bases[name] });
   updateTools();
 }
+// B: the map, or the sharpest imagery here (the country's own aerial where there is one, else aerial / satellite)
+function nextBase() {
+  if (baseName !== "OpenStreetMap") return setBase("OpenStreetMap");
+  const names = shownBases();
+  setBase(SHARPEST.find((n) => names.includes(n)) || "Aerial / satellite");
+}
+// a country's own backgrounds are in the menu while the map is over that country; leaving it with one of them on
+// goes back to the aerial / satellite one
+const listed = new Set(shownBases());
+map.on("moveend", () => {
+  for (const [name, area] of Object.entries(NATIONAL)) {
+    const here = area.contains(map.getCenter());
+    if (here && !listed.has(name)) {
+      layersControl.addBaseLayer(bases[name], name);
+      listed.add(name);
+    } else if (!here && listed.has(name)) {
+      if (baseName === name) setBase("Aerial / satellite");
+      layersControl.removeLayer(bases[name]);
+      listed.delete(name);
+    }
+  }
+});
 const routeOn = { value: true };
 function setRoute(on) {
   routeOn.value = on;
@@ -339,7 +370,7 @@ const Tools = L.Control.extend({
     mk("tool-zone", "zone", "Z", "Side-road zone: draw a polygon and give the side roads' length in it", () => zone.toggle());
     group("tools-tools", "Tools");
     mk("tool-measure", "measure", "D", "Measure distances: click to add points; near the route they snap to it", () => measure.toggle());
-    mk("tool-base", "base", "B", "Next background: OpenStreetMap, aerial / satellite, IGN infrared", nextBase);
+    mk("tool-base", "base", "B", "Background: the map, or the sharpest imagery here (the country's own aerial where there is one, IGN in France; else satellite)", nextBase);
     L.DomEvent.disableClickPropagation(d);
     return d;
   },
@@ -369,7 +400,7 @@ function updateTools() {
   const zb = document.getElementById("tool-zone");
   if (zb) zb.classList.toggle("active", isOn(() => zone.on));
   const b = document.getElementById("tool-base");
-  if (b) b.title = `Background: ${baseNames[baseIndex]}; B for the next`;
+  if (b) b.title = `Background: ${baseName}; B: ${baseName === "OpenStreetMap" ? "the imagery" : "the map"}`;
   updateModeBanner();
 }
 

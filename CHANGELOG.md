@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The map's background "Aerial / satellite" (was "IGN aerial (France)"): IGN's aerial imagery in France, elsewhere
   Sentinel-2, made by the app from the clearest scenes for the tiles in view only (from zoom 11, about 20 km across;
   enlarged past about 10 m a pixel) and kept in the app's cache folder; zoomed out further, the OSM map.
+- A country's own backgrounds are in the layers menu while the map is over that country (IGN aerial and infrared in
+  France); leaving it with one on goes back to Aerial / satellite. B switches between the map and the sharpest
+  imagery there (the country's own aerial where there is one, else Aerial / satellite); was: the next background.
 
 ### Changed
 
