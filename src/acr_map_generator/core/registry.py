@@ -44,6 +44,9 @@ class SourceInfo:
     # Point cloud: points per m² (all returns; e.g. 10 for IGN LiDAR HD). It sets the grid the point cloud is read
     # into (process/pointcloud.cell_size). 0: unknown, taken as dense.
     density: float = 0.0
+    # Imagery: metres per pixel of the source's images (e.g. 0.2 for IGN BD ORTHO, 10 for Sentinel-2): it is not
+    # fetched finer than that (process/imagery.tiers_for). 0: unknown, fetched as fine as the build asks.
+    res: float = 0.0
 
     def contains(self, lon: float, lat: float) -> bool:
         if self.envelope is None:

@@ -35,6 +35,7 @@ class IgnBdOrtho:
         country="FR",
         envelope=ENVELOPE,
         crs=CRS,
+        res=NATIVE_RES,
     )
 
     def covers(self, area: Area) -> bool:
@@ -43,8 +44,10 @@ class IgnBdOrtho:
     def fetch(self, area: Area, out_dir: Path) -> Path:
         raise NotImplementedError("imagery is fetched per tile around the route: see process/imagery.py")
 
-    def fetch_jpeg(self, bbox: tuple[float, float, float, float], px: int) -> bytes:
+    def fetch_jpeg(self, bbox: tuple[float, float, float, float], px: int, crs: str = CRS) -> bytes:
         """JPEG of an EPSG:2154 bbox (minx, miny, maxx, maxy) at px x px; north up."""
+        if crs != CRS:
+            raise ValueError(f"BD ORTHO is served in {CRS}, not {crs}")
         if px > MAX_PX:
             raise ValueError(f"{px} px per side is over the request limit {MAX_PX}")
         minx, miny, maxx, maxy = bbox

@@ -60,7 +60,7 @@ uv run acr-map-generator status rally_ss1         # 무엇이 만들어졌고 �
 `examples/la_fauge/`, [examples/](examples/README.md) 참고).
 
 1. **경로.** 새 프로젝트를 빈 것으로 만들거나(로케이션을 우클릭해 New stage로 지도에 그립니다. 클릭한 점을 도로를
-   따라 잇습니다) 경로 파일(KML, KMZ, GPX, GeoJSON)에서 만들거나, 프로젝트를 엽니다. OpenStreetMap이나 IGN 항공사진 위에서 출발,
+   따라 잇습니다) 경로 파일(KML, KMZ, GPX, GeoJSON)에서 만들거나, 프로젝트를 엽니다. OpenStreetMap이나 항공·위성사진(프랑스는 IGN, 그 밖은 Sentinel-2) 위에서 출발,
    구간, 도착, 정지 지점과 노면 변화, 사이드로드를 정합니다. Save(Ctrl+S)는 스테이지마다 경로를 프로젝트에
    저장하고(`<스테이지>/<스테이지>.route.geojson`), Pacenotes 단계에서 고친 콜도 같이 저장합니다. 프로젝트를 만든 경로 파일은
    읽기만 합니다. Fetch는 스테이지마다 선 주변의 데이터(지형, OSM 도로, 나무 높이, 포인트클라우드, 항공사진)를 받고, 그
@@ -165,9 +165,10 @@ producers"), [docs/stage-ir.md](docs/stage-ir.md#building-with-acr-extrastages).
 | 식생 높이 (50 cm) | IGN LiDAR HD 수관 높이 모델 (MNH) | Etalab Licence Ouverte 2.0 |
 | 도로 (경로 찾기에만 사용) | OpenStreetMap (Overpass API) | ODbL |
 | 지면 색 (20 cm) | IGN BD ORTHO 항공사진 | Etalab Licence Ouverte 2.0 |
+| 지면 색, 지도 배경 (10 m, 프랑스 밖) | Copernicus Sentinel-2 위성사진 (AWS의 Earth Search) | Copernicus Sentinel 데이터 (상업 사용 가능, 출처 표기) |
 
 이 도구로 만든 결과물에는 출처를 표기해 주세요: **© IGN – LiDAR HD (Etalab 2.0)**,
-**© IGN – BD ORTHO (Etalab 2.0)** (imagery 단계를 실행한 경우), **© OpenStreetMap contributors (ODbL)**.
+**© IGN – BD ORTHO (Etalab 2.0)** 또는 **Contains modified Copernicus Sentinel data** (imagery 단계를 실행한 경우, 쓰인 쪽), **© OpenStreetMap contributors (ODbL)**.
 스테이지별 표기 문구는 `manifest.json`에 정리됩니다.
 배포되는 도로 형상은 LiDAR에서 측정한 것이고, OSM은 경로를 찾는 데만 씁니다.
 
