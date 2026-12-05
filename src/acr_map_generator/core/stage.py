@@ -270,7 +270,9 @@ class JunctionsConfig(_Strict):
 
 
 class TerrainConfig(_Strict):
-    crs: str = Field(default="EPSG:2154", pattern=r"^EPSG:\d+$")
+    # Working CRS in metres. None: the country's official CRS at the start of the line (France: EPSG:2154), else
+    # the terrain provider's, else UTM (core/crs.py).
+    crs: str | None = Field(default=None, pattern=r"^EPSG:\d+$")
     resolution: float = Field(default=1.0, gt=0)  # base DTM cell size (m)
     margin: float = Field(default=1000.0, ge=0)  # m around the line for the fetch area
     sources: dict[str, str] = {}  # pin a provider per data kind, e.g. {terrain = "ign_lidarhd"}
@@ -877,13 +879,17 @@ def load_stage(name: str) -> Stage:
             cfg = cfg.model_copy(update={"pacenotes": PacenotesConfig.model_validate({"edits": side.get("edits", [])})})
         except ValidationError as e:
             raise StageError(f"{side_path}: {e}") from None
-    t = cfg.terrain
-    # Envelope in the projected CRS (metres), expanded by the margin, then back to WGS84.
-    fwd = Transformer.from_crs("EPSG:4326", t.crs, always_xy=True)
-    inv = Transformer.from_crs(t.crs, "EPSG:4326", always_xy=True)
     from .route_store import read_line
 
     line = tuple(read_line(path.parent))
+    t = cfg.terrain
+    if t.crs is None:
+        from .crs import stage_crs
+
+        t = t.model_copy(update={"crs": stage_crs(*line[0], cfg.location.country)})
+    # Envelope in the projected CRS (metres), expanded by the margin, then back to WGS84.
+    fwd = Transformer.from_crs("EPSG:4326", t.crs, always_xy=True)
+    inv = Transformer.from_crs(t.crs, "EPSG:4326", always_xy=True)
     reach = fetch_line(build_dir(path), [fwd.transform(lon, lat) for lon, lat in line])
     xs, ys = zip(*reach)
     x0, y0, x1, y1 = min(xs) - t.margin, min(ys) - t.margin, max(xs) + t.margin, max(ys) + t.margin

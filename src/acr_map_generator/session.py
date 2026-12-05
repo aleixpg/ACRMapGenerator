@@ -157,6 +157,7 @@ class Session:
                 coords=self._lines.get(st.label, self._new.get(st.label)),
                 use_trace=self._trace(st.label) if st.label in self._new else None,
                 location_id=self.location["id"],
+                country=self.location.get("country"),
                 log=self.log.append,
             )
             self._features[st.label] = a.features

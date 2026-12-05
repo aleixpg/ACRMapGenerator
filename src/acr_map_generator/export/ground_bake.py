@@ -16,8 +16,8 @@ import numpy as np
 
 from ..core import manifest
 from ..core.area import Area
+from ..core.image import read_rgb
 from ..process.imagery import TIERS, Tier, squares_near
-from ..sources.imagery.ign_bdortho import read_rgb
 from .dds import write_bc1_dds
 
 SCHEMA = "ground_bake/1"

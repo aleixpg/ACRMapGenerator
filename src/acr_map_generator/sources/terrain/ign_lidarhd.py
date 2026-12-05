@@ -60,11 +60,13 @@ class IgnLidarHD:
         licence="Etalab Licence Ouverte 2.0",
         attribution="© IGN – LiDAR HD (Etalab 2.0)",
         url="https://geoservices.ign.fr/lidarhd",
+        country="FR",
+        envelope=ENVELOPE,
+        crs=CRS,
     )
 
     def covers(self, area: Area) -> bool:
-        w, s, e, n = ENVELOPE
-        return area.crs == CRS and w <= area.west and area.east <= e and s <= area.south and area.north <= n
+        return self.info.covers(area)
 
     def fetch(self, area: Area, out_dir: Path) -> Path:
         if area.crs != CRS:

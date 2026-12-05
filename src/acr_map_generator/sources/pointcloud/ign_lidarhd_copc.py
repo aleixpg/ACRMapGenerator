@@ -25,7 +25,7 @@ from pyproj import Transformer
 
 from ...core.area import Area
 from ...core.registry import USER_AGENT, SourceInfo, register
-from ..terrain.ign_lidarhd import IgnLidarHD
+from ..terrain.ign_lidarhd import CRS, ENVELOPE
 
 WFS_URL = "https://data.geopf.fr/wfs/ows"
 TILE_LAYER = "IGNF_LIDAR-HD_METADONNEE:metadata"
@@ -169,10 +169,13 @@ class IgnLidarHDPointCloud:
         licence="Etalab Licence Ouverte 2.0",
         attribution="© IGN – LiDAR HD (Etalab 2.0)",
         url="https://geoservices.ign.fr/lidarhd",
+        country="FR",
+        envelope=ENVELOPE,
+        crs=CRS,
     )
 
     def covers(self, area: Area) -> bool:
-        return IgnLidarHD().covers(area)
+        return self.info.covers(area)
 
     def fetch(self, area: Area, out_dir: Path) -> Path:
         raise NotImplementedError("the point cloud is read along the road only: process/pointcloud.py")

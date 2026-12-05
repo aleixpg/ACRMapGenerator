@@ -29,6 +29,7 @@ from scipy.spatial import cKDTree
 
 from ..core import registry
 from ..core.area import Area
+from ..core.crs import stage_crs
 from ..core.placement import MAX_OFF_M, MIN_AFTER_STOP_M, MIN_RUN_UP_M, project
 from ..core.stage import (
     STAGE_ID,
@@ -106,12 +107,9 @@ def _cumlen(xy: np.ndarray) -> np.ndarray:
     return np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
 
 
-def default_crs(lon: float, lat: float) -> str:
-    """Lambert-93 for France and Corsica (the IGN providers), otherwise the UTM zone."""
-    if -5.5 <= lon <= 10.0 and 41.0 <= lat <= 51.5:
-        return "EPSG:2154"
-    zone = int((lon + 180) // 6) + 1
-    return f"EPSG:{(32600 if lat >= 0 else 32700) + zone}"
+def default_crs(lon: float, lat: float, country: str | None = None) -> str:
+    """Working CRS for a new stage: the country's official CRS, else the terrain provider's there, else UTM."""
+    return stage_crs(lon, lat, country)
 
 
 # --- matching ---
@@ -872,6 +870,7 @@ def analyse_route(
     coords: list[tuple[float, float]] | None = None,
     use_trace: Trace | None = None,  # a stage that is not in the file yet (drawn in the GUI)
     location_id: str | None = None,  # the stage's location (its folder), for a stage file not made yet
+    country: str | None = None,  # the location's country, for the working CRS (default: its location.toml)
     log=print,
 ) -> RouteAnalysis:
     """Match one stage of a route file to OSM roads and place its placemarks. Writes nothing (the roads download
@@ -891,7 +890,10 @@ def analyse_route(
             raise RouteImportError(f"{stage_id}: the line needs at least two points")
         trace.coords = [(float(lon), float(lat)) for lon, lat in coords]
     lon0, lat0 = trace.coords[0]
-    crs = crs or (default_crs(lon0, lat0) if created else raw.get("terrain", {}).get("crs", "EPSG:2154"))
+    if not crs and (created or not raw.get("terrain", {}).get("crs")):
+        country = country or (read_location(project_of(stage_file)) or {}).get("country") or country_at(lon0, lat0)
+        crs = default_crs(lon0, lat0, country)
+    crs = crs or raw["terrain"]["crs"]
     t = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
     inv = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
     xy = np.array([t.transform(lon, lat) for lon, lat in trace.coords])
@@ -1150,7 +1152,7 @@ def import_route(
     path, created, text = load_stage(stage_id, location_id)
     a = analysis or analyse_route(
         stage_id, trace_file, pick=pick, use_points=use_points, reverse=reverse, surface=surface, gravel=gravel,
-        crs=crs, roads_file=roads_file, location_id=location_id, log=log,
+        crs=crs, roads_file=roads_file, location_id=location_id, country=(location or {}).get("country"), log=log,
     )  # fmt: skip
     if a.errors:
         views = write_views(a)
@@ -1218,8 +1220,8 @@ def slug(text: str) -> str:
 
 
 def country_at(lon: float, lat: float) -> str | None:
-    """ISO country for a point where we can tell cheaply (France: the IGN providers' area), else None."""
-    return "FR" if default_crs(lon, lat) == "EPSG:2154" else None
+    """ISO country for a point where we can tell cheaply (a national provider's envelope), else None."""
+    return registry.country_at(lon, lat)
 
 
 @dataclass

@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- No code outside the data providers assumes France any more ([#38](https://github.com/icq4ever/ACRMapGenerator/issues/38)).
+  Providers declare their country, area and CRS. A new stage's working CRS is the official CRS of its location's
+  country (a table of 22 countries in `core/crs.py`, e.g. EPSG:3067 in Finland even before a Finnish provider
+  exists), else the terrain provider's, else the UTM zone (was: Lambert-93 in a box around France, else UTM).
+  `[terrain] crs` may be left out and is then chosen the same way, at the start of the line (was: always EPSG:2154).
+  The Stage IR's collision and vista `source` name the
+  providers that were used (was: always IGN LiDAR HD). Existing stages rebuild their point cloud (from the cache),
+  surface, centre line and Stage IR once.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

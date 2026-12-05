@@ -33,7 +33,7 @@ def test_valid_minimal_stage():
     assert cfg.route.surface == "TarmacSmooth"
     assert cfg.location.surface is None
     assert cfg.timing.start is None and cfg.timing.splits == []
-    assert cfg.terrain.crs == "EPSG:2154"
+    assert cfg.terrain.crs is None  # set at load from the terrain provider at the start of the line
     assert [v.name for v in cfg.export.stage_ir.variants] == ["full"]
     assert cfg.export.stage_ir.variant_id(cfg.export.stage_ir.variants[0]) == "test_stage"
 
