@@ -77,7 +77,6 @@ def test_ground_texture_scales_only_the_part_of_a_big_tile(tmp_path, monkeypatch
     """A 20 km Sentinel-2 tile under a 2 km stage: only its part over the stage is scaled (whole, it would take
     gigabytes), and it lands where it is."""
     import json
-    import resource
 
     from PIL import Image
 
@@ -99,10 +98,18 @@ def test_ground_texture_scales_only_the_part_of_a_big_tile(tmp_path, monkeypatch
 
     monkeypatch.setattr(builds.manifest, "layer_path", lambda area, kind: index)
     monkeypatch.setattr(builds, "_Viewer", Viewer)
-    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    sizes = []  # what the tiles are scaled to: never past the texture (checked before anything that big is made)
+    resize = Image.Image.resize
+
+    def checked(self, size, *a, **k):
+        sizes.append(size)
+        assert max(size) <= builds.GROUND_PX
+        return resize(self, size, *a, **k)
+
+    monkeypatch.setattr(Image.Image, "resize", checked)
     out = builds._ground_texture(type("St", (), {"area": None})(), [9240.0, 9240.0, 11240.0, 11240.0],
                                  tmp_path / "g.jpg", tmp_path / "ir.json")  # fmt: skip
-    assert resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before < 500_000  # kB: well under 0.5 GB
+    assert sizes == [(8192, 8192)]
     img = np.asarray(Image.open(out))
     assert img.shape[:2] == (8192, 8192)
     assert img[100, 4000, 0] > 150 and img[-100, 4000, 0] < 60  # the tile's middle: red north, black south
