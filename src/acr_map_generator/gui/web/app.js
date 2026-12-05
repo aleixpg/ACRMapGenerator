@@ -41,7 +41,8 @@ const RUN_COLOR = "#8a9099";
 const STAGE_COLORS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#46a5a5", "#f032e6", "#9a6324", "#808000", "#000075"];
 
 // --- map ---
-const map = L.map("map", { zoomControl: true }).setView([46.5, 2.5], 6);
+// no zoom on double-click: double-click edits (rounds a vertex, ends a line) and zooming in by mistake loses the place
+const map = L.map("map", { zoomControl: true, doubleClickZoom: false }).setView([46.5, 2.5], 6);
 const MAX_ZOOM = 22; // closer than the tiles go (19): to place points on a hairpin; the tiles are enlarged
 const IGN = (layer) =>
   "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&STYLE=normal&TILEMATRIXSET=PM" +
@@ -89,14 +90,12 @@ const measure = {
   start() {
     this.on = true;
     map.getContainer().classList.add("measuring");
-    map.doubleClickZoom.disable();
     updateTools();
     setStatus("Measuring: click to add points (they snap to the selected route) · Backspace undo · Esc finish");
   },
   finish() {
     this.on = false;
     map.getContainer().classList.remove("measuring");
-    map.doubleClickZoom.enable();
     if (this.rubber) map.removeLayer(this.rubber), (this.rubber = null);
     updateTools();
     setStatus("");
@@ -1830,7 +1829,6 @@ const zone = {
     this.on = true;
     this.pts = [];
     this.layer.addTo(map);
-    map.doubleClickZoom.disable();
     $("map").style.cursor = "crosshair";
     setStatus("Side-road zone: click its corners; click the first corner or press Enter to close it. Backspace: undo, Esc: cancel");
     updateTools();
@@ -1864,7 +1862,6 @@ const zone = {
     this.pts = [];
     this.layer.clearLayers();
     map.removeLayer(this.layer);
-    map.doubleClickZoom.enable();
     $("map").style.cursor = "";
     setStatus("");
     updateTools();
@@ -1892,7 +1889,6 @@ const sideDraw = {
     this.on = true;
     this.pts = [];
     this.layer.addTo(map);
-    map.doubleClickZoom.disable();
     $("map").style.cursor = "crosshair";
     setStatus("New side road: click on the route or on a side road to start it there");
     updateTools();
@@ -1961,7 +1957,6 @@ const sideDraw = {
     this.rubber = null;
     this.layer.clearLayers();
     map.removeLayer(this.layer);
-    map.doubleClickZoom.enable();
     $("map").style.cursor = "";
     setStatus("");
     updateTools();
@@ -2631,7 +2626,6 @@ const drawing = {
     if (state.lineEdit) toggleLine(false);
     if (measure.on) measure.finish();
     Object.assign(this, { on: true, name, coords: [], legs: [], queue: [], busy: false });
-    map.doubleClickZoom.disable();
     map.getContainer().classList.add("drawing");
     // the stage shows in the tree right away
     const tree = $("tree").querySelector("ul");
@@ -2671,7 +2665,6 @@ const drawing = {
     if (this.rubber) map.removeLayer(this.rubber), (this.rubber = null);
     const node = $("drawing-node");
     if (node) node.remove();
-    map.doubleClickZoom.enable();
     map.getContainer().classList.remove("drawing");
     setStatus("");
   },

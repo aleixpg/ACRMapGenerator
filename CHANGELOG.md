@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The map no longer zooms in on a double-click (it did whenever no tool was on): zoom with the wheel or the +/- buttons.
 - No code outside the data providers assumes France any more ([#38](https://github.com/icq4ever/ACRMapGenerator/issues/38)).
   Providers declare their country, area and CRS. A new stage's working CRS is the official CRS of its location's
   country (a table of 22 countries in `core/crs.py`, e.g. EPSG:3067 in Finland even before a Finnish provider
