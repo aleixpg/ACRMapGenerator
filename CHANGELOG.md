@@ -7,7 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Imagery outside France: Copernicus Sentinel-2 (10 m true colour, anywhere on land) where no aerial imagery
+  serves. Fetch reads only the stage's tiles from the clearest recent scenes (under 5% cloud, sun at least 35° up),
+  warped to the stage's CRS; the ground bake uses them as it uses IGN's.
+- The map's background "Aerial / satellite" (was "IGN aerial (France)"): IGN's aerial imagery in France, elsewhere
+  Sentinel-2, made by the app from the clearest scenes for the tiles in view only (from zoom 11, about 20 km across;
+  enlarged past about 10 m a pixel) and kept in the app's cache folder; zoomed out further, the OSM map.
+- A country's own backgrounds are in the layers menu while the map is over that country (IGN aerial and infrared in
+  France); leaving it with one on goes back to Aerial / satellite. B switches between the map and the sharpest
+  imagery there (the country's own aerial where there is one, else Aerial / satellite); was: the next background.
+
 ### Changed
+
+- Imagery is fetched no finer than its source: each tier at the coarser of its own resolution and the source's
+  (Sentinel-2: one 10 m tier). France is unchanged (25 cm and 1 m).
 
 - No code outside the data providers assumes France any more ([#38](https://github.com/icq4ever/ACRMapGenerator/issues/38)).
   Providers declare their country, area and CRS. A new stage's working CRS is the official CRS of its location's
