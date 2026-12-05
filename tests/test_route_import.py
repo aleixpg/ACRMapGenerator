@@ -197,4 +197,5 @@ def _dense(a, b, step=50.0):
 
 def test_ids_for_a_whole_file():
     assert slug("Lozère") == "lozere" and slug("SS1") == "ss1" and slug("Col de l'Écharasson") == "col_de_l_echarasson"
-    assert country_at(3.1, 44.87) == "FR" and country_at(-3.5, 52.4) is None  # Lozère / Wales
+    assert country_at(3.1, 44.87) == "FR" and country_at(-3.5, 52.4) == "GB"  # Lozère / Wales (its LiDAR)
+    assert country_at(-60.0, -15.0) is None  # no national provider there

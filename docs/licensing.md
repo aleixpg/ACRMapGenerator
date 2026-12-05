@@ -20,6 +20,7 @@ their **source data** and of the **stage definition** they were built from.
 |---|---|---|
 | IGN LiDAR HD (terrain) | Etalab Licence Ouverte 2.0 | attribute "© IGN – LiDAR HD (Etalab 2.0)"; commercial use allowed |
 | IGN BD ORTHO (ground colour) | Etalab Licence Ouverte 2.0 | attribute "© IGN – BD ORTHO (Etalab 2.0)"; commercial use allowed |
+| Welsh Government LiDAR (terrain and canopy in Wales) | Open Government Licence v3.0 | attribute "Contains Welsh Government information licensed under the Open Government Licence v3.0"; commercial use allowed |
 | Copernicus DEM GLO-30 (terrain outside France) | Copernicus WorldDEM-30 licence | free: reproduction, distribution, adaptation; with a stage made from it, the notice "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved" and, in its licence or legal notice, "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30"; no suggestion of endorsement |
 | Copernicus Sentinel-2 (ground colour outside France) | Copernicus Sentinel data terms | free, commercial use allowed; attribute "Contains modified Copernicus Sentinel data" |
 | OpenStreetMap (route finding only) | ODbL 1.0 | attribute "© OpenStreetMap contributors"; OSM-derived *data* must stay ODbL |
