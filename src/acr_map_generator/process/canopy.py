@@ -56,6 +56,7 @@ def fetch_canopy(stage: Stage) -> Path:
         keys |= set(route_tiles(side, SIDE_BUFFER, TILE))
     keys = sorted(keys)
     out_dir = area.kind_dir("canopy")
+    manifest.drop_other_source(area, "canopy", provider.info.id, list(out_dir.glob("*tile_*.tif")))
     tiles = []
     print(f"  canopy: {len(keys)} tiles of {TILE:.0f} m at {RES} m")
     for n, (ix, iy) in enumerate(keys, 1):

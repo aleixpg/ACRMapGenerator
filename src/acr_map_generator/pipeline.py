@@ -45,6 +45,10 @@ class Step:
     code: tuple[str, ...] = ()
     doc: str = ""
     optional: Callable[[Stage], bool] = field(default=lambda st: True)  # False: step does not apply to this stage
+    # (manifest layer, data kind) of a step that downloads through a provider other than its own kind's fetch():
+    # when the provider selected now is not the one that made the layer (a country's own data added, or pinned in
+    # the stage file), the step is stale, though nothing in its parameters changed.
+    source: tuple[str, str] | None = None
 
 
 def _layer(kind: str) -> Callable[[Stage], list[Path | None]]:
@@ -323,6 +327,7 @@ STEPS: list[Step] = [
         _canopy_params,
         _canopy,
         _layer("canopy"),
+        source=("canopy", "canopy"),
         doc="canopy height along the route and the side roads (road under trees)",
         optional=lambda st: _provider(st, "canopy") is not None,
     ),
@@ -341,6 +346,7 @@ STEPS: list[Step] = [
         _corridor_params,
         _corridor,
         _layer("terrain_fine"),
+        source=("terrain_fine", "terrain"),
         doc="0.5 m DTM around the route and its side roads",
     ),
     Step(
@@ -363,7 +369,15 @@ STEPS: list[Step] = [
         doc="road surface as an area, grown from the line and the side roads over the point cloud (first cut)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
     ),
-    Step("vista", ("reach",), _vista_params, _vista, _layer("terrain_vista"), doc="25 m DTM ~5 km around the route"),
+    Step(
+        "vista",
+        ("reach",),
+        _vista_params,
+        _vista,
+        _layer("terrain_vista"),
+        doc="25 m DTM ~5 km around the route",
+        source=("terrain_vista", "terrain"),
+    ),
     Step(
         "imagery",
         ("reach",),
@@ -483,6 +497,16 @@ def _fingerprint(st: Stage, step: Step, recorded: dict) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 
+def source_changed(st: Stage, layer: str, kind: str) -> tuple[str, str] | None:
+    """(the provider that made the layer, the one selected now) when they differ, else None."""
+    made = manifest.made_by(st.area, layer)
+    try:
+        now = registry.select(kind, st.area).info.id
+    except LookupError:
+        return None
+    return (made, now) if made and made != now else None
+
+
 def _state(st: Stage, step: Step, recorded: dict, fps: dict) -> tuple[str, str]:
     """('ok' | 'stale' | 'missing', reason)."""
     rec = recorded.get(step.name)
@@ -491,6 +515,8 @@ def _state(st: Stage, step: Step, recorded: dict, fps: dict) -> tuple[str, str]:
         if rec is None and outs and all(p is not None and Path(p).exists() for p in outs):
             return "stale", "outputs exist but were not built by the pipeline"
         return "missing", "never built" if rec is None else "outputs missing"
+    if step.source and (changed := source_changed(st, *step.source)):
+        return "stale", f"data source changed: {changed[0]} -> {changed[1]}"
     if rec.get("fingerprint") != fps[step.name]:
         stale_deps = [d for d in step.deps if d in fps and fps[d] != (recorded.get(d) or {}).get("fingerprint")]
         return "stale", f"inputs changed: {', '.join(stale_deps)}" if stale_deps else "parameters or code changed"

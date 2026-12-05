@@ -19,3 +19,16 @@ def test_national_terrain_first_copernicus_anywhere_else():
     assert registry.select("terrain", brazil).info.id == "copernicus_dem30"
     ids = [p.info.id for p in registry.providers("terrain")]
     assert ids.index("ign_lidarhd") < ids.index("copernicus_dem30")  # whatever the import order
+
+
+def test_tiles_from_another_source_are_dropped(tmp_path):
+    from acr_map_generator.core import manifest
+
+    area = Area("w", "w", -3.72, 52.44, -3.64, 52.50, "EPSG:27700", 1.0, root=tmp_path)
+    tile = area.kind_dir("terrain_fine") / "tile_1_2.tif"
+    tile.write_bytes(b"30 m")
+    manifest.record(area, registry.get("terrain", "copernicus_dem30"), tile, kind="terrain_fine")
+    manifest.drop_other_source(area, "terrain_fine", "copernicus_dem30", [tile])
+    assert tile.exists()  # the same source: kept
+    manifest.drop_other_source(area, "terrain_fine", "wales_lidar_dtm", [tile])
+    assert not tile.exists()  # another: fetched again
