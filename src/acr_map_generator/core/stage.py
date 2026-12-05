@@ -1,15 +1,27 @@
-"""Stage definitions: locations/<location>/<stage>.toml, schema "acrmg/stage" version 1 (docs/stage-format.md).
+"""Stage definitions: <project>/<stage>/<stage>.toml, schema "acrmg/stage" version 1 (docs/stage-format.md).
 
-A location is a folder: locations/<location>/location.toml holds the menu location ([location]: id, name, country),
-and every other <stage>.toml in it is one of its stages. The stage id is "<location folder>_<file name>", e.g.
-locations/la_fauge/ss1.toml is la_fauge_ss1; files that belong to a stage start with its file name
-(ss2.pacenotes.json). A stage is a route (waypoints along named roads, from where the road begins to where it ends),
+A project is one location, a folder named after its id (core/paths.py says where projects are):
+
+    la_fauge/
+      la_fauge.acrmg          the project file: the menu location ([location]: id, name, country), [author],
+                              app_version (the app that saved it last)
+      .manifest.json          records the app keeps for the whole project
+      _draw/                  OSM roads fetched for drawing lines (Route)
+      ss2/                    a stage: stage id "<location>_<stage folder>", la_fauge_ss2
+        ss2.toml              the stage file; files that belong to it start with its name (ss2.pacenotes.json)
+        ss2.route.geojson     its route as drawn and refined in the app: line, marks, side roads (core/route_store.py)
+        build/                what the build fetches and computes (manifest.json, terrain/, imagery/, ...)
+        stage_ir/<IR id>/     the Stage IR, for the builder
+ A stage is a route (its line, in its route file: from where the road begins to where it ends; the build uses it as
+the road's centre line),
 timing points and surface changes on it, and export settings. The names follow ACR's tables (location, stage, three
 sectors, stop zone; surfaces named as ACR's physical materials). Start a new one with `acr-map-generator new <id>`
 (copies locations/_template.toml) and check it with `acr-map-generator validate <id>`. The models below are the single
 source of truth for the format; the same models can back a web API later.
 
-A stage's fetch area (core.area.Area) is the waypoint envelope plus a margin.
+A stage's fetch area (core.area.Area) is the envelope of the line the data was fetched around plus a margin. That
+line is the stage's line when it was last fetched for, kept while the line stays within REACH_M of it (so refining the
+line fetches nothing again), else the line as it is now (Stage.reach).
 """
 
 from __future__ import annotations
@@ -24,12 +36,15 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from pyproj import Transformer
 
-from .area import PROJECT_ROOT, Area
+from . import paths
+from .area import Area
 from .surfaces import SURFACE_NAMES, SURFACES
 
-LOCATIONS_DIR = PROJECT_ROOT / "locations"
-TEMPLATE = LOCATIONS_DIR / "_template.toml"
-LOCATION_FILE = "location.toml"  # a location folder's own file: its [location]
+PROJECTS_DIR = paths.projects_dir()  # where projects are made (core/paths.py); remembered ones may be elsewhere
+TEMPLATE = paths.INSTALL_DIR / "locations" / "_template.toml"
+PROJECT_SUFFIX = ".acrmg"  # the project file: <location>.acrmg
+BUILD_DIR = "build"  # in a stage folder: what the build fetches and computes
+IR_DIR = "stage_ir"  # in a stage folder: the Stage IRs
 SCHEMA, VERSION = "acrmg/stage", 1
 OLD_SCHEMA = "acr-map-generator/stage"  # deprecated format (until 2026-11)
 STAGE_ID = re.compile(r"^[a-z0-9][a-z0-9_]*$")
@@ -37,16 +52,6 @@ STAGE_ID = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class Waypoint(_Strict):
-    name: str = ""
-    lat: float = Field(ge=-90, le=90)
-    lon: float = Field(ge=-180, le=180)
-    # "road": snapped to an OSM road node and reached along OSM roads (default).
-    # "line": used where it is and reached by a straight line from the waypoint before: for stretches OSM has no
-    # road for (the LiDAR centreline step still finds the road there).
-    link: Literal["road", "line"] = "road"
 
 
 # Road surfaces, named as ACR's physical materials (PM_Surface<name>); the table is core/surfaces.py
@@ -80,7 +85,7 @@ class Link(_Strict):
 class LocationInfo(_Strict):
     """The menu location the stage is listed under (ACR DT_TracksLocations)."""
 
-    id: str = Field(pattern=r"^[a-z0-9_]+$")  # row id; locations/<id>/ holds its logo and tile
+    id: str = Field(pattern=r"^[a-z0-9_]+$")  # row id; its project folder holds its logo and tile
     name: str  # menu name, e.g. "Lozère"
     country: str = Field(pattern=r"^[A-Z]{2}$")  # ISO 3166-1 alpha-2
     surface: Category | None = None  # menu category; default: the longer of Gravel / Tarmac along the route
@@ -117,8 +122,6 @@ class Source(_Strict):
 class RouteConfig(_Strict):
     roads: list[str] = []  # road refs the route follows (OSM `ref`), preferred by the router
     length_km: float | None = Field(default=None, gt=0)  # published timed length (start to finish), checked
-    # line start (where the road begins, before the start line), junctions, line end (after the stop)
-    waypoints: list[Waypoint] = Field(min_length=2)
     surface: Surface  # surface at the line start
     surfaces: list[SurfaceChange] = []  # surface changes along the route, "from here on"
 
@@ -139,29 +142,8 @@ class Timing(_Strict):
         return v
 
 
-class ManualStretch(_Strict):
-    """A stretch of the centre line drawn by hand (the app's step 2), for roads the automatic search cannot find
-    (tight hairpins, road under trees): points [lon, lat] in driving order, joined by a smooth curve. The build uses
-    this shape as it is; heights, width and crossfall still come from the terrain."""
-
-    points: list[tuple[float, float]] = Field(min_length=2)
-    note: str = ""
-
-    @field_validator("points")
-    @classmethod
-    def _lon_lat(cls, v):
-        for lon, lat in v:
-            if not (-180 <= lon <= 180 and -90 <= lat <= 90):
-                raise ValueError(f"[{lon}, {lat}] is not [lon, lat]")
-        return v
-
-
-class CentrelineConfig(_Strict):
-    manual: list[ManualStretch] = []
-
-
 class PacenoteEdit(_Strict):
-    """A change to the co-driver's call of the corner at a point (the app's step 3): its grade, its direction, don't
+    """A change to the co-driver's call of the corner at a point (the app's Pacenotes step): its grade, its direction, don't
     cut, or no call at all. The point ([lon, lat], on the corner) finds the corner again after a new build."""
 
     at: tuple[float, float]
@@ -288,11 +270,11 @@ class JunctionsConfig(_Strict):
 
 
 class TerrainConfig(_Strict):
-    # Working CRS in metres. None: the country's official CRS at the first waypoint (France: EPSG:2154), else the
-    # terrain provider's, else UTM (core/crs.py).
+    # Working CRS in metres. None: the country's official CRS at the start of the line (France: EPSG:2154), else
+    # the terrain provider's, else UTM (core/crs.py).
     crs: str | None = Field(default=None, pattern=r"^EPSG:\d+$")
     resolution: float = Field(default=1.0, gt=0)  # base DTM cell size (m)
-    margin: float = Field(default=1000.0, ge=0)  # m around the waypoints for the fetch area
+    margin: float = Field(default=1000.0, ge=0)  # m around the line for the fetch area
     sources: dict[str, str] = {}  # pin a provider per data kind, e.g. {terrain = "ign_lidarhd"}
 
 
@@ -335,9 +317,8 @@ class StageConfig(_Strict):
     route: RouteConfig
     timing: Timing = Timing()
     terrain: TerrainConfig = TerrainConfig()
-    centreline: CentrelineConfig = CentrelineConfig()  # stretches of the LiDAR centre line drawn by hand
     junctions: JunctionsConfig = JunctionsConfig()  # side roads at the junctions (route file's sideRoads folder)
-    pacenotes: PacenotesConfig = PacenotesConfig()  # the co-driver's calls changed by hand (the app's step 3)
+    pacenotes: PacenotesConfig = PacenotesConfig()  # the co-driver's calls changed by hand (the app's Pacenotes step)
     links: list[Link] = []  # reference pages, carried into the exports
     notes: str = ""  # free text about the real stage; never used for geometry
     export: ExportConfig = ExportConfig()
@@ -377,6 +358,8 @@ class Stage:
     config: StageConfig
     area: Area
     path: Path
+    line: tuple[tuple[float, float], ...] = ()  # the road's centre line (lon, lat), from the route file
+    reach: tuple[tuple[float, float], ...] = ()  # the line the data is fetched around, in the working CRS (x, y)
 
     # shortcuts used by the processing steps
     @property
@@ -390,10 +373,6 @@ class Stage:
     @property
     def length_km(self) -> float | None:
         return self.config.route.length_km
-
-    @property
-    def waypoints(self) -> list[Waypoint]:
-        return self.config.route.waypoints
 
     @property
     def location_id(self) -> str:
@@ -442,21 +421,64 @@ class Stage:
 
 
 def _is_stage_file(p: Path) -> bool:
-    return p.suffix == ".toml" and not p.name.startswith("_") and p.name != LOCATION_FILE and "." not in p.stem
+    """<project>/<stage>/<stage>.toml."""
+    return (
+        p.suffix == ".toml"
+        and p.stem == p.parent.name
+        and "." not in p.stem
+        and not p.name.startswith(("_", "."))
+        and is_project(p.parent.parent)
+    )
 
 
 def stage_id_of(path: Path) -> str:
-    """The stage id of a stage file: "<location folder>_<file name>"."""
-    return f"{path.parent.name}_{path.stem}"
+    """The stage id of a stage file: "<location>_<stage>"."""
+    return f"{path.parent.parent.name}_{path.stem}"
+
+
+def project_of(stage_file: Path) -> Path:
+    """The project (location) folder of a stage file."""
+    return stage_file.parent.parent
+
+
+def is_project(folder: Path) -> bool:
+    return location_file(folder).is_file()
+
+
+def project_dirs() -> list[Path]:
+    """Every project: the folders in the projects folder that are one, and the remembered ones elsewhere."""
+    found = []
+    if PROJECTS_DIR.is_dir():
+        found = [p for p in sorted(PROJECTS_DIR.iterdir()) if p.is_dir() and is_project(p)]
+    names = {p.name for p in found}
+    for p in paths.remembered_projects():
+        if p.name not in names and is_project(p):
+            found.append(p)
+            names.add(p.name)
+    return found
+
+
+def recent_projects() -> list[Path]:
+    """Every project, the last opened first (never opened ones after, by name)."""
+    return sorted(project_dirs(), key=lambda p: (-paths.opened_at(p), p.name))
+
+
+def project_dir(location_id: str) -> Path:
+    """The project folder of a location: the one there is, else where a new one goes (in the projects folder)."""
+    for p in project_dirs():
+        if p.name == location_id:
+            return p
+    return PROJECTS_DIR / location_id
 
 
 def stage_files() -> dict[str, Path]:
-    """Every stage file under locations/, by stage id. Two files with one id (a_b/c.toml, a/b_c.toml) are an error."""
+    """Every stage file of every project, by stage id. Two files with one id (a_b/c, a/b_c) are an error."""
     out: dict[str, Path] = {}
-    if not LOCATIONS_DIR.is_dir():
-        return out
-    for d in sorted(p for p in LOCATIONS_DIR.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))):
-        for f in sorted(p for p in d.iterdir() if p.is_file() and _is_stage_file(p)):
+    for d in project_dirs():
+        for s in sorted(p for p in d.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))):
+            f = s / f"{s.name}.toml"
+            if not (f.is_file() and _is_stage_file(f)):
+                continue
             sid = stage_id_of(f)
             if sid in out:
                 raise StageError(f"two stage files have the id {sid!r}: {out[sid]} and {f}")
@@ -477,34 +499,37 @@ def stage_exists(stage_id: str) -> bool:
 
 
 def stage_file_for(stage_id: str, location_id: str | None = None) -> Path:
-    """Where a stage's file is, or goes when it is new: locations/<location>/<rest of the id>.toml. The location is
-    `location_id`, else the longest location folder the id starts with ("<location>_")."""
+    """Where a stage's file is, or goes when it is new: <project>/<rest of the id>/<rest of the id>.toml. The location
+    is `location_id`, else the longest project name the id starts with ("<location>_")."""
     found = stage_path(stage_id)
     if found is not None:
         return found
     if not STAGE_ID.match(stage_id):
         raise StageError(f"stage id {stage_id!r} must match {STAGE_ID.pattern}")
     if location_id is None:
-        folders = [p.name for p in LOCATIONS_DIR.iterdir() if p.is_dir()] if LOCATIONS_DIR.is_dir() else []
+        folders = [p.name for p in project_dirs()]
         prefixes = sorted((n for n in folders if stage_id.startswith(n + "_")), key=len, reverse=True)
         if not prefixes:
             raise StageError(
-                f"stage id {stage_id!r}: no location for it in {LOCATIONS_DIR} (a stage id is <location>_<stage>; "
-                "make the location folder or give the location)"
+                f"stage id {stage_id!r}: no project for it (a stage id is <location>_<stage>; "
+                "make the project or give the location)"
             )
         location_id = prefixes[0]
     rest = stage_id[len(location_id) + 1 :]
     if not stage_id.startswith(location_id + "_") or not rest:
         raise StageError(f"stage id {stage_id!r} must be <location>_<stage> for the location {location_id!r}")
-    return LOCATIONS_DIR / location_id / f"{rest}.toml"
+    return project_dir(location_id) / rest / f"{rest}.toml"
 
 
 def location_file(folder: Path) -> Path:
-    return folder / LOCATION_FILE
+    """A project's file: <project>/<project folder name>.acrmg."""
+    return folder / f"{folder.name}{PROJECT_SUFFIX}"
 
 
 def read_location(folder: Path) -> dict | None:
-    """The [location] of a location folder's location.toml, or None without that file."""
+    """The [location] of a project's file, or None without that file. Its id is the folder's name: a project folder
+    copied or renamed by hand is a project of its own (its file's id is set to it on Save), never the one it came
+    from."""
     path = location_file(folder)
     if not path.is_file():
         return None
@@ -515,7 +540,7 @@ def read_location(folder: Path) -> dict | None:
     loc = raw.get("location")
     if not isinstance(loc, dict):
         raise StageError(f"{path}: needs a [location] table (id, name, country)")
-    return loc
+    return {**loc, "id": folder.name}
 
 
 def _q(value: str) -> str:
@@ -523,7 +548,7 @@ def _q(value: str) -> str:
 
 
 def author_text(author: dict | None) -> str:
-    """location.toml's [author] for {name, email, url} (email, url optional); "" without a name."""
+    """The project file's [author] for {name, email, url} (email, url optional); "" without a name."""
     if not (author or {}).get("name"):
         return ""
     out = "# Who made the location's routes (the route file's author): a name or nickname, an email and a website.\n"
@@ -535,7 +560,7 @@ def author_text(author: dict | None) -> str:
 
 
 def read_location_author(folder: Path) -> dict:
-    """The [author] of a location folder's location.toml: {name, email?, url?}, or {}."""
+    """The [author] of a project's file: {name, email?, url?}, or {}."""
     path = location_file(folder)
     if not path.is_file():
         return {}
@@ -544,7 +569,7 @@ def read_location_author(folder: Path) -> dict:
 
 
 def set_location_author(folder: Path, author: dict | None) -> bool:
-    """location.toml's [author] set to `author` (removed without a name); True when the file changed."""
+    """The project file's [author] set to `author` (removed without a name); True when the file changed."""
     from ..process.route_import import replace_blocks
 
     path = location_file(folder)
@@ -556,15 +581,17 @@ def set_location_author(folder: Path, author: dict | None) -> bool:
 
 
 def location_text(location: dict, author: dict | None = None) -> str:
-    """A new location.toml: the [location] keys given, the rest as TODOs; [author] when given."""
+    """A new project file: the [location] keys given, the rest as TODOs; [author] when given."""
 
     def q(key: str) -> str:
         return _q(location.get(key) or "TODO")
 
     return (
-        "# A location (ACR DT_TracksLocations): the menu entry its stages are listed under. Every other .toml in this\n"
-        "# folder is one of its stages; logo.png and tile.png here are its menu images (docs/menu-images.md).\n\n"
-        'schema = "acrmg/location"\nversion = 1\n\n'
+        "# An ACR Map Generator project: one location (ACR DT_TracksLocations), the menu entry its stages are listed\n"
+        "# under. Each folder <stage>/ with a <stage>.toml is one of its stages; logo.png and tile.png here are its\n"
+        "# menu images (docs/menu-images.md).\n\n"
+        'schema = "acrmg/project"\nversion = 1\n'
+        f"app_version = {_q(paths.app_version())}  # the app that saved the project last\n\n"
         "[location]\n"
         f'id = {q("id")}  # lowercase id, e.g. "lozere"\n'
         f'name = {q("name")}  # menu name, e.g. "Lozère"\n'
@@ -573,8 +600,84 @@ def location_text(location: dict, author: dict | None = None) -> str:
     ) + ("\n" + author_text(author) if author_text(author) else "")
 
 
+def project_app_version(folder: Path) -> str:
+    """The app version that saved a project last ("" when its file has none)."""
+    path = location_file(folder)
+    if not path.is_file():
+        return ""
+    return str(tomllib.loads(path.read_text(encoding="utf-8")).get("app_version", ""))
+
+
+def stamp_app_version(folder: Path) -> None:
+    """Write this app's version into the project file (it saved the project last)."""
+    path = location_file(folder)
+    if not path.is_file():
+        return
+    text = path.read_text(encoding="utf-8")
+    line = f"app_version = {_q(paths.app_version())}"
+    if re.search(r"(?m)^app_version = ", text):
+        new = re.sub(r'(?m)^app_version = "[^"\n]*"', lambda m: line, text, count=1)
+    elif re.search(r"(?m)^version = \d+[ \t]*$", text):
+        new = re.sub(r"(?m)^(version = \d+)[ \t]*$", lambda m: f"{m.group(1)}\n{line}", text, count=1)
+    else:
+        new = f"{line}\n{text}"
+    if new != text:
+        path.write_text(new, encoding="utf-8", newline="\n")
+
+
+def _version(v: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in re.findall(r"\d+", v.split("+")[0])[:3])
+
+
+def project_warnings(folder: Path) -> list[str]:
+    """What to tell the user when a project opens: in a folder OneDrive syncs, or saved by a newer app."""
+    out = []
+    if paths.onedrive_root(folder):
+        out.append(
+            f"{folder} is in a folder OneDrive syncs: the builds are many large files (gigabytes), syncing them is "
+            "slow and can lock files mid-build. A folder outside OneDrive is better (Settings: projects folder)."
+        )
+    saved, this = project_app_version(folder), paths.app_version()
+    if saved and _version(saved) > _version(this):
+        out.append(
+            f"This project was saved by ACR Map Generator {saved}, newer than this one ({this}): settings this "
+            "version does not know are ignored, and saving here can drop them."
+        )
+    return out
+
+
+def project_route_file(folder: Path) -> Path:
+    """What the app opens for a project: its project file (its route is in its stages' route files)."""
+    return location_file(folder)
+
+
+def new_project(name: str, country: str, parent: Path | None = None) -> Path:
+    """A new, empty project <parent>/<id>/ (parent: the projects folder by default; one elsewhere is remembered):
+    its project file. Returns the project folder."""
+    from ..process.route_import import slug
+
+    pid = slug(name)
+    if not pid:
+        raise StageError(f"{name!r}: a project name needs letters or digits")
+    country = country.strip().upper()
+    if not re.fullmatch(r"[A-Z]{2}", country):
+        raise StageError(f"{country!r}: the country is a two-letter ISO code, e.g. FR")
+    folder = (parent or PROJECTS_DIR) / pid
+    if folder.exists():
+        raise StageError(f"{folder} is there already")
+    if any(p.name == pid for p in project_dirs()):
+        raise StageError(f"there is a project {pid!r} already ({project_dir(pid)})")
+    folder.mkdir(parents=True)
+    location_file(folder).write_text(
+        location_text({"id": pid, "name": name.strip(), "country": country}), encoding="utf-8", newline="\n"
+    )
+    if folder.parent.resolve() != PROJECTS_DIR.resolve():
+        paths.remember_project(folder)
+    return folder
+
+
 def write_location(folder: Path, location: dict, author: dict | None = None) -> Path | None:
-    """A location.toml for a folder that has none yet; an existing one is kept as it is. Returns the new file."""
+    """A project file for a folder that has none yet; an existing one is kept as it is. Returns the new file."""
     path = location_file(folder)
     if path.exists():
         return None
@@ -585,19 +688,17 @@ def write_location(folder: Path, location: dict, author: dict | None = None) -> 
 
 def _follow_stage_id(f: Path, old_id: str, new_id: str) -> list[str]:
     """After a stage's id changed (its file `f` already where it now is): a Stage IR id that was the stage id becomes
-    the new one (its folders in out/<location>/stage_ir/ renamed), the stage id in its pacenote files too, and its
-    data folder moves (data/<old id>/ to data/<new id>/, nothing fetched again). Returns what moved."""
+    the new one (its folders in <stage>/stage_ir/ renamed), and the stage id in its pacenote files too. Its build
+    folder moved with the stage folder. Returns what changed."""
     import json
 
     from ..process.route_import import set_keys
-    from .area import DATA_DIR, OUT_DIR
 
-    done = []
     text = f.read_text(encoding="utf-8")
     ir = tomllib.loads(text).get("export", {}).get("stage_ir", {}).get("id")
     if ir == old_id:  # the Stage IR id followed the stage id: it still does (a new stage in the game)
         f.write_text(set_keys(text, "export.stage_ir", {"id": new_id}), encoding="utf-8", newline="\n")
-        irs = OUT_DIR / f.parent.name / "stage_ir"
+        irs = f.parent / IR_DIR
         for d in sorted(irs.glob(f"{old_id}*")) if irs.is_dir() else []:  # the IR and its variants
             if d.is_dir() and (d.name == old_id or d.name.startswith(old_id + "_")):
                 d.rename(irs / (new_id + d.name[len(old_id) :]))
@@ -605,75 +706,71 @@ def _follow_stage_id(f: Path, old_id: str, new_id: str) -> list[str]:
         if json.loads(pn.read_text(encoding="utf-8")).get("stage") == old_id:
             text = pn.read_text(encoding="utf-8").replace(f'"stage": "{old_id}"', f'"stage": "{new_id}"')
             pn.write_text(text, encoding="utf-8", newline="\n")
-    if (DATA_DIR / old_id).is_dir():
-        (DATA_DIR / old_id).rename(DATA_DIR / new_id)
-        done.append(f"data/{old_id} -> data/{new_id}")
-    return done + [f"{old_id} -> {new_id}"]
+    return [f"{old_id} -> {new_id}"]
 
 
 def move_stage(old_id: str, new_id: str) -> list[str]:
-    """Rename a stage within its location (its code changed: SS1 to SS4): <stage>.toml and the files that belong to it
-    (<stage>.pacenotes*.json, <stage>.art.png) take the new name, and its Stage IR id, pacenote files and data follow
-    (_follow_stage_id). Nothing moves when the new stage file or its data folder is there already."""
-    from .area import DATA_DIR
-
+    """Rename a stage within its project (its code changed: SS1 to SS4): its folder <stage>/ and the files in it that
+    belong to it (<stage>.toml, <stage>.pacenotes*.json, <stage>.art.png) take the new name, its build folder moves
+    with it (nothing fetched again), and its Stage IR id and pacenote files follow (_follow_stage_id). Nothing moves
+    when the new stage folder is there already."""
     src = stage_path(old_id)
     if src is None:
         raise StageError(f"no stage file for {old_id}")
-    loc = src.parent.name
+    project = project_of(src)
+    loc = project.name
     if not new_id.startswith(loc + "_") or len(new_id) == len(loc) + 1:
         raise StageError(f"{new_id!r} is not a stage of the location {loc!r}")
-    dst = src.with_name(f"{new_id[len(loc) + 1 :]}.toml")
-    if dst.exists() or (DATA_DIR / new_id).exists():
-        raise StageError(f"{dst.name} or data/{new_id} is there already: the stage {old_id!r} cannot become {new_id!r}")
-    side = [x for x in src.parent.iterdir() if x.is_file() and x.name.startswith(src.stem + ".") and x != src]
-    src.rename(dst)
-    for x in side:
-        x.rename(x.with_name(dst.stem + x.name[len(src.stem) :]))
-    return [f"{src.name} -> {dst.name}"] + _follow_stage_id(dst, old_id, new_id)
+    stem = new_id[len(loc) + 1 :]
+    folder = project / stem
+    if folder.exists():
+        raise StageError(f"{folder} is there already: the stage {old_id!r} cannot become {new_id!r}")
+    side = [x for x in src.parent.iterdir() if x.is_file() and x.name.startswith(src.stem + ".")]
+    for x in side:  # the stage file too
+        x.rename(x.with_name(stem + x.name[len(src.stem) :]))
+    src.parent.rename(folder)
+    return [f"{src.stem}/ -> {stem}/"] + _follow_stage_id(folder / f"{stem}.toml", old_id, new_id)
 
 
 def move_location(old: str, new: str, name: str | None = None) -> list[str]:
-    """Rename a location: locations/<old>/ becomes locations/<new>/, and with it every stage id (<old>_<stage> to
-    <new>_<stage>), the stages' data folders (data/<id>/, so nothing is fetched again), a Stage IR id that was the stage
-    id, the stage id written in the pacenote files, the app's saved route file (<old>.acrmg.kml) and location.toml's
-    id (and name), and its results in out/<old>/ (a Stage IR folder named after a Stage IR id that changes is renamed
-    with it). Nothing moves when the new folder, out/<new>/, or a data folder of a new stage id, is there already.
-    Returns what moved, one line each."""
+    """Rename a location: its project folder <old>/ becomes <new>/ (beside it), and with it every stage id
+    (<old>_<stage> to <new>_<stage>), a Stage IR id that was the stage id, the stage id written in the pacenote files,
+    the project file (<old>.acrmg, its id and name) and the app's saved route file (<old>.acrmg.kml). The stages'
+    build folders move with it (nothing fetched again). Nothing moves when the new folder is there already. Returns
+    what moved, one line each."""
     from ..process.route_import import set_keys
-    from .area import DATA_DIR, OUT_DIR
 
-    src, dst = LOCATIONS_DIR / old, LOCATIONS_DIR / new
+    src = project_dir(old)
+    dst = src.parent / new
     if not src.is_dir():
-        raise StageError(f"no location folder {src}")
-    if dst.exists() or (OUT_DIR / new).exists():
-        raise StageError(f"{dst} or {OUT_DIR / new} is there already: the location {old!r} cannot become {new!r}")
-    stages = sorted(p.stem for p in src.iterdir() if p.is_file() and _is_stage_file(p))
-    taken = [f"{new}_{s}" for s in stages if (DATA_DIR / f"{new}_{s}").exists()]
-    if taken:
-        raise StageError(f"data folders are there already for {', '.join(taken)}: move or remove them first")
+        raise StageError(f"no project folder {src}")
+    if dst.exists():
+        raise StageError(f"{dst} is there already: the location {old!r} cannot become {new!r}")
+    stages = sorted(f.stem for sid, f in stage_files().items() if project_of(f) == src)
+    src_resolved = src.resolve()
     src.rename(dst)
     done = [f"{src} -> {dst}"]
-    if (OUT_DIR / old).is_dir():
-        (OUT_DIR / old).rename(OUT_DIR / new)
-        done.append(f"out/{old} -> out/{new}")
+    paths.moved_project(src_resolved, dst)
+    for ext in (PROJECT_SUFFIX, ".acrmg.kml", ".acrmg.kmz"):
+        if (dst / f"{old}{ext}").is_file():
+            (dst / f"{old}{ext}").rename(dst / f"{new}{ext}")
     loc = location_file(dst)
     if loc.is_file():
         keys = {"id": new, **({"name": name} if name else {})}
         loc.write_text(set_keys(loc.read_text(encoding="utf-8"), "location", keys), encoding="utf-8", newline="\n")
     for s in stages:
-        done += _follow_stage_id(dst / f"{s}.toml", f"{old}_{s}", f"{new}_{s}")
-    for ext in (".acrmg.kml", ".acrmg.kmz"):
-        if (dst / f"{old}{ext}").is_file():
-            (dst / f"{old}{ext}").rename(dst / f"{new}{ext}")
+        done += _follow_stage_id(dst / s / f"{s}.toml", f"{old}_{s}", f"{new}_{s}")
     return done
 
 
 def ir_dir(stage: Stage, ir_id: str) -> Path:
-    """Where a Stage IR goes: out/<location>/stage_ir/<IR id>/ (the stage file's location folder)."""
-    from . import area
+    """Where a Stage IR goes: <project>/<stage>/stage_ir/<IR id>/."""
+    return stage.path.parent / IR_DIR / ir_id
 
-    return area.OUT_DIR / stage.path.parent.name / "stage_ir" / ir_id
+
+def build_dir(stage_file: Path) -> Path:
+    """A stage's build folder: <project>/<stage>/build/."""
+    return stage_file.parent / BUILD_DIR
 
 
 PACENOTE_VERSION = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a named version: letters, digits, "_" and "-"
@@ -695,7 +792,7 @@ def pacenotes_path(stage_id: str, name: str | None = None) -> Path:
 
 
 def pacenotes_draft_path(stage_id: str) -> Path:
-    """The pacenote edits not saved yet (the app's step 3 writes each change here; Save turns them into a named
+    """The pacenote edits not saved yet (the app's Pacenotes step writes each change here; Save turns them into a named
     version and the ones in use): <stage>.pacenotes.~draft.json. The build does not read it."""
     return _beside(stage_id, ".pacenotes.~draft.json")
 
@@ -727,7 +824,7 @@ class StageError(ValueError):
 
 
 def parse_stage(text: str, source: str = "<string>", location: dict | None = None) -> StageConfig:
-    """Parse and validate stage TOML text. `location`: the [location] of its folder's location.toml, which the stage
+    """Parse and validate stage TOML text. `location`: the [location] of its project file, which the stage
     takes (a stage file of its own [location] must agree with it). Raises StageError with readable messages."""
     try:
         raw = tomllib.loads(text)
@@ -736,7 +833,7 @@ def parse_stage(text: str, source: str = "<string>", location: dict | None = Non
     if location is not None:
         own = raw.get("location")
         if own is not None and own != location:
-            raise StageError(f"{source}: its [location] differs from the location's {LOCATION_FILE}; keep one")
+            raise StageError(f"{source}: its [location] differs from the project file's; keep one")
         raw["location"] = location
     todo = [k for k, v in _walk(raw) if isinstance(v, str) and "TODO" in v]
     if todo:
@@ -763,14 +860,14 @@ def _walk(d, prefix=""):
 
 
 def parse_stage_file(text: str, path: Path) -> StageConfig:
-    """parse_stage for the text of the stage file at `path`, with its location's location.toml."""
-    return parse_stage(text, str(path), read_location(path.parent))
+    """parse_stage for the text of the stage file at `path`, with its project file's [location]."""
+    return parse_stage(text, str(path), read_location(project_of(path)))
 
 
 def load_stage(name: str) -> Stage:
     path = stage_path(name)
     if path is None:
-        raise FileNotFoundError(f"no stage {name!r} in {LOCATIONS_DIR}")
+        raise FileNotFoundError(f"no stage {name!r} in the projects")
     sid = stage_id_of(path)
     if not STAGE_ID.match(sid):
         raise StageError(f"stage id {sid!r} must match {STAGE_ID.pattern}")
@@ -782,16 +879,19 @@ def load_stage(name: str) -> Stage:
             cfg = cfg.model_copy(update={"pacenotes": PacenotesConfig.model_validate({"edits": side.get("edits", [])})})
         except ValidationError as e:
             raise StageError(f"{side_path}: {e}") from None
+    from .route_store import read_line
+
+    line = tuple(read_line(path.parent))
     t = cfg.terrain
     if t.crs is None:
         from .crs import stage_crs
 
-        w0 = cfg.route.waypoints[0]
-        t = t.model_copy(update={"crs": stage_crs(w0.lon, w0.lat, cfg.location.country)})
+        t = t.model_copy(update={"crs": stage_crs(*line[0], cfg.location.country)})
     # Envelope in the projected CRS (metres), expanded by the margin, then back to WGS84.
     fwd = Transformer.from_crs("EPSG:4326", t.crs, always_xy=True)
     inv = Transformer.from_crs(t.crs, "EPSG:4326", always_xy=True)
-    xs, ys = zip(*(fwd.transform(w.lon, w.lat) for w in cfg.route.waypoints))
+    reach = fetch_line(build_dir(path), [fwd.transform(lon, lat) for lon, lat in line])
+    xs, ys = zip(*reach)
     x0, y0, x1, y1 = min(xs) - t.margin, min(ys) - t.margin, max(xs) + t.margin, max(ys) + t.margin
     lons, lats = zip(*(inv.transform(x, y) for x in (x0, x1) for y in (y0, y1)))
     area = Area(
@@ -804,17 +904,54 @@ def load_stage(name: str) -> Stage:
         crs=t.crs,
         resolution=t.resolution,
         sources=dict(t.sources),
+        root=build_dir(path),
     )
-    return Stage(name=sid, config=cfg, area=area, path=path)
+    return Stage(name=sid, config=cfg, area=area, path=path, line=line, reach=tuple(reach))
+
+
+REACH_M = 10.0  # m: a line that stays this close to the one the data was fetched around fetches nothing again
+REACH_FILE = ("reach", "reach.geojson")  # in the build folder: that line (the reach step writes it)
+
+
+def fetch_line(build: Path, xy: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The line to fetch around (working CRS): the one fetched around before (build/reach/reach.geojson) while the
+    line `xy` stays within REACH_M of it, else `xy`."""
+    import json
+
+    import numpy as np
+
+    f = build.joinpath(*REACH_FILE)
+    try:
+        old = np.array(json.loads(f.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return list(xy)
+    if len(old) < 2 or _off(np.asarray(xy, dtype=float), old) > REACH_M:
+        return list(xy)
+    return [(float(x), float(y)) for x, y in old]
+
+
+def _off(line, ref) -> float:
+    """How far (m) the line strays from the polyline ref at most: each of its points, and points every metre between
+    them, to the nearest point of ref sampled every half metre."""
+    import numpy as np
+    from scipy.spatial import cKDTree
+
+    def dense(a, step):
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(a, axis=0).T))]
+        t = np.union1d(s, np.arange(0, s[-1], step))
+        return np.column_stack([np.interp(t, s, a[:, 0]), np.interp(t, s, a[:, 1])])
+
+    return float(cKDTree(dense(ref, 0.5)).query(dense(line, 1.0))[0].max())
 
 
 def new_stage(stage_id: str, location_id: str | None = None) -> Path:
-    """Create locations/<location>/<stage>.toml from the template (and the location's location.toml, with TODOs,
-    when the folder has none)."""
+    """Create <project>/<stage>/<stage>.toml from the template (and the project file, with TODOs, when the project
+    is new)."""
     if stage_path(stage_id) is not None:
         raise FileExistsError(stage_path(stage_id))
     out = stage_file_for(stage_id, location_id)
-    write_location(out.parent, {"id": out.parent.name})
+    write_location(out.parent.parent, {"id": out.parent.parent.name})
+    out.parent.mkdir(parents=True, exist_ok=True)
     text = TEMPLATE.read_text(encoding="utf-8").replace("{{stage_id}}", stage_id)
     out.write_text(text, encoding="utf-8", newline="\n")
     return out

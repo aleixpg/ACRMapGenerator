@@ -8,6 +8,7 @@ for automatic selection, so list the best (highest-resolution) providers first.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -59,12 +60,13 @@ class Provider(Protocol):
         ...
 
     def fetch(self, area: Area, out_dir: Path) -> Path:
-        """Download into out_dir (data/<area>/<kind>/) and return the written file."""
+        """Download into out_dir (<stage>/build/<kind>/) and return the written file."""
         ...
 
 
 _REGISTRY: dict[str, dict[str, Provider]] = {k: {} for k in KINDS}
 _loaded = False
+_load_lock = threading.Lock()  # the app calls from several threads: one loads, the others wait
 
 
 def register(provider: Provider) -> Provider:
@@ -77,9 +79,13 @@ def register(provider: Provider) -> Provider:
 
 def _load() -> None:
     global _loaded
-    if not _loaded:
-        _loaded = True
-        from .. import sources  # noqa: F401  (imports register all providers)
+    if _loaded:
+        return
+    with _load_lock:
+        if not _loaded:
+            from .. import sources  # noqa: F401  (imports register all providers)
+
+            _loaded = True  # only once they are all registered (another thread would see none yet)
 
 
 def providers(kind: str | None = None) -> list[Provider]:

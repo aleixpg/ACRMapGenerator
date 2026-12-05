@@ -3,17 +3,17 @@
 The methods behind each step, with the numbers measured on the first stage
 (Muracciole – Noceta, Corsica, 16.5 km). For code structure see [architecture.md](architecture.md).
 
-## Route guide (OSM)
+## The line
 
-The stage file lists waypoints (start, each junction where the route changes road, finish) and the road
-refs it follows. The route step snaps the waypoints to OSM roads and chains them with Dijkstra. Ways with a
-listed ref cost their length; other ways (e.g. untagged roundabouts) cost 8 × their length. The result is
-only a **search guide**. It is OSM-derived and never exported. The step also prints the OSM surface tags along
-the route as a suggestion for `[[route.surfaces]]`.
+Each stage's line is in its route file. It is drawn in the app along OSM roads (Route) and refined on the LiDAR
+terrain, point cloud and aerial imagery (Build), or imported. The build follows it as it is: it is the road. The
+data (terrain tiles, canopy, point cloud, imagery, side roads) is fetched around it; while the line stays within
+10 m of the line it was fetched around, nothing is downloaded again. Import prints the OSM surface tags along the
+line as a suggestion for `[[route.surfaces]]`.
 
 ## Centreline (LiDAR)
 
-Every 2 m the DTM is cut perpendicular to the guide (±12 m, 0.5 m steps). Each candidate centre is scored by
+Every 2 m the DTM is cut perpendicular to the line (±12 m, 0.5 m steps). Each candidate centre is scored by
 how much a 4 m window around it looks like a road bed: level across (low cross slope) and planar (low residual).
 A Viterbi pass picks the cheapest smooth sequence of offsets over the whole stage (max 1.5 m change per 2 m).
 
@@ -48,19 +48,14 @@ line moved from 6.3 m off onto the asphalt (0.7 m from OSM). The road showed in 
 trees there are too few ground points (0.2 per m² against 26 in the open): the search ignores the intensity there,
 and the app's Point cloud view fills those stretches from 2 m blocks, faintly, for reference only.
 
-**Drawn by hand.** Where neither source settles it (a road under trees, gravel next to dry grass) or the search
-cannot follow the road at all (in a tight hairpin the cross-sections across the OSM line overlap), the line is drawn
-by hand: `[[centreline.manual]]` stretches replace the automatic line between their ends with a smooth curve
-through their points, and heights, width and crossfall are measured along it as elsewhere. The app lists the
-stretches worth a look (more than 4 m off OSM with no road in the point cloud, no road bed, under trees) and edits
-the line like the route line.
-
-**Since 2026-11-30 the search above only advises.** The line itself is the OSM route, smoothed, with the
-hand-drawn stretches; the LiDAR search (terrain, canopy, point cloud as described above) is kept as a suggestion,
-shown in the app as a blue dashed line with the stretches where it differs by more than 1.5 m. "Use" turns such a
-stretch into a hand-drawn one. The terrain still gives the heights, width, crossfall and bridges along the line.
-Reason: on La Fauge SS1 the terrain search moved the line off a correct OSM road onto a mown field (issue #17), and
-a wrong automatic move is harder to notice than a wrong OSM line.
+**The search only advises.** The line itself is the stage's line as drawn and refined; the LiDAR search (terrain,
+canopy, point cloud as described above) is kept as a suggestion, shown in the app as a blue dashed line with the
+stretches where it differs by more than 1.5 m. "Use" moves the line onto the suggestion in that stretch. The terrain
+gives the heights, width, crossfall and bridges along the line. Reason: on La Fauge SS1 the terrain search moved the
+line off a correct OSM road onto a mown field (issue #17), and a wrong automatic move is harder to notice than a
+wrong line you can see and refine. Where the search cannot settle it (a road under trees, gravel next to dry grass,
+a tight hairpin), the app lists the stretches worth a look (more than 4 m off with no road in the point cloud, no
+road bed, under trees).
 
 ## Road profile: planar deck
 

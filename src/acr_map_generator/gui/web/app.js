@@ -29,8 +29,12 @@ const state = {
   opts: { gravel: "GravelHard" },
   edit: false, // placemarks of the selected stage can be moved, deleted, added
   lineEdit: false, // the selected stage's drawn line can be reshaped
-  undo: {}, // stage label -> earlier placemark lists
+  undo: {}, // stage label -> earlier placemark lists, lines, side roads (Ctrl+Z)
+  redo: {}, // stage label -> what Ctrl+Z undid (Ctrl+Y / Ctrl+Shift+Z), until the next edit
+  stepNo: 1, // the app opens on Route (STEP.route)
 };
+// the steps, in their order: the number is the step's place (its button, Ctrl+1 to Ctrl+5)
+const STEP = { route: 1, notes: 2, menu: 3, build: 4, install: 5 };
 
 const TIMING_COLORS = { start: "#2e9d47", split: "#e08a00", finish: "#d93025", stop: "#8e44ad" };
 const RUN_COLOR = "#8a9099";
@@ -162,15 +166,16 @@ map.on("mousemove", (e) => {
   measure.rubber.setLatLngs([last, q]);
   measure.rubber.bindTooltip(fmtM(map.distance(last, q)), { sticky: true, className: "measure-label" }).openTooltip(q);
 });
-// the layers box: backgrounds and OSM's surfaces (R and M toggle the route and the placemarks); step 2 adds what it
+// the layers box: backgrounds and OSM's surfaces (R and M toggle the route and the placemarks); Build adds what it
 // shows (build.js)
-// the built stage's LiDAR pictures under the route (step 1): what step 2 shows, once the stage was built
+// the built stage's LiDAR pictures under the route (Route): what Build shows, once the stage was built
 map.createPane("lidar").style.zIndex = 350; // above the background (200), under the lines (overlayPane 400)
 const LIDAR = {
   terrain: { title: "LiDAR terrain (shaded)", api: "terrain_view", opacity: 1 },
   canopy: { title: "Vegetation (canopy height)", api: "canopy_view", opacity: 1 },
   pointcloud: { title: "Point cloud (ground intensity)", api: "pointcloud_view", opacity: 0.9 },
   surface: { title: "Road surface (from the point cloud)", api: "surface_view", opacity: 1 },
+  ir: { title: "Stage IR (the last build)", api: "ir_view", opacity: 1 },
 };
 const lidarLayers = Object.fromEntries(Object.keys(LIDAR).map((k) => [k, L.layerGroup()]));
 const lidarCache = {}; // "kind|label" -> the view (tiles)
@@ -192,27 +197,34 @@ async function fillLidar(kind) {
   }
   const v = lidarCache[key];
   if (state.stage !== o || !map.hasLayer(g)) return;
-  if (!v.exists) return setStatus(`${shown(o)}: no ${LIDAR[kind].title.toLowerCase()} yet. Build the stage first (step 2)`);
+  if (!v.exists) return setStatus(`${shown(o)}: no ${LIDAR[kind].title.toLowerCase()} yet. ${VIEW_BUILT.includes(kind) ? "Build the stage" : "Fetch the stage"} first`);
+  if (kind === "ir") return drawIr(v, g);
   for (const t of v.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: LIDAR[kind].opacity, interactive: false, pane: "lidar" }).addTo(g);
 }
 function fillAllLidar() {
   for (const k of Object.keys(LIDAR)) if (map.hasLayer(lidarLayers[k])) fillLidar(k);
+  if (state.route3d && state.stepNo === STEP.route) set3d(true); // the stage selected now
 }
 const layersControl = L.control
   .layers(bases, { "Surfaces from OSM": layers.osm, ...Object.fromEntries(Object.entries(LIDAR).map(([k, d]) => [d.title, lidarLayers[k]])) })
   .addTo(map);
-// the switch over the map (step 1): one LiDAR picture at a time, or none; the layers menu stays in step with it
+// the switch over the map (Route): one LiDAR picture at a time, or none; the layers menu stays in step with it
+// and 3D, over the map like Build's
 function setRouteView(kind) {
   for (const k of Object.keys(LIDAR)) {
     if (k === kind) lidarLayers[k].addTo(map);
     else map.removeLayer(lidarLayers[k]);
   }
+  const was = state.route3d;
+  state.route3d = kind === "3d";
+  if (state.route3d || was) set3d(state.route3d);
   syncRouteViews();
 }
 function syncRouteViews() {
   for (const b of document.querySelectorAll("#route-views button")) {
     const k = b.dataset.lidar;
-    b.classList.toggle("on", k ? map.hasLayer(lidarLayers[k]) : !Object.values(lidarLayers).some((g) => map.hasLayer(g)));
+    const on = k === "3d" ? state.route3d : k ? map.hasLayer(lidarLayers[k]) : !state.route3d && !Object.values(lidarLayers).some((g) => map.hasLayer(g));
+    b.classList.toggle("on", !!on);
   }
 }
 for (const b of document.querySelectorAll("#route-views button")) b.onclick = () => setRouteView(b.dataset.lidar);
@@ -220,7 +232,7 @@ map.on("overlayremove", syncRouteViews);
 map.on("overlayadd", syncRouteViews);
 map.on("overlayadd", (e) => {
   for (const k of Object.keys(LIDAR)) if (e.layer === lidarLayers[k]) {
-    if (!state.stage) setStatus("Select a stage: the LiDAR pictures are its own (built in step 2)");
+    if (!state.stage) setStatus("Select a stage: the LiDAR pictures are its own (Build makes them)");
     fillLidar(k);
   }
 });
@@ -298,8 +310,8 @@ const Tools = L.Control.extend({
     mk("tool-marks", "marks", "M", "Placemarks on/off", () => setMarks(!map.hasLayer(layers.marks)));
     group("tools-edit", "Edit");
     mk("tool-edit", "editMarks", "E", "Edit the placemarks: drag to move, click the map to add, right-click to delete", () => toggleEdit());
-    mk("tool-line", "line", "L", "Edit the line: drag a point to move it, drag a faint middle point to add one, right-click to delete", () =>
-      state.stepNo === 2 ? togglePins() : toggleLine()
+    mk("tool-line", "line", "L", "Edit the line: drag a point to move it, double-click one to round the line through it, drag a faint middle point to add one, right-click to delete", () =>
+      state.stepNo === STEP.build ? togglePins() : toggleLine()
     );
     mk("tool-sideadd", "sideAdd", "A", "Add a side road: start on the route or on a side road, then click its points; the last one again (or Enter) finishes", () => sideDraw.toggle());
     mk("tool-zone", "zone", "Z", "Side-road zone: draw a polygon and give the side roads' length in it", () => zone.toggle());
@@ -322,11 +334,11 @@ function updateTools() {
   if (eb) eb.classList.toggle("active", state.edit);
   const lb = document.getElementById("tool-line");
   if (lb) {
-    const step2 = state.stepNo === 2;
+    const step2 = state.stepNo === STEP.build;
     lb.classList.toggle("active", step2 ? typeof build !== "undefined" && build.pinEdit : state.lineEdit);
     lb.title = step2
-      ? "Draw the centre line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Kept in the stage file at once; Update puts it in the Stage IR."
-      : "Edit the selected stage's line (L): drag a point to move it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo";
+      ? "Refine the line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Save keeps it; Update builds the stage from it."
+      : "Edit the selected stage's line (L): drag a point to move it, double-click one to round the line through it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo";
   }
   const mb = document.getElementById("tool-measure");
   if (mb) mb.classList.toggle("active", measure.on);
@@ -351,13 +363,13 @@ function isOn(get) {
 function updateModeBanner() {
   const box = document.getElementById("mode-banner");
   if (!box) return;
-  const step2 = state.stepNo === 2;
+  const step2 = state.stepNo === STEP.build;
   const modes = [
     [isOn(() => sideDraw.on), "Adding a side road", "start on the route or a side road · click its points · last point again or Enter: done · Backspace: undo · Esc: cancel"],
     [isOn(() => zone.on), "Drawing a side-road zone", "click its corners · first corner or Enter: close · Backspace: undo · Esc: cancel"],
     [state.edit, "Editing the placemarks", "drag to move · click the map to add · right-click to delete · E: done"],
-    [!step2 && state.lineEdit, "Editing the line", "drag a point · drag a faint middle point to add one · right-click to delete · L: done"],
-    [step2 && isOn(() => build.pinEdit), "Drawing the centre line", "drag a point · drag a faint middle point to add one · right-click to delete · L: done"],
+    [!step2 && state.lineEdit, "Editing the line", "drag a point · double-click one: round through it · drag a faint middle point to add one · right-click to delete · click the start or end, then Shift+click the map: extend · L: done"],
+    [step2 && isOn(() => build.pinEdit), "Refining the line", "drag a point · double-click one: round through it · drag a faint middle point to add one · right-click to delete · L: done"],
     [measure.on, "Measuring", "click to add points · Backspace: undo · Esc: finish"],
   ];
   const on = modes.find((m) => m[0]);
@@ -365,16 +377,50 @@ function updateModeBanner() {
   if (on) box.replaceChildren(el("b", { textContent: on[1] }), el("span", { textContent: ` · ${on[2]}` }));
 }
 let peek = null; // [layer, the group or map it was taken from] hidden while Space is held
+// keys go where the mouse is: over the map (or the 3D view over it), what was clicked before (a field, a list, a
+// button) lets go of the focus, so the map's keys work; elsewhere a field keeps its keys (typing a name)
+let overMap = false;
+$("map-wrap").addEventListener("mouseenter", () => (overMap = true));
+$("map-wrap").addEventListener("mouseleave", () => (overMap = false));
+document.addEventListener(
+  "keydown",
+  () => {
+    const f = document.activeElement;
+    if (overMap && f && f !== document.body && !$("map-wrap").contains(f) && !f.closest("dialog")) f.blur();
+  },
+  true // before every other key handler
+);
+// a checkbox or button clicked with the mouse does not keep the focus: Space and Enter are the app's keys, not a
+// second click on it (the keyboard can still tab to one: that keeps it)
+document.addEventListener("click", (e) => {
+  if (!e.detail) return; // from the keyboard
+  const c = e.target instanceof Element && e.target.closest("button, input[type=checkbox], input[type=radio]");
+  if (c && !c.closest("dialog")) c.blur();
+});
 document.addEventListener("keydown", (e) => {
-  const inField = e.target instanceof Element && e.target.closest("input, select, textarea");
-  if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+  const f = document.activeElement; // the focus now (let go of above when the mouse is over the map)
+  const inField = f instanceof Element && f.closest("input, select, textarea");
+  const redoKey = (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"));
+  if (!inField && redoKey) {
     e.preventDefault();
-    if (state.stepNo === 2) {
-      if (build.pinEdit) undoManual();
-      else undoEdit(); // e.g. a side road changed in step 2
+    if (state.stepNo === STEP.build) {
+      const lineRedo = build.redo.length && state.stage && build.vertsKey === state.stage.label;
+      if (build.pinEdit || lineRedo) redoManual();
+      else redoEdit();
       return;
     }
-    if (state.stepNo === 3) return notes.undoLast();
+    if (state.stepNo === STEP.route) redoEdit();
+    return;
+  }
+  if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    if (state.stepNo === STEP.build) {
+      const lineUndo = build.undo.length && state.stage && build.vertsKey === state.stage.label;
+      if (build.pinEdit || lineUndo) undoManual(); // the line refined (also by Use on a LiDAR suggestion)
+      else undoEdit(); // e.g. a side road changed in Build
+      return;
+    }
+    if (state.stepNo === STEP.notes) return notes.undoLast();
     undoEdit();
     return;
   }
@@ -395,11 +441,11 @@ document.addEventListener("keydown", (e) => {
   }
   if (inField || e.ctrlKey || e.altKey || e.metaKey) return;
   const k = e.key.toLowerCase();
-  if (state.stepNo === 3 && !notes.drive && k === " " && !e.repeat) {
+  if (state.stepNo === STEP.notes && !notes.drive && k === " " && !e.repeat) {
     e.preventDefault();
     return notes.playToggle(); // Map: play / pause the calls along the road
   }
-  if (state.stepNo === 3 && notes.drive) {
+  if (state.stepNo === STEP.notes && notes.drive) {
     // Drive: Space plays / pauses, C changes the call there (Recce), ← → 50 m back / on, Esc closes the call's box
     if (k === " " && !e.repeat) {
       e.preventDefault();
@@ -412,14 +458,14 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (state.stepNo === 2 && build.show === "3d") {
+  if (state.stepNo === STEP.build && build.show === "3d") {
     if (k === " " && !e.repeat) {
       e.preventDefault();
       window.viewer3d && window.viewer3d.space();
     }
     return;
   }
-  if (state.stepNo === 2) {
+  if (state.stepNo === STEP.build) {
     // the build view: B for the background, P to correct the line (pins), hold Space to hide the lines: over a
     // picture (terrain, canopy, point cloud) all of them, in the centre line view the centre line and the side roads
     if (sideDraw.on && !e.repeat && k === "enter") sideDraw.finish();
@@ -443,7 +489,7 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if ((state.stepNo || 1) !== 1) return; // the map's keys belong to step 1
+  if (state.stepNo !== STEP.route) return; // the map's keys belong to Route
   if (k === " ") {
     e.preventDefault();
     if (!peek) {
@@ -594,7 +640,7 @@ function stageColor(o) {
 // the stage's colour in the tree: a swatch, or (one colour per stage) a picker that saves into the file
 function stageSwatch(o) {
   if (view.oneColour) return el("span", { className: "lineicon", style: `background:${stageColor(o)}` });
-  const pick = el("input", { type: "color", className: "stage-colour", value: stageColor(o), title: "The stage's line colour (saved into the KML)" });
+  const pick = el("input", { type: "color", className: "stage-colour", value: stageColor(o), title: "The stage's line colour (saved into the project)" });
   pick.onclick = (e) => e.stopPropagation();
   pick.onchange = async () => {
     try {
@@ -758,7 +804,7 @@ function roadAt(runs, k) {
 })();
 
 // --- file: tree and overview ---
-async function openFile(result) {
+async function openFile(result, keepView = false) {
   if (!result) return;
   const instead = result.opened_instead_of; // a route file whose saved copy is beside it opens as that copy
   setStatus(instead ? `Opening ${result.name}, the saved copy of ${instead}…` : `Opening ${result.name}…`);
@@ -767,16 +813,22 @@ async function openFile(result) {
   state.preview = null;
   $("file").textContent = instead ? `${result.file}  (your saved copy of ${instead})` : result.file;
   $("file").classList.remove("muted");
+  // the project is in OneDrive, or was saved by a newer app
+  const warns = result.warnings || [];
+  $("file-warnings").replaceChildren(...warns.map((w) => el("div", { textContent: `⚠ ${w}` })));
+  $("file-warnings").hidden = !warns.length;
   $("stage-box").hidden = true;
   $("toml-panel").hidden = true;
   state.outlines = (await api("outlines")).stages;
   state.visible = new Set(state.outlines.map((o) => o.label));
   state.matched = {};
-  for (const id of ["save-as", "export-kml", "new-stage", "show-all"]) $(id).disabled = false;
+  $("export-kml").disabled = false;
   updateSave();
   buildTree();
-  showAll();
+  showAll(keepView);
   matchAll();
+  state.fetch = {};
+  refreshFetch();
 }
 
 // every stage matched to OSM roads in the background, one after the other, so the overview shows road shapes
@@ -796,6 +848,7 @@ async function matchAll() {
     }
   }
   if (run === state.matching && !state.stage && $("status").textContent.startsWith("Matching all")) setStatus("");
+  if (run === state.matching && !Object.keys(state.fetch).length) refreshFetch(); // not read while matching
 }
 
 function buildTree() {
@@ -817,7 +870,11 @@ function buildTree() {
     showAll();
     showLocation();
   };
-  root.firstChild.title += " · click to edit the location's name and description";
+  root.firstChild.oncontextmenu = (e) => {
+    e.preventDefault();
+    contextMenu(e, [["New stage (N)", newStage]]);
+  };
+  root.firstChild.title += " · click: every stage on the map, and the location's name and description · right-click: New stage";
   const stages = el("ul");
   for (const o of state.outlines) stages.append(stageNode(o));
   root.append(stages);
@@ -832,13 +889,13 @@ function stageNode(o) {
   const box = el("input", { type: "checkbox", checked: state.visible.has(o.label), title: "Show on the map" });
   const head = el(
     "div",
-    { className: "node stage", title: o.file + (o.exists ? " (exists)" : " (new)") },
+    { className: `node stage${o.deleted ? " deleted" : ""}`, title: o.file + (o.exists ? " (exists)" : " (new)") + (o.deleted ? " · deleted: gone on Save (right-click: Keep stage)" : "") },
     twisty,
     box,
     stageSwatch(o),
     stageName(o),
     el("span", { className: "bstate" }),
-    el("span", { className: "info", textContent: `${o.new ? "new · " : o.edited ? "edited · " : ""}${km(o.length_km)}${o.exists ? " · ✎" : ""}` })
+    el("span", { className: "info", textContent: `${o.deleted ? "deleted · " : o.new ? "new · " : o.edited ? "edited · " : ""}${km(o.length_km)}${o.exists ? " · ✎" : ""}` })
   );
   twisty.onclick = (e) => {
     e.stopPropagation();
@@ -852,6 +909,10 @@ function stageNode(o) {
     drawOverview();
   };
   head.onclick = () => selectStage(o);
+  head.oncontextmenu = (e) => {
+    e.preventDefault();
+    contextMenu(e, [o.deleted ? ["Keep stage", () => keepStage(o)] : ["Delete stage…", () => deleteStage(o)]]);
+  };
   li.append(head);
 
   const kids = el("ul");
@@ -903,6 +964,177 @@ function markSelected() {
   for (const li of $("tree").querySelectorAll("li[data-label]")) {
     li.firstChild.classList.toggle("sel", !!state.stage && li.dataset.label === state.stage.label);
   }
+  updateFetchButtons();
+  renderFetchSteps();
+}
+
+// a small menu at the mouse (right-click): items [text, action]
+function contextMenu(e, items) {
+  document.querySelectorAll(".ctx-menu").forEach((m) => m.remove());
+  const menu = el("div", { className: "ctx-menu" });
+  for (const [text, run] of items) {
+    const b = el("button", { textContent: text });
+    b.onclick = () => {
+      menu.remove();
+      run();
+    };
+    menu.append(b);
+  }
+  menu.style.left = `${e.clientX}px`;
+  menu.style.top = `${e.clientY}px`;
+  document.body.append(menu);
+  setTimeout(() => document.addEventListener("mousedown", (ev) => !menu.contains(ev.target) && menu.remove(), { once: true }));
+}
+
+// --- Fetch (Route): each stage's data, fetched around its line; where its line has none yet ---
+state.fetch = {}; // stage label -> fetch_states() row: {state: none / update / current, missing: [[lon, lat], ...]...}
+const fetchLayer = L.layerGroup().addTo(map);
+let fetchTimer = null;
+function refreshFetchSoon() {
+  clearTimeout(fetchTimer);
+  fetchTimer = setTimeout(refreshFetch, 500);
+}
+async function refreshFetch(tries = 3) {
+  if (!state.file) return;
+  try {
+    state.fetch = (await api("fetch_states")).stages || {};
+  } catch (e) {
+    // e.g. while the project opens and its stages are matched to the roads: tried again, then said
+    if (tries > 1) setTimeout(() => refreshFetch(tries - 1), 1500);
+    else reportError(`What each stage's data covers could not be read: ${e.message}`);
+    return;
+  }
+  updateFetchButtons();
+  drawFetch();
+  markFetch();
+  renderFetchSteps();
+}
+// the selected stage's data steps (Route), live while a fetch runs
+// Route's views: each once the stage has what it is made from (Fetch; the road surface and the Stage IR: Build)
+const VIEW_NEEDS = { terrain: "corridor", canopy: "canopy", pointcloud: "pointcloud", surface: "surface", ir: "stage_ir", "3d": "stage_ir" };
+const VIEW_BUILT = ["surface", "ir", "3d"];
+function updateRouteViews() {
+  const o = state.stage;
+  const f = o && state.fetch[o.label];
+  for (const b of document.querySelectorAll("#route-views button")) {
+    const k = b.dataset.lidar;
+    if (!k) continue;
+    const ok = !!(f && (f.have || []).includes(VIEW_NEEDS[k]));
+    b.disabled = !ok;
+    b.title = b.title.replace(/ \((Fetch|Build) first\)$/, "") + (ok ? "" : VIEW_BUILT.includes(k) ? " (Build first)" : " (Fetch first)");
+    if (!ok && (k === "3d" ? state.route3d : map.hasLayer(lidarLayers[k]))) setRouteView("");
+  }
+}
+function renderFetchSteps() {
+  updateRouteViews();
+  const o = state.stage;
+  if (!o) $("fetch-checks").replaceChildren();
+  const f = o && state.fetch[o.label];
+  if (f && f.error) return $("fetch-steps").replaceChildren(el("li", { className: "error", textContent: f.error }));
+  if (!f || !f.steps) return $("fetch-steps").replaceChildren(el("li", { className: "muted", textContent: o ? "…" : "" }));
+  renderSteps(f.steps, $("fetch-steps"), o.stage_id);
+}
+// the selected stage's checks (Route): the LiDAR suggestion and the stretches to look at, from its last Fetch
+const fetchCursor = L.layerGroup().addTo(map); // the elevation graph's place on the map (Route)
+function hideProfile() {
+  if ($("profile").hidden) return;
+  $("profile").hidden = true;
+  fetchCursor.clearLayers();
+  build.cursor = null;
+  map.invalidateSize();
+}
+async function loadFetchChecks() {
+  const o = state.stage;
+  const box = $("fetch-checks");
+  build.hl.clearLayers();
+  if (!o) {
+    hideProfile();
+    return box.replaceChildren();
+  }
+  try {
+    const v = await api("built_view", o.label, state.opts);
+    if (state.stage !== o || state.stepNo !== STEP.route) return;
+    if (!v.built) {
+      hideProfile();
+      return box.replaceChildren(el("div", { className: "muted", textContent: "Fetch measures the line on the LiDAR: its checks and its elevation (under the map) show then." }));
+    }
+    fetchCursor.clearLayers();
+    build.cursor = null;
+    drawProfile(v, fetchCursor); // the elevation along it, under the map
+    const kids = checkItems(v, false);
+    if (lineNow(v)) kids.unshift(el("div", { className: "muted", textContent: "From the line as it was at the last Fetch: Fetch again for the line now." }));
+    box.replaceChildren(...kids);
+  } catch (e) {
+    box.replaceChildren(el("div", { className: "error", textContent: e.message }));
+  }
+}
+function fetchNeed(label) {
+  const f = state.fetch[label];
+  return f ? f.state : null; // null: not known yet
+}
+function updateFetchButtons() {
+  if (!$("fetch-stage")) return;
+  const running = !!(build.job && build.job.running);
+  const o = state.stage;
+  const code = o ? codeOf(o) || "stage" : "stage";
+  const need = o ? fetchNeed(o.label) : null;
+  $("fetch-stage").textContent = !o ? "Fetch" : need === "current" ? `${code} fetched` : `Fetch ${code}`;
+  $("fetch-stage").disabled = running || !o || need === "current";
+  const any = state.outlines.some((x) => fetchNeed(x.label) !== "current");
+  $("fetch-all").textContent = any ? "Fetch all" : "All fetched";
+  $("fetch-all").disabled = running || !state.outlines.length || !any;
+  // something to fetch: the buttons stand out (orange, as the tree's ◐ and the map's red dashes say)
+  $("fetch-stage").classList.toggle("todo", !$("fetch-stage").disabled);
+  $("fetch-all").classList.toggle("todo", !$("fetch-all").disabled);
+  $("fetch-cancel").hidden = !running;
+}
+// the stretches of the lines with no data yet: red dashes (the rest of each line has its data)
+function drawFetch() {
+  fetchLayer.clearLayers();
+  if (state.stepNo !== STEP.route || !state.file) return;
+  for (const o of state.outlines) {
+    if (!state.visible.has(o.label)) continue;
+    const f = state.fetch[o.label];
+    for (const seg of (f && f.missing) || []) {
+      if (seg.length < 2) continue;
+      L.polyline(seg.map(ll), { color: "#1d2228", weight: 9, opacity: 0.45, interactive: false }).addTo(fetchLayer);
+      L.polyline(seg.map(ll), { color: "#ff5252", weight: 5, opacity: 1, dashArray: "3 7" })
+        .bindTooltip(`${shown(o)}: no data here yet: Fetch gets it`, { sticky: true })
+        .addTo(fetchLayer);
+    }
+  }
+}
+function markFetch() {
+  if (state.stepNo !== STEP.route) return;
+  for (const li of $("tree").querySelectorAll("li[data-label]")) {
+    const span = li.querySelector(".bstate");
+    const s = fetchNeed(li.dataset.label);
+    if (!span) continue;
+    span.textContent = s === "none" ? "○" : s === "update" ? "◐" : "";
+    span.className = `bstate f-${s}`;
+    span.title = { none: "no data fetched yet: Fetch", update: "its data to fetch (again) where the line moved, or something changed: Fetch" }[s] || "";
+  }
+}
+async function startFetch(labels) {
+  if (!labels.length) return;
+  // the fetch reads the project as saved (the stages' route files): edits not saved are saved first
+  if (anyEdits()) {
+    if (!confirm("There are edits not saved. Fetch gets the data for the project as saved.\n\nSave now, then fetch?")) return;
+    await saveFile();
+    if (anyEdits()) return;
+    labels = labels.filter((k) => state.outlines.some((o) => o.label === k));
+    if (!labels.length) return;
+  }
+  try {
+    build.job = await api("fetch", labels, state.opts);
+  } catch (e) {
+    reportError(e.message);
+    return;
+  }
+  setBusy(+1);
+  updateFetchButtons();
+  pollBuild();
+  build.timer = setInterval(pollBuild, 700);
 }
 
 function drawOverview() {
@@ -910,15 +1142,15 @@ function drawOverview() {
   for (const o of state.outlines) {
     if (!state.visible.has(o.label)) continue;
     const selected = state.stage === o;
-    if (selected && (state.stepNo === 2 ? build.view && build.view.built : state.preview)) continue; // drawn in detail
-    const onRoads = state.matched[o.label];
-    const line = L.polyline((onRoads || o.trace).map(ll), {
+    if (selected && (state.stepNo === STEP.build ? build.view && build.view.built : state.preview)) continue; // drawn in detail
+    if (selected && state.lineEdit && state.stepNo !== STEP.build) continue; // being edited: only the line edited shows
+    // the line is the road: drawn as it is (matching to OSM only adds road names and surfaces)
+    const line = L.polyline(o.trace.map(ll), {
       color: stageColor(o),
       weight: selected ? 5 : 4,
-      opacity: state.stage && !selected ? (state.stepNo === 2 ? 0.25 : 0.35) : 0.9,
-      dashArray: onRoads ? null : "6 6",
+      opacity: state.stage && !selected ? (state.stepNo === STEP.build ? 0.25 : 0.35) : 0.9,
     })
-      .bindTooltip(`${shown(o)} · ${km(o.length_km)}${onRoads ? "" : " (as drawn; matching to OSM roads…)"}`, { sticky: true })
+      .bindTooltip(`${shown(o)} · ${km(o.length_km)}`, { sticky: true })
       .on("click", () => !measure.on && !state.edit && !state.lineEdit && !drawing.on && selectStage(o))
       .addTo(layers.overview);
     if (!state.stage) {
@@ -935,12 +1167,14 @@ function drawOverview() {
     }
     line.bringToBack();
   }
+  drawFetch(); // a stage shown or hidden: its stretches with no data too
 }
 
 // edits waiting to be saved: a stage's, or the location's
 function anyEdits() {
-  // edits, or a route file opened that is not the project's own yet: Save makes locations/<location>/<location>.acrmg.kml
-  return state.outlines.some((x) => x.edited) || !!(state.file && (state.file.location_edited || !state.file.saved));
+  // edits, a route file opened that is not the project yet (Save writes it into the project), pacenotes not saved
+  const f = state.file;
+  return state.outlines.some((x) => x.edited) || !!(f && (f.location_edited || !f.saved || (f.pacenotes_unsaved || []).length));
 }
 
 // the location panel: the KML document's name and description
@@ -1004,14 +1238,14 @@ async function applyLocation() {
   }
 }
 
-function showAll() {
-  if (state.stepNo === 2) {
+function showAll(keepView = false) {
+  if (state.stepNo === STEP.build) {
     state.stage = null;
     markSelected();
     showBuildNone();
     drawOverview();
     const all = state.outlines.filter((o) => state.visible.has(o.label)).flatMap((o) => o.trace.map(ll));
-    if (all.length > 1) map.fitBounds(L.latLngBounds(all).pad(0.08));
+    if (all.length > 1 && !keepView) map.fitBounds(L.latLngBounds(all).pad(0.08));
     return;
   }
   $("location-edit").hidden = true;
@@ -1031,14 +1265,14 @@ function showAll() {
   markSelected();
   drawOverview();
   const pts = state.outlines.filter((o) => state.visible.has(o.label)).flatMap((o) => o.trace.map(ll));
-  if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.08));
+  if (pts.length > 1 && !keepView) map.fitBounds(L.latLngBounds(pts).pad(0.08));
 }
 
 // --- one stage ---
 // keepView: the map stays where it is (a step change), else it shows the stage
 async function selectStage(o, keepView = false) {
-  if (state.stepNo === 3) return notes.select(o, keepView);
-  if (state.stepNo === 2) {
+  if (state.stepNo === STEP.notes) return notes.select(o, keepView);
+  if (state.stepNo === STEP.build) {
     state.preview = null;
     build.view = null;
     return build.select(o, keepView);
@@ -1063,6 +1297,7 @@ async function selectStage(o, keepView = false) {
   drawStageMarks();
   if (!keepView) map.fitBounds(L.latLngBounds(o.trace.map(ll)).pad(0.08));
   fillAllLidar();
+  loadFetchChecks();
   await loadPreview();
 }
 
@@ -1154,7 +1389,7 @@ function render(p) {
   })();
   stageMeta([
     ["file", p.file + (state.stage.exists ? " (exists)" : " (new)")],
-    ["route", `${km(p.route_km)} on OSM roads` + (timedKm ? `, timed ${timedKm}` : "")],
+    ["route", km(p.route_km) + (timedKm ? `, timed ${timedKm}` : "")],
     ["roads", p.roads.join(", ") || "no numbered roads"],
   ]);
   $("errors").replaceChildren(...p.errors.map((n) => noteItem("div", n)));
@@ -1303,9 +1538,9 @@ function drawSideRoads(p) {
     L.circleMarker(pts[pts.length - 1], { radius: 3, color: "#1d2228", weight: 1.5, fillColor: SIDE_COLOR, fillOpacity: 1, interactive: false }).addTo(layers.side);
   });
 }
-// the side roads drawn again after a change: on step 1's map, or over step 2's view (its junctions layer)
+// the side roads drawn again after a change: on Route's map, or over Build's view (its junctions layer)
 function redrawSideRoads(p, legend = true) {
-  if (state.stepNo === 2) return redrawJunctions();
+  if (state.stepNo === STEP.build) return redrawJunctions();
   drawSideRoads(p);
   if (legend) drawLegend(p);
 }
@@ -1450,7 +1685,7 @@ function addOsmButton(o) {
       const r = await api("add_missing_side_roads", o.label);
       setStatus(r.added ? `${shown(o)}: ${r.added} side road${r.added > 1 ? "s" : ""} added from OSM (Save writes them)` : `${shown(o)}: no side road missing`);
       if (r.added) {
-        if (before) (state.undo[o.label] = state.undo[o.label] || []).push({ side: JSON.parse(JSON.stringify({ roads: before.roads, zones: before.zones || [] })) });
+        if (before) pushUndo(o, { side: JSON.parse(JSON.stringify({ roads: before.roads, zones: before.zones || [] })) });
         await sideCall("set_side_zones", (before && before.zones) || [], { remember: false });
       }
     } catch (err) {
@@ -1653,7 +1888,7 @@ const sideDraw = {
     if (state.edit) toggleEdit(false);
     if (state.lineEdit) toggleLine(false);
     if (measure.on) measure.toggle();
-    if (state.stepNo === 2 && typeof build !== "undefined" && build.pinEdit) togglePins(false);
+    if (state.stepNo === STEP.build && typeof build !== "undefined" && build.pinEdit) togglePins(false);
     this.on = true;
     this.pts = [];
     this.layer.addTo(map);
@@ -1751,7 +1986,7 @@ function rememberSide() {
     sr = state.preview && state.preview.side_roads;
   if (!o || !sr) return;
   const copy = JSON.parse(JSON.stringify({ roads: sr.roads, zones: sr.zones || [] }));
-  (state.undo[o.label] = state.undo[o.label] || []).push({ side: copy });
+  pushUndo(o, { side: copy });
 }
 async function restoreSide(o, side) {
   if (state.stage !== o) return;
@@ -1981,25 +2216,53 @@ async function editMarks(change) {
   const before = o.marks.map((m) => ({ name: m.name, lat: m.lat, lon: m.lon }));
   const ms = before.map((m) => ({ ...m }));
   change(ms);
-  (state.undo[o.label] = state.undo[o.label] || []).push({ marks: before });
+  pushUndo(o, { marks: before });
   await commitMarks(o, ms);
 }
 
+// an edit kept for Ctrl+Z (what was there before it); a new edit ends what Ctrl+Y could redo
+function pushUndo(o, entry) {
+  (state.undo[o.label] = state.undo[o.label] || []).push(entry);
+  state.redo[o.label] = [];
+}
+// the stage as it is now, in the kind of an undo entry (to go back to it: Ctrl+Y after Ctrl+Z, or the other way)
+function nowLike(o, entry) {
+  if (entry.side) {
+    const sr = state.preview && state.preview.side_roads;
+    return sr ? { side: JSON.parse(JSON.stringify({ roads: sr.roads, zones: sr.zones || [] })) } : null;
+  }
+  if (entry.line) return { line: o.trace.map((c) => [...c]) };
+  return { marks: o.marks.map((m) => ({ name: m.name, lat: m.lat, lon: m.lon })) };
+}
+async function applyEntry(o, entry) {
+  if (entry.side) await restoreSide(o, entry.side);
+  else if (entry.line) await commitLine(o, entry.line);
+  else await commitMarks(o, entry.marks);
+}
 async function undoEdit() {
   const o = state.stage;
   const stack = o && state.undo[o.label];
   if (!stack || !stack.length) return;
   const last = stack.pop();
-  if (last.side) await restoreSide(o, last.side);
-  else if (last.line) await commitLine(o, last.line);
-  else await commitMarks(o, last.marks);
+  const now = nowLike(o, last);
+  if (now) (state.redo[o.label] = state.redo[o.label] || []).push(now);
+  await applyEntry(o, last);
+}
+async function redoEdit() {
+  const o = state.stage;
+  const stack = o && state.redo[o.label];
+  if (!stack || !stack.length) return setStatus("Nothing to redo");
+  const next = stack.pop();
+  const now = nowLike(o, next);
+  if (now) (state.undo[o.label] = state.undo[o.label] || []).push(now);
+  await applyEntry(o, next);
 }
 
 async function commitMarks(o, ms) {
   try {
     await api("set_marks", o.label, ms);
     await refreshOutline(o);
-    if (state.stepNo === 2) {
+    if (state.stepNo === STEP.build) {
       // an undo in the build view: judge the start again there
       state.preview = null;
       await refreshStates();
@@ -2015,6 +2278,7 @@ async function commitMarks(o, ms) {
 
 async function refreshOutline(o) {
   Object.assign(o, await api("outline", o.label));
+  refreshFetchSoon(); // the line may have left its data
   const old = $("tree").querySelector(`li[data-label="${CSS.escape(o.label)}"]`);
   if (old) {
     const open = !old.classList.contains("collapsed");
@@ -2029,6 +2293,38 @@ async function refreshOutline(o) {
   updateSave();
   $("revert").hidden = !o.edited;
   $("revert").textContent = o.new ? "Remove stage" : "Revert";
+}
+
+// Delete stage (right-click in the tree): a new one at once; one in the project is struck through until Save, which
+// puts its folder into the recycle bin
+async function deleteStage(o) {
+  const what = o.new
+    ? `Remove the new stage ${shown(o)}? It is not saved yet.`
+    : `Delete ${shown(o)}?
+
+On Save its folder goes into the recycle bin, whole: its route, stage file, pacenotes, the data fetched and its Stage IRs (restored from there, it is back when the project opens again). Until then it is struck through, and right-click, Keep stage, takes it back.
+
+A folder larger than the recycle bin may be deleted outright by the system. A stage installed in the game stays there: remove it there.`;
+  if (!confirm(what)) return;
+  try {
+    const r = await api("delete_stage", o.label);
+    state.file = r.file;
+    if (o.new) return await reloadStages(null);
+    await refreshOutline(o);
+    setStatus(`${shown(o)} deleted: Save removes it (right-click it: Keep stage)`);
+  } catch (e) {
+    reportError(e.message);
+  }
+}
+async function keepStage(o) {
+  try {
+    const r = await api("keep_stage", o.label);
+    state.file = r.file;
+    await refreshOutline(o);
+    setStatus("");
+  } catch (e) {
+    reportError(e.message);
+  }
 }
 
 async function revertStage() {
@@ -2047,6 +2343,7 @@ async function revertStage() {
   if (!o || !confirm(`Forget the edits of ${shown(o)} and use the file's placemarks again?`)) return;
   await api("revert", o.label);
   state.undo[o.label] = [];
+  state.redo[o.label] = [];
   await refreshOutline(o);
   drawStageMarks();
   drawLineHandles();
@@ -2057,11 +2354,19 @@ async function revertStage() {
 async function afterSave(r, what) {
   const id = state.stage && state.stage.stage_id; // found again by its stage id (its folder may be saved as "SS1")
   const view = { center: map.getCenter(), zoom: map.getZoom() }; // the map stays where it was
-  await openFile(r.file);
+  // Build's line refining goes on after the save, with its undo (the line saved is the line refined)
+  const refining = state.stepNo === STEP.build && build.vertsKey ? { pinEdit: build.pinEdit, verts: build.verts, base: build.base, undo: build.undo, redo: build.redo, key: build.vertsKey } : null;
+  await openFile(r.file, true);
   const o = id && state.outlines.find((x) => x.stage_id === id);
-  if (o) await selectStage(o);
+  if (o) await selectStage(o, true); // keep the view: a save changes nothing on the map
+  if (refining && o && o.label === refining.key && state.stepNo === STEP.build) {
+    if (refining.pinEdit) togglePins(true);
+    Object.assign(build, { verts: refining.verts, base: refining.base, undo: refining.undo, redo: refining.redo, vertsKey: refining.key });
+    drawPins(build.view);
+  }
   map.setView(view.center, view.zoom, { animate: false });
-  setStatus(`${what} ${r.path}` + (r.from ? " (the file opened stays as it was; the app now works on this copy)" : ""));
+  const notesSaved = (r.pacenotes || []).length ? ` · pacenotes of ${r.pacenotes.join(", ")} saved (Build puts them in the Stage IR)` : "";
+  setStatus(`${what} ${r.path || state.file.project || ""}` + (r.from ? " (the file opened stays as it was; the app now works on the project)" : "") + notesSaved);
 }
 
 async function saveFile() {
@@ -2074,7 +2379,7 @@ async function saveFile() {
       // the location or a stage was renamed: its folder or files, stage ids, data and Stage IR ids move
       const m = r.confirm_move;
       const ids = m.stages.map(([a, b]) => `  ${a} → ${b}`).join("\n");
-      const where = m.from !== m.to ? `The location's name changed, so it moves: locations/${m.from} → locations/${m.to}` : "A stage's name changed, so its files move.";
+      const where = m.from !== m.to ? `The location's name changed, so it moves: ${m.from} → ${m.to}` : "A stage's name changed, so its files move.";
       if (!confirm(`${where}${ids ? `
 
 Stage ids (and their data, Stage IR ids):
@@ -2093,16 +2398,6 @@ Replace it with these edits? (Cancel: keep it; Save as… writes elsewhere)`)) r
       r = await api("save", true, true);
     }
     await afterSave(r, "Saved");
-  } catch (e) {
-    reportError(e.message);
-  }
-}
-
-async function saveAs() {
-  if (!state.file || !(await applyLocation())) return;
-  try {
-    const r = await api("save_as");
-    if (r) await afterSave(r, "Saved as");
   } catch (e) {
     reportError(e.message);
   }
@@ -2133,55 +2428,97 @@ function toggleLine(on) {
   if (want && state.edit) toggleEdit(false);
   if (want && measure.on) measure.finish();
   state.lineEdit = want;
+  extendFrom = null;
   map.getContainer().classList.toggle("line-editing", want);
+  // the stage's line as it was drawn (by surface) is hidden while it is edited, as in Build: only the line edited shows
+  if (want) map.removeLayer(layers.route);
+  else if (routeOn.value) layers.route.addTo(map);
+  drawOverview(); // and its overview line (drawn until it is matched to the roads)
   updateTools();
   drawLineHandles();
   setStatus(
     want
-      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · click the map to extend the line from its nearer end (${drawing.follow ? "along the roads" : "straight"}, F) · Ctrl+Z undo · L done`
+      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, double-click one to round the line through it, drag a faint middle point to add one, right-click a point to delete it · to extend it: click its start or end (the larger points), then Shift+click the map (${drawing.follow ? "along the roads" : "straight"}, F; ${fmtM(EXTEND_MAX_M)} at a time) · Ctrl+Z undo · L done`
       : ""
   );
 }
 
+// the line's vertices as Build shows them (build.js): few where it is straight, more in bends; moved ones are joined
+// by a smooth curve, the line between untouched ones stays as it was. Each change is one edit (Ctrl+Z). The vertices
+// stay while the line is what they made (as in Build); the line changed otherwise (undo, extended, rounded, another
+// stage), they are taken from it again.
+const lineVerts = { label: null, base: null, verts: null, line: null };
+const sameLine = (a, b) => a && b && a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 2e-7 && Math.abs(p[1] - b[i][1]) < 2e-7);
 function drawLineHandles() {
   lineLayer.clearLayers();
   const o = state.stage;
   if (!state.lineEdit || !o) return;
-  const pts = o.trace.map(ll);
-  const poly = L.polyline(pts, { pane: "lineEdit", color: "#d93025", weight: 3, dashArray: "6 5", interactive: false }).addTo(lineLayer);
+  if (lineVerts.label !== o.label || !sameLine(lineVerts.line, o.trace)) {
+    const b = o.trace.map((c) => [...c]);
+    Object.assign(lineVerts, { label: o.label, base: b, verts: editVertices(b), line: b });
+  }
+  const { base, verts } = lineVerts;
+  const lineFrom = (vs) => lineOf(vs, base).map(([lon, lat]) => [lat, lon]);
+  // the line now (the vertices kept may have made it from `base`, the line when editing started)
+  const poly = L.polyline(o.trace.map(ll), { pane: "lineEdit", color: "#d93025", weight: 3, dashArray: "6 5", interactive: false }).addTo(lineLayer);
   const vIcon = L.divIcon({ className: "", html: '<div class="vtx"></div>', iconSize: [12, 12], iconAnchor: [6, 6] });
+  // the line's start and end: larger, and a click (not a drag) chooses one to extend from
+  const endIcon = (sel) => L.divIcon({ className: "", html: `<div class="vtx end${sel ? " sel" : ""}"></div>`, iconSize: [18, 18], iconAnchor: [9, 9] });
   const mIcon = L.divIcon({ className: "", html: '<div class="mid"></div>', iconSize: [10, 10], iconAnchor: [5, 5] });
-  pts.forEach((p, i) => {
-    const v = L.marker(p, { icon: vIcon, draggable: true, zIndexOffset: 2000, title: "drag to move · right-click to delete" });
-    v.on("drag", (e) => {
-      const ls = pts.slice();
-      ls[i] = e.latlng;
-      poly.setLatLngs(ls);
-    });
-    v.on("dragend", () => {
-      const q = v.getLatLng();
-      commitLineEdit((c) => (c[i] = [q.lng, q.lat]));
-    });
+  // the vertices after a change: the line (a curve through the moved ones) on the map while dragging, then committed
+  const changed = (change) => {
+    const vs = verts.map((p) => ({ ...p }));
+    change(vs);
+    return vs;
+  };
+  const commit = (change) => {
+    const vs = changed(change);
+    const line = lineOf(vs, base);
+    Object.assign(lineVerts, { verts: vs, line }); // kept: the next draw finds the line they made
+    return commitLineEdit((c) => c.splice(0, c.length, ...line));
+  };
+  const moveTo = (i, q) => (vs) => Object.assign(vs[i], { lat: q.lat, lon: q.lng, touched: true });
+  const insertAt = (i, q) => (vs) => vs.splice(i + 1, 0, { lat: q.lat, lon: q.lng, touched: true });
+  verts.forEach((p, i) => {
+    const end = i === 0 ? "start" : i === verts.length - 1 ? "end" : null;
+    const v = end
+      ? L.marker([p.lat, p.lon], { icon: endIcon(extendFrom === end), draggable: true, zIndexOffset: 2100, title: `the line's ${end}: click to extend it from here (then Shift+click the map) · drag to move · right-click to delete` })
+      : L.marker([p.lat, p.lon], { icon: vIcon, draggable: true, zIndexOffset: 2000, title: "drag to move · double-click to round the line through it · right-click to delete" });
+    if (end)
+      v.on("click", () => {
+        extendFrom = extendFrom === end ? null : end; // a second click lets go of it
+        drawLineHandles();
+        setStatus(extendFrom ? `Extending ${shown(o)} from its ${end}: Shift+click the map, within ${fmtM(EXTEND_MAX_M)} · click the point again to stop` : "");
+      });
+    v.on("drag", (e) => poly.setLatLngs(lineFrom(changed(moveTo(i, e.latlng)))));
+    if (!end)
+      v.on("dblclick", (e) => {
+        L.DomEvent.stop(e.originalEvent); // not the map's zoom
+        if (!p.touched) commit((vs) => (vs[i].touched = true)); // where it is: the line rounded through it
+      });
+    v.on("dragend", () => commit(moveTo(i, v.getLatLng())));
     v.on("contextmenu", (e) => {
       L.DomEvent.preventDefault(e.originalEvent);
-      if (pts.length > 2) commitLineEdit((c) => c.splice(i, 1));
+      if (verts.length > 2)
+        commit((vs) => {
+          vs.splice(i, 1);
+          if (vs[i - 1]) vs[i - 1].touched = true;
+          if (vs[i]) vs[i].touched = true;
+        });
     });
     v.addTo(lineLayer);
   });
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const a = pts[i],
-      b = pts[i + 1];
-    const m = L.marker([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], {
+  for (let i = 0; i + 1 < verts.length; i++) {
+    const a = verts[i],
+      b = verts[i + 1];
+    const m = L.marker([(a.lat + b.lat) / 2, (a.lon + b.lon) / 2], {
       icon: mIcon,
       draggable: true,
       zIndexOffset: 1500,
       title: "drag to add a point",
     });
-    m.on("drag", (e) => poly.setLatLngs([...pts.slice(0, i + 1), e.latlng, ...pts.slice(i + 1)]));
-    m.on("dragend", () => {
-      const q = m.getLatLng();
-      commitLineEdit((c) => c.splice(i + 1, 0, [q.lng, q.lat]));
-    });
+    m.on("drag", (e) => poly.setLatLngs(lineFrom(changed(insertAt(i, e.latlng)))));
+    m.on("dragend", () => commit(insertAt(i, m.getLatLng())));
     m.addTo(lineLayer);
   }
 }
@@ -2191,7 +2528,7 @@ async function commitLineEdit(change) {
   const before = o.trace.map((c) => [...c]);
   const coords = before.map((c) => [...c]);
   change(coords);
-  (state.undo[o.label] = state.undo[o.label] || []).push({ line: before });
+  pushUndo(o, { line: before });
   await commitLine(o, coords);
 }
 
@@ -2465,23 +2802,42 @@ map.on("mousemove", (e) => {
 });
 map.on("click", (e) => drawing.on && drawing.add(e.latlng));
 
-// extending a stage's line: while its line is edited, a click on the map adds a leg from the nearer end to there
+// extending a stage's line: while its line is edited, its start or end chosen (a click on it), a Shift+click on the map
+// adds a leg from that end to there. Both asked for: a plain click (to pan, or to let go of something) added
+// kilometres of road unnoticed, to whichever end was nearer. A leg is
+// EXTEND_MAX_M at most (along the roads; a click farther than that in a straight line is refused before any download):
+// a longer stretch is extended in steps
+const EXTEND_MAX_M = 1000;
 let extending = false;
+let extendFrom = null; // "start" or "end": the end of the line chosen to extend from (a click on it)
 map.on("click", async (e) => {
   if (!state.lineEdit || drawing.on || measure.on || extending || !state.stage) return;
   const o = state.stage;
   // a click right by the line was meant for it (a handle), not for extending
   const at = map.latLngToContainerPoint(e.latlng);
   if (o.trace.some((c) => map.latLngToContainerPoint(ll(c)).distanceTo(at) < 30)) return;
+  if (!extendFrom || !e.originalEvent.shiftKey) {
+    setStatus(
+      extendFrom
+        ? `Shift+click the map to extend ${shown(o)} from its ${extendFrom}`
+        : `To extend ${shown(o)}: click its start or end (the larger points), then Shift+click the map`
+    );
+    return;
+  }
   const first = o.trace[0],
     last = o.trace[o.trace.length - 1];
-  const atEnd = map.distance(e.latlng, ll(last)) <= map.distance(e.latlng, ll(first));
+  const atEnd = extendFrom === "end";
   const p = [e.latlng.lng, e.latlng.lat];
+  const tooFar = (m) => setStatus(`Too far to extend in one go (${fmtM(m)}): Shift+click within ${fmtM(EXTEND_MAX_M)} of the line's ${atEnd ? "end" : "start"}, and again from there`);
+  const straight = map.distance(e.latlng, ll(atEnd ? last : first));
+  if (straight > EXTEND_MAX_M) return tooFar(straight);
   extending = true;
   setStatus(`Extending ${shown(o)} ${atEnd ? "at its end" : "at its start"}… (a new area downloads its roads first)`);
   try {
     const r = atEnd ? await api("draw_leg", last, p, drawing.follow) : await api("draw_leg", p, first, drawing.follow);
     const leg = r.coords;
+    const along = leg.slice(1).reduce((s, q, i) => s + map.distance(ll(leg[i]), ll(q)), 0);
+    if (along > EXTEND_MAX_M) return tooFar(along); // the roads go round: longer than the click looks
     await commitLineEdit((c) => {
       if (atEnd) c.push(...leg.filter((q, i) => !(i === 0 && q[0] === last[0] && q[1] === last[1])));
       else c.unshift(...leg.filter((q, i) => !(i === leg.length - 1 && q[0] === first[0] && q[1] === first[1])));
@@ -2515,12 +2871,15 @@ function newStage() {
   if (!state.file || drawing.on) return;
   const name = (prompt("Stage code of the new stage (e.g. SS3):", nextStageName().trim()) || "").trim();
   if (!name) return;
-  const place = (prompt(`Place of ${name}, its menu name (e.g. Fridefont; can be left empty):`, "") || "").trim();
+  const asked = prompt(`Place of ${name}, its menu name (e.g. Fridefont; can be left empty):`, "");
+  if (asked === null) return; // Esc / Cancel: no new stage (OK on an empty box leaves the place empty)
+  const place = asked.trim();
   if (state.outlines.some((o) => shown(o).toLowerCase() === name.toLowerCase())) {
     reportError(`another stage is called ${name}`);
     return;
   }
   showAll();
+  if (!routeOn.value) setRoute(true); // the lines hidden (R): the new one would not show once drawn
   drawing.start(name);
   drawing.place = place;
 }
@@ -2537,40 +2896,143 @@ async function reloadStages(select) {
   matchAll();
 }
 
-// --- steps: 1 Route, 2 Build, 3 Pacenotes, 4 Menu, 5 Install; the stage tree stays, the toolbar and the main view
+// --- steps: 1 Route, 2 Pacenotes, 3 Menu, 4 Build, 5 Install (STEP); the stage tree stays, the toolbar and the main view
 // change ---
 function setStep(n) {
-  if (n !== 1) {
+  if (n !== STEP.route) {
     if (drawing.on) drawing.cancel();
     if (drawing.on) return; // kept: the user did not want to throw the line away
     if (state.edit) toggleEdit(false);
     if (state.lineEdit) toggleLine(false);
     if (measure.on) measure.finish();
   }
-  const before = state.stepNo || 1;
+  const before = state.stepNo;
   if (before === n) return;
-  if (before === 2) build.leave();
-  if (before === 3) notes.leave();
+  if (before === STEP.route && state.route3d) set3d(false); // Route's 3D view stays chosen for when it comes back
+  if (before === STEP.route) hideProfile(); // Build draws its own
+  if (before === STEP.build) build.leave();
+  if (before === STEP.notes) notes.leave();
   state.stepNo = n;
   for (const b of document.querySelectorAll("#steps .step")) b.classList.toggle("on", +b.dataset.step === n);
   for (const el of document.querySelectorAll("header .toolbar")) el.hidden = +el.dataset.step !== n;
+  drawFetch(); // Route only
+  markFetch();
   for (const el of document.querySelectorAll("#step-pane .step-card")) el.hidden = +el.dataset.step !== n;
-  const onMap = n === 1 || n === 2 || n === 3;
+  const onMap = n === STEP.route || n === STEP.build || n === STEP.notes;
   $("step-pane").hidden = onMap;
   for (const id of ["map", "legend"]) $(id).style.visibility = onMap ? "" : "hidden";
-  if (n === 2) build.enter();
-  if (n === 3) notes.enter();
-  updateTools(); // L means the route line in step 1, the centre line in step 2
-  if (n === 1) {
+  if (n === STEP.build) build.enter();
+  if (n === STEP.notes) notes.enter();
+  updateTools(); // L edits the line in Route, refines it in Build
+  if (n === STEP.route) {
+    if (state.route3d) set3d(true);
     map.invalidateSize();
     if (state.routeStale) {
       // back to the route after the build view: the selected stage's preview again, or the overview
       state.routeStale = false;
       build.view = null;
-      if (state.stage) selectStage(state.stage, true); // the map stays where it was in step 2
+      if (state.stage) selectStage(state.stage, true); // the map stays where it was in Build
       else showAll();
     }
   }
+}
+
+// --- projects: New project, Import, Settings (the projects folder) ---
+// another project replaces the one open: its unsaved edits would be lost, asked first
+function leaveOk() {
+  return !state.file || !anyEdits() || confirm(`${state.file.location.name || state.file.location.id} has edits not saved yet: they are lost. Go on?`);
+}
+function wireProjects() {
+  const np = $("new-project-dialog");
+  const showFolder = async () => {
+    const s = await api("settings");
+    $("np-folder").textContent = `In ${s.projects_dir}`;
+  };
+  let importing = null; // the route file being imported (the dialog then names its project)
+  const showDialog = async (imp) => {
+    importing = imp;
+    $("np-title").textContent = imp ? "Import as a new project" : "New project";
+    $("np-from").textContent = imp ? `From ${imp.file}: ${imp.stages} stage line${imp.stages === 1 ? "" : "s"}. The file is left as it is.` : "";
+    $("np-from").hidden = !imp;
+    $("np-name").value = imp ? imp.name : "";
+    if (imp && imp.country) $("np-country").value = imp.country;
+    $("np-error").textContent = imp && imp.exists ? "A project of this name is there already: give it another name" : "";
+    $("np-error").hidden = !(imp && imp.exists);
+    await showFolder();
+    if (!np.open) np.showModal();
+    $("np-name").focus();
+  };
+  $("new-project").onclick = async () => {
+    if (leaveOk()) await showDialog(null);
+  };
+  $("np-file").onclick = async () => {
+    try {
+      const imp = await api("choose_import");
+      if (imp) await showDialog(imp);
+    } catch (err) {
+      $("np-error").textContent = err.message;
+      $("np-error").hidden = false;
+    }
+  };
+  $("np-make").onclick = async (e) => {
+    e.preventDefault(); // the dialog stays open on an error
+    if (!$("np-name").reportValidity() || !$("np-country").reportValidity()) return;
+    try {
+      const name = $("np-name").value;
+      const r = importing ? await api("import_route", importing.path, name, $("np-country").value) : await api("new_project", name, $("np-country").value);
+      np.close();
+      await openFile(r);
+      if (!importing) setStatus(`New project ${r.location.name || r.location.id}: draw its first stage: right-click the location, New stage (or N)`);
+    } catch (err) {
+      $("np-error").textContent = err.message;
+      $("np-error").hidden = false;
+    }
+  };
+  const sd = $("settings-dialog");
+  const showSettings = (s) => {
+    $("st-projects-dir").textContent = s.projects_dir;
+    $("st-default").disabled = s.projects_dir === s.default_projects_dir;
+    $("st-warning").textContent = s.warning ? `⚠ ${s.warning}` : "";
+    $("st-warning").hidden = !s.warning;
+  };
+  $("settings").onclick = async () => {
+    showSettings(await api("settings"));
+    sd.showModal();
+  };
+  // the projects in the old folder go with it: move or copy, asked
+  const askMove = (a) =>
+    new Promise((done) => {
+      const md = $("move-dialog");
+      const n = a.projects.length;
+      const gb = a.bytes / 1e9;
+      const size = gb >= 0.1 ? `${gb.toFixed(1)} GB` : `${Math.max(1, Math.round(a.bytes / 1e6))} MB`;
+      const slow = a.same_drive ? "" : " Another drive: a copy, it can take minutes.";
+      $("mv-what").textContent = `${n} project${n > 1 ? "s" : ""} (${a.projects.join(", ")}; ${size}) to ${a.folder}.${slow}`;
+      md.returnValue = "cancel";
+      md.addEventListener("close", () => done(md.returnValue), { once: true });
+      md.showModal();
+    });
+  const change = (call, ...args) => async () => {
+    try {
+      let s = await api(call, ...args);
+      if (s && s.ask) {
+        const mode = await askMove(s.ask);
+        if (mode !== "move" && mode !== "copy") return;
+        setStatus(`${mode === "move" ? "Moving" : "Copying"} the projects to ${s.ask.folder}…`);
+        s = await api("set_projects_dir", s.ask.folder, mode);
+        setStatus(`Projects ${mode === "move" ? "moved" : "copied"} to ${s.projects_dir}${s.notes.length ? ` (${s.notes.join("; ")})` : ""}`);
+      }
+      if (s) showSettings(s);
+      if (s && s.file) await openFile(s.file); // the project open went too
+    } catch (err) {
+      setStatus("");
+      $("st-warning").textContent = err.message;
+      $("st-warning").hidden = false;
+    }
+  };
+  $("st-change").onclick = change("choose_projects_dir");
+  $("st-default").onclick = change("set_projects_dir", null);
+  for (const d of [np, sd, $("move-dialog")]) d.addEventListener("click", (e) => e.target === d && d.close()); // the dimmed backdrop
 }
 
 // --- wiring ---
@@ -2582,13 +3044,17 @@ window.addEventListener("pywebviewready", async () => {
     if (state.stage) loadPreview();
   };
   $("open").onclick = async () => {
+    if (!leaveOk()) return;
     try {
       await openFile(await api("choose_file"));
     } catch (e) {
       reportError(e.message);
     }
   };
-  $("show-all").onclick = showAll;
+  $("fetch-stage").onclick = () => state.stage && startFetch([state.stage.label]);
+  $("fetch-all").onclick = () => startFetch(state.outlines.filter((o) => fetchNeed(o.label) !== "current").map((o) => o.label));
+  $("fetch-cancel").onclick = () => api("build_cancel");
+  wireProjects();
   for (const b of document.querySelectorAll("#steps .step")) b.onclick = () => setStep(+b.dataset.step);
   // the app's name, version, links and the About box
   const app = state.info.app || {};
@@ -2633,8 +3099,6 @@ window.addEventListener("pywebviewready", async () => {
     recolour();
   };
   $("save").onclick = saveFile;
-  $("save-as").onclick = saveAs;
-  $("new-stage").onclick = newStage;
   $("loc-apply").onclick = applyAndSave;
   for (const id of ["loc-name", "loc-desc", "author-name", "author-email", "author-url"]) {
     $(id).onchange = applyLocation; // when the field is left

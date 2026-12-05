@@ -6,9 +6,9 @@
 
 공개 지리 데이터(항공 LiDAR 지형과 OpenStreetMap 도로)로 **Assetto Corsa Rally**용 랠리 스테이지를 만드는 도구입니다.
 
-[![앱 3단계: 지도에서 스테이지를 따라 코드라이버 콜을 재생하는 화면, 오른쪽에 다음 콜 카드, 아래에 고도](docs/media/app-step3-play.jpg)](docs/media/app-step3-play.jpg)
+[![앱 Pacenotes 단계: 지도에서 스테이지를 따라 코드라이버 콜을 재생하는 화면, 오른쪽에 다음 콜 카드, 아래에 고도](docs/media/app-step3-play.jpg)](docs/media/app-step3-play.jpg)
 
-*앱 3단계: La Fauge 예제의 SS2를 따라 코드라이버 콜을 재생하는 화면. 다음 콜은 카드로, 아래는 고도 그래프.
+*앱 Pacenotes 단계: La Fauge 예제의 SS2를 따라 코드라이버 콜을 재생하는 화면. 다음 콜은 카드로, 아래는 고도 그래프.
 지도 © OpenStreetMap contributors. 더 보기: [Screenshots](https://github.com/icq4ever/ACRMapGenerator/wiki/Screenshots).*
 
 ```
@@ -33,6 +33,8 @@
 ## 준비물
 
 - [uv](https://docs.astral.sh/uv/): 처음 실행할 때 Python 3.12와 필요한 패키지를 설치합니다.
+- 앱은 Windows와 Linux에서 돌아갑니다(Linux에서는 `--extra gui`가 Qt WebEngine을 설치합니다. Drive의 코드라이버
+  음성용 Piper도 함께 설치합니다. 목소리는 `uv run --extra gui acr-map-generator tts-voice`로 받습니다).
 - ACR로 빌드하려면(빌더): Windows, 본인이 가진 Assetto Corsa Rally, [.NET 10 SDK](https://dotnet.microsoft.com/),
   [PowerShell 7](https://github.com/PowerShell/PowerShell), [Rust](https://rustup.rs/)(retoc과 매핑 도구용), git.
   빌더의 작업 폴더는 게임과 같은 드라이브에 있어야 합니다(아래 참고).
@@ -41,51 +43,59 @@
 
 ```
 uv run acr-map-generator import-route --all rally.kml   # KML/KMZ/GPX/GeoJSON 경로 파일로 스테이지 파일 만들기
-#   또는 예제를 locations/에 복사 (examples/README.md), 또는: new <id> (템플릿으로 스테이지 파일 만들기)
+#   또는 예제를 프로젝트 폴더에 복사 (examples/README.md), 또는: new <id> (템플릿으로 스테이지 파일 만들기)
 uv run acr-map-generator list                     # 전체 스테이지, id는 <로케이션>_<스테이지> (예: rally_ss1)
 uv run acr-map-generator validate rally_ss1       # 스테이지 파일 검사 (TODO가 있으면 채우기: docs/stage-format.md)
 uv run acr-map-generator build rally_ss1          # 데이터를 받고 모든 단계 실행
 uv run acr-map-generator status rally_ss1         # 무엇이 만들어졌고 무엇이 오래됐는지
 ```
 
-내 스테이지는 `locations/`에 둡니다(로케이션마다 폴더 하나, 스테이지마다 파일 하나. git에서 제외되어 내 것으로
-남습니다): [locations/README.md](locations/README.md).
+내 스테이지는 프로젝트 폴더(기본: 내 사용자 폴더의 `ACR Map Generator`)에 로케이션마다 프로젝트 하나로 둡니다.
+소스 폴더 밖이라 내 것으로 남습니다: [docs/projects.md](docs/projects.md).
 
 ### 앱
 
-명령줄 대신 창으로 쓸 수도 있습니다(개발 중): `uv run --extra gui acr-map-generator-gui [rally.kml]`.
-경로 파일 하나의 모든 스테이지를 세 단계로 다룹니다(써 보려면 프랑스의 세 스테이지가 든 `examples/la_fauge/la_fauge.kml`,
-[examples/](examples/README.md) 참고).
+명령줄 대신 창으로 쓸 수도 있습니다(개발 중): `uv run --extra gui acr-map-generator-gui [프로젝트]`.
+프로젝트 하나, 곧 로케이션 하나의 모든 스테이지를 다섯 단계로 다룹니다(써 보려면 프랑스의 세 스테이지가 든 프로젝트
+`examples/la_fauge/`, [examples/](examples/README.md) 참고).
 
-1. **경로.** 경로 파일(KML, KMZ, GPX, GeoJSON)을 폴더 트리와 스테이지 지도로 열거나, 지도에 스테이지를 그립니다
-   (클릭한 점을 도로를 따라 잇습니다). OpenStreetMap이나 IGN 항공사진 위에서 출발, 구간, 도착, 정지 지점과 노면
-   변화, 사이드로드를 정합니다. 연 파일은 읽기만 하고, Save는 스테이지 파일과 같은 폴더에
-   `locations/<로케이션>/<로케이션>.acrmg.kml`로 저장합니다. 원본을 다시 열면 이 저장본이 열립니다. Export KML은
-   공유용 지도(스테이지마다 중심선과 출발, 도착, 정지 지점만)를 씁니다.
-2. **빌드.** 스테이지 파일을 쓰고 스테이지별로 진행 상황을 보며 빌드합니다. Update는 낡은 단계만 다시 돌립니다.
-   LiDAR 지형, 포인트클라우드, 식생 높이, 노면, Stage IR을 지도에서 보고, 3D 보기와 고도 그래프도 있습니다. 그 위에서
-   중심선을 손으로 고치고 노면 태그를 옮길 수 있습니다.
-3. **페이스노트.** 중심선에서 계산한 콜을 지도와 고도 타임라인에서 봅니다. 콜을 바꾸고, 더하고, 지우고, 사람만 아는
-   말(caution, jump, over crest)을 붙이거나 말만 있는 콜을 넣을 수 있습니다. 이름을 붙여 저장하면 다음 Update 때
-   Stage IR에 들어갑니다.
+1. **경로.** 새 프로젝트를 빈 것으로 만들거나(로케이션을 우클릭해 New stage로 지도에 그립니다. 클릭한 점을 도로를
+   따라 잇습니다) 경로 파일(KML, KMZ, GPX, GeoJSON)에서 만들거나, 프로젝트를 엽니다. OpenStreetMap이나 IGN 항공사진 위에서 출발,
+   구간, 도착, 정지 지점과 노면 변화, 사이드로드를 정합니다. Save(Ctrl+S)는 스테이지마다 경로를 프로젝트에
+   저장하고(`<스테이지>/<스테이지>.route.geojson`), Pacenotes 단계에서 고친 콜도 같이 저장합니다. 프로젝트를 만든 경로 파일은
+   읽기만 합니다. Fetch는 스테이지마다 선 주변의 데이터(지형, OSM 도로, 나무 높이, 포인트클라우드, 항공사진)를 받고, 그
+   위에서 선을 잽니다: LiDAR 제안과 확인할 구간이 목록으로 나오고, LiDAR 보기가 지도에 켜집니다. 데이터는 아직 없거나
+   선이 10 m 넘게 옮겨진 곳만 받습니다(지도에 빨간 점선). 그 위에서 선을 다듬습니다(L): 손으로 옮긴 점은 부드러운
+   곡선으로 이어집니다. Export KML은 로케이션의 모든
+   스테이지(선과 지점, 사이드로드 제외)를 KML 하나로 씁니다(Google Earth, My Maps로 공유). 그 파일로 새 프로젝트를 만들면
+   다시 프로젝트가 됩니다.
+2. **페이스노트.** (Fetch로 잰) 중심선에서 계산한 콜을 지도와 고도 타임라인에서 봅니다. 콜을 바꾸고, 더하고, 지우고,
+   사람만 아는 말(caution, jump, over crest)을 붙이거나 말만 있는 콜을 넣을 수 있습니다. 이름을 붙여 저장하면 Build 때
+   Stage IR에 들어갑니다. 3D와 Drive는 Stage IR이 없거나 선이 바뀌었으면 먼저 빌드합니다(물어본 뒤, 30초쯤).
+3. **메뉴** (준비 중).
+4. **빌드.** 스테이지 파일을 쓰고 스테이지별로 진행 상황을 보며 빌드합니다. Update는 낡은 단계만 다시 돌립니다.
+   LiDAR 지형, 포인트클라우드, 식생 높이, 노면, Stage IR을 지도에서 보고, 3D 보기와 고도 그래프도 있습니다. 여기서도
+   선을 다듬고 노면 태그를 옮길 수 있습니다.
+5. **설치** (준비 중).
 
-3단계의 Drive는 앞쪽 콜을 보여 주고 코드라이버가 읽어 주며 스테이지를 3D로 달립니다. 목소리는 Windows 음성이나,
-설치된 게임에서 뽑아낸 게임 코드라이버입니다(.NET SDK 필요, 녹음은 본인 PC의 `data/codriver/`에만 남습니다).
+Pacenotes 단계의 Drive는 앞쪽 콜을 보여 주고 코드라이버가 읽어 주며 스테이지를 3D로 달립니다. 목소리는
+Windows 음성(Linux에서는 `tts-voice`로 받은 [Piper](https://github.com/OHF-Voice/piper1-gpl) 목소리)이나, 설치된 게임에서 뽑아낸 게임 코드라이버입니다(.NET SDK 필요, 녹음은 본인 PC의 앱 데이터 폴더 `codriver/`에만 남습니다).
 
 ```
 uv run acr-map-generator codriver-voice            # 영어 코드라이버; --list로 뱅크의 모든 목소리 보기
+uv run --extra gui acr-map-generator tts-voice     # Linux: 영국 영어 Piper 목소리(northern English male); --list로 영어 목소리 보기
 ```
 
 `build`는 바뀐 부분만 다시 실행합니다. 경유 지점을 고치면 경로부터 그 뒤 단계가 다시 만들어지고,
 노면 구간을 고치면 노면 단계와 내보내기 단계가 다시 실행됩니다.
 
-결과는 앱의 3D 보기(2단계)와 Drive(3단계)에서 게임이 받는 그대로의 Stage IR로 볼 수 있습니다: 지면, 먼 지형,
+결과는 앱의 3D 보기(Build 단계)와 Drive(Pacenotes 단계)에서 게임이 받는 그대로의 Stage IR로 볼 수 있습니다: 지면, 먼 지형,
 그 위의 항공사진, 중심선과 게이트. 메시를 자세히 보려면 빌드가
 스테이지 패키지도 만들게 할 수 있습니다(선택: 스테이지 파일에 `[export.package]`와 `id`를 넣기). 이 패키지는
 [Blender](https://www.blender.org/)에서 열리며, 차 시점으로 스테이지를 따라가는 카메라가 들어 있습니다(Space로 재생).
 
 ```
-blender --python scripts/blender_view_package.py -- data/<stage>/package/<package id>
+blender --python scripts/blender_view_package.py -- <project>/<stage>/build/package/<package id>
 ```
 
 ## ACR로 빌드하기
@@ -127,15 +137,16 @@ producers"), [docs/stage-ir.md](docs/stage-ir.md#building-with-acr-extrastages).
 
 ## 파일은 어디에
 
-폴더 세 개로 나뉘고, 셋 다 git에는 올라가지 않습니다.
+로케이션 하나에 관한 것은 모두 그 프로젝트 폴더에 있고([docs/projects.md](docs/projects.md)), git에는 올라가지
+않습니다.
 
-| 폴더 | 무엇 | |
+| 경로 | 무엇 | |
 |---|---|---|
-| `locations/<로케이션>/` | **내가 만드는 것**: 앱이 저장하는 경로 파일(`<로케이션>.acrmg.kml`), `location.toml`, 스테이지마다 `<스테이지>.toml`, 콜 수정 | 작음. 보관하고 공유하는 것 ([locations/README.md](locations/README.md)) |
-| `out/<로케이션>/stage_ir/<IR id>/` | **결과물**: 스테이지마다 빌더에 넘길 **Stage IR** (`stage.json`, `collision.glb`, `render/`) | 스테이지당 약 60 MB. 빌드로 다시 만들 수 있음 |
-| `data/<스테이지>/` | **캐시**: 빌드가 받고 계산하는 중간 자료 | 스테이지당 수백 MB. 지워도 되지만 다시 받아야 함 |
+| `<로케이션>.acrmg`, `<스테이지>/<스테이지>.route.geojson`, `<스테이지>/<스테이지>.toml` | **내가 만드는 것**: 프로젝트 파일, 스테이지마다 경로와 스테이지 파일, 콜 수정 | 작음. 보관하고 공유하는 것 |
+| `<스테이지>/stage_ir/<IR id>/` | **결과물**: 스테이지마다 빌더에 넘길 **Stage IR** (`stage.json`, `collision.glb`, `render/`) | 스테이지당 약 60 MB. 빌드로 다시 만들 수 있음 |
+| `<스테이지>/build/` | **캐시**: 빌드가 받고 계산하는 중간 자료 | 스테이지당 수백 MB. 지워도 되지만 다시 받아야 함 |
 
-`data/<스테이지>/` 안:
+`<스테이지>/build/` 안:
 
 | 경로 | 내용 |
 |---|---|
@@ -168,6 +179,7 @@ ACR 로케이션 정보창에 표시)가 들어갑니다. 이 도구로 만든 �
 기술 문서는 영어로 작성되어 있습니다.
 
 - [docs/architecture.md](docs/architecture.md): 코드 구조, 파이프라인, 데이터 출처 추가 방법, 스테이지 파일, 개발 규칙
+- [docs/projects.md](docs/projects.md): 프로젝트, 프로젝트 폴더, 경로 파일, 다른 PC로 옮기기, 예전 작업 옮겨 오기
 - [docs/stage-format.md](docs/stage-format.md): 스테이지 파일(`acrmg/stage`), ACR 테이블 구조를 따름
 - [docs/route-import.md](docs/route-import.md): GPX / KML / KMZ / GeoJSON 파일로 경로, 타이밍, 노면 가져오기
 - [docs/how-it-works.md](docs/how-it-works.md): 중심선, 도로 폭과 단면, 다리, 지형 메시, 원경
@@ -205,5 +217,5 @@ ACR 로케이션 정보창에 표시)가 들어갑니다. 이 도구로 만든 �
 ## 라이선스
 
 - 코드와 문서: MIT 또는 Apache-2.0 중 선택 ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE))
-- 스테이지 정의(`locations/`, `examples/`): [CC BY-SA 4.0](locations/LICENSE)
+- 스테이지 정의(프로젝트 파일, 스테이지 파일과 경로, `examples/`): [CC BY-SA 4.0](locations/LICENSE)
 - 이 도구로 만든 스테이지에는 원본 데이터의 라이선스도 함께 적용됩니다. [docs/licensing.md](docs/licensing.md)를 참고하세요.

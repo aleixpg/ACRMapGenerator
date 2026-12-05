@@ -210,6 +210,24 @@ def test_changes_wait_in_a_draft_until_saved_under_a_name(example_location):
     assert builds.pacenote_draft("x_t") is None
 
 
+def test_the_one_save_keeps_the_drafts(example_location):
+    from acr_map_generator import builds
+    from acr_map_generator.core import stage as stage_mod
+
+    example_location()
+    one = [{"at": [3.09, 44.87], "severity": "3"}]
+    builds.change_pacenote_edits("x_t", one)
+    assert builds.save_pacenote_drafts(["x_t", "x_none"]) == ["x_t"]  # no version in use: in use only
+    assert builds.pacenote_draft("x_t") is None and builds.pacenote_versions("x_t") == []
+    assert [e.severity for e in stage_mod.load_stage("x_t").config.pacenotes.edits] == ["3"]
+    builds.save_pacenotes("x_t", "fast")
+    builds.change_pacenote_edits("x_t", [{"at": [3.09, 44.87], "severity": "4"}])
+    assert builds.save_pacenote_drafts(["x_t"]) == ["x_t"]  # over the version in use
+    assert builds.pacenote_based_on("x_t") == "fast"
+    assert [e["severity"] for e in stage_mod.read_pacenote_edits("x_t", "fast")] == ["4"]
+    assert builds.save_pacenote_drafts(["x_t"]) == []  # nothing left to save
+
+
 def test_edits_from_before_versions_find_their_version(example_location):
     import json
 

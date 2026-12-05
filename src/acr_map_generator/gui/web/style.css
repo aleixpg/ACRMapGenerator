@@ -197,6 +197,8 @@ div.measure-label { position: absolute; left: 0; bottom: 10px; transform: transl
 
 /* line editing handles */
 .vtx { width: 12px; height: 12px; background: #fff; border: 2px solid #d93025; border-radius: 2px; box-sizing: border-box; cursor: move; }
+.vtx.end { width: 18px; height: 18px; border-width: 3px; border-radius: 50%; cursor: pointer; }
+.vtx.end.sel { background: #d93025; box-shadow: 0 0 0 4px rgba(217,48,37,.35); }
 .mid { width: 10px; height: 10px; background: rgba(255,255,255,.7); border: 1.5px solid #d93025; border-radius: 50%; box-sizing: border-box; opacity: .75; cursor: copy; }
 .mid:hover { opacity: 1; }
 /* while the line is edited, the route by surface steps back */
@@ -262,6 +264,20 @@ aside > section { flex: none; }
 .about dt { color: var(--muted); }
 .about dd { margin: 0; }
 .about .small { font-size: 11px; }
+/* New project, Settings */
+.small-dialog { border: 1px solid var(--line); border-radius: 10px; padding: 0; background: var(--panel);
+  color: var(--text); width: min(460px, 90vw); box-shadow: 0 10px 40px rgba(0,0,0,.4); }
+.small-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.small-dialog form { padding: 18px 22px; } /* the dialog itself unpadded: a click on it is a click on the backdrop */
+.small-dialog h2 { margin: 0 0 6px; font-size: 16px; }
+.small-dialog label { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 13px; }
+.small-dialog input:not([size]) { flex: 1; }
+.small-dialog .small { font-size: 11px; }
+.small-dialog .error { color: var(--error); }
+.small-dialog .warning { color: var(--warn); }
+.small-dialog code { word-break: break-all; }
+.small-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+#file-warnings { color: var(--warn); font-size: 12px; margin: 4px 0; }
 
 /* the top line: the steps, and the app at the right */
 #topbar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--bg);
@@ -285,7 +301,7 @@ aside > section { flex: none; }
 #steps .link { width: 36px; height: 2px; background: var(--line); flex: none; }
 #steps .step { padding: 4px 10px 4px 4px; }
 
-/* step 2: build */
+/* Build */
 .row.tight { margin: 0; gap: 4px; font-size: 13px; }
 #build-progress { margin: 8px 0; }
 #build-progress .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
@@ -296,8 +312,9 @@ aside > section { flex: none; }
 #build-box .ok { color: #2e9d47; }
 .steps li { align-items: center; }
 .steps .sicon { width: 16px; flex: none; text-align: center; font-weight: 700; }
-.steps .sname { width: 76px; flex: none; }
-.steps .sreason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.steps .sname { width: 9.5em; flex: none; padding-right: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps .sreason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; text-align: right; }
+.steps .stime { padding-left: 6px; }
 .steps .stime { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
 .s-ok, .s-built, .s-skipped { color: #2e9d47; }
 .s-stale { color: var(--warn); }
@@ -314,6 +331,11 @@ aside > section { flex: none; }
 .checks li.bad { color: var(--error); }
 /* the build state of each stage in the tree */
 .bstate { flex: none; font-size: 11px; font-weight: 700; }
+.bstate.f-none { color: #ff5252; }
+.bstate.f-update { color: #ffb300; }
+.ctx-menu { position: fixed; z-index: 3000; background: var(--panel, #22262c); border: 1px solid var(--line); border-radius: 4px; padding: 3px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+.ctx-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 12px; }
+.ctx-menu button:hover { background: var(--line); }
 .b-built { color: #2e9d47; }
 .b-stale { color: var(--warn); }
 .b-none { color: var(--muted); }
@@ -324,12 +346,12 @@ aside > section { flex: none; }
   border-top: 1px solid var(--line); cursor: crosshair; }
 #map-wrap:has(#profile:not([hidden])) #map { bottom: 130px; }
 #profile svg { display: block; }
-/* step 3: the timeline under the map and the drive (height, calls, surfaces, where you are) */
+/* Pacenotes: the timeline under the map and the drive (height, calls, surfaces, where you are) */
 #notes-timeline { position: absolute; left: 0; right: 0; bottom: 0; height: 118px; z-index: 670; background: var(--panel);
   border-top: 1px solid var(--line); cursor: crosshair; }
 #map-wrap:has(#notes-timeline:not([hidden])) #map, #map-wrap:has(#notes-timeline:not([hidden])) #view3d { bottom: 118px; }
 #notes-timeline svg { display: block; }
-/* step 3, Map: playing the calls along the road */
+/* Pacenotes, Map: playing the calls along the road */
 #notes-mapplay { position: absolute; right: 12px; bottom: 130px; z-index: 660; display: flex; align-items: center; gap: 4px;
   background: rgba(20,24,28,.84); color: #fff; border-radius: 10px; padding: 4px 8px; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
 #notes-mapplay[hidden] { display: none; }
@@ -390,7 +412,7 @@ aside > section { flex: none; }
 .calls li { font-size: 12px; }
 .call-label { display: inline-block; white-space: nowrap; background: rgba(17, 17, 17, .8); color: #fff; font: 600 11px/1.2 system-ui, sans-serif;
   padding: 1px 4px; border-radius: 3px; transform: translate(6px, -50%); }
-/* the layers box: step 2's choices, and no OSM surfaces there */
+/* the layers box: Build's choices, and no OSM surfaces there */
 .lc-build { display: none; }
 .step2 .lc-build { display: block; }
 .step2 .leaflet-control-layers-overlays, .step2 .leaflet-control-layers-list > .leaflet-control-layers-separator { display: none; }
@@ -432,7 +454,7 @@ body.notes-drive #v3-legend { display: none; }
 #legend .legend-toggle { display: flex; gap: 6px; align-items: center; cursor: pointer; }
 #legend .legend-toggle input { margin: 0; }
 #legend .legend-sep { height: 1px; background: var(--line); margin: 4px 0; }
-/* step 2's view switch, over the map and the 3D view alike */
+/* Build's view switch, over the map and the 3D view alike */
 #notes-switch { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 660; display: flex;
   border: 1px solid var(--line); border-radius: 6px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 #notes-switch[hidden] { display: none; }
@@ -495,10 +517,10 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 #view-switch, #route-views { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 660; display: flex;
   border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 #view-switch[hidden], #route-views[hidden] { display: none; }
-#view-switch button, #route-views button { border: none; border-radius: 0; background: var(--panel); padding: 6px 14px; }
+#view-switch button, #route-views button { border: none; border-radius: 0; background: var(--panel); padding: 6px 14px; white-space: nowrap; }
 #view-switch button + button, #route-views button + button { border-left: 1px solid var(--line); }
 #view-switch button.on, #route-views button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
-/* step 2: which line the build uses, and pins */
+/* Build: which line the build uses, and pins */
 #view-note { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 660; max-width: min(720px, 80%);
   background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px;
   font-size: 12px; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
@@ -524,7 +546,7 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 .check-suggest .tag { background: #29b6f6; color: #0b0d10; }
 .checks-list button.use { margin-left: auto; flex: none; font-size: 11px; padding: 1px 8px; }
 
-/* step 3: pacenotes */
+/* Pacenotes: pacenotes */
 .note-label { background: #1d2228; color: #fff; border: 2px solid #fff; border-radius: 4px; padding: 0 4px;
   font: 700 11px/16px system-ui, "Segoe UI", sans-serif; white-space: nowrap; transform: translate(-50%, -50%);
   width: auto !important; height: auto !important; cursor: pointer; }
@@ -551,3 +573,8 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 #notes-list li.surface-row { color: var(--muted); font-style: italic; align-items: center; }
 #notes-based { margin: 2px 0 4px; font-size: 12px; }
 #notes-based.warn { color: var(--warn); }
+/* a stage deleted, gone on Save */
+.node.stage.deleted .name { text-decoration: line-through; opacity: .55; }
+/* Fetch with something to fetch */
+button.todo { background: #ffb300; border-color: #ffb300; color: #1d1d1d; font-weight: 600; }
+button.todo:hover { background: #ffc233; border-color: #ffc233; }

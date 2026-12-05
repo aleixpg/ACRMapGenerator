@@ -3,7 +3,8 @@
 A tile is ~175 MB, so only the chunks near the road are read: a COPC file keeps its points in an octree of
 compressed chunks with an index, and the server answers HTTP Range requests. The tile list comes from the WFS layer
 IGNF_LIDAR-HD_METADONNEE:metadata (`url_npl`). The server allows 1 request per second: requests are spaced
-REQUEST_GAP s apart, neighbouring chunks are merged into one request, and every response is cached on disk.
+REQUEST_GAP s apart, neighbouring chunks are merged into one request, and every chunk is cached on disk on its own
+(a line moved reads the chunks it read before from the disk, and asks only for the others).
 Licence: Etalab Licence Ouverte 2.0 (attribution: IGN). Notes: devnote/research/2026-11-29-pointcloud.
 """
 
@@ -71,10 +72,35 @@ class Points:
         return Points(*(np.concatenate([getattr(p, f) for p in parts]) for f in Points.__dataclass_fields__))
 
 
-def _get(url: str, cache: Path, rng: tuple[int, int] | None = None, params: dict | None = None) -> bytes:
-    """GET (a byte range of) url, cached under cache/; never faster than one request per REQUEST_GAP s."""
+def _path(cache: Path, url: str, rng: tuple[int, int] | None = None, params: dict | None = None) -> Path:
     key = hashlib.sha1(repr((url, rng, sorted((params or {}).items()))).encode()).hexdigest()
-    f = cache / f"{key}.bin"
+    return cache / f"{key}.bin"
+
+
+def _put(f: Path, data: bytes) -> None:
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".part")
+    tmp.write_bytes(data)
+    tmp.replace(f)
+
+
+def _merge(chunks: list[tuple[int, int, int]]) -> list[list[int]]:
+    """Byte ranges [a, b) covering the chunks (offset, size, count; sorted), neighbours within MERGE_GAP in one."""
+    merged: list[list[int]] = []
+    for no, size, _count in chunks:
+        if merged and no - merged[-1][1] <= MERGE_GAP:
+            merged[-1][1] = max(merged[-1][1], no + size)
+        else:
+            merged.append([no, no + size])
+    return merged
+
+
+def _get(
+    url: str, cache: Path, rng: tuple[int, int] | None = None, params: dict | None = None, store: bool = True
+) -> bytes:
+    """GET (a byte range of) url, cached under cache/ (unless not `store`); never faster than one request per
+    REQUEST_GAP s."""
+    f = _path(cache, url, rng, params)
     if f.exists():
         return f.read_bytes()
     headers = {"User-Agent": USER_AGENT}
@@ -92,11 +118,46 @@ def _get(url: str, cache: Path, rng: tuple[int, int] | None = None, params: dict
         time.sleep(5 * (attempt + 1))  # 429 or a server hiccup: back off
     else:
         raise RuntimeError(f"point cloud request failed ({r.status_code}): {url}")
-    cache.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(".part")
-    tmp.write_bytes(r.content)
-    tmp.replace(f)
+    if store:
+        _put(f, r.content)
     return r.content
+
+
+@dataclass
+class _Got:
+    data: dict[int, bytes]  # chunk offset -> its bytes
+    requests: int
+    bytes: int
+    cached: int  # chunks read from the disk
+
+
+def _chunks(url: str, cache: Path, need: list[tuple[int, int, int]]) -> _Got:
+    """The chunks' bytes: each from the disk when it was read before, the others in as few requests as they merge into,
+    then kept on the disk one by one. A cache from before (one file per merged request) is read too, and split."""
+    data: dict[int, bytes] = {}
+    for a, b in _merge(need):  # the requests as they were made before chunks were kept one by one
+        f = _path(cache, url, (a, b))
+        if f.exists() and not any((no, no + size) == (a, b) for no, size, _count in need):  # one chunk: kept as it is
+            blob = f.read_bytes()
+            for no, size, _count in need:
+                if a <= no and no + size <= b:
+                    data[no] = blob[no - a : no - a + size]
+                    _put(_path(cache, url, (no, no + size)), data[no])
+            f.unlink()
+    for no, size, _count in need:
+        f = _path(cache, url, (no, no + size))
+        if no not in data and f.exists():
+            data[no] = f.read_bytes()
+    cached = len(data)
+    todo = [c for c in need if c[0] not in data]
+    merged = _merge(todo)
+    for a, b in merged:
+        blob = _get(url, cache, (a, b), store=False)
+        for no, size, _count in todo:
+            if a <= no and no + size <= b:
+                data[no] = blob[no - a : no - a + size]
+                _put(_path(cache, url, (no, no + size)), data[no])
+    return _Got(data, len(merged), int(sum(b - a for a, b in merged)), cached)
 
 
 class IgnLidarHDPointCloud:
@@ -188,20 +249,11 @@ class IgnLidarHDPointCloud:
             if (np.hypot(dx, dy) <= band).any():
                 need.append((no, size, count))
         need.sort()
-        merged: list[list[int]] = []
-        for no, size, _count in need:
-            if merged and no - merged[-1][1] <= MERGE_GAP:
-                merged[-1][1] = max(merged[-1][1], no + size)
-            else:
-                merged.append([no, no + size])
-        blobs = {(a, b): _get(tile_url, cache, (a, b)) for a, b in merged}
+        got = _chunks(tile_url, cache, need)
         parts = []
         for no, size, count in need:
-            a, b = next(k for k in blobs if k[0] <= no and no + size <= k[1])
             out = bytearray(count * POINT_DTYPE.itemsize)
-            lazrs.decompress_points_with_chunk_table(
-                blobs[(a, b)][no - a : no - a + size], laszip, out, [(count, size)]
-            )
+            lazrs.decompress_points_with_chunk_table(got.data[no], laszip, out, [(count, size)])
             p = np.frombuffer(bytes(out), dtype=POINT_DTYPE)
             r = p["returns"]
             parts.append(
@@ -214,7 +266,7 @@ class IgnLidarHDPointCloud:
                     (r & 0x0F) == (r >> 4),
                 )
             )
-        cost = {"chunks": len(need), "requests": len(merged), "bytes": int(sum(b - a for a, b in merged))}
+        cost = {"chunks": len(need), "requests": got.requests, "bytes": got.bytes, "cached": got.cached}
         return Points.concat(parts), cost
 
 

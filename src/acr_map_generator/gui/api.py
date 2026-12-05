@@ -4,7 +4,6 @@ come back as {"error": message} so the page can show them."""
 from __future__ import annotations
 
 import os
-import threading
 import traceback
 from pathlib import Path
 
@@ -12,7 +11,9 @@ from ..core.stage import stage_exists, stage_path
 from ..core.surfaces import SURFACES
 from ..session import Session
 
-ROUTE_FILES = ("Route files (*.kml;*.kmz;*.gpx;*.geojson;*.json)", "All files (*.*)")
+PROJECT_FILES = ("ACR Map Generator projects (*.acrmg)",)
+ROUTE_FILES = ("Route files (*.kml;*.kmz;*.gpx;*.geojson)",)  # imported as a new project
+OPENS = {".acrmg", ".kml", ".kmz", ".gpx", ".geojson"}  # a project, or a route file (the app started with one)
 
 # the map's surface colours, close to what the surface looks like (the lines get a casing that contrasts with
 # them, so pale ones such as snow still read on a pale map)
@@ -89,7 +90,6 @@ class Api:
         self._initial = initial_file
         self._job = None  # the running or last BuildJob
         self._files = None  # FileServer for the 3D view, started when first needed
-        self._draw_lock = threading.Lock()
 
     def _opts(self, opts: dict | None) -> dict:
         opts = opts or {}
@@ -118,13 +118,71 @@ class Api:
     def choose_file(self) -> dict | None:
         import webview
 
-        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=ROUTE_FILES)
+        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=PROJECT_FILES)
         return self.open_file(paths[0]) if paths else None
 
     @_safe
+    def choose_import(self) -> dict | None:
+        """A route file chosen to import as a new project: its name, the project id and country it would get, and
+        whether that project is there already (the page then asks for the name)."""
+        import webview
+
+        from ..core.stage import project_dirs
+        from ..process.route_import import plan_file
+
+        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=ROUTE_FILES)
+        if not paths:
+            return None
+        plan = plan_file(paths[0])
+        loc = plan.location
+        return {
+            "path": str(paths[0]),
+            "file": Path(paths[0]).name,
+            "name": loc.get("name") or Path(paths[0]).stem,
+            "country": loc.get("country") or "",
+            "stages": len(plan.stages),
+            "exists": any(p.name == loc["id"] for p in project_dirs()),
+        }
+
+    @_safe
+    def import_route(self, path: str, name: str, country: str) -> dict:
+        """A route file imported as a new project named `name`: the project made, its stages written into it as
+        their route files (<stage>/<stage>.route.geojson), then opened. The file itself is left as it is."""
+        from ..core.stage import new_project
+
+        folder = new_project(name, country)
+        try:
+            s = Session(path)
+            s.edit_location(name=name.strip())  # the KML document's name is the location: the project's
+            saved = s.save()
+        except Exception:
+            from ..core.migrate import _remove
+
+            _remove(folder)  # no half-made project
+            raise
+        return self.open_file(str(saved))
+
+    @_safe
     def open_file(self, path: str) -> dict:
-        """Open a route file. When its location has the app's saved route file (locations/<location>/
-        <location>.acrmg.kml), that one opens instead: the edits saved before are there (the file given is only read)."""
+        """Open a project (its folder or its .acrmg file), or a route file. A route file whose location is a project opens
+        that project instead: the edits saved before are there (the file given is only read). A project outside the
+        projects folder is remembered."""
+        from ..core import paths
+        from ..core import stage as stage_mod
+
+        p = Path(path)
+        if not p.is_dir() and (p.suffix.lower() not in OPENS or p.name.startswith(".")):
+            return {
+                "error": f"{p.name} is not a project (.acrmg) or a route file: Open takes a project, Import a route file"
+            }
+        if p.is_dir() or p.suffix.lower() == stage_mod.PROJECT_SUFFIX:
+            folder = p if p.is_dir() else p.parent
+            if not stage_mod.is_project(folder):
+                return {"error": f"{folder} is not an ACR Map Generator project (no {folder.name}.acrmg in it)"}
+            p = stage_mod.project_route_file(folder)
+        if stage_mod.is_project(p.parent) and p.parent.parent.resolve() != stage_mod.PROJECTS_DIR.resolve():
+            paths.remember_project(p.parent)
+        path = str(p)
         s = Session(path)
         saved = s.save_path
         instead = None
@@ -136,12 +194,105 @@ class Api:
             info["opened_instead_of"] = instead
         return info
 
+    @_safe
+    def new_project(self, name: str, country: str) -> dict:
+        """A new, empty project in the projects folder, opened: stages are then drawn with New stage."""
+        from ..core.stage import new_project
+
+        return self.open_file(str(new_project(name, country)))
+
+    def settings(self) -> dict:
+        from ..core import paths
+        from ..core import stage as stage_mod
+
+        return {"projects_dir": str(stage_mod.PROJECTS_DIR), "default_projects_dir": str(paths.default_projects_dir())}
+
+    @_safe
+    def choose_projects_dir(self) -> dict | None:
+        """A new projects folder chosen by the user: see set_projects_dir."""
+        import webview
+
+        from ..core import stage as stage_mod
+
+        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(stage_mod.PROJECTS_DIR))
+        if not chosen:
+            return None
+        return self.set_projects_dir(chosen if isinstance(chosen, str) else chosen[0])
+
+    @_safe
+    def set_projects_dir(self, folder: str | None, mode: str | None = None) -> dict:
+        """Change the projects folder (None: the default). The projects in the old folder go with it, whole: mode
+        "move" or "copy" (a copy's originals are then not listed). Without a mode, when there are any, nothing changes
+        and {"ask": {...}} says what would go (the page asks). When a move or copy fails, nothing changes."""
+        from ..core import paths, relocate
+        from ..core import stage as stage_mod
+
+        new = Path(folder).resolve() if folder else paths.default_projects_dir()
+        old_dir = stage_mod.PROJECTS_DIR
+        if new == old_dir.resolve():
+            return self.settings()
+        inside = [p for p in stage_mod.project_dirs() if p.parent.resolve() == old_dir.resolve()]
+        if inside and mode is None:
+            return {
+                **self.settings(),
+                "ask": {
+                    "folder": str(new),
+                    "projects": [p.name for p in inside],
+                    "bytes": sum(relocate.size_of(p) for p in inside),
+                    "same_drive": relocate.same_drive(old_dir, new),
+                },
+            }
+        if inside and self._job and self._job.running:
+            return {"error": "A build is running: change the projects folder once it is done"}
+        open_project = stage_mod.project_dir(self._session.location["id"]) if self._session else None
+        moved = relocate.transfer(inside, new, mode, log=print) if inside else relocate.Transfer()
+        s = paths.load_settings()
+        if new != paths.default_projects_dir().resolve():
+            s["projects_dir"] = str(new)
+        else:
+            s.pop("projects_dir", None)
+        paths.save_settings(s)
+        stage_mod.PROJECTS_DIR = paths.projects_dir()  # the default one is made with the first project
+        if "projects_dir" in s:
+            stage_mod.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+        for p in inside:  # left in the old folder (a name taken in the new one): still listed
+            if p.exists() and mode == "move":
+                paths.remember_project(p)
+        info = self.settings()
+        info["moved"] = [p.name for _, p in moved.done]
+        info["notes"] = moved.skipped
+        if paths.onedrive_root(stage_mod.PROJECTS_DIR):
+            info["warning"] = (
+                "This folder is in OneDrive: the builds are many large files, syncing them is slow and can lock files "
+                "mid-build."
+            )
+        for old, now in moved.done:  # the project open went too: open it where it is now
+            if open_project and old.resolve() == open_project.resolve():
+                info["file"] = self.open_file(str(stage_mod.project_route_file(now)))
+        return info
+
+    def _unsaved_notes(self) -> list[str]:
+        """The open project's stages with pacenote edits not saved yet (a draft)."""
+        from ..core.stage import pacenotes_draft_path
+
+        return [
+            st.stage_id
+            for st in self._session.stages
+            if stage_exists(st.stage_id) and pacenotes_draft_path(st.stage_id).exists()
+        ]
+
     def _file_info(self) -> dict:
+        from ..core import stage as stage_mod
+
         s = self._session
+        project = stage_mod.project_dir(s.location["id"])
         return {
+            "warnings": stage_mod.project_warnings(project) if stage_mod.is_project(project) else [],
+            "project": str(project) if stage_mod.is_project(project) else None,
             "file": str(s.trace_file),
             "name": s.trace_file.name,
-            "saved": s.trace_file.resolve() == s.save_path.resolve(),  # the project's own route file already
+            "saved": s.trace_file.resolve() == s.save_path.resolve(),  # the project itself, not a route file
+            "pacenotes_unsaved": self._unsaved_notes(),
             "location": s.location,
             "location_edited": s.location_edited,
             "description": s.location_description,
@@ -255,6 +406,17 @@ class Api:
         return {"file": self._file_info()}
 
     @_safe
+    def delete_stage(self, key: str) -> dict:
+        """Delete a stage: a new one at once, one in the project on Save (keep_stage takes it back until then)."""
+        self._session.delete_stage(key)
+        return {"file": self._file_info()}
+
+    @_safe
+    def keep_stage(self, key: str) -> dict:
+        self._session.keep_stage(key)
+        return {"file": self._file_info()}
+
+    @_safe
     def edit_location(self, name: str | None = None, description: str | None = None) -> dict:
         """The location's name and description (saved as the KML document's); the stage ids follow the name."""
         self._session.edit_location(name, description)
@@ -273,8 +435,9 @@ class Api:
 
     @_safe
     def save(self, overwrite: bool = False, move: bool = False) -> dict:
-        """The edits into the app's route file, locations/<location>/<location>.acrmg.kml, with the stage files (the
-        file opened is only read; once saved, the app works on that one). A renamed location or stage moves first:
+        """The edits into the project, <location>/<location>.acrmg and its stages' route files (a route file
+        opened is only read; once saved, the app works on the project), and the pacenote edits not saved yet
+        (Pacenotes: over the named version in use, builds.save_pacenote_drafts). A renamed location or stage moves first:
         its folder or files, stage ids, data, results and Stage IR ids; without `move`, that is reported (confirm_move)
         and nothing changes.
         overwrite: replace a file saved there from before; without it, such a file is reported (confirm_overwrite)."""
@@ -286,32 +449,37 @@ class Api:
             if not move:
                 return {"confirm_move": plan}
             s.apply_moves()
+        from ..builds import save_pacenote_drafts
+        from ..core.route_store import stage_folders
+
         out = s.save_path
-        if out.exists() and out.resolve() != s.trace_file.resolve() and not overwrite:
-            return {"confirm_overwrite": str(out)}
         first = out.resolve() != s.trace_file.resolve()
-        path = s.save()
-        return {"path": str(path), "from": str(s.trace_file) if first else None, "file": self._file_info()}
+        if stage_folders(out.parent) and first and not overwrite:
+            return {"confirm_overwrite": str(out)}  # a route file opened from elsewhere, onto a project's stages
+        path = None
+        if first or s.edited or s.location_edited:
+            path = str(s.save())
+        notes = save_pacenote_drafts([st.stage_id for st in s.stages])
+        return {
+            "path": path,
+            "from": str(s.trace_file) if first else None,
+            "pacenotes": notes,
+            "file": self._file_info(),
+        }
 
     @_safe
     def export_kml(self) -> dict | None:
-        """The built stages of the file as a new KML to share (their refined centre lines, start, finish and stop only),
-        where the user chooses; the route file stays as it is."""
+        """The location's stages, all of them, as one KML where the user chooses (their lines, placemarks and side
+        roads as they are now): to share, or to import again. The project stays as it is."""
         import webview
 
-        from ..builds import stage_for_kml
-        from ..export.kml import write_stages_kml
-
         s = self._session
-        stages = [
-            x for st in s.stages if stage_exists(st.stage_id) for x in [stage_for_kml(st.stage_id, st.label)] if x
-        ]
-        if not stages:
-            return {"error": "No stage is built yet: build one in step 2 first."}
+        if not s.stages:
+            return {"error": "No stage yet: draw one first."}
         chosen = self._window.create_file_dialog(
             webview.FileDialog.SAVE,
-            directory=str(s.trace_file.parent),
-            save_filename=f"{s.trace_file.stem} (built).kml",
+            directory=str(Path.home()),
+            save_filename=f"{s.location['id']}.kml",
             file_types=("KML (*.kml)",),
         )
         if not chosen:
@@ -319,28 +487,8 @@ class Api:
         path = chosen if isinstance(chosen, str) else chosen[0]
         if not path.lower().endswith(".kml"):
             path += ".kml"
-        out = write_stages_kml(path, f"{s.location.get('name') or s.trace_file.stem} (built)", stages)
-        return {"path": str(out), "stages": len(stages)}
-
-    @_safe
-    def save_as(self) -> dict | None:
-        """The route file with the edits as a new file chosen by the user; the window then works on it."""
-        import webview
-
-        s = self._session
-        kmz = s.trace_file.suffix.lower() == ".kmz"
-        chosen = self._window.create_file_dialog(
-            webview.FileDialog.SAVE,
-            directory=str(s.trace_file.parent),
-            save_filename=f"{s.trace_file.stem} (edited).kml",
-            file_types=("KML (*.kml)", "KMZ (*.kmz)") if kmz else ("KML (*.kml)",),
-        )
-        if not chosen:
-            return None
-        path = chosen if isinstance(chosen, str) else chosen[0]
-        if not path.lower().endswith((".kml", ".kmz")):
-            path += ".kml"
-        return {"path": str(s.save_kml(path)), "file": self._file_info()}
+        out = s.export_kml(path)
+        return {"path": str(out), "stages": len(s.stages)}
 
     @_safe
     def preview(self, key: str, opts: dict | None = None) -> dict:
@@ -355,7 +503,7 @@ class Api:
         res = self._session.write(key, **self._opts(opts))
         return {"path": str(Path(res.stage_path).resolve()), "created": res.created}
 
-    # --- step 2: build ---
+    # --- Build ---
 
     def _stage_by_id(self, stage_id: str):
         for st in self._session.stages:
@@ -366,15 +514,14 @@ class Api:
     def _route_changed(self, label: str, opts: dict | None = None) -> bool | None:
         """The route or placemarks were edited since the stage file was written (None: cannot tell, e.g. the route
         has errors). [source] (the route file's name, the import date, the author) and comment lines are left out of
-        the comparison: the build uses neither, and the file's name (in both) changes when the app saves its copy
-        (<name>.acrmg.kml)."""
+        the comparison: the build uses neither, and the file's name changes when the app saves into the project."""
         st = self._session.stage(label)
         path = stage_path(st.stage_id)
         if path is None:
             return None
         try:
             now = self._session.stage_text(label, **self._opts(opts))
-        except Exception:  # noqa: BLE001 - an analysis error shows in step 1
+        except Exception:  # noqa: BLE001 - an analysis error shows in Route
             return None
 
         from ..process.route_import import replace_blocks
@@ -405,6 +552,7 @@ class Api:
                         else "stale"
                     )
                     row["centreline"] = steps.get("centreline")
+                    row["stage_ir"] = steps.get("stage_ir")  # the 3D view's terrain (Pacenotes builds it when missing)
                     row["todo"] = [k for k, v in steps.items() if v not in ("ok", "n/a")]  # what a build would run
                 except Exception as e:  # noqa: BLE001 - a stage file that does not load
                     row["state"], row["error"] = "error", str(e)
@@ -415,8 +563,9 @@ class Api:
         return {"stages": out, "job": self._job.snapshot() if self._job else None}
 
     @_safe
-    def build(self, keys: list, opts: dict | None = None, force: bool = False) -> dict:
-        """Write each stage's file from the route, then build it (in the background; see build_status)."""
+    def build(self, keys: list, opts: dict | None = None, force: bool = False, targets: list | None = None) -> dict:
+        """Write each stage's file from the route, then build it (in the background; see build_status): every step, or
+        what `targets` need (Pacenotes' 3D: ["stage_ir"])."""
         from ..builds import BuildJob
 
         if self._job and self._job.running:
@@ -429,8 +578,49 @@ class Api:
             res = s.write(by_id[stage_id], **o)
             s.log.append(f"{stage_id}: stage file {'created' if res.created else 'updated'}")
 
-        self._job = BuildJob(list(by_id), force=bool(force), prepare=prepare, log=s.log.append).start()
+        self._job = BuildJob(
+            list(by_id),
+            force=bool(force),
+            prepare=prepare,
+            log=s.log.append,
+            targets=list(targets) if targets else None,
+        ).start()
         return self._job.snapshot()
+
+    @_safe
+    def fetch(self, keys: list, opts: dict | None = None) -> dict:
+        """Write each stage's file from the route, then fetch its data around its line (in the background, as a build;
+        see build_status): the build's download steps only (pipeline.FETCH_STEPS)."""
+        from .. import pipeline
+        from ..builds import BuildJob
+
+        if self._job and self._job.running:
+            raise RuntimeError("a build or a fetch is running")
+        s = self._session
+        by_id = {s.stage(k).stage_id: s.stage(k).label for k in keys}
+        o = self._opts(opts)
+
+        def prepare(stage_id: str) -> None:
+            res = s.write(by_id[stage_id], **o)
+            s.log.append(f"{stage_id}: stage file {'created' if res.created else 'updated'}")
+
+        self._job = BuildJob(list(by_id), prepare=prepare, log=s.log.append, targets=list(pipeline.FETCH_STEPS)).start()
+        return self._job.snapshot()
+
+    @_safe
+    def fetch_states(self) -> dict:
+        """Per stage of the open file, what its data covers for its line as it is now (saved or not): none, update or
+        current, and the stretches of the line not covered (builds.fetch_view)."""
+        from ..builds import fetch_view
+
+        out = {}
+        for st in self._session.stages:
+            line = [tuple(c) for c in self._session.outline(st.label)["trace"]]
+            try:
+                out[st.label] = fetch_view(st.stage_id, line)
+            except Exception as e:  # noqa: BLE001 - a stage file that does not load: fetching writes it again
+                out[st.label] = {"state": "update", "missing": [], "todo": [], "error": str(e)}
+        return {"stages": out, "job": self._job.snapshot() if self._job else None}
 
     def build_status(self) -> dict | None:
         """The build's progress: stage, step, download progress [n, total], per-step results."""
@@ -458,7 +648,9 @@ class Api:
         marks = self._session.outline(key)["marks"]
         sm = next((m for m in marks if m.get("timing") == "start"), None)
         v = built_view(st.stage_id, (sm["lon"], sm["lat"]) if sm else None)
-        v["route_changed"] = self._route_changed(key, opts)
+        steps = {r["step"]: r["state"] for r in v.get("status") or []}
+        # the placemarks changed since the stage file was written, or the line (saved) since the last build
+        v["route_changed"] = self._route_changed(key, opts) or steps.get("route") == "stale"
         v["file"] = self._session.stage_file(st.stage_id)
         return v
 
@@ -475,7 +667,7 @@ class Api:
 
     @_safe
     def pacenote_view(self, key: str) -> dict:
-        """The co-driver's calls of a built stage, with the stage file's edits (step 3)."""
+        """The co-driver's calls of a built stage, with the stage file's edits (Pacenotes)."""
         from ..builds import pacenote_view
 
         st = self._session.stage(key)
@@ -534,46 +726,6 @@ class Api:
         st = self._session.stage(key)
         change_pacenote_edits(st.stage_id, edits)
         return pacenote_view(st.stage_id)
-
-    @_safe
-    def use_built_line(self, key: str) -> dict:
-        """The stage's line in the route (step 1, the KML on Save) made the built centre line, refined by the build
-        and drawn by hand in step 2. The stage file does not change with it (its waypoints come from the roads), so
-        nothing needs building again. changed: false when the line was that already."""
-        from ..builds import built_route_line
-
-        st = self._session.stage(key)
-        line = built_route_line(st.stage_id)
-        if line is None:
-            return {"changed": False, "edited": self._session.edited}
-        now = [[round(lon, 7), round(lat, 7)] for lon, lat in self._session.outline(st.label)["trace"]]
-        if now == line:
-            return {"changed": False, "edited": self._session.edited}
-        self._session.set_line(st.label, line)
-        return {"changed": True, "points": len(line), "edited": self._session.edited}
-
-    @_safe
-    def set_manual(self, key: str, stretches: list) -> dict:
-        """The stage's hand-drawn centre line stretches ([[lon, lat], ...] each), saved in its stage file; the centre
-        line is then computed again at once (no download, about a second), so the map follows. The Stage IR
-        waits for the next Update."""
-        from .. import pipeline
-        from ..builds import _sink_stdout, set_manual
-
-        if self._job and self._job.running:
-            raise RuntimeError("a build is running: draw the line when it has finished")
-        st = self._session.stage(key)
-        with self._draw_lock:  # one save and centre line at a time
-            path = set_manual(st.stage_id, stretches)
-            _sink_stdout(self._session.log.append)  # the centre line step's report goes to the log
-            try:
-                res = pipeline.build(st.stage_id, only=["centreline"])
-            finally:
-                _sink_stdout(None)
-        failed = [r for r in res if r["status"] == "failed"]
-        if failed:
-            raise RuntimeError(f"centre line: {failed[0]['error']}")
-        return {"path": str(path), "stretches": len(stretches)}
 
     @_safe
     def terrain_view(self, key: str) -> dict:
@@ -686,10 +838,20 @@ class Api:
         return speak(text, voice)
 
     def voices(self) -> dict:
-        """The system's voices for the co-driver."""
+        """The system's voices for the co-driver, and the Piper voices that could be fetched (Linux)."""
+        from .speech import piper_to_fetch, voices
+
+        return {"voices": voices(), "fetch": piper_to_fetch()}
+
+    @_safe
+    def fetch_voices(self) -> dict:
+        """Fetch the default Piper voices (about 60 MB each) into the app data folder; -> the voices then."""
+        from .. import tts
         from .speech import voices
 
-        return {"voices": voices()}
+        fetched = tts.download()
+        names = {v["id"]: v["name"] for v in tts.installed()}
+        return {"voices": voices(), "fetched": [names.get(v, v) for v in fetched]}
 
     def stop_speaking(self) -> None:
         from .speech import stop

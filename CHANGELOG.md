@@ -13,9 +13,124 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Providers declare their country, area and CRS. A new stage's working CRS is the official CRS of its location's
   country (a table of 22 countries in `core/crs.py`, e.g. EPSG:3067 in Finland even before a Finnish provider
   exists), else the terrain provider's, else the UTM zone (was: Lambert-93 in a box around France, else UTM).
-  `[terrain] crs` may be left out and is then chosen the same way (was: always EPSG:2154). The Stage IR's collision and vista `source` name the
+  `[terrain] crs` may be left out and is then chosen the same way, at the start of the line (was: always EPSG:2154).
+  The Stage IR's collision and vista `source` name the
   providers that were used (was: always IGN LiDAR HD). Existing stages rebuild their point cloud (from the cache),
   surface, centre line and Stage IR once.
+
+## [0.4.0] - 2026-12-04
+
+### Added
+
+- [docs/projects.md](docs/projects.md): the idea of a project (location, stages, one line each, the data fetched
+  around it, the steps) and what is in each folder, `build/` too.
+- The steps in the order of the work: 1 Route, 2 Pacenotes, 3 Menu, 4 Build, 5 Install (Ctrl+1–5); was Route, Build,
+  Pacenotes. The calls need only the line as fetched, so they come before the build; Build makes the Stage IR with
+  them, last. Pacenotes' 3D and Drive build the stage's Stage IR (its terrain) when it has none or its line changed:
+  they ask first, build in the background (about 30 s) and open once it is done; the calls in 3D are the ones being
+  edited, not those of the last build.
+- Delete stage (right-click a stage in the tree): struck through until Save, which puts the stage's folder into the
+  recycle bin (Send2Trash); Keep stage takes it back before that.
+- Fetch (Route): gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and
+  measures the line on it (the centre line step: the LiDAR suggestion and the stretches to check, listed in Route).
+  On for a stage with no data yet or whose line changed: the data is downloaded again only where the line moved more
+  than 10 m from where it was fetched (red dashes on the map); the stage shows in the tree as ○ (none) or ◐ (to
+  update). Fetch all does every stage that needs it. Edits are saved first.
+- Route's map views are Build's (Map, Terrain, Canopy, Stage IR, Surface, Point cloud, 3D), each on once the stage
+  has what it shows: Fetch for the LiDAR pictures, Build for the road surface and the Stage IR.
+- A line moved and fetched again: what was fetched around the earlier line stays on the map (terrain, canopy, point
+  cloud); the build uses the data around the line now only. The point cloud's chunks are kept on the disk one by
+  one, so a chunk read before is not asked for again (the server takes one request a second); a cache from before
+  is split on the next fetch.
+
+### Changed
+
+- Editing the line in Route (L) works as refining it in Build: the vertices are fewer (more in bends), and the
+  ones moved are joined by a smooth curve, not straight; the line between untouched ones stays as it was. Its ends
+  still extend it (click one, then Shift+click the map).
+- Double-click a vertex while editing the line (Route and Build): the line is rounded through it, where it is.
+- Redo (Ctrl+Y or Ctrl+Shift+Z) in Route and Build: what Ctrl+Z undid, until the next edit. Undo and redo go on after a
+  Save.
+- Keys go where the mouse is: over the map, a field, list or button clicked before lets go of the focus, so the map's
+  keys work; a checkbox or button clicked does not keep it (Space toggled the last checkbox clicked).
+- Fetch buttons are orange while there is something to fetch.
+- Route shows the selected stage's elevation under the map once it is fetched (the centre line's, as Build does):
+  move over it to see the place on the map, click to go there.
+- Route toolbar: Import is in New project (from a route file); New stage is on the location's right-click menu
+  (and N); Show all goes (click the location); Export KML is at the right end.
+- The line is the road: the build follows the line in the stage's route file as it is (no smoothing, kept to 0.1 m),
+  in place of an OSM route through the stage file's waypoints with hand-drawn stretches. `[[route.waypoints]]` and
+  `[[centreline.manual]]` are gone (a stage file with them is refused). The LiDAR search stays a suggestion.
+- The data is fetched around the line (new step `reach`): while the line stays within 10 m of the line it was
+  fetched around, refining it downloads nothing again.
+- Build refines the line itself: a moved point or "Use" on a LiDAR suggestion changes the stage's line at once;
+  Save keeps it, Update builds it. Build with unsaved changes asks to save first. "Back to automatic" is gone.
+- Each stage's route in a file of its own, `<stage>/<stage>.route.geojson` (GeoJSON: its line, its marks, its side
+  roads and zones, its code, place and colour; [docs/projects.md](docs/projects.md#route-files)), in place of one
+  KML for the whole project (`<location>.acrmg.kml`). 0.3.0 projects are not converted (Import their KML again).
+  Route files (KML, KMZ, GPX, GeoJSON) are only read, by Import.
+- One Save: Save (Ctrl+S) writes the route and the pacenotes changed in Pacenotes together (over the named version in
+  use, else in use only). Pacenotes keeps Save as, Load and Revert; its own Save button goes.
+- Export KML writes all the location's stages as one KML, as they are now: one folder per stage with its line (in
+  its colour) and its placemarks, without the side roads; Import makes the same project of it again. (Was: the built stages'
+  centre lines with start, finish and stop only.)
+- The location's description is kept in the project file (`[project] description`).
+- `examples/la_fauge/`: the stages' route files, and the route file it was imported from as `la_fauge.kml`.
+- Editing a line (L), extending it takes a click on its start or end (now larger points; the one chosen stays chosen
+  as the line grows), then a Shift+click on the map, 1 km at most at a time (a farther click says so). Was: any click
+  away from the line added a leg along the roads, to whichever end was nearer. A click made to pan or to let go of
+  something did it without a word: kilometres, once (la_fauge SS2, 1.95 km before its start).
+
+## [0.3.0] - 2026-12-04
+
+Your work moves out of the source tree into projects ([docs/projects.md](docs/projects.md)). 0.2.0 work is moved in
+on the first start.
+
+### Added
+
+- Projects: one folder per location, `<location>/` with its project file `<location>.acrmg` (was `location.toml`; now
+  with `app_version`, the app that saved it last), its route file `<location>.acrmg.kml`, and one folder per stage,
+  `<stage>/` with `<stage>.toml`, its pacenote files, its build (`build/`, was `data/<stage>/`) and its Stage IRs
+  (`stage_ir/<IR id>/`, was `out/<location>/stage_ir/`). Roads for drawing are in `_draw/`.
+- The projects folder, outside the source tree: by default `%USERPROFILE%\ACR Map Generator` on Windows (outside
+  what OneDrive syncs by default), `~/Documents/ACR Map Generator` on Linux and macOS. A project opened from
+  elsewhere works where it is and is remembered. The co-driver's recordings, the Piper voices, local menu images and
+  the settings are in the app data folder (Windows `%LOCALAPPDATA%\ACRMapGenerator`).
+- 0.2.0 work moved in on the first start (app or command line): each `locations/<location>/` with its `data/` and
+  `out/` folders into a project, and `data/codriver/`, `data/tts/`, `local/` into the app data folder. Everything is
+  copied and checked (every file, its size) before the old folders are removed; when anything fails, nothing is
+  removed and nothing half-made is left.
+- App: **New project** (a name and a country), **Import** (a route file, KML, KMZ, GPX or GeoJSON, becomes a new
+  project; the file is only read), **Open** (a project's `.acrmg` file; no other file), and **Settings** with the
+  projects folder. Changing it asks whether to move or copy the projects there (all of each, builds included);
+  refused while a build runs; nothing changes when it fails half-way.
+- App: opening a project warns when it is in a folder OneDrive syncs, or was saved by a newer version of the app.
+- App: switching to another project with edits not saved asks first.
+- The project list, last opened first.
+- One record of what was downloaded for a project, and when: `.manifest.json` in the project folder (hidden on
+  Windows), in place of a `<source>.request.json` beside each download (old ones are moved in).
+
+### Changed
+
+- Examples are projects: `examples/la_fauge/` (`la_fauge.acrmg`, `la_fauge.acrmg.kml`, `ss1/ss1.toml`, ...) and
+  `examples/corsica/`; copy one into the projects folder to use it.
+- `locations/` in the source tree keeps only the stage template and the licence.
+
+### Removed
+
+- App: Save as. A project is moved or copied with the projects folder (Settings), or by hand as a zip.
+
+### Added (Linux)
+
+- The app runs on Linux: `--extra gui` installs pywebview's Qt backend there (Qt WebEngine, from wheels), and
+  closing with a build running or edits not saved asks first, as on Windows (a Qt message box; was: closed at once).
+- The co-driver's voice in step 3's Drive on Linux: the calls read with [Piper](https://github.com/OHF-Voice/piper1-gpl)
+  voices, neural text-to-speech run on this machine (`--extra gui` installs it there; `acr-map-generator tts-voice`
+  fetches a British voice, northern English male (its recordings CC BY-SA 4.0), into `tts/` in the app data folder,
+  about 60 MB, or the ones named; `--list` shows the English ones). Without it, the voice list offers to download it
+  from the app.
+  Without a Piper voice, [espeak-ng](https://github.com/espeak-ng/espeak-ng) when it is installed. Calls are read one
+  after another, as with the Windows voices.
 
 ## [0.2.0] - 2026-12-01
 

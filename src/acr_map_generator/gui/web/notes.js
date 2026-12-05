@@ -1,7 +1,7 @@
-// Step 3: the co-driver's calls on the map. Computed from the line the build uses (as the Stage IR export does), with
+// Pacenotes: the co-driver's calls on the map. Computed from the line the build uses (as the Stage IR export does), with
 // the edits beside the stage file: a click on a call changes its grade, direction, "don't cut" or words, or removes it;
 // a click on the road where a call is missing adds one. Changes wait in a temporary file until Save writes them under
-// a name (<stage>.pacenotes.<name>.json beside the stage file); Update (step 2) puts the saved ones in the Stage IR. Drive runs the stage in
+// a name (<stage>.pacenotes.<name>.json beside the stage file); Build puts the saved ones in the Stage IR. Drive runs the stage in
 // 3D with the calls ahead (viewer3d.js), and C there changes the call where the car is (Recce).
 
 const notes = {
@@ -209,11 +209,17 @@ notes.select = async function (o, keepView = false) {
     reportError(e.message);
     return;
   }
-  if (state.stage !== o || state.stepNo !== 3) return;
+  if (state.stage !== o || state.stepNo !== STEP.notes) return;
   notes.view = v;
   notes.draw();
   notes.versions();
-  if (notes.drive) notes.show3d();
+  if (notes.drive && !ir3dNeed(o.label)) notes.show3d();
+  else if (notes.drive) {
+    // a stage without a Stage IR for its line while in 3D: back to the map, and its own built first (asked)
+    const m = notes.mode;
+    notes.setMode("map");
+    notes.setMode(m);
+  }
   if (!keepView && v.line && v.line.length) map.fitBounds(L.latLngBounds(v.line.map(ll)).pad(0.08));
 };
 
@@ -239,11 +245,16 @@ notes.versions = async function () {
 notes.showSaved = function () {
   const v = notes.view || {};
   const b = v.based_on;
-  $("notes-based").textContent = `${b ? `version: ${b}` : "no version saved yet"}${v.unsaved ? " · changes not saved" : b ? " · saved" : ""}`;
+  $("notes-based").textContent = `${b ? `version: ${b}` : "no named version"}${v.unsaved ? " · changes not saved" : " · saved"}`;
   $("notes-based").classList.toggle("warn", !!v.unsaved);
-  $("notes-save").disabled = !v.unsaved;
-  $("notes-save").title = b ? `Save the changes as "${b}" (the build uses them)` : "Save the changes under a name (the build uses them)";
   $("notes-revert").disabled = !v.unsaved;
+  const o = state.stage; // the one Save (Ctrl+S) saves them: it knows which stages have changes
+  if (o && state.file) {
+    const ids = new Set(state.file.pacenotes_unsaved || []);
+    v.unsaved ? ids.add(o.stage_id) : ids.delete(o.stage_id);
+    state.file.pacenotes_unsaved = [...ids];
+    updateSave();
+  }
 };
 // Save / Save as: the edits shown become the named version, the one the build uses
 notes.saveAs = async function (name) {
@@ -254,7 +265,7 @@ notes.saveAs = async function (name) {
     if (state.stage !== o) return;
     notes.view = v;
     notes.draw();
-    setStatus(`${shown(o)}: pacenotes saved as "${name}" (${(o.file || o.stage_id).replace(/\.toml$/, "")}.pacenotes.${name}.json) · Update (step 2) puts them in the Stage IR`);
+    setStatus(`${shown(o)}: pacenotes saved as "${name}" (${(o.file || o.stage_id).replace(/\.toml$/, "")}.pacenotes.${name}.json) · Build puts them in the Stage IR`);
     notes.versions();
     refreshStates();
   } catch (e) {
@@ -264,14 +275,6 @@ notes.saveAs = async function (name) {
 const askVersionName = (dflt, text = "Save the pacenotes as (a name: letters, digits, _ and -; an existing one is overwritten):") =>
   (prompt(text, dflt || "") || "").trim();
 window.addEventListener("pywebviewready", () => {
-  $("notes-save").onclick = () => {
-    if (!notes.view) return;
-    if (notes.view.based_on) return notes.saveAs(notes.view.based_on); // over the version in use, no question
-    // no version in use yet: the one chosen in the list (or the latest) is offered, OK overwrites it
-    const sel = $("notes-version");
-    const dflt = sel.value || (sel.options.length > 1 ? sel.options[sel.options.length - 1].value : "");
-    notes.saveAs(askVersionName(dflt, dflt ? `No version is in use yet. Overwrite "${dflt}"? (or type another name)` : undefined));
-  };
   $("notes-save-as").onclick = () => {
     if (!notes.view) return;
     notes.saveAs(askVersionName(notes.view.based_on));
@@ -301,7 +304,7 @@ window.addEventListener("pywebviewready", () => {
       notes.view = await api("load_pacenote_version", o.label, name);
       notes.draw();
       notes.versions();
-      setStatus(`${shown(o)}: pacenotes "${name}" in use · Update (step 2) puts them in the Stage IR`);
+      setStatus(`${shown(o)}: pacenotes "${name}" in use · Build puts them in the Stage IR`);
       refreshStates();
     } catch (e) {
       notes.undo.pop();
@@ -315,7 +318,7 @@ notes.draw = function () {
   const v = notes.view;
   notes.layer.clearLayers();
   if (!v || !v.built) {
-    $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: "Not built yet: build it in step 2 first (the calls come from its line)." }));
+    $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: "No line yet: fetch the stage in Route first (the calls come from its line)." }));
     $("notes-list").replaceChildren();
     $("legend").hidden = true;
     return;
@@ -372,7 +375,7 @@ notes.draw = function () {
   for (const c of v.calls) byCall.set(c.call, [...(byCall.get(c.call) || []), c]);
   $("notes-meta").replaceChildren(
     el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
-    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one; Drive runs it in 3D. Save keeps the changes under a name; Update (step 2) puts the saved ones in the Stage IR." })
+    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one; Drive runs it in 3D. Save keeps the changes under a name; Build puts the saved ones in the Stage IR." })
   );
   const surfRows = [...(v.surfaces || [])];
   const rows = [];
@@ -462,7 +465,7 @@ notes.setEdits = async function (edits) {
     notes.view = v;
     notes.draw();
     notes.showSaved();
-    if (state.stepNo === 3) setStatus(`${shown(o)}: pacenotes changed · not saved yet (Save keeps them)`);
+    if (state.stepNo === STEP.notes) setStatus(`${shown(o)}: pacenotes changed · not saved yet (Save keeps them)`);
     refreshStates();
   } catch (e) {
     notes.undo.pop();
@@ -800,7 +803,7 @@ notes.drive = false;
 notes.timeline = function () {
   const box = $("notes-timeline");
   const v = notes.view;
-  if (!v || !v.built || !v.line_z || !v.line_z.length || state.stepNo !== 3) {
+  if (!v || !v.built || !v.line_z || !v.line_z.length || state.stepNo !== STEP.notes) {
     box.hidden = true;
     return;
   }
@@ -1018,7 +1021,7 @@ notes.playToggle = function (on = !notes.play.on) {
 notes.playTick = function (t) {
   const P = notes.play,
     v = notes.view;
-  if (!P.on || !v || state.stepNo !== 3 || notes.drive) return;
+  if (!P.on || !v || state.stepNo !== STEP.notes || notes.drive) return;
   const dt = Math.max(0, Math.min(0.1, (t - P.last) / 1000));
   if (P.view !== v) [P.profile, P.groups, P.view, P.cardKey] = [npProfile(v.line), npGroups(v), v, null]; // a call changed
   P.last = t;
@@ -1137,16 +1140,20 @@ notes.timelineMark = function (i) {
   notes.tlMark = L.circleMarker(ll(notes.view.line[i]), { radius: 7, color: "#fff", weight: 3, fillColor: "#111", fillOpacity: 1, interactive: false }).addTo(notes.layer);
 };
 new ResizeObserver(() => {
-  if (state.stepNo === 3 && notes.view && notes.view.built) notes.timeline();
+  if (state.stepNo === STEP.notes && notes.view && notes.view.built) notes.timeline();
 }).observe($("map-wrap"));
 
-// the view of step 3: "map", "3d" (the stage from above, orbiting) or "drive"; notes.drive: a 3D one shows
+// the view of Pacenotes: "map", "3d" (the stage from above, orbiting) or "drive"; notes.drive: a 3D one shows
 notes.mode = "map";
 notes.setDrive = (on) => notes.setMode(on ? "drive" : "map");
 notes.markMode = () => {
   for (const b of document.querySelectorAll("#notes-switch button")) b.classList.toggle("on", b.dataset.nshow === notes.mode);
 };
-notes.setMode = function (mode) {
+notes.setMode = async function (mode) {
+  if (mode !== "map" && !notes.drive && state.stage && window.viewer3d && !(await notes.ensureIr(state.stage, mode))) {
+    notes.markMode();
+    return;
+  }
   const wasDriving = notes.drive;
   // where it is and whether it runs, from the view it leaves: the other one goes on from there
   const P = notes.play;
@@ -1162,7 +1169,7 @@ notes.setMode = function (mode) {
   if (in3d && wasDriving) return window.viewer3d.drive(mode === "drive"); // from 3D to the drive, or back
   notes.drive = in3d;
   if (in3d) notes.playStop(); // the map's player gives way to the 3D view (its place goes along: notes.carry)
-  $("notes-mapplay").hidden = in3d || state.stepNo !== 3;
+  $("notes-mapplay").hidden = in3d || state.stepNo !== STEP.notes;
   if (!in3d) notes.voiceShow();
   document.body.classList.toggle("notes-drive", notes.drive);
   $("map").style.visibility = notes.drive ? "hidden" : "";
@@ -1175,7 +1182,7 @@ notes.setMode = function (mode) {
     notes.closeRecce();
     if (notes.timelineCar) notes.timelineCar(null);
     if (window.viewer3d) window.viewer3d.hide();
-    $("legend").hidden = !(notes.view && notes.view.built && state.stepNo === 3);
+    $("legend").hidden = !(notes.view && notes.view.built && state.stepNo === STEP.notes);
     map.invalidateSize();
     // back from the drive: the map where the car is, close in; driving, the map's player goes on from there
     const h = wasDriving && window.viewer3d && window.viewer3d.here();
@@ -1190,6 +1197,31 @@ notes.setMode = function (mode) {
       if (c.playing) notes.playToggle(true);
     }
   }
+};
+// the 3D view (orbit or drive) needs the stage's Stage IR (its terrain) for the line as it is now: when it has none,
+// or the line changed, it is built on demand (asked first; in the background, then the view opens). False: not now.
+notes.ensureIr = async function (o, mode) {
+  await refreshStates();
+  if (!ir3dNeed(o.label)) return true;
+  if (build.job && build.job.running) {
+    setStatus("A fetch or a build is running: 3D opens once it is done");
+    return false;
+  }
+  const s = build.states[o.label] || {};
+  const fetches = (s.todo || []).filter((k) => FETCH_STEPS.includes(k));
+  const what = fetches.length ? `it fetches first (${fetches.join(", ")}), then builds it: a few minutes` : "about 30 s";
+  if (!confirm(`3D needs the Stage IR of ${shown(o)}: the terrain the car drives on, for the line as it is now.
+
+Build it now (${what})? The view opens when it is done.`)) return false;
+  await startBuild([o.label], ["stage_ir"], false);
+  if (!(build.job && build.job.running)) return false; // not started (edits not saved, or an error)
+  build.whenDone = async (j) => {
+    if (j.state !== "done" || state.stepNo !== STEP.notes || state.stage !== o) return;
+    await notes.select(o, true); // the calls again, now with their places in 3D (line_xz)
+    notes.setMode(mode);
+  };
+  setStatus(`Building the Stage IR of ${shown(o)} for 3D…`);
+  return false;
 };
 notes.show3d = async function () {
   const o = state.stage;
@@ -1306,7 +1338,8 @@ window.addEventListener("pywebviewready", () => {
   $("export-kml").onclick = async () => {
     try {
       const r = await api("export_kml");
-      if (r) setStatus(`${r.stages} built stage${r.stages > 1 ? "s" : ""} written to ${r.path}`);
+      if (r && r.error) return reportError(r.error);
+      if (r) setStatus(`${r.stages} stage${r.stages > 1 ? "s" : ""} written to ${r.path} (Import makes a project of it again)`);
     } catch (e) {
       reportError(e.message);
     }

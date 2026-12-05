@@ -7,30 +7,33 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "la_fauge"
 
 
 @pytest.fixture(autouse=True)
-def _own_locations(tmp_path, monkeypatch):
-    """Every test works in its own locations/ and out/ (tmp_path), never in the repository's, where the user's
-    stages and results are."""
-    from acr_map_generator.core import area
+def _own_projects(tmp_path, monkeypatch):
+    """Every test works in its own projects folder and app data (tmp_path), never in the user's."""
     from acr_map_generator.core import stage as stage_mod
 
-    monkeypatch.setattr(stage_mod, "LOCATIONS_DIR", tmp_path / "locations")
-    monkeypatch.setattr(area, "OUT_DIR", tmp_path / "out")
+    monkeypatch.setenv("ACRMG_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(stage_mod, "PROJECTS_DIR", tmp_path / "projects")
+
+
+def make_project(folder: Path, location_toml: Path | None = None) -> Path:
+    """A project folder with its project file (the example's, or the given file)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    text = (location_toml or EXAMPLE / "la_fauge.acrmg").read_text(encoding="utf-8")
+    (folder / f"{folder.name}.acrmg").write_text(text, encoding="utf-8")
+    return folder
 
 
 @pytest.fixture
-def example_location(tmp_path, monkeypatch):
-    """A locations/ folder in tmp_path with one location, x, holding a copy of an example stage as t.toml (stage id
-    x_t): make(stage="ss1") returns the location folder."""
-    from acr_map_generator.core import stage as stage_mod
-
-    locations = tmp_path / "locations"
-    monkeypatch.setattr(stage_mod, "LOCATIONS_DIR", locations)
+def example_location(tmp_path):
+    """A project x in the projects folder holding a copy of an example stage as its stage t (stage id x_t):
+    make(stage="ss1") returns the stage folder, x/t/ (t.toml, its route file t.route.geojson and its pacenote files
+    are there)."""
 
     def make(stage: str = "ss1") -> Path:
-        folder = locations / "x"
-        folder.mkdir(parents=True, exist_ok=True)
-        shutil.copy(EXAMPLE / "location.toml", folder / "location.toml")
-        shutil.copy(EXAMPLE / f"{stage}.toml", folder / "t.toml")
+        folder = make_project(tmp_path / "projects" / "x") / "t"
+        folder.mkdir(exist_ok=True)
+        shutil.copy(EXAMPLE / stage / f"{stage}.toml", folder / "t.toml")
+        shutil.copy(EXAMPLE / stage / f"{stage}.route.geojson", folder / "t.route.geojson")
         return folder
 
     return make

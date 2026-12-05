@@ -1,5 +1,5 @@
-"""The GUI window: `acr-map-generator-gui [route file | location folder]` (a folder: the route file in it, its saved
-copy <name>.acrmg.kml first). ACRMG_GUI_DEBUG=1 opens the web inspector."""
+"""The GUI window: `acr-map-generator-gui [project | route file]` (a project: its folder or its .acrmg; another
+folder: the route file in it). ACRMG_GUI_DEBUG=1 opens the web inspector."""
 
 from __future__ import annotations
 
@@ -12,8 +12,11 @@ ICON = Path(__file__).parent / "icon.ico"  # from assets/icon/acrmg.svg (16-24 p
 
 
 def initial_file(arg: str) -> str | None:
-    """The file to open at start: a route file as given, or for a folder (a location's) the route file in it."""
-    if not Path(arg).is_dir():
+    """The file to open at start: a project (its folder or its .acrmg) or a route file as given, or for another
+    folder the route file in it."""
+    from ..core.stage import is_project
+
+    if not Path(arg).is_dir() or is_project(Path(arg)):
         return arg
     from ..session import route_file_in
 
@@ -29,8 +32,10 @@ def main() -> None:
         import webview
     except ImportError:
         sys.exit("the GUI needs pywebview: uv run --extra gui acr-map-generator-gui")
+    from ..cli import migrate_old_work
     from .api import Api
 
+    migrate_old_work()  # before anything reads the projects
     api = Api(initial_file(sys.argv[1]) if len(sys.argv) > 1 else None)
     window = webview.create_window(
         "ACR Map Generator", str(WEB / "index.html"), js_api=api, width=1400, height=900, min_size=(900, 600)
@@ -69,32 +74,49 @@ def confirm_close(api) -> bool:
             " goes on from there."
         )
     if edited:
-        lines.append(f"Edits not saved to the route file: {', '.join(session.edited)}.")
+        lines.append(f"Edits not saved to the project: {', '.join(session.edited)}.")
     if notes:
         lines.append(
             f"Pacenotes not saved: {', '.join(notes)}. They are kept in a temporary file and show again next time;"
-            " Save in step 3 keeps them; Update in step 2 puts the saved ones in the Stage IR."
+            " Save keeps them; Build puts the saved ones in the Stage IR."
         )
     lines.append("Close anyway?")
     return ask("ACR Map Generator", "\n\n".join(lines))
 
 
 def ask(title: str, text: str) -> bool:
-    """OK / Cancel, as a native message box (Windows); elsewhere always OK."""
-    if sys.platform != "win32":
-        return True
-    import ctypes
+    """OK / Cancel, as a native message box: Windows' own, or Qt's where the window is Qt (Linux); elsewhere always
+    OK. Qt runs the closing handler on its GUI thread, so the box is shown here directly: pywebview's own
+    create_confirmation_dialog waits for that same thread and would never return."""
+    if sys.platform == "win32":
+        import ctypes
 
-    MB_OKCANCEL, MB_ICONWARNING, MB_TOPMOST, IDOK = 0x1, 0x30, 0x40000, 1
-    return ctypes.windll.user32.MessageBoxW(None, text, title, MB_OKCANCEL | MB_ICONWARNING | MB_TOPMOST) == IDOK
+        MB_OKCANCEL, MB_ICONWARNING, MB_TOPMOST, IDOK = 0x1, 0x30, 0x40000, 1
+        return ctypes.windll.user32.MessageBoxW(None, text, title, MB_OKCANCEL | MB_ICONWARNING | MB_TOPMOST) == IDOK
+    try:
+        from qtpy.QtWidgets import QApplication, QMessageBox
+    except ImportError:
+        return True
+    if QApplication.instance() is None:
+        return True
+    buttons = QMessageBox.StandardButton
+    return QMessageBox.warning(None, title, text, buttons.Ok | buttons.Cancel, buttons.Ok) == buttons.Ok
 
 
 def storage_dir() -> Path:
-    """The window's browser data folder: %LOCALAPPDATA%/ACRMapGenerator/webview (ACRMG_GUI_STORAGE overrides)."""
+    """The window's browser data folder: webview/ in the app cache (core/paths.py; ACRMG_GUI_STORAGE overrides). The
+    one of 0.2.0 (webview/ in the app data folder) moves there, with the viewer's settings in it."""
     if os.environ.get("ACRMG_GUI_STORAGE"):
         return Path(os.environ["ACRMG_GUI_STORAGE"])
-    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
-    path = base / "ACRMapGenerator" / "webview"
+    from ..core.paths import app_data_dir, cache_dir
+
+    path, old = cache_dir() / "webview", app_data_dir() / "webview"
+    if old.is_dir() and not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            old.rename(path)
+        except OSError:  # in use, or on another drive: keep using it
+            return old
     path.mkdir(parents=True, exist_ok=True)
     return path
 

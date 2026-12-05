@@ -8,7 +8,7 @@
 A step's fingerprint hashes its parameters (from the stage file and the module constants that shape its
 output), the fingerprints of the steps it depends on, and, for processing steps, the source of the modules
 that compute it. Download steps leave the code out, so editing code never triggers a re-download.
-Fingerprints are stored in data/<stage>/manifest.json under "steps".
+Fingerprints are stored in <stage>/build/manifest.json under "steps".
 
 This module is the programmatic entry point (CLI and a future web API both call it). Progress is reported
 through an optional on_event(dict) callback; results are plain dicts.
@@ -92,6 +92,12 @@ def _route(st: Stage):
     from .process.route import build_route
 
     return build_route(st)
+
+
+def _reach(st: Stage):
+    from .process.route import build_reach
+
+    return build_reach(st)
 
 
 def _corridor(st: Stage):
@@ -283,16 +289,24 @@ STEPS: list[Step] = [
     Step("roads", (), _area_params("roads"), _fetch("roads"), _layer("roads"), doc="OSM roads for the stage area"),
     Step(
         "route",
-        ("roads",),
-        lambda st: st.config.route.model_dump(exclude={"surface", "surfaces"}),
+        (),
+        lambda st: {"line": [[round(c, 7) for c in p] for p in st.line], "length_km": st.config.route.length_km},
         _route,
         _layer("route"),
         code=("process/route.py",),
-        doc="OSM route guide through the waypoints",
+        doc="the stage's line (its route file): the road's centre line",
+    ),
+    Step(
+        "reach",
+        (),
+        lambda st: {"reach": [[round(c, 2) for c in p] for p in st.reach]},
+        _reach,
+        _layer("reach"),
+        doc="the line the data is fetched around (kept while the line stays within 10 m of it)",
     ),
     Step(
         "side_candidates",
-        ("route",),
+        ("roads", "reach"),
         _side_candidates_params,
         _side_candidates,
         _layer("side_candidates"),
@@ -301,7 +315,7 @@ STEPS: list[Step] = [
     ),
     Step(
         "canopy",
-        ("route", "side_candidates"),
+        ("reach", "side_candidates"),
         _canopy_params,
         _canopy,
         _layer("canopy"),
@@ -310,7 +324,7 @@ STEPS: list[Step] = [
     ),
     Step(
         "junctions",
-        ("terrain", "route", "side_candidates", "canopy"),
+        ("terrain", "reach", "side_candidates", "canopy"),
         _junctions_params,
         _junctions,
         _layer("junctions"),
@@ -319,7 +333,7 @@ STEPS: list[Step] = [
     ),
     Step(
         "corridor",
-        ("route", "junctions"),
+        ("reach", "junctions"),
         _corridor_params,
         _corridor,
         _layer("terrain_fine"),
@@ -327,7 +341,7 @@ STEPS: list[Step] = [
     ),
     Step(
         "pointcloud",
-        ("route", "canopy", "junctions"),
+        ("reach", "canopy", "junctions"),
         _pointcloud_params,
         _pointcloud,
         _layer("pointcloud"),
@@ -342,13 +356,13 @@ STEPS: list[Step] = [
         _surface,
         _surface_out,
         code=("process/surface.py",),
-        doc="road surface as an area, grown from the OSM lines over the point cloud (first cut)",
+        doc="road surface as an area, grown from the line and the side roads over the point cloud (first cut)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
     ),
-    Step("vista", ("route",), _vista_params, _vista, _layer("terrain_vista"), doc="25 m DTM ~5 km around the route"),
+    Step("vista", ("reach",), _vista_params, _vista, _layer("terrain_vista"), doc="25 m DTM ~5 km around the route"),
     Step(
         "imagery",
-        ("route",),
+        ("reach",),
         _imagery_params,
         _imagery,
         _layer("imagery"),
@@ -358,11 +372,11 @@ STEPS: list[Step] = [
     Step(
         "centreline",
         ("terrain", "route", "corridor", "canopy", "pointcloud"),
-        lambda st: {"manual": [m.model_dump() for m in st.config.centreline.manual]},
+        lambda st: {},
         _centreline,
         _layer("centreline"),
         code=("process/centreline.py", "core/raster.py"),
-        doc="LiDAR road centreline, width, profile",
+        doc="the road's centre line (the stage's line): width, profile, LiDAR suggestion",
     ),
     Step(
         "package",
@@ -407,6 +421,22 @@ STEPS: list[Step] = [
     ),
 ]
 BY_NAME = {s.name: s for s in STEPS}
+# the app's Fetch (Route): the data a stage needs, fetched around its line, and the centre line measured on it (its
+# LiDAR suggestion and the stretches to check, under a second); the build makes the rest (road surface, Stage IR)
+FETCH_STEPS = (
+    "terrain",
+    "roads",
+    "route",
+    "reach",
+    "side_candidates",
+    "canopy",
+    "junctions",
+    "corridor",
+    "pointcloud",
+    "vista",
+    "imagery",
+    "centreline",
+)
 
 
 _AST_CACHE: dict[tuple[str, float], str] = {}

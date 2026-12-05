@@ -22,12 +22,6 @@ name = "A – B"
 [route]
 roads = ["D 1"]
 surface = "TarmacSmooth"
-[[route.waypoints]]
-lat = 42.0
-lon = 9.0
-[[route.waypoints]]
-lat = 42.01
-lon = 9.01
 
 [export.stage_ir]
 id = "test_stage"
@@ -39,7 +33,7 @@ def test_valid_minimal_stage():
     assert cfg.route.surface == "TarmacSmooth"
     assert cfg.location.surface is None
     assert cfg.timing.start is None and cfg.timing.splits == []
-    assert cfg.terrain.crs is None  # set at load from the terrain provider at the first waypoint
+    assert cfg.terrain.crs is None  # set at load from the terrain provider at the start of the line
     assert [v.name for v in cfg.export.stage_ir.variants] == ["full"]
     assert cfg.export.stage_ir.variant_id(cfg.export.stage_ir.variants[0]) == "test_stage"
 
@@ -78,10 +72,14 @@ def test_bad_country_rejected():
         parse_stage(VALID.replace('"FR"', '"France"'))
 
 
-def test_one_waypoint_rejected():
-    text = VALID.replace("[[route.waypoints]]\nlat = 42.01\nlon = 9.01\n", "")
-    with pytest.raises(StageError, match="route.waypoints"):
-        parse_stage(text)
+def test_waypoints_and_hand_drawn_stretches_are_gone():
+    # the line (the stage's route file) is the road: no waypoints, no hand-drawn stretches in the stage file
+    for extra in (
+        "[[route.waypoints]]\nlat = 42.0\nlon = 9.0\n",
+        "[[centreline.manual]]\npoints = [[9.0, 42.0], [9.0, 42.01]]\n",
+    ):
+        with pytest.raises(StageError, match="Extra inputs"):
+            parse_stage(VALID.replace("[export.stage_ir]", extra + "\n[export.stage_ir]"))
 
 
 def test_one_split_rejected():
@@ -171,7 +169,7 @@ def test_timing_placed_and_checked():
 
 def test_docs_list_every_surface():
     # adding a surface to core/surfaces.py means documenting it where stage-file authors look
-    from acr_map_generator.core.area import PROJECT_ROOT
+    from acr_map_generator.core.paths import INSTALL_DIR as PROJECT_ROOT
     from acr_map_generator.core.surfaces import SURFACE_NAMES
 
     for doc in ("docs/stage-format.md", "docs/route-import.md", "locations/_template.toml"):

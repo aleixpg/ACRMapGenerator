@@ -1,8 +1,9 @@
 # Stage file template (schema acrmg/stage, version 1; reference: docs/stage-format.md).
-# A stage file is locations/<location>/<stage>.toml; its stage id is <location>_<stage> (e.g. locations/la_fauge/
-# ss1.toml is la_fauge_ss1), and the location's own location.toml beside it holds the menu location ([location]).
-# Make a stage with `acr-map-generator import-route --all <route file>` (fills [route], [timing], [source] from a
-# KML/KMZ/GPX/GeoJSON file) or `acr-map-generator new <id>`, fill in the TODOs, then run
+# A stage file is <project>/<stage>/<stage>.toml; its stage id is <project>_<stage> (e.g. la_fauge/ss1/ss1.toml
+# is la_fauge_ss1), and the project's file <project>.acrmg holds the menu location ([location]).
+# The stage's line (the road: the build follows it as drawn) is in its route file, <stage>/<stage>.route.geojson.
+# Make a stage in the app, or with `acr-map-generator import-route --all <route file>` (writes the route file and
+# fills [route], [timing], [source] from a KML/KMZ/GPX/GeoJSON file), fill in the TODOs, then run
 # `acr-map-generator validate <id>` and `acr-map-generator build <id>`.
 # File and folder names: lowercase letters, digits, underscores. Validation fails until the TODO values are replaced.
 
@@ -23,7 +24,7 @@ code = ""                 # stage code, e.g. "SS1"
 # date = 2026-05-01
 
 # Where the route came from (written by import-route), and who made it: the route file's author, as in the
-# location's location.toml [author]; kept here too so a stage file shared on its own keeps its credit (CC BY-SA).
+# project file's [author]; kept here too so a stage file shared on its own keeps its credit (CC BY-SA).
 [source]
 file = ""
 note = ""
@@ -40,18 +41,6 @@ surface = "GravelHard"    # surface at the line start (ACR surfaces, docs/stage-
                           #   snow:   SnowSweden, DeepSnowSweden, SnowBankSweden, DeepSnowLivigno, IceLivigno
                           #   short stretches only: Concrete (a kerb in the game), Cobblestones (unfinished)
                           #   not for a road: Grass, GrassGreece, GrassWales, GrassFinland, Sand
-
-# Waypoints in driving order: the line start (where the road begins, 80+ m before the start line), any junction
-# where the route could go another way, and the line end (15+ m after the stop). They snap to OSM road nodes.
-[[route.waypoints]]
-name = "line start"
-# lat = 0.0
-# lon = 0.0
-
-[[route.waypoints]]
-name = "line end"
-# lat = 0.0
-# lon = 0.0
 
 # Surface changes, "from here on" until the next one. Points within 30 m of the road.
 # [[route.surfaces]]
@@ -72,7 +61,7 @@ name = "line end"
 [terrain]
 crs = "EPSG:2154"         # working CRS in metres (EPSG:2154 Lambert-93 for France/Corsica)
 resolution = 1.0          # base DTM cell size (m); a 0.5 m corridor is fetched around the road anyway
-margin = 1000             # m added around the waypoints for the fetch area
+margin = 1000             # m added around the line for the fetch area
 
 # Reference pages about the real stage, carried into the exports (never fetched).
 # [[links]]

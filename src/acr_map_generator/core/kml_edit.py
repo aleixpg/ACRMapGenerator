@@ -12,7 +12,7 @@ import io
 import os
 import xml.etree.ElementTree as ET
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .trace import (
@@ -61,6 +61,7 @@ class StageEdit:
     side_roads: list[tuple[str, list[tuple[float, float]]]] | None = None
     # its side-road zones, (length m, outer ring [(lon, lat), ...]) each, polygons in the same folder
     side_zones: list[tuple[float, list[tuple[float, float]]]] | None = None
+    deleted: bool = False  # Delete stage (GUI): left out of the project on Save, its folder into the recycle bin
 
 
 SIDE_ROAD_COLOR = "#ff8a3d"  # the side roads' line colour in the file (as the app draws them)
@@ -256,7 +257,9 @@ def _url_color(url: ET.Element | None, ids: dict, depth: int) -> str | None:
 
 
 def line_colors(tf: TraceFile) -> dict[str, str]:
-    """Stage label -> its line colour ("#rrggbb") as the file gives it (KML / KMZ only)."""
+    """Stage label -> its line colour ("#rrggbb") as the file gives it (KML / KMZ, a project)."""
+    if tf.format == "acrmg":
+        return dict(tf.meta.get("colors") or {})
     if tf.format not in ("kml", "kmz"):
         return {}
     root = ET.fromstring(_kml_bytes(tf))
@@ -473,7 +476,10 @@ def _a(tag: str) -> str:
 
 def read_author(tf: TraceFile) -> dict:
     """The KML document's author: {name, email, url} (atom:author with atom:name / atom:email / atom:uri, and an
-    atom:link href as the url when there is no atom:uri); {} when there is none or the file is not a KML."""
+    atom:link href as the url when there is no atom:uri); {} when there is none or the file is not a KML. A
+    project's: its project file's [author]."""
+    if tf.format == "acrmg":
+        return dict(tf.meta.get("author") or {})
     if tf.format not in ("kml", "kmz"):
         return {}
     doc = _doc_of(ET.fromstring(_kml_bytes(tf)))
@@ -530,7 +536,10 @@ def _set_document(root: ET.Element, name: str | None, description: str | None) -
 
 
 def document_description(tf: TraceFile) -> str:
-    """The KML document's description (empty for other formats)."""
+    """The KML document's description (a project's: its project file's [project] description; empty for other
+    formats)."""
+    if tf.format == "acrmg":
+        return str(tf.meta.get("description") or "")
     if tf.format not in ("kml", "kmz"):
         return ""
     doc = _doc_of(ET.fromstring(_kml_bytes(tf)))
@@ -588,6 +597,31 @@ def _document(
     buf = io.BytesIO()
     tree.write(buf, encoding="utf-8", xml_declaration=True)
     return buf.getvalue()
+
+
+def location_kml(
+    stages: list[StageEdit], out: str | Path, name: str, description: str = "", author: dict | None = None
+) -> Path:
+    """A location's stages as one KML (Export KML): one folder per stage, named by its code with its place as the
+    description, holding its line "route" (in its colour) and its placemarks. No side roads: those are the app's
+    working data (Import finds them again from OpenStreetMap). Imported again, it makes the same project."""
+    root = ET.Element(_k("kml"))
+    doc = ET.SubElement(root, _k("Document"))
+    ET.SubElement(doc, _k("name")).text = name
+    if description:
+        ET.SubElement(doc, _k("description")).text = description
+    for st in stages:
+        doc.append(_stage_folder(replace(st, side_roads=None, side_zones=None)))
+    if author:
+        _set_author(root, author)
+    set_generator(root)
+    tree = ET.ElementTree(root)
+    ET.indent(tree, space="  ")
+    out = Path(out)
+    tmp = out.with_name(out.name + ".tmp")
+    tree.write(tmp, encoding="utf-8", xml_declaration=True)
+    os.replace(tmp, out)
+    return out
 
 
 def save_kml(

@@ -1,7 +1,7 @@
-// The 3D view of a Stage IR (step 2, Show: 3D): the collision mesh (terrain and road, what the car drives on) with
+// The 3D view of a Stage IR (Build and Pacenotes, Show: 3D): the collision mesh (terrain and road, what the car drives on) with
 // the aerial imagery draped over it, the distant scenery, the centre line, gates, timing gates and steep stretches.
 // Orbit with the mouse, or drive along the centre line. Coordinates are the IR's: x east, y up, z south (metres).
-// Step 3 drives with the co-driver's calls: the corners on the road and as cards ahead (visual pacenotes), read
+// Pacenotes drives with the co-driver's calls: the corners on the road and as cards ahead (visual pacenotes), read
 // aloud if wanted, at a speed the bends allow (auto).
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -24,7 +24,7 @@ const v3 = {
   line: null, // { pts: Vector3[], s: number[] } the centre line with distances
   drive: { on: false, playing: false, s: 0, speed: "auto", v: 0 }, // speed: km/h, or "auto" (the bends'); v: m/s now
   profile: null, // auto: the speed the road allows at each centre-line point (m/s)
-  notes: { view: null, group: null, calls: [], groups: [], key: "", voice: localStorage.getItem("acrmg.voice.on") === "1" }, // the calls (step 3)
+  notes: { view: null, group: null, calls: [], groups: [], key: "", voice: localStorage.getItem("acrmg.voice.on") === "1" }, // the calls (Pacenotes)
   last: 0,
   visible: false,
   loading: 0,
@@ -294,7 +294,7 @@ function placeCamera(scs, groups) {
   v3.controls.update();
 }
 
-// driving, a click on a corner's label (or its strip on the road) hands the call to whoever listens (step 3 opens it
+// driving, a click on a corner's label (or its strip on the road) hands the call to whoever listens (Pacenotes opens it
 // to change)
 function pickCall(e) {
   if (!v3.drive.on || !v3.notes.group || !window.viewer3d.onCall) return;
@@ -557,7 +557,7 @@ function speedAt(s) {
   return v3.profile[i - 1] + (v3.profile[i] - v3.profile[i - 1]) * t;
 }
 
-// --- the co-driver's calls (step 3): pacenote_view() with the places in the IR frame (x, z) ---
+// --- the co-driver's calls (Pacenotes): pacenote_view() with the places in the IR frame (x, z) ---
 const SEV_COLORS = {
   1: "#d32f2f", 2: "#f4511e", 3: "#fb8c00", 4: "#fdd835", 5: "#9ccc65", 6: "#43a047",
   flat: "#2e7d32", kink: "#26a69a", square: "#5e35b1", hairpin: "#8e24aa", acute_hairpin: "#6a1b9a", open_hairpin: "#ba68c8",
@@ -818,7 +818,7 @@ const CARD_COLORS = {
   left_right: "#f2a43c", right_left: "#f2a43c", chicane: "#f2a43c", chicane_entry: "#f2a43c",
 }; // fmt: skip
 // how the cards write a corner's words: null, the co-driver's words (BRAKE, AT JUNCTION); or the page's notation,
-// {link(c), pre(c), grade(c), post(c)} giving HTML (step 3 sets it from its legend)
+// {link(c), pre(c), grade(c), post(c)} giving HTML (Pacenotes sets it from its legend)
 let cardFormat = null;
 function makeCard(calls) {
   const f = cardFormat;
@@ -1008,8 +1008,11 @@ async function fillVoices() {
   const pick = document.getElementById("v3-voice-pick");
   const api = window.pywebview && window.pywebview.api;
   let app = [];
+  let fetchable = []; // Piper voices this machine could fetch (Linux, Piper installed, none fetched yet)
   try {
-    app = api && api.voices ? (await api.voices()).voices || [] : [];
+    const r = api && api.voices ? await api.voices() : {};
+    app = r.voices || [];
+    fetchable = r.fetch || [];
   } catch (_) {}
   const page = window.speechSynthesis ? speechSynthesis.getVoices() : [];
   const acr = await loadAcrVoices();
@@ -1029,6 +1032,9 @@ async function fillVoices() {
     })(),
     opt("", "default"),
     ...app.filter((v) => /^en/.test(v.lang)).map((v) => opt(`app:${v.name}`, `${short(v.name)} (${region(v.lang)})`, v.name)),
+    ...(fetchable.length
+      ? [opt(FETCH_VOICE, `Piper northern English male: download (${60 * fetchable.length} MB)`, "a natural British voice for the calls, fetched once into the app's data folder")]
+      : []),
     ...page
       .filter((v) => /^en/.test(v.lang) && !seen.has(short(v.name)))
       .map((v) => opt(`page:${v.name}`, `${short(v.name)} (${region(v.lang)})`, `${v.name} (the page's voice)`)),
@@ -1037,7 +1043,38 @@ async function fillVoices() {
   for (const sel of document.querySelectorAll("#v3-voice-pick, #np-voice-pick")) sel.replaceChildren(...options());
 }
 // a voice chosen in either list: kept, both lists show it, and a call is read with it
+const FETCH_VOICE = "fetch:piper";
+// the Piper voice fetched (the lists say so meanwhile), then chosen
+async function fetchVoice() {
+  const lists = [...document.querySelectorAll("#v3-voice-pick, #np-voice-pick")];
+  for (const sel of lists) {
+    sel.disabled = true;
+    const o = [...sel.options].find((o) => o.value === FETCH_VOICE);
+    if (o) o.textContent = "Piper northern English male: downloading…";
+  }
+  let r = {};
+  try {
+    r = await window.pywebview.api.fetch_voices();
+  } catch (e) {
+    r = { error: String(e) };
+  }
+  for (const sel of lists) sel.disabled = false;
+  if (r.error) {
+    console.warn(r.error);
+    await fillVoices();
+    for (const sel of lists) {
+      const o = [...sel.options].find((o) => o.value === FETCH_VOICE);
+      if (o) o.textContent = "Piper northern English male: download failed, try again";
+      sel.value = localStorage.getItem(VOICE_KEY) || "";
+    }
+    return;
+  }
+  const v = (r.voices || []).find((v) => /^Piper northern/i.test(v.name));
+  await fillVoices();
+  pickVoice(v ? `app:${v.name}` : "");
+}
 function pickVoice(value) {
+  if (value === FETCH_VOICE) return fetchVoice();
   localStorage.setItem(VOICE_KEY, value);
   for (const sel of document.querySelectorAll("#v3-voice-pick, #np-voice-pick")) sel.value = value;
   hush();
@@ -1257,7 +1294,7 @@ window.viewer3d = {
   step,
   goTo,
   goToM,
-  // for the map's player (step 3): the calls read with the voice chosen here, no 3D needed
+  // for the map's player (Pacenotes): the calls read with the voice chosen here, no 3D needed
   speakCall: (calls) => speak({ xs: calls.map((c) => ({ c })) }),
   setVoice: (on) => {
     v3.notes.voice = !!on;

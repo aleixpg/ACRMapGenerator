@@ -1,17 +1,16 @@
 """import-route: a stage's route, timing points and surface changes from a route file (GPX, KML, KMZ, GeoJSON).
 
-1. The stage's line (line start = where the road begins, line end = after the stop) is matched to the OSM road
-   graph: a cheapest path whose edges cost their length times 1 + (distance to the line / MATCH_SIGMA_M)^2,
-   through anchors every ANCHOR_M along it.
-2. The roads it uses (OSM `ref`) become `route.roads`.
-3. Waypoints: the line start and end, plus the fewest OSM nodes the route step (process/route.py, same graph and
-   costs) needs to reproduce the matched path exactly. They are checked by running that router.
-4. The stage's placemarks are projected onto the route and checked: timing points -> [timing], surface changes
+1. The stage's line (line start = where the road begins, line end = after the stop) is the road: the build uses it
+   as the centre line as it is.
+2. It is matched to the OSM road graph (a cheapest path whose edges cost their length times 1 + (distance to the
+   line / MATCH_SIGMA_M)^2, through anchors every ANCHOR_M along it) for what OSM knows about it: the roads it
+   follows (OSM `ref`, `route.roads`), their surfaces, and the side roads at its junctions.
+3. The stage's placemarks are projected onto the line and checked: timing points -> [timing], surface changes
    -> route.surface and [[route.surfaces]]. Without surface placemarks the surfaces come from OSM tags.
-5. [route] (with its waypoints and surfaces), [timing] and [source] are replaced in locations/<location>/<stage>.toml; the
-   reference length is kept. A new stage file is made from the template.
+4. [route] (with its surfaces), [timing] and [source] are replaced in <location>/<stage>/<stage>.toml; the reference
+   length is kept. A new stage file is made from the template. From a route file (not the project), the stage's
+   route file (<stage>/<stage>.route.geojson: line, placemarks, side roads) is written too.
 
-The line itself is never stored: only OSM road nodes and points on the OSM route end up in the stage file.
 See docs/route-import.md.
 """
 
@@ -29,7 +28,7 @@ from pyproj import Transformer
 from scipy.spatial import cKDTree
 
 from ..core import registry
-from ..core.area import DATA_DIR, Area
+from ..core.area import Area
 from ..core.crs import stage_crs
 from ..core.placement import MAX_OFF_M, MIN_AFTER_STOP_M, MIN_RUN_UP_M, project
 from ..core.stage import (
@@ -38,11 +37,14 @@ from ..core.stage import (
     RouteConfig,
     StageError,
     Timing,
+    build_dir,
     parse_stage,
+    project_of,
     read_location,
     read_location_author,
     set_location_author,
     stage_file_for,
+    stamp_app_version,
     write_location,
 )
 from ..core.surfaces import SURFACES
@@ -255,30 +257,6 @@ def road_runs(path: list[Node], tags: dict) -> list[dict]:
     return runs
 
 
-def minimal_waypoints(graph: RoadGraph, path: list[Node]) -> list[int]:
-    """Indices into `path` of the fewest waypoints (start and finish included) whose route is `path`."""
-    wps = [0, len(path) - 1]
-    s = _cumlen(np.array(path))
-    for _ in range(len(path)):
-        got = graph.route([path[i] for i in wps])
-        if got == path:
-            return wps
-        k = next((i for i in range(min(len(got), len(path))) if got[i] != path[i]), min(len(got), len(path)))
-        later = set(got[k:])
-        r = next((i for i in range(k, len(path)) if path[i] in later), len(path) - 1)
-        # the middle of the stretch the router skipped forces it onto the trace's road
-        m = int(np.argmin(np.abs(s[k : r + 1] - (s[k - 1] + s[r]) / 2))) + k if r > k else k
-        m = min(max(m, 1), len(path) - 2)
-        if m in wps:
-            m = next((i for i in range(k, r + 1) if i not in wps and 0 < i < len(path) - 1), None)
-            if m is None:
-                break
-        wps = sorted({*wps, m})
-    raise RouteImportError("could not find waypoints that reproduce the matched route (ties in the road graph?)")
-
-
-# --- stage file ---
-
 _HEADER = re.compile(r"^\s*\[\[?\s*([A-Za-z0-9_.\-]+)\s*\]\]?\s*(#.*)?$")
 
 
@@ -317,19 +295,12 @@ def route_block(
     length_line: str,
     surface: str,
     surface_note: str,
-    waypoints: list[dict],
     surfaces: list[dict],
     comment: list[str],
 ) -> str:
-    out = ["[route]\n", f"roads = [{', '.join(_toml_str(r) for r in roads)}]\n", length_line.rstrip("\n") + "\n"]
+    out = [f"# {c}\n" for c in comment]
+    out += ["[route]\n", f"roads = [{', '.join(_toml_str(r) for r in roads)}]\n", length_line.rstrip("\n") + "\n"]
     out += [f"surface = {_toml_str(surface)}" + (f"    # {surface_note}" if surface_note else "") + "\n", "\n"]
-    out += [f"# {c}\n" for c in comment]
-    for w in waypoints:
-        out += ["[[route.waypoints]]\n", f"name = {_toml_str(w['name'])}\n", f"lat = {w['lat']:.7f}\n"]
-        out += [f"lon = {w['lon']:.7f}\n"]
-        if w.get("link", "road") == "line":
-            out.append('link = "line"\n')
-        out.append("\n")
     for c in surfaces:
         out += ["[[route.surfaces]]\n", f"surface = {_toml_str(c['surface'])}\n", f"lat = {c['lat']:.7f}\n"]
         out += [f"lon = {c['lon']:.7f}\n", f"note = {_toml_str(c['note'])}\n", "\n"]
@@ -464,9 +435,9 @@ MIN_SURFACE_M = 50.0  # warn about shorter surface stretches
 @dataclass
 class PlacedMark:
     mark: Mark
-    s: float  # metres along the matched route
+    s: float  # metres along the line
     off: float  # metres from it
-    lon: float  # projected onto the route
+    lon: float  # projected onto the line
     lat: float
 
 
@@ -510,12 +481,12 @@ def check_marks(placed: list[PlacedMark], length: float) -> tuple[list[str], lis
         errors.append(note(text, timing[0].s, timing[-1].s))
     if by["start"] and by["start"][0].s < MIN_RUN_UP_M:
         text = (
-            f"only {by['start'][0].s:.0f} m of road before the start (the road ends there):"
-            " the build moves the start forward"
+            f"only {by['start'][0].s:.0f} m of road before the start (the line begins there):"
+            " the build moves the start forward; draw the line further back"
         )
         warnings.append(note(text, 0.0, by["start"][0].s))
     if by["stop"] and length - by["stop"][0].s < MIN_AFTER_STOP_M:
-        text = f"only {length - by['stop'][0].s:.0f} m of road after the stop (the road ends there)"
+        text = f"only {length - by['stop'][0].s:.0f} m of road after the stop (the line ends there)"
         warnings.append(note(text, by["stop"][0].s, length))
     if by["finish"] and not by["stop"] and length - by["finish"][0].s < RUN_OUT_M:
         text = f"only {length - by['finish'][0].s:.0f} m after the finish and no stop"
@@ -535,8 +506,6 @@ def check_marks(placed: list[PlacedMark], length: float) -> tuple[list[str], lis
 
 FREE_STEP_M = 20.0  # point spacing where the route follows the drawn line
 MIN_ROAD_PIECE_M = 30.0  # shorter on-road pieces between off-road stretches are followed as drawn too
-RUN_UP_TARGET_M = 100.0  # a short run-up is extended along the road to this
-AFTER_STOP_TARGET_M = 30.0  # ... and the road after the stop to this
 
 
 @dataclass
@@ -617,57 +586,10 @@ def plan_route(features: list[dict], trace_xy: np.ndarray, kind: str) -> Plan:
     return Plan(path, free, off, float(dd.max()), float(np.percentile(dd, 95)), (snaps[0], snaps[1]))
 
 
-def plan_waypoints(graph: RoadGraph, path: list[Node], free: list[bool]) -> list[int]:
-    """Indices of the waypoints: both ends, every drawn point and the nodes next to it (link "line" where
-    free), and in each road stretch the fewest nodes the router needs (minimal_waypoints)."""
-    keep = {0, len(path) - 1}
-    for i, f in enumerate(free):
-        if f:
-            keep.update({i, i - 1} if i > 0 else {i})
-    i = 0
-    while i < len(path) - 1:
-        if free[i + 1]:
-            i += 1
-            continue
-        a = b = i
-        while b + 1 < len(path) and not free[b + 1]:
-            b += 1
-        keep.update(a + k for k in minimal_waypoints(graph, path[a : b + 1]))
-        i = b
-    return sorted(keep)
-
-
-def extend_path(graph: RoadGraph, path: list[Node], free: list[bool], at_start: bool, need_m: float):
-    """Extend the route along the roads at one end by about need_m, going straight on at junctions.
-    Returns (path, free, metres added); nothing when that end is a drawn point or the road ends there."""
-    end, inner = (path[0], path[1]) if at_start else (path[-1], path[-2])
-    if (free[0] if at_start else free[-1]) or end not in graph.adj:
-        return path, free, 0.0
-    used = set(path)
-    prev, cur, new, added = inner, end, [], 0.0
-    while added < need_m:
-        heading = np.subtract(cur, prev)
-        heading = heading / (np.linalg.norm(heading) or 1.0)
-        cands = [(nb, ln) for nb, _, ln in graph.adj[cur] if nb not in used]
-        if not cands:
-            break
-        nb, ln = max(cands, key=lambda c: float(np.dot(np.subtract(c[0], cur) / (c[1] or 1.0), heading)))
-        new.append(nb)
-        used.add(nb)
-        added += ln
-        prev, cur = cur, nb
-    if at_start:
-        return new[::-1] + path, [False] * len(new) + free, added
-    return path + new, free + [False] * len(new), added
-
-
-def split_start_surface(
-    placed: list[PlacedMark], surface: str | None, lead_m: float = 0.0
-) -> tuple[str, str, list[PlacedMark]]:
-    """(surface at the line start, where it came from, the later surface placemarks). lead_m: road added before
-    the drawn line start (a run-up extension), so a placemark at the drawn start still counts."""
+def split_start_surface(placed: list[PlacedMark], surface: str | None) -> tuple[str, str, list[PlacedMark]]:
+    """(surface at the line start, where it came from, the later surface placemarks)."""
     changes = [p for p in placed if p.mark.surface]
-    if changes and changes[0].s <= START_SURFACE_M + lead_m:
+    if changes and changes[0].s <= START_SURFACE_M:
         return changes[0].mark.surface, f"from {changes[0].mark.name!r}", changes[1:]
     note = "--surface" if surface else "default; no surface placemark at the line start"
     return surface or DEFAULT_SURFACE, note, changes
@@ -838,23 +760,20 @@ class RouteAnalysis:
     crs: str
     t: Transformer
     inv: Transformer
-    xy: np.ndarray  # the drawn line, projected
+    xy: np.ndarray  # the line, projected: the road
     features: list[dict]
-    plan: Plan
+    plan: Plan  # the line matched to OSM roads: what OSM knows about it (roads, surfaces, side roads)
     tags: dict
     roads: list[str]
     graph: RoadGraph
     placed: list[PlacedMark]
-    lead: float  # road added before the drawn line start
-    wp_idx: list[int]
-    waypoints: list[dict]
     runs: list[dict]
     surfaces: SurfacePlan
     osm: SurfacePlan
     warnings: list[str]
     errors: list[str]
-    route_km: float
-    trace_km: float
+    route_km: float  # the line's length
+    build_dir: Path | None = None  # the stage's build folder (<project>/<stage>/build/): the roads and check views
 
     def timing(self) -> dict[str, list[dict]]:
         out: dict[str, list[dict]] = {}
@@ -864,38 +783,44 @@ class RouteAnalysis:
                 out.setdefault(p.mark.timing, []).append({"lat": p.lat, "lon": p.lon, "note": note})
         return out
 
-    def route_lonlat(self) -> list[tuple[float, float]]:
-        return [self.inv.transform(x, y) for x, y in self.plan.path]
+    @property
+    def path(self) -> list[Node]:
+        """The line as route nodes (working CRS)."""
+        return [(float(x), float(y)) for x, y in self.xy]
 
 
 ROADS_CACHE_DAYS = 7  # an import reuses roads it fetched for the same area this recently
 
 
 def _cached_roads(provider, area: Area, log) -> list[dict]:
-    """The provider's roads for `area`, reused from data/<stage>/import/ when the same area (bbox, CRS, provider
+    """The provider's roads for `area`, reused from <stage>/build/import/ when the same area (bbox, CRS, provider
     parameters) was fetched within ROADS_CACHE_DAYS. Re-importing a stage, or a GUI reopening a file, then needs
     no download."""
     import contextlib
     import io
-    import time
 
+    from ..core import fetched
+
+    source = provider.info.id
     out_dir = area.kind_dir("import")
-    path = out_dir / f"{provider.info.id}.geojson"
-    meta = out_dir / f"{provider.info.id}.request.json"
+    path = out_dir / f"{source}.geojson"
     request = {
         "bbox": [round(v, 5) for v in (area.west, area.south, area.east, area.north)],
         "crs": area.crs,
         "params": getattr(provider, "params", {}),
     }
-    if path.exists() and meta.exists():
+    old = out_dir / f"{source}.request.json"  # 0.2.0: the request beside the data, its age the data file's time
+    if old.exists():
         try:
-            same = json.loads(meta.read_text(encoding="utf-8")) == request
-        except ValueError:
-            same = False
-        age_days = (time.time() - path.stat().st_mtime) / 86400
-        if same and age_days < ROADS_CACHE_DAYS:
-            log(f"roads: {provider.info.title}, fetched {age_days * 24:.0f} h ago (cached)")
-            return json.loads(path.read_text(encoding="utf-8"))["features"]
+            if path.exists():
+                fetched.put(out_dir, source, json.loads(old.read_text(encoding="utf-8")), path.stat().st_mtime)
+            old.unlink()
+        except (OSError, ValueError):
+            pass
+    rec = fetched.get(out_dir, source) if path.exists() else None
+    if rec and rec.get("request") == request and fetched.age_days(rec) < ROADS_CACHE_DAYS:
+        log(f"roads: {provider.info.title}, fetched {fetched.age_days(rec) * 24:.0f} h ago (cached)")
+        return json.loads(path.read_text(encoding="utf-8"))["features"]
     log(
         f"roads: {provider.info.title} (downloading: can take a few minutes; busy or unreachable servers are retried, then the next server is tried)"
     )
@@ -912,12 +837,12 @@ def _cached_roads(provider, area: Area, log) -> list[dict]:
     else:
         with contextlib.redirect_stdout(_Lines()):
             path = provider.fetch(area, out_dir)
-    meta.write_text(json.dumps(request), encoding="utf-8")
+    fetched.put(out_dir, source, request)  # the project's record: a copied or unzipped project keeps its cache's age
     return json.loads(path.read_text(encoding="utf-8"))["features"]
 
 
 def load_stage(stage_id: str, location_id: str | None = None) -> tuple[Path, bool, str]:
-    """The stage file's path (locations/<location>/<stage>.toml), whether it is new, and its text (the template's for
+    """The stage file's path (<location>/<stage>/<stage>.toml), whether it is new, and its text (the template's for
     a new one)."""
     if not STAGE_ID.match(stage_id):
         raise StageError(f"stage id {stage_id!r} must match {STAGE_ID.pattern}")
@@ -949,10 +874,10 @@ def analyse_route(
     log=print,
 ) -> RouteAnalysis:
     """Match one stage of a route file to OSM roads and place its placemarks. Writes nothing (the roads download
-    is cached under data/<stage>/import/). Surfaces: the placemarks if there are any, else `surface` for the whole
+    is cached under <stage>/build/import/). Surfaces: the placemarks if there are any, else `surface` for the whole
     stage, else OSM (tarmac / `gravel`). `features`: OSM roads already loaded (in the stage's CRS), e.g. from an
     earlier analysis of the same stage. `marks`, `coords`: the stage's placemarks and line (lon, lat) instead of the file's (edited in the GUI)."""
-    path, created, text = load_stage(stage_id, location_id)
+    stage_file, created, text = load_stage(stage_id, location_id)
     raw = tomllib.loads(text)
     margin = float(raw.get("terrain", {}).get("margin", FETCH_MARGIN_M))
 
@@ -966,7 +891,7 @@ def analyse_route(
         trace.coords = [(float(lon), float(lat)) for lon, lat in coords]
     lon0, lat0 = trace.coords[0]
     if not crs and (created or not raw.get("terrain", {}).get("crs")):
-        country = country or (read_location(path.parent) or {}).get("country") or country_at(lon0, lat0)
+        country = country or (read_location(project_of(stage_file)) or {}).get("country") or country_at(lon0, lat0)
         crs = default_crs(lon0, lat0, country)
     crs = crs or raw["terrain"]["crs"]
     t = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
@@ -1000,7 +925,9 @@ def analyse_route(
         x0, y0 = xy.min(axis=0) - margin
         x1, y1 = xy.max(axis=0) + margin
         lons, lats = zip(*(inv.transform(x, y) for x in (x0, x1) for y in (y0, y1)))
-        area = Area(stage_id, stage_id, min(lons), min(lats), max(lons), max(lats), crs, 1.0)
+        area = Area(
+            stage_id, stage_id, min(lons), min(lats), max(lons), max(lats), crs, 1.0, root=build_dir(stage_file)
+        )
         provider = registry.select("roads", area)
         features = _cached_roads(provider, area, log)
 
@@ -1010,65 +937,23 @@ def analyse_route(
     roads = roads_along(plan.path, tags)
     graph = RoadGraph(features, roads)
     warnings: list[str] = []
-    off_road = list(plan.off_road)  # placed below: a run-up extension shifts them
 
-    # placemarks on the route; a short run-up / room after the stop is extended along the road
-    placed = place_marks(trace.marks, plan.path, t, inv)
-    start = next((p.s for p in placed if p.mark.timing == "start"), None)
-    stop = next((p.s for p in placed if p.mark.timing == "stop"), None)
-    finish = next((p.s for p in placed if p.mark.timing == "finish"), None)
-    length = float(_cumlen(np.array(plan.path))[-1])
-    lead = 0.0
-    if start is not None and start < MIN_RUN_UP_M:
-        plan.path, plan.free, added = extend_path(graph, plan.path, plan.free, True, RUN_UP_TARGET_M - start)
-        lead = added
-        if added:
-            text = f"run-up {start:.0f} m: the route now starts {added:.0f} m earlier along the road"
-            warnings.append(note(text, 0.0, added))
-    room, want = (length - stop, AFTER_STOP_TARGET_M) if stop is not None else (None, None)
-    if room is None and finish is not None:
-        room, want = length - finish, RUN_OUT_M + 10
-    if room is not None and room < want:
-        plan.path, plan.free, added = extend_path(graph, plan.path, plan.free, False, want - room)
-        end_added = added
-    else:
-        end_added = 0.0
-    placed = place_marks(trace.marks, plan.path, t, inv)
-    route_len = float(_cumlen(np.array(plan.path))[-1])
-    for a, b in off_road:
-        text = f"no OSM road at {(a + lead) / 1000:.2f}-{(b + lead) / 1000:.2f} km: the route follows the drawn line"
-        warnings.append(note(text, a + lead, b + lead))
-    if end_added:
-        text = f"{room:.0f} m of road at the end: the route now ends {end_added:.0f} m later along the road"
-        warnings.append(note(text, route_len - end_added, route_len))
+    # placemarks on the line (the road)
+    line = [(float(x), float(y)) for x, y in xy]
+    placed = place_marks(trace.marks, line, t, inv)
+    route_len = float(_cumlen(xy)[-1])
     errors, mark_warnings = check_marks(placed, route_len)
     warnings += mark_warnings
     if sum(p.mark.timing == "split" for p in placed) == 1:
         placed = [p for p in placed if p.mark.timing != "split"]  # one split: the build puts two at 1/3 and 2/3
 
-    idx = plan_waypoints(graph, plan.path, plan.free)
-    links = ["line" if plan.free[i] else "road" for i in idx]
-    waypoints = []
-    for j, i in enumerate(idx):
-        if j == 0:
-            name = "line start"
-        elif j == len(idx) - 1:
-            name = "line end"
-        elif links[j] == "line" or (i + 1 < len(plan.path) and plan.free[i + 1]):
-            name = "no OSM road"
-        else:
-            name = "via"
-        if links[j] == "road" or (i + 1 < len(plan.path) and not plan.free[i + 1]):
-            a, b = (plan.path[i], plan.path[i + 1]) if i + 1 < len(plan.path) else (plan.path[i - 1], plan.path[i])
-            if (a, b) in tags:
-                name += f" ({_label(tags[(a, b)])})"
-        lon, lat = inv.transform(*plan.path[i])
-        waypoints.append({"name": name, "lat": lat, "lon": lon, "link": links[j]})
-
     # surfaces: the placemarks, else --surface for the whole stage, else OSM
     osm = osm_surfaces(plan.path, tags, inv, gravel)
+    dense = _densify(xy, 1.0)
+    for c in osm.changes:  # where OSM's changes are along the line
+        c["s"] = float(project(np.array([t.transform(c["lon"], c["lat"])]), dense, _cumlen(dense))[0][0])
     if any(p.mark.surface for p in placed):
-        start_surface, start_note, later = split_start_surface(placed, surface, lead)
+        start_surface, start_note, later = split_start_surface(placed, surface)
         if not surface and start_note.startswith("default"):  # no placemark at the line start: OSM's surface there
             start_surface, start_note = osm.start, f"{osm.start_note}; no surface placemark at the line start"
         changes, current = [], start_surface
@@ -1086,21 +971,9 @@ def analyse_route(
         surfaces = osm
 
     return RouteAnalysis(
-        stage_id, tf.path, trace, desc, crs, t, inv, xy, features, plan, tags, roads, graph, placed, lead, idx,
-        waypoints, road_runs(plan.path, tags), surfaces, osm, warnings, errors, route_len / 1000,
-        float(_cumlen(xy)[-1]) / 1000,
+        stage_id, tf.path, trace, desc, crs, t, inv, xy, features, plan, tags, roads, graph, placed,
+        road_runs(plan.path, tags), surfaces, osm, warnings, errors, route_len / 1000, build_dir(stage_file),
     )  # fmt: skip
-
-
-def check_waypoints(a: RouteAnalysis) -> None:
-    """The waypoints as written (7 decimals) must give the same route."""
-    nodes = []
-    for w in a.waypoints:
-        x, y = a.t.transform(round(w["lon"], 7), round(w["lat"], 7))
-        nodes.append(a.graph.place(x, y) if w["link"] == "line" else a.graph.snap(x, y)[0])
-    again = a.graph.route(nodes, [w["link"] for w in a.waypoints])
-    if len(again) != len(a.plan.path) or not np.allclose(np.array(again), np.array(a.plan.path), atol=0.05):
-        raise RouteImportError("the written waypoints do not reproduce the matched route (rounding?)")
 
 
 def package_id(stage_id: str) -> str:
@@ -1130,17 +1003,16 @@ def stage_text(
 ) -> str:
     """The stage file with [route], [timing] and [source] replaced (and, for a new file, names filled in)."""
     comment = [
-        f"Waypoints from `import-route` ({a.desc}): route on OSM roads {a.route_km:.2f} km",
-        "from the line start to the line end. All are OSM road nodes: the ends and the fewest points the",
-        "router needs to follow the line.",
+        f"From `import-route` ({a.desc}): the line is {a.route_km:.2f} km, from the line start to the line end;",
+        "it is in the stage's route file and the build uses it as the road's centre line.",
     ]
     sp = a.surfaces
     blocks = {
         "route": route_block(
-            a.roads, length_line(text) or DEFAULT_LENGTH_LINE, sp.start, sp.start_note, a.waypoints, sp.changes, comment
+            a.roads, length_line(text) or DEFAULT_LENGTH_LINE, sp.start, sp.start_note, sp.changes, comment
         ),
         "source": source_block(  # the author here too: a stage file shared alone keeps its credit (CC BY-SA)
-            a.trace_file.name, title or a.trace.name, "Route hint only: geometry comes from OSM and LiDAR.", author
+            a.trace_file.name, title or a.trace.name, "The line is the road: the build follows it as drawn.", author
         ),
         "junctions": junctions_block(a.trace.side_roads),
     }
@@ -1170,7 +1042,7 @@ def stage_text(
     new_raw = tomllib.loads(new_text)
     RouteConfig.model_validate(new_raw["route"])
     Timing.model_validate(new_raw.get("timing", {}))
-    loc = read_location(path.parent) or location  # the location's location.toml, or the one it will get
+    loc = read_location(project_of(path)) or location  # the project file's [location], or the one it will get
     try:
         parse_stage(text, str(path), loc)
         complete = True
@@ -1183,23 +1055,23 @@ def stage_text(
 
 def report(a: RouteAnalysis, log=print) -> None:
     p = a.plan
-    log(f"match: trace within {p.trace_to_route_p95_m:.1f} m of the route (95 %), max {p.trace_to_route_max_m:.1f} m")
+    log(f"OSM: the line within {p.trace_to_route_p95_m:.1f} m of OSM roads (95 %), max {p.trace_to_route_max_m:.1f} m")
     if p.trace_to_route_max_m > TRACE_WARN_M:
-        log(f"  <-- the trace is up to {p.trace_to_route_max_m:.0f} m from the route: check the route")
+        log(
+            f"  <-- the line is up to {p.trace_to_route_max_m:.0f} m from OSM roads: road names and surfaces may be off"
+        )
     for end, d in (("start", p.end_snap_m[0]), ("end", p.end_snap_m[1])):
         if d > SNAP_WARN_M:
             log(f"  <-- line {end} is {d:.0f} m from the nearest road node")
-    log(f"length: trace {a.trace_km:.2f} km, route {a.route_km:.2f} km")
+    log(f"length: {a.route_km:.2f} km")
     log("roads: " + (", ".join(a.roads) or "- (no OSM refs)"))
     log("along: " + ", ".join(f"{r['road']} {r['from_km']}-{r['to_km']}" for r in a.runs))
-    for w in a.waypoints:
-        log(f"  waypoint {w['name']}: {w['lat']:.7f}, {w['lon']:.7f}")
     log(f"  surface from the line start: {a.surfaces.start} ({a.surfaces.start_note})")
     for c in a.surfaces.changes if a.surfaces.source == "OSM" else []:
         log(f"  {c['s'] / 1000:6.2f} km  {c['surface']} ({c['note']})")
     for pm in a.placed:
         what = " + ".join(x for x in (pm.mark.timing, pm.mark.surface) if x)
-        log(f"  {pm.s / 1000:6.2f} km  {pm.mark.name!r}: {what} ({pm.off:.1f} m off the route)")
+        log(f"  {pm.s / 1000:6.2f} km  {pm.mark.name!r}: {what} ({pm.off:.1f} m off the line)")
     for w in a.warnings:
         log(f"  warning: {w}")
 
@@ -1218,21 +1090,19 @@ def view_marks(a: RouteAnalysis, placed: list[PlacedMark] | None = None) -> list
 
 
 def write_views(a: RouteAnalysis) -> list[Path]:
-    """Check views (not part of the stage): data/<stage>/import/route.png and route.html (OSM map)."""
+    """Check views (not part of the stage): <stage>/build/import/route.png and route.html (OSM map)."""
     from ..preview import render_import, render_import_html
 
-    view_dir = DATA_DIR / a.stage_id / "import"
+    view_dir = (a.build_dir or build_dir(stage_file_for(a.stage_id))) / "import"
     title = f"{a.stage_id}: {a.desc}"
     vm = view_marks(a)
-    segments = route_segments(a.plan.path, a.surfaces, a.placed)
-    route_ll = a.route_lonlat()
-    nodes = [a.plan.path[i] for i in a.wp_idx]
+    segments = route_segments(a.path, a.surfaces, a.placed)
     return [
         render_import(
-            a.features, a.xy, np.array(a.plan.path), nodes, view_dir / "route.png", title, marks=vm,
-            segments=segments, crs=a.crs,
+            a.features, a.xy, np.array(a.plan.path), [], view_dir / "route.png", title, marks=vm, segments=segments,
+            crs=a.crs,
         ),
-        render_import_html(a.trace.coords, route_ll, a.waypoints, view_dir / "route.html", title, marks=vm),
+        render_import_html(a.trace.coords, a.trace.coords, [], view_dir / "route.html", title, marks=vm),
     ]  # fmt: skip
 
 
@@ -1251,20 +1121,12 @@ class ImportResult:
         return self.analysis.roads
 
     @property
-    def waypoints(self) -> list[dict]:
-        return self.analysis.waypoints
-
-    @property
     def marks(self) -> list[PlacedMark]:
         return self.analysis.placed
 
     @property
     def route_km(self) -> float:
         return self.analysis.route_km
-
-    @property
-    def trace_km(self) -> float:
-        return self.analysis.trace_km
 
 
 def import_route(
@@ -1295,8 +1157,7 @@ def import_route(
     if a.errors:
         views = write_views(a)
         raise RouteImportError(f"{a.desc}:\n  " + "\n  ".join(a.errors) + f"\n  See {views[1]}.")
-    check_waypoints(a)
-    if author is None and a.trace_file.suffix.lower() in (".kml", ".kmz"):
+    if author is None and a.trace_file.suffix.lower() in (".kml", ".kmz", ".acrmg"):
         from ..core.kml_edit import read_author
 
         author = read_author(read_trace(a.trace_file))
@@ -1307,18 +1168,44 @@ def import_route(
 
     written = not dry_run
     if written:
-        made = write_location(path.parent, {"id": path.parent.name, **(location or {})}, author)  # a new one only
+        project = project_of(path)
+        made = write_location(project, {"id": project.name, **(location or {})}, author)  # a new one only
         if made:
             log(f"created {made}")
-        elif author and not read_location_author(path.parent):  # the location's author, when it has none yet
-            set_location_author(path.parent, author)
+        elif author and not read_location_author(project):  # the location's author, when it has none yet
+            set_location_author(project, author)
+        stamp_app_version(project)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(new_text, encoding="utf-8", newline="\n")
         log(f"{'created' if created else 'updated'} {path}")
+        if a.trace_file.suffix.lower() != ".acrmg":  # from a route file: the stage's line goes in its route file
+            log(f"wrote {write_stage_route(path.parent, a.trace, title or a.trace.name, place)}")
         if created:
             log(f"fill in the TODOs, then: validate {stage_id} / build {stage_id}")
         else:
-            log(f"next: build {stage_id} --to route (the route step checks the waypoints)")
+            log(f"next: build {stage_id}")
     return ImportResult(path, created, written, new_text, a, views)
+
+
+def write_stage_route(folder: Path, trace: Trace, name: str, place: str | None = None) -> Path:
+    """The stage's route file (<stage>/<stage>.route.geojson) from one stage of a route file: its line, its
+    placemarks and its side roads."""
+    from ..core.files import write_atomic
+    from ..core.route_store import _code_place, _dumps, route_file, stage_document
+
+    code, place = _code_place(name, place if place is not None else trace.place)
+    marks = []
+    for m in trace.marks:  # named without the stage code (the route file is the stage's)
+        words = m.name.split()
+        if len(words) > 1 and words[0].casefold() == code.casefold():
+            words = words[1:]
+        marks.append(Mark(" ".join(words), m.lon, m.lat, m.timing, m.surface))
+    side = [(sr.name, list(sr.coords)) for sr in trace.side_roads] if trace.side_roads is not None else None
+    zones = [(z.length_m, list(z.coords)) for z in trace.side_zones] if trace.side_roads is not None else None
+    doc = stage_document(code, place, None, trace.coords, marks, side, zones)
+    out = route_file(folder)
+    write_atomic(out, _dumps(doc))
+    return out
 
 
 # --- a whole file: one location, one stage per folder ---
@@ -1340,7 +1227,7 @@ def country_at(lon: float, lat: float) -> str | None:
 @dataclass
 class FileStage:
     label: str  # folder or line name, e.g. "SS1 Maurines"
-    stage_id: str  # <location>_<stage>: locations/<location>/<stage>.toml
+    stage_id: str  # <location>_<stage>: <location>/<stage>/<stage>.toml
     marks: int  # placemarks of this stage (0: a liaison, or a route still to be marked)
 
 
@@ -1367,12 +1254,18 @@ def plan_file(
     tf = read_trace(trace_file)
     name = location or tf.document or ""
     loc_id = prefix or slug(name) or slug(tf.path.stem)
-    lon0, lat0 = tf.lines[0].coords[0] if tf.lines else (tf.points[0].lon, tf.points[0].lat)
+    if tf.format == "acrmg":  # a project: its own [location], unless renamed (`location`)
+        own = read_location(tf.path.parent) or {}
+        name = location or own.get("name") or name
+        loc_id = prefix or (slug(location) if location else own.get("id") or tf.path.parent.name)
+        country = country or own.get("country")
+    first = tf.lines[0].coords[0] if tf.lines else (tf.points[0].lon, tf.points[0].lat) if tf.points else None
+    there = country_at(*first) if first else None  # a new project's empty route file has no point yet
     loc = {"id": loc_id}
     if name:
         loc["name"] = name
-    if country or country_at(lon0, lat0):
-        loc["country"] = country or country_at(lon0, lat0)
+    if country or there:
+        loc["country"] = country or there
     stages, used = [], set()
     for label in stage_labels(tf):
         trace = pick_trace(tf, pick=label)
@@ -1395,7 +1288,7 @@ def import_all(
     **kw,
 ) -> list[ImportResult]:
     """Import every stage of a file: the file is one location (its name, or `location`), each folder (or line) one
-    stage, written as locations/<location id>/<stage code>.toml (stage id <location id>_<stage code>). Lines without any placemark (liaisons) are skipped.
+    stage, written as <location id>/<stage code>/<stage code>.toml (stage id <location id>_<stage code>). Lines without any placemark (liaisons) are skipped.
     A new stage file gets [location] filled in; existing ones keep theirs."""
     fp = plan_file(trace_file, location=location, prefix=prefix, country=country)
     loc = fp.location

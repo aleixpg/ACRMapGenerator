@@ -1,9 +1,11 @@
 # Stage file format (`acrmg/stage` version 1)
 
-A stage is one TOML file in its location's folder, `locations/<location>/<stage>.toml`; the location's own
-`location.toml` beside it holds the menu location (`[location]`). The stage id is `<location>_<stage>`
-(`locations/la_fauge/ss1.toml` is `la_fauge_ss1`; lowercase letters, digits, underscores). The layout and how
-to get stages there: [locations/README.md](../locations/README.md). The models in `src/acr_map_generator/core/stage.py`
+A stage is one TOML file in its own folder in the location's project, `<location>/<stage>/<stage>.toml`; the
+project file `<location>.acrmg` holds the menu location (`[location]`). The stage id is `<location>_<stage>`
+(`la_fauge/ss1/ss1.toml` is `la_fauge_ss1`; lowercase letters, digits, underscores). The layout and how
+to get stages there: [projects.md](projects.md). The stage's line is not in this file: it is in its route file
+beside it, `<stage>/<stage>.route.geojson` ([projects.md](projects.md#route-files)), and the build follows it as the
+road's centre line as it is. The models in `src/acr_map_generator/core/stage.py`
 are the source of truth; this page explains them. Make a file with `import-route --all <route file>`
 ([route-import.md](route-import.md)) or `new <id>` (copies [`locations/_template.toml`](../locations/_template.toml)),
 then `validate <id>`.
@@ -16,7 +18,7 @@ modelled on rally-maps.com stage pages (see [From the deprecated format](#from-t
 
 | Stage file | ACR |
 |---|---|
-| `[location]` (in `location.toml`) | `DT_TracksLocations` row: menu location, country, surface category |
+| `[location]` (in the project file) | `DT_TracksLocations` row: menu location, country, surface category |
 | `[stage]` | `DT_Tracks` / `DT_TracksVariants` row: the stage's menu name |
 | `[timing] start` | `RaceSector0`: start line; the car waits and the start trigger stands just before it |
 | `[timing] splits` | `RaceSector1`, `RaceSector2`: ACR always has three sectors, so two splits |
@@ -51,12 +53,14 @@ side roads (shortened):
 </Folder>
 ```
 
-`uv run acr-map-generator import-route --all examples/la_fauge/la_fauge.kml` makes the location
-`locations/la_fauge/` and turns each folder into a stage file there. The location's `location.toml`:
+Importing it (the app's Import, or `uv run acr-map-generator import-route --all <route file>`) makes the project
+`la_fauge/` and turns each folder into a stage there: its route file (the line, the placemarks, the side roads) and
+its stage file. The project file `la_fauge.acrmg`:
 
 ```toml
-schema = "acrmg/location"
+schema = "acrmg/project"
 version = 1
+app_version = "0.4.0"              # the app that saved the project last
 
 [location]                         # import: the file's name (the KML document), for a new location
 id = "la_fauge"
@@ -69,7 +73,7 @@ email = "icq4ever@gmail.com"       # optional
 url = "https://studio42.kr"        # optional
 ```
 
-and the first stage, `ss1.toml` (as in [`examples/la_fauge/ss1.toml`](../examples/la_fauge/ss1.toml);
+and the first stage, `ss1/ss1.toml` (as in [`examples/la_fauge/ss1/ss1.toml`](../examples/la_fauge/ss1/ss1.toml);
 shortened, comments mark who filled in what):
 
 ```toml
@@ -85,30 +89,15 @@ title = "SS1 Maurines"             # import: code and place
 code = "SS1"                       # import: first word of the folder name
 
 [source]                           # import
-file = "la_fauge.kml"
+file = "la_fauge.acrmg"
 line = "SS1"
 imported = 2026-12-01
 author = "Yi donghoon"              # import: the KML's atom:author (with author_email, author_url)
 
 [route]
-roads = ["D 413", "D 13"]          # import: OSM refs along the matched route
+roads = ["D 413", "D 13"]          # import: OSM refs along the line
 # length_km = 0.0                 # by hand: published timed length, when there is one
 surface = "TarmacSmooth"           # import: 'TarmacSmooth' at the line start
-
-[[route.waypoints]]                # import: OSM road nodes (line start, the fewest the router needs, line end)
-name = "line start (D 65)"
-lat = 44.8680351
-lon = 3.1069478
-
-[[route.waypoints]]
-name = "via (Chemin des Espagnols)"
-lat = 44.8674169
-lon = 3.0951270
-
-[[route.waypoints]]
-name = "line end (Rue du Champ Grand)"
-lat = 44.8856526
-lon = 3.0831990
 
 [[route.surfaces]]                 # import: 'GravelHard', 'TarmacSmooth' along the line
 surface = "GravelHard"
@@ -137,9 +126,6 @@ name = "tertiary"
 surface = "TarmacSmooth"
 points = [[3.1069478, 44.8680351], ...]
 
-[[centreline.manual]]              # the app's step 2: centre line stretches drawn by hand
-points = [[3.1069736, 44.8680243], [3.1074558, 44.8678220], ...]
-
 [terrain]                          # template defaults
 crs = "EPSG:2154"
 
@@ -151,13 +137,14 @@ id = "la_fauge_ss1"
 
 | Field | Filled by | From |
 |---|---|---|
-| `[route] roads`, `[[route.waypoints]]` | `import-route` | the line, matched to OSM roads |
+| the line (route file, not this file) | the app (drawn, imported, refined in Build), `import-route` | the route file's line |
+| `[route] roads` | `import-route` | the line, matched to OSM roads |
 | `[route] surface`, `[[route.surfaces]]` | `import-route` | surface placemarks; without any, `--surface`, else OSM (tarmac / `--gravel`) |
 | `[timing]` | `import-route` | `<code> start / split / finish / stop` placemarks |
 | `[source]` | `import-route` | the file, the stage's folder or line name, the file's author |
 | `[stage] name`, `title`; `[event] code` | `import-route` (new file only) | the stage's folder name (or line name) `<code> <place>` |
-| `location.toml`: `[location]` id, name, country | `import-route` (new location), then you | the route file's name and position; the menu name is yours to set |
-| `location.toml`: `[location] surface` | you, optional | default: measured |
+| project file: `[location]` id, name, country | `import-route` (new location), then you | the route file's name and position; the menu name is yours to set |
+| project file: `[location] surface` | you, optional | default: measured |
 | `[event]` name, year, date; `notes`; `[[links]]` | you, optional | |
 | `[route] length_km` | you, optional | the published timed length, for comparison |
 | `[export.package] id` | **you**, when you want one | package folder name (optional: the Blender viewer's stage package) |
@@ -165,7 +152,7 @@ id = "la_fauge_ss1"
 | length, elevations, width, surface mix, sectors | the build | measured from LiDAR, never in the file |
 
 Running `import-route` again on an existing stage replaces only `[route]`, `[timing]`, `[junctions]` and `[source]`,
-so your fields stay; an existing `location.toml` is left as it is. A new stage file keeps `TODO` in the "you" fields until you fill them in; `validate` lists them.
+so your fields stay; an existing project file is left as it is. A new stage file keeps `TODO` in the "you" fields until you fill them in; `validate` lists them.
 
 ## Tables
 
@@ -176,22 +163,22 @@ so your fields stay; an existing `location.toml` is left as it is. A new stage f
 | `schema`, `version` | `"acrmg/stage"`, `1` |
 | `notes` | free text about the real stage; never used for geometry |
 
-### `[location]`: the menu location (in `location.toml`)
+### `[location]`: the menu location (in the project file)
 
-The location's folder holds it once, in `location.toml` (`schema = "acrmg/location"`, `version = 1`), for all its
-stages. A stage file from before locations had it in the stage file itself; that still reads, as long as it agrees
-with `location.toml`.
+The project holds it once, in its project file `<location>.acrmg` (`schema = "acrmg/project"`, `version = 1`,
+`app_version`; 0.2.0 called it `location.toml`, schema `acrmg/location`), for all its stages. A stage file from
+before locations had it in the stage file itself; that still reads, as long as it agrees with the project file.
 
 | Key | |
 |---|---|
-| `id` | lowercase id, the folder's name (`validate` notes a difference); the folder holds its logo and tile ([menu-images.md](menu-images.md)) |
+| `id` | lowercase id, the project folder's name (`validate` notes a difference); the folder holds its logo and tile ([menu-images.md](menu-images.md)) |
 | `name` | menu name, e.g. "Lozère" |
 | `country` | ISO 3166-1 alpha-2, e.g. "FR" |
 | `surface` | optional menu category: `Gravel`, `Tarmac` or `Snow`. Default: the longer of Gravel / Tarmac over the timed length |
 
 Stages with the same location are listed together.
 
-`location.toml` also has the location's `[author]` (`name`, optional `email` and `url`): who made its routes, the
+The project file also has the location's `[author]` (`name`, optional `email` and `url`): who made its routes, the
 route file's author. The import writes it for a new location (and for one without it), and the app's Save keeps it
 the same as the route file's. Each stage file has it too, in `[source]` (`author`, `author_email`, `author_url`), so a
 stage file shared on its own keeps its credit.
@@ -218,15 +205,15 @@ They are published with the stage file: leave the email out if it should not be.
 
 | Key | |
 |---|---|
-| `roads` | OSM `ref`s the route follows, preferred by the router |
+| `roads` | OSM `ref`s the line follows (for reference: the line is the road) |
 | `length_km` | optional published timed length (start to finish); the route step prints the difference |
 | `surface` | surface at the line start, one of the surfaces below, e.g. `TarmacSmooth`, `GravelHard`, `GravelFine` |
-| `[[route.waypoints]]` | `name`, `lat`, `lon`, `link`. In driving order: the line start, junctions where the route could go another way, the line end. `link = "road"` (default): snapped to an OSM road node and reached along OSM roads. `link = "line"`: used where it is and reached by a straight line, for stretches OSM has no road for (the LiDAR centreline step still finds the road there) |
 | `[[route.surfaces]]` | `surface`, `lat`, `lon`, `note`: the surface **from this point on**, until the next change |
 
-The route runs from the **line start**, where the road begins in the game, to the **line end**. The road before
-the start line is the run-up, and the road after the stop is what is left of the road. Waypoints snap to OSM road
-nodes. `import-route` writes exact nodes.
+The line (in the route file) runs from the **line start**, where the road begins in the game, to the **line end**.
+The road before the start line is the run-up, and the road after the stop is what is left of the road. The build
+uses the line as the road's centre line as it is (not snapped to OSM, not smoothed); only its heights, width and
+crossfall come from the terrain.
 
 Surfaces are ACR's registered physical materials (`PM_Surface<name>`), named as the game names them. The table is
 `src/acr_map_generator/core/surfaces.py`; which stock stages use which, and every material in the game, are on the
@@ -266,24 +253,9 @@ A `start` is used where it is; the build warns when the road there is not straig
 With a `start`, the whole road from the line start is kept. Without one, 80 m of run-up are kept. With a `stop`, the
 whole road to the line end is kept; without one, 150 m after the finish.
 
-### `[[centreline.manual]]` (optional, written by the app)
-
-Stretches of the centre line drawn by hand, for roads the automatic search gets wrong (tight hairpins, a road under
-trees, a field beside the road). Each is a list of `[lon, lat]` points in driving order; the build replaces the
-automatic line between the first and the last point with a smooth curve through them (centripetal Catmull-Rom).
-Heights, width and crossfall still come from the terrain.
-
-```toml
-[[centreline.manual]]
-points = [[3.0995981, 44.8681422], [3.0996540, 44.8685165], [3.1001203, 44.8689012]]
-```
-
-The ends must lie within 25 m of the line (they join it there). The app's step 2 writes them ("Draw the line", L);
-`import-route` keeps them.
-
 ### Pacenote edits: `<stage>.pacenotes.json` (optional, written by the app)
 
-The co-driver's calls changed by hand (the app's step 3) live **beside** the stage file, so they can change often
+The co-driver's calls changed by hand (the app's Pacenotes step) live **beside** the stage file, so they can change often
 without touching it. The calls are computed from the line the build uses; each edit applies to the corner at its
 point (`at`, `[lon, lat]`, within 15 m along the road), so it holds after a new build. The build reads the file when it
 is there.
@@ -343,15 +315,15 @@ of each road that leaves the route; paths and bridleways found but off).
 
 | Table | |
 |---|---|
-| `[terrain]` | `crs` (working CRS, metres; default: the official CRS of the location's country, e.g. EPSG:2154 in France, else the terrain provider's at the first waypoint, else the UTM zone), `resolution` (DTM cell size), `margin` (fetch area around the waypoints), `sources` (provider per data kind) |
+| `[terrain]` | `crs` (working CRS, metres; default: the official CRS of the location's country, e.g. EPSG:2154 in France, else the terrain provider's at the start of the line, else the UTM zone), `resolution` (DTM cell size), `margin` (fetch area around the line), `sources` (provider per data kind) |
 | `[[links]]` | `title`, `url`: reference pages about the real stage, carried into the exports, never fetched |
 | `[export.package]` | optional, off unless present: the stage package for the Blender viewer. `id`, `road_width` (fallback) |
 | `[export.stage_ir]` | `id`, `surfaces` (mesh material → surface code overrides), `[[variants]]` (`full`, sections, `fit_host`) |
 
 ## Placement and checks
 
-Timing and surface points are stored as coordinates, so they stay where they are when the route or the centreline
-is rebuilt. Each build projects them onto the LiDAR centreline.
+Timing and surface points are stored as coordinates, so they stay where they are when the line is refined. Each
+build projects them onto the line.
 
 The build stops when:
 
@@ -373,9 +345,9 @@ Files with `schema = "acr-map-generator/stage"` are refused with a pointer to th
 | `[stage] display_name` | `[stage] name` |
 | `[stage] surface = "asphalt" / "gravel" / "gravel_loose"` | `[route] surface = "TarmacSmooth" / "GravelHard" / "GravelFine"` |
 | `[[route.surfaces]] from_km, to_km, surface` | `[[route.surfaces]] surface, lat, lon` at each change (and one back to the main surface after the stretch) |
-| waypoints from start to finish | waypoints from the line start (run-up included) to the line end; `[timing] start` / `finish` if they are not the ends |
+| waypoints from start to finish | a line from the line start (run-up included) to the line end, in the stage's route file; `[timing] start` / `finish` if they are not the ends |
 | `route.length_km` (reference length) | `route.length_km` = published timed length |
 | `[reference]` (e.g. `rally_maps`) | removed; use `notes`, `[event]` and `[[links]]` |
 
-The Corsica example ([`examples/corsica/ss8.toml`](../examples/corsica/ss8.toml)) was converted this way. It keeps its waypoints and builds the same
-route, gates and timing.
+The Corsica example ([`examples/corsica/ss8/ss8.toml`](../examples/corsica/ss8/ss8.toml)) was converted this way. Its
+line ([`ss8.route.geojson`](../examples/corsica/ss8/ss8.route.geojson)) is the centre line its waypoints built.

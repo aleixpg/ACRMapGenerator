@@ -1,5 +1,5 @@
 """Canopy height along the route: tiles of the canopy height model (vegetation height above the ground) within
-BUFFER m of the OSM route guide. The centre line search uses it to tell road under trees (where the terrain model
+BUFFER m of the route guide (the stage's line). The centre line search uses it to tell road under trees (where the terrain model
 is interpolated from few ground points) from open road."""
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import numpy as np
 
 from ..core import manifest, registry
 from ..core.stage import Stage
-from .corridor import route_tiles
+from .corridor import kept_tiles, route_tiles
 
 RES = 1.0  # m (the model is 0.5 m; 1 m is enough to tell trees over the road)
 TILE = 256.0  # m
@@ -44,7 +44,7 @@ def covered_along(area, pts: np.ndarray, nrm: np.ndarray, step: float = 2.0) -> 
 
 def fetch_canopy(stage: Stage) -> Path:
     area = stage.area
-    guide = manifest.layer_path(area, "route")
+    guide = manifest.layer_path(area, "reach")
     if guide is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
     line = np.array(json.loads(guide.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
@@ -68,7 +68,17 @@ def fetch_canopy(stage: Stage) -> Path:
             print(f"  {n}/{len(keys)}")
     index = out_dir / "index.json"
     index.write_text(
-        json.dumps({"res": RES, "tile_m": TILE, "buffer_m": BUFFER, "tiles": tiles}, indent=1), encoding="utf-8"
+        json.dumps(
+            {
+                "res": RES,
+                "tile_m": TILE,
+                "buffer_m": BUFFER,
+                "tiles": tiles,
+                "kept": kept_tiles(out_dir, "tile_", tiles),
+            },
+            indent=1,
+        ),
+        encoding="utf-8",
     )
     manifest.record(area, provider, index, extra={"resolution_m": RES, "tiles": len(tiles)})
     return index

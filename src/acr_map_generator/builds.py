@@ -89,9 +89,11 @@ class BuildJob:
         force: bool = False,
         prepare: Callable[[str], None] | None = None,
         log: Callable[[str], None] | None = None,
+        targets: list[str] | None = None,
     ):
         self.stage_ids = list(stage_ids)
         self.force = force
+        self.targets = targets  # the steps to bring up to date (with what they need); None: all (a build)
         self.prepare = prepare
         self.log = log or (lambda line: None)
         self._lock = threading.Lock()
@@ -133,6 +135,7 @@ class BuildJob:
                 "step": self.step,
                 "progress": self.progress,
                 "stages": self.stage_ids,
+                "fetch": self.targets is not None,
                 "steps": {k: dict(v) for k, v in self.steps.items()},
                 "errors": dict(self.errors),
                 "seconds": round((self.finished or time.time()) - self.started, 1),
@@ -185,7 +188,7 @@ class BuildJob:
                         with self._lock:
                             self.step = "stage file"
                         self.prepare(sid)
-                    res = pipeline.build(sid, force=self.force, on_event=self._event)
+                    res = pipeline.build(sid, targets=self.targets, force=self.force, on_event=self._event)
                 except Cancelled:
                     state = "cancelled"
                     self.log(f"{sid}: cancelled")
@@ -302,8 +305,7 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                     if cx["straight"] and cx["level"]:
                         start["plain_alternative"] = {**at(x), "check": _check_json(cx)}
                         break
-    # hand-drawn stretches (their points), and the stretches worth checking against the imagery
-    manual = [[list(p) for p in m.points] for m in st.config.centreline.manual]
+    # the stretches worth checking against the imagery
 
     def arr(key, default=0):
         return np.array(props.get(key, np.full(n, default)), dtype=float)
@@ -364,8 +366,7 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
         dense = np.arange(0, ss[-1], 0.5)
         sd = np.column_stack([np.interp(dense, ss, sug[:, 0]), np.interp(dense, ss, sug[:, 1])])
         d, k = cKDTree(sd).query(cl[:, :2])
-        hand = np.array(props.get("manual", np.zeros(n)), dtype=bool)
-        for i, j in runs((d > SUGGEST_M) & ~hand, 20.0):
+        for i, j in runs(d > SUGGEST_M, 20.0):
             a = max(0, int(np.searchsorted(s, s[i] - SUGGEST_PAD)))
             b = min(n - 1, int(np.searchsorted(s, s[j] + SUGGEST_PAD)))
             ka, kb = int(k[i]), int(k[j])
@@ -399,10 +400,8 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
         {
             "centreline_time": path.stat().st_mtime,
             "ir_time": ir_time,
-            "ir_current": bool(
-                ir_time and ir_time >= path.stat().st_mtime and steps.get("stage_ir", {}).get("state") == "ok"
-            ),
-            "manual": manual,
+            # made from this centre line: the Stage IR step is built from the centre line's record (fingerprints)
+            "ir_current": bool(ir_paths) and steps.get("stage_ir", {}).get("state") == "ok",
             "checks": checks,
             "suggestion": suggestion,
             "suggested": suggested,
@@ -419,7 +418,6 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                 "low": [int(v) for v in props.get("low_confidence", np.zeros(n))],
                 "seen": [int(v) for v in props.get("road_seen", np.zeros(n))],
                 "trees": [int(v) for v in props.get("under_trees", np.zeros(n))],
-                "manual": [int(v) for v in props.get("manual", np.zeros(n))],
             },
             "timing": timing,
             "start": start,
@@ -430,6 +428,53 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
 
 def _check_json(c: dict) -> dict:
     return {k: (round(v, 3) if isinstance(v, float) else v) for k, v in c.items()}
+
+
+class _Viewer:
+    """The map's and 3D view's images in <stage>/build/viewer/, each remade when what it was made from changed: the
+    build step's record in the manifest (fingerprint and when it was built), kept in viewer/manifest.json. Not file
+    times, so a copied or moved project keeps its images."""
+
+    _lock = threading.Lock()
+
+    def __init__(self, st, step: str, extra: str = ""):
+        self.dir = st.area.data_dir / "viewer"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        rec = manifest.load(st.area).get("steps", {}).get(step) or {}
+        self.key = f"{step}:{rec.get('fingerprint')}:{rec.get('built_at')}{extra}"
+        self._path = self.dir / "manifest.json"
+        try:
+            self._made = json.loads(self._path.read_text(encoding="utf-8")) if self._path.exists() else {}
+        except ValueError:
+            self._made = {}
+        self._changed = False
+
+    def current(self, png: Path, src: Path | None = None) -> bool:
+        """Is png there and made from what is built now? An image from before these records (0.2.0) counts as made
+        from it when it is newer than its source, once."""
+        if not png.exists():
+            return False
+        made = self._made.get(png.name)
+        if made is None and src is not None and src.exists() and png.stat().st_mtime >= src.stat().st_mtime:
+            self.made(png)
+            return True
+        return made == self.key
+
+    def made(self, png: Path) -> None:
+        self._made[png.name] = self.key
+        self._changed = True
+
+    def save(self) -> None:
+        if not self._changed:
+            return
+        from .core.files import write_atomic
+
+        with self._lock:  # views of one stage are made from several threads
+            try:
+                on_disk = json.loads(self._path.read_text(encoding="utf-8")) if self._path.exists() else {}
+            except ValueError:
+                on_disk = {}
+            write_atomic(self._path, json.dumps({**on_disk, **self._made}, indent=1, sort_keys=True))
 
 
 def _ir_paths(st) -> list[Path]:
@@ -569,7 +614,7 @@ GROUND_PX = 8192  # the 3D view's ground texture, longer side
 
 def ir_scene(stage_id: str, variant: str | None = None) -> dict:
     """What the 3D view loads for a Stage IR: its folder and files (collision.glb, render/vista.glb), one aerial
-    texture for the ground (made from the imagery tiles and kept in data/<stage>/viewer/), and the centre line,
+    texture for the ground (made from the imagery tiles and kept in <stage>/build/viewer/), and the centre line,
     gates, timing and steep stretches in IR coordinates (x east, y up, z south, metres from the origin)."""
     st = load_stage(stage_id)
     paths = [p for p in _ir_paths(st) if p.exists()]
@@ -588,7 +633,7 @@ def ir_scene(stage_id: str, variant: str | None = None) -> dict:
         o["northing"] - b["min"][2],
     ]
     out = st.area.data_dir / "viewer" / f"{ir_dir.name}_ground.jpg"
-    ground = _ground_texture(st, area, out, path.stat().st_mtime)
+    ground = _ground_texture(st, area, out, path)
     return {
         "stage_id": stage_id,
         "exists": True,
@@ -612,15 +657,17 @@ def ir_scene(stage_id: str, variant: str | None = None) -> dict:
     }
 
 
-def _ground_texture(st, area: list[float], out: Path, newer_than: float) -> Path | None:
+def _ground_texture(st, area: list[float], out: Path, ir_json: Path) -> Path | None:
     """One north-up JPEG of the imagery tiles over area (E0, N0, E1, N1): the coarse tier first, then the sharp
-    tiles along the road. Remade when the Stage IR is newer."""
+    tiles along the road. Remade when the Stage IR was built again."""
     from PIL import Image
 
     index = manifest.layer_path(st.area, "imagery")
     if index is None or not index.exists():
         return None
-    if out.exists() and out.stat().st_mtime >= newer_than:
+    viewer = _Viewer(st, "stage_ir")
+    if viewer.current(out, ir_json):
+        viewer.save()
         return out
     idx = json.loads(index.read_text(encoding="utf-8"))
     e0, n0, e1, n1 = area
@@ -639,11 +686,13 @@ def _ground_texture(st, area: list[float], out: Path, newer_than: float) -> Path
             img.paste(tile.convert("RGB").resize((x1 - x0, y1 - y0), Image.Resampling.BILINEAR), (x0, y0))
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out, quality=85)
+    viewer.made(out)
+    viewer.save()
     return out
 
 
 def pointcloud_view(stage_id: str) -> dict:
-    """The point cloud's ground intensity for the map: one grey PNG per tile (made once into data/<stage>/viewer/),
+    """The point cloud's ground intensity for the map: one grey PNG per tile (made once into <stage>/build/viewer/),
     with its corners in lon/lat, and how much was read. A cell with no ground point (under trees: few reach the
     ground) takes the mean of its GAP_BLOCK x GAP_BLOCK block, half transparent; transparent where that is empty too."""
     from PIL import Image
@@ -655,13 +704,16 @@ def pointcloud_view(stage_id: str) -> dict:
     meta = json.loads(index.read_text(encoding="utf-8"))
     lo, hi = meta.get("intensity_p5_p95") or (0.0, 1.0)
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
-    out_dir = st.area.data_dir / "viewer"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    viewer = _Viewer(st, "pointcloud")
+    out_dir = viewer.dir
     tiles = []
-    for t in meta["tiles"]:
+    for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
         src = index.parent / t["file"]
-        png = out_dir / f"pc_{t['ix']}_{t['iy']}.png"
-        if not png.exists() or png.stat().st_mtime < src.stat().st_mtime:
+        if not src.exists():
+            continue
+        old = "old_" if t["file"].startswith("old_") else ""
+        png = out_dir / f"pc_{old}{t['ix']}_{t['iy']}.png"
+        if not viewer.current(png, src):
             import rasterio
 
             with rasterio.open(src) as r:
@@ -672,10 +724,12 @@ def pointcloud_view(stage_id: str) -> dict:
             rgba[..., :3] = (np.nan_to_num(g) * 255).astype(np.uint8)[..., None]
             rgba[..., 3] = np.where(np.isfinite(v), 255, np.where(np.isfinite(filled), 150, 0))
             Image.fromarray(rgba, "RGBA").save(png)
+            viewer.made(png)
         x0, y0 = t["ix"] * meta["tile_m"], t["iy"] * meta["tile_m"]
         lon0, lat0 = inv.transform(x0, y0)
         lon1, lat1 = inv.transform(x0 + meta["tile_m"], y0 + meta["tile_m"])
         tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+    viewer.save()
     return {
         "stage_id": stage_id,
         "exists": True,
@@ -705,7 +759,7 @@ def _block_fill(v: np.ndarray, k: int) -> np.ndarray:
 
 
 def pacenote_view(stage_id: str) -> dict:
-    """The co-driver's calls for the map (the app's step 3): computed from the line the build uses, as the Stage IR
+    """The co-driver's calls for the map (the app's Pacenotes step): computed from the line the build uses, as the Stage IR
     export does, with the stage file's edits. Each corner with its span (lon, lat), its middle point and the point
     where it is read; the edits themselves (the deleted calls show there)."""
     from .core.pacenote_words import (
@@ -835,55 +889,6 @@ def _ir_origin(st) -> tuple[float, float] | None:
     return None
 
 
-def stage_for_kml(stage_id: str, name: str) -> dict | None:
-    """A built stage for export/kml.py: its centre line (simplified, as built_route_line) and its start, finish and
-    stop ([lon, lat]; start where the build starts it); None if not built. Nothing else: no calls, no surfaces."""
-    v = built_view(stage_id)
-    if not v.get("built"):
-        return None
-    t, s = v.get("timing") or {}, v.get("start") or {}
-    pt = lambda p: [p["lon"], p["lat"]] if p else None  # noqa: E731
-    return {
-        "name": name,
-        "line": built_route_line(stage_id),
-        "start": pt(s.get("at") or s.get("requested")),
-        "finish": pt(t.get("finish")),
-        "stop": pt(t.get("stop")),
-    }
-
-
-ROUTE_LINE_TOL_M = 0.5  # m: how far the route line made from the built centre line may stray from it
-
-
-def built_route_line(stage_id: str, tol: float = ROUTE_LINE_TOL_M) -> list[list[float]] | None:
-    """The built centre line as a route line ([[lon, lat], ...], driving order): few points on straights, more in
-    bends (Douglas-Peucker, tol m). None before a build. The route file's line then is the line the build uses."""
-    v = built_view(stage_id)
-    if not v.get("built"):
-        return None
-    lon, lat = np.asarray(v["line"]["lon"], float), np.asarray(v["line"]["lat"], float)
-    if len(lon) < 2:
-        return None
-    k = 111320.0
-    xy = np.column_stack([lon * k * np.cos(np.radians(lat[0])), lat * k])
-    keep = np.zeros(len(xy), dtype=bool)
-    keep[[0, -1]] = True
-    stack = [(0, len(xy) - 1)]
-    while stack:
-        a, b = stack.pop()
-        if b - a < 2:
-            continue
-        d = xy[b] - xy[a]
-        n = float(np.hypot(*d)) or 1e-9
-        r = xy[a + 1 : b] - xy[a]
-        dist = np.abs(d[0] * r[:, 1] - d[1] * r[:, 0]) / n
-        i = int(dist.argmax())
-        if dist[i] > tol:
-            keep[a + 1 + i] = True
-            stack += [(a, a + 1 + i), (a + 1 + i, b)]
-    return [[round(float(x), 7), round(float(y), 7)] for x, y in zip(lon[keep], lat[keep])]
-
-
 def pacenote_guess(stage_id: str, lonlat: tuple[float, float]) -> dict:
     """The bend of the line the build uses at a point: a new call's direction and grade (export/pacenotes.guess_corner)."""
     from .export.pacenotes import guess_corner
@@ -996,7 +1001,7 @@ def set_pacenote_edits(
         **({"name": name} if name else {}),
         **({"based_on": based_on} if based_on and not name else {}),
         **({"draft": True} if draft else {}),
-        "note": "The co-driver's calls changed by hand (the app's step 3): the corner at each point.",
+        "note": "The co-driver's calls changed by hand (the app's Pacenotes step): the corner at each point.",
     }
     body = "".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)},\n" for k, v in head.items())
     edits_text = ("\n" + ",\n".join(rows) + "\n  ") if rows else ""
@@ -1047,35 +1052,30 @@ def load_pacenote_version(stage_id: str, name: str) -> Path:
     return out
 
 
+def save_pacenote_drafts(stage_ids: list[str]) -> list[str]:
+    """The app's Save, for the pacenotes: each of these stages' edits not saved yet (a draft) put in use, over the
+    named version in use when there is one (as Save as with its name), else in use only. Returns the stage ids."""
+    from .core.stage import pacenotes_draft_path, stage_exists
+
+    done = []
+    for sid in stage_ids:
+        if not stage_exists(sid) or not pacenotes_draft_path(sid).exists():
+            continue
+        name = pacenote_based_on(sid)
+        if name:
+            save_pacenotes(sid, name)
+        else:
+            set_pacenote_edits(sid, pacenote_draft(sid) or [])
+            discard_pacenote_draft(sid)
+        done.append(sid)
+    return done
+
+
 def unsaved_pacenotes() -> list[str]:
     """The stages with pacenote edits not saved (a draft)."""
     from .core.stage import stage_files
 
     return sorted(sid for sid, f in stage_files().items() if f.with_name(f"{f.stem}.pacenotes.~draft.json").exists())
-
-
-def set_manual(stage_id: str, stretches: list[list[list[float]]]) -> Path:
-    """Write the stage file's [[centreline.manual]] (each a list of [lon, lat]); the centre line follows them."""
-    from .core.stage import parse_stage_file, stage_path
-    from .process.route_import import replace_blocks
-
-    path = stage_path(stage_id)
-    if path is None:
-        raise FileNotFoundError(f"no stage file for {stage_id}")
-    text = path.read_text(encoding="utf-8")
-    block = ""
-    stretches = [s for s in stretches if len(s) >= 2]
-    if stretches:
-        block = "# Stretches of the centre line drawn by hand (the app's step 2): [lon, lat] points in driving order.\n"
-        for s in stretches:
-            pts = ", ".join(f"[{float(lon):.7f}, {float(lat):.7f}]" for lon, lat in s)
-            block += f"[[centreline.manual]]\npoints = [{pts}]\n\n"
-    new = replace_blocks(text, {"centreline": block}).rstrip("\n") + "\n"
-    parse_stage_file(new, path)  # a broken file is never written
-    from .core.files import write_atomic
-
-    write_atomic(path, new)
-    return path
 
 
 def _shade(z: np.ndarray, res: float) -> np.ndarray:
@@ -1093,7 +1093,7 @@ def _shade(z: np.ndarray, res: float) -> np.ndarray:
 
 def terrain_view(stage_id: str) -> dict:
     """The 0.5 m LiDAR terrain along the route, shaded (trees and buildings removed: road cuts, banks and ditches
-    show), one PNG per corridor tile made once into data/<stage>/viewer/, with its corners in lon/lat."""
+    show), one PNG per corridor tile made once into <stage>/build/viewer/, with its corners in lon/lat."""
     import rasterio
     from PIL import Image
 
@@ -1103,15 +1103,17 @@ def terrain_view(stage_id: str) -> dict:
         return {"stage_id": stage_id, "exists": False}
     meta = json.loads(index.read_text(encoding="utf-8"))
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
-    out_dir = st.area.data_dir / "viewer"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    viewer = _Viewer(st, "corridor")
+    out_dir = viewer.dir
     tiles = []
-    for t in meta["tiles"]:
+    for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
         src = index.parent / t["file"]
+        if not src.exists():
+            continue
         png = out_dir / f"hs_{t['ix']}_{t['iy']}.png"
         with rasterio.open(src) as r:
             b = r.bounds
-            if not png.exists() or png.stat().st_mtime < src.stat().st_mtime:
+            if not viewer.current(png, src):
                 z = r.read(1).astype(np.float64)
                 if r.nodata is not None:
                     z[z == r.nodata] = np.nan
@@ -1121,9 +1123,11 @@ def terrain_view(stage_id: str) -> dict:
                 rgba[..., :3] = (g * 255).astype(np.uint8)[..., None]
                 rgba[..., 3] = np.where(ok, 255, 0)
                 Image.fromarray(rgba, "RGBA").save(png)
+                viewer.made(png)
         lon0, lat0 = inv.transform(b.left, b.bottom)
         lon1, lat1 = inv.transform(b.right, b.top)
         tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+    viewer.save()
     return {
         "stage_id": stage_id,
         "exists": True,
@@ -1139,7 +1143,7 @@ CANOPY_FULL_M = 20.0  # the darkest green from this height on
 
 def surface_view(stage_id: str) -> dict:
     """The road surface (process/surface.py) for the map: one PNG per tile, each road cell in its surface's colour (the
-    route's colours), transparent elsewhere (made once into data/<stage>/viewer/), with its corners in lon/lat."""
+    route's colours), transparent elsewhere (made once into <stage>/build/viewer/), with its corners in lon/lat."""
     import rasterio
     from PIL import Image
 
@@ -1157,20 +1161,22 @@ def surface_view(stage_id: str) -> dict:
         hexc = surface_color(name) if name != "road" else "#ff8a3d"
         lut[k] = (int(hexc[1:3], 16), int(hexc[3:5], 16), int(hexc[5:7], 16), 170)
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
-    out_dir = st.area.data_dir / "viewer"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    viewer = _Viewer(st, "surface")
+    out_dir = viewer.dir
     tiles = []
     for t in meta["tiles"]:
         src = index.parent / t["file"]
         png = out_dir / f"sf2_{t['ix']}_{t['iy']}.png"  # sf2: by surface (sf_ were one colour)
-        if not png.exists() or png.stat().st_mtime < max(src.stat().st_mtime, index.stat().st_mtime):
+        if not viewer.current(png, src if src.stat().st_mtime >= index.stat().st_mtime else index):
             with rasterio.open(src) as r:
                 rgba = lut[r.read(1)]
             Image.fromarray(rgba, "RGBA").save(png)
+            viewer.made(png)
         x0, y0 = t["ix"] * meta["tile_m"], t["iy"] * meta["tile_m"]
         lon0, lat0 = inv.transform(x0, y0)
         lon1, lat1 = inv.transform(x0 + meta["tile_m"], y0 + meta["tile_m"])
         tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+    viewer.save()
     return {
         "stage_id": stage_id,
         "exists": True,
@@ -1196,7 +1202,7 @@ def canopy_colours(h: np.ndarray) -> np.ndarray:
 
 def canopy_view(stage_id: str) -> dict:
     """The canopy height model along the route (vegetation height above the ground, IGN LiDAR HD MNH) for the map:
-    one PNG per tile (made once into data/<stage>/viewer/), green by height, with its corners in lon/lat."""
+    one PNG per tile (made once into <stage>/build/viewer/), green by height, with its corners in lon/lat."""
     import rasterio
     from PIL import Image
 
@@ -1208,24 +1214,26 @@ def canopy_view(stage_id: str) -> dict:
         return {"stage_id": stage_id, "exists": False}
     meta = json.loads(index.read_text(encoding="utf-8"))
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
-    out_dir = st.area.data_dir / "viewer"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    viewer = _Viewer(st, "canopy")
+    out_dir = viewer.dir
     tiles = []
-    for t in meta["tiles"]:
+    for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
         src = index.parent / t["file"]
         if not src.exists():
             continue
         png = out_dir / f"cv_{t['ix']}_{t['iy']}.png"
         with rasterio.open(src) as r:
             b = r.bounds
-            if not png.exists() or png.stat().st_mtime < src.stat().st_mtime:
+            if not viewer.current(png, src):
                 h = r.read(1).astype(np.float64)
                 if r.nodata is not None:
                     h[h == r.nodata] = np.nan
                 Image.fromarray(canopy_colours(h), "RGBA").save(png)
+                viewer.made(png)
         lon0, lat0 = inv.transform(b.left, b.bottom)
         lon1, lat1 = inv.transform(b.right, b.top)
         tiles.append({"path": str(png), "south_west": [lat0, lon0], "north_east": [lat1, lon1]})
+    viewer.save()
     return {
         "stage_id": stage_id,
         "exists": True,
@@ -1257,3 +1265,59 @@ def _thin(pts: np.ndarray, tol: float) -> np.ndarray:
             keep[a + 1 + i] = True
             stack += [(a, a + 1 + i), (a + 1 + i, b)]
     return pts[keep]
+
+
+def fetch_view(stage_id: str, line: list[tuple[float, float]]) -> dict:
+    """What the stage's data covers (the app's Fetch): `state` none (nothing fetched), update (a fetch step out of
+    date, or the line now strays more than REACH_M from the line the data was fetched around) or current; `missing`:
+    the stretches of the line ([[lon, lat], ...] each) farther than that from it, so not covered."""
+    from scipy.spatial import cKDTree
+
+    from .core import stage as stage_mod
+
+    never = [
+        {"step": n, "state": "missing", "reason": "never fetched", "doc": pipeline.BY_NAME[n].doc}
+        for n in pipeline.FETCH_STEPS
+    ]
+    whole = {
+        "state": "none",
+        "missing": [[list(c) for c in line]] if len(line) > 1 else [],
+        "todo": [],
+        "steps": never,
+        "have": [],
+    }
+    if stage_mod.stage_path(stage_id) is None or len(line) < 2:
+        return whole
+    st = load_stage(stage_id)
+    every = pipeline.status(st)
+    have = [r["step"] for r in every if r["state"] in ("ok", "stale")]  # made once at least: its view can show
+    steps = [r for r in every if r["step"] in pipeline.FETCH_STEPS and r["state"] != "n/a"]
+    rows = {r["step"]: r["state"] for r in steps}
+    reach = st.area.data_dir.joinpath(*stage_mod.REACH_FILE)
+    if not reach.is_file() or all(v == "missing" for v in rows.values()):
+        return {**whole, "todo": list(rows), "steps": steps, "have": have}
+    ref = np.array(json.loads(reach.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
+    fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    ll = np.asarray(line, dtype=float)
+    xy = np.column_stack(fwd.transform(ll[:, 0], ll[:, 1]))
+
+    def dense(a: np.ndarray, step: float) -> np.ndarray:
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(a, axis=0).T))]
+        t = np.union1d(s, np.arange(0, s[-1], step))
+        return np.column_stack([np.interp(t, s, a[:, 0]), np.interp(t, s, a[:, 1])])
+
+    pts = dense(xy, 2.0)
+    off = cKDTree(dense(ref, 0.5)).query(pts)[0] > stage_mod.REACH_M
+    missing, a = [], None
+    for i, o in enumerate(np.r_[off, False]):
+        if o and a is None:
+            a = max(i - 1, 0)
+        elif not o and a is not None:
+            seg = pts[a : min(i + 1, len(pts))]
+            lon, lat = inv.transform(seg[:, 0], seg[:, 1])
+            missing.append([[round(float(x), 7), round(float(y), 7)] for x, y in zip(lon, lat)])
+            a = None
+    todo = [k for k, v in rows.items() if v != "ok"]
+    state = "update" if missing or todo else "current"
+    return {"state": state, "missing": missing, "todo": todo, "steps": steps, "have": have}

@@ -7,9 +7,9 @@
 Builds rally stages for **Assetto Corsa Rally** from open geodata: airborne LiDAR terrain and
 OpenStreetMap roads.
 
-[![The app's step 3: the co-driver's calls played along a stage on the map, the next calls as cards on the right, the stage's height below](docs/media/app-step3-play.jpg)](docs/media/app-step3-play.jpg)
+[![The app's Pacenotes step: the co-driver's calls played along a stage on the map, the next calls as cards on the right, the stage's height below](docs/media/app-step3-play.jpg)](docs/media/app-step3-play.jpg)
 
-*The app, step 3: the co-driver's calls played along SS2 of the La Fauge example, the next ones as cards, the height
+*The app, Pacenotes: the co-driver's calls played along SS2 of the La Fauge example, the next ones as cards, the height
 profile below. Map © OpenStreetMap contributors. More: [Screenshots](https://github.com/icq4ever/ACRMapGenerator/wiki/Screenshots).*
 
 ```
@@ -34,6 +34,8 @@ This project is developed with the help of AI coding assistants. Every change is
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/) (installs Python 3.12 and the dependencies on first run)
+- The app runs on Windows and Linux (on Linux, `--extra gui` brings Qt WebEngine and Piper for the co-driver's voice
+  in Drive; its voices: `uv run --extra gui acr-map-generator tts-voice`)
 - To build into ACR (builder): Windows, your own copy of Assetto Corsa Rally, [.NET 10 SDK](https://dotnet.microsoft.com/),
   [PowerShell 7](https://github.com/PowerShell/PowerShell), [Rust](https://rustup.rs/) (for retoc and the mappings
   tool) and git. The builder's work folder must be on the game's drive (see below).
@@ -42,52 +44,62 @@ This project is developed with the help of AI coding assistants. Every change is
 
 ```
 uv run acr-map-generator import-route --all rally.kml   # stage files from a KML/KMZ/GPX/GeoJSON route
-#   or copy an example into locations/ (examples/README.md), or: new <id> (a stage file from the template)
+#   or copy an example into the projects folder (examples/README.md), or: new <id> (a stage file from the template)
 uv run acr-map-generator list                     # all stages, by id: <location>_<stage>, e.g. rally_ss1
 uv run acr-map-generator validate rally_ss1       # check a stage file (fill in any TODOs: docs/stage-format.md)
 uv run acr-map-generator build rally_ss1          # download data and run every step
 uv run acr-map-generator status rally_ss1         # what is built, what is out of date
 ```
 
-Your stages live in `locations/` (one folder per location, one file per stage; git-ignored, so they stay yours):
-[locations/README.md](locations/README.md).
+Your stages live in projects, one folder per location, in the projects folder (by default `ACR Map Generator` in
+your user folder; outside the source tree, so they stay yours): [docs/projects.md](docs/projects.md).
 
 ### The app
 
-A window instead of the command line (work in progress): `uv run --extra gui acr-map-generator-gui [rally.kml]`.
-It works on all the stages of a route file, in three steps (to try it: `examples/la_fauge/la_fauge.kml`, three stages
-in France, see [examples/](examples/README.md)):
+A window instead of the command line (work in progress): `uv run --extra gui acr-map-generator-gui [project]`.
+It works on a project, all the stages of a location, in five steps (to try it: the project `examples/la_fauge/`, three
+stages in France, see [examples/](examples/README.md)):
 
-1. **Route.** Open a route file (KML, KMZ, GPX, GeoJSON) as a folder tree and a map of its stages, or draw stages on
-   the map (clicks joined along the roads). Set start, splits, finish, stop, surface changes and side roads over
-   OpenStreetMap or IGN aerial imagery. The file opened is only read: Save writes `locations/<location>/<location>.acrmg.kml`, beside the stage files,
-   and opening the route file again opens that one.
-   Export KML writes a clean map to share (each stage's centre line with its start, finish and stop).
-2. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
+1. **Route.** Make a new project, empty (then right-click the location: New stage, and draw it on the map, clicks
+   joined along the roads) or from a route file (KML, KMZ, GPX, GeoJSON), or open one. Set start, splits, finish, stop, surface changes and
+   side roads over OpenStreetMap or IGN aerial imagery. Save (Ctrl+S) writes each stage's route into the project
+   (`<stage>/<stage>.route.geojson`) with the pacenotes changed in Pacenotes; a route file a project is made from is
+   only read. Fetch gets each stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
+   and measures the line on it: the LiDAR suggestion and the stretches to check are listed, and the LiDAR views show
+   on the map. Data is downloaded only for a stage with none yet, or where its line moved more than 10 m (red dashes
+   on the map). The line is then refined over them (L): vertices moved by hand, joined by smooth curves. Export KML writes
+   all the location's stages (lines and placemarks, no side roads) as one KML to share (Google Earth, My Maps); New
+   project from a route file makes a project of it again.
+2. **Pacenotes.** The co-driver's calls computed from the centre line (once fetched), on the map and a height
+   timeline: change, add or remove calls, add words only a person knows (caution, jump, over crest), or a call of
+   words alone. Saved under a name; Build puts them in the Stage IR. 3D and Drive build the stage's Stage IR first
+   when it has none or its line changed (asked; about 30 s).
+3. **Menu** (coming later).
+4. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
    The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
-   elevation profile. The centre line can be drawn by hand over them, and the surface tags moved along it.
-3. **Pacenotes.** The co-driver's calls computed from the centre line, on the map and a height timeline: change, add
-   or remove calls, add words only a person knows (caution, jump, over crest), or a call of words alone. Saved under
-   a name; the next Update puts them in the Stage IR.
+   elevation profile. The line can be refined there too, and the surface tags moved along it.
+5. **Install** (coming later).
 
-In step 3, Drive runs the stage in 3D with the calls ahead and a co-driver reading them: a Windows voice, or the
-game's own co-driver once extracted from your install (needs the .NET SDK; the recordings stay on your machine, in
-`data/codriver/`):
+In Pacenotes, Drive runs the stage in 3D with the calls ahead and a co-driver reading them: a Windows voice (on Linux a
+[Piper](https://github.com/OHF-Voice/piper1-gpl) voice, fetched with `tts-voice`), or the game's own co-driver once
+extracted from your install (needs the .NET SDK; the recordings stay on your machine, in the app data folder's `codriver/`):
 
 ```
 uv run acr-map-generator codriver-voice            # the English co-drivers; --list shows every voice in the bank
+uv run --extra gui acr-map-generator tts-voice     # Linux: a British Piper voice (northern English male); --list shows the English ones
 ```
 
-`build` only reruns what changed. Editing a waypoint rebuilds the route and everything after it.
+`build` only reruns what changed. Editing the line rebuilds the centre line and everything after it; while it
+stays within 10 m of where the data was fetched, nothing is downloaded again.
 Editing a road-surface stretch reruns the road surface and the exports.
 
-To look at the result, the app's 3D view (step 2) and Drive (step 3) show the Stage IR as the game gets it:
+To look at the result, the app's 3D view (Build) and Drive (Pacenotes) show the Stage IR as the game gets it:
 the ground, the distant scenery, the aerial imagery on it, the centre line and gates. To look at the meshes themselves,
 the build can also make a stage package (optional: add `[export.package]` with an `id` to the stage file) that opens
 in [Blender](https://www.blender.org/), with a drive-through camera (Space to play):
 
 ```
-blender --python scripts/blender_view_package.py -- data/<stage>/package/<package id>
+blender --python scripts/blender_view_package.py -- <project>/<stage>/build/package/<package id>
 ```
 
 ## Building into ACR
@@ -129,20 +141,20 @@ other producers") and [docs/stage-ir.md](docs/stage-ir.md#building-with-acr-extr
 
 ## Where things are
 
-Three folders, none of them versioned:
+Everything about a location is in its project folder ([docs/projects.md](docs/projects.md)), none of it versioned:
 
-| Folder | What | |
+| Path | What | |
 |---|---|---|
-| `locations/<location>/` | **what you make**: the route file the app saves (`<location>.acrmg.kml`), `location.toml`, a `<stage>.toml` per stage, its pacenote edits | small; keep it, share it ([locations/README.md](locations/README.md)) |
-| `out/<location>/stage_ir/<IR id>/` | **the results**: each stage's **Stage IR** for the builder (`stage.json`, `collision.glb`, `render/`) | about 60 MB a stage; the build makes it again |
-| `data/<stage>/` | **the cache**: what the build downloads and computes on the way | hundreds of MB a stage; can be deleted, at the cost of downloading again |
+| `<location>.acrmg`, `<stage>/<stage>.route.geojson`, `<stage>/<stage>.toml` | **what you make**: the project file, each stage's route, its stage file, its pacenote edits | small; keep it, share it |
+| `<stage>/stage_ir/<IR id>/` | **the results**: each stage's **Stage IR** for the builder (`stage.json`, `collision.glb`, `render/`) | about 60 MB a stage; the build makes it again |
+| `<stage>/build/` | **the cache**: what the build downloads and computes on the way | hundreds of MB a stage; can be deleted, at the cost of downloading again |
 
-In `data/<stage>/`:
+In `<stage>/build/`:
 
 | Path | What |
 |---|---|
 | `package/<id>/` | Stage package: tiled terrain glb, spline, metadata, menu images (optional, for the Blender viewer) |
-| `centreline/centreline.geojson` | 3D road centre line: the OSM route smoothed, with the stretches drawn by hand; heights, width, crossfall and bridges from LiDAR; the LiDAR's own road-bed search as a suggestion |
+| `centreline/centreline.geojson` | 3D road centre line: the stage's line as drawn; heights, width, crossfall and bridges from LiDAR; the LiDAR's own road-bed search as a suggestion |
 | `terrain*/`, `roads/`, `route/` | Downloaded data and intermediate layers |
 | `manifest.json` | Where every layer came from, licences, build state |
 
@@ -169,6 +181,7 @@ this; it is a request.
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md): code layout, pipeline, adding data sources, stage files, conventions
+- [docs/projects.md](docs/projects.md): projects, the projects folder, moving a project, 0.2.0 work moved in
 - [docs/stage-format.md](docs/stage-format.md): the stage file (`acrmg/stage`), modelled on ACR's tables
 - [docs/route-import.md](docs/route-import.md): a stage's route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file
 - [docs/how-it-works.md](docs/how-it-works.md): centreline, road width and profile, bridges, terrain mesh, vista
@@ -210,5 +223,5 @@ Your support helps keep this project alive. Sponsorships are greatly appreciated
 
 - Code and docs: MIT OR Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
 - `builder/`: ACR Extra Stages (cherrymcgerry), MIT OR Apache-2.0, under its own licence files in `builder/`.
-- Stage definitions (`locations/`, `examples/`): [CC BY-SA 4.0](locations/LICENSE).
+- Stage definitions (project files, stage files and routes, `examples/`): [CC BY-SA 4.0](locations/LICENSE).
 - Stages built with this tool also carry their source data licences. See [docs/licensing.md](docs/licensing.md).

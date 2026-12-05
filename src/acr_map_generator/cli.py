@@ -1,6 +1,6 @@
 """Command line.
 
-acr-map-generator new <id> [--location L]   create locations/<location>/<stage>.toml from the template
+acr-map-generator new <id> [--location L]   create <location>/<stage>/<stage>.toml from the template
 acr-map-generator import-route <id> <file> [--pick CODE | --points] [--reverse] [--surface S] [--gravel G] [--dry-run]
 acr-map-generator import-route --all <file> [--location NAME] [--prefix ID]   every stage (folder) of a file
                                              route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file
@@ -87,10 +87,11 @@ def cmd_validate(args: argparse.Namespace) -> None:
         raise SystemExit(1) from None
     c, a = st.config, st.area
     print(
-        f"{st.name}: OK - {c.stage.name} ({c.location.name}, {c.location.country}), {len(c.route.waypoints)} waypoints, roads {c.route.roads or '-'}"
+        f"{st.name}: OK - {c.stage.name} ({c.location.name}, {c.location.country}), {len(st.line)} line points, roads {c.route.roads or '-'}"
     )
-    if c.location.id != st.path.parent.name:
-        print(f"  note: the location id {c.location.id!r} is not its folder's name {st.path.parent.name!r}")
+    folder = st.path.parent.parent.name  # the project's
+    if c.location.id != folder:
+        print(f"  note: the location id {c.location.id!r} is not its project folder's name {folder!r}")
     print(f"  area {a.west:.4f},{a.south:.4f} .. {a.east:.4f},{a.north:.4f} ({a.crs}, {a.resolution} m)")
     for kind in registry.KINDS:
         try:
@@ -150,7 +151,7 @@ def cmd_preview(args: argparse.Namespace) -> None:
     from .preview import render_preview
 
     st = load_stage(args.stage)
-    print(f"wrote {render_preview(st.area, waypoints=[(w.lon, w.lat) for w in st.waypoints])}")
+    print(f"wrote {render_preview(st.area, waypoints=[st.line[0], st.line[-1]])}")
 
 
 def cmd_sources(args: argparse.Namespace) -> None:
@@ -174,12 +175,30 @@ def cmd_codriver_voice(args: argparse.Namespace) -> None:
     print(codriver.extract(game, args.voices).splitlines()[-1])
 
 
+def cmd_tts_voice(args: argparse.Namespace) -> None:
+    from . import tts
+
+    try:
+        import piper  # noqa: F401
+    except ImportError:
+        raise SystemExit("needs piper-tts (Linux): uv run --extra gui acr-map-generator tts-voice") from None
+    if args.list:
+        print("\n".join(tts.available()))
+        return
+    voices = args.voices or list(tts.DEFAULT_VOICES)
+    print(f"fetching {', '.join(voices)} into {tts.TTS_DIR} (about 60 MB each) ...")
+    fetched = tts.download(voices)
+    print(f"fetched: {', '.join(fetched) or 'none (all there already)'}")
+    for v in tts.installed():
+        print(f"  {v['name']} ({v['lang']})")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="acr-map-generator", description="Rally stages for ACR from open geodata.")
     sub = ap.add_subparsers(dest="command", required=True)
     steps = [s.name for s in pipeline.STEPS]
 
-    p = sub.add_parser("new", help="create locations/<location>/<stage>.toml from the template")
+    p = sub.add_parser("new", help="create <location>/<stage>/<stage>.toml from the template")
     p.add_argument("stage", help="stage id: <location>_<stage>, e.g. la_fauge_ss4")
     p.add_argument("--location", help="the location (folder) when the id alone does not tell it")
     p.set_defaults(func=cmd_new)
@@ -258,9 +277,30 @@ def main() -> None:
     p.add_argument("--list", action="store_true", help="only list the voices in the bank")
     p.set_defaults(func=cmd_codriver_voice)
 
+    p = sub.add_parser(
+        "tts-voice",
+        help="fetch Piper voices for the co-driver in the app's 3D drive on Linux (into tts/ in the app data folder)",
+    )
+    p.add_argument(
+        "voices",
+        nargs="*",
+        help="voices, e.g. en_GB-cori-high (default: en_GB-northern_english_male-medium); each under its model card's licence",
+    )
+    p.add_argument("--list", action="store_true", help="only list the English voices Piper has")
+    p.set_defaults(func=cmd_tts_voice)
+
     p = sub.add_parser("sources", help="list data providers")
     p.add_argument("kind", nargs="?", choices=registry.KINDS)
     p.set_defaults(func=cmd_sources)
 
     args = ap.parse_args()
+    migrate_old_work()
     args.func(args)
+
+
+def migrate_old_work() -> None:
+    """0.2.0 work in the source tree (locations/, data/, out/, local/) moved into projects, once (core/migrate.py)."""
+    from .core import migrate
+
+    if migrate.needed():
+        migrate.migrate_all()
