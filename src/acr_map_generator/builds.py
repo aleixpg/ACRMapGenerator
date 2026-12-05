@@ -676,14 +676,18 @@ def _ground_texture(st, area: list[float], out: Path, ir_json: Path) -> Path | N
     order = {t["name"]: k for k, t in enumerate(idx["tiers"])}
     for t in sorted(idx["tiles"], key=lambda t: -order.get(t["tier"], 0)):  # the coarse tier (listed last) first
         te0, tn0, te1, tn1 = t["bounds"]
-        if te1 < e0 or te0 > e1 or tn1 < n0 or tn0 > n1:
-            continue
-        x0, y0 = round((te0 - e0) * scale), round((n1 - tn1) * scale)
-        x1, y1 = round((te1 - e0) * scale), round((n1 - tn0) * scale)
+        # only the part of the tile over the area: a Sentinel-2 tile is 20 km across, scaled whole to the texture's
+        # metres it would be tens of thousands of pixels wide (gigabytes)
+        ce0, cn0, ce1, cn1 = max(te0, e0), max(tn0, n0), min(te1, e1), min(tn1, n1)
+        x0, y0 = round((ce0 - e0) * scale), round((n1 - cn1) * scale)
+        x1, y1 = round((ce1 - e0) * scale), round((n1 - cn0) * scale)
         if x1 - x0 < 1 or y1 - y0 < 1:
             continue
         with Image.open(index.parent / t["file"]) as tile:
-            img.paste(tile.convert("RGB").resize((x1 - x0, y1 - y0), Image.Resampling.BILINEAR), (x0, y0))
+            px_m = tile.width / (te1 - te0)  # tile pixels per metre
+            box = ((ce0 - te0) * px_m, (tn1 - cn1) * px_m, (ce1 - te0) * px_m, (tn1 - cn0) * px_m)
+            part = tile.convert("RGB").resize((x1 - x0, y1 - y0), Image.Resampling.BILINEAR, box=box)
+            img.paste(part, (x0, y0))
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out, quality=85)
     viewer.made(out)

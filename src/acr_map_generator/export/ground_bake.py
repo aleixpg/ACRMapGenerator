@@ -17,7 +17,7 @@ import numpy as np
 from ..core import manifest
 from ..core.area import Area
 from ..core.image import read_rgb
-from ..process.imagery import TIERS, Tier, squares_near
+from ..process.imagery import Tier, index_tiers, squares_near
 from .dds import write_bc1_dds
 
 SCHEMA = "ground_bake/1"
@@ -38,10 +38,11 @@ def write_ground_bake(area: Area, out: Path, ox: float, oy: float, centre_en: np
     index = json.loads(index_path.read_text(encoding="utf-8"))
     layer = manifest.load(area)["layers"]["imagery"]
     cached = {(t["tier"], t["i"], t["j"]): index_path.parent / t["file"] for t in index["tiles"]}
+    tiers = index_tiers(index)  # as fetched: the source's resolution decides them (process/imagery.tiers_for)
     bake = out / "render" / "ground_bake"
     bake.mkdir(parents=True, exist_ok=True)
     tiles, missing, total = [], 0, 0
-    for tier in TIERS:
+    for tier in tiers:
         for i, j in sorted(squares_near(centre_en, tier, tier.band)):
             src = cached.get((tier.name, i, j))
             if src is None or not src.exists():
@@ -59,12 +60,12 @@ def write_ground_bake(area: Area, out: Path, ox: float, oy: float, centre_en: np
         "schema": SCHEMA,
         "source": {"provider": layer["provider"], "title": layer["title"], "attribution": layer["attribution"]},
         "formula": "aerial imagery, north up, BC1 sRGB with full mips",
-        "tiers": [{"name": t.name, "m_per_px": t.res, "tile_px": t.px, "band_m": t.band} for t in TIERS],
+        "tiers": [{"name": t.name, "m_per_px": t.res, "tile_px": t.px, "band_m": t.band} for t in tiers],
         "dds_bytes": total,
         "tiles": tiles,
     }
     (bake / "manifest.json").write_text(json.dumps(m, indent=1), encoding="utf-8")
-    counts = {t.name: sum(1 for x in tiles if x["tier"] == t.name) for t in TIERS}
+    counts = {t.name: sum(1 for x in tiles if x["tier"] == t.name) for t in tiers}
     print(
         f"  ground bake: {', '.join(f'{n} {c}' for n, c in counts.items())} tiles, {total / 2**20:.0f} MB"
         + (f" ({missing} not in the imagery cache)" if missing else "")

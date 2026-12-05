@@ -20,6 +20,7 @@ their **source data** and of the **stage definition** they were built from.
 |---|---|---|
 | IGN LiDAR HD (terrain) | Etalab Licence Ouverte 2.0 | attribute "© IGN – LiDAR HD (Etalab 2.0)"; commercial use allowed |
 | IGN BD ORTHO (ground colour) | Etalab Licence Ouverte 2.0 | attribute "© IGN – BD ORTHO (Etalab 2.0)"; commercial use allowed |
+| Copernicus Sentinel-2 (ground colour outside France) | Copernicus Sentinel data terms | free, commercial use allowed; attribute "Contains modified Copernicus Sentinel data" |
 | OpenStreetMap (route finding only) | ODbL 1.0 | attribute "© OpenStreetMap contributors"; OSM-derived *data* must stay ODbL |
 
 OSM is used to draw the line (the app's Route step follows OSM roads while drawing) and for road names, surfaces and side
