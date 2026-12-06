@@ -39,6 +39,7 @@ SKY_BY_COUNTRY = {
     "AR": "argentina",
     "AU": "australia",
     "DE": "germany",
+    "EE": "estonia",
     "ES": "spain",
     "FI": "finland",
     "FR": "france",

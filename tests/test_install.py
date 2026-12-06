@@ -3,6 +3,7 @@ builder or game: the commands run here are Python."""
 
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -27,6 +28,13 @@ def test_spec_options_from_the_location():
     }
     assert install.spec_options({"id": "x", "name": "Côte d'Or", "country": "BE"})["sky"] == ""  # no sky of its own
     assert install.spec_options({"id": "x", "name": "Côte d'Or"})["location_row"] == "CoteDOr"
+
+
+def test_every_country_sky_is_a_section_of_the_builder():
+    sky = (install.BUILDER / "config" / "sky.toml").read_text(encoding="utf-8")
+    sections = set(re.findall(r"^\[([A-Za-z0-9_]+)\]", sky, re.M))
+    assert set(install.SKY_BY_COUNTRY.values()) <= sections
+    assert install.spec_options({"id": "x", "name": "Estonia", "country": "EE"})["sky"] == "estonia"
 
 
 def test_spec_arguments(tmp_path, monkeypatch):
