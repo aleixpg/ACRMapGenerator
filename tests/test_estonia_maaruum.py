@@ -34,3 +34,11 @@ def test_estonia_uses_its_own_elevation():
     riga = Area("l", "l", 24.0, 56.9, 24.1, 57.0, "EPSG:3059", 1.0)  # Latvia: none of its own yet
     assert registry.select("terrain", riga).info.id == "copernicus_dem30"
     assert "{date}" in registry.get("terrain", "ee_maaruum_dtm").info.attribution  # the licence asks for it
+
+
+def test_the_newest_flight_of_a_sheet():
+    from acr_map_generator.sources.pointcloud.estonia_maaruum import newest
+
+    assert newest(["451659_2019_tava.laz", "451659_2023_tava.laz", "451659_2021_mets.laz"]) == "451659_2023_tava.laz"
+    assert newest(["470655_2023_tava.laz", "470655_2023_madal.laz", "470655_2024_mets.laz"]) == "470655_2023_madal.laz"
+    assert newest(["470655_2024_mets.laz"]) is None
