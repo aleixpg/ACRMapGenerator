@@ -44,7 +44,8 @@ class Aerial:
     scheme: str = "xyz"  # see MapLayer.scheme
     layer: str = ""  # wms: the layer
     region: str = ""  # a state's border (ISO 3166-2), e.g. "CA-QC"; empty: the country's
-    credit: str = ""  # in built stages, where it differs from `attribution` (e.g. "derived work" wording)
+    credit: str = ""  # in built stages, where it differs from `attribution` (e.g. "derived work" wording); "{date}"
+    # becomes the day the imagery was fetched (core/manifest.py)
 
 
 # Licences checked against the publishers' own terms (2026-12-06): docs/data-sources.md, "Aerial imagery".
@@ -76,12 +77,13 @@ AERIALS = (
     ),
     Aerial(
         "ee_maaamet", "Maa-amet aerial (Estonia)", "Estonian orthophoto (Estonia, 40 cm)", "EE",
-        "https://tiles.maaamet.ee/tm/tms/1.0.0/foto@GMC/{z}/{x}/{y}.png",
+        # the board's WMTS (layer "foto", matrix set GMC); its WMS (kaart.maaamet.ee/wms/fotokaart) stamps its name
+        # over the picture
+        "https://tiles.maaamet.ee/tm/wmts/1.0.0/foto/default/GMC/{z}/{y}/{x}.jpg",
         "Estonian Land and Spatial Development Board open data licence",
         "Orthophoto: Republic of Estonia Land and Spatial Development Board", 0.4, 18,
         "https://geoportaal.maaruum.ee/opendata-licence",
-        scheme="tms",
-        credit="Orthophoto: Republic of Estonia Land and Spatial Development Board "
+        credit="Orthophoto {date}, Republic of Estonia Land and Spatial Development Board "
         "(https://geoportaal.maaruum.ee/opendata-licence)",
     ),
     Aerial(
