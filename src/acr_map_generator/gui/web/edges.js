@@ -32,6 +32,8 @@ const edgeEdit = {
     }
     this.on = want;
     map.getContainer().classList.toggle("edge-editing", want);
+    const ir = typeof build !== "undefined" && build.irRoad; // the Stage IR view's edges: away while editing them
+    if (ir) want ? ir.group.removeLayer(ir.layer) : ir.group.addLayer(ir.layer);
     if (!want) {
       edgeLayer.clearLayers();
       this.view = null;
