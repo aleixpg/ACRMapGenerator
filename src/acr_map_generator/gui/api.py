@@ -855,6 +855,18 @@ class Api:
         return out
 
     @_safe
+    def set_road_look(self, key: str, look: str) -> dict:
+        """The stage's road look (auto, wales, greece), kept in its stage file's [install]; the install states again."""
+        from .. import install
+
+        if self._session is None:
+            raise RuntimeError("open a project first")
+        if self._install and self._install.running:
+            raise RuntimeError("an install is running: change it once it is done")
+        install.set_road_look(self._session.stage(key).stage_id, look)
+        return self.install_states()
+
+    @_safe
     def install_spec(self, key: str) -> dict:
         """The stage's spec, the file the builder makes its mod from (<work>/acr/specs-ir/<id>.json): its path and text,
         text None until the stage is installed (Install writes it)."""

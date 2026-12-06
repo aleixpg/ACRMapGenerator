@@ -127,7 +127,13 @@ def _ir_head(path: str, mtime: float) -> dict:
     menu surface and start."""
     d = json.loads(Path(path).read_text(encoding="utf-8"))
     loc = d.get("location") or {}
+    gravel: dict[str, float] = {}  # metres of each gravel surface: the longest one picks the road's look (auto)
+    for seg in d.get("surface_segments") or []:
+        name = str(seg.get("surface") or "")
+        if name.startswith("Gravel"):
+            gravel[name] = gravel.get(name, 0.0) + float(seg.get("to", 0)) - float(seg.get("from", 0))
     return {
+        "gravel": max(gravel, key=gravel.get) if gravel else "",
         "name": d.get("name") or "",
         "length_m": d.get("length_m"),
         "location": loc.get("name") or "",
@@ -144,6 +150,48 @@ def ir_head(ir: Path) -> dict | None:
         return _ir_head(str(f), f.stat().st_mtime)
     except (OSError, ValueError):
         return None
+
+
+# --- the road's look (gravel stages): config/visuals.toml [textured.<style>] ---
+
+ROAD_STYLES = {"wales": "gravel_hard", "greece": "gravel_fine"}  # Hafren's gravel road, Loutraki's
+
+
+def road_look(stage_id: str) -> str:
+    """The stage file's [install] road_look: auto, wales or greece."""
+    from .core.stage import load_stage
+
+    return load_stage(stage_id).config.install.road_look
+
+
+def set_road_look(stage_id: str, look: str) -> None:
+    """Keep the road's look in the stage file's [install] (auto: the section goes)."""
+    from .core.stage import stage_file_for
+    from .process.route_import import replace_blocks
+
+    if look not in ("auto", *ROAD_STYLES):
+        raise ValueError(f"road look: auto, wales or greece, not {look!r}")
+    block = (
+        ""
+        if look == "auto"
+        else "# How 5 · Install builds the mod: the gravel road's look, wales (Hafren) or greece (Loutraki); auto by\n"
+        "# the surface (mostly GravelFine, the Greek stages' gravel: greece)\n"
+        f'[install]\nroad_look = "{look}"\n\n'
+    )
+    path = stage_file_for(stage_id)
+    text = replace_blocks(path.read_text(encoding="utf-8"), {"install": block})
+    path.write_text(text.rstrip("\n") + "\n", encoding="utf-8", newline="\n")
+
+
+def road_style(ir: Path, look: str = "auto") -> str | None:
+    """The builder's road style for a stage (gen-ir-spec.ps1 -VisualStyle): the look chosen, or by its surface (a
+    gravel stage mostly GravelFine: gravel_fine); None: by the menu surface (Hafren's gravel, Alsace's asphalt)."""
+    head = ir_head(ir) or {}
+    if head.get("surface") != "Gravel":
+        return None
+    if look in ROAD_STYLES:
+        return ROAD_STYLES[look]
+    return "gravel_fine" if head.get("gravel") == "GravelFine" else None
 
 
 def start_geo(ir: Path) -> tuple[float, float] | None:
@@ -219,13 +267,16 @@ def ir_folder(stage_id: str) -> Path | None:
     return None
 
 
-def spec_args(ir: Path, acr: str, options: dict, time_zone: float | None = None) -> list[str]:
-    """gen-ir-spec.ps1's arguments for a stage; time_zone: the legal time of its sky (sky_time_zone)."""
+def spec_args(ir: Path, acr: str, options: dict, time_zone: float | None = None, style: str | None = None) -> list[str]:
+    """gen-ir-spec.ps1's arguments for a stage; time_zone: the legal time of its sky (sky_time_zone); style: its road
+    look (road_style)."""
     args = ["-Ir", str(ir), "-Id", acr, "-ContentRoot", CONTENT_ROOT, "-OutDir", str(specs_dir())]
     if options.get("location_row"):
         args += ["-LocationRow", options["location_row"]]
     if time_zone is not None:
         args.append(f"-SkyTimeZone:{time_zone:g}")  # one argument: a negative value is not read as a parameter
+    if style:
+        args += ["-VisualStyle", style]
     return args
 
 
@@ -402,6 +453,14 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
             row["name"], row["surface"] = head["name"], head["surface"]
             if head["length_m"] is not None:
                 row["length_km"] = round(head["length_m"] / 1000, 2)
+        look = "auto"
+        if not error:
+            try:
+                look = road_look(sid)
+            except Exception:  # noqa: BLE001 - no stage file: the default
+                pass
+        style = road_style(ir, look) if ir is not None else None
+        row["road_look"], row["road_style"] = look, style
         sky = stage_sky(ir, options.get("country")) if ir is not None else None
         if sky:
             row["sky"] = sky
@@ -421,6 +480,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                 loc = s.get("Location") or {}
                 if options.get("location_row") and loc.get("Row") != options["location_row"]:
                     why.append("the location row changed")
+                if (s.get("VisualStyle") or None) != style:
+                    why.append("the road's look changed")
                 if "Sky" not in s:  # a country's sky section or the host's: before the sky followed the stage
                     why.append("the sky now follows the stage's place")
             except (OSError, ValueError):
@@ -685,7 +746,8 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
     for i, (sid, ir, acr) in enumerate(stages):
         sky = stage_sky(ir, options.get("country"))
         tz = sky["utc_offset"] if sky else None
-        steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *spec_args(ir, acr, options, tz))))
+        style = road_style(ir, road_look(sid))
+        steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *spec_args(ir, acr, options, tz, style))))
         build = ["-Stages", str(specs_dir(work) / f"{acr.lower()}.json"), "-Prefix", PREFIX, "-SkipRegistry"]
         if i:
             build.append("-SkipToolBuild")  # acr-ref and acr-additive: built by the first stage's

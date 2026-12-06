@@ -88,6 +88,33 @@ function renderInstallReqs(reqs) {
   );
 }
 
+// The gravel road's look a stage is built with (install.road_style), chosen per stage (its stage file's [install])
+const ROAD_LOOKS = { gravel_hard: "Wales", gravel_fine: "Greece" };
+function roadLookPick(o, s) {
+  if (s.surface !== "Gravel") return el("span", { className: "muted", textContent: s.surface ? "—" : "" });
+  const auto = ROAD_LOOKS[s.road_style] && s.road_look === "auto" ? ROAD_LOOKS[s.road_style] : "Wales";
+  const pick = el(
+    "select",
+    { title: "The gravel road's look in the game: Hafren's (Wales) or Loutraki's (Greece). Auto: by the surface (mostly GravelFine, the Greek stages' gravel: Greece)" },
+    el("option", { value: "auto", textContent: `Auto (${auto})` }),
+    el("option", { value: "wales", textContent: "Wales gravel" }),
+    el("option", { value: "greece", textContent: "Greek gravel" })
+  );
+  pick.value = s.road_look || "auto";
+  pick.onclick = (e) => e.stopPropagation(); // not a row click
+  pick.onchange = async () => {
+    try {
+      const r = await api("set_road_look", o.label, pick.value);
+      inst.states = r;
+      renderInstallStages(r);
+      updateInstallButtons();
+    } catch (e) {
+      reportError(e.message);
+    }
+  };
+  return pick;
+}
+
 // The location the stages are listed under in the game's menu (install.menu_location)
 function renderInstallLocation(loc) {
   const box = $("inst-location");
@@ -144,6 +171,7 @@ function renderInstallStages(r) {
       ),
       el("td", { textContent: s.length_km != null ? `${s.length_km.toFixed(2)} km` : "" }),
       el("td", { textContent: s.surface || "" }),
+      el("td", {}, roadLookPick(o, s)),
       el("td", {}, el("code", { textContent: s.acr_id || "" })),
       el("td", { className: cls, textContent: s.error ? "! stage file" : text, title: s.error || why }),
       el("td", { className: "muted", textContent: skyText(s.sky), title: skyTitle(s.sky) }),

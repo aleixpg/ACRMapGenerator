@@ -301,3 +301,55 @@ def test_what_the_menu_shows(builder):
         "country": "ES",
         "surfaces": ["Tarmac"],
     }
+
+
+def _ir_of(folder: Path, surface: str, segments: list[tuple[str, float]]) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    at, segs = 0.0, []
+    for name, metres in segments:
+        segs.append({"surface": name, "from": at, "to": at + metres})
+        at += metres
+    ir = {"name": "SS1", "location": {"surface": surface}, "surface_segments": segs}
+    (folder / "stage.json").write_text(json.dumps(ir), encoding="utf-8")
+    return folder
+
+
+def test_the_road_look_by_surface_or_chosen(tmp_path):
+    fine = _ir_of(tmp_path / "fine", "Gravel", [("GravelFine", 5000), ("GravelHard", 1000), ("TarmacSmooth", 9000)])
+    hard = _ir_of(tmp_path / "hard", "Gravel", [("GravelHard", 7000)])
+    tarmac = _ir_of(tmp_path / "tarmac", "Tarmac", [("TarmacSmooth", 7000)])
+    assert install.road_style(fine) == "gravel_fine"  # mostly GravelFine of its gravel: the Greek stages' road
+    assert install.road_style(hard) is None  # by the menu surface: Hafren's
+    assert install.road_style(fine, "wales") == "gravel_hard"
+    assert install.road_style(hard, "greece") == "gravel_fine"
+    assert install.road_style(tarmac, "greece") is None  # gravel stages only
+    args = install.spec_args(Path("ir"), "X", {}, None, "gravel_fine")
+    assert args[args.index("-VisualStyle") + 1] == "gravel_fine"
+
+
+def test_the_road_look_is_kept_in_the_stage_file(tmp_path, monkeypatch):
+    import tomllib
+
+    from acr_map_generator.core import stage as stage_mod
+
+    f = tmp_path / "ss1.toml"
+    original = '[route]\nsurface = "GravelHard"\n\n[terrain]\nresolution = 1.0\n'
+    f.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(stage_mod, "stage_file_for", lambda stage_id: f)
+    install.set_road_look("ss1", "greece")
+    assert tomllib.loads(f.read_text(encoding="utf-8"))["install"] == {"road_look": "greece"}
+    assert stage_mod.InstallConfig.model_validate({"road_look": "greece"}).road_look == "greece"
+    install.set_road_look("ss1", "auto")  # the section goes
+    assert f.read_text(encoding="utf-8") == original
+    with pytest.raises(ValueError):
+        install.set_road_look("ss1", "sweden")
+
+
+def test_a_stage_installed_with_another_road_look_is_out_of_date(builder):
+    now = time.time()
+    ir = _ir_of(builder / "ir" / "perafort_ss1", "Gravel", [("GravelFine", 7000)])
+    os.utime(ir / "stage.json", (now - 100, now - 100))
+    _installed(builder, "PerafortSS1", ir, now - 50)  # built before the look followed the surface: no VisualStyle
+    got = install.stage_states([("SS1", "perafort_ss1")], "perafort", {"location_row": "Perafort"})
+    assert got["SS1"]["road_style"] == "gravel_fine"
+    assert got["SS1"]["why"] == ["the road's look changed"]

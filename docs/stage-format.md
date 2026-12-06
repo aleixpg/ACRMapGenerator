@@ -324,7 +324,7 @@ The end nearer the route (within 30 m) is the junction, so a line may be drawn e
 `side_roads` means the stage has none. Without `[junctions]` the build finds the side roads in OSM (the first 40 m
 of each road that leaves the route; paths and bridleways found but off).
 
-### `[terrain]`, `[[links]]`, `[export]`
+### `[terrain]`, `[[links]]`, `[export]`, `[install]`
 
 | Table | |
 |---|---|
@@ -332,6 +332,7 @@ of each road that leaves the route; paths and bridleways found but off).
 | `[[links]]` | `title`, `url`: reference pages about the real stage, carried into the exports, never fetched |
 | `[export.package]` | optional, off unless present: the stage package for the Blender viewer. `id`, `road_width` (fallback) |
 | `[export.stage_ir]` | `id`, `surfaces` (mesh material → surface code overrides), `[[variants]]` (`full`, sections, `fit_host`) |
+| `[install]` | optional, written by the app's 5 · Install: `road_look`, the gravel road's look in the game: `wales` (Hafren's gravel road), `greece` (Loutraki's) or `auto` (the default: `greece` for a stage that is mostly `GravelFine`, else `wales`). Gravel stages only |
 
 ## Placement and checks
 
