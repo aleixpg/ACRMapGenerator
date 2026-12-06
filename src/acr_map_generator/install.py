@@ -3,7 +3,8 @@ Extra Stages) and install it into the game, next to the other stage mods. The bu
 with PowerShell 7, as README.md "Building into ACR" does by hand:
 
 1. scripts/gen-ir-spec.ps1: the stage's spec (<work>/acr/specs-ir/<id>.json) from its Stage IR's stage.json, with the
-   location row from the project's name and the sky from its country (the template: by the stage's surface).
+   location row from the project's name (the template: by the stage's surface; the sky: the sun of the stage's own
+   place, from its start).
 2. mods/additive/build.ps1 -SkipRegistry: the stage's container (<work>/acr/additive/dist/zz_acrmg_s_<id>_P.*).
 3. scripts/install-ir-stages.ps1: one registry (the menu tables) for every spec in specs-ir, stacked on the other
    stage mods, verified, then linked into the game's ~mods with the containers. The game must be closed.
@@ -17,7 +18,9 @@ the game (work/acr/legacy-vanilla); `requirements` checks them, and the app can 
 
 from __future__ import annotations
 
+import functools
 import json
+import math
 import os
 import re
 import shutil
@@ -34,22 +37,6 @@ PREFIX = "zz_acrmg"  # the containers' file prefix: only <PREFIX>_* files in ~mo
 CONTENT_ROOT = "AcrMg"  # the stages' packages: /Game/AcrMg/Stages/<id>/
 BUILDER = paths.INSTALL_DIR / "builder"
 GAME_EXES = ("acr.exe", "acr-win64-shipping.exe")  # Assetto Corsa Rally running: the install is refused
-# config/sky.toml's sections, by country (ISO 3166-1); a country without one keeps the host level's sky
-SKY_BY_COUNTRY = {
-    "AR": "argentina",
-    "AU": "australia",
-    "DE": "germany",
-    "EE": "estonia",
-    "ES": "spain",
-    "FI": "finland",
-    "FR": "france",
-    "GB": "wales",
-    "GR": "greece",
-    "NZ": "nz",
-    "PL": "poland",
-    "SE": "sweden",
-    "US": "usa",
-}
 LEGACY_MARK = Path(
     "acr/legacy-vanilla/acr/Content/Environments/WalesS4HafrenSouth/DataAssets/DA_WalesS4HafrenSouthBakedData.uasset"
 )
@@ -115,12 +102,155 @@ def acr_id(location_id: str, stage_id: str) -> str:
     return out if out[:1].isalpha() else "Amg" + out
 
 
+def menu_name(location: dict) -> str:
+    """The location's name in the game's menu: up to the first comma, as gen-ir-spec.ps1 takes it."""
+    return (location.get("name") or location.get("id") or "").split(",")[0].strip()
+
+
 def spec_options(location: dict) -> dict:
-    """The spec options for a project, from its location: the menu row from its name, the sky from its country."""
+    """The spec options for a project, from its location: the menu row from its name, and its country (the legal time
+    of the sky's sun, sky_time_zone)."""
     return {
-        "location_row": _pascal(location.get("name") or location.get("id") or ""),
-        "sky": SKY_BY_COUNTRY.get((location.get("country") or "").upper(), ""),
+        "location_row": _pascal(menu_name(location)),
+        "country": (location.get("country") or "").upper(),
     }
+
+
+# --- the sky: the sun of the stage's own place (the builder's gen-ir-spec.ps1 writes the spec's Sky) ---
+
+SKY_DAY = 15  # the builder's sky date: 15 July 2025, 15 January south of the equator (gen-ir-spec.ps1)
+
+
+@functools.lru_cache(maxsize=64)
+def _ir_head(path: str, mtime: float) -> dict:
+    """What install needs of a Stage IR's stage.json (read once per version of the file): its name, length, location,
+    menu surface and start."""
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    loc = d.get("location") or {}
+    gravel: dict[str, float] = {}  # metres of each gravel surface: the longest one picks the road's look (auto)
+    for seg in d.get("surface_segments") or []:
+        name = str(seg.get("surface") or "")
+        if name.startswith("Gravel"):
+            gravel[name] = gravel.get(name, 0.0) + float(seg.get("to", 0)) - float(seg.get("from", 0))
+    return {
+        "gravel": max(gravel, key=gravel.get) if gravel else "",
+        "name": d.get("name") or "",
+        "length_m": d.get("length_m"),
+        "location": loc.get("name") or "",
+        "country": loc.get("country") or "",
+        "surface": loc.get("surface") or "",
+        "start_geo": (d.get("coordinates") or {}).get("start_geo"),
+    }
+
+
+def ir_head(ir: Path) -> dict | None:
+    """The Stage IR's name, length, location, menu surface and start; None when it cannot be read."""
+    f = Path(ir) / "stage.json"
+    try:
+        return _ir_head(str(f), f.stat().st_mtime)
+    except (OSError, ValueError):
+        return None
+
+
+# --- the road's look (gravel stages): config/visuals.toml [textured.<style>] ---
+
+ROAD_STYLES = {"wales": "gravel_hard", "greece": "gravel_fine"}  # Hafren's gravel road, Loutraki's
+
+
+def road_look(stage_id: str) -> str:
+    """The stage file's [install] road_look: auto, wales or greece."""
+    from .core.stage import load_stage
+
+    return load_stage(stage_id).config.install.road_look
+
+
+def set_road_look(stage_id: str, look: str) -> None:
+    """Keep the road's look in the stage file's [install] (auto: the section goes)."""
+    from .core.stage import stage_file_for
+    from .process.route_import import replace_blocks
+
+    if look not in ("auto", *ROAD_STYLES):
+        raise ValueError(f"road look: auto, wales or greece, not {look!r}")
+    block = (
+        ""
+        if look == "auto"
+        else "# How 5 · Install builds the mod: the gravel road's look, wales (Hafren) or greece (Loutraki); auto by\n"
+        "# the surface (mostly GravelFine, the Greek stages' gravel: greece)\n"
+        f'[install]\nroad_look = "{look}"\n\n'
+    )
+    path = stage_file_for(stage_id)
+    text = replace_blocks(path.read_text(encoding="utf-8"), {"install": block})
+    path.write_text(text.rstrip("\n") + "\n", encoding="utf-8", newline="\n")
+
+
+def road_style(ir: Path, look: str = "auto") -> str | None:
+    """The builder's road style for a stage (gen-ir-spec.ps1 -VisualStyle): the look chosen, or by its surface (a
+    gravel stage mostly GravelFine: gravel_fine); None: by the menu surface (Hafren's gravel, Alsace's asphalt)."""
+    head = ir_head(ir) or {}
+    if head.get("surface") != "Gravel":
+        return None
+    if look in ROAD_STYLES:
+        return ROAD_STYLES[look]
+    return "gravel_fine" if head.get("gravel") == "GravelFine" else None
+
+
+def start_geo(ir: Path) -> tuple[float, float] | None:
+    """The Stage IR's start (lat, lon), None when it has none."""
+    geo = (ir_head(ir) or {}).get("start_geo")
+    try:
+        return float(geo["lat"]), float(geo["lon"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _deg(text: str, width: int) -> float:
+    """A zone.tab coordinate part: +DDMM[SS] (latitude, width 2) or +DDDMM[SS] (longitude, width 3)."""
+    d = text[1:]
+    v = int(d[:width]) + int(d[width : width + 2]) / 60 + int(d[width + 2 :] or 0) / 3600
+    return -v if text[0] == "-" else v
+
+
+@functools.cache
+def _zones() -> list[tuple[str, float, float, str]]:
+    """tzdata's zone.tab: (country, lat, lon, zone) of each zone's main place."""
+    from importlib.resources import files
+
+    out = []
+    for line in (files("tzdata") / "zoneinfo" / "zone.tab").read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            cc, coord, zone = line.split("\t")[:3]
+            lat, lon = re.fullmatch(r"([+-]\d+)([+-]\d+)", coord).groups()
+            out.append((cc, _deg(lat, 2), _deg(lon, 3), zone))
+    return out
+
+
+def sky_time_zone(lat: float, lon: float, country: str | None = None) -> float:
+    """The UTC offset (hours) in force at a place on the sky's date, summer time included: the legal time of the
+    nearest zone of its country (tzdata's zone.tab; any country's when it lists none), so the game's fixed 15:59 is
+    four in the afternoon by the local clock."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    zones = _zones()
+    mine = [z for z in zones if z[0] == (country or "").upper()] or zones
+    k = math.cos(math.radians(lat))
+    zone = min(mine, key=lambda z: (z[1] - lat) ** 2 + ((z[2] - lon) * k) ** 2)[3]
+    return datetime(*sky_date(lat), 16, tzinfo=ZoneInfo(zone)).utcoffset().total_seconds() / 3600
+
+
+def sky_date(lat: float) -> tuple[int, int, int]:
+    """The sky's date (year, month, day): a summer day of the hemisphere."""
+    return 2025, (7 if lat >= 0 else 1), SKY_DAY
+
+
+def stage_sky(ir: Path, country: str | None = None) -> dict | None:
+    """The sky the builder gives a stage, for the app to show: its start, the date and the UTC offset; None when the
+    Stage IR has no start (the host's sky)."""
+    geo = start_geo(ir)
+    if geo is None:
+        return None
+    y, m, d = sky_date(geo[0])
+    return {"lat": geo[0], "lon": geo[1], "date": f"{y}-{m:02d}-{d:02d}", "utc_offset": sky_time_zone(*geo, country)}
 
 
 def ir_folder(stage_id: str) -> Path | None:
@@ -137,13 +267,16 @@ def ir_folder(stage_id: str) -> Path | None:
     return None
 
 
-def spec_args(ir: Path, acr: str, options: dict) -> list[str]:
-    """gen-ir-spec.ps1's arguments for a stage."""
+def spec_args(ir: Path, acr: str, options: dict, time_zone: float | None = None, style: str | None = None) -> list[str]:
+    """gen-ir-spec.ps1's arguments for a stage; time_zone: the legal time of its sky (sky_time_zone); style: its road
+    look (road_style)."""
     args = ["-Ir", str(ir), "-Id", acr, "-ContentRoot", CONTENT_ROOT, "-OutDir", str(specs_dir())]
     if options.get("location_row"):
         args += ["-LocationRow", options["location_row"]]
-    if options.get("sky"):
-        args += ["-SkySection", options["sky"]]
+    if time_zone is not None:
+        args.append(f"-SkyTimeZone:{time_zone:g}")  # one argument: a negative value is not read as a parameter
+    if style:
+        args += ["-VisualStyle", style]
     return args
 
 
@@ -281,13 +414,24 @@ def read_state(work: Path | None = None) -> dict:
         return {}
 
 
+def menu_location(location: dict, options: dict, rows: dict) -> dict:
+    """The location the stages are listed under in the game's menu: its name (up to the first comma, as gen-ir-spec.ps1
+    takes it), its row, its country and the surfaces of its stages (rows: stage_states')."""
+    return {
+        "name": menu_name(location),
+        "row": options.get("location_row") or "",
+        "country": options.get("country") or "",
+        "surfaces": sorted({r["surface"] for r in rows.values() if r.get("surface")}),
+    }
+
+
 def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict) -> dict:
     """Per stage (label, stage id): its ACR id, its Stage IR and whether it is installed:
     - "no_ir": no Stage IR yet (4 · Build makes it);
     - "none": not installed;
     - "installed": installed from the Stage IR as it is, with these options;
-    - "outdated": installed, but the Stage IR was built again since, or the options changed (the project's name or
-      country)."""
+    - "outdated": installed, but the Stage IR was built again since, the project's name changed, or its spec has no sky
+      of its own place (installed before the sky followed the stage)."""
     work, game = work_dir(), game_dir()
     state = read_state(work)
     ids = set(state.get("ids") or [])
@@ -304,6 +448,22 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
         row: dict = {"acr_id": acr}
         if error:
             row["error"] = error
+        head = ir_head(ir) if ir is not None else None
+        if head:  # what the menu shows of it
+            row["name"], row["surface"] = head["name"], head["surface"]
+            if head["length_m"] is not None:
+                row["length_km"] = round(head["length_m"] / 1000, 2)
+        look = "auto"
+        if not error:
+            try:
+                look = road_look(sid)
+            except Exception:  # noqa: BLE001 - no stage file: the default
+                pass
+        style = road_style(ir, look) if ir is not None else None
+        row["road_look"], row["road_style"] = look, style
+        sky = stage_sky(ir, options.get("country")) if ir is not None else None
+        if sky:
+            row["sky"] = sky
         installed = mods is not None and acr in ids and container(acr, mods).is_file()
         if installed:
             at = container(acr, mods).stat().st_mtime
@@ -320,8 +480,10 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                 loc = s.get("Location") or {}
                 if options.get("location_row") and loc.get("Row") != options["location_row"]:
                     why.append("the location row changed")
-                if (s.get("SkySection") or "") != (options.get("sky") or ""):
-                    why.append("the sky changed")
+                if (s.get("VisualStyle") or None) != style:
+                    why.append("the road's look changed")
+                if "Sky" not in s:  # a country's sky section or the host's: before the sky followed the stage
+                    why.append("the sky now follows the stage's place")
             except (OSError, ValueError):
                 why.append("its spec is gone")
             if why:
@@ -359,6 +521,31 @@ def pwsh(script: str, *args: str) -> list[str]:
         str(BUILDER / script),
         *args,
     ]
+
+
+def pwsh_call(script: str, *args: str, stages: list[Path] | None = None) -> list[str]:
+    """The script run through -Command, for a list (-Stages a, b) that -File cannot pass: each value in single quotes."""
+
+    def q(v: str) -> str:
+        return "'" + str(v).replace("'", "''") + "'"
+
+    line = "& " + q(BUILDER / script) + "".join(f" {a}" if a.startswith("-") else f" {q(a)}" for a in args)
+    if stages is not None:
+        line += " -Stages " + ", ".join(q(f) for f in stages)
+    return ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", line]
+
+
+def installed_with(work: Path, building: set[str], log: Callable[[str], None]) -> list[Path]:
+    """The specs to install: each one whose container is built, or is built by this job (building: ACR ids in
+    lowercase). A spec without one (left from a build by hand, never built) is left out, said in the log."""
+    out = []
+    for f in sorted(specs_dir(work).glob("*.json")):
+        key = f.stem.lower()
+        if key in building or container(key, dist_dir(work)).is_file():
+            out.append(f)
+        else:
+            log(f"  {f.name}: no container built for it ({dist_dir(work)}): left out of the install")
+    return out
 
 
 def _decode(raw: bytes) -> str:
@@ -557,12 +744,16 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
         raise RuntimeError(taken)
     steps: list = []
     for i, (sid, ir, acr) in enumerate(stages):
-        steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *spec_args(ir, acr, options))))
+        sky = stage_sky(ir, options.get("country"))
+        tz = sky["utc_offset"] if sky else None
+        style = road_style(ir, road_look(sid))
+        steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *spec_args(ir, acr, options, tz, style))))
         build = ["-Stages", str(specs_dir(work) / f"{acr.lower()}.json"), "-Prefix", PREFIX, "-SkipRegistry"]
         if i:
             build.append("-SkipToolBuild")  # acr-ref and acr-additive: built by the first stage's
         steps.append((sid, "build", pwsh("mods/additive/build.ps1", *build)))
-    steps.append((None, "install", pwsh("scripts/install-ir-stages.ps1", "-Prefix", PREFIX)))
+    specs = installed_with(work, {acr.lower() for _, _, acr in stages}, log)
+    steps.append((None, "install", pwsh_call("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, stages=specs)))
     return InstallJob("install", steps, env=environment(game, work, found), cwd=BUILDER, log=log)
 
 
@@ -581,11 +772,16 @@ def uninstall_job(acr_ids: list[str], log: Callable[[str], None]) -> InstallJob:
                     f.unlink()
                     log(f"  removed {f}")
 
-    rest = [f for f in specs_dir(work).glob("*.json") if f.stem.lower() not in drop]
-    last = ["-Prefix", PREFIX] if rest else ["-Prefix", PREFIX, "-Uninstall"]
+    rest = [f for f in installed_with(work, set(), log) if f.stem.lower() not in drop]
     steps = [
         (None, "remove", remove),
-        (None, "install" if rest else "uninstall", pwsh("scripts/install-ir-stages.ps1", *last)),
+        (
+            None,
+            "install" if rest else "uninstall",
+            pwsh_call("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, stages=rest)
+            if rest
+            else pwsh("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, "-Uninstall"),
+        ),
     ]
     return InstallJob("uninstall", steps, env=environment(game, work, found), cwd=BUILDER, log=log)
 

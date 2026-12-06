@@ -3,7 +3,6 @@ builder or game: the commands run here are Python."""
 
 import json
 import os
-import re
 import shutil
 import sys
 import time
@@ -24,26 +23,45 @@ def test_acr_ids_are_the_location_and_stage_names():
 def test_spec_options_from_the_location():
     assert install.spec_options({"id": "perafort", "name": "Perafort", "country": "ES"}) == {
         "location_row": "Perafort",
-        "sky": "spain",
+        "country": "ES",
     }
-    assert install.spec_options({"id": "x", "name": "Côte d'Or", "country": "BE"})["sky"] == ""  # no sky of its own
     assert install.spec_options({"id": "x", "name": "Côte d'Or"})["location_row"] == "CoteDOr"
 
 
-def test_every_country_sky_is_a_section_of_the_builder():
-    sky = (install.BUILDER / "config" / "sky.toml").read_text(encoding="utf-8")
-    sections = set(re.findall(r"^\[([A-Za-z0-9_]+)\]", sky, re.M))
-    assert set(install.SKY_BY_COUNTRY.values()) <= sections
-    assert install.spec_options({"id": "x", "name": "Estonia", "country": "EE"})["sky"] == "estonia"
+@pytest.mark.parametrize(
+    ("lat", "lon", "country", "hours"),
+    [
+        (58.15, 26.70, "EE", 3),  # Estonia, summer time
+        (41.5, 1.5, "ES", 2),  # Catalonia: Central European summer time, not the longitude's 0
+        (28.1, -15.4, "ES", 1),  # the Canaries: their own zone
+        (-39.7, 176.9, "NZ", 13),  # New Zealand in January (its summer)
+        (52.3, -3.4, "GB", 1),
+        (-31.4, -64.4, "AR", -3),
+        (37.1, -3.6, None, 2),  # no country: the nearest zone of any
+    ],
+)
+def test_the_sky_takes_the_legal_time_of_the_place(lat, lon, country, hours):
+    assert install.sky_time_zone(lat, lon, country) == hours
+
+
+def test_the_stage_start_from_its_stage_ir(tmp_path):
+    (tmp_path / "stage.json").write_text(json.dumps({"coordinates": {"start_geo": {"lat": 58.1, "lon": 26.7}}}))
+    assert install.start_geo(tmp_path) == (58.1, 26.7)
+    sky = install.stage_sky(tmp_path, "EE")  # what the app shows: the place, the date and the legal time
+    assert sky == {"lat": 58.1, "lon": 26.7, "date": "2025-07-15", "utc_offset": 3.0}
+    (tmp_path / "stage.json").write_text("{}")
+    assert install.start_geo(tmp_path) is None
+    assert install.stage_sky(tmp_path) is None  # the host's sky
 
 
 def test_spec_arguments(tmp_path, monkeypatch):
     monkeypatch.setattr(install, "work_dir", lambda: tmp_path / "work")
-    args = install.spec_args(Path("ir"), "PerafortSS1", {"location_row": "Perafort", "sky": "spain"})
+    args = install.spec_args(Path("ir"), "PerafortSS1", {"location_row": "Perafort", "country": "ES"})
     assert args[args.index("-Id") + 1] == "PerafortSS1"
     assert args[args.index("-ContentRoot") + 1] == install.CONTENT_ROOT
     assert args[args.index("-OutDir") + 1] == str(tmp_path / "work" / "acr" / "specs-ir")
-    assert args[args.index("-SkySection") + 1] == "spain"
+    assert "-SkySection" not in args  # the builder takes the sun of the stage's own place
+    assert "-SkyTimeZone:-3" in install.spec_args(Path("ir"), "X", {}, -3.0)  # one argument: not read as a parameter
     assert "-Template" not in args
 
 
@@ -96,11 +114,14 @@ def _ir(root: Path, stage_id: str, when: float) -> Path:
     return f
 
 
-def _installed(root: Path, acr: str, ir: Path, when: float, sky: str = "spain") -> None:
+def _installed(root: Path, acr: str, ir: Path, when: float, sky: str | None = None) -> None:
+    """sky: a sky.toml section, as installed before the sky followed the stage; None: the stage's own (spec Sky)."""
     work, mods = root / "work", install.mods_dir(root / "game")
     spec = {"Id": acr, "IrDir": str(ir), "Location": {"Row": "Perafort", "Template": "Alsace"}}
     if sky:
         spec["SkySection"] = sky
+    else:
+        spec["Sky"] = {"Latitude": 41.3, "Longitude": 1.1, "TimeZone": 2, "Year": 2025, "Month": 7, "Day": 15}
     (install.specs_dir(work) / f"{acr.lower()}.json").write_text(json.dumps(spec), encoding="utf-8")
     for folder in (install.dist_dir(work), mods):
         f = install.container(acr, folder)
@@ -114,14 +135,14 @@ def _installed(root: Path, acr: str, ir: Path, when: float, sky: str = "spain") 
 
 def test_what_is_installed(builder):
     now = time.time()
-    opts = {"location_row": "Perafort", "sky": "spain"}
+    opts = {"location_row": "Perafort", "country": "ES"}
     ir1 = _ir(builder, "perafort_ss1", now - 100)
     _installed(builder, "PerafortSS1", ir1, now - 50)  # installed after the IR
     ir2 = _ir(builder, "perafort_ss2", now)
     _installed(builder, "PerafortSS2", ir2, now - 50)  # the IR built again since
     _ir(builder, "perafort_ss3", now)  # an IR, not installed
     ir5 = _ir(builder, "perafort_ss5", now - 100)
-    _installed(builder, "PerafortSS5", ir5, now - 50, sky="")  # installed without the sky
+    _installed(builder, "PerafortSS5", ir5, now - 50, sky="spain")  # with the country's sky, as before
     stages = [(f"SS{i}", f"perafort_ss{i}") for i in (1, 2, 3, 4, 5)]
     got = install.stage_states(stages, "perafort", opts)
     assert got["SS1"]["state"] == "installed"
@@ -131,7 +152,7 @@ def test_what_is_installed(builder):
     assert got["SS3"]["state"] == "none"
     assert got["SS4"]["state"] == "no_ir"
     assert got["SS5"]["state"] == "outdated"
-    assert got["SS5"]["why"] == ["the sky changed"]
+    assert got["SS5"]["why"] == ["the sky now follows the stage's place"]
     install.container("PerafortSS1", install.mods_dir(builder / "game")).unlink()  # taken out of ~mods by hand
     assert install.stage_states(stages[:1], "perafort", opts)["SS1"]["state"] == "none"
 
@@ -232,10 +253,14 @@ def test_uninstall_takes_the_stage_out_and_installs_the_rest(builder, monkeypatc
     now = time.time()
     _installed(builder, "PerafortSS1", _ir(builder, "perafort_ss1", now), now)
     _installed(builder, "PerafortSS2", _ir(builder, "perafort_ss2", now), now)
-    job = install.uninstall_job(["PerafortSS1"], log=lambda line: None)
-    assert job.plan[1][2][-2:] == ["-Prefix", install.PREFIX]  # SS2 is installed again
-    job.plan[0][2]()  # the "remove" step
     work = builder / "work"
+    (install.specs_dir(work) / "lefthere01.json").write_text("{}")  # a spec never built (left from work by hand)
+    lines: list[str] = []
+    job = install.uninstall_job(["PerafortSS1"], log=lines.append)
+    command = job.plan[1][2][-1]  # SS2 is installed again, only SS2
+    assert command.endswith(f"-Prefix '{install.PREFIX}' -Stages '{install.specs_dir(work) / 'perafortss2.json'}'")
+    assert any("lefthere01.json: no container" in line for line in lines)
+    job.plan[0][2]()  # the "remove" step
     assert not (install.specs_dir(work) / "perafortss1.json").exists()
     assert not install.container("PerafortSS1", install.dist_dir(work)).exists()
     assert (install.specs_dir(work) / "perafortss2.json").exists()
@@ -255,3 +280,76 @@ def test_install_asks_for_a_project_first():
     api = Api(None)
     assert api.install(["SS1"]) == {"error": "open a project first"}
     assert api.uninstall(["SS1"]) == {"error": "open a project first"}
+
+
+def test_what_the_menu_shows(builder):
+    ir = builder / "ir" / "perafort_ss1"
+    ir.mkdir(parents=True)
+    ir_json = {"name": "Coll de Lilla", "length_m": 7480.8, "location": {"name": "Perafort, ES", "surface": "Tarmac"}}
+    (ir / "stage.json").write_text(json.dumps(ir_json), encoding="utf-8")
+    location = {"id": "perafort", "name": "Perafort, ES", "country": "ES"}
+    options = install.spec_options(location)
+    rows = install.stage_states([("SS1", "perafort_ss1")], "perafort", options)
+    assert {k: rows["SS1"][k] for k in ("name", "length_km", "surface")} == {
+        "name": "Coll de Lilla",
+        "length_km": 7.48,
+        "surface": "Tarmac",
+    }
+    assert install.menu_location(location, options, rows) == {
+        "name": "Perafort",
+        "row": "Perafort",  # up to the comma, as the menu name
+        "country": "ES",
+        "surfaces": ["Tarmac"],
+    }
+
+
+def _ir_of(folder: Path, surface: str, segments: list[tuple[str, float]]) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    at, segs = 0.0, []
+    for name, metres in segments:
+        segs.append({"surface": name, "from": at, "to": at + metres})
+        at += metres
+    ir = {"name": "SS1", "location": {"surface": surface}, "surface_segments": segs}
+    (folder / "stage.json").write_text(json.dumps(ir), encoding="utf-8")
+    return folder
+
+
+def test_the_road_look_by_surface_or_chosen(tmp_path):
+    fine = _ir_of(tmp_path / "fine", "Gravel", [("GravelFine", 5000), ("GravelHard", 1000), ("TarmacSmooth", 9000)])
+    hard = _ir_of(tmp_path / "hard", "Gravel", [("GravelHard", 7000)])
+    tarmac = _ir_of(tmp_path / "tarmac", "Tarmac", [("TarmacSmooth", 7000)])
+    assert install.road_style(fine) == "gravel_fine"  # mostly GravelFine of its gravel: the Greek stages' road
+    assert install.road_style(hard) is None  # by the menu surface: Hafren's
+    assert install.road_style(fine, "wales") == "gravel_hard"
+    assert install.road_style(hard, "greece") == "gravel_fine"
+    assert install.road_style(tarmac, "greece") is None  # gravel stages only
+    args = install.spec_args(Path("ir"), "X", {}, None, "gravel_fine")
+    assert args[args.index("-VisualStyle") + 1] == "gravel_fine"
+
+
+def test_the_road_look_is_kept_in_the_stage_file(tmp_path, monkeypatch):
+    import tomllib
+
+    from acr_map_generator.core import stage as stage_mod
+
+    f = tmp_path / "ss1.toml"
+    original = '[route]\nsurface = "GravelHard"\n\n[terrain]\nresolution = 1.0\n'
+    f.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(stage_mod, "stage_file_for", lambda stage_id: f)
+    install.set_road_look("ss1", "greece")
+    assert tomllib.loads(f.read_text(encoding="utf-8"))["install"] == {"road_look": "greece"}
+    assert stage_mod.InstallConfig.model_validate({"road_look": "greece"}).road_look == "greece"
+    install.set_road_look("ss1", "auto")  # the section goes
+    assert f.read_text(encoding="utf-8") == original
+    with pytest.raises(ValueError):
+        install.set_road_look("ss1", "sweden")
+
+
+def test_a_stage_installed_with_another_road_look_is_out_of_date(builder):
+    now = time.time()
+    ir = _ir_of(builder / "ir" / "perafort_ss1", "Gravel", [("GravelFine", 7000)])
+    os.utime(ir / "stage.json", (now - 100, now - 100))
+    _installed(builder, "PerafortSS1", ir, now - 50)  # built before the look followed the surface: no VisualStyle
+    got = install.stage_states([("SS1", "perafort_ss1")], "perafort", {"location_row": "Perafort"})
+    assert got["SS1"]["road_style"] == "gravel_fine"
+    assert got["SS1"]["why"] == ["the road's look changed"]

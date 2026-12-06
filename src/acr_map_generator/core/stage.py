@@ -307,6 +307,17 @@ class ExportConfig(_Strict):
     stage_ir: StageIrConfig | None = None
 
 
+RoadLook = Literal["auto", "wales", "greece"]
+
+
+class InstallConfig(_Strict):
+    """[install]: how the builder makes the stage's mod (the app's 5 · Install)."""
+
+    # the gravel road's look: Hafren's (Wales) or Loutraki's (Greece) gravel road; auto: by the surface (mostly
+    # GravelFine, the Greek stages' gravel: Greece; else Wales). Gravel stages only.
+    road_look: RoadLook = "auto"
+
+
 class StageConfig(_Strict):
     schema_: Literal["acrmg/stage"] = Field(alias="schema")
     version: Literal[1]
@@ -322,6 +333,7 @@ class StageConfig(_Strict):
     links: list[Link] = []  # reference pages, carried into the exports
     notes: str = ""  # free text about the real stage; never used for geometry
     export: ExportConfig = ExportConfig()
+    install: InstallConfig = InstallConfig()  # how 5 · Install builds the mod (the road's look)
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 

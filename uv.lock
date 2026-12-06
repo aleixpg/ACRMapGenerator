@@ -20,6 +20,7 @@ dependencies = [
     { name = "rasterio" },
     { name = "requests" },
     { name = "scipy" },
+    { name = "tzdata" },
 ]
 
 [package.optional-dependencies]
@@ -51,6 +52,7 @@ requires-dist = [
     { name = "requests", specifier = ">=2.34.2" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "send2trash", marker = "extra == 'gui'", specifier = ">=2.2.0" },
+    { name = "tzdata", specifier = ">=2025.2" },
 ]
 provides-extras = ["gui"]
 

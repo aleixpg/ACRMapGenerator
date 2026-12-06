@@ -847,10 +847,36 @@ class Api:
         }
         if self._session:
             loc = self._session.location
+            options = install.spec_options(loc)
             out["stages"] = install.stage_states(
-                [(st.label, st.stage_id) for st in self._session.stages], loc["id"], install.spec_options(loc)
+                [(st.label, st.stage_id) for st in self._session.stages], loc["id"], options
             )
+            out["location"] = install.menu_location(loc, options, out["stages"])
         return out
+
+    @_safe
+    def set_road_look(self, key: str, look: str) -> dict:
+        """The stage's road look (auto, wales, greece), kept in its stage file's [install]; the install states again."""
+        from .. import install
+
+        if self._session is None:
+            raise RuntimeError("open a project first")
+        if self._install and self._install.running:
+            raise RuntimeError("an install is running: change it once it is done")
+        install.set_road_look(self._session.stage(key).stage_id, look)
+        return self.install_states()
+
+    @_safe
+    def install_spec(self, key: str) -> dict:
+        """The stage's spec, the file the builder makes its mod from (<work>/acr/specs-ir/<id>.json): its path and text,
+        text None until the stage is installed (Install writes it)."""
+        from .. import install
+
+        if self._session is None:
+            raise RuntimeError("open a project first")
+        acr = install.acr_id(self._session.location["id"], self._session.stage(key).stage_id)
+        f = install.specs_dir() / f"{acr.lower()}.json"
+        return {"path": str(f), "text": f.read_text(encoding="utf-8-sig") if f.is_file() else None}
 
     @_safe
     def install(self, keys: list) -> dict:

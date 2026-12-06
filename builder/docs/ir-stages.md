@@ -58,7 +58,9 @@ comes from `stage.json` and can be overridden:
 | `-Description` | "<location.name>. Built from <sources.attribution>." |
 | `-Tile`, `-Logo` | a vanilla tile / logo row; default: the template's tile and a generated "RALLY <location>" plate |
 | `-LogoColors` | plate colours, `"<plate>,<stripe>,..."` |
-| `-SkySection` | a `config/sky.toml` section; default: the host sky as shipped |
+| `-SkySection` | a `config/sky.toml` section; default: the sun of the stage's own place, from `coordinates.start_geo` (spec `Sky`: a local summer afternoon; none in the IR: the host sky as shipped) |
+| `-SkyTimeZone` | that sun's UTC offset in force there on its date (ACRMG passes the legal one); default: the longitude's hour |
+| `-VisualStyle` | a `[textured.<style>]` of `config/visuals.toml` for the road look; default: `gravel_fine` (Loutraki's gravel road) for a gravel stage that is mostly `GravelFine`, the Greek stages' gravel, else by the surface (Tarmac: Alsace asphalt, Gravel: Hafren's gravel) |
 | `-GroundOffset` | metres added to the computed placement height |
 | `-NoMenuImages` | keep the template's track map / route map / height profile |
 
@@ -72,7 +74,7 @@ pwsh -File mods\additive\build.ps1 -Stages work\acr\specs-ir -Verify
 
 For each spec with `IrDir`, `stage-build` runs without the DR2-only options (no DR2 render ground, canopies or
 default sky) and adds what the IR carries: the vista ring when `render/vista.glb` exists, pace notes when
-`pacenotes.tokens` is non-empty, object collision when `objects` is set. The road is drawn with the material of the
+`pacenotes.tokens` is non-empty, object collision when `objects` is set, and the spec's own `Sky` as a `[stage]` section added to a copy of `config/sky.toml` when it has no `SkySection`. The road is drawn with the material of the
 spec's `Location.Surface` (`--visuals-style`, `[textured.<surface>]` in `config/visuals.toml`): Tarmac uses Alsace's
 asphalt (`MI_MunsterAsphalt1`) with UVs in the layout of Munster's road meshes; a surface without such a section keeps
 Hafren's gravel road. When the IR has `render/ground_bake/manifest.json`, the ground (the collision mesh minus the road)
