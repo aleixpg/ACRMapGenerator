@@ -257,10 +257,12 @@ whole road to the line end is kept; without one, 150 m after the finish.
 
 The road's width is measured on each side of the line on its own (Fetch, the centreline step): the edge in the aerial
 imagery where it shows (imagery of 50 cm or finer, a clear or steady change of colour, no trees over the road), else
-the edge in the terrain (DTM); at least 3 m wide. Where it is still wrong, a stretch of the left or right edge is
-drawn in the app (Route, W): click the edge, drag the points. The stretches are kept beside the stage file as GeoJSON
-LineStrings (WGS84) with `"side": "left"` or `"right"` (of the driving direction); along a stretch the edge is where it
-crosses the line's cross-sections. The centre line's `left_m` / `right_m` and `left_source` / `right_source` (0 DTM,
+the edge in the terrain (DTM); at least 3 m wide. Where it is still wrong, the left or right edge is drawn in the
+app (Route, W), as the line is refined (L): points from the measured edge to start from, dragged, a smooth curve
+through them; once changed, the side is the line drawn, all along, and Fetch keeps it. Save (or Fetch) writes it
+beside the stage file as a GeoJSON LineString (WGS84) with `"side": "left"` or `"right"` (of the driving direction)
+and the points it was drawn through (`"vertices"`); along it the edge is where it crosses the line's cross-sections
+(within 15 m of the line). The centre line's `left_m` / `right_m` and `left_source` / `right_source` (0 DTM,
 1 imagery, 2 drawn) carry the result to the Stage IR's gates and terrain mesh.
 
 ### Pacenote edits: `<stage>.pacenotes.json` (optional, written by the app)

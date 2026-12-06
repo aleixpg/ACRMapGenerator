@@ -4,7 +4,8 @@
 // A side not drawn yet shows the edge the last Fetch measured (blue from the aerial imagery, orange from the terrain),
 // with points on it taken from it (smoothed, few where it is straight): only a guide to start from. The first change
 // makes the side the line drawn (green), all along: from then on Fetch keeps it as it is. Each change is kept at once
-// (<stage>.edges.geojson, the curve and its points); Fetch measures the stage with it.
+// as an edit (Save writes it, <stage>.edges.geojson: the curve and its points; Revert drops it); Fetch measures the
+// stage with it.
 
 const EDGE_SMOOTH = 5; // measured points (2 m apart) averaged into the guide, against the noise of the measure
 const EDGE_TOL = 0.4; // m: how far the guide's points may let the measured edge stray
@@ -176,7 +177,7 @@ const edgeEdit = {
     this.draw();
     try {
       await api("set_road_edges", o.label, d);
-      refreshFetch(); // the stage is to be measured again: Fetch says so
+      await refreshOutline(o); // an edit: Save keeps it; Fetch says the stage is to be measured again
     } catch (e) {
       reportError(e.message);
     }

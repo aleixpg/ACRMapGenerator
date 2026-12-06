@@ -1441,16 +1441,3 @@ def road_edges_view(stage_id: str) -> dict:
         "right_source": props.get("right_source", [0] * n),
         "drawn": drawn,
     }
-
-
-def set_road_edges(stage_id: str, drawn: list[dict]) -> dict:
-    """Keep the road's edges drawn by hand (each {side, coords, vertices: [[lat, lon], ...]}); the next Fetch
-    measures the line with them (its centreline step)."""
-    from .core.road_edges import write_edges
-
-    st = load_stage(stage_id)
-    flip = lambda pts: [[c[1], c[0]] for c in pts or []]  # noqa: E731
-    write_edges(
-        st.path, [{"side": e["side"], "coords": flip(e["coords"]), "vertices": flip(e.get("vertices"))} for e in drawn]
-    )
-    return road_edges_view(stage_id)

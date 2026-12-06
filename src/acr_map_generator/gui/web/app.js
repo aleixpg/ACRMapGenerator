@@ -2632,6 +2632,7 @@ async function revertStage() {
   await refreshOutline(o);
   drawStageMarks();
   drawLineHandles();
+  if (isOn(() => edgeEdit.on)) edgeEdit.load(o); // the road's edges as in the file
   drawOverview();
   await loadPreview();
 }

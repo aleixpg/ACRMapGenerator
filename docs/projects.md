@@ -60,7 +60,7 @@ ACR Map Generator/              the work folder
         ss1.art.png                   its menu art (optional)
         ss1.pacenotes.json            its pacenotes changed by hand
         ss1.pacenotes.fast.json       a named version of them
-        ss1.edges.geojson             stretches of the road's edges drawn by hand (W in Route)
+        ss1.edges.geojson             the road's edges drawn by hand (W in Route)
         build/                        the cache: what Fetch and Build download and compute
           manifest.json                 each step's fingerprint, licences and attribution (what is out of date)
           terrain/ terrain_fine/        LiDAR terrain: the stage area, and 0.5 m along the line ("corridor")

@@ -13,8 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   imagery where the road shows there (a clear change of colour, or a fainter one that keeps its place: a grassy
   track's ruts; not under trees; imagery of 50 cm or finer), else from the terrain as before; at least 3 m wide. On
   the Estonia test stage 61 % of the edges come from the imagery, and a narrow gravel road is now 3 m wide, not 7.
-- **Drawing the road's edges** (Route, W): the edges as measured, blue from the imagery, orange from the terrain; a
-  click on one starts a stretch drawn by hand (green), whose points drag like the line's. Kept in
+- **Drawing the road's edges** (Route, W): the edges as measured, blue from the imagery, orange from the terrain, with
+  points on them to drag, as the line's (L): a smooth curve through them. A side once changed is the line drawn
+  (green), all along, and stays as drawn. An edit (Save keeps it, Revert drops it) written to
   `<stage>.edges.geojson`; Fetch measures the line with them, Build carries them into the Stage IR.
 
 - Estonia (#38): the Maa- ja Ruumiamet's 1 m terrain (DTM) and canopy height (nDSM) instead of Copernicus (30 m).
