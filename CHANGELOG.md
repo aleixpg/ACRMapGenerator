@@ -49,6 +49,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- OSM roads come quicker: the app remembers how long each public Overpass server took on this machine and asks the
+  fastest first (from Korea, one answered in 2 s where the first in the list took 30-50 s for the same roads); a
+  server that answers with something other than data (an error page) is skipped. Drawing a line fetches the roads
+  6 km around the points (was 3 km), so they are fetched again less often as the line grows.
 - Fetch is offered again when only placemarks moved (a start, a surface change) with the line still inside the data:
   the stage file is written again by Fetch, and the calls and the build read it. Before, the old start stayed in use.
 - Pacenotes says why there are no calls (e.g. too little road before the start) instead of staying at "computing the
