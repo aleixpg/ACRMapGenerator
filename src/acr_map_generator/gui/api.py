@@ -94,6 +94,7 @@ class Api:
         self._session: Session | None = None
         self._initial = initial_file
         self._job = None  # the running or last BuildJob
+        self._install = None  # the running or last install.InstallJob (5 · Install)
         self._files = None  # FileServer for the 3D view, started when first needed
 
     def _opts(self, opts: dict | None) -> dict:
@@ -218,7 +219,86 @@ class Api:
             "work_dir": str(stage_mod.PROJECTS_DIR.parent),
             "default_work_dir": str(paths.default_work_dir()),
             "projects_dir": str(stage_mod.PROJECTS_DIR),
+            **self._install_settings(),
         }
+
+    def _install_settings(self) -> dict:
+        """The game's folder and the builder's work folder (5 · Install), as chosen and as found."""
+        from .. import install
+        from ..core import paths
+
+        s = paths.load_settings()
+        game = install.game_dir()
+        work = install.work_dir()
+        return {
+            "acr_dir": str(game) if game else "",
+            "acr_dir_chosen": bool(s.get("acr_dir")),
+            "builder_work": str(work),
+            "builder_work_chosen": bool(s.get("builder_work")),
+            "builder_work_ok": game is None or install.same_drive(work, game),
+        }
+
+    @_safe
+    def choose_acr_dir(self) -> dict | None:
+        """The Assetto Corsa Rally folder, chosen by the user (the folder with acr/ in it)."""
+        import webview
+
+        from .. import install
+
+        game = install.game_dir()
+        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(game or Path.home()))
+        if not chosen:
+            return None
+        return self.set_acr_dir(chosen if isinstance(chosen, str) else chosen[0])
+
+    @_safe
+    def set_acr_dir(self, folder: str | None) -> dict:
+        """The game's folder (None: found in the Steam libraries again)."""
+        from ..codriver import BANK
+        from ..core import paths
+
+        s = paths.load_settings()
+        if folder:
+            if not (Path(folder) / BANK).exists():
+                raise ValueError(f"{folder} is not an Assetto Corsa Rally folder (no {BANK.parts[0]}/Content in it)")
+            s["acr_dir"] = str(Path(folder).resolve())
+        else:
+            s.pop("acr_dir", None)
+        paths.save_settings(s)
+        return self.settings()
+
+    @_safe
+    def choose_builder_work(self) -> dict | None:
+        """The builder's work folder, chosen by the user: on the game's drive."""
+        import webview
+
+        from .. import install
+
+        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(install.work_dir().parent))
+        if not chosen:
+            return None
+        return self.set_builder_work(chosen if isinstance(chosen, str) else chosen[0])
+
+    @_safe
+    def set_builder_work(self, folder: str | None) -> dict:
+        """The builder's work folder (None: the default). It must be on the game's drive: the builder hard-links the
+        game's files. What is in the old one (tools, mappings, builds) stays there."""
+        from .. import install
+        from ..core import paths
+
+        if self._install and self._install.running:
+            raise RuntimeError("an install is running: change the folder once it is done")
+        s = paths.load_settings()
+        if folder:
+            work = Path(folder).resolve()
+            game = install.game_dir()
+            if game is not None and not install.same_drive(work, game):
+                raise ValueError(f"{work} is not on the game's drive ({game}): the builder hard-links the game's files")
+            s["builder_work"] = str(work)
+        else:
+            s.pop("builder_work", None)
+        paths.save_settings(s)
+        return self.settings()
 
     @_safe
     def choose_work_dir(self) -> dict | None:
@@ -626,6 +706,8 @@ class Api:
 
         if self._job and self._job.running:
             raise RuntimeError("a build is running")
+        if self._install and self._install.running:
+            raise RuntimeError("an install is running: build once it is done")
         s = self._session
         by_id = {s.stage(k).stage_id: s.stage(k).label for k in keys}
         o = self._opts(opts)
@@ -652,6 +734,8 @@ class Api:
 
         if self._job and self._job.running:
             raise RuntimeError("a build or a fetch is running")
+        if self._install and self._install.running:
+            raise RuntimeError("an install is running: build once it is done")
         s = self._session
         by_id = {s.stage(k).stage_id: s.stage(k).label for k in keys}
         o = self._opts(opts)
@@ -742,6 +826,108 @@ class Api:
         """Stop the build before its next step."""
         if self._job:
             self._job.cancel()
+
+    # --- Install (5): the ACR mod, built by the builder and installed in the game (install.py) ---
+
+    def _project(self) -> Path:
+        from ..core import stage as stage_mod
+
+        return stage_mod.project_dir(self._session.location["id"])
+
+    def _busy(self) -> None:
+        if self._job and self._job.running:
+            raise RuntimeError("a build or a fetch is running: install once it is done")
+        if self._install and self._install.running:
+            raise RuntimeError("an install is running")
+
+    @_safe
+    def install_states(self) -> dict:
+        """What the builder needs (each ok or not), the project's options, and per stage of the open file whether it
+        is installed in the game (install.stage_states)."""
+        from .. import install
+
+        out: dict = {
+            "requirements": install.requirements(),
+            "templates": list(install.TEMPLATES),
+            "skies": install.sky_sections(),
+            "job": self._install.snapshot() if self._install else None,
+        }
+        if self._session:
+            loc = self._session.location
+            out["options"] = install.options_for(self._project(), loc)
+            out["defaults"] = install.default_options(loc)
+            out["stages"] = install.stage_states(
+                [(st.label, st.stage_id) for st in self._session.stages], loc["id"], out["options"]
+            )
+        return out
+
+    @_safe
+    def set_install_options(self, options: dict | None) -> dict:
+        """The project's options for the stages' specs: location row, template, sky (None: the defaults)."""
+        from .. import install
+
+        install.save_options(self._project(), options)
+        return self.install_states()
+
+    @_safe
+    def install(self, keys: list) -> dict:
+        """Build these stages' containers from their Stage IRs and install them, with every other stage installed by
+        the app (in the background; see install_status)."""
+        from .. import install
+
+        self._busy()
+        s = self._session
+        loc = s.location
+        todo = []
+        for k in keys:
+            st = s.stage(k)
+            ir = install.ir_folder(st.stage_id)
+            if ir is None:
+                raise RuntimeError(f"{st.label}: no Stage IR yet: build it first (4 · Build)")
+            todo.append((st.stage_id, ir, install.acr_id(loc["id"], st.stage_id)))
+        options = install.options_for(self._project(), loc)
+        self._install = install.install_job(todo, options, log=s.log.append).start()
+        return self._install.snapshot()
+
+    @_safe
+    def uninstall(self, keys: list) -> dict:
+        """Take these stages out of the game (the others stay installed)."""
+        from .. import install
+
+        self._busy()
+        s = self._session
+        ids = [install.acr_id(s.location["id"], s.stage(k).stage_id) for k in keys]
+        self._install = install.uninstall_job(ids, log=s.log.append).start()
+        return self._install.snapshot()
+
+    @_safe
+    def install_check(self) -> dict:
+        """Whether the install is still current: the other stage mods it stacked on unchanged (exit code 3: not)."""
+        from .. import install
+
+        self._busy()
+        self._install = install.check_job(log=self._log()).start()
+        return self._install.snapshot()
+
+    @_safe
+    def install_fix(self, what: str) -> dict:
+        """Make a missing piece the builder needs: "mappings" or "extract" (install.fix_job)."""
+        from .. import install
+
+        self._busy()
+        self._install = install.fix_job(what, log=self._log()).start()
+        return self._install.snapshot()
+
+    def _log(self):
+        return self._session.log.append if self._session else print
+
+    def install_status(self) -> dict | None:
+        return self._install.snapshot() if self._install else None
+
+    def install_cancel(self) -> None:
+        """Stop the install's step (the install into ~mods itself, once started, is let finish)."""
+        if self._install:
+            self._install.cancel()
 
     @_safe
     def built_view(self, key: str, opts: dict | None = None) -> dict:

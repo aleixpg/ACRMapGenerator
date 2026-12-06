@@ -77,7 +77,11 @@ uv run acr-map-generator status rally_ss1         # 무엇이 만들어졌고 �
 4. **빌드.** 스테이지 파일을 쓰고 스테이지별로 진행 상황을 보며 빌드합니다. Update는 낡은 단계만 다시 돌립니다.
    LiDAR 지형, 포인트클라우드, 식생 높이, 노면, Stage IR을 지도에서 보고, 3D 보기와 고도 그래프도 있습니다. 여기서도
    선을 다듬고 노면 태그를 옮길 수 있습니다.
-5. **설치** (준비 중).
+5. **설치.** 각 스테이지의 Stage IR로 내장 빌더가 ACR 모드를 빌드해 다른 스테이지 모드 옆에 게임에 설치합니다
+   (Install stage, Install all, Uninstall; 스테이지당 몇 분, 게임은 종료 상태). 빌더에 필요한 것(게임 폴더,
+   PowerShell 7, .NET 10 SDK, retoc과 acr-mappings, 게임 빌드의 매핑, 게임에서 추출한 호스트 레벨)을 보여 주고
+   마지막 두 가지는 앱이 직접 만듭니다. 게임 폴더와 빌더 작업 폴더(게임과 같은 드라이브)는 Settings에서 고릅니다.
+   스테이지마다 미설치, 설치됨, 오래됨(Stage IR을 다시 빌드했거나 프로젝트의 메뉴 옵션이 바뀜)을 표시합니다.
 
 Pacenotes 단계의 Drive는 앞쪽 콜을 보여 주고 코드라이버가 읽어 주며 스테이지를 3D로 달립니다. 목소리는
 Windows 음성(Linux에서는 `tts-voice`로 받은 [Piper](https://github.com/OHF-Voice/piper1-gpl) 목소리)이나, 설치된 게임에서 뽑아낸 게임 코드라이버입니다(.NET SDK 필요, 녹음은 본인 PC의 앱 데이터 폴더 `codriver/`에만 남습니다).

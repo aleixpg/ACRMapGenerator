@@ -299,6 +299,28 @@ aside > section { flex: none; }
 .step-card { max-width: 640px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 26px; }
 .step-card h2 { margin-top: 0; }
 .step-card code { font-size: 12px; }
+.step-card.wide { max-width: 860px; width: 100%; }
+
+/* Install */
+#inst-error { color: var(--error); margin: 8px 0; white-space: pre-wrap; }
+.step-card h3 { font-size: 14px; margin: 18px 0 6px; }
+.inst-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.inst-table th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 4px 8px; }
+.inst-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.inst-table tbody tr { cursor: pointer; }
+.inst-table tbody tr:hover { background: var(--sel); }
+.inst-table tbody tr.on { background: var(--sel); box-shadow: inset 3px 0 var(--accent); }
+.inst-ok { color: #2e9d47; }
+.inst-old { color: var(--warn); }
+.inst-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; }
+.inst-options label { display: flex; align-items: center; gap: 6px; }
+.inst-reqs { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+.inst-reqs li { padding: 3px 0; }
+.inst-reqs .mark { display: inline-block; width: 18px; font-weight: 700; }
+.inst-reqs li.ok .mark { color: #2e9d47; }
+.inst-reqs li.missing .mark { color: var(--error); }
+.inst-reqs li div { margin: 2px 0 2px 18px; }
+.inst-reqs code { user-select: all; word-break: break-all; }
 /* steps joined by a line: 1 ── 2 ── 3 ── 4 */
 #steps { gap: 0; }
 #steps .link { width: 36px; height: 2px; background: var(--line); flex: none; }
@@ -306,11 +328,11 @@ aside > section { flex: none; }
 
 /* Build */
 .row.tight { margin: 0; gap: 4px; font-size: 13px; }
-#build-progress { margin: 8px 0; }
-#build-progress .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
-#build-progress .bar span { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+#build-progress, #inst-progress { margin: 8px 0; }
+#build-progress .bar, #inst-progress .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+#build-progress .bar span, #inst-progress .bar span { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
 #build-progress .bar span.indeterminate { width: 100%; opacity: .5; animation: pulse 1.2s ease-in-out infinite; }
-#build-progress-text { font-size: 12px; }
+#build-progress-text, #inst-progress-text { font-size: 12px; }
 #build-errors div, #build-box .error { color: var(--error); margin: 6px 0; }
 #build-box .ok { color: #2e9d47; }
 .steps li { align-items: center; }

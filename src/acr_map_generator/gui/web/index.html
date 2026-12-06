@@ -24,7 +24,7 @@
   <div class="app-id">
     <span id="app-name">ACR Map Generator</span>
     <a href="#" id="app-github" title="The project on GitHub">GitHub</a>
-    <button id="settings" title="Settings: the projects folder">Settings</button>
+    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder">Settings</button>
     <button id="about" title="About this app">About</button>
   </div>
 </div>
@@ -47,7 +47,15 @@
   </div>
   <div class="toolbar" data-step="2" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls (the first time, it builds the Stage IR). Changes are kept in a temporary file until Save (Ctrl+S, with the rest of the project; over the version in use) or Save as… under a name (&lt;stage&gt;.pacenotes.&lt;name&gt;.json beside the stage file); Build puts the saved ones in the Stage IR. Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="3" hidden><span class="muted">Menu: coming later</span></div>
-  <div class="toolbar" data-step="5" hidden><span class="muted">Install: coming later</span></div>
+  <div class="toolbar" data-step="5" hidden>
+    <button id="install-stage" class="primary" title="Build the selected stage's ACR mod from its Stage IR with the bundled builder and install it in the game (with the other stages installed from this app). The game must be closed" disabled>Install stage</button>
+    <button id="install-all" title="Build and install every stage of the project that has a Stage IR and is not installed, or is out of date" disabled>Install all</button>
+    <button id="install-cancel" title="Stop after the step that is running (the copy into the game's mods folder, once started, finishes)" hidden>Cancel</button>
+    <span class="sep"></span>
+    <button id="uninstall-stage" title="Take the selected stage out of the game (the others stay)" disabled>Uninstall stage</button>
+    <button id="uninstall-all" title="Take every stage of this project out of the game (other projects' stay)" disabled>Uninstall all</button>
+    <button id="install-check" title="Whether the install is still current: the other stage mods it is stacked on unchanged since (after installing, updating or removing another stage mod, or a game update: install again)">Check</button>
+  </div>
   <span id="file" class="muted">New project (empty, or from a route file: KML, GPX…), or Open one (.acrmg): a project is a location, its stages are its lines</span>
   <div class="toolbar" data-step="1">
     <button id="export-kml" title="All the location's stages as one KML (Google Earth, My Maps): their lines and placemarks as they are now (no side roads). New project from a route file makes a project of it again" disabled>Export KML…</button>
@@ -161,11 +169,33 @@
         <p>What the game's menus show: the location's logo and tile, each stage's artwork, descriptions and the
         credits.</p>
       </div>
-      <div class="step-card" data-step="5" hidden>
+      <div class="step-card wide" data-step="5" hidden>
         <h2>5 · Install</h2>
-        <p>Build the ACR mod from the Stage IRs with the bundled builder, install it next to the game's other
-        stage mods, and see what is installed.</p>
-        <p class="muted">Until then: the builder's scripts (README, "Building into ACR").</p>
+        <p>Builds each stage's ACR mod from its Stage IR (4 · Build) with the bundled builder, and installs it in the
+        game's <code>~mods</code> folder as <code>zz_acrmg_*</code> files, next to the other stage mods. A stage takes
+        a few minutes; the game must be closed. For offline play only.</p>
+        <div id="inst-progress" hidden><div class="bar"><span id="inst-bar"></span></div><span id="inst-progress-text" class="muted"></span></div>
+        <div id="inst-error" class="error" hidden></div>
+        <div id="inst-no-file" class="muted">Open a project to install its stages.</div>
+        <table id="inst-stages" class="inst-table" hidden>
+          <thead><tr><th>Stage</th><th>In the game as</th><th>State</th><th>Installed</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <section id="inst-options-box" hidden>
+          <h3>Options for this project</h3>
+          <p class="muted small">How its stages show in the game's menu; they apply at the next install.</p>
+          <div class="inst-options">
+            <label title="The menu's location: stages with the same row are listed together under it">Location row <input id="inst-row" size="18"></label>
+            <label title="The vanilla location the new one copies (its tile and info box): by default the one of the stage's surface (Tarmac: Alsace, Gravel: Wales, Snow: Livigno)">Template <select id="inst-template"></select></label>
+            <label title="The sky (builder/config/sky.toml), by default the country's when there is one">Sky <select id="inst-sky"></select></label>
+            <button id="inst-options-apply">Apply</button>
+            <button id="inst-options-default" title="Back to the defaults from the project's name and country">Default</button>
+          </div>
+        </section>
+        <h3>What the builder needs</h3>
+        <ul id="inst-reqs" class="inst-reqs"></ul>
+        <p class="muted small">The game's folder and the builder's work folder (on the game's drive): <a href="#" id="inst-settings">Settings</a>.
+        The builder: <code>builder/</code> (ACR Extra Stages by cherrymcgerry, MIT OR Apache-2.0); by hand: README, "Building into ACR".</p>
       </div>
     </div>
     <div id="legend" hidden></div>
@@ -275,7 +305,18 @@
     <p><code id="st-work-dir"></code></p>
     <p class="muted small">Projects are kept in its <b>Projects</b> folder: new projects go there, and the projects in it are listed. Changing the work folder moves or copies the projects into the new one's Projects folder (you choose).</p>
     <p id="st-warning" class="warning small" hidden></p>
-    <div class="actions"><button type="button" id="st-default">Default</button><button type="button" id="st-change">Change…</button><button value="close" class="primary">Close</button></div>
+    <div class="actions"><button type="button" id="st-default">Default</button><button type="button" id="st-change">Change…</button></div>
+    <label>Assetto Corsa Rally</label>
+    <p><code id="st-acr-dir"></code></p>
+    <p class="muted small">The game's folder (the one with <b>acr</b> in it): 5 · Install puts the stages in its mods folder, and the co-driver's voice is read from it. Default: found in the Steam libraries.</p>
+    <div class="actions"><button type="button" id="st-acr-default" title="Find it in the Steam libraries again">Default</button><button type="button" id="st-acr-change">Change…</button></div>
+    <label>Builder work folder</label>
+    <p><code id="st-builder-work"></code></p>
+    <p class="muted small">Where the builder keeps its tools, the game's mappings and the stages it builds (several GB). It must be <b>on the game's drive</b>: the builder hard-links the game's files. Changing it leaves the old one as it is.</p>
+    <p id="st-builder-warning" class="warning small" hidden></p>
+    <p id="st-install-error" class="error small" hidden></p>
+    <div class="actions"><button type="button" id="st-builder-default">Default</button><button type="button" id="st-builder-change">Change…</button></div>
+    <div class="actions"><button value="close" class="primary">Close</button></div>
   </form>
 </dialog>
 <dialog id="move-dialog" class="small-dialog">
@@ -304,6 +345,7 @@
 <script src="app.js"></script>
 <script src="edges.js"></script>
 <script src="build.js"></script>
+<script src="install.js"></script>
 <script src="notes.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module" src="viewer3d.js"></script>
