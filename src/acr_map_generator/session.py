@@ -90,6 +90,9 @@ class Session:
         self._side_auto: set[str] = set()  # stages whose side roads were filled in from OSM, not edited since
         # side-road zones (GUI): label -> [(length m, ring [(lon, lat), ...]), ...], as edited
         self._zones: dict[str, list[tuple[float, list[tuple[float, float]]]]] = {}
+        # the road's edges drawn (GUI): label -> [{side, coords, vertices: [[lon, lat], ...]}], not saved yet (Save
+        # writes them into the stage's route file: core/road_edges.py)
+        self._road_edges: dict[str, list[dict]] = {}
         self._drawer = None  # draws new lines along the roads (process/draw.py)
         self._file_colors: dict[str, str] | None = None  # the line colours in the file
         self._lock = threading.Lock()  # the GUI calls from several threads
@@ -426,6 +429,16 @@ class Session:
             for k in [k for k in self._analyses if k[0] == st.stage_id]:
                 del self._analyses[k]
 
+    def set_road_edges(self, key: str, drawn: list[dict]) -> None:
+        """The road's edges of a stage as drawn: [{side, coords, vertices: [[lon, lat], ...]}]."""
+        st = self.stage(key)
+        with self._lock:
+            self._road_edges[st.label] = drawn
+
+    def road_edges(self, key: str) -> list[dict] | None:
+        """The road's edges of a stage as drawn and not saved yet (None: as in its file)."""
+        return self._road_edges.get(self.stage(key).label)
+
     def set_line(self, key: str, coords: list) -> None:
         """Replace a stage's line: [[lon, lat], ...] in driving order."""
         st = self.stage(key)
@@ -603,6 +616,7 @@ class Session:
             self._side.pop(st.label, None)
             self._side_auto.discard(st.label)
             self._zones.pop(st.label, None)
+            self._road_edges.pop(st.label, None)
             self._deleted.discard(st.label)
             for k in [k for k in self._analyses if k[0] == st.stage_id]:
                 del self._analyses[k]
@@ -620,6 +634,7 @@ class Session:
                     *self._places,
                     *self._side,
                     *self._zones,
+                    *self._road_edges,
                     *self._deleted,
                 ]
             )
@@ -640,6 +655,7 @@ class Session:
                         new=True,
                         side_roads=self._side.get(k),
                         side_zones=self._zones.get(k),
+                        road_edges=self._road_edges.get(k),
                     )
                 )
             else:
@@ -654,6 +670,7 @@ class Session:
                         side_roads=self._side.get(k),
                         side_zones=self._zones.get(k),
                         deleted=k in self._deleted,
+                        road_edges=self._road_edges.get(k),
                     )
                 )
         return edits
@@ -825,6 +842,7 @@ class Session:
             self._side.clear()
             self._side_auto.clear()
             self._zones.clear()
+            self._road_edges.clear()
             self._file_colors = None
             self._analyses.clear()
 

@@ -9,6 +9,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **The road's width from each edge** (#38): the left and right edges are measured on their own, from the aerial
+  imagery where the road shows there (a clear change of colour, or a fainter one that keeps its place: a grassy
+  track's ruts; not under trees; imagery of 50 cm or finer), else from the terrain as before; at least 3 m wide. On
+  the Estonia test stage 61 % of the edges come from the imagery, and a narrow gravel road is now 3 m wide, not 7.
+- **Drawing the road's edges** (Route, W): the edges as measured, blue from the imagery, orange from the terrain, with
+  points on them to drag, as the line's (L): a smooth curve through them. A side once changed is the line drawn
+  (green), all along; Fetch only measures them (the guide). An edit like the line's: Save writes it into the stage's
+  route file (role `edge`), Revert drops it, Build carries it into the Stage IR.
+- The road's edges on show: green in the 3D view and Drive (the Stage IR's), and those drawn on the map for the
+  selected stage in every step; one road edges toggle in the map legends and the 3D view, and Space in Route hides
+  them with the rest.
+- **Play in the 3D view** (Pacenotes): the stage from above, following a see-through car (a hot hatch's size), with
+  the calls' cards and the co-driver's voice as in Drive; Space plays there too.
+
 - Estonia (#38): the Maa- ja Ruumiamet's 1 m terrain (DTM) and canopy height (nDSM) instead of Copernicus (30 m).
   The board publishes them per map sheet (5 km, 1 km) on its geoportal; the sheets come from the stage's L-EST97
   coordinates, and only the window needed is read from each file. Its open data licence: the credit names the day of
@@ -21,6 +35,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   that is as fine as the grid asked for. The ground under the trees, not their tops. CC BY 4.0. Its border
   (ES-CT) is Natural Earth's four Catalan provinces joined: scripts/make_borders.py joins the states of a region
   Natural Earth draws as several.
+
+### Changed
+
+- Pacenotes: the car's dot on the map is drawn over the calls' labels.
 
 ## [0.5.0] - 2026-12-06
 

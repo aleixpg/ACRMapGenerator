@@ -1406,3 +1406,38 @@ def _imagery_fallback_view(st) -> dict | None:
     except KeyError:
         return None
     return {**fb, "title": info.title, "res": info.res}
+
+
+def road_edges_view(stage_id: str) -> dict:
+    """The road's edges for the map: each side as [lat, lon] points along the line, with where each comes from (0 the
+    DTM, 1 the imagery, 2 drawn), and the stretches drawn by hand (core/road_edges.py). From the last Fetch."""
+    from .core.road_edges import read_edges
+    from .process.centreline import _normals, edges
+
+    st = load_stage(stage_id)
+    path = manifest.layer_path(st.area, "centreline")
+    drawn = [{k: [[c[1], c[0]] for c in v] if k != "side" else v for k, v in e.items()} for e in read_edges(st.path)]
+    if path is None or not path.exists():
+        return {"stage_id": stage_id, "built": False, "drawn": drawn}
+    feat = json.loads(path.read_text(encoding="utf-8"))["features"][0]
+    props = feat["properties"]
+    xy = np.array(feat["geometry"]["coordinates"], dtype=float)[:, :2]
+    n = len(xy)
+    left_m, right_m = edges(props, n)
+    nrm = _normals(xy)
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+
+    def side(w: np.ndarray, sign: float) -> list[list[float]]:
+        p = xy + nrm * (sign * w)[:, None]
+        lon, lat = inv.transform(p[:, 0], p[:, 1])
+        return [[round(float(a), 7), round(float(b), 7)] for a, b in zip(lat, lon)]
+
+    return {
+        "stage_id": stage_id,
+        "built": True,
+        "left": side(left_m, 1.0),
+        "right": side(right_m, -1.0),
+        "left_source": props.get("left_source", [0] * n),
+        "right_source": props.get("right_source", [0] * n),
+        "drawn": drawn,
+    }

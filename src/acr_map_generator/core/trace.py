@@ -88,6 +88,8 @@ class TraceFile:
     folders: set[str] = field(default_factory=set)  # every KML folder path, empty ones too
     side_zones: list[SideZone] = field(default_factory=list)  # polygons in sideRoads folders
     meta: dict = field(default_factory=dict)  # a project (format "acrmg"): description, author, colors (by code)
+    # a project's road edges drawn, by stage code: [{side, coords, vertices: [(lon, lat), ...]}] (core/road_edges.py)
+    road_edges: dict[str, list[dict]] = field(default_factory=dict)
 
 
 @dataclass

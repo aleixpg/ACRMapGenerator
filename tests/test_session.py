@@ -649,3 +649,25 @@ def test_import_makes_a_project_and_leaves_the_file(tmp_path):
     assert (p / "test_ville.acrmg").is_file() and kml.read_bytes() == before
     assert "error" in api.import_route(str(kml), "Test Ville", "FR")  # the name is taken
     assert "error" in api.open_file(str(p / ".manifest.json"))  # Open takes a project or a route file only
+
+
+def test_road_edges_drawn_are_saved_in_the_route_file(tmp_path, monkeypatch):
+    from acr_map_generator.core.road_edges import read_edges
+
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    s.write("SS1 Test")
+    s.save()
+    stage = tmp_path / "projects" / "testville" / "ss1" / "ss1.toml"
+    line = {"side": "left", "coords": [[2.0, 46.0], [2.001, 46.0]], "vertices": [[2.0, 46.0], [2.001, 46.0]]}
+    s.set_road_edges("SS1", [line])
+    assert s.edited == ["SS1"] and read_edges(stage) == []  # not written yet
+    s.revert("SS1")
+    assert s.edited == [] and s.road_edges("SS1") is None  # dropped
+    s.set_road_edges("SS1", [line])
+    s.save()
+    assert s.edited == [] and read_edges(stage) == [line]  # Save writes them
+    s.set_color("SS1", "#ff0000")
+    s.save()
+    assert read_edges(stage) == [line]  # saved again for another edit: kept

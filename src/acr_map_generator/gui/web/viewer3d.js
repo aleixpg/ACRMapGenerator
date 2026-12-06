@@ -120,6 +120,7 @@ async function show(keys) {
     return g;
   });
   placeCamera(scs, groups);
+  applyEdges();
   document.getElementById("v3-mode-drive").disabled = scs.length !== 1;
   if (v3.line) {
     v3.profile = speedProfile(v3.line);
@@ -135,6 +136,8 @@ async function show(keys) {
     route.renderOrder = 4;
     v3.root.add(route);
     applyNotes();
+    document.getElementById("v3-bar").hidden = false; // Play: orbiting the car, or driving
+    placeCar(false); // the car at the start, the view as placed
   }
   const loader = new GLTFLoader();
   for (let i = 0; i < scs.length; i++) {
@@ -214,6 +217,7 @@ function clear() {
   }
   v3.root = null;
   v3.line = null;
+  v3.car = null; // with the scene
   v3.profile = null;
   v3.notes.group = null;
   v3.notes.calls = [];
@@ -256,6 +260,17 @@ function addLines(sc, parent, single) {
   const gates = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(gp), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 }));
   gates.name = "gates";
   parent.add(gates);
+  // the road's edges: the gates' ends, left and right (as the Stage IR has them: drawn by hand where they were);
+  // shown or hidden with the legends' road edges toggle (view.roadEdges)
+  for (const k of [0, 1]) {
+    const edge = line(
+      sc.gates.map((g) => V(g[k], 0.3)),
+      0x3ddc84
+    );
+    edge.name = "edges";
+    edge.visible = edgesShown();
+    parent.add(edge);
+  }
   // timing gates: posts and a bar
   const colors = { start: 0x2e9d47, time: 0xe08a00, finish: 0xd93025 };
   for (const t of sc.timing) {
@@ -421,18 +436,77 @@ function pointAt(s) {
   return pts[i - 1].clone().lerp(pts[i], t);
 }
 function placeDriver() {
-  if (window.viewer3d.onMove) window.viewer3d.onMove(v3.drive.s - (v3.notes.shift || 0)); // the timeline follows
   const p = pointAt(v3.drive.s).add(new THREE.Vector3(0, EYE, 0));
   const q = pointAt(v3.drive.s + AHEAD).add(new THREE.Vector3(0, EYE * 0.7, 0));
   v3.camera.position.copy(p);
   v3.camera.lookAt(q);
+  if (v3.car) v3.car.visible = false; // the driver's seat: no car to see
+  hud();
+}
+// a small car, see-through: a hot hatch's proportions (4.08 x 1.80 x 1.44 m, wheelbase 2.58 m), not any maker's
+// design: its side drawn (length along x, height y) and drawn out to its width; the nose along +z
+function makeCar() {
+  const g = new THREE.Group();
+  const paint = new THREE.MeshLambertMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.6, depthWrite: false });
+  const glass = new THREE.MeshLambertMaterial({ color: 0x1b2a38, transparent: true, opacity: 0.65, depthWrite: false });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8, depthWrite: false });
+  const side = (pts, width, mat, bevel = 0.06) => {
+    const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: width - 2 * bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2 });
+    geo.translate(0, 0, -(width - 2 * bevel) / 2);
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.y = -Math.PI / 2; // its length (x) along +z
+    g.add(m);
+  };
+  // the body to the belt line: the rear bumper, the belt rising a little, the bonnet sloping to the nose
+  side([[-2.0, 0.24], [-2.02, 0.62], [-1.98, 0.96], [0.95, 1.0], [1.75, 0.86], [2.0, 0.7], [2.0, 0.34], [1.85, 0.24]], 1.8, paint);
+  // the glasshouse, narrower: the steep hatch, the roof, the raked windscreen
+  side([[-1.95, 0.98], [-1.66, 1.38], [-1.5, 1.44], [0.12, 1.44], [0.95, 1.0]], 1.5, glass, 0.08);
+  // a roof spoiler over the hatch
+  const sp = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.06, 0.34), paint);
+  sp.position.set(0, 1.46, -1.72);
+  sp.rotation.x = -0.12;
+  g.add(sp);
+  for (const x of [-0.8, 0.8])
+    for (const z of [-1.29, 1.29]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 20), dark);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(x, 0.32, z);
+      g.add(w);
+    }
+  g.renderOrder = 10;
+  return g;
+}
+// where the car is, in either view: the driver's seat (Drive), or orbiting the car on the road, the view following it
+function placeCar(follow = true) {
+  if (!v3.line) return;
+  if (v3.drive.on) return placeDriver();
+  if (!v3.car) {
+    v3.car = makeCar();
+    v3.root.add(v3.car);
+  }
+  const p = pointAt(v3.drive.s).add(new THREE.Vector3(0, -0.15, 0)); // on the road (the line is lifted a little)
+  const q = pointAt(v3.drive.s + 3).add(new THREE.Vector3(0, -0.15, 0));
+  v3.car.visible = true;
+  v3.car.position.copy(p);
+  v3.car.lookAt(q);
+  if (v3.controls && follow) {
+    const d = p.clone().sub(v3.controls.target);
+    v3.controls.target.add(d);
+    v3.camera.position.add(d);
+  }
+  hud();
+}
+// the bar, the timeline, the labels and the cards, where the car is
+function hud() {
+  if (window.viewer3d.onMove) window.viewer3d.onMove(v3.drive.s - (v3.notes.shift || 0)); // the timeline follows
   document.getElementById("v3-pos").value = Math.round(v3.drive.s);
   const kmh = v3.drive.playing ? ` · ${Math.round(v3.drive.v * 3.6)} km/h` : "";
   const total = v3.line.s[v3.line.s.length - 1] / 1000;
   document.getElementById("v3-km").textContent = `${(v3.drive.s / 1000).toFixed(2)} / ${total.toFixed(2)} km${kmh}`;
   // the labels of the corners ahead along the road (25 .. LABEL_AHEAD m): close by one would fill the view, the ones
   // further on or passed are clutter
-  if (v3.notes.group)
+  if (v3.notes.group && v3.drive.on)
     for (const o of v3.notes.group.children) {
       if (!o.isSprite) continue;
       const d = o.userData.s - v3.drive.s;
@@ -445,7 +519,8 @@ function setDrive(on) {
   if (v3.controls) v3.controls.enabled = !v3.drive.on;
   document.getElementById("v3-mode-orbit").classList.toggle("on", !v3.drive.on);
   document.getElementById("v3-mode-drive").classList.toggle("on", v3.drive.on);
-  document.getElementById("v3-bar").hidden = !v3.drive.on;
+  document.getElementById("v3-bar").hidden = !v3.line; // played in both: driving, or orbiting the car
+  document.getElementById("v3-mm").hidden = !v3.drive.on;
   if (window.viewer3d && window.viewer3d.onMode) window.viewer3d.onMode(v3.drive.on ? "drive" : "3d");
   showMinimap();
   if (v3.drive.on) placeDriver();
@@ -458,6 +533,7 @@ function setDrive(on) {
       v3.controls.target.copy(pointAt(v3.drive.s));
       v3.camera.position.copy(v3.controls.target).add(new THREE.Vector3(-60, 80, 60));
       v3.controls.update();
+      placeCar();
     }
   }
 }
@@ -475,7 +551,7 @@ function startCountdown() {
   const box = document.getElementById("v3-count");
   v3.drive.s = v3.startS;
   v3.drive.v = 0;
-  placeDriver();
+  placeCar();
   v3.count = -1; // counting (the timer follows)
   playIcon();
   const steps = ["3", "2", "1", "GO"];
@@ -763,7 +839,7 @@ function showCards() {
   const box = document.getElementById("v3-notes");
   if (!box) return;
   const N = v3.notes;
-  if (!v3.drive.on || !N.groups.length) {
+  if (!v3.line || !N.groups.length) {
     box.hidden = true;
     N.key = "";
     N.shown = null;
@@ -1136,7 +1212,7 @@ function tick(t) {
   const dt = Math.max(0, Math.min(0.1, (t - v3.last) / 1000)); // a frame's time can come before the last one
   v3.last = t;
   if (!v3.visible) return;
-  if (v3.drive.on && v3.drive.playing && v3.line) {
+  if (v3.drive.playing && v3.line) {
     const end = v3.line.s[v3.line.s.length - 1];
     let want = v3.drive.speed === "auto" && v3.profile ? speedAt(v3.drive.s) : (+v3.drive.speed * 1000) / 3600;
     // past the finish line: slow down to a stop at the end of the road (the stop control)
@@ -1153,7 +1229,8 @@ function tick(t) {
       v3.drive.s = end;
       setPlaying(false);
     }
-    placeDriver();
+    placeCar();
+    if (!v3.drive.on) v3.controls.update();
   } else if (!v3.drive.on) v3.controls.update();
   v3.renderer.render(v3.scene, v3.camera);
   if (v3.drive.on && MM.on && v3.line) drawMinimap();
@@ -1195,7 +1272,24 @@ function voiceShow() {
   pick.hidden = !v3.notes.voice;
 }
 
+// the road's edges toggle (the map legends' too: one setting)
+function edgesShown() {
+  return typeof view === "undefined" || view.roadEdges !== false;
+}
+function applyEdges() {
+  const box = document.querySelector("#v3-edges input");
+  if (box) box.checked = edgesShown();
+  if (v3.root) v3.root.traverse((o) => o.name === "edges" && (o.visible = edgesShown()));
+}
+window.applyEdges = applyEdges; // the map legends' toggle (build.js) sets it here too
+
 function wireHud() {
+  document.querySelector("#v3-edges input").onchange = (e) => {
+    view.roadEdges = e.target.checked;
+    saveView();
+    applyEdges();
+    if (typeof edgeEdit !== "undefined") edgeEdit.applyShown(); // the map's too
+  };
   icon("v3-start", "start");
   icon("v3-countdown", "countdown");
   icon("v3-recce", "recce");
@@ -1211,7 +1305,7 @@ function wireHud() {
     setPlaying(false);
     v3.drive.s = v3.startS ?? 0;
     v3.drive.v = 0;
-    if (v3.drive.on) placeDriver();
+    placeCar();
   };
   document.getElementById("v3-mode-orbit").onclick = () => setDrive(false);
   document.getElementById("v3-mode-drive").onclick = () => setDrive(true);
@@ -1231,7 +1325,7 @@ function wireHud() {
   document.getElementById("v3-pos").oninput = (e) => {
     v3.drive.s = +e.target.value;
     v3.drive.v = 0;
-    if (v3.drive.on) placeDriver();
+    placeCar();
   };
   document.getElementById("v3-pos").onchange = () => catchUp(); // let go of the slider
   const voice = document.getElementById("v3-voice");
@@ -1256,7 +1350,7 @@ function goTo(xz) {
   setPlaying(false);
   v3.drive.s = project(xz);
   v3.drive.v = 0;
-  if (v3.drive.on) placeDriver();
+  placeCar();
 }
 
 // to a distance along the calls' line (the timeline), stopped there
@@ -1266,21 +1360,14 @@ function goToM(m) {
   setPlaying(false);
   v3.drive.s = Math.max(0, Math.min(v3.line.s[v3.line.s.length - 1], m + (v3.notes.shift || 0)));
   v3.drive.v = 0;
-  if (v3.drive.on) placeDriver();
-  else if (v3.controls) {
-    // orbiting: the view moves over there, at the same distance
-    const shift = pointAt(v3.drive.s).sub(v3.controls.target);
-    v3.controls.target.add(shift);
-    v3.camera.position.add(shift);
-    v3.controls.update();
-  }
+  placeCar(); // orbiting, the view moves over there at the same distance
 }
 
 function step(d) {
   if (!v3.line) return;
   v3.drive.s = Math.max(0, Math.min(v3.line.s[v3.line.s.length - 1], v3.drive.s + d));
   v3.drive.v = 0;
-  if (v3.drive.on) placeDriver();
+  placeCar();
   catchUp();
 }
 
@@ -1318,7 +1405,7 @@ window.viewer3d = {
   isPlaying: () => v3.drive.playing || !!v3.count,
   hush: () => hush(),
   clear: () => ((v3.key = null), clear()),
-  space: () => (v3.drive.on ? togglePlay() : setDrive(true)),
+  space: () => (v3.line ? togglePlay() : null),
   state: v3, // for checks
   acr: { voices: ACR.voices, clips: acrClips }, // for checks
 };

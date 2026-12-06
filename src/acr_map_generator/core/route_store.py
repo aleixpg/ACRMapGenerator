@@ -8,6 +8,8 @@ Each file is a FeatureCollection (RFC 7946, WGS84 lon / lat) with the stage's ow
                  ("start", "split", "TarmacSmooth", "stop")
     side_road    a side road from its junction to the tape, LineString, named "<name> <surface>"
     side_zone    a zone where side roads reach "length_m", Polygon
+    edge         the road's left or right edge drawn by hand ("side"), LineString along the whole stage, with the
+                 "vertices" it was drawn through (core/road_edges.py)
 
 The app reads a project as a route file of format "acrmg" (core/trace.read_trace on <project>.acrmg): one stage
 folder per stage, named by its code with its place as the folder's description, as a route file the app saved before
@@ -175,6 +177,12 @@ def read_project(project_file: str | Path) -> TraceFile:
                     ring = ring[:-1]
                 length = float(p.get("length_m") or 0)
                 tf.side_zones.append(SideZone(length, ring, code, f"{length:g} m"))
+            elif role == "edge" and g.get("type") == "LineString":
+                from .road_edges import edge_of
+
+                e = edge_of(p, c)
+                if e:
+                    tf.road_edges.setdefault(code, []).append(e)
         if line is None or len(line) < 2:
             raise TraceError(f'{where}: no line (a feature with the role "route", two points or more)')
         tf.lines.append(TraceLine("route", line, code))
@@ -193,6 +201,7 @@ def stage_document(
     marks: list[Mark],
     side_roads: list[tuple[str, list]] | None,
     side_zones: list[tuple[float, list]] | None,
+    road_edges: list[dict] | None = None,
 ) -> dict:
     """One stage's route file, as a dict to write as JSON."""
     line = {"type": "LineString", "coordinates": [_ll(c) for c in thin(coords)]}
@@ -220,6 +229,18 @@ def stage_document(
                 "type": "Feature",
                 "properties": {"role": "side_zone", "length_m": float(length)},
                 "geometry": {"type": "Polygon", "coordinates": [closed]},
+            }
+        )
+    for e in road_edges or []:
+        feats.append(
+            {
+                "type": "Feature",
+                "properties": {
+                    "role": "edge",
+                    "side": e["side"],
+                    "vertices": [_ll(x) for x in e.get("vertices") or []],
+                },
+                "geometry": {"type": "LineString", "coordinates": [_ll(x) for x in e["coords"]]},
             }
         )
     props = {"schema": SCHEMA, "version": VERSION, "code": code, "place": place}
@@ -277,14 +298,17 @@ def project_stages(tf: TraceFile, edits: list, location_id: str) -> list[tuple[s
             zones = [(z.length_m, list(z.coords)) for z in tr.side_zones]
         coords = ed.coords if ed and ed.coords is not None else entry.line.coords
         color = (ed.color if ed and ed.color else None) or colors.get(entry.label)
-        whole = StageEdit(entry.label, plain, list(coords), color, code, place, True, side, zones)
+        edges = ed.road_edges if ed and ed.road_edges is not None else tf.road_edges.get(entry.code)
+        whole = StageEdit(entry.label, plain, list(coords), color, code, place, True, side, zones, road_edges=edges)
         out.append((stage_id_for(location_id, code), whole))
     for ed in edits:
         if not ed.new:
             continue
         code, place = _code_place(ed.name or ed.label, ed.place)
         marks, coords = list(ed.marks or []), list(ed.coords or [])
-        whole = StageEdit(ed.label, marks, coords, ed.color, code, place, True, ed.side_roads, ed.side_zones)
+        whole = StageEdit(
+            ed.label, marks, coords, ed.color, code, place, True, ed.side_roads, ed.side_zones, road_edges=ed.road_edges
+        )
         out.append((stage_id_for(location_id, code), whole))
     ids = [sid for sid, _ in out]
     if len(set(ids)) != len(ids):
@@ -299,7 +323,9 @@ def write_project(project: Path, tf: TraceFile, edits: list, location_id: str) -
 
     written = []
     for sid, st in project_stages(tf, edits, location_id):
-        doc = stage_document(st.name, st.place, st.color, st.coords, st.marks, st.side_roads, st.side_zones)
+        doc = stage_document(
+            st.name, st.place, st.color, st.coords, st.marks, st.side_roads, st.side_zones, st.road_edges
+        )
         stem = sid[len(location_id) + 1 :]
         path = route_file(project / stem)
         path.parent.mkdir(parents=True, exist_ok=True)
