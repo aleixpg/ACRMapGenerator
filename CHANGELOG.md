@@ -39,6 +39,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   attribution follow it, while the map's centre is inside the border. A country's tiles are cut to its border on
   the map (IGN's are white beyond France and covered the Swiss imagery), and Sentinel-2 is made under the tiles
   across a border.
+- The map's satellite background (Sentinel-2) comes quicker: its tiles around a project's stages are made in the
+  background when the project opens, so the map shows them at once there; elsewhere twice as many are made at once.
 - Where a country's imagery server fails during Fetch, the stage gets Sentinel-2 instead, with a warning (the
   manifest says which source was used and which one failed); was: Fetch stopped. The next build or Update tries
   that server first again, and the Stage IR is made again once its imagery comes. The app asks the server for one
@@ -47,6 +49,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- OSM roads come quicker: the app remembers how long each public Overpass server took on this machine and asks the
+  fastest first (from Korea, one answered in 2 s where the first in the list took 30-50 s for the same roads); a
+  server that answers with something other than data (an error page) is skipped. Drawing a line fetches the roads
+  6 km around the points (was 3 km), so they are fetched again less often as the line grows.
+- Fetch is offered again when only placemarks moved (a start, a surface change) with the line still inside the data:
+  the stage file is written again by Fetch, and the calls and the build read it. Before, the old start stayed in use.
+- Pacenotes says why there are no calls (e.g. too little road before the start) instead of staying at "computing the
+  calls…".
+- Editing the placemarks (E) shows them when they were hidden (M): before, they were edited unseen.
+- A placemark put or moved more than 200 m from the selected stage's line is asked about first: it is likely meant
+  for another stage (a start and surfaces put near a new stage had gone into another one).
+- Too little road before the start (80 m) or after the stop (15 m) is an error in Route, saying what to move: there
+  are no calls and no build without it. Before, it was a warning there (wrongly saying the build moved the start)
+  and only Pacenotes failed.
+- Pacenotes clears the calls of the stage shown before when the one chosen has none.
+- Pacenotes: the location (its folder in the list) shows every stage's line, a click on one chooses it; before, the
+  calls of the stage shown last stayed.
 - Settings chooses the **work folder** (by default `%USERPROFILE%\ACR Map Generator`; Linux and macOS: in
   `Documents`); projects are kept in its `Projects` folder, so the work folder can also hold data shared by all
   projects (#64). A projects folder chosen before is read as the work folder. Projects left at the top of the work

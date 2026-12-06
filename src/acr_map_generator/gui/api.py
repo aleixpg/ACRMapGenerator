@@ -677,7 +677,26 @@ class Api:
                 out[st.label] = fetch_view(st.stage_id, line, answers)
             except Exception as e:  # noqa: BLE001 - a stage file that does not load: fetching writes it again
                 out[st.label] = {"state": "update", "missing": [], "todo": [], "error": str(e)}
+                continue
+            if out[st.label]["state"] == "current" and self._route_changed(st.label):
+                # placemarks moved (a start, a surface) with the line still inside the data: the stage file is
+                # written again by Fetch only, and the calls and the build read it
+                out[st.label] = {**out[st.label], "state": "update", "todo": ["route"], "route_changed": True}
         return {"stages": out, "job": self._job.snapshot() if self._job else None}
+
+    def warm_satellite(self) -> int:
+        """Make the map's satellite tiles around the project's stages in the background (gui/satellite.py, warm):
+        where the user works, the map then shows them at once. Returns the number of stages warmed (0: nothing new)."""
+        from . import satellite
+
+        boxes = []
+        for st in self._session.stages if self._session else []:
+            line = self._session.outline(st.label)["trace"]
+            if line:
+                lons, lats = [p[0] for p in line], [p[1] for p in line]
+                boxes.append((min(lons), min(lats), max(lons), max(lats)))
+        th = satellite.warm(boxes)
+        return 0 if th is None else len(boxes)
 
     @_safe
     def imagery_check(self, keys: list) -> dict:

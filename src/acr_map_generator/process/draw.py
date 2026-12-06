@@ -18,7 +18,7 @@ from ..core.area import Area
 from .route import RoadGraph, _dijkstra
 from .route_import import _cached_roads, default_crs
 
-DRAW_MARGIN_M = 3000.0  # roads fetched this far around the points
+DRAW_MARGIN_M = 6000.0  # roads fetched this far around the points (a larger area costs Overpass little more time)
 EDGE_M = 500.0  # a point closer than this to the edge of the fetched area fetches a larger one
 SNAP_MAX_M = 150.0  # a point further than this from any road node is not snapped: the leg is straight
 # (road nodes are OSM vertices, sparse on long straight roads)

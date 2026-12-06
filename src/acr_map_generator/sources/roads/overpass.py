@@ -92,23 +92,55 @@ RETRY_STATUS = {429, 502, 503, 504}  # busy / rate-limited: the public servers a
 RETRY_WAIT_S = (15, 30)  # per server, before moving on to the next
 
 
-_last_good: str | None = None  # the server that answered last, tried first next time (this process)
+UNTRIED_S = 10.0  # a server not asked yet on this machine is tried as if it answered in this time
+FAILED_S = 1000.0  # a server that failed: tried last
+_seconds: dict[str, float] | None = None  # how long each server took last time (this machine): fastest first
+
+
+def _speed_file() -> Path:
+    from ...core import paths
+
+    return paths.cache_dir() / "overpass-servers.json"
+
+
+def _speeds() -> dict[str, float]:
+    global _seconds
+    if _seconds is None:
+        try:
+            _seconds = json.loads(_speed_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _seconds = {}
+    return _seconds
+
+
+def _note(url: str, seconds: float) -> None:
+    """How long a server took (FAILED_S: it failed), kept for the next queries and the next runs."""
+    speeds = _speeds()
+    speeds[url] = round(seconds, 1)
+    try:
+        _speed_file().parent.mkdir(parents=True, exist_ok=True)
+        _speed_file().write_text(json.dumps(speeds, indent=1), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def _servers() -> list[str]:
+    """The servers to try, the fastest here first: the public ones answer this machine at very different speeds
+    (seen from Korea: overpass-api.de 30-50 s, overpass.openstreetmap.fr 2 s, for the same roads). A list given in
+    ACRMG_OVERPASS_URL is kept in its order."""
     env = os.environ.get("ACRMG_OVERPASS_URL", "").strip()
-    urls = [u.strip() for u in env.split(",") if u.strip()] if env else list(OVERPASS_URLS)
-    if _last_good in urls:
-        urls.remove(_last_good)
-        urls.insert(0, _last_good)
-    return urls
+    if env:
+        return [u.strip() for u in env.split(",") if u.strip()]
+    speeds = _speeds()
+    return sorted(OVERPASS_URLS, key=lambda u: speeds.get(u, UNTRIED_S))  # stable: the list's order among equals
 
 
 def _query(query: str) -> list[dict]:
-    """Run an Overpass query: each server in turn, waiting and retrying while one is busy."""
+    """Run an Overpass query: each server in turn, the fastest here first, waiting and retrying while one is busy."""
     errors = []
     for url in _servers():
         host = url.split("/")[2]
+        t0 = time.monotonic()
         for wait in (*RETRY_WAIT_S, None):
             try:
                 r = requests.post(
@@ -120,15 +152,25 @@ def _query(query: str) -> list[dict]:
             except requests.RequestException as e:
                 errors.append(f"{host}: {type(e).__name__}")
                 print(f"  Overpass {host} not reachable ({type(e).__name__}), trying the next server")
+                _note(url, FAILED_S)
                 break
             if r.status_code not in RETRY_STATUS:
-                r.raise_for_status()
-                global _last_good
-                _last_good = url
-                return r.json()["elements"]
+                try:
+                    r.raise_for_status()
+                    elements = r.json()["elements"]
+                except (requests.HTTPError, ValueError, KeyError) as e:  # e.g. an HTML error page with 200
+                    errors.append(f"{host}: {type(e).__name__}")
+                    print(
+                        f"  Overpass {host} gave no data ({r.status_code} {type(e).__name__}), trying the next server"
+                    )
+                    _note(url, FAILED_S)
+                    break
+                _note(url, time.monotonic() - t0)
+                return elements
             if wait is None:
                 errors.append(f"{host}: busy ({r.status_code})")
                 print(f"  Overpass {host} still busy ({r.status_code}), trying the next server")
+                _note(url, FAILED_S)
                 break
             print(f"  Overpass {host} busy ({r.status_code}), retrying in {wait} s")
             time.sleep(wait)
