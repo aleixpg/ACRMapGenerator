@@ -121,9 +121,13 @@ class Api:
 
     @_safe
     def choose_file(self) -> dict | None:
+        """A project file chosen to open; the dialog starts in the projects folder (Settings)."""
         import webview
 
-        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=PROJECT_FILES)
+        from ..core import stage as stage_mod
+
+        start = stage_mod.PROJECTS_DIR if stage_mod.PROJECTS_DIR.is_dir() else Path.home()
+        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, directory=str(start), file_types=PROJECT_FILES)
         return self.open_file(paths[0]) if paths else None
 
     @_safe
