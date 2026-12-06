@@ -27,6 +27,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A country's own backgrounds are in the layers menu while the map is over that country (IGN aerial and infrared in
   France); leaving it with one on goes back to Aerial / satellite. B switches between the map and the sharpest
   imagery there (the country's own aerial where there is one, else Aerial / satellite); was: the next background.
+- Aerial imagery of more countries (#38), for the map background and the stages' ground: Switzerland (swisstopo,
+  10 cm), Austria (basemap.at, 30 cm), Spain (PNOA, 25 cm), Czechia (ČÚZK, 25 cm), Estonia (40 cm), the USA without
+  Alaska (USGS, about 1 m), Japan (GSI, 50 cm) and Québec (MRNF, 25 cm; its licence still to be confirmed). One row
+  each in `sources/imagery/aerials.py`: the tiles the map shows are gathered and warped to the stage's CRS by
+  Fetch. Licences and attribution: docs/data-sources.md, "Aerial imagery".
+- Countries' borders (Natural Earth, public domain; `core/borders.py`, made by `scripts/make_borders.py`): a
+  national source serves a stage whose centre is inside its country, not only inside its rectangle, and a new
+  stage's country is told the same way (Geneva was France). The map lists a country's backgrounds, and B and the
+  attribution follow it, while the map's centre is inside the border.
+- Where a country's imagery server fails during Fetch, the stage gets Sentinel-2 instead, with a warning (the
+  manifest says which source was used and which one failed); was: Fetch stopped.
 
 ### Changed
 

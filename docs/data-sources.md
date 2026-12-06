@@ -2,8 +2,9 @@
 
 Survey of open data for real-world rally stages, and the decisions behind what this tool uses.
 Currently implemented: IGN LiDAR HD (terrain, canopy height, point cloud) and BD ORTHO (aerial imagery) in France,
-OpenStreetMap (roads) everywhere, and Copernicus Sentinel-2 (10 m true colour, from Earth Search on AWS) as the
-imagery wherever no aerial imagery serves. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerator/issues/38).
+OpenStreetMap (roads) everywhere, national aerial imagery in the countries of [Aerial imagery](#aerial-imagery)
+below, and Copernicus Sentinel-2 (10 m true colour, from Earth Search on AWS) as the imagery wherever no aerial
+imagery serves. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerator/issues/38).
 
 ## Why not Street View / Naver / Kakao Roadview
 
@@ -43,6 +44,42 @@ Coastal Corsica: Shom "Lidar Corsica 2017–2018" (open, attribution).
 
 Stage routes and elevation profiles for reference: rally-maps.com. It blocks automated fetches, so read it by
 hand and take geometry from LiDAR/OSM.
+
+## Aerial imagery
+
+Aerial imagery colours the ground of a built stage (the ground bake) and is the app's map background. Outside France
+it comes from the countries' own web map tiles: one row each in `sources/imagery/aerials.py` (`AERIALS`), which
+gives both the map background and Fetch (the tiles over a stage gathered in EPSG:3857 at the zoom the resolution
+asks for, then warped to the stage's CRS). A service goes in only when its publisher's own terms allow commercial
+use (stages may be sold), with no key or account; checked 2026-12-06:
+
+| Area | Service | Pixel | Licence (where it is stated) | Attribution | Notes |
+|---|---|---|---|---|---|
+| Switzerland | swisstopo SWISSIMAGE (WMTS) | 10 cm | swisstopo free geodata: "may be ... used commercially", for the geoservices too ([terms](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices)) | © swisstopo | fair use ([FSDI terms](https://www.geo.admin.ch/en/general-terms-of-use-fsdi)): an app's requests are fine, no bulk harvesting |
+| Austria | basemap.at orthophoto | 30 cm | CC BY 4.0, private and commercial ([basemap.at](https://basemap.at/)) | Datenquelle: basemap.at | |
+| Spain | IGN PNOA-MA (TMS) | 25 cm | CC BY 4.0 scne.es, products and services ([IGN licence](https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf)) | PNOA-MA CC BY 4.0 scne.es; in built stages "Obra derivada de PNOA-MA ..." | |
+| Czechia | ČÚZK orthophoto (ArcGIS tiles) | 25 cm | network services open, "commercially and non-commercially" ([ČÚZK terms](https://www.cuzk.gov.cz/Predpisy/Podminky-poskytovani-prostor-dat-a-sitovych-sluzeb/Podminky-poskytovani-sitovych-sluzeb-CUZK.aspx)); the orthophoto itself CC BY 4.0 | © ČÚZK – on-line | the service may cut off heavy users |
+| Estonia | Maa- ja Ruumiamet orthophoto (TMS) | 40 cm | open data licence, commercial use and redistribution ([licence](https://geoportaal.maaruum.ee/opendata-licence)) | Orthophoto: Republic of Estonia Land and Spatial Development Board, with the licence link | the agency said (2025-11) it may lower the resolution, add a delay and ask for a login: check again if Fetch fails there |
+| USA (not Alaska) | USGS The National Map, imagery only (mostly NAIP) | ~1 m, tiles to zoom 16 (~2 m) | U.S. public domain ([USGS](https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits)) | U.S. Geological Survey, The National Map | Alaska's imagery in the service is licensed: left out of the border |
+| Japan | GSI seamless photo | 50 cm | Public Data License 1.0, commercial use allowed ([GSI](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html)) | 出典：国土地理院; built stages also say they were processed | |
+| Québec | MRNF continuous imagery (WMTS) | 25 cm | CC BY 4.0 on Données Québec for "Imagerie orthorectifiée du Québec" ([dataset](https://www.donneesquebec.ca/recherche/dataset/imagerie-orthorectifiee-du-quebec)) | © Gouvernement du Québec (MRNF) | **not confirmed**: the tile service is not listed with that dataset and names no licence; it may hold partners' imagery. Taken in on the dataset's licence (2026-12-06); to confirm with the MRNF |
+
+Not taken: Wales (no open aerial imagery: Sentinel-2), Denmark and Finland (key needed), New Zealand (key needed),
+and the countries whose terms are non-commercial or unclear. The survey of candidates is kept outside the
+repository.
+
+**Which one serves where.** Each row's area is a border: Natural Earth's 1:10m countries and states (public domain),
+in `core/borders.geojson`, made by `scripts/make_borders.py` with the coasts grown about 2 km out to sea. A stage
+gets the imagery of the border its area's centre is in; the app lists a country's background, and B and the
+attribution follow it, while the map's centre is inside. Natural Earth's land borders are about 1 km off, so a stage
+on a border may name its provider in its stage file (`[terrain] sources = {imagery = "..."}`, the ids in
+`aerials.py`). Where a national server fails during Fetch, the stage gets Sentinel-2 instead, with a warning; the
+manifest names the source used and `fallback_from` the one that failed.
+
+**Adding a country:** check the licence as above, add a row to `AERIALS` (URL template, `scheme`: `xyz`, `tms` for
+y counted from the bottom, `nrw` for zooms counted from 5, `wms` with its `layer`; the last zoom the server has;
+the attribution), run `uv run --with shapely python scripts/make_borders.py` for its border (a state: `region`,
+ISO 3166-2), and add it to the table here.
 
 ## Prior art
 

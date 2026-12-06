@@ -32,12 +32,14 @@ src/acr_map_generator/
     warp.py        grids from rasters in any CRS (write_grid), canopy as surface minus terrain (difference)
     manifest.py    <stage>/build/manifest.json: layers, licences, attribution, step fingerprints
     raster.py      bilinear DTM sampling, LayeredRaster, load_terrain()
+    borders.py     the borders of the countries and states providers serve (borders.geojson, from Natural Earth)
   sources/<kind>/<provider>.py   one module per data provider, self-registering
     terrain/ign_lidarhd.py       IGN LiDAR HD MNT via Géoplateforme WMS-R
     terrain/wales_lidar.py       Welsh Government LiDAR DTM (1 m, one COG for Wales); canopy/wales_lidar.py: DSM - DTM
     terrain/copernicus_dem.py    Copernicus DEM GLO-30 (30 m, surface model), anywhere: the fallback
     roads/overpass.py            OSM roads via Overpass
     imagery/ign_bdortho.py       IGN BD ORTHO aerial imagery (20 cm) via Géoplateforme WMS-R
+    imagery/aerials.py           national aerial imagery from web map tiles, one row per country (AERIALS)
     imagery/sentinel2.py         Copernicus Sentinel-2 true colour (10 m, anywhere), clearest scenes via Earth Search
   process/
     route.py       the stage's line (its route file) for the build, and the reach (the line the data is fetched around)
@@ -88,7 +90,8 @@ interchangeable **providers**, usually one per national open-data service.
 
 To add a provider:
 1. Create `sources/<kind>/<id>.py` with a class exposing `info` (`SourceInfo`: id, kind, title, coverage,
-   licence, attribution, and for a national service `country`, WGS84 `envelope` and the `crs` it serves),
+   licence, attribution, and for a national service `country` (or a state's `region`, ISO 3166-2), WGS84
+   `envelope` and the `crs` it serves),
    `covers(area)` (cheap, no network; usually `self.info.covers(area)`) and `fetch(area, out_dir)`, then what its
    kind's protocol in `core/registry.py` asks for:
    - terrain and canopy (`GridProvider`): `fetch_bbox(bbox, res, out, crs)`, a float32 grid over a bbox in the
@@ -99,9 +102,11 @@ To add a provider:
      `SourceInfo.density` (points/m²) sets the grid it is read into (0.5 m, or 1 m under 8 points/m²).
    - imagery (`ImageryProvider`): `fetch_jpeg(bbox, px, crs)`; `SourceInfo.res` (m per pixel) keeps it from being
      fetched finer than it is. A national provider may also declare backgrounds for the app's map
-     (`SourceInfo.map_layers`, `registry.MapLayer`: name, web map tile URL, attribution); they are listed while the
-     map is over its envelope. The one with `sharpest` set is what B shows there, lies over Sentinel-2 in
-     "Aerial / satellite", and where it has a tile the app makes no Sentinel-2 tile.
+     (`SourceInfo.map_layers`, `registry.MapLayer`: name, web map tile URL and its `scheme`, attribution); they are
+     listed while the map's centre is inside its border. The one with `sharpest` set is what B shows there, lies
+     over Sentinel-2 in "Aerial / satellite", and where it has a tile the app makes no Sentinel-2 tile. Imagery
+     served as web map tiles needs no module: a row in `sources/imagery/aerials.py` (see
+     [data-sources.md](data-sources.md#aerial-imagery)).
 2. Call `register(...)` at module level and import the module in `sources/<kind>/__init__.py`.
    Selection tries providers with an envelope (national) before those without (worldwide fallbacks: Copernicus
    DEM, Sentinel-2), each group in import order.
@@ -112,8 +117,10 @@ registered provider that covers the area is used. Nothing outside `sources/` nam
 The working CRS of a stage (`core/crs.py`, `stage_crs`) is the official CRS of its location's country
 (`NATIONAL_CRS`, e.g. Lambert-93 in France, TM35FIN in Finland), so national data is used as it comes and a
 national provider added later serves stages made before it; else the CRS of the terrain provider at its start;
-else the UTM zone. A new stage's country, when not given, comes from the providers' envelopes
-(`registry.country_at`).
+else the UTM zone. A new stage's country, when not given, comes from the providers' areas
+(`registry.country_at`). A national provider's area is its envelope and, inside it, its border (`core/borders.py`,
+the country's or the state's): it serves a stage whose area is in the envelope and whose centre is in the border.
+A country with a provider needs its border: run `scripts/make_borders.py` (a test checks it).
 Canopy, point cloud, surface and imagery are optional steps: where no provider covers the stage they are skipped
 and the steps after them fall back (no canopy: side roads trimmed by sight; no point cloud: the centre line from
 the DTM alone; no imagery: no ground bake). Terrain and roads are required.
