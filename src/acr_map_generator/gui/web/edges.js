@@ -3,9 +3,9 @@
 // middle point drags in a new one, right-click deletes one; a smooth curve (build.js curveThrough) through them.
 // A side not drawn yet shows the edge the last Fetch measured (blue from the aerial imagery, orange from the terrain),
 // with points on it taken from it (smoothed, few where it is straight): only a guide to start from. The first change
-// makes the side the line drawn (green), all along: from then on Fetch keeps it as it is. Each change is kept at once
-// as an edit (Save writes it, <stage>.edges.geojson: the curve and its points; Revert drops it); Fetch measures the
-// stage with it.
+// makes the side the line drawn (green), all along; Fetch only measures (the guide). Each change is an edit: Save
+// writes it into the stage's route file with its line and placemarks (the curve and its points), Revert drops it;
+// Build puts it into the Stage IR.
 
 const EDGE_SMOOTH = 5; // measured points (2 m apart) averaged into the guide, against the noise of the measure
 const EDGE_TOL = 0.4; // m: how far the guide's points may let the measured edge stray
@@ -40,7 +40,7 @@ const edgeEdit = {
       this.view = null;
       updateTools();
       const n = this.drawn.filter((e) => e.vertices).length;
-      setStatus(n ? `The road's edges drawn (green) stay on the map for ${shown(o)} · Fetch measures the stage with them, Update in Build puts them into the Stage IR` : "");
+      setStatus(n ? `The road's edges drawn (green) stay on the map for ${shown(o)} · Save keeps them, Update in Build puts them into the Stage IR` : "");
       return;
     }
     updateTools();
@@ -57,7 +57,7 @@ const edgeEdit = {
       this.draw();
       setStatus(
         v.built
-          ? `The road's edges of ${shown(o)}: green drawn, else as measured (blue in the aerial imagery, orange in the terrain) · drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · Ctrl+Z undo · Fetch measures the stage with them · W done`
+          ? `The road's edges of ${shown(o)}: green drawn, else as measured (blue in the aerial imagery, orange in the terrain) · drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · Ctrl+Z undo · Save keeps them, Build puts them into the Stage IR · W done`
           : `${shown(o)} has no measured edges yet: Fetch it first (W done)`
       );
     } catch (e) {
@@ -77,14 +77,13 @@ const edgeEdit = {
     }
   },
 
-  // the side's line drawn here (with its points); pieces drawn before (no points) show in the measured edge, as the
-  // last Fetch took them, and give way to the side's line at its first change
+  // the side's line drawn (with the points it was drawn through)
   mine(side) {
     return this.drawn.find((e) => e.side === side && e.vertices);
   },
 
   // out of the mode: the lines drawn stay on the map, without their points, until another stage is selected (the
-  // Stage IR view shows the last build's edges, which are the drawn ones only after Fetch and Update)
+  // Stage IR view shows the last build's edges, which are the drawn ones only after Update in Build)
   passive() {
     edgeLayer.clearLayers();
     for (const e of this.drawn.filter((x) => x.vertices))
@@ -191,7 +190,7 @@ const edgeEdit = {
     this.draw();
     try {
       await api("set_road_edges", o.label, d);
-      await refreshOutline(o); // an edit: Save keeps it; Fetch says the stage is to be measured again
+      await refreshOutline(o); // an edit: Save keeps it
     } catch (e) {
       reportError(e.message);
     }

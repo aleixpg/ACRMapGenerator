@@ -651,7 +651,7 @@ def test_import_makes_a_project_and_leaves_the_file(tmp_path):
     assert "error" in api.open_file(str(p / ".manifest.json"))  # Open takes a project or a route file only
 
 
-def test_road_edges_drawn_are_an_edit_until_save(tmp_path, monkeypatch):
+def test_road_edges_drawn_are_saved_in_the_route_file(tmp_path, monkeypatch):
     from acr_map_generator.core.road_edges import read_edges
 
     monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
@@ -668,3 +668,6 @@ def test_road_edges_drawn_are_an_edit_until_save(tmp_path, monkeypatch):
     s.set_road_edges("SS1", [line])
     s.save()
     assert s.edited == [] and read_edges(stage) == [line]  # Save writes them
+    s.set_color("SS1", "#ff0000")
+    s.save()
+    assert read_edges(stage) == [line]  # saved again for another edit: kept

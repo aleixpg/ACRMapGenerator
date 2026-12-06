@@ -58,7 +58,7 @@ def test_an_edge_from_the_image_where_it_shows():
 
 
 def test_an_edge_drawn_by_hand(tmp_path):
-    from acr_map_generator.core.road_edges import drawn_offsets, read_edges, write_edges
+    from acr_map_generator.core.road_edges import drawn_offsets
 
     xy = np.column_stack([np.arange(0.0, 100.0, 2.0), np.zeros(50)])  # east: left is north
     left = np.tile([0.0, 1.0], (50, 1))
@@ -68,15 +68,20 @@ def test_an_edge_drawn_by_hand(tmp_path):
     assert abs(w[list(i).index(20)] - 1.5) < 0.05 and abs(w[list(i).index(10)] - 3.0) < 0.05
     assert len(drawn_offsets(xy, left, stretch, "right")[0]) == 0  # it lies left of the line
 
-    stage = tmp_path / "ss1.toml"
-    write_edges(stage, [{"side": "right", "coords": [[26.1, 58.1], [26.2, 58.2]]}, {"side": "up", "coords": []}])
-    assert read_edges(stage) == [{"side": "right", "coords": [[26.1, 58.1], [26.2, 58.2]]}]
+
+def test_edges_kept_in_the_route_file(tmp_path):
+    import json
+
+    from acr_map_generator.core.road_edges import read_edges
+    from acr_map_generator.core.route_store import route_file, stage_document
+
     line = {
         "side": "left",
         "coords": [[26.1, 58.1], [26.15, 58.12], [26.2, 58.2]],
         "vertices": [[26.1, 58.1], [26.2, 58.2]],
     }
-    write_edges(stage, [line])
-    assert read_edges(stage) == [line]  # the points it was drawn through come back
-    write_edges(stage, [])
-    assert read_edges(stage) == [] and not (tmp_path / "ss1.edges.geojson").exists()
+    doc = stage_document("SS1", "", None, [(26.1, 58.0), (26.2, 58.1)], [], None, None, [line])
+    (tmp_path / "ss1").mkdir()
+    route_file(tmp_path / "ss1").write_text(json.dumps(doc), encoding="utf-8")
+    assert read_edges(tmp_path / "ss1" / "ss1.toml") == [line]  # the points it was drawn through come back
+    assert read_edges(tmp_path / "ss2" / "ss2.toml") == []  # no route file: none

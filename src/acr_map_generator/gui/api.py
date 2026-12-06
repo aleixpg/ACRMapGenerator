@@ -663,20 +663,6 @@ class Api:
         self._job = BuildJob(list(by_id), prepare=prepare, log=s.log.append, targets=list(pipeline.FETCH_STEPS)).start()
         return self._job.snapshot()
 
-    def _edges_changed(self, label: str) -> bool:
-        """The road's edges were drawn (not saved yet) other than as in the stage's file."""
-        from ..core.road_edges import read_edges
-
-        drawn = self._session.road_edges(label)
-        path = stage_path(self._session.stage(label).stage_id)
-        if drawn is None or path is None:
-            return False
-
-        def norm(edges: list[dict]) -> list:
-            return [(e["side"], [[round(c[0], 7), round(c[1], 7)] for c in e["coords"]]) for e in edges]
-
-        return norm(drawn) != norm(read_edges(path))
-
     @_safe
     def fetch_states(self) -> dict:
         """Per stage of the open file, what its data covers for its line as it is now (saved or not): none, update or
@@ -696,9 +682,6 @@ class Api:
                 # placemarks moved (a start, a surface) with the line still inside the data: the stage file is
                 # written again by Fetch only, and the calls and the build read it
                 out[st.label] = {**out[st.label], "state": "update", "todo": ["route"], "route_changed": True}
-            elif out[st.label]["state"] == "current" and self._edges_changed(st.label):
-                # the road's edges drawn since the last Fetch: Fetch measures the stage with them
-                out[st.label] = {**out[st.label], "state": "update", "todo": ["centreline"]}
         return {"stages": out, "job": self._job.snapshot() if self._job else None}
 
     @_safe
@@ -945,7 +928,7 @@ class Api:
     @_safe
     def set_road_edges(self, key: str, drawn: list) -> dict:
         """The road's edges drawn by hand ({side, coords, vertices: [[lat, lon], ...]}), an edit: Save writes them
-        (<stage>.edges.geojson), as Fetch does, which measures the stage with them."""
+        into the stage's route file, and Fetch and Build use them from there."""
         flip = lambda pts: [[c[1], c[0]] for c in pts or []]  # noqa: E731
         drawn = [{"side": e["side"], "coords": flip(e["coords"]), "vertices": flip(e.get("vertices"))} for e in drawn]
         self._session.set_road_edges(key, drawn)

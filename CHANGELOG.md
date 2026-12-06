@@ -15,8 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the Estonia test stage 61 % of the edges come from the imagery, and a narrow gravel road is now 3 m wide, not 7.
 - **Drawing the road's edges** (Route, W): the edges as measured, blue from the imagery, orange from the terrain, with
   points on them to drag, as the line's (L): a smooth curve through them. A side once changed is the line drawn
-  (green), all along, and stays as drawn. An edit (Save keeps it, Revert drops it) written to
-  `<stage>.edges.geojson`; Fetch measures the line with them, Build carries them into the Stage IR.
+  (green), all along; Fetch only measures them (the guide). An edit like the line's: Save writes it into the stage's
+  route file (role `edge`), Revert drops it, Build carries it into the Stage IR.
 
 - Estonia (#38): the Maa- ja Ruumiamet's 1 m terrain (DTM) and canopy height (nDSM) instead of Copernicus (30 m).
   The board publishes them per map sheet (5 km, 1 km) on its geoportal; the sheets come from the stage's L-EST97

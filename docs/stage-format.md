@@ -253,17 +253,17 @@ A `start` is used where it is; the build warns when the road there is not straig
 With a `start`, the whole road from the line start is kept. Without one, 80 m of run-up are kept. With a `stop`, the
 whole road to the line end is kept; without one, 150 m after the finish.
 
-### The road's edges: measured, or drawn in `<stage>.edges.geojson` (optional, written by the app)
+### The road's edges: measured, or drawn in the route file (optional, written by the app)
 
 The road's width is measured on each side of the line on its own (Fetch, the centreline step): the edge in the aerial
 imagery where it shows (imagery of 50 cm or finer, a clear or steady change of colour, no trees over the road), else
 the edge in the terrain (DTM); at least 3 m wide. Where it is still wrong, the left or right edge is drawn in the
-app (Route, W), as the line is refined (L): points from the measured edge to start from, dragged, a smooth curve
-through them; once changed, the side is the line drawn, all along, and Fetch keeps it. Save (or Fetch) writes it
-beside the stage file as a GeoJSON LineString (WGS84) with `"side": "left"` or `"right"` (of the driving direction)
-and the points it was drawn through (`"vertices"`); along it the edge is where it crosses the line's cross-sections
-(within 15 m of the line). The centre line's `left_m` / `right_m` and `left_source` / `right_source` (0 DTM,
-1 imagery, 2 drawn) carry the result to the Stage IR's gates and terrain mesh.
+app (Route, W), as the line is refined (L): the measured edge is the guide to start from (points on it, dragged, a
+smooth curve through them); once changed, the side is the line drawn, all along. Save writes it into the stage's
+route file with its line and placemarks, a feature with the role `edge` ([projects.md](projects.md)). The centre
+line keeps the edges as measured (`left_m` / `right_m`, and `left_source` / `right_source`: 0 DTM, 1 imagery); the
+Stage IR's gates and terrain mesh (and the package's) take a side drawn in their place, where it crosses the line's
+cross-sections (within 15 m of the line). A change of them makes Build update the Stage IR; Fetch is not needed.
 
 ### Pacenote edits: `<stage>.pacenotes.json` (optional, written by the app)
 

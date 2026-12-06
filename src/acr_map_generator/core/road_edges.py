@@ -1,11 +1,11 @@
-"""The road's edges as drawn by hand: <stage>.edges.geojson beside the stage file.
+"""The road's edges as drawn by hand: features with the role "edge" in the stage's route file
+(<project>/<stage>/<stage>.route.geojson, core/route_store.py), saved with its line and placemarks (Save in Route).
 
-Where the measured edge is wrong (a grassy track the imagery hardly shows, a flat field the terrain cannot tell from
-the road), a stretch of the left or right edge is drawn in the app. The file is a FeatureCollection (WGS84 lon / lat)
-of LineStrings, each with "side": "left" or "right" (of the driving direction) and the "vertices" the app drew it
-through (the line is a smooth curve through them, made in the app). Along a line the edge is where it crosses each
-cross-section of the stage's line; elsewhere the measured edge stays (process/centreline.py). The app draws a side
-whole, from the measured edge as a guide.
+Fetch measures the road's edges (process/centreline.py); in the app (Route, W) they are a guide to start from: once
+the left or right edge is changed, it is drawn whole, a LineString (WGS84 lon / lat) along the stage with "side":
+"left" or "right" (of the driving direction) and the "vertices" the app drew it through (the line is a smooth curve
+through them, made in the app). Along it the edge is where it crosses each cross-section of the stage's line, within
+FAR m of it; a side not drawn keeps the measured edge.
 """
 
 from __future__ import annotations
@@ -15,67 +15,39 @@ from pathlib import Path
 
 import numpy as np
 
-SCHEMA = "acrmg/edges"
-VERSION = 1
 SIDES = ("left", "right")
-SUFFIX = ".edges.geojson"
-DENSE = 0.25  # m between the points of a stretch where it is crossed
-REACH = 0.6  # m: a cross-section takes the stretch's point within this of it (along the line)
+DENSE = 0.25  # m between the points of a line drawn where it is crossed
+REACH = 0.6  # m: a cross-section takes the line's point within this of it (along the line)
 FAR = 15.0  # m: no further from the line (not another part of the stage passing by)
 
 
-def edges_path(stage_file: Path) -> Path:
-    return stage_file.with_name(f"{stage_file.stem}{SUFFIX}")
+def edge_of(props: dict, coords) -> dict | None:
+    """An "edge" feature's properties and coordinates as {side, coords, vertices} (None: not one)."""
+    side = props.get("side")
+    if side not in SIDES or len(coords or []) < 2:
+        return None
+    e = {"side": side, "coords": [[float(c[0]), float(c[1])] for c in coords]}
+    if len(props.get("vertices") or []) >= 2:
+        e["vertices"] = [[float(c[0]), float(c[1])] for c in props["vertices"]]
+    return e
 
 
 def read_edges(stage_file: Path) -> list[dict]:
-    """The lines drawn: [{"side": "left" | "right", "coords": [[lon, lat], ...], "vertices": [[lon, lat], ...]}]
-    (none when there is no file; "vertices" only when the app kept them)."""
-    path = edges_path(stage_file)
+    """The edges drawn for the stage (its route file beside the stage file): [{"side", "coords", "vertices"}], lon /
+    lat; none when there is no route file or no edge in it."""
+    from .route_store import route_file
+
+    path = route_file(Path(stage_file).parent)
     if not path.is_file():
         return []
-    doc = json.loads(path.read_text(encoding="utf-8"))
     out = []
-    for f in doc.get("features", []):
-        props = f.get("properties", {})
-        side = props.get("side")
-        coords = f.get("geometry", {}).get("coordinates", [])
-        if side in SIDES and len(coords) >= 2:
-            e = {"side": side, "coords": [[float(c[0]), float(c[1])] for c in coords]}
-            if len(props.get("vertices") or []) >= 2:
-                e["vertices"] = [[float(c[0]), float(c[1])] for c in props["vertices"]]
-            out.append(e)
+    for f in json.loads(path.read_text(encoding="utf-8")).get("features") or []:
+        p, g = f.get("properties") or {}, f.get("geometry") or {}
+        if p.get("role") == "edge" and g.get("type") == "LineString":
+            e = edge_of(p, g.get("coordinates"))
+            if e:
+                out.append(e)
     return out
-
-
-def write_edges(stage_file: Path, edges: list[dict]) -> Path:
-    """Write the stretches (as read_edges gives them); no stretch removes the file."""
-    from .files import write_atomic
-
-    path = edges_path(stage_file)
-    kept = [e for e in edges if e.get("side") in SIDES and len(e.get("coords", [])) >= 2]
-    if not kept:
-        path.unlink(missing_ok=True)
-        return path
-    rows = []
-    for e in kept:
-        coords = [[round(float(c[0]), 7), round(float(c[1]), 7)] for c in e["coords"]]
-        props = {"side": e["side"]}
-        if len(e.get("vertices") or []) >= 2:
-            props["vertices"] = [[round(float(c[0]), 7), round(float(c[1]), 7)] for c in e["vertices"]]
-        rows.append(
-            json.dumps(
-                {
-                    "type": "Feature",
-                    "properties": props,
-                    "geometry": {"type": "LineString", "coordinates": coords},
-                }
-            )
-        )
-    head = json.dumps({"schema": SCHEMA, "version": VERSION})
-    text = '{"type": "FeatureCollection", "properties": ' + head + ', "features": [\n ' + ",\n ".join(rows) + "\n]}\n"
-    write_atomic(path, text)
-    return path
 
 
 def _dense(p: np.ndarray) -> np.ndarray:

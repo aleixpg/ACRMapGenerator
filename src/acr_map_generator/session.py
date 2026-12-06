@@ -90,8 +90,8 @@ class Session:
         self._side_auto: set[str] = set()  # stages whose side roads were filled in from OSM, not edited since
         # side-road zones (GUI): label -> [(length m, ring [(lon, lat), ...]), ...], as edited
         self._zones: dict[str, list[tuple[float, list[tuple[float, float]]]]] = {}
-        # the road's edges drawn (GUI): label -> [{side, coords, vertices: [[lon, lat], ...]}], not saved yet (Save,
-        # or Fetch, writes them beside the stage file: core/road_edges.py)
+        # the road's edges drawn (GUI): label -> [{side, coords, vertices: [[lon, lat], ...]}], not saved yet (Save
+        # writes them into the stage's route file: core/road_edges.py)
         self._road_edges: dict[str, list[dict]] = {}
         self._drawer = None  # draws new lines along the roads (process/draw.py)
         self._file_colors: dict[str, str] | None = None  # the line colours in the file
@@ -439,14 +439,6 @@ class Session:
         """The road's edges of a stage as drawn and not saved yet (None: as in its file)."""
         return self._road_edges.get(self.stage(key).label)
 
-    def _write_road_edges(self, label: str) -> None:
-        from .core.road_edges import write_edges
-
-        st = self.stage(label)
-        path = stage_mod.stage_path(st.stage_id)
-        if label in self._road_edges and path is not None:
-            write_edges(path, self._road_edges[label])
-
     def set_line(self, key: str, coords: list) -> None:
         """Replace a stage's line: [[lon, lat], ...] in driving order."""
         st = self.stage(key)
@@ -663,6 +655,7 @@ class Session:
                         new=True,
                         side_roads=self._side.get(k),
                         side_zones=self._zones.get(k),
+                        road_edges=self._road_edges.get(k),
                     )
                 )
             else:
@@ -677,6 +670,7 @@ class Session:
                         side_roads=self._side.get(k),
                         side_zones=self._zones.get(k),
                         deleted=k in self._deleted,
+                        road_edges=self._road_edges.get(k),
                     )
                 )
         return edits
@@ -795,9 +789,6 @@ class Session:
         with self._lock:
             self._trash_deleted(project)
             write_project(project, self._parsed(), self._stage_edits(), self.location["id"])
-            for label in list(self._road_edges):
-                self._write_road_edges(label)
-            self._road_edges.clear()
         if not out.is_file():
             stage_mod.write_location(project, dict(self.location), author)
         name = self.location.get("name")
@@ -929,7 +920,7 @@ class Session:
         with self._lock:
             self._fill_side_roads(st, a)
         a = self._with_side_roads(st.label, a)
-        res = import_route(
+        return import_route(
             st.stage_id,
             self.trace_file,
             pick=st.label,
@@ -941,9 +932,6 @@ class Session:
             dry_run=dry_run,
             log=log,
         )
-        if not dry_run:
-            self._write_road_edges(st.label)  # Fetch measures with them (kept as edits until Save)
-        return res
 
 
 WORK_SUFFIX = ".acrmg"  # the app's own copy of a route file: "<name>.acrmg.kml"

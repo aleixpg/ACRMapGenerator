@@ -254,12 +254,6 @@ def _provider(st: Stage, kind: str) -> str | None:
         return None
 
 
-def _centreline_params(st: Stage) -> dict:
-    from .core.road_edges import read_edges
-
-    return {"edges": read_edges(st.path)}  # the road's edges drawn by hand
-
-
 def _centreline(st: Stage):
     from .process.centreline import extract_centreline
 
@@ -295,9 +289,13 @@ def _stage_ir_outputs(st: Stage) -> list[Path | None]:
 
 
 def _stage_params(st: Stage) -> dict:
-    """Stage-file content the exports depend on (not the route geometry, which the route step covers)."""
+    """Stage-file content the exports depend on (not the route geometry, which the route step covers), and the road's
+    edges drawn by hand (the route file's)."""
+    from .core.road_edges import read_edges
+
     c = st.config
     return {
+        "edges": read_edges(st.path),
         "location": c.location.model_dump(),
         "stage": c.stage.model_dump(),
         "surface": c.route.surface,
@@ -407,10 +405,10 @@ STEPS: list[Step] = [
     Step(
         "centreline",
         ("terrain", "route", "corridor", "canopy", "pointcloud", "imagery"),
-        _centreline_params,
+        lambda st: {},
         _centreline,
         _layer("centreline"),
-        code=("process/centreline.py", "process/road_image.py", "core/road_edges.py", "core/raster.py"),
+        code=("process/centreline.py", "process/road_image.py", "core/raster.py"),
         doc="the road's centre line (the stage's line): width, profile, LiDAR suggestion",
     ),
     Step(
@@ -423,7 +421,14 @@ STEPS: list[Step] = [
         },
         _package,
         _package_outputs,
-        code=("export/package.py", "export/terrain_mesh.py", "export/gltf.py", "export/images.py", "core/raster.py"),
+        code=(
+            "export/package.py",
+            "export/terrain_mesh.py",
+            "export/gltf.py",
+            "export/images.py",
+            "core/raster.py",
+            "core/road_edges.py",
+        ),
         doc="stage package (glb tiles, spline, metadata)",
         optional=lambda st: st.config.export.package is not None,
     ),
@@ -450,6 +455,7 @@ STEPS: list[Step] = [
             "export/dds.py",
             "process/imagery.py",
             "core/raster.py",
+            "core/road_edges.py",
         ),
         doc="Stage IR v2 for the ACR builder",
         optional=lambda st: st.config.export.stage_ir is not None,

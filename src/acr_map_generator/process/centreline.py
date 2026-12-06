@@ -20,7 +20,6 @@ from pyproj import Transformer
 
 from ..core import manifest
 from ..core.raster import Raster, load_terrain, load_tiles
-from ..core.road_edges import drawn_offsets, read_edges
 from ..core.stage import Stage
 from .canopy import covered_along
 from .road_image import image_edges
@@ -269,11 +268,29 @@ def _with_image(dtm_side: np.ndarray, img_side: np.ndarray, contrast: np.ndarray
 
 
 def edges(props: dict, n: int, default: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
-    """The road's edges along a centreline (its GeoJSON properties, n vertices): m from the line to the left and to
-    the right edge. A centreline from before they were kept gives its half width to both."""
+    """The road's edges along a centreline as measured (its GeoJSON properties, n vertices): m from the line to the
+    left and to the right edge. A centreline from before they were kept gives its half width to both."""
     hw = np.asarray(props.get("half_width_m", np.full(n, default)), dtype=float)
     left = np.asarray(props.get("left_m", hw), dtype=float)
     right = np.asarray(props.get("right_m", hw), dtype=float)
+    return left, right
+
+
+def stage_edges(stage: Stage, feat: dict, default: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
+    """The road's edges the exports use: as measured (edges), with the sides drawn by hand in the stage's route file
+    in their place where they cross the line's cross-sections (core/road_edges.py). feat: the centreline feature."""
+    from ..core.road_edges import drawn_offsets, read_edges
+
+    xy = np.array(feat["geometry"]["coordinates"], dtype=float)[:, :2]
+    left, right = (a.copy() for a in edges(feat["properties"], len(xy), default))
+    drawn = read_edges(stage.path)
+    if drawn:
+        fwd = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
+        nrm = _normals(xy)
+        for e in drawn:
+            lon, lat = np.array(e["coords"]).T
+            i, w = drawn_offsets(xy, nrm, np.column_stack(fwd.transform(lon, lat)), e["side"])
+            (left if e["side"] == "left" else right)[i] = w
     return left, right
 
 
@@ -332,16 +349,7 @@ def extract_centreline(stage: Stage) -> Path:
         right_m, img_r = _with_image(right_m, seen_img.right, seen_img.right_contrast, hidden)
     short = np.maximum(MIN_WIDTH - (left_m + right_m), 0) / 2
     left_m, right_m = left_m + short, right_m + short
-    src_l, src_r = img_l.astype(int), img_r.astype(int)  # where each edge comes from: 0 DTM, 1 imagery, 2 drawn
-    drawn = read_edges(stage.path)
-    if drawn:
-        fwd = Transformer.from_crs("EPSG:4326", area.crs, always_xy=True)
-        nrm_xy = _normals(xy)
-        for e in drawn:
-            lon, lat = np.array(e["coords"]).T
-            i, w = drawn_offsets(xy, nrm_xy, np.column_stack(fwd.transform(lon, lat)), e["side"])
-            m, src = (left_m, src_l) if e["side"] == "left" else (right_m, src_r)
-            m[i], src[i] = w, 2
+    src_l, src_r = img_l.astype(int), img_r.astype(int)  # where each edge comes from: 0 DTM, 1 imagery
     half_width = (left_m + right_m) / 2
     from_image = ((src_l == 1).mean() + (src_r == 1).mean()) / 2
     print(
@@ -418,7 +426,7 @@ def extract_centreline(stage: Stage) -> Path:
                     # the road's edges: m from the line to its left and to its right edge (driving direction)
                     "left_m": left_m.round(2).tolist(),
                     "right_m": right_m.round(2).tolist(),
-                    # where each edge comes from: 0 the DTM, 1 the imagery, 2 drawn by hand (<stage>.edges.geojson)
+                    # where each edge comes from: 0 the DTM, 1 the imagery (those drawn by hand: stage_edges)
                     "left_source": src_l.tolist(),
                     "right_source": src_r.tolist(),
                 },

@@ -128,9 +128,9 @@ def export_stage_ir(
     props = feat["properties"]
     cl = np.array(feat["geometry"]["coordinates"])  # projected E, N, Z (road deck height)
     n = len(cl)
-    from ..process.centreline import edges
+    from ..process.centreline import stage_edges
 
-    hl, hr = edges(props, n, (pkg.road_width if pkg else 6.0) / 2)
+    hl, hr = stage_edges(stage, feat, (pkg.road_width if pkg else 6.0) / 2)  # as measured, or drawn by hand
     hw = (hl + hr) / 2  # the road's width / 2, for the start's checks
     cf = np.array(props.get("crossfall", np.zeros(n)))
     zcorr = np.array(props.get("z_correction_m", np.zeros(n)))
@@ -579,9 +579,9 @@ def longest_fitting_section(
     """Longest start..finish (m) whose gates incl. run-up/run-out fit box (w, h) at some rotation."""
     feat = json.loads(manifest.layer_path(stage.area, "centreline").read_text(encoding="utf-8"))["features"][0]
     cl = np.array(feat["geometry"]["coordinates"])[:, :2]
-    from ..process.centreline import edges
+    from ..process.centreline import stage_edges
 
-    pad = float(np.max(np.maximum(*edges(feat["properties"], len(cl)))))
+    pad = float(np.max(np.maximum(*stage_edges(stage, feat))))
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl, axis=0).T))]
     W, H = box[0] - 2 * pad, box[1] - 2 * pad
     rots = [np.array([[np.cos(r), -np.sin(r)], [np.sin(r), np.cos(r)]]) for r in np.radians(np.arange(180))]
