@@ -2340,6 +2340,7 @@ function drawLegend(p) {
     );
     if (view.sideRoads === false) map.removeLayer(layers.side);
   }
+  $("legend").append(el("div", { className: "legend-sep" }), edgesToggle("road edges drawn (W)", EDGE_COLOURS[2]));
   $("legend").hidden = false;
 }
 

@@ -909,14 +909,14 @@ function drawIr(ir, g = build.layer) {
 }
 
 // the legend's road edges: shown or hidden, the Stage IR's and those drawn (W), kept as a view setting
-function edgesToggle(text) {
+function edgesToggle(text, colour = "#fff") {
   const box = el("input", { type: "checkbox", checked: view.roadEdges !== false });
   box.onchange = () => {
     view.roadEdges = box.checked;
     saveView();
     edgeEdit.applyShown();
   };
-  return el("label", { className: "legend-toggle", title: "Show or hide the road's edges: the last build's, and those drawn by hand (W)" }, box, el("span", { className: "swatch", style: "background:#fff" }), el("span", { textContent: text }));
+  return el("label", { className: "legend-toggle", title: "Show or hide the road's edges: the last build's, and those drawn by hand (W)" }, box, el("span", { className: "swatch", style: `background:${colour}` }), el("span", { textContent: text }));
 }
 
 // --- the point cloud: ground intensity along the route, with the centre line over it ---
