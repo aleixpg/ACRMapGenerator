@@ -757,7 +757,7 @@ def pointcloud_view(stage_id: str) -> dict:
             g = np.clip((filled - lo) / max(hi - lo, 1e-6), 0, 1)
             rgba = np.zeros((*v.shape, 4), np.uint8)
             rgba[..., :3] = (np.nan_to_num(g) * 255).astype(np.uint8)[..., None]
-            rgba[..., 3] = np.where(np.isfinite(filled), 200, 0)  # a little fainter than the road's own
+            rgba[..., 3] = np.where(np.isfinite(v), 255, np.where(np.isfinite(filled), 150, 0))  # as the road's own
             return rgba
 
         fresh = viewer.current(png, src)
