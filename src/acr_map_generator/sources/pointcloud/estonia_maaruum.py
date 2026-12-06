@@ -13,7 +13,9 @@ import re
 from pathlib import Path
 
 import numpy as np
+import rasterio
 import requests
+from rasterio.transform import from_origin
 from scipy.spatial import cKDTree
 
 from ...core import laz
@@ -123,9 +125,34 @@ class EstoniaPointCloud:
             tmp.replace(f)
             cost["requests"], cost["bytes"] = 1, f.stat().st_size
         p = laz.read(f)
+        # the whole sheet was downloaded: its ground intensity too, for the map (beyond the band the build reads)
+        whole = cache.parent / f"sheet_{sheet}.tif"
+        if not whole.exists() or whole.stat().st_mtime < f.stat().st_mtime:
+            _ground_grid(p, x0, y0 + SHEET, whole)
+        cost["sheet"] = {"file": whole.name, "x0": x0, "y1": y0 + SHEET, "res": SHEET_RES}
         d, _ = cKDTree(pts).query(np.column_stack([p.x, p.y]), distance_upper_bound=band)
         k = np.isfinite(d)
         return Points(p.x[k], p.y[k], p.z[k], p.intensity[k], p.classification[k], p.last_return[k]), cost
+
+
+SHEET_RES = 1.0  # m: the whole sheet's ground intensity for the map
+
+
+def _ground_grid(p: Points, x0: float, y1: float, out: Path) -> None:
+    """The mean intensity of the ground, last-return points on the sheet's grid (NaN where there is none)."""
+    n = int(SHEET / SHEET_RES)
+    g = (p.classification == 2) & p.last_return
+    col = np.floor((p.x[g] - x0) / SHEET_RES).astype(np.int64)
+    row = np.floor((y1 - p.y[g]) / SHEET_RES).astype(np.int64)
+    k = (col >= 0) & (col < n) & (row >= 0) & (row < n)
+    idx = row[k] * n + col[k]
+    total = np.bincount(idx, p.intensity[g][k].astype(np.float64), minlength=n * n)
+    count = np.bincount(idx, minlength=n * n)
+    img = np.where(count > 0, total / np.maximum(count, 1), np.nan).astype(np.float32).reshape(n, n)
+    profile = {"driver": "GTiff", "width": n, "height": n, "count": 1, "dtype": "float32", "crs": CRS,
+               "transform": from_origin(x0, y1, SHEET_RES, SHEET_RES), "nodata": np.nan, "compress": "deflate"}  # fmt: skip
+    with rasterio.open(out, "w", **profile) as dst:
+        dst.write(img, 1)
 
 
 register(EstoniaPointCloud())

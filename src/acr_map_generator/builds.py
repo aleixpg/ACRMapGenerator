@@ -742,6 +742,28 @@ def pointcloud_view(stage_id: str) -> dict:
     viewer = _Viewer(st, "pointcloud")
     out_dir = viewer.dir
     tiles = []
+    for s in meta.get("sheets", []):  # whole files a provider downloaded (Estonia): under the road's tiles
+        src = index.parent / s["file"]
+        if not src.exists():
+            continue
+        png = out_dir / f"pcs_{src.stem}.png"
+
+        def make_sheet(src=src):
+            import rasterio
+
+            with rasterio.open(src) as r:
+                v = r.read(1)
+            filled = _block_fill(v, GAP_BLOCK)
+            g = np.clip((filled - lo) / max(hi - lo, 1e-6), 0, 1)
+            rgba = np.zeros((*v.shape, 4), np.uint8)
+            rgba[..., :3] = (np.nan_to_num(g) * 255).astype(np.uint8)[..., None]
+            rgba[..., 3] = np.where(np.isfinite(filled), 200, 0)  # a little fainter than the road's own
+            return rgba
+
+        fresh = viewer.current(png, src)
+        tiles.append(_overlay(png, None if fresh else make_sheet, (s["x0"], s["y1"]), float(s["res"]), st.area.crs))
+        if not fresh:
+            viewer.made(png)
     for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
         src = index.parent / t["file"]
         if not src.exists():

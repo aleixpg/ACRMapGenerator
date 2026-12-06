@@ -85,7 +85,7 @@ def fetch_pointcloud(stage: Stage) -> Path:
         f" and {len(side) * STEP / 1000:.2f} km of side roads"
     )
     cost = {"tiles": 0, "chunks": 0, "cached": 0, "requests": 0, "bytes": 0}
-    xs, ys, ints = [], [], []
+    xs, ys, ints, sheets = [], [], [], []
     if len(near):
         lo, hi = near.min(axis=0) - BAND, near.max(axis=0) + BAND
         tiles = provider.tiles((lo[0], lo[1], hi[0], hi[1]), cache)
@@ -94,6 +94,8 @@ def fetch_pointcloud(stage: Stage) -> Path:
             for key in ("chunks", "cached", "requests", "bytes"):
                 cost[key] += c.get(key, 0)
             cost["tiles"] += 1
+            if c.get("sheet"):  # a provider that downloads whole files: the whole file's intensity, for the map
+                sheets.append(c["sheet"])
             g = (p.classification == 2) & p.last_return
             if g.any():
                 d, _ = cKDTree(near).query(np.column_stack([p.x[g], p.y[g]]), distance_upper_bound=BAND)
@@ -154,7 +156,7 @@ def fetch_pointcloud(stage: Stage) -> Path:
         **cost,
     }
     kept = kept_tiles(out_dir, "old_int_", []) + kept_tiles(out_dir, "int_", files)
-    index.write_text(json.dumps({**stats, "tiles": files, "kept": kept}, indent=1), encoding="utf-8")
+    index.write_text(json.dumps({**stats, "tiles": files, "kept": kept, "sheets": sheets}, indent=1), encoding="utf-8")
     manifest.record(area, provider, index, extra=stats)
     print(f"  {len(v):,} ground points, {cost['requests']} requests, {cost['bytes'] / 1e6:.1f} MB")
     return index
