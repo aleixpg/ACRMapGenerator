@@ -214,55 +214,64 @@ class Api:
         from ..core import paths
         from ..core import stage as stage_mod
 
-        return {"projects_dir": str(stage_mod.PROJECTS_DIR), "default_projects_dir": str(paths.default_projects_dir())}
+        return {
+            "work_dir": str(stage_mod.PROJECTS_DIR.parent),
+            "default_work_dir": str(paths.default_work_dir()),
+            "projects_dir": str(stage_mod.PROJECTS_DIR),
+        }
 
     @_safe
-    def choose_projects_dir(self) -> dict | None:
-        """A new projects folder chosen by the user: see set_projects_dir."""
+    def choose_work_dir(self) -> dict | None:
+        """A new work folder chosen by the user: see set_work_dir."""
         import webview
 
         from ..core import stage as stage_mod
 
-        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(stage_mod.PROJECTS_DIR))
+        start = stage_mod.PROJECTS_DIR.parent
+        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(start))
         if not chosen:
             return None
-        return self.set_projects_dir(chosen if isinstance(chosen, str) else chosen[0])
+        return self.set_work_dir(chosen if isinstance(chosen, str) else chosen[0])
 
     @_safe
-    def set_projects_dir(self, folder: str | None, mode: str | None = None) -> dict:
-        """Change the projects folder (None: the default). The projects in the old folder go with it, whole: mode
-        "move" or "copy" (a copy's originals are then not listed). Without a mode, when there are any, nothing changes
-        and {"ask": {...}} says what would go (the page asks). When a move or copy fails, nothing changes."""
+    def set_work_dir(self, folder: str | None, mode: str | None = None) -> dict:
+        """Change the work folder (None: the default); projects are in its Projects/. The projects of the old one
+        (those in its Projects/, and those left in the folder itself from before 0.5.0) go with it, whole: mode "move"
+        or "copy" (a copy's originals are then not listed). Without a mode, when there are any, nothing changes and
+        {"ask": {...}} says what would go (the page asks). When a move or copy fails, nothing changes."""
         from ..core import paths, relocate
         from ..core import stage as stage_mod
 
-        new = Path(folder).resolve() if folder else paths.default_projects_dir()
+        work = Path(folder).resolve() if folder else paths.default_work_dir()
+        new = work / "Projects"
         old_dir = stage_mod.PROJECTS_DIR
-        if new == old_dir.resolve():
+        if new.resolve() == old_dir.resolve():
             return self.settings()
         inside = [p for p in stage_mod.project_dirs() if p.parent.resolve() == old_dir.resolve()]
+        inside += [p for p in stage_mod.old_projects() if p.name not in {q.name for q in inside}]
         if inside and mode is None:
             return {
                 **self.settings(),
                 "ask": {
-                    "folder": str(new),
+                    "folder": str(work),
                     "projects": [p.name for p in inside],
                     "bytes": sum(relocate.size_of(p) for p in inside),
-                    "same_drive": relocate.same_drive(old_dir, new),
+                    "same_drive": relocate.same_drive(old_dir.parent, work),
                 },
             }
         if inside and self._job and self._job.running:
-            return {"error": "A build is running: change the projects folder once it is done"}
+            return {"error": "A build is running: change the work folder once it is done"}
         open_project = stage_mod.project_dir(self._session.location["id"]) if self._session else None
         moved = relocate.transfer(inside, new, mode, log=print) if inside else relocate.Transfer()
         s = paths.load_settings()
-        if new != paths.default_projects_dir().resolve():
-            s["projects_dir"] = str(new)
+        s.pop("projects_dir", None)  # the setting before 0.5.0
+        if work.resolve() != paths.default_work_dir().resolve():
+            s["work_dir"] = str(work)
         else:
-            s.pop("projects_dir", None)
+            s.pop("work_dir", None)
         paths.save_settings(s)
         stage_mod.PROJECTS_DIR = paths.projects_dir()  # the default one is made with the first project
-        if "projects_dir" in s:
+        if "work_dir" in s:
             stage_mod.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
         for p in inside:  # left in the old folder (a name taken in the new one): still listed
             if p.exists() and mode == "move":
@@ -281,14 +290,14 @@ class Api:
         return info
 
     def old_projects(self) -> dict | None:
-        """Projects still where they went before 0.5.0 (the app's folder itself), asked about once when the app
-        opens: {"projects": names, "bytes", "folder": Projects/}. None when there are none, or the
-        user said to leave them."""
+        """Projects still where they went before 0.5.0 (the work folder itself), asked about once per work folder
+        when the app opens: {"projects": names, "bytes", "folder": Projects/}. None when there are none, or the user
+        said to leave them."""
         from ..core import paths, relocate
         from ..core import stage as stage_mod
 
         old = stage_mod.old_projects()
-        if not old or paths.load_settings().get("old_projects_asked"):
+        if not old or paths.load_settings().get("old_projects_asked") == str(stage_mod.PROJECTS_DIR.parent):
             return None
         return {
             "projects": [p.name for p in old],
@@ -314,7 +323,7 @@ class Api:
                 if self._initial and Path(self._initial).resolve().is_relative_to(was.resolve()):
                     self._initial = str(now / Path(self._initial).resolve().relative_to(was.resolve()))
         s = paths.load_settings()
-        s["old_projects_asked"] = True
+        s["old_projects_asked"] = str(stage_mod.PROJECTS_DIR.parent)
         paths.save_settings(s)
         return {"moved": done, "notes": notes, "folder": str(stage_mod.PROJECTS_DIR), "initial_file": self._initial}
 

@@ -446,11 +446,11 @@ def is_project(folder: Path) -> bool:
 
 
 def old_projects() -> list[Path]:
-    """Projects left where they went before 0.5.0 (the app's folder itself, now Projects/'s parent), while the
-    projects folder is the default one: still listed until they are moved."""
-    if PROJECTS_DIR.resolve() != paths.default_projects_dir().resolve():
+    """Projects left where they went before 0.5.0: the work folder itself, Projects/'s parent. Still listed until
+    they are moved."""
+    if PROJECTS_DIR.name != "Projects":
         return []
-    old = paths.old_projects_dir()
+    old = PROJECTS_DIR.parent
     return [p for p in sorted(old.iterdir()) if p.is_dir() and is_project(p)] if old.is_dir() else []
 
 

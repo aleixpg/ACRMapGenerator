@@ -270,9 +270,9 @@
 <dialog id="settings-dialog" class="small-dialog">
   <form method="dialog">
     <h2>Settings</h2>
-    <label>Projects folder</label>
-    <p><code id="st-projects-dir"></code></p>
-    <p class="muted small">New projects go here, and the projects in it are listed. Changing it moves or copies its projects into the new one (you choose).</p>
+    <label>Work folder</label>
+    <p><code id="st-work-dir"></code></p>
+    <p class="muted small">Projects are kept in its <b>Projects</b> folder: new projects go there, and the projects in it are listed. Changing the work folder moves or copies the projects into the new one's Projects folder (you choose).</p>
     <p id="st-warning" class="warning small" hidden></p>
     <div class="actions"><button type="button" id="st-default">Default</button><button type="button" id="st-change">Change…</button><button value="close" class="primary">Close</button></div>
   </form>
@@ -289,7 +289,7 @@
   <form method="dialog">
     <h2>Projects now go in a Projects folder</h2>
     <p id="op-what"></p>
-    <p class="muted small">The app's folder keeps the projects in Projects, next to data that all projects share. Leave: they stay where they are and are still listed; not asked again.</p>
+    <p class="muted small">The work folder (Settings) keeps the projects in its Projects folder, next to data that all projects share. Leave: they stay where they are and are still listed; not asked again.</p>
     <div class="actions"><button value="leave">Leave them</button><button value="move" class="primary">Move</button></div>
   </form>
 </dialog>

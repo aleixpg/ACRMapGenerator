@@ -47,10 +47,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- New projects go in `Projects` inside the app's folder (`%USERPROFILE%\ACR Map Generator\Projects`; Linux and
-  macOS: in `Documents`), so the app's folder can also hold data shared by all projects (#64). Projects left in the
-  app's folder itself are still listed; the app asks once, when it opens, whether to move them. A projects folder
-  chosen in Settings is left as it is. **Open** starts in the projects folder.
+- Settings chooses the **work folder** (by default `%USERPROFILE%\ACR Map Generator`; Linux and macOS: in
+  `Documents`); projects are kept in its `Projects` folder, so the work folder can also hold data shared by all
+  projects (#64). A projects folder chosen before is read as the work folder. Projects left at the top of the work
+  folder are still listed; the app asks once, when it opens, whether to move them into `Projects`. **Open** starts in
+  the projects folder.
 - A country's own map backgrounds are declared by its imagery provider (`SourceInfo.map_layers`), no longer written
   into the page: a country added with its aerial imagery gets the layers menu entries, B and "Aerial / satellite"
   without changing the app. France looks the same. Outside a country's area its tiles are no longer asked for (the

@@ -3153,8 +3153,8 @@ function wireProjects() {
   };
   const sd = $("settings-dialog");
   const showSettings = (s) => {
-    $("st-projects-dir").textContent = s.projects_dir;
-    $("st-default").disabled = s.projects_dir === s.default_projects_dir;
+    $("st-work-dir").textContent = s.work_dir;
+    $("st-default").disabled = s.work_dir === s.default_work_dir;
     $("st-warning").textContent = s.warning ? `⚠ ${s.warning}` : "";
     $("st-warning").hidden = !s.warning;
   };
@@ -3170,7 +3170,7 @@ function wireProjects() {
       const gb = a.bytes / 1e9;
       const size = gb >= 0.1 ? `${gb.toFixed(1)} GB` : `${Math.max(1, Math.round(a.bytes / 1e6))} MB`;
       const slow = a.same_drive ? "" : " Another drive: a copy, it can take minutes.";
-      $("mv-what").textContent = `${n} project${n > 1 ? "s" : ""} (${a.projects.join(", ")}; ${size}) to ${a.folder}.${slow}`;
+      $("mv-what").textContent = `${n} project${n > 1 ? "s" : ""} (${a.projects.join(", ")}; ${size}) to ${a.folder}, in its Projects folder.${slow}`;
       md.returnValue = "cancel";
       md.addEventListener("close", () => done(md.returnValue), { once: true });
       md.showModal();
@@ -3182,7 +3182,7 @@ function wireProjects() {
         const mode = await askMove(s.ask);
         if (mode !== "move" && mode !== "copy") return;
         setStatus(`${mode === "move" ? "Moving" : "Copying"} the projects to ${s.ask.folder}…`);
-        s = await api("set_projects_dir", s.ask.folder, mode);
+        s = await api("set_work_dir", s.ask.folder, mode);
         setStatus(`Projects ${mode === "move" ? "moved" : "copied"} to ${s.projects_dir}${s.notes.length ? ` (${s.notes.join("; ")})` : ""}`);
       }
       if (s) showSettings(s);
@@ -3193,8 +3193,8 @@ function wireProjects() {
       $("st-warning").hidden = false;
     }
   };
-  $("st-change").onclick = change("choose_projects_dir");
-  $("st-default").onclick = change("set_projects_dir", null);
+  $("st-change").onclick = change("choose_work_dir");
+  $("st-default").onclick = change("set_work_dir", null);
   for (const d of [np, sd, $("move-dialog")]) d.addEventListener("click", (e) => e.target === d && d.close()); // the dimmed backdrop
 }
 
