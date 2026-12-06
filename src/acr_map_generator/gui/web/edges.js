@@ -1,13 +1,16 @@
 "use strict";
-// --- the road's edges (Route, W): the edges the last Fetch measured, coloured by where they come from, and the
-// stretches drawn by hand. A click on an edge starts a stretch there (EDGE_SPAN m either way, its ends on the edge);
-// its points drag like the line's, a faint middle point drags in a new one, right-click deletes one (a stretch with
-// fewer than two goes). Each change is kept at once (<stage>.edges.geojson); Fetch measures the line with them.
+// --- the road's edges (Route, W): one line per side, as the last Fetch measured it (blue from the aerial imagery,
+// orange from the terrain) with the stretches drawn by hand in their place (green). Its points drag like the line's:
+// on the measured edge one every EDGE_HANDLE m; dragging one draws a stretch from the point before to the point after
+// (joined to a drawn stretch it meets). On a drawn stretch: its own points, a faint middle point drags in a new one,
+// right-click deletes one (a stretch left with its two ends goes: the measured edge is back). Each change is kept at
+// once (<stage>.edges.geojson); Fetch measures the line with them.
 
-const EDGE_SPAN = 20; // m either side of a click: the stretch it starts
 const EDGE_STEP = 2; // m between the measured edge's points (process/centreline.STEP)
+const EDGE_HANDLE = 10; // measured points (20 m) between two points to drag
 const EDGE_COLOURS = { 0: "#ff9f1c", 1: "#2d9cff", 2: "#3ddc84" }; // the DTM, the imagery, drawn
-const EDGE_WORDS = { 0: "the terrain (DTM)", 1: "the aerial imagery", 2: "drawn by hand" };
+const EDGE_WORDS = { 0: "measured in the terrain (DTM)", 1: "seen in the aerial imagery", 2: "drawn by hand" };
+const EDGE_SIDES = ["left", "right"];
 
 const edgeLayer = L.layerGroup().addTo(map);
 const edgeEdit = {
@@ -48,7 +51,7 @@ const edgeEdit = {
       this.draw();
       setStatus(
         v.built
-          ? `The road's edges of ${shown(o)}: blue from the aerial imagery, orange from the terrain, green drawn by hand · click an edge to draw a stretch of it, drag its points · right-click a point to delete it · Ctrl+Z undo · Fetch measures the line with them · W done`
+          ? `The road's edges of ${shown(o)}: blue seen in the aerial imagery, orange measured in the terrain, green drawn by hand · drag a point to move the edge there · right-click a green point to delete it · Ctrl+Z undo · Fetch measures the line with them · W done`
           : `${shown(o)} has no measured edges yet: Fetch it first (W done)`
       );
     } catch (e) {
@@ -56,74 +59,128 @@ const edgeEdit = {
     }
   },
 
-  // the measured edge of one side, in runs of one source each, clickable to start a stretch
-  drawSide(side) {
-    const v = this.view;
-    const pts = v[side],
-      src = v[`${side}_source`];
-    if (!pts || !pts.length) return;
-    let a = 0;
-    for (let i = 1; i <= pts.length; i++) {
-      if (i < pts.length && src[i] === src[a]) continue;
-      const run = pts.slice(a, Math.min(i + 1, pts.length));
-      const s = src[a];
-      const line = L.polyline(run, { pane: "lineEdit", color: EDGE_COLOURS[s] || "#999", weight: 3, opacity: 0.95 });
-      line.bindTooltip(`${side} edge: ${EDGE_WORDS[s] || "?"} · click to draw it here`, { sticky: true });
-      line.on("click", (e) => {
-        L.DomEvent.stopPropagation(e);
-        this.start(side, e.latlng);
-      });
-      line.addTo(edgeLayer);
-      a = i;
+  // the measured point of a side nearest to p ([lat, lon])
+  nearest(side, p) {
+    const pts = this.view[side];
+    const k = Math.cos((p[0] * Math.PI) / 180);
+    let best = 0,
+      bd = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const dy = pts[i][0] - p[0],
+        dx = (pts[i][1] - p[1]) * k;
+      const d = dx * dx + dy * dy;
+      if (d < bd) [bd, best] = [d, i];
     }
+    return best;
+  },
+
+  // a side's drawn stretches, in order along the line: {k (in drawn), a, b (the measured points at its ends)}
+  stretches(side) {
+    return this.drawn
+      .map((e, k) => ({ e, k }))
+      .filter(({ e }) => e.side === side)
+      .map(({ e, k }) => {
+        const a = this.nearest(side, e.coords[0]),
+          b = this.nearest(side, e.coords[e.coords.length - 1]);
+        return { k, a: Math.min(a, b), b: Math.max(a, b), reversed: b < a };
+      })
+      .sort((x, y) => x.a - y.a);
   },
 
   draw() {
     edgeLayer.clearLayers();
-    if (!this.on || !this.view) return;
-    if (this.view.built) ["left", "right"].forEach((s) => this.drawSide(s));
-    const vIcon = L.divIcon({ className: "", html: '<div class="vtx edge"></div>', iconSize: [12, 12], iconAnchor: [6, 6] });
-    const mIcon = L.divIcon({ className: "", html: '<div class="mid"></div>', iconSize: [10, 10], iconAnchor: [5, 5] });
-    this.drawn.forEach((e, k) => {
-      const poly = L.polyline(e.coords, { pane: "lineEdit", color: EDGE_COLOURS[2], weight: 4, dashArray: "6 4", interactive: false }).addTo(edgeLayer);
-      const moved = (i, q) => e.coords.map((c, j) => (j === i ? [q.lat, q.lng] : c));
-      e.coords.forEach((c, i) => {
-        const m = L.marker(c, { icon: vIcon, draggable: true, zIndexOffset: 2000, title: `${e.side} edge, drawn: drag to move · right-click to delete` });
-        m.on("drag", (ev) => poly.setLatLngs(moved(i, ev.latlng)));
-        m.on("dragend", () => this.change((d) => (d[k].coords = moved(i, m.getLatLng()))));
-        m.on("contextmenu", (ev) => {
-          L.DomEvent.preventDefault(ev.originalEvent);
-          this.change((d) => {
-            d[k].coords.splice(i, 1);
-            if (d[k].coords.length < 2) d.splice(k, 1);
+    if (!this.on || !this.view || !this.view.built) return;
+    const bounds = map.getBounds().pad(0.3);
+    const vIcon = (drawn) => L.divIcon({ className: "", html: `<div class="vtx edge${drawn ? " drawn" : ""}"></div>`, iconSize: [12, 12], iconAnchor: [6, 6] });
+    const mIcon = L.divIcon({ className: "", html: '<div class="mid edge"></div>', iconSize: [10, 10], iconAnchor: [5, 5] });
+    for (const side of EDGE_SIDES) {
+      const pts = this.view[side],
+        src = this.view[`${side}_source`];
+      const line = (coords, s) => {
+        const pl = L.polyline(coords, { pane: "lineEdit", color: EDGE_COLOURS[s] || "#999", weight: 3, opacity: 0.95, interactive: false });
+        pl.addTo(edgeLayer);
+        return pl;
+      };
+      // the measured edge from point p to q (inclusive), in runs of one source each, and its points to drag
+      const measured = (p, q) => {
+        if (q < p) return;
+        // the line reaches the point either side, so it meets the drawn stretches without a gap
+        const lo = Math.max(0, p - 1),
+          hi = Math.min(pts.length - 1, q + 1);
+        let a = lo;
+        for (let i = lo + 1; i <= hi + 1; i++) {
+          if (i <= hi && src[i] === src[a]) continue;
+          line(pts.slice(a, Math.min(i + 1, hi + 1)), src[a] === 2 ? 0 : src[a]); // drawn before: shown as measured
+          a = i;
+        }
+        for (let i = Math.ceil(p / EDGE_HANDLE) * EDGE_HANDLE; i <= q; i += EDGE_HANDLE) {
+          if (!bounds.contains(pts[i])) continue;
+          const m = L.marker(pts[i], { icon: vIcon(false), draggable: true, zIndexOffset: 2000, title: `${side} edge, ${EDGE_WORDS[src[i]] || ""}: drag to draw it here` });
+          m.on("dragend", () => this.drawAt(side, i, m.getLatLng()));
+          m.addTo(edgeLayer);
+        }
+      };
+      let at = 0;
+      for (const st of this.stretches(side)) {
+        measured(at, st.a - 1);
+        const e = this.drawn[st.k];
+        const poly = line(e.coords, 2);
+        const moved = (i, q) => e.coords.map((c, j) => (j === i ? [q.lat, q.lng] : c));
+        e.coords.forEach((c, i) => {
+          const m = L.marker(c, { icon: vIcon(true), draggable: true, zIndexOffset: 2100, title: `${side} edge, drawn: drag to move · right-click to delete` });
+          m.on("drag", (ev) => poly.setLatLngs(moved(i, ev.latlng)));
+          m.on("dragend", () => this.change((d) => (d[st.k].coords = moved(i, m.getLatLng()))));
+          m.on("contextmenu", (ev) => {
+            L.DomEvent.preventDefault(ev.originalEvent);
+            this.change((d) => {
+              d[st.k].coords.splice(i, 1);
+              if (d[st.k].coords.length <= 2) d.splice(st.k, 1); // only its ends left: the measured edge is back
+            });
           });
+          m.addTo(edgeLayer);
         });
-        m.addTo(edgeLayer);
-      });
-      for (let i = 0; i + 1 < e.coords.length; i++) {
-        const [a, b] = [e.coords[i], e.coords[i + 1]];
-        const added = (q) => [...e.coords.slice(0, i + 1), [q.lat, q.lng], ...e.coords.slice(i + 1)];
-        const m = L.marker([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], { icon: mIcon, draggable: true, zIndexOffset: 1500, title: "drag to add a point" });
-        m.on("drag", (ev) => poly.setLatLngs(added(ev.latlng)));
-        m.on("dragend", () => this.change((d) => (d[k].coords = added(m.getLatLng()))));
-        m.addTo(edgeLayer);
+        for (let i = 0; i + 1 < e.coords.length; i++) {
+          const [a, b] = [e.coords[i], e.coords[i + 1]];
+          const added = (q) => [...e.coords.slice(0, i + 1), [q.lat, q.lng], ...e.coords.slice(i + 1)];
+          const m = L.marker([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], { icon: mIcon, draggable: true, zIndexOffset: 1500, title: "drag to add a point" });
+          m.on("drag", (ev) => poly.setLatLngs(added(ev.latlng)));
+          m.on("dragend", () => this.change((d) => (d[st.k].coords = added(m.getLatLng()))));
+          m.addTo(edgeLayer);
+        }
+        at = Math.max(at, st.b + 1);
       }
-    });
+      measured(at, pts.length - 1);
+    }
   },
 
-  // a click on the measured edge: a stretch from EDGE_SPAN m before to EDGE_SPAN m after, through the click
-  start(side, at) {
+  // a point of the measured edge dragged to q: a stretch from the point before to the point after, through q, joined
+  // with the drawn stretches of that side it meets
+  drawAt(side, i, q) {
     const pts = this.view[side];
-    let best = 0,
-      bd = Infinity;
-    pts.forEach((p, i) => {
-      const d = map.distance(at, p);
-      if (d < bd) [bd, best] = [d, i];
+    const a = Math.max(0, i - EDGE_HANDLE),
+      b = Math.min(pts.length - 1, i + EDGE_HANDLE);
+    this.change((d) => {
+      const meet = this.stretches(side).filter((st) => st.a <= b + 1 && st.b >= a - 1);
+      const lo = Math.min(a, ...meet.map((st) => st.a)),
+        hi = Math.max(b, ...meet.map((st) => st.b));
+      const verts = [{ at: i, c: [q.lat, q.lng] }];
+      for (const st of meet) {
+        const cs = d[st.k].coords;
+        const ordered = st.reversed ? [...cs].reverse() : cs;
+        ordered.forEach((c, j) => {
+          const end = j === 0 || j === ordered.length - 1;
+          const n = this.nearest(side, c);
+          if (end && n !== lo && n !== hi) return; // an end inside the joined stretch: not an end any more
+          verts.push({ at: n + (j === 0 ? -0.1 : j === ordered.length - 1 ? 0.1 : 0), c });
+        });
+      }
+      if (!meet.some((st) => st.a === lo)) verts.push({ at: lo - 0.1, c: pts[lo] });
+      if (!meet.some((st) => st.b === hi)) verts.push({ at: hi + 0.1, c: pts[hi] });
+      verts.sort((x, y) => x.at - y.at);
+      const keep = new Set(meet.map((st) => st.k));
+      const rest = d.filter((_, k) => !keep.has(k));
+      d.splice(0, d.length, ...rest, { side, coords: verts.map((v) => v.c) });
     });
-    const n = Math.round(EDGE_SPAN / EDGE_STEP);
-    const a = Math.max(0, best - n),
-      b = Math.min(pts.length - 1, best + n);
-    this.change((d) => d.push({ side, coords: [pts[a], [at.lat, at.lng], pts[b]] }));
   },
 
   async change(fn) {
@@ -147,7 +204,6 @@ const edgeEdit = {
     try {
       const v = await api("set_road_edges", o.label, d);
       if (state.stage === o && this.on) {
-        this.view = v;
         this.drawn = v.drawn || [];
         this.draw();
       }
@@ -157,3 +213,5 @@ const edgeEdit = {
     }
   },
 };
+// the points to drag are drawn where the map shows
+map.on("moveend", () => edgeEdit.on && edgeEdit.draw());

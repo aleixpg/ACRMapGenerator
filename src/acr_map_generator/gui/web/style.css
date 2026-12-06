@@ -200,7 +200,9 @@ div.measure-label { position: absolute; left: 0; bottom: 10px; transform: transl
 .vtx { width: 12px; height: 12px; background: #fff; border: 2px solid #d93025; border-radius: 2px; box-sizing: border-box; cursor: move; }
 .vtx.end { width: 18px; height: 18px; border-width: 3px; border-radius: 50%; cursor: pointer; }
 .vtx.end.sel { background: #d93025; box-shadow: 0 0 0 4px rgba(217,48,37,.35); }
-.vtx.edge { border-color: #3ddc84; }
+.vtx.edge { width: 10px; height: 10px; border-color: #333; border-radius: 50%; }
+.vtx.edge.drawn { width: 12px; height: 12px; border-color: #3ddc84; border-radius: 2px; }
+.mid.edge { border-color: #3ddc84; }
 .mid { width: 10px; height: 10px; background: rgba(255,255,255,.7); border: 1.5px solid #d93025; border-radius: 50%; box-sizing: border-box; opacity: .75; cursor: copy; }
 .mid:hover { opacity: 1; }
 /* while the line is edited, the route by surface steps back */
