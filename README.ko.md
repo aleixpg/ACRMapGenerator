@@ -59,7 +59,7 @@ uv run acr-map-generator status rally_ss1         # 무엇이 만들어졌고 �
 프로젝트 하나, 곧 로케이션 하나의 모든 스테이지를 다섯 단계로 다룹니다(써 보려면 프랑스의 세 스테이지가 든 프로젝트
 `examples/la_fauge/`, [examples/](examples/README.md) 참고).
 
-1. **경로.** 새 프로젝트를 빈 것으로 만들거나(로케이션을 우클릭해 New stage로 지도에 그립니다. 클릭한 점을 도로를
+1. **경로.** 새 프로젝트를 빈 것으로 만들거나(지도에서 장소를 찾고(Ctrl+F) 로케이션을 우클릭해 New stage로 지도에 그립니다. 클릭한 점을 도로를
    따라 잇습니다) 경로 파일(KML, KMZ, GPX, GeoJSON)에서 만들거나, 프로젝트를 엽니다. OpenStreetMap이나 항공·위성사진(프랑스는 IGN, 몇몇 나라는 그 나라 것, 그 밖은 Sentinel-2) 위에서 출발,
    구간, 도착, 정지 지점과 노면 변화, 사이드로드를 정합니다. Save(Ctrl+S)는 스테이지마다 경로를 프로젝트에
    저장하고(`<스테이지>/<스테이지>.route.geojson`), Pacenotes 단계에서 고친 콜도 같이 저장합니다. 프로젝트를 만든 경로 파일은

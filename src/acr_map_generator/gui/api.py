@@ -684,6 +684,18 @@ class Api:
                 out[st.label] = {**out[st.label], "state": "update", "todo": ["route"], "route_changed": True}
         return {"stages": out, "job": self._job.snapshot() if self._job else None}
 
+    @_safe
+    def search_place(self, text: str) -> dict:
+        """Places for the map's search box: a position typed in, else names from OSM's Nominatim (gui/places.py)."""
+        import requests
+
+        from . import places
+
+        try:
+            return {"places": places.search(text)}
+        except requests.RequestException as e:
+            return {"error": f"The place search (OpenStreetMap Nominatim) did not answer: {type(e).__name__}"}
+
     def warm_satellite(self) -> int:
         """Make the map's satellite tiles around the project's stages in the background (gui/satellite.py, warm):
         where the user works, the map then shows them at once. Returns the number of stages warmed (0: nothing new)."""
