@@ -120,6 +120,7 @@ async function show(keys) {
     return g;
   });
   placeCamera(scs, groups);
+  applyEdges();
   document.getElementById("v3-mode-drive").disabled = scs.length !== 1;
   if (v3.line) {
     v3.profile = speedProfile(v3.line);
@@ -256,6 +257,17 @@ function addLines(sc, parent, single) {
   const gates = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(gp), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 }));
   gates.name = "gates";
   parent.add(gates);
+  // the road's edges: the gates' ends, left and right (as the Stage IR has them: drawn by hand where they were);
+  // shown or hidden with the legends' road edges toggle (view.roadEdges)
+  for (const k of [0, 1]) {
+    const edge = line(
+      sc.gates.map((g) => V(g[k], 0.3)),
+      0x3ddc84
+    );
+    edge.name = "edges";
+    edge.visible = edgesShown();
+    parent.add(edge);
+  }
   // timing gates: posts and a bar
   const colors = { start: 0x2e9d47, time: 0xe08a00, finish: 0xd93025 };
   for (const t of sc.timing) {
@@ -1195,7 +1207,24 @@ function voiceShow() {
   pick.hidden = !v3.notes.voice;
 }
 
+// the road's edges toggle (the map legends' too: one setting)
+function edgesShown() {
+  return typeof view === "undefined" || view.roadEdges !== false;
+}
+function applyEdges() {
+  const box = document.querySelector("#v3-edges input");
+  if (box) box.checked = edgesShown();
+  if (v3.root) v3.root.traverse((o) => o.name === "edges" && (o.visible = edgesShown()));
+}
+window.applyEdges = applyEdges; // the map legends' toggle (build.js) sets it here too
+
 function wireHud() {
+  document.querySelector("#v3-edges input").onchange = (e) => {
+    view.roadEdges = e.target.checked;
+    saveView();
+    applyEdges();
+    if (typeof edgeEdit !== "undefined") edgeEdit.applyShown(); // the map's too
+  };
   icon("v3-start", "start");
   icon("v3-countdown", "countdown");
   icon("v3-recce", "recce");

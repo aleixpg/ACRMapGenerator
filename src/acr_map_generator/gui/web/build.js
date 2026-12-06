@@ -915,6 +915,7 @@ function edgesToggle(text, colour = "#fff") {
     view.roadEdges = box.checked;
     saveView();
     edgeEdit.applyShown();
+    if (typeof applyEdges === "function") applyEdges(); // the 3D view's
   };
   return el("label", { className: "legend-toggle", title: "Show or hide the road's edges: the last build's, and those drawn by hand (W)" }, box, el("span", { className: "swatch", style: `background:${colour}` }), el("span", { textContent: text }));
 }
