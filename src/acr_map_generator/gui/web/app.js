@@ -965,6 +965,7 @@ async function openFile(result, keepView = false) {
   state.fetch = {};
   refreshFetch();
   checkImagery(state.outlines.map((o) => o.label));
+  api("warm_satellite").catch(() => {}); // the satellite tiles around the stages, made ahead in the background
 }
 
 // every stage matched to OSM roads in the background, one after the other, so the overview shows road shapes

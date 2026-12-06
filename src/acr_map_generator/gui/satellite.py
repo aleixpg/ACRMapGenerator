@@ -20,7 +20,11 @@ from ..core import paths
 MIN_ZOOM, NATIVE_ZOOM = 11, 14
 PX = 256
 HALF = 20037508.342789244  # EPSG:3857 half extent (m)
-_reads = threading.BoundedSemaphore(4)  # scenes read at once: the page asks for a screenful of tiles together
+_reads = threading.BoundedSemaphore(8)  # tiles made at once for the page (it asks for a screenful together)
+WARM_READS = 3  # tiles made at once ahead of the page (warm): fewer, so the page's own come first
+WARM_MARGIN_M = 2000  # around a stage
+_warm_lock = threading.Lock()
+_warmed: set[tuple[int, int, int]] = set()  # tiles made or being made ahead in this run
 
 
 def bounds(z: int, x: int, y: int) -> tuple[float, float, float, float]:
@@ -86,7 +90,7 @@ def _national_has(z: int, x: int, y: int) -> bool:
     return False
 
 
-def tile(z: int, x: int, y: int, folder: Path | None = None) -> bytes | None:
+def tile(z: int, x: int, y: int, folder: Path | None = None, reads: threading.Semaphore | None = None) -> bytes | None:
     """The JPEG of a tile, or None (out of the zoom range, a country's aerial imagery has it, or no clear scene)."""
     from ..sources.imagery import sentinel2
 
@@ -110,7 +114,7 @@ def tile(z: int, x: int, y: int, folder: Path | None = None) -> bytes | None:
     if not scenes:
         none.touch()
         return None
-    with _reads:
+    with reads or _reads:
         data = sentinel2.Sentinel2().fetch_jpeg(bounds(z, x, y), PX, "EPSG:3857", scenes=scenes)
     part = f.with_name(f"{y}.{threading.get_ident()}.part")  # the same tile asked twice at once: each its own
     part.write_bytes(data)
@@ -124,3 +128,46 @@ def from_path(rest: str) -> bytes | None:
     if len(parts) != 3 or not all(p.isdigit() for p in parts):
         return None
     return tile(*(int(p) for p in parts))
+
+
+def tiles_over(box: tuple[float, float, float, float], margin_m: float = WARM_MARGIN_M) -> list[tuple[int, int, int]]:
+    """The tiles (z, x, y) over a WGS84 box (west, south, east, north) and a margin, coarse zooms first."""
+    w, s, e, n = box
+    dlat = margin_m / 111_320
+    dlon = margin_m / (111_320 * max(0.1, math.cos(math.radians((s + n) / 2))))
+    out = []
+    for z in range(MIN_ZOOM, NATIVE_ZOOM + 1):
+        x0, y0 = tile_at(z, w - dlon, min(85.0, n + dlat))
+        x1, y1 = tile_at(z, e + dlon, max(-85.0, s - dlat))
+        out += [(z, x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+    return out
+
+
+def warm(boxes: list[tuple[float, float, float, float]], folder: Path | None = None) -> threading.Thread | None:
+    """Make the tiles over these areas (the project's stages) in the background, so the map shows them at once when
+    it gets there: coarse zooms first, WARM_READS at a time; tiles already made, or being made, are skipped."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with _warm_lock:
+        todo = [t for b in boxes for t in tiles_over(b) if t not in _warmed]
+        todo = list(dict.fromkeys(todo))
+        _warmed.update(todo)
+    if not todo:
+        return None
+    sem = threading.BoundedSemaphore(WARM_READS)
+
+    def one(t):
+        try:
+            tile(*t, folder=folder, reads=sem)
+        except Exception as e:  # a scene not read: the page asks for that tile itself when it shows it
+            with _warm_lock:
+                _warmed.discard(t)
+            print(f"  (satellite tile {t} not made ahead: {e})")
+
+    def run():
+        with ThreadPoolExecutor(WARM_READS) as pool:
+            list(pool.map(one, todo))
+
+    th = threading.Thread(target=run, name="satellite-warm", daemon=True)
+    th.start()
+    return th

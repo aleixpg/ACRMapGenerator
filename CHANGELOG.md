@@ -39,6 +39,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   attribution follow it, while the map's centre is inside the border. A country's tiles are cut to its border on
   the map (IGN's are white beyond France and covered the Swiss imagery), and Sentinel-2 is made under the tiles
   across a border.
+- The map's satellite background (Sentinel-2) comes quicker: its tiles around a project's stages are made in the
+  background when the project opens, so the map shows them at once there; elsewhere twice as many are made at once.
 - Where a country's imagery server fails during Fetch, the stage gets Sentinel-2 instead, with a warning (the
   manifest says which source was used and which one failed); was: Fetch stopped. The next build or Update tries
   that server first again, and the Stage IR is made again once its imagery comes. The app asks the server for one

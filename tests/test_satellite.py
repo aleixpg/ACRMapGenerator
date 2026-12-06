@@ -126,3 +126,25 @@ def test_the_app_gives_the_page_its_backgrounds():
     assert quebec["border"] == "CA-QC" and "CA-QC" in b["borders"] and "CA" not in b["borders"]
     spain = next(n for n in b["national"] if n["name"] == "PNOA aerial (Spain)")
     assert spain["scheme"] == "tms"
+
+
+def test_tiles_over_a_stage_coarse_zooms_first():
+    from acr_map_generator.gui import satellite
+
+    t = satellite.tiles_over((-3.70, 52.45, -3.65, 52.48))
+    zooms = [z for z, _, _ in t]
+    assert zooms == sorted(zooms) and set(zooms) == set(range(satellite.MIN_ZOOM, satellite.NATIVE_ZOOM + 1))
+    x, y = satellite.tile_at(14, -3.67, 52.47)
+    assert (14, x, y) in t and 20 < len(t) < 200
+
+
+def test_warm_makes_each_tile_once(monkeypatch, tmp_path):
+    from acr_map_generator.gui import satellite
+
+    made = []
+    monkeypatch.setattr(satellite, "tile", lambda z, x, y, folder=None, reads=None: made.append((z, x, y)))
+    monkeypatch.setattr(satellite, "_warmed", set())
+    box = (-3.70, 52.45, -3.65, 52.48)
+    satellite.warm([box, box], tmp_path).join()
+    assert sorted(made) == sorted(set(satellite.tiles_over(box)))
+    assert satellite.warm([box], tmp_path) is None  # all made already in this run
