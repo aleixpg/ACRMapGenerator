@@ -715,7 +715,7 @@ document.addEventListener("keydown", (e) => {
   if (k === " ") {
     e.preventDefault();
     if (!peek) {
-      peek = [...Object.values(layers), highlight, lineLayer].filter((g) => map.hasLayer(g)).map((g) => [g, map]);
+      peek = [...Object.values(layers), highlight, lineLayer, edgeLayer].filter((g) => map.hasLayer(g)).map((g) => [g, map]);
       peek.forEach(([g, from]) => from.removeLayer(g));
     }
   } else if (!e.repeat && k === "r") setRoute(!map.hasLayer(layers.route));
