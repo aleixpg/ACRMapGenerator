@@ -127,6 +127,10 @@ road_uv0_along_m = 3.9
 road_uv1_along_m = 7.9
 road_color = [0, 0, 0, 0]
 
+[textured.gravel_hard]
+# fork extension, IR stages: Hafren's gravel road, the [textured] keys as they are (GravelHard is Wales' gravel). For a
+# gravel stage to keep it by choice (-VisualStyle gravel_hard) where its surface would pick gravel_fine.
+
 [textured.gravel_fine]
 # fork extension, IR stages: a gravel stage whose surface is mostly GravelFine, the gravel of ACR's Greek stages (Elatia and
 # Loutraki use only GravelFine; GravelHard is Wales'), gets their road look: stage-build --visuals-style gravel_fine
