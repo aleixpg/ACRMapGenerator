@@ -127,6 +127,22 @@ road_uv0_along_m = 3.9
 road_uv1_along_m = 7.9
 road_color = [0, 0, 0, 0]
 
+[textured.gravel_hard]
+# fork extension, IR stages: Hafren's gravel road, the [textured] keys as they are (GravelHard is Wales' gravel). For a
+# gravel stage to keep it by choice (-VisualStyle gravel_hard) where its surface would pick gravel_fine.
+
+[textured.gravel_fine]
+# fork extension, IR stages: a gravel stage whose surface is mostly GravelFine, the gravel of ACR's Greek stages (Elatia and
+# Loutraki use only GravelFine; GravelHard is Wales'), gets their road look: stage-build --visuals-style gravel_fine
+# (gen-ir-spec.ps1 writes the spec's VisualStyle). Loutraki's gravel road, the same parent as Hafren's
+# (M_RoadSurface_Layered) with Greek gravel, dirt and pebbles. UVs in the layout of Loutraki's road meshes (acr-ref mesh-uv
+# SM_GreeceS4LoutrakiTrack0001_Road_0 and 1007_Road_0: UV0 4.5-4.9 m across x 8.4 m along, UV1 8.9-9.9 m x 16.8 m,
+# UV2/UV4 trajectory 5.5 m x 100 m); vertex colour as Hafren's (R 0, G 128, B 0, A low).
+road = "/Game/Environments/GreeceS4Loutraki/GravelMaterial/MI_LoutrakiGravel1"
+road_uv0_across_m = 4.7
+road_uv0_along_m = 8.4
+road_uv1_along_m = 16.8
+
 [dr2_textures]
 # only with stage-build --visuals-dr2 1 (build.ps1 v1.8, on top of [textured]): DR2's own textures (dr2-extract
 # stage-textures -> work/ir/<stage>/textures) as new Texture2D + MaterialInstanceConstant packages under package_root.

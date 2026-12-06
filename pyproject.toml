@@ -24,6 +24,7 @@ dependencies = [
     "rasterio>=1.5.2",
     "requests>=2.34.2",
     "scipy>=1.18.1",
+    "tzdata>=2025.2",  # the sky's legal time at a stage (install.sky_time_zone; Apache-2.0)
 ]
 
 [project.urls]
