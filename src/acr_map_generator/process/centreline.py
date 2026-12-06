@@ -63,6 +63,9 @@ HALF_DEFAULT = 2.75  # m per side when no edge is found on either side
 # Road edges from the aerial imagery (process/road_image.py), each side on its own: used where the edge shows
 # clearly (IMG_CONTRAST), the road is not under trees, and on most of IMG_WINDOW m around; elsewhere the DTM's edge.
 IMG_CONTRAST = 80.0  # colour difference across the edge (RGB distance; gravel between fields: 150-230)
+# ... or a fainter edge that keeps its place along the road (a grassy track's wheel ruts: 40-65, steady within
+# 0.4 m), where noise jumps about by a metre or more
+IMG_CONTRAST_STEADY, IMG_STEADY_SD = 40.0, 0.4
 IMG_WINDOW = 21.0  # m along the road: the median of the image's edges, and the share that must show
 IMG_HALF_MIN = 1.0  # m per side (the DTM's own floor is HALF_MIN)
 MIN_WIDTH = 3.0  # m: the road is widened evenly to this
@@ -252,7 +255,10 @@ def _with_image(dtm_side: np.ndarray, img_side: np.ndarray, contrast: np.ndarray
     from scipy.ndimage import median_filter, uniform_filter1d
 
     size = int(IMG_WINDOW / STEP) | 1
-    ok = np.nan_to_num(contrast) >= IMG_CONTRAST
+    mean = uniform_filter1d(img_side, size, mode="nearest")
+    sd = np.sqrt(np.maximum(uniform_filter1d(img_side**2, size, mode="nearest") - mean**2, 0))
+    c = np.nan_to_num(contrast)
+    ok = (c >= IMG_CONTRAST) | ((c >= IMG_CONTRAST_STEADY) & (sd <= IMG_STEADY_SD))
     ok &= ~covered
     use = uniform_filter1d(ok.astype(float), size, mode="nearest") >= 0.5
     img = median_filter(img_side, size=size, mode="nearest")
