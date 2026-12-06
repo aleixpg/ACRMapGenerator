@@ -1333,11 +1333,12 @@ def fetch_view(stage_id: str, line: list[tuple[float, float]], answers: dict | N
     st = load_stage(stage_id)
     every = pipeline.status(st)
     have = [r["step"] for r in every if r["state"] in ("ok", "stale")]  # made once at least: its view can show
+    none = [r["step"] for r in every if r["state"] == "n/a"]  # no provider here (e.g. canopy in a country without)
     steps = [r for r in every if r["step"] in pipeline.FETCH_STEPS and r["state"] != "n/a"]
     rows = {r["step"]: r["state"] for r in steps}
     reach = st.area.data_dir.joinpath(*stage_mod.REACH_FILE)
     if not reach.is_file() or all(v == "missing" for v in rows.values()):
-        return {**whole, "todo": list(rows), "steps": steps, "have": have}
+        return {**whole, "todo": list(rows), "steps": steps, "have": have, "none": none}
     ref = np.array(json.loads(reach.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
     fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
@@ -1367,7 +1368,7 @@ def fetch_view(stage_id: str, line: list[tuple[float, float]], answers: dict | N
         if not fb["answers"]:
             todo.remove("imagery")
     state = "update" if missing or todo else "current"
-    out = {"state": state, "missing": missing, "todo": todo, "steps": steps, "have": have}
+    out = {"state": state, "missing": missing, "todo": todo, "steps": steps, "have": have, "none": none}
     return {**out, "imagery_fallback": fb} if fb else out
 
 
