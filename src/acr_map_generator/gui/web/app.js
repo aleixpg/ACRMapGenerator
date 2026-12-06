@@ -3128,6 +3128,17 @@ function setStep(n) {
   }
 }
 
+// a click on a dialog's dimmed backdrop closes it: pressed and let go there both (a drag that selects text in a box
+// and ends outside it is not a click on the backdrop)
+function closeOnBackdrop(d) {
+  let down = false;
+  d.addEventListener("mousedown", (e) => (down = e.target === d));
+  d.addEventListener("click", (e) => {
+    if (down && e.target === d) d.close();
+    down = false;
+  });
+}
+
 // --- projects: New project, Import, Settings (the projects folder) ---
 // another project replaces the one open: its unsaved edits would be lost, asked first
 function leaveOk() {
@@ -3223,7 +3234,7 @@ function wireProjects() {
   };
   $("st-change").onclick = change("choose_work_dir");
   $("st-default").onclick = change("set_work_dir", null);
-  for (const d of [np, sd, $("move-dialog")]) d.addEventListener("click", (e) => e.target === d && d.close()); // the dimmed backdrop
+  for (const d of [np, sd, $("move-dialog")]) closeOnBackdrop(d);
 }
 
 // --- wiring ---
@@ -3290,9 +3301,7 @@ window.addEventListener("pywebviewready", async () => {
   if (app.license) $("about-license").textContent = app.license;
   $("about").onclick = () => $("about-dialog").showModal();
   $("about-close").onclick = () => $("about-dialog").close();
-  $("about-dialog").onclick = (e) => {
-    if (e.target === $("about-dialog")) $("about-dialog").close(); // a click on the dimmed backdrop
-  };
+  closeOnBackdrop($("about-dialog"));
   $("one-colour").checked = view.oneColour;
   $("uniform-colour").value = view.colour;
   $("uniform-colour").hidden = !view.oneColour;
