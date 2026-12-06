@@ -479,15 +479,19 @@ def check_marks(placed: list[PlacedMark], length: float) -> tuple[list[str], lis
     if seq != sorted(seq, key=rank.__getitem__):
         text = "timing placemarks out of order along the route: " + " < ".join(seq)
         errors.append(note(text, timing[0].s, timing[-1].s))
+    # the calls and the build need road there (core/placement.py): an error, with what to do
     if by["start"] and by["start"][0].s < MIN_RUN_UP_M:
         text = (
-            f"only {by['start'][0].s:.0f} m of road before the start (the line begins there):"
-            " the build moves the start forward; draw the line further back"
+            f"only {by['start'][0].s:.0f} m of road before the start (need {MIN_RUN_UP_M:.0f}):"
+            " move the start forward, or draw the line further back"
         )
-        warnings.append(note(text, 0.0, by["start"][0].s))
+        errors.append(note(text, 0.0, by["start"][0].s))
     if by["stop"] and length - by["stop"][0].s < MIN_AFTER_STOP_M:
-        text = f"only {length - by['stop'][0].s:.0f} m of road after the stop (the line ends there)"
-        warnings.append(note(text, by["stop"][0].s, length))
+        text = (
+            f"only {length - by['stop'][0].s:.0f} m of road after the stop (need {MIN_AFTER_STOP_M:.0f}):"
+            " move the stop back, or draw the line further on"
+        )
+        errors.append(note(text, by["stop"][0].s, length))
     if by["finish"] and not by["stop"] and length - by["finish"][0].s < RUN_OUT_M:
         text = f"only {length - by['finish'][0].s:.0f} m after the finish and no stop"
         warnings.append(note(text, by["finish"][0].s, length))

@@ -78,11 +78,13 @@ def place_timing(stage, cl_xy, s_cl) -> TimingPlan:
     end = float(np.asarray(s_cl)[-1])
     if "start" in at and at["start"] < MIN_RUN_UP_M:
         raise PlacementError(
-            f"{stage.name}: only {at['start']:.0f} m of road before the start (need {MIN_RUN_UP_M:.0f})"
+            f"{stage.name}: only {at['start']:.0f} m of road before the start (need {MIN_RUN_UP_M:.0f}):"
+            " move the start forward, or draw the line further back"
         )
     if "stop" in at and end - at["stop"] < MIN_AFTER_STOP_M:
         raise PlacementError(
-            f"{stage.name}: only {end - at['stop']:.0f} m of road after the stop (need {MIN_AFTER_STOP_M:.0f})"
+            f"{stage.name}: only {end - at['stop']:.0f} m of road after the stop (need {MIN_AFTER_STOP_M:.0f}):"
+            " move the stop back, or draw the line further on"
         )
     return TimingPlan(
         at.get("start"), [at[n] for n in names if n.startswith("split")], at.get("finish"), at.get("stop")

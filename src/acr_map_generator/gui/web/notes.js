@@ -208,7 +208,14 @@ notes.select = async function (o, keepView = false) {
   } catch (e) {
     reportError(e.message);
     // said where the calls would be: the panel would otherwise stay at "computing the calls…"
-    if (state.stage === o) $("notes-meta").replaceChildren(el("div", { className: "warning small", textContent: `No calls: ${e.message}` }));
+    if (state.stage !== o) return;
+    $("notes-meta").replaceChildren(el("div", { className: "warning small", textContent: `No calls: ${e.message}` }));
+    // the stage shown before must not stay as if it were this one's: its calls, their line, the timeline
+    notes.view = null;
+    notes.layer.clearLayers();
+    $("notes-list").replaceChildren();
+    $("notes-timeline").hidden = true;
+    if (!keepView && o.trace && o.trace.length) map.fitBounds(L.latLngBounds(o.trace.map(ll)).pad(0.08));
     return;
   }
   if (state.stage !== o || state.stepNo !== STEP.notes) return;

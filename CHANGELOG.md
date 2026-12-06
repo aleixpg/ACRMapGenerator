@@ -60,6 +60,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Editing the placemarks (E) shows them when they were hidden (M): before, they were edited unseen.
 - A placemark put or moved more than 200 m from the selected stage's line is asked about first: it is likely meant
   for another stage (a start and surfaces put near a new stage had gone into another one).
+- Too little road before the start (80 m) or after the stop (15 m) is an error in Route, saying what to move: there
+  are no calls and no build without it. Before, it was a warning there (wrongly saying the build moved the start)
+  and only Pacenotes failed.
+- Pacenotes clears the calls of the stage shown before when the one chosen has none.
 - Settings chooses the **work folder** (by default `%USERPROFILE%\ACR Map Generator`; Linux and macOS: in
   `Documents`); projects are kept in its `Projects` folder, so the work folder can also hold data shared by all
   projects (#64). A projects folder chosen before is read as the work folder. Projects left at the top of the work

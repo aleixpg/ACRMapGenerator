@@ -150,11 +150,14 @@ def test_check_marks():
         _mark("stop", "stop", s=4670),
     ]
     assert check_marks(ok, 4740) == ([], [])
-    # what the import can fix itself is a warning: one split (ignored), a short run-up (extended or moved)
+    # what the import can fix itself is a warning: one split (ignored)
     errors, warnings = check_marks([*ok[:2], ok[2], *ok[4:]], 4740)
     assert errors == [] and any("one split" in w for w in warnings)
-    errors, warnings = check_marks([_mark("start", "start", s=50), _mark("finish", "finish", s=1000)], 1200)
-    assert errors == [] and any("before the start" in w for w in warnings)
+    # too little road before the start or after the stop: no calls and no build, an error saying what to move
+    errors, _ = check_marks([_mark("start", "start", s=50), _mark("finish", "finish", s=1000)], 1200)
+    assert any("before the start" in e and "move the start" in e for e in errors)
+    errors, _ = check_marks([*ok[:5], _mark("stop", "stop", s=4739)], 4740)
+    assert any("after the stop" in e and "move the stop" in e for e in errors)
     errors, _ = check_marks([*ok, _mark("split", "split", s=4000)], 4740)
     assert any("3 split" in e for e in errors)
     errors, _ = check_marks([*ok, _mark("start2", "start", s=300)], 4740)
