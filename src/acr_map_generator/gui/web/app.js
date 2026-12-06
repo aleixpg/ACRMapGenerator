@@ -1408,6 +1408,12 @@ async function applyLocation() {
 }
 
 function showAll(keepView = false) {
+  if (state.stepNo === STEP.notes) {
+    state.stage = null;
+    markSelected();
+    notes.none(keepView);
+    return;
+  }
   if (state.stepNo === STEP.build) {
     state.stage = null;
     markSelected();

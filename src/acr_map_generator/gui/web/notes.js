@@ -190,11 +190,30 @@ notes.leave = function () {
   $("route-views").hidden = false;
 };
 
-notes.none = function () {
+// no stage chosen (the location): every stage's line, each one a click away, and no calls
+notes.none = function (keepView = true) {
+  if (notes.drive) notes.setDrive(false); // the 3D drive is of one stage
+  notes.view = null;
+  notes.playStop();
+  notes.timelineMark(null);
   notes.layer.clearLayers();
+  $("notes-timeline").hidden = true;
   $("notes-title").textContent = "Pacenotes";
   $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: "Pick a stage in the list or on the map." }));
   $("notes-list").replaceChildren();
+  const shownStages = state.outlines.filter((o) => state.visible.has(o.label) && o.trace && o.trace.length > 1);
+  for (const o of shownStages) {
+    L.polyline(o.trace.map(ll), { color: stageColor(o), weight: 4, opacity: 0.9 })
+      .bindTooltip(`${shown(o)} · ${km(o.length_km)}`, { sticky: true })
+      .on("click", () => notes.select(o))
+      .addTo(notes.layer);
+    L.tooltip({ permanent: true, direction: "center", className: "mark-label" })
+      .setLatLng(ll(o.trace[Math.floor(o.trace.length / 2)]))
+      .setContent(shown(o))
+      .addTo(notes.layer);
+  }
+  const all = shownStages.flatMap((o) => o.trace.map(ll));
+  if (!keepView && all.length > 1) map.fitBounds(L.latLngBounds(all).pad(0.08));
 };
 
 notes.select = async function (o, keepView = false) {

@@ -64,6 +64,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   are no calls and no build without it. Before, it was a warning there (wrongly saying the build moved the start)
   and only Pacenotes failed.
 - Pacenotes clears the calls of the stage shown before when the one chosen has none.
+- Pacenotes: the location (its folder in the list) shows every stage's line, a click on one chooses it; before, the
+  calls of the stage shown last stayed.
 - Settings chooses the **work folder** (by default `%USERPROFILE%\ACR Map Generator`; Linux and macOS: in
   `Documents`); projects are kept in its `Projects` folder, so the work folder can also hold data shared by all
   projects (#64). A projects folder chosen before is read as the work folder. Projects left at the top of the work
