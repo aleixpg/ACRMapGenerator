@@ -677,6 +677,11 @@ class Api:
                 out[st.label] = fetch_view(st.stage_id, line, answers)
             except Exception as e:  # noqa: BLE001 - a stage file that does not load: fetching writes it again
                 out[st.label] = {"state": "update", "missing": [], "todo": [], "error": str(e)}
+                continue
+            if out[st.label]["state"] == "current" and self._route_changed(st.label):
+                # placemarks moved (a start, a surface) with the line still inside the data: the stage file is
+                # written again by Fetch only, and the calls and the build read it
+                out[st.label] = {**out[st.label], "state": "update", "todo": ["route"], "route_changed": True}
         return {"stages": out, "job": self._job.snapshot() if self._job else None}
 
     def warm_satellite(self) -> int:

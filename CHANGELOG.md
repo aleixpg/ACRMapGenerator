@@ -49,6 +49,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Fetch is offered again when only placemarks moved (a start, a surface change) with the line still inside the data:
+  the stage file is written again by Fetch, and the calls and the build read it. Before, the old start stayed in use.
+- Pacenotes says why there are no calls (e.g. too little road before the start) instead of staying at "computing the
+  calls…".
 - Settings chooses the **work folder** (by default `%USERPROFILE%\ACR Map Generator`; Linux and macOS: in
   `Documents`); projects are kept in its `Projects` folder, so the work folder can also hold data shared by all
   projects (#64). A projects folder chosen before is read as the work folder. Projects left at the top of the work

@@ -207,6 +207,8 @@ notes.select = async function (o, keepView = false) {
     v = await api("pacenote_view", o.label);
   } catch (e) {
     reportError(e.message);
+    // said where the calls would be: the panel would otherwise stay at "computing the calls…"
+    if (state.stage === o) $("notes-meta").replaceChildren(el("div", { className: "warning small", textContent: `No calls: ${e.message}` }));
     return;
   }
   if (state.stage !== o || state.stepNo !== STEP.notes) return;
