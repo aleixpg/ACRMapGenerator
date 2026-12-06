@@ -3347,6 +3347,20 @@ function wireProjects() {
     if (!sd.open) sd.showModal();
   };
   $("settings").onclick = () => state.showSettings();
+  // the log, whole, to the clipboard (to paste in an issue); the old way when the page may not use the clipboard API
+  $("log-copy").onclick = async () => {
+    const text = $("log").textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const t = el("textarea", { value: text });
+      document.body.append(t);
+      t.select();
+      document.execCommand("copy");
+      t.remove();
+    }
+    setStatus(`Log copied (${text.split("\n").filter(Boolean).length} lines)`);
+  };
   // the projects in the old folder go with it: move or copy, asked
   const askMove = (a) =>
     new Promise((done) => {

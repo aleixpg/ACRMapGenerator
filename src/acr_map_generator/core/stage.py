@@ -384,7 +384,7 @@ class StageConfig(_Strict):
     notes: str = ""  # free text about the real stage; never used for geometry
     roadside: RoadsideConfig = RoadsideConfig()  # procedural ditches, guardrails and walls (off by default)
     export: ExportConfig = ExportConfig()
-    install: InstallConfig = InstallConfig()  # how 5 · Install builds the mod (the road's look)
+    install: InstallConfig = InstallConfig()  # how 6 · Install builds the mod (the road's look)
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 

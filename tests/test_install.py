@@ -184,6 +184,26 @@ def test_stages_whose_acr_ids_differ_only_in_case_are_refused(builder):
     assert install.clash([("perafort_ss_1", ss_1, "PerafortSs1")], work) is None
 
 
+def test_an_installed_stage_whose_ir_is_gone_stops_the_install_before_the_builds(builder, monkeypatch):
+    monkeypatch.setattr(install, "requirements", lambda: [])
+    monkeypatch.setattr(install, "usmap", lambda game, work: (None, None))
+    monkeypatch.setattr(install, "game_running", lambda: False)
+    work, now = builder / "work", time.time()
+    ss1, ss2 = _ir(builder, "perafort_ss1", now), _ir(builder, "perafort_ss2", now)
+    _installed(builder, "PerafortSS1", ss1, now)
+    _installed(builder, "OldSS8", builder / "moved" / "ss8", now)  # its project moved since
+    assert "OldSS8" in install.lost_ir(work, set())
+    assert install.lost_ir(work, {"oldss8"}) is None  # written again first
+    with pytest.raises(RuntimeError, match="OldSS8.*install it again from its project"):
+        install.install_job([("perafort_ss2", ss2, "PerafortSS2")], {}, log=lambda line: None)
+    with pytest.raises(RuntimeError, match="OldSS8"):
+        install.uninstall_job(["PerafortSS1"], log=lambda line: None)
+    install.uninstall_job(["OldSS8"], log=lambda line: None)  # taking it out is what fixes it
+    (builder / "moved" / "ss8").mkdir(parents=True)
+    (builder / "moved" / "ss8" / "stage.json").write_text("{}", encoding="utf-8")
+    assert install.lost_ir(work, set()) is None
+
+
 def test_a_stage_file_that_does_not_load_is_shown(builder, monkeypatch):
     def broken(stage_id):
         raise ValueError("roadside: Extra inputs are not permitted")
