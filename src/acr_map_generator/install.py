@@ -520,6 +520,30 @@ def _setup() -> tuple[Path, Path, Path | None]:
     return game, work, found
 
 
+def clash(stages: list[tuple[str, Path, str]], work: Path | None = None) -> str | None:
+    """Why these stages (stage id, its Stage IR, its ACR id) cannot be installed as named, None when they can: a spec
+    and a container are named by the ACR id in lowercase, so two stages whose ids differ only in case ("perafort_ss1":
+    PerafortSS1, "perafort_ss_1": PerafortSs1) would take each other's place. Checked among these stages and against
+    the specs there are, whose Stage IR is in another stage's folder (<project>/<stage>/stage_ir/<IR id>/) still
+    there."""
+    seen: dict[str, str] = {}
+    for sid, ir, acr in stages:
+        key = acr.lower()
+        if key in seen:
+            return f"{seen[key]} and {sid} get the same ACR id ({acr.lower()}): rename one of them"
+        seen[key] = sid
+        try:
+            spec = json.loads((specs_dir(work) / f"{key}.json").read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        other = Path(spec.get("IrDir") or ".").resolve().parent.parent
+        if other.is_dir() and other != Path(ir).resolve().parent.parent:
+            return (
+                f"{sid}: its ACR id ({acr.lower()}) is taken by the stage in {other}: rename one, or uninstall that one"
+            )
+    return None
+
+
 def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callable[[str], None]) -> InstallJob:
     """Spec and container of each stage (stage id, its Stage IR, its ACR id), then the install of every spec there is.
     Raises when something it needs is missing."""
@@ -527,6 +551,9 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
     if missing:
         raise RuntimeError(missing)
     game, work, found = _setup()
+    taken = clash(stages, work)
+    if taken:
+        raise RuntimeError(taken)
     steps: list = []
     for i, (sid, ir, acr) in enumerate(stages):
         steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *spec_args(ir, acr, options))))

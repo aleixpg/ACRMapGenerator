@@ -3,6 +3,7 @@ builder or game: the commands run here are Python."""
 
 import json
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -125,6 +126,26 @@ def test_what_is_installed(builder):
     assert got["SS5"]["why"] == ["the sky changed"]
     install.container("PerafortSS1", install.mods_dir(builder / "game")).unlink()  # taken out of ~mods by hand
     assert install.stage_states(stages[:1], "perafort", opts)["SS1"]["state"] == "none"
+
+
+def test_stages_whose_acr_ids_differ_only_in_case_are_refused(builder):
+    work, now = builder / "work", time.time()
+
+    def ir(stage: str) -> Path:  # <project>/<stage>/stage_ir/<IR id>/
+        f = builder / "perafort" / stage / "stage_ir" / "full"
+        f.mkdir(parents=True)
+        (f / "stage.json").write_text("{}", encoding="utf-8")
+        return f
+
+    ss1, ss_1 = ir("ss1"), ir("ss_1")
+    assert install.clash([("perafort_ss1", ss1, "PerafortSS1")], work) is None
+    both = [("perafort_ss1", ss1, "PerafortSS1"), ("perafort_ss_1", ss_1, "PerafortSs1")]
+    assert "perafort_ss1 and perafort_ss_1" in install.clash(both, work)
+    _installed(builder, "PerafortSS1", ss1, now)
+    assert install.clash([("perafort_ss1", ss1, "PerafortSS1")], work) is None  # itself, installed again
+    assert "perafort_ss_1" in install.clash([("perafort_ss_1", ss_1, "PerafortSs1")], work)
+    shutil.rmtree(builder / "perafort" / "ss1")  # the stage installed first is gone from its project: its id is free
+    assert install.clash([("perafort_ss_1", ss_1, "PerafortSs1")], work) is None
 
 
 def test_a_stage_file_that_does_not_load_is_shown(builder, monkeypatch):
