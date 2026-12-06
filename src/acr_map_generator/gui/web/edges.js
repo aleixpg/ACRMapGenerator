@@ -1,15 +1,15 @@
 "use strict";
-// --- the road's edges (Route, W): one line per side, as the last Fetch measured it (blue from the aerial imagery,
-// orange from the terrain) with the stretches drawn by hand in their place (green). Its points drag like the line's:
-// on the measured edge one every EDGE_HANDLE m; dragging one draws a stretch from the point before to the point after
-// (joined to a drawn stretch it meets). On a drawn stretch: its own points, a faint middle point drags in a new one,
-// right-click deletes one (a stretch left with its two ends goes: the measured edge is back). Each change is kept at
-// once (<stage>.edges.geojson); Fetch measures the line with them.
+// --- the road's edges (Route, W): each side one line to edit, as the line in Build (L): points to drag, a faint
+// middle point drags in a new one, right-click deletes one; a smooth curve (build.js curveThrough) through them.
+// A side not drawn yet shows the edge the last Fetch measured (blue from the aerial imagery, orange from the terrain),
+// with points on it taken from it (smoothed, few where it is straight): only a guide to start from. The first change
+// makes the side the line drawn (green), all along: from then on Fetch keeps it as it is. Each change is kept at once
+// (<stage>.edges.geojson, the curve and its points); Fetch measures the stage with it.
 
-const EDGE_STEP = 2; // m between the measured edge's points (process/centreline.STEP)
-const EDGE_HANDLE = 10; // measured points (20 m) between two points to drag
+const EDGE_SMOOTH = 5; // measured points (2 m apart) averaged into the guide, against the noise of the measure
+const EDGE_TOL = 0.4; // m: how far the guide's points may let the measured edge stray
+const EDGE_GAP = 30; // m: longest gap between two points of the guide
 const EDGE_COLOURS = { 0: "#ff9f1c", 1: "#2d9cff", 2: "#3ddc84" }; // the DTM, the imagery, drawn
-const EDGE_WORDS = { 0: "measured in the terrain (DTM)", 1: "seen in the aerial imagery", 2: "drawn by hand" };
 const EDGE_SIDES = ["left", "right"];
 
 const edgeLayer = L.layerGroup().addTo(map);
@@ -17,7 +17,8 @@ const edgeEdit = {
   on: false,
   label: null,
   view: null, // road_edges: {left, right, left_source, right_source, drawn}
-  drawn: [], // [{side, coords: [[lat, lon], ...]}]
+  drawn: [], // [{side, coords: [[lat, lon], ...], vertices: [[lat, lon], ...]}]
+  verts: {}, // side -> [{lat, lon}]: the points to drag
   undoStack: [],
 
   async toggle(on) {
@@ -47,11 +48,12 @@ const edgeEdit = {
       const v = await api("road_edges", o.label);
       if (!this.on || state.stage !== o) return;
       if (this.label !== o.label) this.undoStack = [];
-      Object.assign(this, { label: o.label, view: v, drawn: v.drawn || [] });
+      Object.assign(this, { label: o.label, view: v });
+      this.take(v.drawn || []);
       this.draw();
       setStatus(
         v.built
-          ? `The road's edges of ${shown(o)}: blue seen in the aerial imagery, orange measured in the terrain, green drawn by hand · drag a point to move the edge there · right-click a green point to delete it · Ctrl+Z undo · Fetch measures the line with them · W done`
+          ? `The road's edges of ${shown(o)}: green drawn, else as measured (blue in the aerial imagery, orange in the terrain) · drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · Ctrl+Z undo · Fetch measures the stage with them · W done`
           : `${shown(o)} has no measured edges yet: Fetch it first (W done)`
       );
     } catch (e) {
@@ -59,136 +61,105 @@ const edgeEdit = {
     }
   },
 
-  // the measured point of a side nearest to p ([lat, lon])
-  nearest(side, p) {
-    const pts = this.view[side];
-    const k = Math.cos((p[0] * Math.PI) / 180);
-    let best = 0,
-      bd = Infinity;
-    for (let i = 0; i < pts.length; i++) {
-      const dy = pts[i][0] - p[0],
-        dx = (pts[i][1] - p[1]) * k;
-      const d = dx * dx + dy * dy;
-      if (d < bd) [bd, best] = [d, i];
+  // the lines drawn, and the points of each side: those it was drawn through, else the guide from the measured edge
+  take(drawn) {
+    this.drawn = drawn;
+    this.verts = {};
+    if (!this.view || !this.view.built) return;
+    for (const side of EDGE_SIDES) {
+      const e = this.mine(side);
+      const pts = e ? e.vertices : this.guide(side);
+      this.verts[side] = pts.map(([lat, lon]) => ({ lat, lon }));
     }
-    return best;
   },
 
-  // a side's drawn stretches, in order along the line: {k (in drawn), a, b (the measured points at its ends)}
-  stretches(side) {
-    return this.drawn
-      .map((e, k) => ({ e, k }))
-      .filter(({ e }) => e.side === side)
-      .map(({ e, k }) => {
-        const a = this.nearest(side, e.coords[0]),
-          b = this.nearest(side, e.coords[e.coords.length - 1]);
-        return { k, a: Math.min(a, b), b: Math.max(a, b), reversed: b < a };
-      })
-      .sort((x, y) => x.a - y.a);
+  // the side's line drawn here (with its points); pieces drawn before (no points) show in the measured edge, as the
+  // last Fetch took them, and give way to the side's line at its first change
+  mine(side) {
+    return this.drawn.find((e) => e.side === side && e.vertices);
+  },
+
+  // the measured edge, smoothed (a moving average) and simplified as the line in Build
+  guide(side) {
+    const pts = this.view[side];
+    const h = EDGE_SMOOTH >> 1;
+    const avg = pts.map((_, i) => {
+      const a = Math.max(0, i - h),
+        b = Math.min(pts.length - 1, i + h);
+      let la = 0,
+        lo = 0;
+      for (let j = a; j <= b; j++) [la, lo] = [la + pts[j][0], lo + pts[j][1]];
+      return { lat: la / (b - a + 1), lon: lo / (b - a + 1) };
+    });
+    avg[0] = { lat: pts[0][0], lon: pts[0][1] };
+    avg[avg.length - 1] = { lat: pts.at(-1)[0], lon: pts.at(-1)[1] };
+    return simplify(avg, EDGE_TOL, EDGE_GAP).map((p) => [p.lat, p.lon]);
   },
 
   draw() {
     edgeLayer.clearLayers();
     if (!this.on || !this.view || !this.view.built) return;
     const bounds = map.getBounds().pad(0.3);
-    const vIcon = (drawn) => L.divIcon({ className: "", html: `<div class="vtx edge${drawn ? " drawn" : ""}"></div>`, iconSize: [12, 12], iconAnchor: [6, 6] });
+    const vIcon = L.divIcon({ className: "", html: '<div class="vtx edge"></div>', iconSize: [12, 12], iconAnchor: [6, 6] });
     const mIcon = L.divIcon({ className: "", html: '<div class="mid edge"></div>', iconSize: [10, 10], iconAnchor: [5, 5] });
     for (const side of EDGE_SIDES) {
-      const pts = this.view[side],
-        src = this.view[`${side}_source`];
-      const line = (coords, s) => {
-        const pl = L.polyline(coords, { pane: "lineEdit", color: EDGE_COLOURS[s] || "#999", weight: 3, opacity: 0.95, interactive: false });
-        pl.addTo(edgeLayer);
-        return pl;
-      };
-      // the measured edge from point p to q (inclusive), in runs of one source each, and its points to drag
-      const measured = (p, q) => {
-        if (q < p) return;
-        // the line reaches the point either side, so it meets the drawn stretches without a gap
-        const lo = Math.max(0, p - 1),
-          hi = Math.min(pts.length - 1, q + 1);
-        let a = lo;
-        for (let i = lo + 1; i <= hi + 1; i++) {
-          if (i <= hi && src[i] === src[a]) continue;
-          line(pts.slice(a, Math.min(i + 1, hi + 1)), src[a] === 2 ? 0 : src[a]); // drawn before: shown as measured
+      const verts = this.verts[side];
+      const line = (coords, colour, dash) =>
+        L.polyline(coords, { pane: "lineEdit", color: colour, weight: 3, opacity: 0.95, dashArray: dash, interactive: false }).addTo(edgeLayer);
+      let poly;
+      if (this.mine(side)) poly = line(this.mine(side).coords, EDGE_COLOURS[2]);
+      else {
+        // as measured, in runs of one source each
+        const pts = this.view[side],
+          src = this.view[`${side}_source`];
+        let a = 0;
+        for (let i = 1; i <= pts.length; i++) {
+          if (i < pts.length && src[i] === src[a]) continue;
+          line(pts.slice(a, Math.min(i + 1, pts.length)), EDGE_COLOURS[src[a] === 2 ? 0 : src[a]]);
           a = i;
         }
-        for (let i = Math.ceil(p / EDGE_HANDLE) * EDGE_HANDLE; i <= q; i += EDGE_HANDLE) {
-          if (!bounds.contains(pts[i])) continue;
-          const m = L.marker(pts[i], { icon: vIcon(false), draggable: true, zIndexOffset: 2000, title: `${side} edge, ${EDGE_WORDS[src[i]] || ""}: drag to draw it here` });
-          m.on("dragend", () => this.drawAt(side, i, m.getLatLng()));
-          m.addTo(edgeLayer);
-        }
-      };
-      let at = 0;
-      for (const st of this.stretches(side)) {
-        measured(at, st.a - 1);
-        const e = this.drawn[st.k];
-        const poly = line(e.coords, 2);
-        const moved = (i, q) => e.coords.map((c, j) => (j === i ? [q.lat, q.lng] : c));
-        e.coords.forEach((c, i) => {
-          const m = L.marker(c, { icon: vIcon(true), draggable: true, zIndexOffset: 2100, title: `${side} edge, drawn: drag to move · right-click to delete` });
-          m.on("drag", (ev) => poly.setLatLngs(moved(i, ev.latlng)));
-          m.on("dragend", () => this.change((d) => (d[st.k].coords = moved(i, m.getLatLng()))));
-          m.on("contextmenu", (ev) => {
-            L.DomEvent.preventDefault(ev.originalEvent);
-            this.change((d) => {
-              d[st.k].coords.splice(i, 1);
-              if (d[st.k].coords.length <= 2) d.splice(st.k, 1); // only its ends left: the measured edge is back
-            });
-          });
-          m.addTo(edgeLayer);
-        });
-        for (let i = 0; i + 1 < e.coords.length; i++) {
-          const [a, b] = [e.coords[i], e.coords[i + 1]];
-          const added = (q) => [...e.coords.slice(0, i + 1), [q.lat, q.lng], ...e.coords.slice(i + 1)];
-          const m = L.marker([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], { icon: mIcon, draggable: true, zIndexOffset: 1500, title: "drag to add a point" });
-          m.on("drag", (ev) => poly.setLatLngs(added(ev.latlng)));
-          m.on("dragend", () => this.change((d) => (d[st.k].coords = added(m.getLatLng()))));
-          m.addTo(edgeLayer);
-        }
-        at = Math.max(at, st.b + 1);
+        poly = line(curveThrough(verts), "#ffffff", "4 6"); // the guide: where the points' curve would go
+        poly.setStyle({ weight: 1.5, opacity: 0.8 });
       }
-      measured(at, pts.length - 1);
+      const changed = (change) => {
+        const vs = verts.map((p) => ({ ...p }));
+        change(vs);
+        return vs;
+      };
+      const moveTo = (i, q) => (vs) => Object.assign(vs[i], { lat: q.lat, lon: q.lng });
+      const insertAt = (i, q) => (vs) => vs.splice(i + 1, 0, { lat: q.lat, lon: q.lng });
+      const preview = (vs) => poly.setLatLngs(curveThrough(vs));
+      const near = (p) => bounds.contains([p.lat, p.lon]);
+      verts.forEach((p, i) => {
+        if (!near(p)) return;
+        const v = L.marker([p.lat, p.lon], { icon: vIcon, draggable: true, zIndexOffset: 2000, title: `${side} edge: drag to move · right-click to delete` });
+        v.on("drag", (e) => preview(changed(moveTo(i, e.latlng))));
+        v.on("dragend", () => this.commit(side, changed(moveTo(i, v.getLatLng()))));
+        v.on("contextmenu", (e) => {
+          L.DomEvent.preventDefault(e.originalEvent);
+          if (verts.length > 2) this.commit(side, changed((vs) => vs.splice(i, 1)));
+        });
+        v.addTo(edgeLayer);
+      });
+      for (let i = 0; i + 1 < verts.length; i++) {
+        const a = verts[i],
+          b = verts[i + 1];
+        if (!near(a) && !near(b)) continue;
+        const m = L.marker([(a.lat + b.lat) / 2, (a.lon + b.lon) / 2], { icon: mIcon, draggable: true, zIndexOffset: 1500, title: "drag to add a point" });
+        m.on("drag", (e) => preview(changed(insertAt(i, e.latlng))));
+        m.on("dragend", () => this.commit(side, changed(insertAt(i, m.getLatLng()))));
+        m.addTo(edgeLayer);
+      }
     }
   },
 
-  // a point of the measured edge dragged to q: a stretch from the point before to the point after, through q, joined
-  // with the drawn stretches of that side it meets
-  drawAt(side, i, q) {
-    const pts = this.view[side];
-    const a = Math.max(0, i - EDGE_HANDLE),
-      b = Math.min(pts.length - 1, i + EDGE_HANDLE);
-    this.change((d) => {
-      const meet = this.stretches(side).filter((st) => st.a <= b + 1 && st.b >= a - 1);
-      const lo = Math.min(a, ...meet.map((st) => st.a)),
-        hi = Math.max(b, ...meet.map((st) => st.b));
-      const verts = [{ at: i, c: [q.lat, q.lng] }];
-      for (const st of meet) {
-        const cs = d[st.k].coords;
-        const ordered = st.reversed ? [...cs].reverse() : cs;
-        ordered.forEach((c, j) => {
-          const end = j === 0 || j === ordered.length - 1;
-          const n = this.nearest(side, c);
-          if (end && n !== lo && n !== hi) return; // an end inside the joined stretch: not an end any more
-          verts.push({ at: n + (j === 0 ? -0.1 : j === ordered.length - 1 ? 0.1 : 0), c });
-        });
-      }
-      if (!meet.some((st) => st.a === lo)) verts.push({ at: lo - 0.1, c: pts[lo] });
-      if (!meet.some((st) => st.b === hi)) verts.push({ at: hi + 0.1, c: pts[hi] });
-      verts.sort((x, y) => x.at - y.at);
-      const keep = new Set(meet.map((st) => st.k));
-      const rest = d.filter((_, k) => !keep.has(k));
-      d.splice(0, d.length, ...rest, { side, coords: verts.map((v) => v.c) });
-    });
-  },
-
-  async change(fn) {
-    const before = JSON.parse(JSON.stringify(this.drawn));
-    const d = JSON.parse(JSON.stringify(this.drawn));
-    fn(d);
-    this.undoStack.push(before);
-    await this.save(d);
+  // a side's points changed: the side is the line drawn through them, all along
+  commit(side, vs) {
+    const coords = curveThrough(vs);
+    const d = this.drawn.filter((e) => e.side !== side);
+    d.push({ side, coords, vertices: vs.map((p) => [p.lat, p.lon]) });
+    this.undoStack.push(this.drawn);
+    return this.save(d);
   },
 
   async undo() {
@@ -199,19 +170,15 @@ const edgeEdit = {
   async save(d) {
     const o = state.stage;
     if (!o) return;
-    this.drawn = d;
+    this.take(d);
     this.draw();
     try {
-      const v = await api("set_road_edges", o.label, d);
-      if (state.stage === o && this.on) {
-        this.drawn = v.drawn || [];
-        this.draw();
-      }
-      refreshFetch(); // the line is to be measured again: Fetch says so
+      await api("set_road_edges", o.label, d);
+      refreshFetch(); // the stage is to be measured again: Fetch says so
     } catch (e) {
       reportError(e.message);
     }
   },
 };
-// the points to drag are drawn where the map shows
+// the points are drawn where the map shows
 map.on("moveend", () => edgeEdit.on && edgeEdit.draw());
