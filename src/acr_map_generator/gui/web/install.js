@@ -100,6 +100,7 @@ function renderInstallStages(r) {
       el("td", { textContent: shown(o) }),
       el("td", {}, el("code", { textContent: s.acr_id || "" })),
       el("td", { className: cls, textContent: s.error ? "! stage file" : text, title: s.error || why }),
+      el("td", { className: "muted", textContent: skyText(s.sky), title: skyTitle(s.sky) }),
       el("td", { className: "muted", textContent: s.installed_at ? new Date(s.installed_at * 1000).toLocaleString() : "" })
     );
     tr.dataset.label = o.label;
@@ -108,6 +109,27 @@ function renderInstallStages(r) {
   });
   $("inst-stages").tBodies[0].replaceChildren(...rows);
   markInstallRows();
+}
+
+// The sky the builder gives a stage (install.stage_sky): the sun of its start on a summer day at the game's 15:59
+function utcText(h) {
+  const m = Math.round(Math.abs(h) * 60);
+  return `UTC${h < 0 ? "−" : "+"}${Math.floor(m / 60)}${m % 60 ? ":" + String(m % 60).padStart(2, "0") : ""}`;
+}
+
+function skyText(k) {
+  if (!k) return "host's";
+  const d = new Date(k.date + "T12:00:00Z");
+  return `${utcText(k.utc_offset)} · ${d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" })}`;
+}
+
+function skyTitle(k) {
+  if (!k) return "No start in the Stage IR: the host level's sky (Wales)";
+  const ns = k.lat < 0 ? "S" : "N", ew = k.lon < 0 ? "W" : "E";
+  return (
+    `The sun at the stage's start, ${Math.abs(k.lat).toFixed(2)}°${ns} ${Math.abs(k.lon).toFixed(2)}°${ew}, ` +
+    `on ${k.date} at the game's 15:59 local time (${utcText(k.utc_offset)}: the legal time there, summer time included)`
+  );
 }
 
 function markInstallRows() {

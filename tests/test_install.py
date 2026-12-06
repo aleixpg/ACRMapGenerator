@@ -47,8 +47,11 @@ def test_the_sky_takes_the_legal_time_of_the_place(lat, lon, country, hours):
 def test_the_stage_start_from_its_stage_ir(tmp_path):
     (tmp_path / "stage.json").write_text(json.dumps({"coordinates": {"start_geo": {"lat": 58.1, "lon": 26.7}}}))
     assert install.start_geo(tmp_path) == (58.1, 26.7)
+    sky = install.stage_sky(tmp_path, "EE")  # what the app shows: the place, the date and the legal time
+    assert sky == {"lat": 58.1, "lon": 26.7, "date": "2025-07-15", "utc_offset": 3.0}
     (tmp_path / "stage.json").write_text("{}")
     assert install.start_geo(tmp_path) is None
+    assert install.stage_sky(tmp_path) is None  # the host's sky
 
 
 def test_spec_arguments(tmp_path, monkeypatch):

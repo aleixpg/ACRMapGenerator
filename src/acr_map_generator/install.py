@@ -18,6 +18,7 @@ the game (work/acr/legacy-vanilla); `requirements` checks them, and the app can 
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import os
@@ -131,6 +132,7 @@ def _deg(text: str, width: int) -> float:
     return -v if text[0] == "-" else v
 
 
+@functools.cache
 def _zones() -> list[tuple[str, float, float, str]]:
     """tzdata's zone.tab: (country, lat, lon, zone) of each zone's main place."""
     from importlib.resources import files
@@ -155,8 +157,22 @@ def sky_time_zone(lat: float, lon: float, country: str | None = None) -> float:
     mine = [z for z in zones if z[0] == (country or "").upper()] or zones
     k = math.cos(math.radians(lat))
     zone = min(mine, key=lambda z: (z[1] - lat) ** 2 + ((z[2] - lon) * k) ** 2)[3]
-    month = 7 if lat >= 0 else 1
-    return datetime(2025, month, SKY_DAY, 16, tzinfo=ZoneInfo(zone)).utcoffset().total_seconds() / 3600
+    return datetime(*sky_date(lat), 16, tzinfo=ZoneInfo(zone)).utcoffset().total_seconds() / 3600
+
+
+def sky_date(lat: float) -> tuple[int, int, int]:
+    """The sky's date (year, month, day): a summer day of the hemisphere."""
+    return 2025, (7 if lat >= 0 else 1), SKY_DAY
+
+
+def stage_sky(ir: Path, country: str | None = None) -> dict | None:
+    """The sky the builder gives a stage, for the app to show: its start, the date and the UTC offset; None when the
+    Stage IR has no start (the host's sky)."""
+    geo = start_geo(ir)
+    if geo is None:
+        return None
+    y, m, d = sky_date(geo[0])
+    return {"lat": geo[0], "lon": geo[1], "date": f"{y}-{m:02d}-{d:02d}", "utc_offset": sky_time_zone(*geo, country)}
 
 
 def ir_folder(stage_id: str) -> Path | None:
@@ -340,6 +356,9 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
         row: dict = {"acr_id": acr}
         if error:
             row["error"] = error
+        sky = stage_sky(ir, options.get("country")) if ir is not None else None
+        if sky:
+            row["sky"] = sky
         installed = mods is not None and acr in ids and container(acr, mods).is_file()
         if installed:
             at = container(acr, mods).stat().st_mtime
@@ -593,8 +612,8 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
         raise RuntimeError(taken)
     steps: list = []
     for i, (sid, ir, acr) in enumerate(stages):
-        geo = start_geo(ir)
-        tz = sky_time_zone(*geo, options.get("country")) if geo else None
+        sky = stage_sky(ir, options.get("country"))
+        tz = sky["utc_offset"] if sky else None
         steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *spec_args(ir, acr, options, tz))))
         build = ["-Stages", str(specs_dir(work) / f"{acr.lower()}.json"), "-Prefix", PREFIX, "-SkipRegistry"]
         if i:
