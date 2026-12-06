@@ -463,6 +463,7 @@ notes.draw = function () {
     el("label", { className: "legend-toggle", title: "The calls in words, as the co-driver says them. Off: the pacenote notation (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, > tightens, < opens, @ places, / over); the wiki's Pacenotes page explains it" }, styleBox, el("span", { textContent: "spell out (for newcomers)" }))
   );
   $("legend").hidden = notes.drive;
+  if (state.stage) edgeEdit.showFor(state.stage);
   notes.timeline();
   if (notes.drive && window.viewer3d) window.viewer3d.setNotes(v);
 };

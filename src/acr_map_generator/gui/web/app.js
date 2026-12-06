@@ -2341,6 +2341,7 @@ function drawLegend(p) {
     if (view.sideRoads === false) map.removeLayer(layers.side);
   }
   $("legend").append(el("div", { className: "legend-sep" }), edgesToggle("road edges drawn (W)", EDGE_COLOURS[2]));
+  if (state.stage) edgeEdit.showFor(state.stage); // however the stage was selected (a project opened, a step)
   $("legend").hidden = false;
 }
 
