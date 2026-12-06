@@ -376,8 +376,8 @@ class Cancelled(Exception):
 
 class InstallJob:
     """Runs the builder's steps one after the other in a background thread: (stage, step name, command line or a
-    Python callable). A failed step ends the job. Cancel stops the step running (the install step itself, once
-    started, is let finish: it replaces the files in ~mods)."""
+    Python callable). A failed step ends the job, then on_fail(job) runs (also when cancelled). Cancel stops the step
+    running (the install step itself, once started, is let finish: it replaces the files in ~mods)."""
 
     def __init__(
         self,
@@ -387,12 +387,14 @@ class InstallJob:
         env: dict,
         cwd: Path,
         log: Callable[[str], None] | None = None,
+        on_fail: Callable[[InstallJob], None] | None = None,
     ):
         self.kind = kind  # install, uninstall, check, mappings, extract
         self.plan = steps
         self.env = env
         self.cwd = cwd
         self.log = log or (lambda line: None)
+        self.on_fail = on_fail
         self._lock = threading.Lock()
         self._cancel = threading.Event()
         self._proc: subprocess.Popen | None = None
@@ -508,6 +510,11 @@ class InstallJob:
                         s["status"] = "failed"
             self.log(f"FAILED: {e}")
         finally:
+            if state != "done" and self.on_fail:
+                try:
+                    self.on_fail(self)
+                except Exception as e:  # noqa: BLE001 - the job's own error stays the one shown
+                    self.log(f"after the failure: {e}")
             with self._lock:
                 self.state, self.step = state, None
                 self.finished = time.time()
@@ -545,9 +552,32 @@ def clash(stages: list[tuple[str, Path, str]], work: Path | None = None) -> str 
     return None
 
 
+def keep_specs(specs: dict[str, Path]) -> Callable[[InstallJob], None]:
+    """For a job that did not finish: each stage (stage id: its spec) whose build did not finish gets its spec back
+    as it was before the job (none: none). So a spec stays the one its container was built from: a stage installed
+    before shows as installed from what it was, and the next install takes no spec without its container."""
+    before = {sid: (p.read_bytes() if p.is_file() else None) for sid, p in specs.items()}
+
+    def put_back(job: InstallJob) -> None:
+        built = {s["stage"] for s in job.steps if s["step"] == "build" and s["status"] == "done"}
+        for sid, p in specs.items():
+            if sid in built:
+                continue
+            if before[sid] is None:
+                p.unlink(missing_ok=True)
+            elif not p.is_file() or p.read_bytes() != before[sid]:
+                p.write_bytes(before[sid])
+            else:
+                continue
+            job.log(f"  {sid}: its spec as before the install ({p.name})")
+
+    return put_back
+
+
 def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callable[[str], None]) -> InstallJob:
     """Spec and container of each stage (stage id, its Stage IR, its ACR id), then the install of every spec there is.
-    Raises when something it needs is missing."""
+    A stage whose build does not finish keeps the spec it had (keep_specs). Raises when something it needs is
+    missing."""
     missing = ready(requirements())
     if missing:
         raise RuntimeError(missing)
@@ -563,7 +593,10 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
             build.append("-SkipToolBuild")  # acr-ref and acr-additive: built by the first stage's
         steps.append((sid, "build", pwsh("mods/additive/build.ps1", *build)))
     steps.append((None, "install", pwsh("scripts/install-ir-stages.ps1", "-Prefix", PREFIX)))
-    return InstallJob("install", steps, env=environment(game, work, found), cwd=BUILDER, log=log)
+    specs = {sid: specs_dir(work) / f"{acr.lower()}.json" for sid, _, acr in stages}
+    return InstallJob(
+        "install", steps, env=environment(game, work, found), cwd=BUILDER, log=log, on_fail=keep_specs(specs)
+    )
 
 
 def uninstall_job(acr_ids: list[str], log: Callable[[str], None]) -> InstallJob:
@@ -592,6 +625,8 @@ def uninstall_job(acr_ids: list[str], log: Callable[[str], None]) -> InstallJob:
 
 def check_job(log: Callable[[str], None]) -> InstallJob:
     """install-ir-stages.ps1 -Check: whether the other stage mods the install stacked on changed since (exit code 3)."""
+    if not read_state().get("ids"):
+        raise RuntimeError("nothing installed from the app yet: nothing to check")
     game, work, found = _setup()
     steps = [(None, "check", pwsh("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, "-Check"))]
     return InstallJob("check", steps, env=environment(game, work, found), cwd=BUILDER, log=log)
