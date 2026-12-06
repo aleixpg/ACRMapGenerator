@@ -85,6 +85,14 @@ y counted from the bottom, `nrw` for zooms counted from 5, `wms` with its `layer
 the attribution), run `uv run --with shapely python scripts/make_borders.py` for its border (a state: `region`,
 ISO 3166-2), and add it to the table here.
 
+## Place search
+
+The map's search box (Ctrl+F) looks a name up in OpenStreetMap's
+[Nominatim](https://nominatim.org) (OSM data, ODbL, credited on the map already); a position typed in ("58.03, 26.48")
+is not sent anywhere. As its [usage policy](https://operations.osmfoundation.org/policies/nominatim/) asks: on Enter
+only (no search while typing), one request a second at most, the app's name in the User-Agent, answers cached
+(`gui/places.py`).
+
 ## Prior art
 
 - Assetto Corsa (original): jcrr's Tour de Corse and Muracciole–Vezzani stages (method unknown).

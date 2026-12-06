@@ -579,3 +579,15 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 /* Fetch with something to fetch */
 button.todo { background: #ffb300; border-color: #ffb300; color: #1d1d1d; font-weight: 600; }
 button.todo:hover { background: #ffc233; border-color: #ffc233; }
+/* finding a place (Ctrl+F): over the map, top right, beside the layers button */
+.place-search { position: relative; width: 300px; }
+.place-search input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.35); font: inherit; }
+.place-list { position: absolute; top: 100%; right: 0; left: 0; margin-top: 4px; max-height: 50vh; overflow: auto;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.4); z-index: 1000; }
+.place-list[hidden] { display: none; }
+.place-list > div { padding: 6px 8px; font-size: 12px; }
+.place-list button.place { display: block; width: 100%; text-align: left; border: none; background: none; color: inherit;
+  padding: 6px 8px; border-radius: 4px; font-size: 12px; white-space: normal; }
+.place-list button.place:hover { background: var(--sel); }

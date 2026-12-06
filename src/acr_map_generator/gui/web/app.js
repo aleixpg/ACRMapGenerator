@@ -355,6 +355,82 @@ legendControl.onAdd = () => {
 };
 legendControl.addTo(map);
 
+// --- finding a place (Ctrl+F): a name looked up in OSM's Nominatim on Enter (never while typing: its usage policy),
+// or a position typed in ("58.03, 26.48"); the map goes there, a list when there are several ---
+const placeSearch = {
+  box: null,
+  input: null,
+  list: null,
+  pin: null,
+  async run() {
+    const text = this.input.value.trim();
+    if (!text) return;
+    this.list.replaceChildren(el("div", { className: "muted", textContent: "searching…" }));
+    this.list.hidden = false;
+    let r;
+    try {
+      r = await api("search_place", text);
+    } catch (e) {
+      r = { error: e.message };
+    }
+    if (r.error) return this.list.replaceChildren(el("div", { className: "error", textContent: r.error }));
+    const found = r.places || [];
+    if (!found.length) return this.list.replaceChildren(el("div", { className: "muted", textContent: `Nothing found for "${text}"` }));
+    if (found.length === 1) return this.go(found[0]);
+    this.list.replaceChildren(
+      ...found.map((p) => {
+        const b = el("button", { className: "place", textContent: p.name, title: p.kind || "" });
+        b.onclick = () => this.go(p);
+        return b;
+      })
+    );
+  },
+  go(p) {
+    this.list.hidden = true;
+    if (p.bbox) {
+      const [s, w, n, e] = p.bbox;
+      map.fitBounds([[s, w], [n, e]], { maxZoom: 15 });
+    } else map.setView([p.lat, p.lon], Math.max(map.getZoom(), 14));
+    if (this.pin) map.removeLayer(this.pin);
+    this.pin = L.circleMarker([p.lat, p.lon], { radius: 6, color: "#fff", weight: 2, fillColor: "#e53935", fillOpacity: 1, interactive: false })
+      .bindTooltip(p.name.split(",")[0], { permanent: true, direction: "right", className: "mark-label" })
+      .addTo(map);
+    setTimeout(() => {
+      if (this.pin) map.removeLayer(this.pin);
+      this.pin = null;
+    }, 8000);
+    setStatus(`${p.name}`);
+  },
+  focus() {
+    this.input.focus();
+    this.input.select();
+  },
+};
+const SearchControl = L.Control.extend({
+  options: { position: "topright" },
+  onAdd() {
+    const box = el("div", { className: "place-search" });
+    const input = el("input", { type: "search", placeholder: "Find a place or lat, lon (Ctrl+F)", spellcheck: false });
+    const list = el("div", { className: "place-list" });
+    list.hidden = true;
+    input.onkeydown = (e) => {
+      if (e.key === "Enter") placeSearch.run();
+      else if (e.key === "Escape") {
+        list.hidden = true;
+        input.blur();
+      }
+      e.stopPropagation(); // the map's keys (R, M, E...) are not for this box
+    };
+    input.onsearch = () => !input.value && (list.hidden = true); // the clear (×) button
+    box.append(input, list);
+    L.DomEvent.disableClickPropagation(box);
+    L.DomEvent.disableScrollPropagation(box);
+    Object.assign(placeSearch, { box, input, list });
+    return box;
+  },
+});
+new SearchControl().addTo(map);
+
 // --- compare with the aerial: toggles and keys (R route, M marks, B background, hold Space to peek) ---
 let baseName = "OpenStreetMap";
 map.on("baselayerchange", (e) => (baseName = e.name));
@@ -557,6 +633,11 @@ document.addEventListener("keydown", (e) => {
     }
     if (state.stepNo === STEP.notes) return notes.undoLast();
     undoEdit();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && !$("map").hidden && $("map").style.visibility !== "hidden") {
+    e.preventDefault();
+    placeSearch.focus();
     return;
   }
   if ((e.ctrlKey || e.metaKey) && ["1", "2", "3", "4", "5"].includes(e.key)) {

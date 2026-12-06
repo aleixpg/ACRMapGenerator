@@ -60,8 +60,8 @@ A window instead of the command line (work in progress): `uv run --extra gui acr
 It works on a project, all the stages of a location, in five steps (to try it: the project `examples/la_fauge/`, three
 stages in France, see [examples/](examples/README.md)):
 
-1. **Route.** Make a new project, empty (then right-click the location: New stage, and draw it on the map, clicks
-   joined along the roads) or from a route file (KML, KMZ, GPX, GeoJSON), or open one. Set start, splits, finish, stop, surface changes and
+1. **Route.** Make a new project, empty (then find the place on the map, Ctrl+F, right-click the location: New stage,
+   and draw it on the map, clicks joined along the roads) or from a route file (KML, KMZ, GPX, GeoJSON), or open one. Set start, splits, finish, stop, surface changes and
    side roads over OpenStreetMap or aerial imagery (IGN in France, the country's own in some others, Sentinel-2
    satellite elsewhere). Save (Ctrl+S) writes each stage's route into the project
    (`<stage>/<stage>.route.geojson`) with the pacenotes changed in Pacenotes; a route file a project is made from is
