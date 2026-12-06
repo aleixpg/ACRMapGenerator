@@ -21,6 +21,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `config/sky.toml`: an `estonia` section (South Estonia, a July afternoon).
 - `gen-ir-spec.ps1`: the menu surface (Gravel / Tarmac / Snow) comes from the IR's `location.surface` when the IR gives
   one; otherwise from the longest surface, where cobblestones now count as Tarmac.
 - IR `sources.credit` is appended to the location info-box text.
