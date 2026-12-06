@@ -40,3 +40,18 @@ def test_the_mesh_road_reaches_each_edge(tmp_path):
     north = np.concatenate(north)
     assert 3.0 < north.max() < 4.0  # the left edge 4 m north of the line
     assert -2.0 < north.min() < -1.0  # the right edge 2 m south
+
+
+def test_an_edge_from_the_image_where_it_shows():
+    from acr_map_generator.process.centreline import IMG_CONTRAST, _with_image
+
+    n = 200
+    dtm = np.full(n, 3.5)  # the DTM's edge: a flat field beside the road
+    img = np.full(n, 2.0)  # the gravel ends 2 m from the line
+    contrast = np.where(np.arange(n) < 100, IMG_CONTRAST + 50, 10.0)  # then a grassy track: no clear edge
+    covered = np.zeros(n, bool)
+    w, used = _with_image(dtm, img, contrast, covered)
+    assert used[:90].all() and not used[110:].any()
+    assert abs(w[40] - 2.0) < 0.01 and abs(w[160] - 3.5) < 0.01
+    w, used = _with_image(dtm, img, contrast, np.ones(n, bool))  # under trees the image shows the trees
+    assert not used.any() and abs(w[40] - 3.5) < 0.01

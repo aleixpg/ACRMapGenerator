@@ -400,11 +400,11 @@ STEPS: list[Step] = [
     ),
     Step(
         "centreline",
-        ("terrain", "route", "corridor", "canopy", "pointcloud"),
+        ("terrain", "route", "corridor", "canopy", "pointcloud", "imagery"),
         lambda st: {},
         _centreline,
         _layer("centreline"),
-        code=("process/centreline.py", "core/raster.py"),
+        code=("process/centreline.py", "process/road_image.py", "core/raster.py"),
         doc="the road's centre line (the stage's line): width, profile, LiDAR suggestion",
     ),
     Step(
