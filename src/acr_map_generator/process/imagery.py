@@ -97,6 +97,33 @@ def squares_near(xy: np.ndarray, tier: Tier, band: float) -> set[tuple[int, int]
     return found
 
 
+def fallback(area) -> dict | None:
+    """Where the stage's imagery came from Sentinel-2 because its national provider failed: {"failed": its id,
+    "made": the one used}; else None."""
+    layer = manifest.load(area)["layers"].get("imagery") or {}
+    return {"failed": layer["fallback_from"], "made": layer.get("provider")} if layer.get("fallback_from") else None
+
+
+def answers(provider_id: str, area, timeout: float = 8.0) -> bool:
+    """Whether a national imagery provider's server gives a tile at the area's centre now: one request, no retry
+    (the app asks in the background when a stage that fell back is opened or selected)."""
+    import requests
+
+    from ..gui.satellite import tile_at
+
+    p = registry.get("imagery", provider_id)
+    layer = next((m for m in p.info.map_layers if m.sharpest), None)
+    if layer is None:
+        return False
+    z = min(layer.max_native_zoom, 15)
+    x, y = tile_at(z, (area.west + area.east) / 2, (area.south + area.north) / 2)
+    try:
+        r = requests.get(layer.tile_url(z, x, y), timeout=timeout, headers={"User-Agent": registry.USER_AGENT})
+    except requests.RequestException:
+        return False
+    return r.ok and r.headers.get("content-type", "").startswith("image/") and bool(r.content)
+
+
 def fetch_imagery(stage: Stage) -> Path:
     """The imagery tiles around the stage's line from the provider that serves it. Where a national one fails (its
     server down or refusing), with a warning, from the worldwide one (Sentinel-2) instead: the manifest says which,

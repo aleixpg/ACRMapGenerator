@@ -29,6 +29,12 @@ def bounds(z: int, x: int, y: int) -> tuple[float, float, float, float]:
     return -HALF + x * size, HALF - (y + 1) * size, -HALF + (x + 1) * size, HALF - y * size
 
 
+def tile_at(z: int, lon: float, lat: float) -> tuple[int, int]:
+    """The web map tile (x, y) at a point."""
+    n = 2**z
+    return int((lon + 180) / 360 * n), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
+
+
 def _lonlat(mx: float, my: float) -> tuple[float, float]:
     return math.degrees(mx / 6378137.0), math.degrees(2 * math.atan(math.exp(my / 6378137.0)) - math.pi / 2)
 

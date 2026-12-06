@@ -74,7 +74,11 @@ gets the imagery of the border its area's centre is in; the app lists a country'
 attribution follow it, while the map's centre is inside. Natural Earth's land borders are about 1 km off, so a stage
 on a border may name its provider in its stage file (`[terrain] sources = {imagery = "..."}`, the ids in
 `aerials.py`). Where a national server fails during Fetch, the stage gets Sentinel-2 instead, with a warning; the
-manifest names the source used and `fallback_from` the one that failed.
+manifest names the source used and `fallback_from` the one that failed. The imagery step then stays out of date
+("made from sentinel2: ... did not answer"): `build` and Update try the national server first again, and once it
+gives the imagery the Stage IR is made again with it. The app asks that server for one tile in the background when
+the project opens and when the stage is selected (each server at most every 10 minutes); while it does not answer,
+the imagery is not counted as something to fetch, and once it does, Route's checks say so and Fetch turns orange.
 
 **Adding a country:** check the licence as above, add a row to `AERIALS` (URL template, `scheme`: `xyz`, `tms` for
 y counted from the bottom, `nrw` for zooms counted from 5, `wms` with its `layer`; the last zoom the server has;

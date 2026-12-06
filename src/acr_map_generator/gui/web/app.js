@@ -926,6 +926,7 @@ async function openFile(result, keepView = false) {
   matchAll();
   state.fetch = {};
   refreshFetch();
+  checkImagery(state.outlines.map((o) => o.label));
 }
 
 // every stage matched to OSM roads in the background, one after the other, so the overview shows road shapes
@@ -1160,10 +1161,42 @@ async function loadFetchChecks() {
     drawProfile(v, fetchCursor); // the elevation along it, under the map
     const kids = checkItems(v, false);
     if (lineNow(v)) kids.unshift(el("div", { className: "muted", textContent: "From the line as it was at the last Fetch: Fetch again for the line now." }));
+    const note = imageryNote(o.label);
+    if (note) kids.unshift(note);
     box.replaceChildren(...kids);
   } catch (e) {
     box.replaceChildren(el("div", { className: "error", textContent: e.message }));
   }
+}
+// stages whose imagery came from Sentinel-2 because their country's server failed at Fetch: whether that server
+// answers now (asked in the background when the project opens and when a stage is selected; each server at most
+// every 10 minutes). Where it does, Fetch has the sharper imagery to get: the buttons turn orange.
+async function checkImagery(labels) {
+  if (!labels.length) return;
+  let r;
+  try {
+    r = await api("imagery_check", labels);
+  } catch (e) {
+    return; // a check only: nothing said
+  }
+  const back = Object.entries(r).filter(([, v]) => v.answers);
+  const was = (label) => (state.fetch[label] && state.fetch[label].imagery_fallback) || {};
+  if (!Object.keys(r).length || Object.entries(r).every(([k, v]) => was(k).answers === v.answers)) return;
+  await refreshFetch();
+  if (state.stepNo === STEP.route) loadFetchChecks();
+  if (back.length) {
+    const o = state.outlines.find((x) => x.label === back[0][0]);
+    const f = was(back[0][0]);
+    setStatus(`${f.title || back[0][1].failed} answers again: Fetch ${o ? shown(o) : "the stage"} for its sharper aerial imagery`);
+  }
+}
+// the selected stage's note on its imagery when it came from Sentinel-2 instead of its country's
+function imageryNote(label) {
+  const fb = state.fetch[label] && state.fetch[label].imagery_fallback;
+  if (!fb) return null;
+  const was = `The aerial imagery is Sentinel-2's (10 m): ${fb.title} did not answer at the last Fetch.`;
+  if (fb.answers) return el("div", { className: "notice", textContent: `${was} It answers again: Fetch gets its imagery (${Math.round(fb.res * 100)} cm).` });
+  return el("div", { className: "muted", textContent: `${was} ${fb.answers === false ? "It does not answer now either; the app asks again when the stage is selected." : "Asking whether it answers now…"}` });
 }
 function fetchNeed(label) {
   const f = state.fetch[label];
@@ -1368,6 +1401,7 @@ function showAll(keepView = false) {
 // --- one stage ---
 // keepView: the map stays where it is (a step change), else it shows the stage
 async function selectStage(o, keepView = false) {
+  checkImagery([o.label]);
   if (state.stepNo === STEP.notes) return notes.select(o, keepView);
   if (state.stepNo === STEP.build) {
     state.preview = null;

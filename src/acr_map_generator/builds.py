@@ -1305,10 +1305,14 @@ def _thin(pts: np.ndarray, tol: float) -> np.ndarray:
     return pts[keep]
 
 
-def fetch_view(stage_id: str, line: list[tuple[float, float]]) -> dict:
+def fetch_view(stage_id: str, line: list[tuple[float, float]], answers: dict | None = None) -> dict:
     """What the stage's data covers (the app's Fetch): `state` none (nothing fetched), update (a fetch step out of
     date, or the line now strays more than REACH_M from the line the data was fetched around) or current; `missing`:
-    the stretches of the line ([[lon, lat], ...] each) farther than that from it, so not covered."""
+    the stretches of the line ([[lon, lat], ...] each) farther than that from it, so not covered.
+
+    `imagery_fallback`: where the imagery came from Sentinel-2 because its national server failed ({"failed",
+    "made", "title", "res"}). Fetching it again is something to do only once that server answers again: `answers`
+    (provider id -> True / False, what the app found); not known or False: the imagery is not counted to fetch."""
     from scipy.spatial import cKDTree
 
     from .core import stage as stage_mod
@@ -1357,5 +1361,25 @@ def fetch_view(stage_id: str, line: list[tuple[float, float]]) -> dict:
             missing.append([[round(float(x), 7), round(float(y), 7)] for x, y in zip(lon, lat)])
             a = None
     todo = [k for k, v in rows.items() if v != "ok"]
+    fb = _imagery_fallback_view(st)
+    if fb and "imagery" in todo:
+        fb["answers"] = (answers or {}).get(fb["failed"])
+        if not fb["answers"]:
+            todo.remove("imagery")
     state = "update" if missing or todo else "current"
-    return {"state": state, "missing": missing, "todo": todo, "steps": steps, "have": have}
+    out = {"state": state, "missing": missing, "todo": todo, "steps": steps, "have": have}
+    return {**out, "imagery_fallback": fb} if fb else out
+
+
+def _imagery_fallback_view(st) -> dict | None:
+    from .core import registry
+    from .process.imagery import fallback
+
+    fb = fallback(st.area)
+    if fb is None:
+        return None
+    try:
+        info = registry.get("imagery", fb["failed"]).info
+    except KeyError:
+        return None
+    return {**fb, "title": info.title, "res": info.res}

@@ -37,7 +37,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   stage's country is told the same way (Geneva was France). The map lists a country's backgrounds, and B and the
   attribution follow it, while the map's centre is inside the border.
 - Where a country's imagery server fails during Fetch, the stage gets Sentinel-2 instead, with a warning (the
-  manifest says which source was used and which one failed); was: Fetch stopped.
+  manifest says which source was used and which one failed); was: Fetch stopped. The next build or Update tries
+  that server first again, and the Stage IR is made again once its imagery comes. The app asks the server for one
+  tile in the background when the project opens and when the stage is selected: once it answers, Route's checks
+  say so and Fetch turns orange.
 
 ### Changed
 

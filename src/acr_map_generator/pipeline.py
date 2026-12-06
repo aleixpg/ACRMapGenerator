@@ -237,11 +237,14 @@ def _imagery_params(st: Stage) -> dict:
         res = registry.select("imagery", st.area).info.res
     except LookupError:
         res = 0.0
-    return {
+    out = {
         "tiers": [asdict(t) for t in im.tiers_for(res)],
         "slack": im.FETCH_SLACK,
         "provider": _provider(st, "imagery"),
     }
+    if fb := im.fallback(st.area):  # fetched from Sentinel-2 instead: the steps after it are told apart from the
+        out["fallback_from"] = fb["failed"]  # national imagery's, so they are made again once it comes
+    return out
 
 
 def _provider(st: Stage, kind: str) -> str | None:
@@ -515,6 +518,16 @@ def source_changed(st: Stage, layer: str, kind: str) -> tuple[str, str] | None:
     return (made, now) if made and made != now else None
 
 
+# the imagery step's reason while its national provider's server failed: run again, it is tried first
+FELL_BACK = "made from {made}: {failed} did not answer"
+
+
+def _imagery_fallback(st: Stage) -> dict | None:
+    from .process.imagery import fallback
+
+    return fallback(st.area)
+
+
 def _state(st: Stage, step: Step, recorded: dict, fps: dict) -> tuple[str, str]:
     """('ok' | 'stale' | 'missing', reason)."""
     rec = recorded.get(step.name)
@@ -525,6 +538,8 @@ def _state(st: Stage, step: Step, recorded: dict, fps: dict) -> tuple[str, str]:
         return "missing", "never built" if rec is None else "outputs missing"
     if step.source and (changed := source_changed(st, *step.source)):
         return "stale", f"data source changed: {changed[0]} -> {changed[1]}"
+    if step.name == "imagery" and (fb := _imagery_fallback(st)):
+        return "stale", FELL_BACK.format(**fb)
     if rec.get("fingerprint") != fps[step.name]:
         stale_deps = [d for d in step.deps if d in fps and fps[d] != (recorded.get(d) or {}).get("fingerprint")]
         return "stale", f"inputs changed: {', '.join(stale_deps)}" if stale_deps else "parameters or code changed"
@@ -624,7 +639,8 @@ def build(
         secs = round(time.perf_counter() - t0, 1)
         m = manifest.load(st.area)  # the step itself wrote layers
         m.setdefault("steps", {})[name] = {
-            "fingerprint": fp,
+            # as the step left it: the imagery step's says whether it fell back (_imagery_params)
+            "fingerprint": _fingerprint(st, step, recorded),
             "built_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "seconds": secs,
         }

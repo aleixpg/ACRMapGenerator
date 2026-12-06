@@ -155,3 +155,61 @@ def test_imagery_falls_back_to_sentinel2_with_a_warning(monkeypatch, tmp_path, c
     imagery.fetch_imagery(st)
     assert recorded["p"].info.id == "sentinel2" and recorded["x"]["fallback_from"] == "ch_swissimage"
     assert "WARNING: ch_swissimage failed" in capsys.readouterr().out
+
+
+def _fell_back(st):
+    from acr_map_generator.core import manifest
+
+    m = manifest.load(st.area)
+    m["layers"]["imagery"] = {"provider": "sentinel2", "fallback_from": "ign_bdortho", "file": "imagery/x.json"}
+    manifest.save(st.area, m)
+
+
+def test_imagery_that_fell_back_is_fetched_again_once_its_server_answers(example_location, monkeypatch):
+    import json
+
+    from acr_map_generator import builds, pipeline
+    from acr_map_generator.core import route_store
+    from acr_map_generator.core.stage import load_stage
+
+    folder = example_location("ss1")
+    line = route_store.read_line(folder)
+    st = load_stage("x_t")
+    reach = st.area.data_dir / "reach" / "reach.geojson"
+    reach.parent.mkdir(parents=True, exist_ok=True)
+    reach.write_text(json.dumps({"features": [{"geometry": {"coordinates": [list(p) for p in st.reach]}}]}))
+    plain = pipeline._imagery_params(st)
+    _fell_back(st)
+    # the steps after it are told apart from the national imagery's: made again once that comes
+    assert pipeline._imagery_params(st) == {**plain, "fallback_from": "ign_bdortho"}
+    from dataclasses import replace
+
+    step = replace(pipeline.BY_NAME["imagery"], outputs=lambda s: [reach])
+    recorded = {"imagery": {"fingerprint": "f"}}
+    state, reason = pipeline._state(st, step, recorded, {"imagery": "f"})
+    assert state == "stale" and reason == "made from sentinel2: ign_bdortho did not answer"
+
+    rows = [{"step": n, "state": "stale" if n == "imagery" else "ok"} for n in pipeline.FETCH_STEPS]
+    monkeypatch.setattr(pipeline, "status", lambda s: rows)
+    v = builds.fetch_view("x_t", line)  # not known whether it answers: nothing to fetch for it
+    assert v["state"] == "current" and v["imagery_fallback"]["failed"] == "ign_bdortho"
+    assert v["imagery_fallback"]["answers"] is None and v["imagery_fallback"]["res"] == 0.2
+    assert builds.fetch_view("x_t", line, {"ign_bdortho": False})["state"] == "current"
+    v = builds.fetch_view("x_t", line, {"ign_bdortho": True})  # it answers: Fetch gets its imagery
+    assert v["state"] == "update" and v["todo"] == ["imagery"] and v["imagery_fallback"]["answers"]
+
+
+def test_a_server_is_asked_for_one_tile(monkeypatch):
+    from acr_map_generator.process import imagery
+
+    area = Area("t", "t", 2.4, 46.4, 2.6, 46.6, "EPSG:2154", 1.0)
+    asked = []
+
+    def get(url, timeout, headers):
+        asked.append(url)
+        return _Response(200, b"x")
+
+    monkeypatch.setattr("requests.get", get)
+    assert imagery.answers("ign_bdortho", area) and len(asked) == 1 and "TILEMATRIX=15" in asked[0]
+    monkeypatch.setattr("requests.get", lambda url, timeout, headers: _Response(503, b"", "text/html"))
+    assert not imagery.answers("ign_bdortho", area)
