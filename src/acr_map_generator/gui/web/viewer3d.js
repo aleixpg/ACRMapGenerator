@@ -443,24 +443,35 @@ function placeDriver() {
   if (v3.car) v3.car.visible = false; // the driver's seat: no car to see
   hud();
 }
-// a small car, see-through, the size of a rally hatchback (4.08 x 1.80 x 1.44 m), its nose along +z
+// a small car, see-through: a hot hatch's proportions (4.08 x 1.80 x 1.44 m, wheelbase 2.58 m), not any maker's
+// design: its side drawn (length along x, height y) and drawn out to its width; the nose along +z
 function makeCar() {
   const g = new THREE.Group();
-  const mat = new THREE.MeshLambertMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.55, depthWrite: false });
-  const dark = new THREE.MeshLambertMaterial({ color: 0x222222, transparent: true, opacity: 0.7, depthWrite: false });
-  const box = (w, h, l, y, z, m = mat) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), m);
-    b.position.set(0, y, z);
-    g.add(b);
+  const paint = new THREE.MeshLambertMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.6, depthWrite: false });
+  const glass = new THREE.MeshLambertMaterial({ color: 0x1b2a38, transparent: true, opacity: 0.65, depthWrite: false });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8, depthWrite: false });
+  const side = (pts, width, mat, bevel = 0.06) => {
+    const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: width - 2 * bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2 });
+    geo.translate(0, 0, -(width - 2 * bevel) / 2);
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.y = -Math.PI / 2; // its length (x) along +z
+    g.add(m);
   };
-  box(1.8, 0.62, 4.08, 0.62, 0); // the body
-  box(1.56, 0.5, 2.2, 1.18, -0.35); // the cabin, set back
-  box(1.5, 0.42, 0.06, 1.15, 0.77, dark); // the windscreen
-  for (const x of [-0.78, 0.78])
-    for (const z of [-1.28, 1.28]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.24, 16), dark);
+  // the body to the belt line: the rear bumper, the belt rising a little, the bonnet sloping to the nose
+  side([[-2.0, 0.24], [-2.02, 0.62], [-1.98, 0.96], [0.95, 1.0], [1.75, 0.86], [2.0, 0.7], [2.0, 0.34], [1.85, 0.24]], 1.8, paint);
+  // the glasshouse, narrower: the steep hatch, the roof, the raked windscreen
+  side([[-1.95, 0.98], [-1.66, 1.38], [-1.5, 1.44], [0.12, 1.44], [0.95, 1.0]], 1.5, glass, 0.08);
+  // a roof spoiler over the hatch
+  const sp = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.06, 0.34), paint);
+  sp.position.set(0, 1.46, -1.72);
+  sp.rotation.x = -0.12;
+  g.add(sp);
+  for (const x of [-0.8, 0.8])
+    for (const z of [-1.29, 1.29]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 20), dark);
       w.rotation.z = Math.PI / 2;
-      w.position.set(x, 0.33, z);
+      w.position.set(x, 0.32, z);
       g.add(w);
     }
   g.renderOrder = 10;
