@@ -98,12 +98,29 @@ def squares_near(xy: np.ndarray, tier: Tier, band: float) -> set[tuple[int, int]
 
 
 def fetch_imagery(stage: Stage) -> Path:
+    """The imagery tiles around the stage's line from the provider that serves it. Where a national one fails (its
+    server down or refusing), with a warning, from the worldwide one (Sentinel-2) instead: the manifest says which,
+    and `fallback_from` names the one that failed (fetch the step again for its sharper imagery)."""
     area = stage.area
     route = manifest.layer_path(area, "reach")
     if route is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
     xy = np.array(json.loads(route.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
     provider = registry.select("imagery", area)
+    try:
+        return _fetch_from(area, xy, provider)
+    except Exception as e:
+        fallback = next((p for p in registry.providers("imagery") if p.info.envelope is None and p.covers(area)), None)
+        if provider.info.envelope is None or fallback is None:
+            raise
+        print(
+            f"  imagery: WARNING: {provider.info.id} failed ({e}); fetching {fallback.info.id} instead "
+            f"(coarser). Fetch the imagery again later for {provider.info.id}'s."
+        )
+        return _fetch_from(area, xy, fallback, fallback_from=provider.info.id)
+
+
+def _fetch_from(area, xy: np.ndarray, provider, fallback_from: str | None = None) -> Path:
     out_dir = area.kind_dir("imagery") / provider.info.id
     out_dir.mkdir(parents=True, exist_ok=True)
     tiers = tiers_for(provider.info.res)
@@ -125,5 +142,8 @@ def fetch_imagery(stage: Stage) -> Path:
             print(f"    {k}/{len(todo)}")
     path = out_dir / "index.json"
     path.write_text(json.dumps(index, indent=1), encoding="utf-8")
-    manifest.record(area, provider, path, extra={"tiers": {t.name: {"res_m": t.res, "band_m": t.band} for t in tiers}})
+    extra = {"tiers": {t.name: {"res_m": t.res, "band_m": t.band} for t in tiers}}
+    if fallback_from:
+        extra["fallback_from"] = fallback_from
+    manifest.record(area, provider, path, extra=extra)
     return path

@@ -44,7 +44,7 @@ def _scenes(z: int, x: int, y: int) -> tuple[dict, ...]:
 
 
 def _aerials_over(z: int, x: int, y: int) -> list[str]:
-    """The tile URL templates of the countries' sharpest aerial imagery whose area overlaps the tile."""
+    """The URLs of this tile in the countries' sharpest aerial imagery whose area overlaps it."""
     from ..core import registry
 
     minx, miny, maxx, maxy = bounds(z, x, y)
@@ -53,7 +53,7 @@ def _aerials_over(z: int, x: int, y: int) -> list[str]:
     for info, layer in registry.map_layers():
         ew, es, ee, en = info.envelope
         if layer.sharpest and w <= ee and ew <= e and s <= en and es <= n:
-            found.append(layer.url)
+            found.append(layer.tile_url(z, x, y))
     return found
 
 
@@ -61,7 +61,7 @@ def _national_has(z: int, x: int, y: int) -> bool:
     """Whether a country's sharpest aerial imagery has this tile (asked only where one's area overlaps it)."""
     for url in _aerials_over(z, x, y):
         try:
-            r = requests.get(url.format(z=z, x=x, y=y), timeout=10)
+            r = requests.get(url, timeout=10)
         except requests.RequestException:
             continue
         if r.ok and r.headers.get("content-type", "").startswith("image/"):
