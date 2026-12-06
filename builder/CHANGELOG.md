@@ -9,6 +9,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The ground checks of `stage-build` (raycasts at the gates and every metre along the centreline) no longer
+  report a missing ground where a point falls on the edge two triangles share: float32 rounding put such a point
+  just outside both (a slack of 1e-4 in the barycentric test). A 0.5 m LiDAR terrain mesh puts many points on edges.
 - `acr-ref export --out` streams the JSON to the file, so a large package (Sweden Vargåsen's baked collision,
   1.4 GB of JSON) no longer runs out of memory.
 
