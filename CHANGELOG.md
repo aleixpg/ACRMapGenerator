@@ -58,6 +58,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Pacenotes says why there are no calls (e.g. too little road before the start) instead of staying at "computing the
   calls…".
 - Editing the placemarks (E) shows them when they were hidden (M): before, they were edited unseen.
+- A placemark put or moved more than 200 m from the selected stage's line is asked about first: it is likely meant
+  for another stage (a start and surfaces put near a new stage had gone into another one).
 - Settings chooses the **work folder** (by default `%USERPROFILE%\ACR Map Generator`; Linux and macOS: in
   `Documents`); projects are kept in its `Projects` folder, so the work folder can also hold data shared by all
   projects (#64). A projects folder chosen before is read as the work folder. Projects left at the top of the work

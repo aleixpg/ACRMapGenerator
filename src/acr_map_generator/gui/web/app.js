@@ -2378,11 +2378,31 @@ function markName(word) {
   return o.in_folder ? word : `${o.code} ${word}`;
 }
 
+const FAR_MARK_M = 200; // a placemark this far from its stage's line (a start before it: the run-up is ~100 m)
+// metres from a placemark to the stage's line (as drawn), along the ground
+function metresFromLine(o, m) {
+  const R = 6371008.8,
+    k = Math.PI / 180,
+    cos = Math.cos(m.lat * k);
+  const xy = (lat, lon) => L.point((lon - m.lon) * k * R * cos, (lat - m.lat) * k * R);
+  const pts = o.trace.map(([lon, lat]) => xy(lat, lon));
+  if (pts.length === 1) return pts[0].distanceTo(L.point(0, 0));
+  let d = Infinity;
+  for (let i = 1; i < pts.length; i++) d = Math.min(d, L.LineUtil.pointToSegmentDistance(L.point(0, 0), pts[i - 1], pts[i]));
+  return d;
+}
+
 async function editMarks(change) {
   const o = state.stage;
   const before = o.marks.map((m) => ({ name: m.name, lat: m.lat, lon: m.lon }));
   const ms = before.map((m) => ({ ...m }));
   change(ms);
+  // a placemark put or moved far from the stage's line is likely meant for another stage: asked first
+  const moved = ms.filter((m) => !before.some((b) => b.lat === m.lat && b.lon === m.lon));
+  const far = moved.filter((m) => metresFromLine(o, m) > FAR_MARK_M);
+  if (far.length && !confirm(`${far.map((m) => m.name).join(", ")}: ${Math.round(metresFromLine(o, far[0]))} m from ${shown(o)}'s line.
+
+Placemarks belong to the stage selected (${shown(o)}). Put it there anyway?`)) return;
   pushUndo(o, { marks: before });
   await commitMarks(o, ms);
 }
