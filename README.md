@@ -51,8 +51,8 @@ uv run acr-map-generator build rally_ss1          # download data and run every 
 uv run acr-map-generator status rally_ss1         # what is built, what is out of date
 ```
 
-Your stages live in projects, one folder per location, in the projects folder (by default `ACR Map Generator` in
-your user folder; outside the source tree, so they stay yours): [docs/projects.md](docs/projects.md).
+Your stages live in projects, one folder per location, in the projects folder (by default `ACR Map Generator\Projects`
+in your user folder; outside the source tree, so they stay yours): [docs/projects.md](docs/projects.md).
 
 ### The app
 

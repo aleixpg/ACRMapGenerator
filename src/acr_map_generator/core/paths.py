@@ -1,8 +1,10 @@
 """Where the app keeps things.
 
-- Projects: the user's work, one folder per location (core/stage.py). By default in the projects folder
-  (Windows: %USERPROFILE%\\ACR Map Generator, outside the folders OneDrive syncs by default; Linux and macOS:
-  ~/Documents/ACR Map Generator); projects opened from elsewhere are remembered in the settings.
+- The work folder: the user's things. By default the app's folder (Windows: %USERPROFILE%\\ACR Map Generator,
+  outside the folders OneDrive syncs by default; Linux and macOS: ~/Documents/ACR Map Generator); Settings changes
+  it. Projects, the user's work, one folder per location (core/stage.py), are in its Projects/; projects opened
+  from elsewhere are remembered in the settings. Before 0.5.0 projects went in the work folder itself (see
+  work_dir).
 - App data, per machine: the co-driver's recordings and voices, local menu images, the settings
   (Windows %LOCALAPPDATA%\\ACRMapGenerator, Linux ~/.local/share/ACRMapGenerator, macOS ~/Library/Application Support).
 - Cache, per machine: the window's browser data, areas that are not stages, lock files.
@@ -54,16 +56,29 @@ def save_settings(settings: dict) -> None:
     write_atomic(settings_path(), json.dumps(settings, indent=2, ensure_ascii=False))
 
 
-def default_projects_dir() -> Path:
+def app_folder() -> Path:
+    """The app's folder for the user's things: Projects/ (and, later, data shared by all projects)."""
     if sys.platform == "win32":
         return Path.home() / APP_NAME
     return platformdirs.user_documents_path() / APP_NAME
 
 
+def default_work_dir() -> Path:
+    return app_folder()
+
+
+def work_dir() -> Path:
+    """The work folder: the settings' "work_dir", else the app's folder. Before 0.5.0 the setting was "projects_dir",
+    the folder the projects were in: it is read as the work folder (its projects are then offered a move into
+    Projects/: gui/api.py, old_projects)."""
+    s = load_settings()
+    chosen = s.get("work_dir") or s.get("projects_dir")
+    return Path(chosen) if chosen else default_work_dir()
+
+
 def projects_dir() -> Path:
-    """The folder new projects go in: the settings' "projects_dir", else the default."""
-    chosen = load_settings().get("projects_dir")
-    return Path(chosen) if chosen else default_projects_dir()
+    """The folder new projects go in, and whose projects are listed: Projects/ in the work folder."""
+    return work_dir() / "Projects"
 
 
 def remembered_projects() -> list[Path]:

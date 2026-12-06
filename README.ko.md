@@ -50,7 +50,7 @@ uv run acr-map-generator build rally_ss1          # 데이터를 받고 모든 �
 uv run acr-map-generator status rally_ss1         # 무엇이 만들어졌고 무엇이 오래됐는지
 ```
 
-내 스테이지는 프로젝트 폴더(기본: 내 사용자 폴더의 `ACR Map Generator`)에 로케이션마다 프로젝트 하나로 둡니다.
+내 스테이지는 프로젝트 폴더(기본: 내 사용자 폴더의 `ACR Map Generator\Projects`)에 로케이션마다 프로젝트 하나로 둡니다.
 소스 폴더 밖이라 내 것으로 남습니다: [docs/projects.md](docs/projects.md).
 
 ### 앱

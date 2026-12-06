@@ -28,44 +28,51 @@ everything the app fetches and builds from it, is in that folder.
   **What the app makes** is large and can always be made again: the data fetched (a cache) and the Stage IRs (the
   results).
 
-## The projects folder
+## The work folder
 
-Projects are kept in the projects folder: by default `ACR Map Generator` in your user folder on Windows
+The app keeps your things in the work folder: by default `ACR Map Generator` in your user folder on Windows
 (`%USERPROFILE%\ACR Map Generator`, outside the folders OneDrive syncs by default) and in `Documents` on Linux and
-macOS. The app's **Settings** shows it and changes it. When the old folder has projects, the app asks whether to
-**move** them to the new one or **copy** them (all of each project, builds included); nothing is changed when that
-fails half-way. The command line reads the same setting.
+macOS. Projects are kept in its `Projects` folder (the projects folder); it will also hold data shared by all
+projects. The app's **Settings** shows the work folder and changes it; **Open** starts in the projects folder.
+When the old work folder has projects, the app asks whether to **move** them to the new one's `Projects` or **copy**
+them (all of each project, builds included); nothing is changed when that fails half-way. The command line reads the
+same setting.
 
 A project opened from another folder works where it is, and the app remembers it.
+
+**From 0.5.0:** projects used to go in the work folder itself, and Settings chose that folder (the projects folder).
+A folder chosen before is now the work folder. Projects still at its top are listed as before, and the app asks once,
+when it opens, whether to move them into its `Projects`.
 
 ## Layout
 
 ```
-ACR Map Generator/              the projects folder
-  la_fauge/                     a project (folder name = location id)
-    la_fauge.acrmg                the project file: [location] id, menu name, country; [author]; app_version
-    logo.png, tile.png            the location's menu images (optional, docs/menu-images.md)
-    .manifest.json                what was downloaded for the project, from where and when (hidden)
-    _draw/                        roads for drawing on the map (a cache)
-    ss1/                          a stage: stage id la_fauge_ss1
-      ss1.route.geojson             its route: the line, its marks, its side roads (see Route files below)
-      ss1.toml                      the stage file: timing, surfaces, side roads, settings (docs/stage-format.md)
-      ss1.art.png                   its menu art (optional)
-      ss1.pacenotes.json            its pacenotes changed by hand
-      ss1.pacenotes.fast.json       a named version of them
-      build/                        the cache: what Fetch and Build download and compute
-        manifest.json                 each step's fingerprint, licences and attribution (what is out of date)
-        terrain/ terrain_fine/        LiDAR terrain: the stage area, and 0.5 m along the line ("corridor")
-        terrain_vista/                25 m terrain ~5 km around (the distant scenery)
-        roads/ route/ reach/          OSM roads; the line as the build reads it; the line the data was fetched around
-        side_candidates/ junctions/   side roads: those that may be kept, those kept
-        canopy/ pointcloud/ imagery/  canopy height, LiDAR ground intensity (pointcloud/cache/: its chunks), aerial imagery
-        centreline/                   the centre line measured on the data: width, profile, the LiDAR suggestion
-        surface/ package/             Build: the road surface as an area; the stage package (optional)
-        viewer/ import/               pictures for the app's map
-      stage_ir/<IR id>/             the results: the Stage IR the builder reads (docs/stage-ir.md)
-    ss2/
-    ...
+ACR Map Generator/              the work folder
+  Projects/                     the projects folder
+    la_fauge/                     a project (folder name = location id)
+      la_fauge.acrmg                the project file: [location] id, menu name, country; [author]; app_version
+      logo.png, tile.png            the location's menu images (optional, docs/menu-images.md)
+      .manifest.json                what was downloaded for the project, from where and when (hidden)
+      _draw/                        roads for drawing on the map (a cache)
+      ss1/                          a stage: stage id la_fauge_ss1
+        ss1.route.geojson             its route: the line, its marks, its side roads (see Route files below)
+        ss1.toml                      the stage file: timing, surfaces, side roads, settings (docs/stage-format.md)
+        ss1.art.png                   its menu art (optional)
+        ss1.pacenotes.json            its pacenotes changed by hand
+        ss1.pacenotes.fast.json       a named version of them
+        build/                        the cache: what Fetch and Build download and compute
+          manifest.json                 each step's fingerprint, licences and attribution (what is out of date)
+          terrain/ terrain_fine/        LiDAR terrain: the stage area, and 0.5 m along the line ("corridor")
+          terrain_vista/                25 m terrain ~5 km around (the distant scenery)
+          roads/ route/ reach/          OSM roads; the line as the build reads it; the line the data was fetched around
+          side_candidates/ junctions/   side roads: those that may be kept, those kept
+          canopy/ pointcloud/ imagery/  canopy height, LiDAR ground intensity (pointcloud/cache/: its chunks), aerial imagery
+          centreline/                   the centre line measured on the data: width, profile, the LiDAR suggestion
+          surface/ package/             Build: the road surface as an area; the stage package (optional)
+          viewer/ import/               pictures for the app's map
+        stage_ir/<IR id>/             the results: the Stage IR the builder reads (docs/stage-ir.md)
+      ss2/
+      ...
 ```
 
 `terrain/` to `centreline/` are what **Fetch** makes; `surface/`, `package/` and `stage_ir/` what **Build** makes.

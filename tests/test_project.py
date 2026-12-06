@@ -303,31 +303,31 @@ def _with_build(p):
     return p
 
 
-def test_a_new_projects_folder_asks_then_moves_the_projects(tmp_path):
+def test_a_new_work_folder_asks_then_moves_the_projects_into_its_projects_folder(tmp_path):
     from acr_map_generator.gui.api import Api
 
     old = _with_build(make_project(tmp_path / "projects" / "x"))
     usb = make_project(tmp_path / "usb" / "u")
     paths.remember_project(usb)
     api = Api()
-    r = api.set_projects_dir(str(tmp_path / "new"))
+    r = api.set_work_dir(str(tmp_path / "new"))
     assert r["ask"]["projects"] == ["x"] and r["ask"]["bytes"] >= 1000  # the remembered one elsewhere is not asked
     assert stage_mod.PROJECTS_DIR == tmp_path / "projects" and old.is_dir()  # nothing changed yet
     paths.mark_opened(old, 5_000)
-    r = api.set_projects_dir(str(tmp_path / "new"), "move")
-    new = tmp_path / "new" / "x"
+    r = api.set_work_dir(str(tmp_path / "new"), "move")
+    new = tmp_path / "new" / "Projects" / "x"
     assert r["moved"] == ["x"] and not old.exists() and (new / "s" / "build" / "terrain" / "t.tif").is_file()
     assert stage_mod.project_dirs() == [new, usb] and paths.opened_at(new) == 5_000
-    assert api.set_projects_dir(None)["ask"]["projects"] == ["x"]  # back to the default: asked again
+    assert api.set_work_dir(None)["ask"]["projects"] == ["x"]  # back to the default: asked again
 
 
 def test_a_copy_leaves_the_old_folder_as_it_was(tmp_path):
     from acr_map_generator.gui.api import Api
 
     old = _with_build(make_project(tmp_path / "projects" / "x"))
-    r = Api().set_projects_dir(str(tmp_path / "new"), "copy")
+    r = Api().set_work_dir(str(tmp_path / "new"), "copy")
     assert r["moved"] == ["x"] and (old / "s" / "build" / "terrain" / "t.tif").is_file()
-    assert stage_mod.project_dirs() == [tmp_path / "new" / "x"]  # only the copies are listed
+    assert stage_mod.project_dirs() == [tmp_path / "new" / "Projects" / "x"]  # only the copies are listed
 
 
 def test_a_failed_copy_changes_nothing(tmp_path, monkeypatch):
@@ -345,20 +345,20 @@ def test_a_failed_copy_changes_nothing(tmp_path, monkeypatch):
 
     monkeypatch.setattr(relocate, "_copy", failing)
     monkeypatch.setattr(relocate, "same_drive", lambda x, y: False)  # copied, as to another drive
-    assert "disk full" in Api().set_projects_dir(str(tmp_path / "new"), "move")["error"]
+    assert "disk full" in Api().set_work_dir(str(tmp_path / "new"), "move")["error"]
     assert a.is_dir() and b.is_dir() and stage_mod.PROJECTS_DIR == tmp_path / "projects"
-    assert list((tmp_path / "new").iterdir()) == []  # nothing half-made left
+    assert list((tmp_path / "new" / "Projects").iterdir()) == []  # nothing half-made left
 
 
 def test_a_name_taken_in_the_new_folder_stays(tmp_path):
     from acr_map_generator.gui.api import Api
 
     old = make_project(tmp_path / "projects" / "x")
-    make_project(tmp_path / "new" / "x")
-    r = Api().set_projects_dir(str(tmp_path / "new"), "move")
+    make_project(tmp_path / "new" / "Projects" / "x")
+    r = Api().set_work_dir(str(tmp_path / "new"), "move")
     assert r["moved"] == [] and "there already" in r["notes"][0] and old.is_dir()
     # listed: the new folder's x (one name, one project); the old one is left where it is, as the note says
-    assert stage_mod.project_dirs() == [tmp_path / "new" / "x"]
+    assert stage_mod.project_dirs() == [tmp_path / "new" / "Projects" / "x"]
 
 
 def test_the_download_record_is_hidden(tmp_path):
@@ -392,3 +392,49 @@ def test_a_project_folder_copied_by_hand_is_its_own(tmp_path):
     raw = tomllib.loads((copy / "la_fauge_test.acrmg").read_text(encoding="utf-8"))
     assert raw["location"]["id"] == "la_fauge_test"
     assert (projects / "la_fauge" / "la_fauge.acrmg").read_text(encoding="utf-8") == before
+
+
+def _old_layout(tmp_path, monkeypatch):
+    """The app's folder as before 0.5.0: projects at its top, the default projects folder (Projects/) in use."""
+    monkeypatch.setattr(paths, "app_folder", lambda: tmp_path / "app")
+    monkeypatch.setattr(stage_mod, "PROJECTS_DIR", paths.projects_dir())
+    return make_project(tmp_path / "app" / "a"), make_project(tmp_path / "app" / "Projects" / "b")
+
+
+def test_projects_left_where_they_went_before_0_5_are_listed_and_moving_them_is_asked_once(tmp_path, monkeypatch):
+    from acr_map_generator.gui.api import Api
+
+    old, new = _old_layout(tmp_path, monkeypatch)
+    (tmp_path / "app" / "not a project").mkdir()
+    assert stage_mod.project_dirs() == [new, old]
+    api = Api(str(old / "a.acrmg"))
+    assert api.old_projects()["projects"] == ["a"]
+    r = api.move_old_projects(True)
+    moved = tmp_path / "app" / "Projects" / "a"
+    assert r["moved"] == ["a"] and not old.exists() and stage_mod.is_project(moved)
+    assert r["initial_file"] == str(moved / "a.acrmg")  # the file given on the command line follows
+    assert stage_mod.project_dirs() == [moved, new] and api.old_projects() is None
+
+
+def test_old_projects_left_where_they_are_stay_listed_and_are_not_asked_about_again(tmp_path, monkeypatch):
+    from acr_map_generator.gui.api import Api
+
+    old, new = _old_layout(tmp_path, monkeypatch)
+    api = Api()
+    assert api.move_old_projects(False)["moved"] == [] and old.is_dir()
+    assert api.old_projects() is None and stage_mod.project_dirs() == [new, old]
+
+
+def test_the_projects_folder_before_0_5_is_read_as_the_work_folder(tmp_path):
+    paths.save_settings({"projects_dir": str(tmp_path / "mine")})
+    assert paths.work_dir() == tmp_path / "mine" and paths.projects_dir() == tmp_path / "mine" / "Projects"
+
+
+def test_a_new_work_folder_takes_the_old_projects_too(tmp_path, monkeypatch):
+    from acr_map_generator.gui.api import Api
+
+    old, new = _old_layout(tmp_path, monkeypatch)
+    r = Api().set_work_dir(str(tmp_path / "d"), "move")
+    assert sorted(r["moved"]) == ["a", "b"] and r["work_dir"] == str(tmp_path / "d")
+    assert stage_mod.project_dirs() == [tmp_path / "d" / "Projects" / "a", tmp_path / "d" / "Projects" / "b"]
+    assert paths.load_settings()["work_dir"] == str(tmp_path / "d")
