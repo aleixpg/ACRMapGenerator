@@ -1,4 +1,4 @@
-// 5 · Install: each stage's ACR mod built from its Stage IR with the bundled builder and installed in the game, next
+// 6 · Install: each stage's ACR mod built from its Stage IR with the bundled builder and installed in the game, next
 // to the other stage mods (install.py). The page shows what the builder needs and, per stage, whether it is
 // installed; the builder runs in the background (install_status), its output in the log.
 "use strict";
@@ -13,7 +13,7 @@ const INST_STATES = {
   installed: ["✓ installed", "inst-ok", "Installed from the Stage IR as it is"],
   outdated: ["● out of date", "inst-old", "Installed, but"],
   none: ["○ not installed", "", "Not in the game"],
-  no_ir: ["no Stage IR yet", "muted", "4 · Build makes it"],
+  no_ir: ["no Stage IR yet", "muted", "5 · Build makes it"],
 };
 const INST_WORDS = {
   install: ["Installing", "Installed", "Install failed", "Install stopped"],

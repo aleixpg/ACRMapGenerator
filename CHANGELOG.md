@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **5 · Install** in the app: Install stage / Install all build each stage's ACR mod from its Stage IR with the
+- **6 · Install** in the app: Install stage / Install all build each stage's ACR mod from its Stage IR with the
   bundled builder (`gen-ir-spec.ps1`, `mods/additive/build.ps1`, `install-ir-stages.ps1`, in the background with
   their output in the log) and install it in the game's `~mods` next to the other stage mods; Uninstall stage /
   Uninstall all take stages out again, Check tells whether other stage mods changed since. Each stage shows not
@@ -50,6 +50,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   that is as fine as the grid asked for. The ground under the trees, not their tops. CC BY 4.0. Its border
   (ES-CT) is Natural Earth's four Catalan provinces joined: scripts/make_borders.py joins the states of a region
   Natural Earth draws as several.
+- Roadside furniture (prototype, off unless the stage file has `[roadside] enabled = true`): ditches, guardrails and
+  retaining walls placed by rules from the terrain model beside the road. A cut gets a ditch carved into the verge,
+  a drop or a bridge a steel guardrail on a level shoulder, a steep cut a stone wall; side-road mouths are left open.
+  The ditches are shallow (about 20 cm) and rounded, leave the road on a gentle curve, wander in depth and width
+  along the road and fade in and out at their ends. A wall's top is one even line along it (no steps from piece to
+  piece), at least 60 cm above the road also where its foot is lower. The guardrails' ends slope down into the
+  ground, and the builder draws them with the game's own guardrail mesh and material. The guardrails and walls go
+  in the stage IR's `objects` with box colliders. `roadside.geojson` beside the IR shows what was placed. Plausible,
+  not surveyed; in towns the rules can still place a ditch or a wall where there is a pavement.
+- Tarmac stages are drawn with Monte Carlo's asphalt (cracks, tyre marks; a neutral grey like the asphalt in the
+  Catalan orthophotos) instead of the flatter Alsace asphalt.
+- The Terrain step on the map: Generate places a stage's guardrails, ditches and walls by the rules and writes
+  where they go into the stage file (`[roadside] runs`: kind, side, ends as lon/lat on the road); they show beside
+  the road, an end dragged along it moves one, Add puts a new one (two clicks), right-click removes one, Ctrl+Z
+  undoes. The build puts them exactly there (a ditch's depth and a wall's height still from the terrain); without
+  `runs` it places them by the rules as before. Under them the map, the LiDAR terrain shaded (the cuts, banks and
+  drops they go by) or the last build in 3D; Build's panel says what goes beside the road, with a way back to Terrain.
+- The app's new Terrain step (4; Build is now 5, Install 6, Ctrl+1–6): per stage the road's game material, among those of its surface (asphalt: Monte Carlo,
+  Alsace light or dark, Greece; gravel: Hafren, Elatia, Loutraki; snow: Vargasen, not yet seen in game), and whether
+  the build adds guardrails, ditches and walls. Saved into the stage file at once
+  (`road_look` in `[export.stage_ir]`, `[roadside]`), or with it when the stage has none yet; the next build uses them.
 
 ### Changed
 

@@ -20,8 +20,9 @@ everything the app fetches and builds from it, is in that folder.
  1 Route      draw the line, its marks ───── Fetch ───► data around the line, centre line measured on it
  2 Pacenotes  change, add, remove calls ◄──────────────  calls computed from the centre line
  3 Menu       images, descriptions, credits
- 4 Build                                     ─────────► Stage IR: ground, scenery, road, gates, calls, menu
- 5 Install                                   ─────────► the builder makes the ACR mod from the Stage IR
+ 4 Terrain    road material, guardrails, ditches, walls
+ 5 Build                                     ─────────► Stage IR: ground, scenery, road, gates, calls, menu
+ 6 Install                                   ─────────► the builder makes the ACR mod from the Stage IR
 ```
 
 - **What is yours** is small (the route files, the stage files, your pacenote changes, images): keep it, share it.

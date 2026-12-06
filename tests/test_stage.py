@@ -176,3 +176,88 @@ def test_docs_list_every_surface():
         text = (PROJECT_ROOT / doc).read_text(encoding="utf-8")
         missing = [n for n in SURFACE_NAMES if f"`{n}`" not in text and n not in text]
         assert not missing, f"{doc} does not list {missing}"
+
+
+def test_look_defaults_and_round_trip():
+    from acr_map_generator.core.stage import LOOK_DEFAULTS, read_look, set_look
+
+    assert read_look(VALID) == LOOK_DEFAULTS
+    text = set_look(VALID, {"road_look": "alsace", "guardrails": True})
+    cfg = parse_stage(text)
+    assert cfg.export.stage_ir.road_look == "alsace" and cfg.export.stage_ir.id == "test_stage"
+    assert cfg.roadside.enabled and cfg.roadside.guardrails and not cfg.roadside.ditches
+    assert read_look(text) == {"road_look": "alsace", "guardrails": True, "ditches": False, "walls": False}
+    # again: one road_look line, one [roadside] table
+    text = set_look(text, {"road_look": "greece", "ditches": True})
+    assert text.count("road_look") == 1 and text.count("[roadside]") == 1
+    assert read_look(text) == {"road_look": "greece", "guardrails": True, "ditches": True, "walls": False}
+    # back to the defaults: road_look gone, roadside off
+    text = set_look(text, {"road_look": "auto", "guardrails": False, "ditches": False})
+    assert "road_look" not in text and read_look(text) == LOOK_DEFAULTS
+    assert not parse_stage(text).roadside.enabled
+
+
+def test_look_keeps_other_roadside_keys():
+    from acr_map_generator.core.stage import read_look, set_look
+
+    text = VALID + "\n[roadside]\nenabled = true\nwalls = false\nditch_depth_m = 0.3\n"
+    assert read_look(text) == {"road_look": "auto", "guardrails": True, "ditches": True, "walls": False}
+    text = set_look(text, {"ditches": False})
+    rs = parse_stage(text).roadside
+    assert rs.enabled and rs.guardrails and not rs.ditches and not rs.walls and rs.ditch_depth_m == 0.3
+
+
+def test_look_rejects_an_unknown_asphalt():
+    from acr_map_generator.core.stage import set_look
+
+    with pytest.raises(StageError):
+        set_look(VALID, {"road_look": "moon"})
+
+
+def test_gravel_and_snow_looks():
+    from acr_map_generator.core.stage import ROAD_LOOKS, read_look, set_look
+    from acr_map_generator.export.stage_ir import _road_look
+
+    assert {v["surface"] for v in ROAD_LOOKS.values()} == {None, "Tarmac", "Gravel", "Snow"}
+    text = set_look(VALID, {"road_look": "loutraki"})
+    assert read_look(text)["road_look"] == "loutraki" and "gravel stages" in text
+    assert parse_stage(text).export.stage_ir.road_look == "loutraki"
+    # the IR keeps a look only for a stage of its surface
+    assert _road_look("loutraki", "Gravel") == "loutraki"
+    assert _road_look("loutraki", "Tarmac") is None
+    assert _road_look("vargasen", "Snow") == "vargasen"
+    assert _road_look("auto", "Gravel") is None
+
+
+def test_every_look_has_a_builder_style():
+    import tomllib
+    from pathlib import Path
+
+    from acr_map_generator.core.stage import ROAD_LOOKS
+
+    text = (Path(__file__).parents[1] / "builder" / "config" / "visuals.toml").read_text(encoding="utf-8")
+    textured = tomllib.loads(text[: text.index("[checks]")])["textured"]  # [checks] has regexes tomllib refuses
+    for look, v in ROAD_LOOKS.items():
+        if v["surface"]:
+            assert f"{v['surface'].lower()}_{look}" in textured, look
+
+
+def test_roadside_runs_in_the_stage_file():
+    from acr_map_generator.core.stage import read_look, set_look, set_roadside_runs
+
+    runs = [
+        {"kind": "guardrail", "side": "left", "start": [1.25, 41.19], "end": [1.26, 41.18]},
+        {"kind": "ditch", "side": "right", "start": [1.25, 41.19], "end": [1.251, 41.189]},
+    ]
+    text = set_roadside_runs(VALID, runs)
+    rs = parse_stage(text).roadside
+    assert rs.enabled and [r.kind for r in rs.runs] == ["guardrail", "ditch"] and rs.runs[0].end == (1.26, 41.18)
+    # the kinds changed: the runs stay
+    text = set_look(text, {"ditches": False})
+    rs = parse_stage(text).roadside
+    assert len(rs.runs) == 2 and not rs.ditches and read_look(text)["guardrails"]
+    # none placed (all removed) is not the same as not placed (the rules)
+    assert parse_stage(set_roadside_runs(text, [])).roadside.runs == []
+    assert parse_stage(set_roadside_runs(text, None)).roadside.runs is None
+    with pytest.raises(ValueError, match="kind"):
+        set_roadside_runs(VALID, [{"kind": "fence", "side": "left", "start": [1, 2], "end": [3, 4]}])

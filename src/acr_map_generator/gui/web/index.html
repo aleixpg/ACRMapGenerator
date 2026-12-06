@@ -17,9 +17,11 @@
     <span class="link"></span>
     <button data-step="3" class="step" title="Menu images, descriptions and credits (Ctrl+3)"><span class="n">3</span>Menu</button>
     <span class="link"></span>
-    <button data-step="4" class="step" title="The Stage IR of each stage, with its calls and menu: what the builder makes the mod from (Ctrl+4)"><span class="n">4</span>Build</button>
+    <button data-step="4" class="step" title="Per stage: the road's game material, and the guardrails, ditches and walls the build adds beside it (Ctrl+4)"><span class="n">4</span>Terrain</button>
     <span class="link"></span>
-    <button data-step="5" class="step" title="Build the ACR mod and install it (Ctrl+5)"><span class="n">5</span>Install</button>
+    <button data-step="5" class="step" title="The Stage IR of each stage, with its calls and menu: what the builder makes the mod from (Ctrl+5)"><span class="n">5</span>Build</button>
+    <span class="link"></span>
+    <button data-step="6" class="step" title="Build the ACR mod and install it (Ctrl+6)"><span class="n">6</span>Install</button>
   </nav>
   <div class="app-id">
     <span id="app-name">ACR Map Generator</span>
@@ -38,7 +40,7 @@
     <button id="fetch-all" title="Fetch the data of every stage that needs it, one after the other" disabled>Fetch all</button>
     <button id="fetch-cancel" title="Stop after the step that is running" hidden>Cancel</button>
   </div>
-  <div class="toolbar" data-step="4" hidden>
+  <div class="toolbar" data-step="5" hidden>
     <button id="build-stage" class="primary" title="Build the selected stage from the project as saved (edits are saved first): LiDAR terrain, centre line, Stage IR" disabled>Build stage</button>
     <button id="build-all" title="Build every stage of the file, one after the other" disabled>Build all</button>
     <button id="build-cancel" title="Stop after the step that is running" hidden>Cancel</button>
@@ -47,7 +49,8 @@
   </div>
   <div class="toolbar" data-step="2" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls (the first time, it builds the Stage IR). Changes are kept in a temporary file until Save (Ctrl+S, with the rest of the project; over the version in use) or Save as… under a name (&lt;stage&gt;.pacenotes.&lt;name&gt;.json beside the stage file); Build puts the saved ones in the Stage IR. Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="3" hidden><span class="muted">Menu: coming later</span></div>
-  <div class="toolbar" data-step="5" hidden>
+  <div class="toolbar" data-step="4" hidden><span class="muted">Terrain: the road's material, and the guardrails, ditches and walls beside it. Generate places them by the rules; then drag an end to move one, Add one, right-click to remove; Ctrl+Z undoes.</span></div>
+  <div class="toolbar" data-step="6" hidden>
     <button id="install-stage" class="primary" title="Build the selected stage's ACR mod from its Stage IR with the bundled builder and install it in the game (with the other stages installed from this app). The game must be closed" disabled>Install stage</button>
     <button id="install-all" title="Build and install every stage of the project that has a Stage IR and is not installed, or is out of date" disabled>Install all</button>
     <button id="install-cancel" title="Stop after the step that is running (the copy into the game's mods folder, once started, finishes)" hidden>Cancel</button>
@@ -126,6 +129,28 @@
       <div id="written" class="muted"></div>
     </section>
 
+    <section id="terrain-box" hidden>
+      <h3 id="terrain-title">Terrain</h3>
+      <div id="terrain-meta"></div>
+      <div id="terrain-controls" hidden>
+        <label class="field">Road<select id="terrain-road"></select></label>
+        <div id="terrain-kinds" class="row tight" title="The kinds the build adds (Generate places only these; one turned off stays in the stage file, not built)">
+          <label><input type="checkbox" data-kind="guardrails"> Guardrails</label>
+          <label><input type="checkbox" data-kind="ditches"> Ditches</label>
+          <label><input type="checkbox" data-kind="walls"> Walls</label>
+        </div>
+        <div class="row tight">
+          <button id="terrain-generate" class="primary" title="Place the kinds ticked by the rules on the LiDAR terrain (guardrails where the ground falls away and on bridges, ditches along cuts, walls at steep cuts), into the stage file; they replace the ones placed">Generate</button>
+          <button id="terrain-rules" title="Drop the placed ones: the build places them by the rules itself" hidden>Use the rules</button>
+        </div>
+        <div id="terrain-add" class="row tight" title="Add one: then click where it starts, on its side of the road, and where it ends">
+          Add <button data-add="guardrail">Guardrail</button><button data-add="ditch">Ditch</button><button data-add="wall">Wall</button>
+        </div>
+        <p class="muted small">Drag an end along the road to move it, right-click one to remove it, Ctrl+Z undoes. Every change goes into the stage file at once; Build (5) uses them.</p>
+        <ol id="terrain-list" class="list"></ol>
+      </div>
+    </section>
+
     <section id="notes-box" hidden>
       <h3 id="notes-title">Pacenotes</h3>
       <div id="notes-meta"></div>
@@ -151,6 +176,8 @@
       <div id="build-checks"></div>
       <h4>Start</h4>
       <div id="build-start"></div>
+      <h4>Beside the road</h4>
+      <div id="build-roadside"></div>
       <h4>Stage IR</h4>
       <div id="build-ir"></div>
     </section>
@@ -168,10 +195,11 @@
         <h2>3 · Menu</h2>
         <p>What the game's menus show: the location's logo and tile, each stage's artwork, descriptions and the
         credits.</p>
+        <p class="muted">Coming later.</p>
       </div>
-      <div class="step-card wide" data-step="5" hidden>
-        <h2>5 · Install</h2>
-        <p>Builds each stage's ACR mod from its Stage IR (4 · Build) with the bundled builder, and installs it in the
+      <div class="step-card wide" data-step="6" hidden>
+        <h2>6 · Install</h2>
+        <p>Builds each stage's ACR mod from its Stage IR (5 · Build) with the bundled builder, and installs it in the
         game's <code>~mods</code> folder as <code>zz_acrmg_*</code> files, next to the other stage mods. A stage takes
         a few minutes; the game must be closed. For offline play only.</p>
         <div id="inst-progress" hidden><div class="bar"><span id="inst-bar"></span></div><span id="inst-progress-text" class="muted"></span></div>
@@ -206,6 +234,11 @@
       <button data-show="surface" title="The road surface as an area, grown from the OSM lines over the point cloud (orange), on the point cloud: junction corners and widenings included">Surface</button>
       <button data-show="pointcloud" title="The LiDAR point cloud's ground intensity along the open road: asphalt shows dark, grass and gravel light">Point cloud</button>
       <button data-show="3d" title="The Stage IR's terrain in 3D with the aerial imagery: orbit or drive along">3D</button>
+    </div>
+    <div id="terrain-views" hidden title="What the map shows under the roadside (Terrain)">
+      <button data-tview="" class="on" title="The map (the background picked in the layers box) with the guardrails, ditches and walls beside the road">Map</button>
+      <button data-tview="terrain" title="The LiDAR terrain along the route, shaded: cuts, banks and drops show, also under trees: where guardrails, ditches and walls belong">Terrain</button>
+      <button data-tview="3d" title="The last build in 3D: the ground as built, ditches included (guardrails and walls are not drawn in 3D yet). Build (5) again to see a change">3D</button>
     </div>
     <div id="view-note" hidden></div>
     <div id="notes-switch" hidden>
@@ -297,7 +330,7 @@
     <div class="actions"><button type="button" id="st-default">Default</button><button type="button" id="st-change">Change…</button></div>
     <label>Assetto Corsa Rally</label>
     <p><code id="st-acr-dir"></code></p>
-    <p class="muted small">The game's folder (the one with <b>acr</b> in it): 5 · Install puts the stages in its mods folder, and the co-driver's voice is read from it. Default: found in the Steam libraries.</p>
+    <p class="muted small">The game's folder (the one with <b>acr</b> in it): 6 · Install puts the stages in its mods folder, and the co-driver's voice is read from it. Default: found in the Steam libraries.</p>
     <div class="actions"><button type="button" id="st-acr-default" title="Find it in the Steam libraries again">Default</button><button type="button" id="st-acr-change">Change…</button></div>
     <label>Builder work folder</label>
     <p><code id="st-builder-work"></code></p>
@@ -336,6 +369,7 @@
 <script src="build.js"></script>
 <script src="install.js"></script>
 <script src="notes.js"></script>
+<script src="terrain.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module" src="viewer3d.js"></script>
 </body>

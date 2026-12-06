@@ -1,4 +1,4 @@
-"""Install (the app's step 5): build the ACR mod from the stages' Stage IRs with the bundled builder (builder/, ACR
+"""Install (the app's step 6): build the ACR mod from the stages' Stage IRs with the bundled builder (builder/, ACR
 Extra Stages) and install it into the game, next to the other stage mods. The builder's own scripts do the work, run
 with PowerShell 7, as README.md "Building into ACR" does by hand:
 
@@ -283,7 +283,7 @@ def read_state(work: Path | None = None) -> dict:
 
 def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict) -> dict:
     """Per stage (label, stage id): its ACR id, its Stage IR and whether it is installed:
-    - "no_ir": no Stage IR yet (4 · Build makes it);
+    - "no_ir": no Stage IR yet (5 · Build makes it);
     - "none": not installed;
     - "installed": installed from the Stage IR as it is, with these options;
     - "outdated": installed, but the Stage IR was built again since, or the options changed (the project's name or

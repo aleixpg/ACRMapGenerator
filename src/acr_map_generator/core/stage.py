@@ -27,6 +27,7 @@ line fetches nothing again), else the line as it is now (Stage.reach).
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import re
 import tomllib
 from dataclasses import dataclass
@@ -293,13 +294,67 @@ class StageIrVariant(_Strict):
     fit_host: bool = False  # longest section that fits the host level (overrides from_m / to_m)
 
 
+# Road looks (the builder's [textured.<surface>_<look>] in builder/config/visuals.toml): the game material each draws
+# the road with, per ACR menu category. A look applies to a stage of its surface (the IR's location.surface); "auto"
+# keeps the builder's default for it (tarmac: Monte Carlo's asphalt, gravel: Hafren's, snow: Hafren's gravel).
+ROAD_LOOKS: dict[str, dict] = {
+    "auto": {"surface": None, "text": "the builder's default"},
+    "montecarlo": {"surface": "Tarmac", "text": "Monte Carlo: grey, worn, cracks and tyre marks"},
+    "alsace": {"surface": "Tarmac", "text": "Alsace: light grey, smooth"},
+    "alsace_dark": {"surface": "Tarmac", "text": "Alsace: dark, newer, cracks and tyre marks"},
+    "greece": {"surface": "Tarmac", "text": "Greece: warm grey, rough, patches"},
+    "hafren": {"surface": "Gravel", "text": "Wales (Hafren): dark, wet gravel"},
+    "elatia": {"surface": "Gravel", "text": "Greece (Elatia): light, dry gravel"},
+    "loutraki": {"surface": "Gravel", "text": "Greece (Loutraki): light, loose gravel"},
+    "vargasen": {"surface": "Snow", "text": "Sweden (Vargåsen): packed snow and ice"},
+}
+
+
 class StageIrConfig(_Strict):
     id: str = Field(pattern=r"^[a-z0-9_]+$")
     surfaces: dict[str, str] = {}  # mesh material -> surface code overrides
     variants: list[StageIrVariant] = [StageIrVariant(name="full")]
+    road_look: str = "auto"  # the road's game material for the stage's surface (ROAD_LOOKS)
+
+    @field_validator("road_look")
+    @classmethod
+    def _known_look(cls, v: str) -> str:
+        if v not in ROAD_LOOKS:
+            raise ValueError(f"road_look {v!r}: one of {', '.join(ROAD_LOOKS)}")
+        return v
 
     def variant_id(self, v: StageIrVariant) -> str:
         return v.id or (self.id if v.name == "full" else f"{self.id}_{v.name}")
+
+
+ROADSIDE_KINDS = ("ditch", "guardrail", "wall")
+
+
+class RoadsideRun(_Strict):
+    """One placed stretch of a roadside kind on one side of the road (left / right of the line's direction), from one
+    point of the line to another (lon, lat; projected onto the centre line at build)."""
+
+    kind: Literal["ditch", "guardrail", "wall"]
+    side: Literal["left", "right"]
+    start: tuple[float, float]
+    end: tuple[float, float]
+
+
+class RoadsideConfig(_Strict):
+    """Procedural roadside (export/roadside.py): ditches carved into the ground, guardrails and retaining walls as
+    objects. Placed by rules on the LiDAR terrain beside the road, so they are plausible, not surveyed. Off unless
+    enabled; each kind can be turned off on its own. `runs`: where they go, as placed by the rules once and edited
+    since (the app's Terrain step: Generate, then moved, added, removed on the map); the build uses them as they are,
+    for the kinds turned on. Without `runs` the build places them by the rules itself."""
+
+    enabled: bool = False
+    ditches: bool = True  # on the cut side (the ground rises beside the road)
+    guardrails: bool = True  # where the ground drops beside the road, and on bridges
+    walls: bool = True  # retaining walls at the foot of steep cuts
+    ditch_depth_m: float = Field(default=0.2, ge=0.15, le=1.0)  # below the road edge (about: it wanders +-30 %)
+    guardrail_drop_m: float = Field(default=2.0, gt=0)  # how far the ground must fall within 6 m of the edge
+    wall_min_slope_deg: float = Field(default=50.0, gt=0, lt=90)  # cut slope next to the road that gets a wall
+    runs: list[RoadsideRun] | None = None  # placed (Terrain: Generate, then edited); None: the rules at build
 
 
 class ExportConfig(_Strict):
@@ -321,6 +376,7 @@ class StageConfig(_Strict):
     pacenotes: PacenotesConfig = PacenotesConfig()  # the co-driver's calls changed by hand (the app's Pacenotes step)
     links: list[Link] = []  # reference pages, carried into the exports
     notes: str = ""  # free text about the real stage; never used for geometry
+    roadside: RoadsideConfig = RoadsideConfig()  # procedural ditches, guardrails and walls (off by default)
     export: ExportConfig = ExportConfig()
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
@@ -693,6 +749,94 @@ def write_location(folder: Path, location: dict, author: dict | None = None) -> 
     folder.mkdir(parents=True, exist_ok=True)
     path.write_text(location_text(location, author), encoding="utf-8", newline="\n")
     return path
+
+
+LOOK_DEFAULTS = {"road_look": "auto", "guardrails": False, "ditches": False, "walls": False}
+
+
+def read_look(text: str) -> dict:
+    """A stage file's road and roadside choices (the app's Terrain step): road_look ([export.stage_ir]) and which roadside
+    kinds are built ([roadside]: a kind counts only while the table is enabled)."""
+    data = tomllib.loads(text)
+    rs = data.get("roadside") or {}
+    on = bool(rs.get("enabled", False))
+    look = (((data.get("export") or {}).get("stage_ir")) or {}).get("road_look", "auto")
+    return {"road_look": look} | {k: on and bool(rs.get(k, True)) for k in ("guardrails", "ditches", "walls")}
+
+
+def roadside_block(rs: dict) -> str:
+    """The [roadside] table's text from its keys (as tomllib reads them); `runs`, when there, one run a line."""
+
+    def lit(v) -> str:
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if isinstance(v, str):
+            return json.dumps(v)
+        if isinstance(v, (list, tuple)):
+            return "[" + ", ".join(lit(x) for x in v) + "]"
+        return repr(v)
+
+    block = "[roadside]  # the app's Terrain step: ditches, guardrails, walls placed by rules (docs/stage-format.md)\n"
+    block += "".join(f"{k} = {lit(v)}\n" for k, v in rs.items() if k != "runs")
+    runs = rs.get("runs")
+    if runs is not None:
+        block += (
+            "# where they go: placed by the rules (Generate), then edited on the map; the build uses them as they are\n"
+        )
+        block += "runs = [\n" if runs else "runs = []\n"
+        for r in runs:
+            ends = ", ".join(f"{k} = [{r[k][0]:.7f}, {r[k][1]:.7f}]" for k in ("start", "end"))
+            block += f'  {{ kind = "{r["kind"]}", side = "{r["side"]}", {ends} }},\n'
+        block += "]\n" if runs else ""
+    return block + "\n"
+
+
+def set_roadside_runs(text: str, runs: list[dict] | None) -> str:
+    """Stage-file text with [roadside] runs set (each {kind, side, start: [lon, lat], end: [lon, lat]}), or dropped
+    (None: the build places them by the rules). The other keys stay; a stage without [roadside] gets it, enabled with
+    every kind on."""
+    from ..process.route_import import replace_blocks
+
+    rs = dict(tomllib.loads(text).get("roadside") or {"enabled": True})
+    rs.pop("runs", None)
+    if runs is not None:
+        rs["runs"] = [RoadsideRun(**r).model_dump() for r in runs]
+    return replace_blocks(text, {"roadside": roadside_block(rs)})
+
+
+def set_look(text: str, look: dict) -> str:
+    """Stage-file text with the road and roadside choices set (keys of `look` as read_look gives them; the others
+    stay). [roadside] is written whole, enabled while any kind is on, keeping its other keys (ditch depth, ...);
+    road_look goes into [export.stage_ir], dropped when "auto"."""
+    from ..process.route_import import _blocks, replace_blocks
+
+    cur = read_look(text) | {k: v for k, v in look.items() if k in LOOK_DEFAULTS}
+    if cur["road_look"] not in ROAD_LOOKS:
+        raise StageError(f"road_look {cur['road_look']!r}: one of {', '.join(ROAD_LOOKS)}")
+    rs = dict(tomllib.loads(text).get("roadside") or {})
+    kinds = {k: bool(cur[k]) for k in ("guardrails", "ditches", "walls")}
+    rs.update(enabled=any(kinds.values()), **kinds)
+
+    text = replace_blocks(text, {"roadside": roadside_block(rs)})
+    out = []
+    for name, lines in _blocks(text):
+        if name == "export.stage_ir":
+            lines = [ln for ln in lines if not re.match(r"\s*road_look\s*=", ln)]
+            if cur["road_look"] != "auto":
+                # after the header (the comments above it are in its block too) and the keys right below it
+                k = next(i for i, ln in enumerate(lines) if ln.lstrip().startswith("[")) + 1
+                while k < len(lines) and lines[k].strip() and not lines[k].lstrip().startswith("["):
+                    k += 1
+                look = ROAD_LOOKS[cur["road_look"]]
+                note = f"road of {look['surface'].lower()} stages: {look['text']}"
+                lines.insert(k, f'road_look = "{cur["road_look"]}"  # {note}\n')
+        out.append("".join(lines))
+    text = "".join(out)
+    if cur["road_look"] != "auto" and "road_look" not in (
+        ((tomllib.loads(text).get("export") or {}).get("stage_ir")) or {}
+    ):
+        raise StageError("the stage file has no [export.stage_ir] table for road_look")
+    return text
 
 
 def _follow_stage_id(f: Path, old_id: str, new_id: str) -> list[str]:

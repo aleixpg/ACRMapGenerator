@@ -1,4 +1,4 @@
-"""5 · Install (install.py): names, spec options, what is installed, and the job that runs the builder. No PowerShell,
+"""6 · Install (install.py): names, spec options, what is installed, and the job that runs the builder. No PowerShell,
 builder or game: the commands run here are Python."""
 
 import json

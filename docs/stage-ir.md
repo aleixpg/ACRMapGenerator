@@ -31,7 +31,7 @@ per point, `timing` (type, gate, distance), optional `triggers`, and `collision`
 | `render/vista.glb` | distant scenery ring (when the `vista` step has run), listed in `render[]` as kind `vista` |
 | `render/ground_bake/` | ground colour from aerial imagery (when the `imagery` step has run): `manifest.json` (schema `ground_bake/1`) and one BC1 DDS per tile. High tier 25 cm/px within 100 m of the road, low tier 1 m/px over the corridor; never finer than the imagery source (Sentinel-2: one 10 m/px tier, `low`; the manifest lists the tiers used). `stage.json` `ground_bake` has the summary |
 | `pacenotes` | `null` for now (generated on the builder side from geometry) |
-| `objects` | `null` for now |
+| `objects` | with `[roadside] enabled` ([stage-format.md](stage-format.md#roadside-optional-off-unless-enabled-prototype)): guardrail and retaining-wall pieces in the DR2 object layout (two templates, `acrmg_guardrail` / `acrmg_retaining_wall`, each with one box shape; instances with a transform scaled along the piece; the guardrail's sloped ends are pieces tilted down into the ground). Meshes in `render/objects.glb`, one per template; the guardrail template also names the game's own mesh and material in `acr_render` (a fork extension), which the builder draws instead. `roadside.geojson` beside it is for checking only. `null` otherwise. The ditches are not objects: they are carved into the verge of `collision.glb` |
 | `triggers` | the stop zone when the stage file has a `[timing] stop`: one `VehicleBox` named `EndSequenceTriggerBox` (position, forward, `size_whl`); empty otherwise |
 
 Surface codes and ACR physical materials (the table is `src/acr_map_generator/core/surfaces.py`). The mesh
@@ -109,7 +109,8 @@ Summary for this producer:
 | `render/vista.glb` | distant terrain ring | when the `vista` step ran |
 | `render/ground_bake/manifest.json` | ground colour tiles on the collision ground (fork extension) | when the `imagery` step ran |
 | `pacenotes.tokens[]` | co-driver calls (format below); **without them the stage has no calls** | yes (from the centreline) |
-| `objects` | object collision | not yet |
+| `road_look` | the game material of the road (`[textured.<surface>_<look>]` in `builder/config/visuals.toml`, `<surface>` = `location.surface` lowercased): tarmac `montecarlo`, `alsace`, `alsace_dark`, `greece`; gravel `hafren`, `elatia`, `loutraki`; snow `vargasen`; `null` for the builder's default, and for a look of another surface than `location.surface` | from `[export.stage_ir] road_look` (fork extension) |
+| `objects` + `render/objects.glb` | box colliders (`PM_WallMetalGuardrail`, `PM_WallRock`) and the drawn pieces: a template's `acr_render` {`mesh`, `material`, `transform`} is drawn with that game mesh and material (the guardrails: `SM_MetalGuardrailASimpleCenter`, `MI_MetalGuardrailA`), the rest with game textures by wall class (`builder/config/visuals.toml` `object_<class>_texture`) | with `[roadside] enabled` |
 
 Ignored by the build (kept for ACRMG's own use): `structures`, `links`, `validation`, `surface_mix`, `sources` beyond
 `attribution`, `location.id` / `surface` / `archive` / `route_index`.

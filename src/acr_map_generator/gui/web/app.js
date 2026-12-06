@@ -33,8 +33,8 @@ const state = {
   redo: {}, // stage label -> what Ctrl+Z undid (Ctrl+Y / Ctrl+Shift+Z), until the next edit
   stepNo: 1, // the app opens on Route (STEP.route)
 };
-// the steps, in their order: the number is the step's place (its button, Ctrl+1 to Ctrl+5)
-const STEP = { route: 1, notes: 2, menu: 3, build: 4, install: 5 };
+// the steps, in their order: the number is the step's place (its button, Ctrl+1 to Ctrl+6)
+const STEP = { route: 1, notes: 2, menu: 3, terrain: 4, build: 5, install: 6 };
 
 const TIMING_COLORS = { start: "#2e9d47", split: "#e08a00", finish: "#d93025", stop: "#8e44ad" };
 const RUN_COLOR = "#8a9099";
@@ -639,6 +639,7 @@ document.addEventListener("keydown", (e) => {
     }
     if (state.stepNo === STEP.notes) return notes.undoLast();
     if (isOn(() => edgeEdit.on)) return edgeEdit.undo();
+    if (state.stepNo === STEP.terrain) return terrain.undoLast();
     undoEdit();
     return;
   }
@@ -647,7 +648,7 @@ document.addEventListener("keydown", (e) => {
     placeSearch.focus();
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && ["1", "2", "3", "4", "5"].includes(e.key)) {
+  if ((e.ctrlKey || e.metaKey) && ["1", "2", "3", "4", "5", "6"].includes(e.key)) {
     e.preventDefault();
     setStep(+e.key);
     return;
@@ -679,6 +680,11 @@ document.addEventListener("keydown", (e) => {
       e.preventDefault();
       window.viewer3d.step(k === "arrowleft" ? -50 : 50);
     }
+    return;
+  }
+  if (state.stepNo === STEP.terrain) {
+    if (!e.repeat && k === "escape") terrain.cancelAdd();
+    else if (!e.repeat && k === "b") nextBase();
     return;
   }
   if (state.stepNo === STEP.build && build.show === "3d") {
@@ -1500,6 +1506,12 @@ async function applyLocation() {
 }
 
 function showAll(keepView = false) {
+  if (state.stepNo === STEP.terrain) {
+    state.stage = null;
+    markSelected();
+    terrain.none(keepView);
+    return;
+  }
   if (state.stepNo === STEP.notes) {
     state.stage = null;
     markSelected();
@@ -1547,6 +1559,7 @@ async function selectStage(o, keepView = false) {
     markSelected();
     return inst.select(o);
   }
+  if (state.stepNo === STEP.terrain) return terrain.select(o, keepView);
   if (state.stepNo === STEP.build) {
     state.preview = null;
     build.view = null;
@@ -3192,7 +3205,7 @@ async function reloadStages(select) {
   matchAll();
 }
 
-// --- steps: 1 Route, 2 Pacenotes, 3 Menu, 4 Build, 5 Install (STEP); the stage tree stays, the toolbar and the main view
+// --- steps: 1 Route, 2 Pacenotes, 3 Menu, 4 Terrain, 5 Build, 6 Install (STEP); the stage tree stays, the toolbar and the main view
 // change ---
 function setStep(n) {
   if (n !== STEP.route) {
@@ -3208,18 +3221,20 @@ function setStep(n) {
   if (before === STEP.route) hideProfile(); // Build draws its own
   if (before === STEP.build) build.leave();
   if (before === STEP.notes) notes.leave();
+  if (before === STEP.terrain) terrain.leave();
   state.stepNo = n;
   for (const b of document.querySelectorAll("#steps .step")) b.classList.toggle("on", +b.dataset.step === n);
   for (const el of document.querySelectorAll("header .toolbar")) el.hidden = +el.dataset.step !== n;
   drawFetch(); // Route only
   markFetch();
   for (const el of document.querySelectorAll("#step-pane .step-card")) el.hidden = +el.dataset.step !== n;
-  const onMap = n === STEP.route || n === STEP.build || n === STEP.notes;
+  const onMap = n === STEP.route || n === STEP.build || n === STEP.notes || n === STEP.terrain;
   $("step-pane").hidden = onMap;
   for (const id of ["map", "legend"]) $(id).style.visibility = onMap ? "" : "hidden";
   if (n === STEP.build) build.enter();
   if (n === STEP.notes) notes.enter();
   if (n === STEP.install) inst.enter();
+  if (n === STEP.terrain) terrain.enter();
   updateTools(); // L edits the line in Route, refines it in Build
   if (n === STEP.route) {
     if (state.route3d) set3d(true);
@@ -3302,7 +3317,7 @@ function wireProjects() {
     $("st-default").disabled = s.work_dir === s.default_work_dir;
     $("st-warning").textContent = s.warning ? `⚠ ${s.warning}` : "";
     $("st-warning").hidden = !s.warning;
-    // 5 · Install: the game's folder and the builder's work folder
+    // 6 · Install: the game's folder and the builder's work folder
     $("st-acr-dir").textContent = s.acr_dir || "not found";
     $("st-acr-default").disabled = !s.acr_dir_chosen;
     $("st-builder-work").textContent = s.builder_work;

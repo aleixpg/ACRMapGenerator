@@ -111,6 +111,22 @@ def export_all(stage: Stage) -> list[Path]:
     return [export_variant(stage, v) for v in irc.variants]
 
 
+def _road_look(look: str, category: str) -> str | None:
+    """The stage file's road_look for the IR: None for "auto", or for a look of another surface than the stage's (the
+    builder would draw a gravel stage with asphalt; the look is left out, with a note)."""
+    from ..core.stage import ROAD_LOOKS
+
+    if look == "auto":
+        return None
+    want = ROAD_LOOKS[look]["surface"]
+    if want != category:
+        print(
+            f"  road_look {look!r} is for {want.lower()} stages, this one is {category.lower()}: the builder's default"
+        )
+        return None
+    return look
+
+
 def export_stage_ir(
     stage: Stage, from_m: float | None = None, to_m: float | None = None, ir_id: str | None = None
 ) -> Path:
@@ -271,6 +287,30 @@ def export_stage_ir(
 
     # Physics ground: the terrain mesh, cropped to the corridor around the exported centreline
     dtm = load_terrain(area)
+    # Procedural roadside ([roadside]): ditches shape the verge in the mesh; guardrails and walls become objects
+    rs_plan = None
+    if stage.config.roadside.enabled:
+        from ..process.junctions import side_road_lines
+        from .roadside import plan_roadside, runs_in_metres
+
+        placed = None  # by the rules, unless the stage file lists where they go (the app's Terrain step)
+        if stage.config.roadside.runs is not None:
+            placed, skipped = runs_in_metres(stage, cl, s)
+            print(f"  roadside: {len(placed)} runs placed in the stage file")
+            for note in skipped:
+                print(f"  WARNING: roadside run left out, its end is off the road now: {note}")
+        rs_plan = plan_roadside(
+            dtm,
+            cl,
+            (hl, hr),
+            cf,
+            stage.config.roadside,
+            props.get("structures", []),
+            side_road_lines(stage),
+            seed=stage.name,
+            runs=placed,
+        )
+        print(f"  roadside (m): {rs_plan.summary() or 'nothing placed'}")
     runs = stage.surface_runs(s0, s1, cl[:, :2], s)
     timed = [
         {**r, "from_m": max(r["from_m"], start), "to_m": min(r["to_m"], finish)}
@@ -278,6 +318,7 @@ def export_stage_ir(
         if r["to_m"] > start and r["from_m"] < finish
     ]
     menu_surface = stage.menu_surface(timed)  # ACR menu category and mix over the timed length
+    road_look = _road_look(stage.config.export.stage_ir.road_look, menu_surface["category"])
     surface = stage.surface_at(s, cl[:, :2], s)  # per centreline vertex (mixed stages)
     from ..process.surface import SurfaceLabels
 
@@ -295,6 +336,7 @@ def export_stage_ir(
         verbose=False,
         zones=ZONES_LIGHT,
         extra_road=extra,
+        verge_mid=rs_plan.verge_mid() if rs_plan is not None else None,
     )
     tree = cKDTree(c3[:, :2])
     verts, prims, offset = [], {}, 0
@@ -357,6 +399,21 @@ def export_stage_ir(
             }
         )
         print(f"  vista: {len(vtri):,} triangles, {np.ptp(vpts[:, 0]) / 1000:.1f} x {np.ptp(vpts[:, 1]) / 1000:.1f} km")
+
+    # Roadside objects (guardrails, walls): the builder's object format, prototypes in render/objects.glb
+    objects = None
+    if rs_plan is not None:
+        from .gltf import write_glb_meshes
+        from .roadside import build_objects, write_preview
+
+        objects, proto, lines = build_objects(rs_plan, dtm, cl, (hl, hr), cf, (ox, oy), s0, s1)
+        if objects is not None:
+            (out / "render").mkdir(exist_ok=True)
+            write_glb_meshes(out / "render" / "objects.glb", proto)  # template space is already y-up
+            print(
+                f"  roadside objects: {objects['instances_total']} pieces ({', '.join(sorted(objects['templates']))})"
+            )
+        write_preview(out / "roadside.geojson", area.crs, rs_plan, lines, cl, (hl, hr))
 
     # Ground colour from aerial imagery (optional: needs the imagery layer)
     ge, gn = frame.to_proj(c3[:, 0], c3[:, 1])
@@ -436,7 +493,9 @@ def export_stage_ir(
             }
             for m in meshes
         ],
-        "objects": None,
+        "objects": objects,  # procedural roadside ([roadside]): guardrails and walls, or None
+        # extension: the road's game material the stage asks the builder for ([export.stage_ir] road_look), or None
+        "road_look": road_look,
         "render": render,
         "ground_bake": ground_bake,  # render/ground_bake/manifest.json summary (aerial imagery), or None
         "links": [x.model_dump() for x in stage.config.links],  # extension: reference pages about the real stage

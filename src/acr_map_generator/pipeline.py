@@ -434,12 +434,13 @@ STEPS: list[Step] = [
     ),
     Step(
         "stage_ir",
-        ("terrain", "corridor", "vista", "imagery", "centreline", "surface"),
+        ("terrain", "corridor", "vista", "imagery", "centreline", "surface", "junctions"),
         lambda st: {
             **_stage_params(st),
             "links": [x.model_dump() for x in st.config.links],
             "stage_ir": st.config.export.stage_ir.model_dump(),
             "menu_images": _menu_fingerprint(st),
+            "roadside": st.config.roadside.model_dump(),
         },
         _stage_ir,
         _stage_ir_outputs,
@@ -447,6 +448,7 @@ STEPS: list[Step] = [
             "export/stage_ir.py",
             "export/pacenotes.py",
             "process/surface.py",
+            "export/roadside.py",
             "export/terrain_mesh.py",
             "export/gltf.py",
             "export/vista.py",
