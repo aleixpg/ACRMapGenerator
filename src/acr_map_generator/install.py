@@ -566,6 +566,30 @@ def installed_with(work: Path, log: Callable[[str], None]) -> list[Path]:
     return out
 
 
+def lost_ir(work: Path, keep: set[str]) -> str | None:
+    """Why the install step would fail, None when it would not: it builds the menu tables from every spec installed
+    with its container, and one whose Stage IR is gone (its project moved or deleted) stops it. `keep`: the ACR ids
+    (lowercase) whose spec is written again before then. Checked before the builds, which take minutes."""
+    lost = []
+    for f in installed_with(work, lambda line: None):
+        if f.stem.lower() in keep:
+            continue
+        try:
+            spec = json.loads(f.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        ir = Path(spec.get("IrDir") or "")
+        if not (ir / "stage.json").is_file():
+            lost.append(f"{spec.get('Id') or f.stem} (its Stage IR was in {ir})")
+    if not lost:
+        return None
+    return (
+        "the install also takes the stages already installed, and the Stage IR of "
+        + "; ".join(lost)
+        + " is gone: install it again from its project where it is now, or uninstall it"
+    )
+
+
 def _decode(raw: bytes) -> str:
     """A line of the builder's output: UTF-8, else the console's code page; without colour codes."""
     try:
@@ -773,6 +797,9 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
     taken = clash(stages, work)
     if taken:
         raise RuntimeError(taken)
+    gone = lost_ir(work, {acr.lower() for _, _, acr in stages})
+    if gone:
+        raise RuntimeError(gone)
     steps: list = []
     for i, (sid, ir, acr) in enumerate(stages):
         sky = stage_sky(ir, options.get("country"))
@@ -801,6 +828,9 @@ def uninstall_job(acr_ids: list[str], log: Callable[[str], None]) -> InstallJob:
         raise RuntimeError("Assetto Corsa Rally is running: close it first")
     game, work, found = _setup()
     drop = {a.lower() for a in acr_ids}
+    gone = lost_ir(work, drop)
+    if gone:
+        raise RuntimeError(gone)
 
     def remove() -> None:
         for a in sorted(drop):
