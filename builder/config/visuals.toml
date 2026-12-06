@@ -17,7 +17,7 @@ gate_height_m = 5       # start / finish gate posts and banner
 terrain = ""
 road = "/Game/Data/Gameplay/PhysicalMaterials/MI_SurfaceGravelFine"
 posts = "/Game/Data/Gameplay/PhysicalMaterials/MI_WallMetalPole"
-gates = "/Game/Data/Gameplay/PhysicalMaterials/MI_SurfaceGrass"
+gates = "/Game/Data/Gameplay/PhysicalMaterials/MI_WallPlastic"  # MI_SurfaceGrass until ACR build 26756580, which has none
 
 [objects]
 # only used when stage-build also gets --objects (v1.3): the solid DR2 objects (the colliders written to BakedData)
@@ -59,7 +59,7 @@ metal = "/Game/Data/Gameplay/PhysicalMaterials/MI_WallCloth"
 concrete = "/Game/Data/Gameplay/PhysicalMaterials/MI_WallConcrete"
 rock = "/Game/Data/Gameplay/PhysicalMaterials/MI_WallRock"
 plastic = "/Game/Data/Gameplay/PhysicalMaterials/MI_WallPlastic"
-other = "/Game/Data/Gameplay/PhysicalMaterials/MI_WallBasic"
+other = "/Game/Data/Gameplay/PhysicalMaterials/MI_WallMetal"  # MI_WallBasic until ACR build 26756580, which has none
 soft = "/Game/Data/Gameplay/PhysicalMaterials/MI_WallBush"
 
 [vista]
