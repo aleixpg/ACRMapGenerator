@@ -141,8 +141,14 @@ function Build-PortedStage($s, [string]$legacy, [string]$vanillaGame, [string]$a
             '--visuals', (Join-Path $root 'config\visuals.toml'), '--visuals-host', 'start', '--visuals-retarget', '1',
             '--visuals-vegetation', 'none', '--visuals-textured', '1', '--visuals-terrain-uv', 'box')
         if (Test-Path (Join-Path $ir 'render\vista.glb')) { $sbArgs += @('--visuals-vista', '1') }
-        # road look by the menu surface: [textured.<surface>] in config/visuals.toml (e.g. Tarmac -> Alsace asphalt)
-        if ($s.Location -and $s.Location.Surface) { $sbArgs += @('--visuals-style', $s.Location.Surface.ToLowerInvariant()) }
+        # road look by the menu surface: [textured.<surface>] in config/visuals.toml (e.g. Tarmac -> Monte Carlo asphalt);
+        # an IR's road_look picks [textured.<surface>_<look>] instead (fork extension: ACRMapGenerator's road choice)
+        $style = if ($s.Location -and $s.Location.Surface) { $s.Location.Surface.ToLowerInvariant() } else { $null }
+        if ($style -and $irJson.road_look) {
+            if ([string]$irJson.road_look -notmatch '^[a-z][a-z_]*$') { throw "IR road_look must be lowercase letters and _: $($irJson.road_look)" }
+            $style = "$($style)_$($irJson.road_look)"
+        }
+        if ($style) { $sbArgs += @('--visuals-style', $style) }
         # sky: the spec's SkySection when given, else the host (Hafren South) sky as shipped
         if ($s.SkySection) { $sbArgs += @('--sky', (Join-Path $root 'config\sky.toml'), '--sky-section', $s.SkySection) }
     }

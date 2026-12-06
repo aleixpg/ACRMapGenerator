@@ -742,7 +742,7 @@ internal static class StageBuild
             var vcfg = vopt.LoadConfig(visualsCfg);
             // texture / MIC writer: DR2 textures, or (IR stages) the ground-bake tiles alone
             var dr2 = vopt.Dr2 || vopt.GroundBake is not null ? new Dr2Materials(vcfg, ir.Dir, legacy, outRoot, packageRoot) : null;
-            r["visuals"] = Visuals.Build(cell, ir, pl, vcfg, vopt, objectShapes, InPhysicsBounds, dr2);
+            r["visuals"] = Visuals.Build(cell, ir, pl, vcfg, vopt, objectShapes, InPhysicsBounds, dr2, () => Program.Open(o));
         }
         r["actors"] = actors;
         r["dr2_centre_length_m"] = newLine.Length / 100;

@@ -72,9 +72,16 @@ pwsh -File mods\additive\build.ps1 -Stages work\acr\specs-ir -Verify
 
 For each spec with `IrDir`, `stage-build` runs without the DR2-only options (no DR2 render ground, canopies or
 default sky) and adds what the IR carries: the vista ring when `render/vista.glb` exists, pace notes when
-`pacenotes.tokens` is non-empty, object collision when `objects` is set. The road is drawn with the material of the
-spec's `Location.Surface` (`--visuals-style`, `[textured.<surface>]` in `config/visuals.toml`): Tarmac uses Alsace's
-asphalt (`MI_MunsterAsphalt1`) with UVs in the layout of Munster's road meshes; a surface without such a section keeps
+`pacenotes.tokens` is non-empty, object collision when `objects` is set (drawn from the IR's object render meshes;
+with a ground bake, each wall class with an `object_<class>_texture` in `[textured]` of `config/visuals.toml` gets
+that game texture as a new MIC, box-mapped every `object_<class>_tile_m`; a template with `acr_render` {`mesh`,
+`material`, `transform`} is drawn with that game static mesh instead, read from the game at build time, with its own UVs
+and that game material, the transform placing it in the template's frame: see `acr-ref mesh-uv <mesh> --out f.obj`).
+The road is drawn with the material of the
+spec's `Location.Surface` (`--visuals-style`, `[textured.<surface>]` in `config/visuals.toml`): Tarmac uses Monte Carlo's
+asphalt (`MI_SisteronAsphalt1`: cracks, tyre marks) with UVs in the layout of Sisteron's road meshes, or the IR's `road_look`
+(`[textured.<surface>_<look>]`: tarmac `montecarlo`, `alsace`, `alsace_dark`, `greece`; gravel `hafren`, `elatia`, `loutraki`;
+snow `vargasen`) when it names one; a surface without such a section keeps
 Hafren's gravel road. When the IR has `render/ground_bake/manifest.json`, the ground (the collision mesh minus the road)
 gets those colour tiles (`--visuals-ground-bake`), as new Texture2D / MIC packages in the stage container. Then the usual overlay, relocate, menu images and registry. `-Verify` re-reads everything with CUE4Parse (`work\acr\additive\check\verify.txt`).
 
