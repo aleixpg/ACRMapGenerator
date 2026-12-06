@@ -269,35 +269,6 @@ def test_uninstall_takes_the_stage_out_and_installs_the_rest(builder, monkeypatc
     assert last.plan[1][2][-1] == "-Uninstall"
 
 
-def test_a_stage_whose_build_does_not_finish_keeps_its_spec(tmp_path):
-    specs = {s: tmp_path / f"{s}.json" for s in ("s1", "s2", "s3")}
-    specs["s1"].write_text("old s1", encoding="utf-8")
-    specs["s2"].write_text("old s2", encoding="utf-8")
-
-    def spec(s):  # gen-ir-spec: the stage's spec written again
-        return py(f"open({str(specs[s])!r}, 'w').write('new {s}')")
-
-    lines = []
-    steps = [
-        ("s1", "spec", spec("s1")),
-        ("s1", "build", py("pass")),
-        ("s2", "spec", spec("s2")),
-        ("s2", "build", py("raise SystemExit(1)")),
-        ("s3", "spec", spec("s3")),
-        ("s3", "build", py("pass")),
-        (None, "install", py("pass")),
-    ]
-    job = install.InstallJob(
-        "install", steps, env=dict(os.environ), cwd=tmp_path, log=lines.append, on_fail=install.keep_specs(specs)
-    ).start()
-    job.wait(30)
-    assert job.snapshot()["state"] == "failed"
-    assert specs["s1"].read_text(encoding="utf-8") == "new s1"  # built: the spec of its new container
-    assert specs["s2"].read_text(encoding="utf-8") == "old s2"  # its build failed: as before
-    assert not specs["s3"].exists()  # never got there, and had none
-    assert any("s2: its spec as before" in line for line in lines)
-
-
 def test_check_needs_something_installed(builder):
     with pytest.raises(RuntimeError, match="nothing installed"):
         install.check_job(log=lambda line: None)

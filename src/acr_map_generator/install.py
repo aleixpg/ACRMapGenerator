@@ -563,8 +563,8 @@ class Cancelled(Exception):
 
 class InstallJob:
     """Runs the builder's steps one after the other in a background thread: (stage, step name, command line or a
-    Python callable). A failed step ends the job, then on_fail(job) runs (also when cancelled). Cancel stops the step
-    running (the install step itself, once started, is let finish: it replaces the files in ~mods)."""
+    Python callable). A failed step ends the job. Cancel stops the step running (the install step itself, once started, is let
+    finish: it replaces the files in ~mods)."""
 
     def __init__(
         self,
@@ -574,14 +574,12 @@ class InstallJob:
         env: dict,
         cwd: Path,
         log: Callable[[str], None] | None = None,
-        on_fail: Callable[[InstallJob], None] | None = None,
     ):
         self.kind = kind  # install, uninstall, check, mappings, extract
         self.plan = steps
         self.env = env
         self.cwd = cwd
         self.log = log or (lambda line: None)
-        self.on_fail = on_fail
         self._lock = threading.Lock()
         self._cancel = threading.Event()
         self._proc: subprocess.Popen | None = None
@@ -697,11 +695,6 @@ class InstallJob:
                         s["status"] = "failed"
             self.log(f"FAILED: {e}")
         finally:
-            if state != "done" and self.on_fail:
-                try:
-                    self.on_fail(self)
-                except Exception as e:  # noqa: BLE001 - the job's own error stays the one shown
-                    self.log(f"after the failure: {e}")
             with self._lock:
                 self.state, self.step = state, None
                 self.finished = time.time()
@@ -739,32 +732,9 @@ def clash(stages: list[tuple[str, Path, str]], work: Path | None = None) -> str 
     return None
 
 
-def keep_specs(specs: dict[str, Path]) -> Callable[[InstallJob], None]:
-    """For a job that did not finish: each stage (stage id: its spec) whose build did not finish gets its spec back
-    as it was before the job (none: none). So a spec stays the one its container was built from: a stage installed
-    before shows as installed from what it was, and the next install takes no spec without its container."""
-    before = {sid: (p.read_bytes() if p.is_file() else None) for sid, p in specs.items()}
-
-    def put_back(job: InstallJob) -> None:
-        built = {s["stage"] for s in job.steps if s["step"] == "build" and s["status"] == "done"}
-        for sid, p in specs.items():
-            if sid in built:
-                continue
-            if before[sid] is None:
-                p.unlink(missing_ok=True)
-            elif not p.is_file() or p.read_bytes() != before[sid]:
-                p.write_bytes(before[sid])
-            else:
-                continue
-            job.log(f"  {sid}: its spec as before the install ({p.name})")
-
-    return put_back
-
-
 def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callable[[str], None]) -> InstallJob:
     """Spec and container of each stage (stage id, its Stage IR, its ACR id), then the install of every spec there is.
-    A stage whose build does not finish keeps the spec it had (keep_specs). Raises when something it needs is
-    missing."""
+    Raises when something it needs is missing."""
     missing = ready(requirements())
     if missing:
         raise RuntimeError(missing)
