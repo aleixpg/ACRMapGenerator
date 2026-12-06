@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-07
+
 ### Added
 
 - **The road's width from each edge** (#38): the left and right edges are measured on their own, from the aerial
@@ -22,7 +24,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   them with the rest.
 - **Play in the 3D view** (Pacenotes): the stage from above, following a see-through car (a hot hatch's size), with
   the calls' cards and the co-driver's voice as in Drive; Space plays there too.
-
 - Estonia (#38): the Maa- ja Ruumiamet's 1 m terrain (DTM) and canopy height (nDSM) instead of Copernicus (30 m).
   The board publishes them per map sheet (5 km, 1 km) on its geoportal; the sheets come from the stage's L-EST97
   coordinates, and only the window needed is read from each file. Its open data licence: the credit names the day of
