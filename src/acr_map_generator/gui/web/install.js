@@ -93,17 +93,11 @@ function renderInstallLocation(loc) {
   const box = $("inst-location");
   box.hidden = !(state.file && loc);
   if (box.hidden) return;
-  let country = loc.country;
-  try {
-    if (country) country = new Intl.DisplayNames("en", { type: "region" }).of(country) || country;
-  } catch {
-    // an unknown code: shown as it is
-  }
-  const bits = [country, loc.surfaces.join(" / ")].filter(Boolean).join(" · ");
   box.replaceChildren(
     el("span", { className: "muted", textContent: "In the game's menu: " }),
     el("b", { textContent: loc.name || "(no name)" }),
-    bits ? el("span", { textContent: ` · ${bits}` }) : "",
+    loc.country ? el("span", {}, " · ", el("span", { className: "flag", textContent: flagOf(loc.country) }), ` ${countryName(loc.country)}`) : "",
+    loc.surfaces.length ? el("span", { textContent: ` · ${loc.surfaces.join(" / ")}` }) : "",
     loc.row ? el("span", { className: "muted", title: "The location's row in the game's tables", textContent: ` (row ${loc.row})` }) : ""
   );
 }
