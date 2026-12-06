@@ -2,12 +2,15 @@
 Extra Stages) and install it into the game, next to the other stage mods. The builder's own scripts do the work, run
 with PowerShell 7, as README.md "Building into ACR" does by hand:
 
-1. scripts/gen-ir-spec.ps1: the stage's spec (<work>/acr/specs-ir/<id>.json) from its Stage IR's stage.json, with the
-   location row from the project's name (the template: by the stage's surface; the sky: the sun of the stage's own
-   place, from its start).
-2. mods/additive/build.ps1 -SkipRegistry: the stage's container (<work>/acr/additive/dist/zz_acrmg_s_<id>_P.*).
-3. scripts/install-ir-stages.ps1: one registry (the menu tables) for every spec in specs-ir, stacked on the other
-   stage mods, verified, then linked into the game's ~mods with the containers. The game must be closed.
+1. scripts/gen-ir-spec.ps1: the stage's spec from its Stage IR's stage.json, with the location row from the
+   project's name (the template: by the stage's surface; the sky: the sun of the stage's own place, from its start).
+   It is written to <work>/acr/install/pending/<id>.json first.
+2. mods/additive/build.ps1 -SkipRegistry: the stage's container (<work>/acr/additive/dist/zz_acrmg_s_<id>_P.*) from
+   that spec, which then goes to <work>/acr/specs-ir/<id>.json. So a spec in specs-ir is always the one its container
+   was built from: a build that fails or is stopped leaves the stage's spec there as it was (or none).
+3. scripts/install-ir-stages.ps1: one registry (the menu tables) for every spec in specs-ir with its container,
+   stacked on the other stage mods, verified, then linked into the game's ~mods with the containers. The game must be
+   closed.
 
 Uninstall takes the stage's spec and container away and installs the rest again (none left: -Uninstall).
 
@@ -69,6 +72,11 @@ def specs_dir(work: Path | None = None) -> Path:
 
 def dist_dir(work: Path | None = None) -> Path:
     return (work or work_dir()) / "acr" / "additive" / "dist"
+
+
+def pending_dir(work: Path | None = None) -> Path:
+    """Where a stage's new spec is written and built from; it goes to specs_dir once its container is built."""
+    return (work or work_dir()) / "acr" / "install" / "pending"
 
 
 def state_path(work: Path | None = None) -> Path:
@@ -267,10 +275,17 @@ def ir_folder(stage_id: str) -> Path | None:
     return None
 
 
-def spec_args(ir: Path, acr: str, options: dict, time_zone: float | None = None, style: str | None = None) -> list[str]:
+def spec_args(
+    ir: Path,
+    acr: str,
+    options: dict,
+    time_zone: float | None = None,
+    style: str | None = None,
+    out_dir: Path | None = None,
+) -> list[str]:
     """gen-ir-spec.ps1's arguments for a stage; time_zone: the legal time of its sky (sky_time_zone); style: its road
-    look (road_style)."""
-    args = ["-Ir", str(ir), "-Id", acr, "-ContentRoot", CONTENT_ROOT, "-OutDir", str(specs_dir())]
+    look (road_style); out_dir: where the spec is written (specs_dir)."""
+    args = ["-Ir", str(ir), "-Id", acr, "-ContentRoot", CONTENT_ROOT, "-OutDir", str(out_dir or specs_dir())]
     if options.get("location_row"):
         args += ["-LocationRow", options["location_row"]]
     if time_zone is not None:
@@ -733,9 +748,21 @@ def clash(stages: list[tuple[str, Path, str]], work: Path | None = None) -> str 
     return None
 
 
+def keep_spec(spec: Path, work: Path, log: Callable[[str], None]) -> Callable[[], None]:
+    """The step after a stage's build: its spec (in pending_dir) goes to specs_dir, in place of the one before."""
+
+    def keep() -> None:
+        specs_dir(work).mkdir(parents=True, exist_ok=True)
+        os.replace(spec, specs_dir(work) / spec.name)
+        log(f"  {spec.name}: in {specs_dir(work)}")
+
+    return keep
+
+
 def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callable[[str], None]) -> InstallJob:
     """Spec and container of each stage (stage id, its Stage IR, its ACR id), then the install of every spec there is.
-    Raises when something it needs is missing."""
+    The spec is written to pending_dir and goes to specs_dir once its container is built (keep_spec). Raises when
+    something it needs is missing."""
     missing = ready(requirements())
     if missing:
         raise RuntimeError(missing)
@@ -748,11 +775,14 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
         sky = stage_sky(ir, options.get("country"))
         tz = sky["utc_offset"] if sky else None
         style = road_style(ir, road_look(sid))
-        steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *spec_args(ir, acr, options, tz, style))))
-        build = ["-Stages", str(specs_dir(work) / f"{acr.lower()}.json"), "-Prefix", PREFIX, "-SkipRegistry"]
+        spec = pending_dir(work) / f"{acr.lower()}.json"
+        args = spec_args(ir, acr, options, tz, style, out_dir=pending_dir(work))
+        steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *args)))
+        build = ["-Stages", str(spec), "-Prefix", PREFIX, "-SkipRegistry"]
         if i:
             build.append("-SkipToolBuild")  # acr-ref and acr-additive: built by the first stage's
         steps.append((sid, "build", pwsh("mods/additive/build.ps1", *build)))
+        steps.append((sid, "keep spec", keep_spec(spec, work, log)))
 
     def install_all() -> list[str]:  # when the builds are done: a stage installed for the first time has its spec now
         return pwsh_call("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, stages=installed_with(work, log))

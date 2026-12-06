@@ -289,6 +289,37 @@ def test_the_install_takes_a_stage_installed_for_the_first_time(builder, monkeyp
     assert command[-1].endswith(f"-Stages '{install.specs_dir(work) / 'perafortss1.json'}'")
 
 
+def test_a_stage_whose_build_does_not_finish_keeps_its_spec(builder, monkeypatch):
+    """Three stages: the first built, the second's build failing, the third not reached (from #81)."""
+    job = _install_job(builder, monkeypatch, ["s_one", "s_two", "s_three"])
+    work = builder / "work"
+    installed = install.specs_dir(work)
+    (installed / "sone.json").write_text("old s1", encoding="utf-8")
+    (installed / "stwo.json").write_text("old s2", encoding="utf-8")
+    assert [n for _, n, _ in job.plan] == ["spec", "build", "keep spec"] * 3 + ["install"]
+
+    def gen_ir_spec(acr):  # what gen-ir-spec.ps1 writes
+        f = install.pending_dir(work) / f"{acr}.json"
+        return py(f"import os; os.makedirs({str(f.parent)!r}, exist_ok=True); open({str(f)!r}, 'w').write('new')")
+
+    fake = {
+        ("s_one", "spec"): gen_ir_spec("sone"),
+        ("s_one", "build"): py("pass"),
+        ("s_two", "spec"): gen_ir_spec("stwo"),
+        ("s_two", "build"): py("raise SystemExit(1)"),
+        ("s_three", "spec"): gen_ir_spec("sthree"),
+        ("s_three", "build"): py("pass"),
+        (None, "install"): py("pass"),
+    }
+    plan = [(s, n, fake.get((s, n), what)) for s, n, what in job.plan]  # the keep spec steps as they are
+    run = install.InstallJob("install", plan, env=dict(os.environ), cwd=builder, log=lambda line: None).start()
+    run.wait(30)
+    assert run.snapshot()["state"] == "failed"
+    assert (installed / "sone.json").read_text(encoding="utf-8") == "new"  # built: the spec of its new container
+    assert (installed / "stwo.json").read_text(encoding="utf-8") == "old s2"  # its build failed: as before
+    assert not (installed / "sthree.json").exists()  # never got there, and had none
+
+
 def test_check_needs_something_installed(builder):
     with pytest.raises(RuntimeError, match="nothing installed"):
         install.check_job(log=lambda line: None)
