@@ -24,7 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Road look column of 5 · Install chooses it per stage (Auto, Wales gravel, Greek gravel), kept in the stage file's
   `[install]`. The page also shows the menu's location (name, flag, surface) and each stage's name, length, surface
   and sky, and the selected stage's spec (the file the builder reads); specs in the builder's work folder without a
-  built container (left from a build by hand) are left out of the install instead of failing it.
+  built container (left from a build by hand) are left out of the install instead of failing it. A stage already
+  installed whose Stage IR is gone (its project moved or deleted) stops Install and Uninstall before the builds, with
+  what to do, instead of failing the install step at the end.
+- The log has a Copy button: the whole log to the clipboard, to paste in an issue.
 - Settings: the game's folder (also used for the co-driver's voice) and the builder's work folder, which must be on
   the game's drive.
 

@@ -18,6 +18,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   slots are used; a usmap that cannot be read is reported as any other error (exit code 2).
 - `acr-ref export --out` streams the JSON to the file, so a large package (Sweden Vargåsen's baked collision,
   1.4 GB of JSON) no longer runs out of memory.
+- `config/visuals.toml`: the start / finish gates use `MI_WallPlastic` and the `other` objects `MI_WallMetal`.
+  ACR 0.7.0 (0.7.0.109370, Steam build 26756580) has no `MI_SurfaceGrass` or `MI_WallBasic`; a stage built with
+  them imported a package the game does not have, and the install's check ("all hard imports resolve") refused it.
 
 ### Added
 

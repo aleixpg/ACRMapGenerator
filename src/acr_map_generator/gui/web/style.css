@@ -243,6 +243,8 @@ aside { display: flex; flex-direction: column; }
 #log-box { margin-top: auto; position: sticky; bottom: 0; background: var(--panel); padding-top: 4px;
   border-top: 1px solid var(--line); }
 #log-box h4 { margin-top: 6px; }
+.log-head { display: flex; justify-content: space-between; align-items: center; }
+.log-head button { font-size: 11px; padding: 1px 8px; text-transform: none; letter-spacing: 0; }
 aside > section { flex: none; }
 
 /* the status bar */
