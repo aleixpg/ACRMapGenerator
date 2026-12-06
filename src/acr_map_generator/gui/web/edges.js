@@ -36,10 +36,11 @@ const edgeEdit = {
     const ir = typeof build !== "undefined" && build.irRoad; // the Stage IR view's edges: away while editing them
     if (ir) want ? ir.group.removeLayer(ir.layer) : ir.group.addLayer(ir.layer);
     if (!want) {
-      edgeLayer.clearLayers();
+      this.passive();
       this.view = null;
       updateTools();
-      setStatus("");
+      const n = this.drawn.filter((e) => e.vertices).length;
+      setStatus(n ? `The road's edges drawn (green) stay on the map for ${shown(o)} · Fetch measures the stage with them, Update in Build puts them into the Stage IR` : "");
       return;
     }
     updateTools();
@@ -80,6 +81,19 @@ const edgeEdit = {
   // last Fetch took them, and give way to the side's line at its first change
   mine(side) {
     return this.drawn.find((e) => e.side === side && e.vertices);
+  },
+
+  // out of the mode: the lines drawn stay on the map, without their points, until another stage is selected (the
+  // Stage IR view shows the last build's edges, which are the drawn ones only after Fetch and Update)
+  passive() {
+    edgeLayer.clearLayers();
+    for (const e of this.drawn.filter((x) => x.vertices))
+      L.polyline(e.coords, { pane: "lineEdit", color: EDGE_COLOURS[2], weight: 3, opacity: 0.95, interactive: false }).addTo(edgeLayer);
+  },
+
+  // another stage selected: the lines of the one before go
+  forget(o) {
+    if (!this.on && o.label !== this.label) edgeLayer.clearLayers();
   },
 
   // the measured edge, smoothed (a moving average) and simplified as the line in Build

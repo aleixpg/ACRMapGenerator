@@ -1537,6 +1537,7 @@ function showAll(keepView = false) {
 // keepView: the map stays where it is (a step change), else it shows the stage
 async function selectStage(o, keepView = false) {
   checkImagery([o.label]);
+  edgeEdit.forget(o); // the road's edges drawn of the stage before go
   if (state.stepNo === STEP.notes) return notes.select(o, keepView);
   if (state.stepNo === STEP.build) {
     state.preview = null;
