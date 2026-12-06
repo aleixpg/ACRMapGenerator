@@ -253,10 +253,14 @@ def test_uninstall_takes_the_stage_out_and_installs_the_rest(builder, monkeypatc
     now = time.time()
     _installed(builder, "PerafortSS1", _ir(builder, "perafort_ss1", now), now)
     _installed(builder, "PerafortSS2", _ir(builder, "perafort_ss2", now), now)
-    job = install.uninstall_job(["PerafortSS1"], log=lambda line: None)
-    assert job.plan[1][2][-2:] == ["-Prefix", install.PREFIX]  # SS2 is installed again
-    job.plan[0][2]()  # the "remove" step
     work = builder / "work"
+    (install.specs_dir(work) / "lefthere01.json").write_text("{}")  # a spec never built (left from work by hand)
+    lines: list[str] = []
+    job = install.uninstall_job(["PerafortSS1"], log=lines.append)
+    command = job.plan[1][2][-1]  # SS2 is installed again, only SS2
+    assert command.endswith(f"-Prefix '{install.PREFIX}' -Stages '{install.specs_dir(work) / 'perafortss2.json'}'")
+    assert any("lefthere01.json: no container" in line for line in lines)
+    job.plan[0][2]()  # the "remove" step
     assert not (install.specs_dir(work) / "perafortss1.json").exists()
     assert not install.container("PerafortSS1", install.dist_dir(work)).exists()
     assert (install.specs_dir(work) / "perafortss2.json").exists()

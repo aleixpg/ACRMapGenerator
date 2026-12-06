@@ -462,6 +462,31 @@ def pwsh(script: str, *args: str) -> list[str]:
     ]
 
 
+def pwsh_call(script: str, *args: str, stages: list[Path] | None = None) -> list[str]:
+    """The script run through -Command, for a list (-Stages a, b) that -File cannot pass: each value in single quotes."""
+
+    def q(v: str) -> str:
+        return "'" + str(v).replace("'", "''") + "'"
+
+    line = "& " + q(BUILDER / script) + "".join(f" {a}" if a.startswith("-") else f" {q(a)}" for a in args)
+    if stages is not None:
+        line += " -Stages " + ", ".join(q(f) for f in stages)
+    return ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", line]
+
+
+def installed_with(work: Path, building: set[str], log: Callable[[str], None]) -> list[Path]:
+    """The specs to install: each one whose container is built, or is built by this job (building: ACR ids in
+    lowercase). A spec without one (left from a build by hand, never built) is left out, said in the log."""
+    out = []
+    for f in sorted(specs_dir(work).glob("*.json")):
+        key = f.stem.lower()
+        if key in building or container(key, dist_dir(work)).is_file():
+            out.append(f)
+        else:
+            log(f"  {f.name}: no container built for it ({dist_dir(work)}): left out of the install")
+    return out
+
+
 def _decode(raw: bytes) -> str:
     """A line of the builder's output: UTF-8, else the console's code page; without colour codes."""
     try:
@@ -665,7 +690,8 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
         if i:
             build.append("-SkipToolBuild")  # acr-ref and acr-additive: built by the first stage's
         steps.append((sid, "build", pwsh("mods/additive/build.ps1", *build)))
-    steps.append((None, "install", pwsh("scripts/install-ir-stages.ps1", "-Prefix", PREFIX)))
+    specs = installed_with(work, {acr.lower() for _, _, acr in stages}, log)
+    steps.append((None, "install", pwsh_call("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, stages=specs)))
     return InstallJob("install", steps, env=environment(game, work, found), cwd=BUILDER, log=log)
 
 
@@ -684,11 +710,16 @@ def uninstall_job(acr_ids: list[str], log: Callable[[str], None]) -> InstallJob:
                     f.unlink()
                     log(f"  removed {f}")
 
-    rest = [f for f in specs_dir(work).glob("*.json") if f.stem.lower() not in drop]
-    last = ["-Prefix", PREFIX] if rest else ["-Prefix", PREFIX, "-Uninstall"]
+    rest = [f for f in installed_with(work, set(), log) if f.stem.lower() not in drop]
     steps = [
         (None, "remove", remove),
-        (None, "install" if rest else "uninstall", pwsh("scripts/install-ir-stages.ps1", *last)),
+        (
+            None,
+            "install" if rest else "uninstall",
+            pwsh_call("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, stages=rest)
+            if rest
+            else pwsh("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, "-Uninstall"),
+        ),
     ]
     return InstallJob("uninstall", steps, env=environment(game, work, found), cwd=BUILDER, log=log)
 
