@@ -269,6 +269,26 @@ def test_uninstall_takes_the_stage_out_and_installs_the_rest(builder, monkeypatc
     assert last.plan[1][2][-1] == "-Uninstall"
 
 
+def _install_job(builder, monkeypatch, stage_ids: list[str]) -> install.InstallJob:
+    """install_job for these stages (ACR id: the stage id in PascalCase), with nothing missing."""
+    monkeypatch.setattr(install, "requirements", lambda: [])
+    monkeypatch.setattr(install, "usmap", lambda game, work: (None, False))
+    monkeypatch.setattr(install, "road_look", lambda stage_id: "auto")
+    stages = [(s, _ir(builder, s, time.time()), s.title().replace("_", "")) for s in stage_ids]
+    return install.install_job(stages, {}, log=lambda line: None)
+
+
+def test_the_install_takes_a_stage_installed_for_the_first_time(builder, monkeypatch):
+    job = _install_job(builder, monkeypatch, ["perafort_ss1"])  # no spec yet: gen-ir-spec writes it
+    work = builder / "work"
+    (install.specs_dir(work) / "perafortss1.json").write_text("{}")  # what the job's spec and build steps leave
+    install.container("PerafortSS1", install.dist_dir(work)).write_bytes(b"")
+    stage, name, what = job.plan[-1]
+    assert name == "install"
+    command = what()  # made when the step starts
+    assert command[-1].endswith(f"-Stages '{install.specs_dir(work) / 'perafortss1.json'}'")
+
+
 def test_check_needs_something_installed(builder):
     with pytest.raises(RuntimeError, match="nothing installed"):
         install.check_job(log=lambda line: None)

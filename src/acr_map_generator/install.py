@@ -535,13 +535,13 @@ def pwsh_call(script: str, *args: str, stages: list[Path] | None = None) -> list
     return ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", line]
 
 
-def installed_with(work: Path, building: set[str], log: Callable[[str], None]) -> list[Path]:
-    """The specs to install: each one whose container is built, or is built by this job (building: ACR ids in
-    lowercase). A spec without one (left from a build by hand, never built) is left out, said in the log."""
+def installed_with(work: Path, log: Callable[[str], None]) -> list[Path]:
+    """The specs to install: each one whose container is built. A spec without one (left from a build by hand, never
+    built) is left out, said in the log."""
     out = []
     for f in sorted(specs_dir(work).glob("*.json")):
         key = f.stem.lower()
-        if key in building or container(key, dist_dir(work)).is_file():
+        if container(key, dist_dir(work)).is_file():
             out.append(f)
         else:
             log(f"  {f.name}: no container built for it ({dist_dir(work)}): left out of the install")
@@ -563,8 +563,9 @@ class Cancelled(Exception):
 
 class InstallJob:
     """Runs the builder's steps one after the other in a background thread: (stage, step name, command line or a
-    Python callable). A failed step ends the job. Cancel stops the step running (the install step itself, once started, is let
-    finish: it replaces the files in ~mods)."""
+    Python callable; a callable that returns a command line has it run, made when the step starts). A failed step
+    ends the job. Cancel stops the step running (the install step itself, once started, is let finish: it replaces
+    the files in ~mods)."""
 
     def __init__(
         self,
@@ -664,11 +665,11 @@ class InstallJob:
                     self.steps[i]["status"] = "running"
                 self.log(f"{stage + ': ' if stage else ''}{name}")
                 t0 = time.time()
-                if callable(what):
-                    what()
+                command = what() if callable(what) else what
+                if command is None:
                     code = 0
                 else:
-                    code = self._command(what)
+                    code = self._command(command)
                     with self._lock:
                         self.exit_code = code
                 if self._cancel.is_set() and code != 0:
@@ -752,8 +753,11 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
         if i:
             build.append("-SkipToolBuild")  # acr-ref and acr-additive: built by the first stage's
         steps.append((sid, "build", pwsh("mods/additive/build.ps1", *build)))
-    specs = installed_with(work, {acr.lower() for _, _, acr in stages}, log)
-    steps.append((None, "install", pwsh_call("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, stages=specs)))
+
+    def install_all() -> list[str]:  # when the builds are done: a stage installed for the first time has its spec now
+        return pwsh_call("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, stages=installed_with(work, log))
+
+    steps.append((None, "install", install_all))
     return InstallJob("install", steps, env=environment(game, work, found), cwd=BUILDER, log=log)
 
 
@@ -772,7 +776,7 @@ def uninstall_job(acr_ids: list[str], log: Callable[[str], None]) -> InstallJob:
                     f.unlink()
                     log(f"  removed {f}")
 
-    rest = [f for f in installed_with(work, set(), log) if f.stem.lower() not in drop]
+    rest = [f for f in installed_with(work, log) if f.stem.lower() not in drop]
     steps = [
         (None, "remove", remove),
         (
