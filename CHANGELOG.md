@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Estonia (#38): the Maa- ja Ruumiamet's 1 m terrain (DTM) and canopy height (nDSM) instead of Copernicus (30 m).
+  The board publishes them per map sheet (5 km, 1 km) on its geoportal; the sheets come from the stage's L-EST97
+  coordinates, and only the window needed is read from each file. Its open data licence: the credit names the day of
+  Fetch.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added
