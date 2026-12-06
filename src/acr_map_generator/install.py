@@ -464,7 +464,8 @@ class InstallJob:
         with self._lock:
             proc, step = self._proc, self.step
         if proc and proc.poll() is None and step != "install":  # pwsh, and the dotnet / retoc it started
-            _run(["taskkill", "/T", "/F", "/PID", str(proc.pid)])
+            if _run(["taskkill", "/T", "/F", "/PID", str(proc.pid)]) is None:  # no taskkill (CI on Linux)
+                proc.kill()
 
     def snapshot(self) -> dict:
         with self._lock:
