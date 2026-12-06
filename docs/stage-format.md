@@ -253,6 +253,16 @@ A `start` is used where it is; the build warns when the road there is not straig
 With a `start`, the whole road from the line start is kept. Without one, 80 m of run-up are kept. With a `stop`, the
 whole road to the line end is kept; without one, 150 m after the finish.
 
+### The road's edges: measured, or drawn in `<stage>.edges.geojson` (optional, written by the app)
+
+The road's width is measured on each side of the line on its own (Fetch, the centreline step): the edge in the aerial
+imagery where it shows (imagery of 50 cm or finer, a clear or steady change of colour, no trees over the road), else
+the edge in the terrain (DTM); at least 3 m wide. Where it is still wrong, a stretch of the left or right edge is
+drawn in the app (Route, W): click the edge, drag the points. The stretches are kept beside the stage file as GeoJSON
+LineStrings (WGS84) with `"side": "left"` or `"right"` (of the driving direction); along a stretch the edge is where it
+crosses the line's cross-sections. The centre line's `left_m` / `right_m` and `left_source` / `right_source` (0 DTM,
+1 imagery, 2 drawn) carry the result to the Stage IR's gates and terrain mesh.
+
 ### Pacenote edits: `<stage>.pacenotes.json` (optional, written by the app)
 
 The co-driver's calls changed by hand (the app's Pacenotes step) live **beside** the stage file, so they can change often

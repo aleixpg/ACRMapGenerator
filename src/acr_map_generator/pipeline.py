@@ -254,6 +254,12 @@ def _provider(st: Stage, kind: str) -> str | None:
         return None
 
 
+def _centreline_params(st: Stage) -> dict:
+    from .core.road_edges import read_edges
+
+    return {"edges": read_edges(st.path)}  # the road's edges drawn by hand
+
+
 def _centreline(st: Stage):
     from .process.centreline import extract_centreline
 
@@ -401,10 +407,10 @@ STEPS: list[Step] = [
     Step(
         "centreline",
         ("terrain", "route", "corridor", "canopy", "pointcloud", "imagery"),
-        lambda st: {},
+        _centreline_params,
         _centreline,
         _layer("centreline"),
-        code=("process/centreline.py", "process/road_image.py", "core/raster.py"),
+        code=("process/centreline.py", "process/road_image.py", "core/road_edges.py", "core/raster.py"),
         doc="the road's centre line (the stage's line): width, profile, LiDAR suggestion",
     ),
     Step(

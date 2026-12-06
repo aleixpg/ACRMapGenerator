@@ -16,9 +16,11 @@ import json
 from pathlib import Path
 
 import numpy as np
+from pyproj import Transformer
 
 from ..core import manifest
 from ..core.raster import Raster, load_terrain, load_tiles
+from ..core.road_edges import drawn_offsets, read_edges
 from ..core.stage import Stage
 from .canopy import covered_along
 from .road_image import image_edges
@@ -330,8 +332,18 @@ def extract_centreline(stage: Stage) -> Path:
         right_m, img_r = _with_image(right_m, seen_img.right, seen_img.right_contrast, hidden)
     short = np.maximum(MIN_WIDTH - (left_m + right_m), 0) / 2
     left_m, right_m = left_m + short, right_m + short
+    src_l, src_r = img_l.astype(int), img_r.astype(int)  # where each edge comes from: 0 DTM, 1 imagery, 2 drawn
+    drawn = read_edges(stage.path)
+    if drawn:
+        fwd = Transformer.from_crs("EPSG:4326", area.crs, always_xy=True)
+        nrm_xy = _normals(xy)
+        for e in drawn:
+            lon, lat = np.array(e["coords"]).T
+            i, w = drawn_offsets(xy, nrm_xy, np.column_stack(fwd.transform(lon, lat)), e["side"])
+            m, src = (left_m, src_l) if e["side"] == "left" else (right_m, src_r)
+            m[i], src[i] = w, 2
     half_width = (left_m + right_m) / 2
-    from_image = (img_l.mean() + img_r.mean()) / 2
+    from_image = ((src_l == 1).mean() + (src_r == 1).mean()) / 2
     print(
         f"  road width median {np.median(half_width) * 2:.1f} m (p5 {np.percentile(half_width, 5) * 2:.1f}, "
         f"p95 {np.percentile(half_width, 95) * 2:.1f}), {from_image:.0%} of its edges from the imagery; "
@@ -406,9 +418,9 @@ def extract_centreline(stage: Stage) -> Path:
                     # the road's edges: m from the line to its left and to its right edge (driving direction)
                     "left_m": left_m.round(2).tolist(),
                     "right_m": right_m.round(2).tolist(),
-                    # where an edge is the imagery's (1) or the DTM's (0)
-                    "left_from_image": img_l.astype(int).tolist(),
-                    "right_from_image": img_r.astype(int).tolist(),
+                    # where each edge comes from: 0 the DTM, 1 the imagery, 2 drawn by hand (<stage>.edges.geojson)
+                    "left_source": src_l.tolist(),
+                    "right_source": src_r.tolist(),
                 },
                 "geometry": {"type": "LineString", "coordinates": coords.tolist()},
             },

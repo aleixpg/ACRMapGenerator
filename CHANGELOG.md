@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **The road's width from each edge** (#38): the left and right edges are measured on their own, from the aerial
+  imagery where the road shows there (a clear change of colour, or a fainter one that keeps its place: a grassy
+  track's ruts; not under trees; imagery of 50 cm or finer), else from the terrain as before; at least 3 m wide. On
+  the Estonia test stage 61 % of the edges come from the imagery, and a narrow gravel road is now 3 m wide, not 7.
+- **Drawing the road's edges** (Route, W): the edges as measured, blue from the imagery, orange from the terrain; a
+  click on one starts a stretch drawn by hand (green), whose points drag like the line's. Kept in
+  `<stage>.edges.geojson`; Fetch measures the line with them, Build carries them into the Stage IR.
+
 - Estonia (#38): the Maa- ja Ruumiamet's 1 m terrain (DTM) and canopy height (nDSM) instead of Copernicus (30 m).
   The board publishes them per map sheet (5 km, 1 km) on its geoportal; the sheets come from the stage's L-EST97
   coordinates, and only the window needed is read from each file. Its open data licence: the credit names the day of

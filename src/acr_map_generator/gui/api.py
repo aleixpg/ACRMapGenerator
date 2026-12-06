@@ -912,6 +912,23 @@ class Api:
         return v
 
     @_safe
+    def road_edges(self, key: str) -> dict:
+        """The road's edges along the selected stage's line, and the stretches drawn by hand."""
+        from ..builds import road_edges_view
+
+        st = self._session.stage(key)
+        if not stage_exists(st.stage_id):
+            return {"stage_id": st.stage_id, "built": False, "drawn": []}
+        return road_edges_view(st.stage_id)
+
+    @_safe
+    def set_road_edges(self, key: str, drawn: list) -> dict:
+        """Keep the stretches of the road's edges drawn by hand (<stage>.edges.geojson); Fetch measures with them."""
+        from ..builds import set_road_edges
+
+        return set_road_edges(self._session.stage(key).stage_id, drawn)
+
+    @_safe
     def canopy_view(self, key: str) -> dict:
         """The canopy height (vegetation) along the route, as map overlays (served locally)."""
         from ..builds import canopy_view

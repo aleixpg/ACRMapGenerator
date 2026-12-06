@@ -55,3 +55,21 @@ def test_an_edge_from_the_image_where_it_shows():
     assert abs(w[40] - 2.0) < 0.01 and abs(w[160] - 3.5) < 0.01
     w, used = _with_image(dtm, img, contrast, np.ones(n, bool))  # under trees the image shows the trees
     assert not used.any() and abs(w[40] - 3.5) < 0.01
+
+
+def test_an_edge_drawn_by_hand(tmp_path):
+    from acr_map_generator.core.road_edges import drawn_offsets, read_edges, write_edges
+
+    xy = np.column_stack([np.arange(0.0, 100.0, 2.0), np.zeros(50)])  # east: left is north
+    left = np.tile([0.0, 1.0], (50, 1))
+    stretch = np.array([[20.0, 3.0], [40.0, 1.5], [60.0, 3.0]])  # drawn in to 1.5 m at 40 m
+    i, w = drawn_offsets(xy, left, stretch, "left")
+    assert i.min() == 10 and i.max() == 30  # 20 m .. 60 m
+    assert abs(w[list(i).index(20)] - 1.5) < 0.05 and abs(w[list(i).index(10)] - 3.0) < 0.05
+    assert len(drawn_offsets(xy, left, stretch, "right")[0]) == 0  # it lies left of the line
+
+    stage = tmp_path / "ss1.toml"
+    write_edges(stage, [{"side": "right", "coords": [[26.1, 58.1], [26.2, 58.2]]}, {"side": "up", "coords": []}])
+    assert read_edges(stage) == [{"side": "right", "coords": [[26.1, 58.1], [26.2, 58.2]]}]
+    write_edges(stage, [])
+    assert read_edges(stage) == [] and not (tmp_path / "ss1.edges.geojson").exists()

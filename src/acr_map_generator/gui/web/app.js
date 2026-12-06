@@ -491,6 +491,7 @@ const ICONS = {
   line: '<path d="M3 15l5-8 5 5 4-8" /><circle cx="3" cy="15" r="1.5" /><circle cx="8" cy="7" r="1.5" /><circle cx="13" cy="12" r="1.5" /><circle cx="17" cy="4" r="1.5" />',
   sideAdd: '<path d="M7 18V10L3 4M7 10l6-6" /><path d="M14 12v6M11 15h6" />',
   zone: '<path d="M4 6l11-3 2 11-11 3z" stroke-dasharray="2.5 2" />',
+  edges: '<path d="M3 17C7 12 8 6 7 3" /><path d="M13 17c-1-5 1-10 4-14" /><path d="M10 15v-2M10 10V8M10 5V3" stroke-dasharray="1 0" />',
   measure: '<path d="M3 13l10-10 4 4-10 10z" /><path d="M6 10l1.5 1.5M8.5 7.5l1.5 1.5M11 5l1.5 1.5" />',
   base: '<path d="M10 3l8 4-8 4-8-4z" /><path d="M2 11l8 4 8-4" />',
 };
@@ -526,6 +527,7 @@ const Tools = L.Control.extend({
     );
     mk("tool-sideadd", "sideAdd", "A", "Add a side road: start on the route or on a side road, then click its points; the last one again (or Enter) finishes", () => sideDraw.toggle());
     mk("tool-zone", "zone", "Z", "Side-road zone: draw a polygon and give the side roads' length in it", () => zone.toggle());
+    mk("tool-edges", "edges", "W", "The road's edges (width): as measured, and drawn by hand where they are wrong", () => edgeEdit.toggle());
     group("tools-tools", "Tools");
     mk("tool-measure", "measure", "D", "Measure distances: click to add points; near the route they snap to it", () => measure.toggle());
     mk("tool-base", "base", "B", "Background: the map, or the sharpest imagery here (the country's own aerial where there is one, e.g. IGN in France; else satellite)", nextBase);
@@ -557,6 +559,8 @@ function updateTools() {
   if (ab) ab.classList.toggle("active", isOn(() => sideDraw.on));
   const zb = document.getElementById("tool-zone");
   if (zb) zb.classList.toggle("active", isOn(() => zone.on));
+  const wb = document.getElementById("tool-edges");
+  if (wb) wb.classList.toggle("active", isOn(() => edgeEdit.on));
   const b = document.getElementById("tool-base");
   if (b) b.title = `Background: ${baseName}; B: ${baseName === "OpenStreetMap" ? "the imagery" : "the map"}`;
   updateModeBanner();
@@ -579,6 +583,7 @@ function updateModeBanner() {
     [isOn(() => sideDraw.on), "Adding a side road", "start on the route or a side road · click its points · last point again or Enter: done · Backspace: undo · Esc: cancel"],
     [isOn(() => zone.on), "Drawing a side-road zone", "click its corners · first corner or Enter: close · Backspace: undo · Esc: cancel"],
     [state.edit, "Editing the placemarks", "drag to move · click the map to add · right-click to delete · E: done"],
+    [isOn(() => edgeEdit.on), "Editing the road's edges", "click an edge to draw a stretch · drag its points · drag a faint middle point to add one · right-click to delete · W: done"],
     [!step2 && state.lineEdit, "Editing the line", "drag a point · double-click one: round through it · drag a faint middle point to add one · right-click to delete · click the start or end, then Shift+click the map: extend · L: done"],
     [step2 && isOn(() => build.pinEdit), "Refining the line", "drag a point · double-click one: round through it · drag a faint middle point to add one · right-click to delete · L: done"],
     [measure.on, "Measuring", "click to add points · Backspace: undo · Esc: finish"],
@@ -632,6 +637,7 @@ document.addEventListener("keydown", (e) => {
       return;
     }
     if (state.stepNo === STEP.notes) return notes.undoLast();
+    if (isOn(() => edgeEdit.on)) return edgeEdit.undo();
     undoEdit();
     return;
   }
@@ -718,6 +724,8 @@ document.addEventListener("keydown", (e) => {
   else if (!e.repeat && k === "d") measure.toggle();
   else if (!e.repeat && k === "e") toggleEdit();
   else if (!e.repeat && k === "z") zone.toggle();
+  else if (!e.repeat && k === "w") edgeEdit.toggle();
+  else if (!e.repeat && k === "escape" && isOn(() => edgeEdit.on)) edgeEdit.toggle(false);
   else if (sideDraw.on && !e.repeat && k === "enter") sideDraw.finish();
   else if (sideDraw.on && !e.repeat && k === "escape") sideDraw.cancel();
   else if (sideDraw.on && k === "backspace") {
@@ -1538,6 +1546,7 @@ async function selectStage(o, keepView = false) {
   $("location-edit").hidden = true;
   if (state.edit && state.stage !== o) toggleEdit(false);
   if (state.lineEdit && state.stage !== o) toggleLine(false);
+  if (isOn(() => edgeEdit.on) && state.stage !== o) edgeEdit.toggle(false);
   highlight.clearLayers();
   state.stage = o;
   state.preview = null;
@@ -1818,7 +1827,7 @@ function clearSideSelection() {
 }
 map.on("click", () => {
   // a click on a side road stops before it gets here; while a tool takes clicks, the choice stays
-  if (zone.on || sideDraw.on || state.edit || state.lineEdit || measure.on || drawing.on) return;
+  if (zone.on || sideDraw.on || state.edit || state.lineEdit || measure.on || drawing.on || isOn(() => edgeEdit.on)) return;
   clearSideSelection();
 });
 
@@ -2446,6 +2455,7 @@ function toggleEdit(on) {
     return;
   }
   if (want && state.lineEdit) toggleLine(false);
+  if (want && isOn(() => edgeEdit.on)) edgeEdit.toggle(false);
   if (want && !map.hasLayer(layers.marks)) setMarks(true); // placemarks hidden (M) could not be edited
   state.edit = want;
   if (want && measure.on) measure.finish();
@@ -2702,6 +2712,7 @@ function toggleLine(on) {
   }
   if (want && state.edit) toggleEdit(false);
   if (want && measure.on) measure.finish();
+  if (want && isOn(() => edgeEdit.on)) edgeEdit.toggle(false);
   state.lineEdit = want;
   extendFrom = null;
   map.getContainer().classList.toggle("line-editing", want);
