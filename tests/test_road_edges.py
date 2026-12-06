@@ -71,5 +71,12 @@ def test_an_edge_drawn_by_hand(tmp_path):
     stage = tmp_path / "ss1.toml"
     write_edges(stage, [{"side": "right", "coords": [[26.1, 58.1], [26.2, 58.2]]}, {"side": "up", "coords": []}])
     assert read_edges(stage) == [{"side": "right", "coords": [[26.1, 58.1], [26.2, 58.2]]}]
+    line = {
+        "side": "left",
+        "coords": [[26.1, 58.1], [26.15, 58.12], [26.2, 58.2]],
+        "vertices": [[26.1, 58.1], [26.2, 58.2]],
+    }
+    write_edges(stage, [line])
+    assert read_edges(stage) == [line]  # the points it was drawn through come back
     write_edges(stage, [])
     assert read_edges(stage) == [] and not (tmp_path / "ss1.edges.geojson").exists()

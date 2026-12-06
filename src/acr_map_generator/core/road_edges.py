@@ -2,9 +2,10 @@
 
 Where the measured edge is wrong (a grassy track the imagery hardly shows, a flat field the terrain cannot tell from
 the road), a stretch of the left or right edge is drawn in the app. The file is a FeatureCollection (WGS84 lon / lat)
-of LineStrings, each with "side": "left" or "right" (of the driving direction). Along a stretch the edge is where it
-crosses each cross-section of the line; elsewhere the measured edge stays (process/centreline.py). A stretch is
-drawn from the measured edge and back to it, so it joins the rest.
+of LineStrings, each with "side": "left" or "right" (of the driving direction) and the "vertices" the app drew it
+through (the line is a smooth curve through them, made in the app). Along a line the edge is where it crosses each
+cross-section of the stage's line; elsewhere the measured edge stays (process/centreline.py). The app draws a side
+whole, from the measured edge as a guide.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ SIDES = ("left", "right")
 SUFFIX = ".edges.geojson"
 DENSE = 0.25  # m between the points of a stretch where it is crossed
 REACH = 0.6  # m: a cross-section takes the stretch's point within this of it (along the line)
+FAR = 15.0  # m: no further from the line (not another part of the stage passing by)
 
 
 def edges_path(stage_file: Path) -> Path:
@@ -27,17 +29,22 @@ def edges_path(stage_file: Path) -> Path:
 
 
 def read_edges(stage_file: Path) -> list[dict]:
-    """The stretches drawn: [{"side": "left" | "right", "coords": [[lon, lat], ...]}] (none when there is no file)."""
+    """The lines drawn: [{"side": "left" | "right", "coords": [[lon, lat], ...], "vertices": [[lon, lat], ...]}]
+    (none when there is no file; "vertices" only when the app kept them)."""
     path = edges_path(stage_file)
     if not path.is_file():
         return []
     doc = json.loads(path.read_text(encoding="utf-8"))
     out = []
     for f in doc.get("features", []):
-        side = f.get("properties", {}).get("side")
+        props = f.get("properties", {})
+        side = props.get("side")
         coords = f.get("geometry", {}).get("coordinates", [])
         if side in SIDES and len(coords) >= 2:
-            out.append({"side": side, "coords": [[float(c[0]), float(c[1])] for c in coords]})
+            e = {"side": side, "coords": [[float(c[0]), float(c[1])] for c in coords]}
+            if len(props.get("vertices") or []) >= 2:
+                e["vertices"] = [[float(c[0]), float(c[1])] for c in props["vertices"]]
+            out.append(e)
     return out
 
 
@@ -53,11 +60,14 @@ def write_edges(stage_file: Path, edges: list[dict]) -> Path:
     rows = []
     for e in kept:
         coords = [[round(float(c[0]), 7), round(float(c[1]), 7)] for c in e["coords"]]
+        props = {"side": e["side"]}
+        if len(e.get("vertices") or []) >= 2:
+            props["vertices"] = [[round(float(c[0]), 7), round(float(c[1]), 7)] for c in e["vertices"]]
         rows.append(
             json.dumps(
                 {
                     "type": "Feature",
-                    "properties": {"side": e["side"]},
+                    "properties": props,
                     "geometry": {"type": "LineString", "coordinates": coords},
                 }
             )
@@ -83,11 +93,12 @@ def drawn_offsets(xy: np.ndarray, left: np.ndarray, stretch: np.ndarray, side: s
     p = _dense(stretch)
     tan = np.column_stack([left[:, 1], -left[:, 0]])  # the driving direction
     sign = 1.0 if side == "left" else -1.0
-    near = cKDTree(xy).query_ball_point(p, r=15.0)  # the cross-sections the stretch passes by
-    idx = sorted({i for lst in near for i in lst})
+    tree = cKDTree(p)
     out_i, out_w = [], []
-    for i in idx:
-        d = p - xy[i]
+    for i, close in enumerate(tree.query_ball_point(xy, r=FAR)):  # the stretch's points by each cross-section
+        if not close:
+            continue
+        d = p[close] - xy[i]
         t, n = d @ tan[i], sign * (d @ left[i])
         ok = (np.abs(t) <= REACH) & (n > 0)
         if ok.any():

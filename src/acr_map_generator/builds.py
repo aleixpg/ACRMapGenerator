@@ -1416,7 +1416,7 @@ def road_edges_view(stage_id: str) -> dict:
 
     st = load_stage(stage_id)
     path = manifest.layer_path(st.area, "centreline")
-    drawn = [{"side": e["side"], "coords": [[c[1], c[0]] for c in e["coords"]]} for e in read_edges(st.path)]
+    drawn = [{k: [[c[1], c[0]] for c in v] if k != "side" else v for k, v in e.items()} for e in read_edges(st.path)]
     if path is None or not path.exists():
         return {"stage_id": stage_id, "built": False, "drawn": drawn}
     feat = json.loads(path.read_text(encoding="utf-8"))["features"][0]
@@ -1444,10 +1444,13 @@ def road_edges_view(stage_id: str) -> dict:
 
 
 def set_road_edges(stage_id: str, drawn: list[dict]) -> dict:
-    """Keep the stretches of the road's edges drawn by hand (each {side, coords: [[lat, lon], ...]}); the next Fetch
+    """Keep the road's edges drawn by hand (each {side, coords, vertices: [[lat, lon], ...]}); the next Fetch
     measures the line with them (its centreline step)."""
     from .core.road_edges import write_edges
 
     st = load_stage(stage_id)
-    write_edges(st.path, [{"side": e["side"], "coords": [[c[1], c[0]] for c in e["coords"]]} for e in drawn])
+    flip = lambda pts: [[c[1], c[0]] for c in pts or []]  # noqa: E731
+    write_edges(
+        st.path, [{"side": e["side"], "coords": flip(e["coords"]), "vertices": flip(e.get("vertices"))} for e in drawn]
+    )
     return road_edges_view(stage_id)
