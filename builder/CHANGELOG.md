@@ -9,6 +9,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The ground checks of `stage-build` (raycasts at the gates and every metre along the centreline) no longer
+  report a missing ground where a point falls on the edge two triangles share: float32 rounding put such a point
+  just outside both (a slack of 1e-4 in the barycentric test). A 0.5 m LiDAR terrain mesh puts many points on edges.
 - `acr-ref` reads the slot layout of `DMSplineComponent` (where `SplineCurves` and `MetaData` are) from the
   usmap instead of fixed slots 9 / 7, and steps over fixed-size properties before `SplineCurves`. ACR build
   26756580 has them at 2 / 0, so `stage-build` could not read the CenterSpline there. Without a usmap the old

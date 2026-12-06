@@ -67,17 +67,24 @@ def main() -> None:
         countries.setdefault(code, []).append(shape(f["geometry"]))
     countries = {k: unary_union(v) for k, v in countries.items()}
     states = {}
+    # a region Natural Earth draws as several states, by its ISO 3166-2 code -> theirs: Spain's autonomous
+    # communities are drawn as their provinces (ES-CT: ES-B, ES-GI, ES-L, ES-T; "region_cod" ES.CT)
+    regions: dict[str, set[str]] = {}
     for f in _read(folder, STATES):
         code = f["properties"]["iso_3166_2"]
         states.setdefault(code, []).append(shape(f["geometry"]))
+        region = (f["properties"].get("region_cod") or "").replace(".", "-")
+        if region and region != code:
+            regions.setdefault(region, set()).add(code)
     states = {k: unary_union(v) for k, v in states.items()}
 
     wanted = sorted({p.info.region or p.info.country for p in registry.providers() if p.info.country})
     features = []
     for key in wanted:
         if "-" in key:
-            geom, country = states[key], key.split("-")[0]
-            others = [g for k, g in states.items() if k != key and k.startswith(country + "-")]
+            members = {key} if key in states else regions[key]
+            geom, country = unary_union([states[m] for m in members]), key.split("-")[0]
+            others = [g for k, g in states.items() if k not in members and k.startswith(country + "-")]
         else:
             geom, country = countries[key], key
             others = []

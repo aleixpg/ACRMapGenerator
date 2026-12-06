@@ -245,13 +245,19 @@ internal static class BakedEdit
         return ms.ToArray();
     }
 
+    // Barycentric slack of GroundHeight: a point on the edge two triangles share can come out just outside both in
+    // float32 (about 1e-4 m at 1-2 km from the origin, so about 2e-4 of a 0.5 m triangle), and the ground looks missing
+    // there. A fine mesh (a 0.5 m LiDAR terrain) puts many points along a line on such edges.
+    const float EdgeSlack = 1e-4f;
+
     /// Height of the highest triangle under (x,z) among the given colliders.
     internal static float? GroundHeight(IEnumerable<Collider> colliders, Vector2 q)
     {
+        const float box = 1e-3f;  // m, the same rounding at a collider's bounds
         float? best = null;
         foreach (var c in colliders)
         {
-            if (q.X < c.Min.X || q.X > c.Max.X || q.Y < c.Min.Z || q.Y > c.Max.Z) continue;
+            if (q.X < c.Min.X - box || q.X > c.Max.X + box || q.Y < c.Min.Z - box || q.Y > c.Max.Z + box) continue;
             var pos = c.Positions;
             for (int t = 0; t + 2 < c.Indices.Length; t += 3)
             {
@@ -262,7 +268,7 @@ internal static class BakedEdit
                 float l1 = ((b.Z - e.Z) * (q.X - e.X) + (e.X - b.X) * (q.Y - e.Z)) / den;
                 float l2 = ((e.Z - a.Z) * (q.X - e.X) + (a.X - e.X) * (q.Y - e.Z)) / den;
                 float l3 = 1 - l1 - l2;
-                if (l1 < 0 || l2 < 0 || l3 < 0) continue;
+                if (l1 < -EdgeSlack || l2 < -EdgeSlack || l3 < -EdgeSlack) continue;
                 float y = l1 * a.Y + l2 * b.Y + l3 * e.Y;
                 if (best is null || y > best) best = y;
             }
