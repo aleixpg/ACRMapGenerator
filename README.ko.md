@@ -82,7 +82,7 @@ uv run acr-map-generator status rally_ss1         # 무엇이 만들어졌고 �
    PowerShell 7, .NET 10 SDK, retoc과 acr-mappings, 게임 빌드의 매핑, 게임에서 추출한 호스트 레벨)을 보여 주고
    마지막 두 가지는 앱이 직접 만듭니다. 게임 폴더와 빌더 작업 폴더(게임과 같은 드라이브)는 Settings에서 고릅니다.
    스테이지마다 미설치, 설치됨, 오래됨(그 뒤 Stage IR을 다시 빌드함)을 표시합니다. 게임 메뉴에서는 프로젝트
-   이름 아래에, 그 나라의 하늘로 나옵니다.
+   이름 아래에, 그 스테이지 자리의 해로 나옵니다.
 
 Pacenotes 단계의 Drive는 앞쪽 콜을 보여 주고 코드라이버가 읽어 주며 스테이지를 3D로 달립니다. 목소리는
 Windows 음성(Linux에서는 `tts-voice`로 받은 [Piper](https://github.com/OHF-Voice/piper1-gpl) 목소리)이나, 설치된 게임에서 뽑아낸 게임 코드라이버입니다(.NET SDK 필요, 녹음은 본인 PC의 앱 데이터 폴더 `codriver/`에만 남습니다).

@@ -3,7 +3,8 @@ Extra Stages) and install it into the game, next to the other stage mods. The bu
 with PowerShell 7, as README.md "Building into ACR" does by hand:
 
 1. scripts/gen-ir-spec.ps1: the stage's spec (<work>/acr/specs-ir/<id>.json) from its Stage IR's stage.json, with the
-   location row from the project's name and the sky from its country (the template: by the stage's surface).
+   location row from the project's name (the template: by the stage's surface; the sky: the sun of the stage's own
+   place, from its start).
 2. mods/additive/build.ps1 -SkipRegistry: the stage's container (<work>/acr/additive/dist/zz_acrmg_s_<id>_P.*).
 3. scripts/install-ir-stages.ps1: one registry (the menu tables) for every spec in specs-ir, stacked on the other
    stage mods, verified, then linked into the game's ~mods with the containers. The game must be closed.
@@ -18,6 +19,7 @@ the game (work/acr/legacy-vanilla); `requirements` checks them, and the app can 
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -34,22 +36,6 @@ PREFIX = "zz_acrmg"  # the containers' file prefix: only <PREFIX>_* files in ~mo
 CONTENT_ROOT = "AcrMg"  # the stages' packages: /Game/AcrMg/Stages/<id>/
 BUILDER = paths.INSTALL_DIR / "builder"
 GAME_EXES = ("acr.exe", "acr-win64-shipping.exe")  # Assetto Corsa Rally running: the install is refused
-# config/sky.toml's sections, by country (ISO 3166-1); a country without one keeps the host level's sky
-SKY_BY_COUNTRY = {
-    "AR": "argentina",
-    "AU": "australia",
-    "DE": "germany",
-    "EE": "estonia",
-    "ES": "spain",
-    "FI": "finland",
-    "FR": "france",
-    "GB": "wales",
-    "GR": "greece",
-    "NZ": "nz",
-    "PL": "poland",
-    "SE": "sweden",
-    "US": "usa",
-}
 LEGACY_MARK = Path(
     "acr/legacy-vanilla/acr/Content/Environments/WalesS4HafrenSouth/DataAssets/DA_WalesS4HafrenSouthBakedData.uasset"
 )
@@ -116,11 +102,61 @@ def acr_id(location_id: str, stage_id: str) -> str:
 
 
 def spec_options(location: dict) -> dict:
-    """The spec options for a project, from its location: the menu row from its name, the sky from its country."""
+    """The spec options for a project, from its location: the menu row from its name, and its country (the legal time
+    of the sky's sun, sky_time_zone)."""
     return {
         "location_row": _pascal(location.get("name") or location.get("id") or ""),
-        "sky": SKY_BY_COUNTRY.get((location.get("country") or "").upper(), ""),
+        "country": (location.get("country") or "").upper(),
     }
+
+
+# --- the sky: the sun of the stage's own place (the builder's gen-ir-spec.ps1 writes the spec's Sky) ---
+
+SKY_DAY = 15  # the builder's sky date: 15 July 2025, 15 January south of the equator (gen-ir-spec.ps1)
+
+
+def start_geo(ir: Path) -> tuple[float, float] | None:
+    """The Stage IR's start (lat, lon), None when it has none."""
+    try:
+        geo = json.loads((ir / "stage.json").read_text(encoding="utf-8"))["coordinates"]["start_geo"]
+        return float(geo["lat"]), float(geo["lon"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _deg(text: str, width: int) -> float:
+    """A zone.tab coordinate part: +DDMM[SS] (latitude, width 2) or +DDDMM[SS] (longitude, width 3)."""
+    d = text[1:]
+    v = int(d[:width]) + int(d[width : width + 2]) / 60 + int(d[width + 2 :] or 0) / 3600
+    return -v if text[0] == "-" else v
+
+
+def _zones() -> list[tuple[str, float, float, str]]:
+    """tzdata's zone.tab: (country, lat, lon, zone) of each zone's main place."""
+    from importlib.resources import files
+
+    out = []
+    for line in (files("tzdata") / "zoneinfo" / "zone.tab").read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            cc, coord, zone = line.split("\t")[:3]
+            lat, lon = re.fullmatch(r"([+-]\d+)([+-]\d+)", coord).groups()
+            out.append((cc, _deg(lat, 2), _deg(lon, 3), zone))
+    return out
+
+
+def sky_time_zone(lat: float, lon: float, country: str | None = None) -> float:
+    """The UTC offset (hours) in force at a place on the sky's date, summer time included: the legal time of the
+    nearest zone of its country (tzdata's zone.tab; any country's when it lists none), so the game's fixed 15:59 is
+    four in the afternoon by the local clock."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    zones = _zones()
+    mine = [z for z in zones if z[0] == (country or "").upper()] or zones
+    k = math.cos(math.radians(lat))
+    zone = min(mine, key=lambda z: (z[1] - lat) ** 2 + ((z[2] - lon) * k) ** 2)[3]
+    month = 7 if lat >= 0 else 1
+    return datetime(2025, month, SKY_DAY, 16, tzinfo=ZoneInfo(zone)).utcoffset().total_seconds() / 3600
 
 
 def ir_folder(stage_id: str) -> Path | None:
@@ -137,13 +173,13 @@ def ir_folder(stage_id: str) -> Path | None:
     return None
 
 
-def spec_args(ir: Path, acr: str, options: dict) -> list[str]:
-    """gen-ir-spec.ps1's arguments for a stage."""
+def spec_args(ir: Path, acr: str, options: dict, time_zone: float | None = None) -> list[str]:
+    """gen-ir-spec.ps1's arguments for a stage; time_zone: the legal time of its sky (sky_time_zone)."""
     args = ["-Ir", str(ir), "-Id", acr, "-ContentRoot", CONTENT_ROOT, "-OutDir", str(specs_dir())]
     if options.get("location_row"):
         args += ["-LocationRow", options["location_row"]]
-    if options.get("sky"):
-        args += ["-SkySection", options["sky"]]
+    if time_zone is not None:
+        args.append(f"-SkyTimeZone:{time_zone:g}")  # one argument: a negative value is not read as a parameter
     return args
 
 
@@ -286,8 +322,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
     - "no_ir": no Stage IR yet (4 · Build makes it);
     - "none": not installed;
     - "installed": installed from the Stage IR as it is, with these options;
-    - "outdated": installed, but the Stage IR was built again since, or the options changed (the project's name or
-      country)."""
+    - "outdated": installed, but the Stage IR was built again since, the project's name changed, or its spec has no sky
+      of its own place (installed before the sky followed the stage)."""
     work, game = work_dir(), game_dir()
     state = read_state(work)
     ids = set(state.get("ids") or [])
@@ -320,8 +356,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                 loc = s.get("Location") or {}
                 if options.get("location_row") and loc.get("Row") != options["location_row"]:
                     why.append("the location row changed")
-                if (s.get("SkySection") or "") != (options.get("sky") or ""):
-                    why.append("the sky changed")
+                if "Sky" not in s:  # a country's sky section or the host's: before the sky followed the stage
+                    why.append("the sky now follows the stage's place")
             except (OSError, ValueError):
                 why.append("its spec is gone")
             if why:
@@ -557,7 +593,9 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
         raise RuntimeError(taken)
     steps: list = []
     for i, (sid, ir, acr) in enumerate(stages):
-        steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *spec_args(ir, acr, options))))
+        geo = start_geo(ir)
+        tz = sky_time_zone(*geo, options.get("country")) if geo else None
+        steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *spec_args(ir, acr, options, tz))))
         build = ["-Stages", str(specs_dir(work) / f"{acr.lower()}.json"), "-Prefix", PREFIX, "-SkipRegistry"]
         if i:
             build.append("-SkipToolBuild")  # acr-ref and acr-additive: built by the first stage's

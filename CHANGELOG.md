@@ -16,8 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   installed, installed or out of date (its Stage IR built again since). The step lists what the
   builder needs (the game, PowerShell 7, .NET SDK 10, retoc, acr-mappings, the usmap of the game's build, the host
   level extracted from the game, the game closed) and reads the mappings or extracts the host level itself. In the
-  menu the stages are listed under the project's name (the location row), with its country's sky (Spain's for ES);
-  ACR ids are the project's and the stage's names (`perafort` SS1: `PerafortSS1`).
+  menu the stages are listed under the project's name (the location row); ACR ids are the project's and the stage's
+  names (`perafort` SS1: `PerafortSS1`). The sky is the sun of each stage's own place: its start, on a summer
+  afternoon at the game's 15:59 by the local clock (the legal time there, summer time included, from tzdata). A stage
+  installed with another sky shows as out of date.
 - Settings: the game's folder (also used for the co-driver's voice) and the builder's work folder, which must be on
   the game's drive.
 
