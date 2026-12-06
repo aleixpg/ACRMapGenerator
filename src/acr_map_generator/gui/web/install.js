@@ -27,6 +27,7 @@ inst.enter = () => inst.refresh();
 inst.select = () => {
   markInstallRows();
   updateInstallButtons();
+  showInstallSpec();
 };
 
 inst.refresh = async function () {
@@ -39,7 +40,9 @@ inst.refresh = async function () {
   }
   inst.states = r;
   renderInstallReqs(r.requirements);
+  renderInstallLocation(r.location);
   renderInstallStages(r);
+  showInstallSpec();
   if (r.job && r.job.running && !inst.timer) {
     inst.job = r.job;
     setBusy(+1);
@@ -85,6 +88,74 @@ function renderInstallReqs(reqs) {
   );
 }
 
+// The road's look a stage is built with (install.road_style), chosen per stage among the game's own stages' for its
+// surface (core.stage.ROAD_LOOKS), kept in its stage file's [install]: the same value as 4 · Terrain's Road
+function roadLookPick(o, s) {
+  const looks = (inst.states && inst.states.road_looks) || {};
+  const ofSurface = Object.entries(looks).filter(([, by]) => by[s.surface]);
+  if (!ofSurface.length) return el("span", { className: "muted", textContent: s.surface ? "—" : "" });
+  const short = (text) => text.split(":")[0];
+  const styled = ofSurface.find(([, by]) => by[s.surface][0] === s.road_style); // what auto picks (gravel by its surface)
+  const auto = s.road_look === "auto" && styled ? short(styled[1][s.surface][1]) : ((inst.states.road_auto || {})[s.surface] || "the builder's").split(",")[0];
+  const pick = el(
+    "select",
+    { title: `The road's look in the game: one of the game's own ${s.surface.toLowerCase()} stages' (also 4 · Terrain's Road). Auto: the builder's own (${(inst.states.road_auto || {})[s.surface] || ""})` },
+    el("option", { value: "auto", textContent: `Auto (${auto})` }),
+    ...ofSurface.map(([value, by]) => el("option", { value, textContent: short(by[s.surface][1]), title: by[s.surface][1] }))
+  );
+  pick.value = s.road_look || "auto";
+  if (pick.value !== (s.road_look || "auto")) pick.append(el("option", { value: s.road_look, textContent: `${s.road_look} (not ${s.surface.toLowerCase()})` }));
+  pick.value = s.road_look || "auto";
+  pick.onclick = (e) => e.stopPropagation(); // not a row click
+  pick.onchange = async () => {
+    try {
+      const r = await api("set_road_look", o.label, pick.value);
+      inst.states = r;
+      renderInstallStages(r);
+      updateInstallButtons();
+    } catch (e) {
+      reportError(e.message);
+    }
+  };
+  return pick;
+}
+
+// The location the stages are listed under in the game's menu (install.menu_location)
+function renderInstallLocation(loc) {
+  const box = $("inst-location");
+  box.hidden = !(state.file && loc);
+  if (box.hidden) return;
+  box.replaceChildren(
+    el("span", { className: "muted", textContent: "In the game's menu: " }),
+    el("b", { textContent: loc.name || "(no name)" }),
+    loc.country ? el("span", {}, " · ", el("span", { className: "flag", textContent: flagOf(loc.country) }), ` ${countryName(loc.country)}`) : "",
+    loc.surfaces.length ? el("span", { textContent: ` · ${loc.surfaces.join(" / ")}` }) : "",
+    loc.row ? el("span", { className: "muted", title: "The location's row in the game's tables", textContent: ` (row ${loc.row})` }) : ""
+  );
+}
+
+// The selected stage's spec: the file the builder makes its mod from, written by Install
+async function showInstallSpec() {
+  const box = $("inst-spec");
+  const o = state.stage;
+  if (!state.file || !o || state.stepNo !== STEP.install) {
+    box.hidden = true;
+    return;
+  }
+  let r;
+  try {
+    r = await api("install_spec", o.label);
+  } catch (e) {
+    box.hidden = true;
+    return;
+  }
+  if (state.stage !== o) return; // another stage chosen meanwhile
+  box.hidden = false;
+  $("inst-spec-name").textContent = `${shown(o)}: ${r.path}`;
+  $("inst-spec-text").textContent = r.text ?? "Not written yet: Install writes it (from the Stage IR, with the location row and the sky above).";
+  $("inst-spec-text").classList.toggle("muted", r.text == null);
+}
+
 function renderInstallStages(r) {
   const has = !!(state.file && r.stages);
   $("inst-no-file").hidden = has;
@@ -97,10 +168,19 @@ function renderInstallStages(r) {
     const tr = el(
       "tr",
       {},
-      el("td", { textContent: shown(o) }),
+      el(
+        "td",
+        {},
+        shown(o),
+        s.name && s.name !== shown(o) ? el("span", { className: "muted", title: "Its name in the game's menu", textContent: ` · ${s.name}` }) : ""
+      ),
+      el("td", { textContent: s.length_km != null ? `${s.length_km.toFixed(2)} km` : "" }),
+      el("td", { textContent: s.surface || "" }),
+      el("td", {}, roadLookPick(o, s)),
       el("td", {}, el("code", { textContent: s.acr_id || "" })),
       el("td", { className: cls, textContent: s.error ? "! stage file" : text, title: s.error || why }),
-      el("td", { className: "muted", textContent: s.installed_at ? new Date(s.installed_at * 1000).toLocaleString() : "" })
+      el("td", { className: "muted", textContent: skyText(s.sky), title: skyTitle(s.sky) }),
+      el("td", { className: "muted", textContent: s.installed_at ? new Date(s.installed_at * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "" })
     );
     tr.dataset.label = o.label;
     tr.onclick = () => selectStage(o);
@@ -108,6 +188,27 @@ function renderInstallStages(r) {
   });
   $("inst-stages").tBodies[0].replaceChildren(...rows);
   markInstallRows();
+}
+
+// The sky the builder gives a stage (install.stage_sky): the sun of its start on a summer day at the game's 15:59
+function utcText(h) {
+  const m = Math.round(Math.abs(h) * 60);
+  return `UTC${h < 0 ? "−" : "+"}${Math.floor(m / 60)}${m % 60 ? ":" + String(m % 60).padStart(2, "0") : ""}`;
+}
+
+function skyText(k) {
+  if (!k) return "host's";
+  const d = new Date(k.date + "T12:00:00Z");
+  return `${utcText(k.utc_offset)} · ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`;
+}
+
+function skyTitle(k) {
+  if (!k) return "No start in the Stage IR: the host level's sky (Wales)";
+  const ns = k.lat < 0 ? "S" : "N", ew = k.lon < 0 ? "W" : "E";
+  return (
+    `The sun at the stage's start, ${Math.abs(k.lat).toFixed(2)}°${ns} ${Math.abs(k.lon).toFixed(2)}°${ew}, ` +
+    `on ${k.date} at the game's 15:59 local time (${utcText(k.utc_offset)}: the legal time there, summer time included)`
+  );
 }
 
 function markInstallRows() {

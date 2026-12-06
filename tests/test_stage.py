@@ -184,7 +184,7 @@ def test_look_defaults_and_round_trip():
     assert read_look(VALID) == LOOK_DEFAULTS
     text = set_look(VALID, {"road_look": "alsace", "guardrails": True})
     cfg = parse_stage(text)
-    assert cfg.export.stage_ir.road_look == "alsace" and cfg.export.stage_ir.id == "test_stage"
+    assert cfg.install.road_look == "alsace" and cfg.export.stage_ir.id == "test_stage"
     assert cfg.roadside.enabled and cfg.roadside.guardrails and not cfg.roadside.ditches
     assert read_look(text) == {"road_look": "alsace", "guardrails": True, "ditches": False, "walls": False}
     # again: one road_look line, one [roadside] table
@@ -215,18 +215,19 @@ def test_look_rejects_an_unknown_asphalt():
 
 
 def test_gravel_and_snow_looks():
-    from acr_map_generator.core.stage import ROAD_LOOKS, read_look, set_look
-    from acr_map_generator.export.stage_ir import _road_look
+    from typing import get_args
 
-    assert {v["surface"] for v in ROAD_LOOKS.values()} == {None, "Tarmac", "Gravel", "Snow"}
-    text = set_look(VALID, {"road_look": "loutraki"})
-    assert read_look(text)["road_look"] == "loutraki" and "gravel stages" in text
-    assert parse_stage(text).export.stage_ir.road_look == "loutraki"
-    # the IR keeps a look only for a stage of its surface
-    assert _road_look("loutraki", "Gravel") == "loutraki"
-    assert _road_look("loutraki", "Tarmac") is None
-    assert _road_look("vargasen", "Snow") == "vargasen"
-    assert _road_look("auto", "Gravel") is None
+    from acr_map_generator.core.stage import ROAD_AUTO, ROAD_LOOKS, RoadLook, read_look, set_look
+
+    assert {s for by in ROAD_LOOKS.values() for s in by} == {"Tarmac", "Gravel", "Snow"} == set(ROAD_AUTO)
+    assert set(get_args(RoadLook)) == {"auto", *ROAD_LOOKS}
+    text = set_look(VALID, {"road_look": "wales"})
+    assert read_look(text)["road_look"] == "wales" and text.count("[install]") == 1
+    assert parse_stage(text).install.road_look == "wales"
+    # [install]'s other keys stay; auto drops road_look only
+    text = text.replace('road_look = "wales"', 'road_look = "wales"\nkeep = true')
+    text = set_look(text, {"road_look": "auto"})
+    assert "road_look" not in text and "[install]" in text and "keep = true" in text
 
 
 def test_every_look_has_a_builder_style():
@@ -237,9 +238,9 @@ def test_every_look_has_a_builder_style():
 
     text = (Path(__file__).parents[1] / "builder" / "config" / "visuals.toml").read_text(encoding="utf-8")
     textured = tomllib.loads(text[: text.index("[checks]")])["textured"]  # [checks] has regexes tomllib refuses
-    for look, v in ROAD_LOOKS.items():
-        if v["surface"]:
-            assert f"{v['surface'].lower()}_{look}" in textured, look
+    for look, by in ROAD_LOOKS.items():
+        for surface, (style, _text) in by.items():
+            assert style in textured and style.startswith(surface.lower()), (look, surface)
 
 
 def test_roadside_runs_in_the_stage_file():

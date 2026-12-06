@@ -111,22 +111,6 @@ def export_all(stage: Stage) -> list[Path]:
     return [export_variant(stage, v) for v in irc.variants]
 
 
-def _road_look(look: str, category: str) -> str | None:
-    """The stage file's road_look for the IR: None for "auto", or for a look of another surface than the stage's (the
-    builder would draw a gravel stage with asphalt; the look is left out, with a note)."""
-    from ..core.stage import ROAD_LOOKS
-
-    if look == "auto":
-        return None
-    want = ROAD_LOOKS[look]["surface"]
-    if want != category:
-        print(
-            f"  road_look {look!r} is for {want.lower()} stages, this one is {category.lower()}: the builder's default"
-        )
-        return None
-    return look
-
-
 def export_stage_ir(
     stage: Stage, from_m: float | None = None, to_m: float | None = None, ir_id: str | None = None
 ) -> Path:
@@ -318,7 +302,6 @@ def export_stage_ir(
         if r["to_m"] > start and r["from_m"] < finish
     ]
     menu_surface = stage.menu_surface(timed)  # ACR menu category and mix over the timed length
-    road_look = _road_look(stage.config.export.stage_ir.road_look, menu_surface["category"])
     surface = stage.surface_at(s, cl[:, :2], s)  # per centreline vertex (mixed stages)
     from ..process.surface import SurfaceLabels
 
@@ -494,8 +477,6 @@ def export_stage_ir(
             for m in meshes
         ],
         "objects": objects,  # procedural roadside ([roadside]): guardrails and walls, or None
-        # extension: the road's game material the stage asks the builder for ([export.stage_ir] road_look), or None
-        "road_look": road_look,
         "render": render,
         "ground_bake": ground_bake,  # render/ground_bake/manifest.json summary (aerial imagery), or None
         "links": [x.model_dump() for x in stage.config.links],  # extension: reference pages about the real stage

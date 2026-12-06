@@ -109,7 +109,6 @@ Summary for this producer:
 | `render/vista.glb` | distant terrain ring | when the `vista` step ran |
 | `render/ground_bake/manifest.json` | ground colour tiles on the collision ground (fork extension) | when the `imagery` step ran |
 | `pacenotes.tokens[]` | co-driver calls (format below); **without them the stage has no calls** | yes (from the centreline) |
-| `road_look` | the game material of the road (`[textured.<surface>_<look>]` in `builder/config/visuals.toml`, `<surface>` = `location.surface` lowercased): tarmac `montecarlo`, `alsace`, `alsace_dark`, `greece`; gravel `hafren`, `elatia`, `loutraki`; snow `vargasen`; `null` for the builder's default, and for a look of another surface than `location.surface` | from `[export.stage_ir] road_look` (fork extension) |
 | `objects` + `render/objects.glb` | box colliders (`PM_WallMetalGuardrail`, `PM_WallRock`) and the drawn pieces: a template's `acr_render` {`mesh`, `material`, `transform`} is drawn with that game mesh and material (the guardrails: `SM_MetalGuardrailASimpleCenter`, `MI_MetalGuardrailA`), the rest with game textures by wall class (`builder/config/visuals.toml` `object_<class>_texture`) | with `[roadside] enabled` |
 
 Ignored by the build (kept for ACRMG's own use): `structures`, `links`, `validation`, `surface_mix`, `sources` beyond

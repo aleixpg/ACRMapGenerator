@@ -991,6 +991,22 @@ function el(tag, props = {}, ...children) {
   return e;
 }
 const km = (v) => `${v.toFixed(2)} km`;
+// a country (ISO 3166-1 alpha-2): its flag (two regional indicator letters, drawn by the .flag font) and its English name
+function flagOf(code) {
+  if (!/^[A-Za-z]{2}$/.test(code || "")) return "";
+  return String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+}
+function countryName(code) {
+  try {
+    return new Intl.DisplayNames("en", { type: "region" }).of(code.toUpperCase()) || code;
+  } catch {
+    return code; // not a code Intl knows
+  }
+}
+function countryTag(code) {
+  if (!code) return "";
+  return el("span", { title: countryName(code) }, el("span", { className: "flag", textContent: flagOf(code) }), ` ${code}`);
+}
 function pollLog(on) {
   if (!on) pullLog(); // while a call runs, the status bar polls the log (setBusy)
 }
@@ -1097,7 +1113,7 @@ function buildTree() {
       { className: "node root", title: `location id ${loc.id}` + (loc.country ? ` · ${loc.country}` : "") },
       el("span", { className: "icon", textContent: "📁" }),
       el("span", { className: "name", textContent: loc.name || loc.id }),
-      el("span", { className: "info", textContent: loc.country || "" })
+      el("span", { className: "info" }, countryTag(loc.country))
     )
   );
   root.firstChild.onclick = () => {
@@ -3223,6 +3239,7 @@ function setStep(n) {
   if (before === STEP.notes) notes.leave();
   if (before === STEP.terrain) terrain.leave();
   state.stepNo = n;
+  document.body.classList.toggle("step-install", n === STEP.install);
   for (const b of document.querySelectorAll("#steps .step")) b.classList.toggle("on", +b.dataset.step === n);
   for (const el of document.querySelectorAll("header .toolbar")) el.hidden = +el.dataset.step !== n;
   drawFetch(); // Route only

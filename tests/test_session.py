@@ -690,7 +690,7 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
     assert s.set_look("SS1 Test", {"road_look": "alsace_dark", "guardrails": True})["file"] is False
     res = s.write("SS1 Test")
     raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
-    assert raw["export"]["stage_ir"]["road_look"] == "alsace_dark"
+    assert raw["install"]["road_look"] == "alsace_dark"
     assert raw["roadside"] == {"enabled": True, "guardrails": True, "ditches": False, "walls": False}
     # with a stage file: written at once, and a rebuild of the file keeps it
     look = s.set_look("SS1 Test", {"ditches": True, "guardrails": False})
@@ -699,7 +699,7 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
     res = s.write("SS1 Test")
     raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
     assert raw["roadside"]["ditches"] and not raw["roadside"]["guardrails"]
-    assert raw["export"]["stage_ir"]["road_look"] == "alsace_dark"
+    assert raw["install"]["road_look"] == "alsace_dark"
     with pytest.raises(Exception, match="road_look"):
         s.set_look("SS1 Test", {"road_look": "moon"})
     # a gravel look is kept too (the build uses the one of the stage's main surface)

@@ -16,7 +16,8 @@ const terrain = {
   saved: [], // the Route step's overlays, hidden while this step shows
   view: null, // roadside_view() of the selected stage
   look: null, // looks() row of the selected stage
-  roadLooks: {},
+  roadLooks: {}, // core.stage.ROAD_LOOKS: look -> {surface: [builder style, text]}
+  roadAuto: {}, // the builder's own road per surface
   undo: {}, // stage label -> earlier runs (Ctrl+Z)
   adding: null, // {kind, first: {i, side}, marker}: placing a new run
   show: "", // under the roadside: "" the map, "terrain" the LiDAR terrain shaded, "3d" the last build in 3D
@@ -137,6 +138,7 @@ terrain.select = async function (o, keepView = false) {
   if (state.stage !== o || state.stepNo !== STEP.terrain) return;
   terrain.look = looks.stages[o.label];
   terrain.roadLooks = looks.road_looks;
+  terrain.roadAuto = looks.road_auto || {};
   terrain.view = v;
   terrain.render(!keepView);
   $("terrain-views").hidden = false;
@@ -171,18 +173,21 @@ terrain.render = function (fit = false) {
 terrain.renderRoad = function (look) {
   const sel = $("terrain-road");
   const surfaces = look.surfaces && look.surfaces.length ? look.surfaces : ["Tarmac", "Gravel", "Snow"];
-  sel.replaceChildren(el("option", { value: "auto", textContent: terrain.roadLooks.auto.text }));
+  const auto = surfaces.map((x) => terrain.roadAuto[x]).filter(Boolean);
+  sel.replaceChildren(el("option", { value: "auto", textContent: "the builder's default", title: auto.join("; ") }));
+  const listed = new Set(["auto"]);
   for (const surface of surfaces) {
     const group = el("optgroup", { label: surface });
-    for (const [value, l] of Object.entries(terrain.roadLooks)) if (l.surface === surface) group.append(el("option", { value, textContent: l.text }));
+    for (const [value, by] of Object.entries(terrain.roadLooks)) {
+      if (!by[surface] || listed.has(value)) continue; // one value: greece is Elatia's asphalt and Loutraki's gravel
+      listed.add(value);
+      group.append(el("option", { value, textContent: by[surface][1] }));
+    }
     if (group.children.length) sel.append(group);
   }
-  if (![...sel.options].some((x) => x.value === look.road_look)) {
-    const l = terrain.roadLooks[look.road_look];
-    sel.append(el("option", { value: look.road_look, textContent: `${l ? l.text : look.road_look} (not this surface)` }));
-  }
+  if (!listed.has(look.road_look)) sel.append(el("option", { value: look.road_look, textContent: `${look.road_look} (not this surface)` }));
   sel.value = look.road_look;
-  sel.title = `The game material the road is drawn with (${surfaces.join(", ").toLowerCase()})`;
+  sel.title = `The road's look in the game, one of the game's own stages' for the stage's surface (${surfaces.join(", ").toLowerCase()}); the same value as 6 · Install's Road look`;
 };
 
 // the runs listed by kind: count and length; a click shows the run, × removes it

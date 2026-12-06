@@ -294,34 +294,10 @@ class StageIrVariant(_Strict):
     fit_host: bool = False  # longest section that fits the host level (overrides from_m / to_m)
 
 
-# Road looks (the builder's [textured.<surface>_<look>] in builder/config/visuals.toml): the game material each draws
-# the road with, per ACR menu category. A look applies to a stage of its surface (the IR's location.surface); "auto"
-# keeps the builder's default for it (tarmac: Monte Carlo's asphalt, gravel: Hafren's, snow: Hafren's gravel).
-ROAD_LOOKS: dict[str, dict] = {
-    "auto": {"surface": None, "text": "the builder's default"},
-    "montecarlo": {"surface": "Tarmac", "text": "Monte Carlo: grey, worn, cracks and tyre marks"},
-    "alsace": {"surface": "Tarmac", "text": "Alsace: light grey, smooth"},
-    "alsace_dark": {"surface": "Tarmac", "text": "Alsace: dark, newer, cracks and tyre marks"},
-    "greece": {"surface": "Tarmac", "text": "Greece: warm grey, rough, patches"},
-    "hafren": {"surface": "Gravel", "text": "Wales (Hafren): dark, wet gravel"},
-    "elatia": {"surface": "Gravel", "text": "Greece (Elatia): light, dry gravel"},
-    "loutraki": {"surface": "Gravel", "text": "Greece (Loutraki): light, loose gravel"},
-    "vargasen": {"surface": "Snow", "text": "Sweden (Vargåsen): packed snow and ice"},
-}
-
-
 class StageIrConfig(_Strict):
     id: str = Field(pattern=r"^[a-z0-9_]+$")
     surfaces: dict[str, str] = {}  # mesh material -> surface code overrides
     variants: list[StageIrVariant] = [StageIrVariant(name="full")]
-    road_look: str = "auto"  # the road's game material for the stage's surface (ROAD_LOOKS)
-
-    @field_validator("road_look")
-    @classmethod
-    def _known_look(cls, v: str) -> str:
-        if v not in ROAD_LOOKS:
-            raise ValueError(f"road_look {v!r}: one of {', '.join(ROAD_LOOKS)}")
-        return v
 
     def variant_id(self, v: StageIrVariant) -> str:
         return v.id or (self.id if v.name == "full" else f"{self.id}_{v.name}")
@@ -362,6 +338,36 @@ class ExportConfig(_Strict):
     stage_ir: StageIrConfig | None = None
 
 
+# The road's looks: the game stage whose road a stage is drawn with, for its surface (the ACR menu category of its Stage
+# IR, the longest): per surface the builder's style ([textured.<style>] in builder/config/visuals.toml, the spec's
+# VisualStyle) and what it looks like. A look of another surface, and "auto", keep the builder's own (ROAD_AUTO).
+ROAD_LOOKS: dict[str, dict[str, tuple[str, str]]] = {
+    "montecarlo": {"Tarmac": ("tarmac_montecarlo", "Monte Carlo: grey, worn, cracks and tyre marks")},
+    "alsace": {"Tarmac": ("tarmac_alsace", "Alsace: light grey, smooth")},
+    "alsace_dark": {"Tarmac": ("tarmac_alsace_dark", "Alsace dark: newer, cracks and tyre marks")},
+    "greece": {
+        "Tarmac": ("tarmac_greece", "Greece (Elatia): warm grey, rough, patches"),
+        "Gravel": ("gravel_fine", "Greece (Loutraki): light, loose gravel"),
+    },
+    "wales": {"Gravel": ("gravel_hard", "Wales (Hafren): dark, wet gravel")},
+    "elatia": {"Gravel": ("gravel_elatia", "Elatia: light, dry gravel")},
+    "vargasen": {"Snow": ("snow_vargasen", "Sweden (Vargåsen): packed snow and ice")},
+}
+ROAD_AUTO = {  # the builder's own road per surface ("auto")
+    "Tarmac": "Monte Carlo",
+    "Gravel": "Wales, or Greece (Loutraki) for a stage that is mostly GravelFine",
+    "Snow": "Wales' gravel",
+}
+RoadLook = Literal["auto", "montecarlo", "alsace", "alsace_dark", "greece", "wales", "elatia", "vargasen"]
+
+
+class InstallConfig(_Strict):
+    """[install]: how the builder makes the stage's mod (the app's 6 · Install)."""
+
+    # the road's look in the game, the same value in 4 · Terrain (Road) and 6 · Install (Road look): ROAD_LOOKS
+    road_look: RoadLook = "auto"
+
+
 class StageConfig(_Strict):
     schema_: Literal["acrmg/stage"] = Field(alias="schema")
     version: Literal[1]
@@ -378,6 +384,7 @@ class StageConfig(_Strict):
     notes: str = ""  # free text about the real stage; never used for geometry
     roadside: RoadsideConfig = RoadsideConfig()  # procedural ditches, guardrails and walls (off by default)
     export: ExportConfig = ExportConfig()
+    install: InstallConfig = InstallConfig()  # how 5 · Install builds the mod (the road's look)
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -755,12 +762,12 @@ LOOK_DEFAULTS = {"road_look": "auto", "guardrails": False, "ditches": False, "wa
 
 
 def read_look(text: str) -> dict:
-    """A stage file's road and roadside choices (the app's Terrain step): road_look ([export.stage_ir]) and which roadside
-    kinds are built ([roadside]: a kind counts only while the table is enabled)."""
+    """A stage file's road and roadside choices (the app's Terrain step): road_look ([install]) and which roadside kinds
+    are built ([roadside]: a kind counts only while the table is enabled)."""
     data = tomllib.loads(text)
     rs = data.get("roadside") or {}
     on = bool(rs.get("enabled", False))
-    look = (((data.get("export") or {}).get("stage_ir")) or {}).get("road_look", "auto")
+    look = (data.get("install") or {}).get("road_look", "auto")
     return {"road_look": look} | {k: on and bool(rs.get(k, True)) for k in ("guardrails", "ditches", "walls")}
 
 
@@ -807,36 +814,35 @@ def set_roadside_runs(text: str, runs: list[dict] | None) -> str:
 def set_look(text: str, look: dict) -> str:
     """Stage-file text with the road and roadside choices set (keys of `look` as read_look gives them; the others
     stay). [roadside] is written whole, enabled while any kind is on, keeping its other keys (ditch depth, ...);
-    road_look goes into [export.stage_ir], dropped when "auto"."""
-    from ..process.route_import import _blocks, replace_blocks
+    road_look goes into [install] (the table goes when it has nothing else)."""
+    from ..process.route_import import replace_blocks
 
+    data = tomllib.loads(text)
     cur = read_look(text) | {k: v for k, v in look.items() if k in LOOK_DEFAULTS}
-    if cur["road_look"] not in ROAD_LOOKS:
-        raise StageError(f"road_look {cur['road_look']!r}: one of {', '.join(ROAD_LOOKS)}")
-    rs = dict(tomllib.loads(text).get("roadside") or {})
-    kinds = {k: bool(cur[k]) for k in ("guardrails", "ditches", "walls")}
-    rs.update(enabled=any(kinds.values()), **kinds)
+    if cur["road_look"] != "auto" and cur["road_look"] not in ROAD_LOOKS:
+        raise StageError(f"road_look {cur['road_look']!r}: auto or one of {', '.join(ROAD_LOOKS)}")
+    blocks = {}
+    if any(k in look for k in ("guardrails", "ditches", "walls")) or "roadside" in data:
+        rs = dict(data.get("roadside") or {})
+        kinds = {k: bool(cur[k]) for k in ("guardrails", "ditches", "walls")}
+        rs.update(enabled=any(kinds.values()), **kinds)
+        blocks["roadside"] = roadside_block(rs)
+    inst = {k: v for k, v in (data.get("install") or {}).items() if k != "road_look"}
+    if cur["road_look"] != "auto":
+        inst["road_look"] = cur["road_look"]
+    blocks["install"] = install_block(inst)
+    return replace_blocks(text, blocks)
 
-    text = replace_blocks(text, {"roadside": roadside_block(rs)})
-    out = []
-    for name, lines in _blocks(text):
-        if name == "export.stage_ir":
-            lines = [ln for ln in lines if not re.match(r"\s*road_look\s*=", ln)]
-            if cur["road_look"] != "auto":
-                # after the header (the comments above it are in its block too) and the keys right below it
-                k = next(i for i, ln in enumerate(lines) if ln.lstrip().startswith("[")) + 1
-                while k < len(lines) and lines[k].strip() and not lines[k].lstrip().startswith("["):
-                    k += 1
-                look = ROAD_LOOKS[cur["road_look"]]
-                note = f"road of {look['surface'].lower()} stages: {look['text']}"
-                lines.insert(k, f'road_look = "{cur["road_look"]}"  # {note}\n')
-        out.append("".join(lines))
-    text = "".join(out)
-    if cur["road_look"] != "auto" and "road_look" not in (
-        ((tomllib.loads(text).get("export") or {}).get("stage_ir")) or {}
-    ):
-        raise StageError("the stage file has no [export.stage_ir] table for road_look")
-    return text
+
+def install_block(inst: dict) -> str:
+    """The [install] table's text from its keys ("" when none: the table goes)."""
+    if not inst:
+        return ""
+    head = (
+        "# How 6 · Install builds the mod: the road's look in the game, one of the game's own stages' for the stage's\n"
+        "# surface (4 · Terrain's Road, 6 · Install's Road look; docs/stage-format.md)\n"
+    )
+    return head + "[install]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in inst.items()) + "\n"
 
 
 def _follow_stage_id(f: Path, old_id: str, new_id: str) -> list[str]:

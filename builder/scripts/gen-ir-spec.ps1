@@ -33,7 +33,9 @@ param(
     [string]$Logo,                              # vanilla DT_TracksLocationsLogos row (default: a generated plate)
     [string]$LogoPng,                           # own logo image, any size (default: <IR>/menu/logo.png when it exists); fitted by scripts/location-logo-png.ps1
     [string]$LogoColors = '#1F3A93,#FFFFFF',    # generated plate: "<plate>,<stripe>,..."
-    [string]$SkySection,                        # config/sky.toml section (default: the host sky as shipped)
+    [string]$SkySection,                        # config/sky.toml section (default: the sun of the IR's start, coordinates.start_geo)
+    [Nullable[double]]$SkyTimeZone,             # that sun's UTC offset in force there on its date (default: the longitude's hour)
+    [string]$VisualStyle,                       # config/visuals.toml [textured.<style>]: tarmac_montecarlo, tarmac_alsace, tarmac_alsace_dark, tarmac_greece, gravel_hard (Hafren), gravel_fine (Loutraki), gravel_elatia, snow_vargasen (default: gravel_fine for a mostly GravelFine gravel stage, else by surface)
     [double]$GroundOffset = 0,
     [switch]$NoMenuImages
 )
@@ -121,6 +123,16 @@ if (-not $Surface) {
 }
 if (-not $Template) { $Template = @{ Tarmac = 'Alsace'; Gravel = 'Wales'; Snow = 'Livigno' }[$Surface] }
 
+# --- road look: the Greek stages' gravel road for a gravel stage that is mostly GravelFine (their gravel; GravelHard is Wales') ---
+if (-not $VisualStyle -and $Surface -eq 'Gravel') {
+    $gravel = @{}
+    foreach ($seg in @($irJson.surface_segments)) {
+        if ($seg -and [string]$seg.surface -match '^Gravel') { $gravel[[string]$seg.surface] = [double]$gravel[[string]$seg.surface] + ([double]$seg.to - [double]$seg.from) }
+    }
+    $main = if ($gravel.Count) { ($gravel.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 1).Key }
+    if ($main -eq 'GravelFine') { $VisualStyle = 'gravel_fine' }
+}
+
 if (-not $Description) {
     $attr = @($irJson.sources.attribution | ? { $_ })
     $Description = if ($attr) { "$locFull. Built from $($attr -join ', ')." } else { "$locFull." }
@@ -160,6 +172,18 @@ $spec = [ordered]@{
     }
 }
 if ($SkySection) { $spec.SkySection = $SkySection }
+elseif ($irJson.coordinates.start_geo) {
+    # the sun of the stage's own place, as config/sky.toml's fields: a local summer afternoon. The time zone: the legal
+    # one when given (ACRMG passes it), so the game's fixed 15:59 is four in the afternoon by the local clock; else the
+    # longitude's hour (about four by the sun).
+    $lat = [double]$irJson.coordinates.start_geo.lat
+    $lon = [double]$irJson.coordinates.start_geo.lon
+    $spec.Sky = [ordered]@{
+        Latitude = $lat; Longitude = $lon; TimeZone = $(if ($null -ne $SkyTimeZone) { [double]$SkyTimeZone } else { [int][math]::Round($lon / 15) })
+        Year = 2025; Month = $(if ($lat -lt 0) { 1 } else { 7 }); Day = 15
+    }
+}
+if ($VisualStyle) { $spec.VisualStyle = $VisualStyle }
 if ($GroundOffset -ne 0) { $spec.GroundOffset = $GroundOffset }
 # IR elevations are absolute (metres above sea level), so the menu's min / max / start elevation need no offset
 if (-not $NoMenuImages) { $spec.Menu = [ordered]@{ Images = $true; ElevationOffset = 0 } }

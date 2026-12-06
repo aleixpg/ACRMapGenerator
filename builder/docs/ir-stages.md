@@ -58,7 +58,9 @@ comes from `stage.json` and can be overridden:
 | `-Description` | "<location.name>. Built from <sources.attribution>." |
 | `-Tile`, `-Logo` | a vanilla tile / logo row; default: the template's tile and a generated "RALLY <location>" plate |
 | `-LogoColors` | plate colours, `"<plate>,<stripe>,..."` |
-| `-SkySection` | a `config/sky.toml` section; default: the host sky as shipped |
+| `-SkySection` | a `config/sky.toml` section; default: the sun of the stage's own place, from `coordinates.start_geo` (spec `Sky`: a local summer afternoon; none in the IR: the host sky as shipped) |
+| `-SkyTimeZone` | that sun's UTC offset in force there on its date (ACRMG passes the legal one); default: the longitude's hour |
+| `-VisualStyle` | a `[textured.<style>]` of `config/visuals.toml` for the road look; default: `gravel_fine` (Loutraki's gravel road) for a gravel stage that is mostly `GravelFine`, the Greek stages' gravel, else by the surface (Tarmac: Monte Carlo's asphalt, Gravel: Hafren's gravel) |
 | `-GroundOffset` | metres added to the computed placement height |
 | `-NoMenuImages` | keep the template's track map / route map / height profile |
 
@@ -76,12 +78,14 @@ default sky) and adds what the IR carries: the vista ring when `render/vista.glb
 with a ground bake, each wall class with an `object_<class>_texture` in `[textured]` of `config/visuals.toml` gets
 that game texture as a new MIC, box-mapped every `object_<class>_tile_m`; a template with `acr_render` {`mesh`,
 `material`, `transform`} is drawn with that game static mesh instead, read from the game at build time, with its own UVs
-and that game material, the transform placing it in the template's frame: see `acr-ref mesh-uv <mesh> --out f.obj`).
-The road is drawn with the material of the
-spec's `Location.Surface` (`--visuals-style`, `[textured.<surface>]` in `config/visuals.toml`): Tarmac uses Monte Carlo's
-asphalt (`MI_SisteronAsphalt1`: cracks, tyre marks) with UVs in the layout of Sisteron's road meshes, or the IR's `road_look`
-(`[textured.<surface>_<look>]`: tarmac `montecarlo`, `alsace`, `alsace_dark`, `greece`; gravel `hafren`, `elatia`, `loutraki`;
-snow `vargasen`) when it names one; a surface without such a section keeps
+and that game material, the transform placing it in the template's frame: see `acr-ref mesh-uv <mesh> --out f.obj`), and the spec's own `Sky` as a `[stage]` section added to a copy of `config/sky.toml` when it has no `SkySection`.
+The road is drawn with the material of the spec's `VisualStyle` when it names one (`--visuals-style`,
+`[textured.<style>]` in `config/visuals.toml`; ACRMapGenerator writes it from the stage's `[install] road_look`:
+tarmac `tarmac_montecarlo`, `tarmac_alsace`, `tarmac_alsace_dark`, `tarmac_greece`; gravel `gravel_hard`
+(Hafren's), `gravel_fine` (Loutraki's, also for a gravel stage that is mostly GravelFine), `gravel_elatia`; snow
+`snow_vargasen`), else of the spec's `Location.Surface` (`[textured.<surface>]`): Tarmac uses Monte Carlo's asphalt
+(`MI_SisteronAsphalt1`: cracks, tyre marks) with UVs in the layout of Sisteron's road meshes; a surface without such
+a section keeps
 Hafren's gravel road. When the IR has `render/ground_bake/manifest.json`, the ground (the collision mesh minus the road)
 gets those colour tiles (`--visuals-ground-bake`), as new Texture2D / MIC packages in the stage container. Then the usual overlay, relocate, menu images and registry. `-Verify` re-reads everything with CUE4Parse (`work\acr\additive\check\verify.txt`).
 

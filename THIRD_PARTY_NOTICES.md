@@ -61,7 +61,10 @@ the GUI page, is copied unchanged into `src/acr_map_generator/gui/web/vendor/int
 library of the GUI page, is copied unchanged into `src/acr_map_generator/gui/web/vendor/leaflet/` with its
 `LICENSE`. [three.js](https://threejs.org) 0.160.0 (MIT, © three.js authors), the 3D view of a Stage IR, is copied
 unchanged into `src/acr_map_generator/gui/web/vendor/three/` (`three.module.min.js` and, under `addons/`, the
-GLTFLoader, OrbitControls and BufferGeometryUtils modules) with its `LICENSE`.
+GLTFLoader, OrbitControls and BufferGeometryUtils modules) with its `LICENSE`. [Twemoji Country Flags](https://github.com/talkjs/country-flag-emoji-polyfill)
+0.1.10 (the font: MIT, © 2022 TalkJS; its flag art from [Twemoji](https://github.com/twitter/twemoji), CC BY 4.0,
+© Twitter, Inc and other contributors), the countries' flags beside their codes, is copied unchanged into
+`src/acr_map_generator/gui/web/vendor/twemoji-flags/` (`TwemojiCountryFlags.woff2`) with its `LICENSE.md`.
 
 The GUI map shows tiles from OpenStreetMap (© OpenStreetMap contributors, under the OSM tile usage policy) and
 IGN's Géoplateforme WMTS (BD ORTHO and BD ORTHO IRC, Etalab Licence Ouverte 2.0), loaded by the window as you

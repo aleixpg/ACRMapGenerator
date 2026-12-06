@@ -516,9 +516,9 @@ class Api:
     @_safe
     def looks(self) -> dict:
         """The Terrain step: per stage its road and roadside choices (Session.looks), and the road looks to choose from."""
-        from ..core.stage import ROAD_LOOKS
+        from ..core.stage import ROAD_AUTO, ROAD_LOOKS
 
-        return {"stages": self._session.looks(), "road_looks": ROAD_LOOKS}
+        return {"stages": self._session.looks(), "road_looks": ROAD_LOOKS, "road_auto": ROAD_AUTO}
 
     @_safe
     def set_look(self, key: str, look: dict) -> dict:
@@ -875,10 +875,40 @@ class Api:
         }
         if self._session:
             loc = self._session.location
+            options = install.spec_options(loc)
             out["stages"] = install.stage_states(
-                [(st.label, st.stage_id) for st in self._session.stages], loc["id"], install.spec_options(loc)
+                [(st.label, st.stage_id) for st in self._session.stages], loc["id"], options
             )
+            out["location"] = install.menu_location(loc, options, out["stages"])
+        from ..core.stage import ROAD_AUTO, ROAD_LOOKS
+
+        out["road_looks"], out["road_auto"] = ROAD_LOOKS, ROAD_AUTO  # Road look's choices per surface
         return out
+
+    @_safe
+    def set_road_look(self, key: str, look: str) -> dict:
+        """The stage's road look (auto or one of core.stage.ROAD_LOOKS), kept in its stage file's [install] (the same as
+        the Terrain step's Road); the install states again."""
+        from .. import install
+
+        if self._session is None:
+            raise RuntimeError("open a project first")
+        if self._install and self._install.running:
+            raise RuntimeError("an install is running: change it once it is done")
+        install.set_road_look(self._session.stage(key).stage_id, look)
+        return self.install_states()
+
+    @_safe
+    def install_spec(self, key: str) -> dict:
+        """The stage's spec, the file the builder makes its mod from (<work>/acr/specs-ir/<id>.json): its path and text,
+        text None until the stage is installed (Install writes it)."""
+        from .. import install
+
+        if self._session is None:
+            raise RuntimeError("open a project first")
+        acr = install.acr_id(self._session.location["id"], self._session.stage(key).stage_id)
+        f = install.specs_dir() / f"{acr.lower()}.json"
+        return {"path": str(f), "text": f.read_text(encoding="utf-8-sig") if f.is_file() else None}
 
     @_safe
     def install(self, keys: list) -> dict:

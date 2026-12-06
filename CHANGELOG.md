@@ -16,8 +16,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   installed, installed or out of date (its Stage IR built again since). The step lists what the
   builder needs (the game, PowerShell 7, .NET SDK 10, retoc, acr-mappings, the usmap of the game's build, the host
   level extracted from the game, the game closed) and reads the mappings or extracts the host level itself. In the
-  menu the stages are listed under the project's name (the location row), with its country's sky (Spain's for ES);
-  ACR ids are the project's and the stage's names (`perafort` SS1: `PerafortSS1`).
+  menu the stages are listed under the project's name (the location row); ACR ids are the project's and the stage's
+  names (`perafort` SS1: `PerafortSS1`). The sky is the sun of each stage's own place: its start, on a summer
+  afternoon at the game's 15:59 by the local clock (the legal time there, summer time included, from tzdata). A stage
+  installed with another sky shows as out of date. A gravel stage that is mostly `GravelFine` (the Greek stages'
+  gravel) is drawn with their gravel road (Loutraki's), one that is mostly `GravelHard` with Wales' as before; the
+  Road look column of 6 · Install chooses it per stage (Auto, or a look of the game's own stages for its surface, the
+  same value as 4 · Terrain's Road), kept in the stage file's `[install]`. The page also shows the menu's location (name, flag, surface) and each stage's name, length, surface
+  and sky, and the selected stage's spec (the file the builder reads); specs in the builder's work folder without a
+  built container (left from a build by hand) are left out of the install instead of failing it.
 - Settings: the game's folder (also used for the co-driver's voice) and the builder's work folder, which must be on
   the game's drive.
 
@@ -67,10 +74,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   undoes. The build puts them exactly there (a ditch's depth and a wall's height still from the terrain); without
   `runs` it places them by the rules as before. Under them the map, the LiDAR terrain shaded (the cuts, banks and
   drops they go by) or the last build in 3D; Build's panel says what goes beside the road, with a way back to Terrain.
-- The app's new Terrain step (4; Build is now 5, Install 6, Ctrl+1–6): per stage the road's game material, among those of its surface (asphalt: Monte Carlo,
-  Alsace light or dark, Greece; gravel: Hafren, Elatia, Loutraki; snow: Vargasen, not yet seen in game), and whether
-  the build adds guardrails, ditches and walls. Saved into the stage file at once
-  (`road_look` in `[export.stage_ir]`, `[roadside]`), or with it when the stage has none yet; the next build uses them.
+- The app's new Terrain step (4; Build is now 5, Install 6, Ctrl+1–6): per stage the road's look in the game, among
+  those of its surface (asphalt: Monte Carlo, Alsace light or dark, Greece; gravel: Wales, Elatia, Greece's Loutraki;
+  snow: Vargåsen, not yet seen in game), and whether the build adds guardrails, ditches and walls. Saved into the stage
+  file at once (`road_look` in `[install]`, the same value as Install's Road look; `[roadside]`), or with it when the
+  stage has none yet; the next build and install use them.
 
 ### Changed
 

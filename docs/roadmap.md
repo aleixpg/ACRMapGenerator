@@ -36,7 +36,7 @@ Each step also has a command-line form, so stages can be made and rebuilt withou
 | **3. Menu** | Location logo and tile, stage artwork, descriptions and credits ([menu-images.md](menu-images.md)). The build already makes the menu images; no app step yet. | planned |
 | **4. Terrain** | Per stage the road's game material, and the guardrails, ditches and walls beside the road: placed by rules on the LiDAR terrain, then moved, added or removed on the map (over the map, the terrain shaded or the last build in 3D). | done |
 | **5. Build** | The Stage IR per stage with progress; surface and Stage IR on the map, a 3D view. | done |
-| **6. Install** | Build the mod with the builder and install it (per stage or all, uninstall, check); what the builder needs, with the mappings and the host level made from the app; per stage installed / out of date; listed in the menu under the project's name, with its country's sky. | done |
+| **6. Install** | Build the mod with the builder and install it (per stage or all, uninstall, check); what the builder needs, with the mappings and the host level made from the app; per stage installed / out of date; listed in the menu under the project's name, with the sun of the stage's own place. | done |
 
 Then: a Windows download (zip) on GitHub Releases, so the app runs without installing Python.
 

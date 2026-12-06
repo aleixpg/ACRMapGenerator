@@ -141,8 +141,8 @@ road_uv0_along_m = 3.84
 road_uv1_along_m = 7.8
 road_color = [0, 0, 0, 0]
 
-# Road looks a stage can ask for (fork extension, IR stages): a tarmac stage's IR road_look (ACRMapGenerator: the
-# stage file's [export.stage_ir] road_look) -> build.ps1 --visuals-style tarmac_<look>. Each is a whole set of the road
+# Road looks a stage can ask for (fork extension, IR stages): the spec's VisualStyle (ACRMapGenerator: the stage
+# file's [install] road_look) -> build.ps1 --visuals-style tarmac_<look>. Each is a whole set of the road
 # keys, used instead of [textured.tarmac]; an unknown look falls back to [textured] with a message.
 [textured.tarmac_montecarlo]
 # the same as [textured.tarmac]: grey, worn, cracks and tyre marks
@@ -178,17 +178,25 @@ road_uv0_along_m = 3.84
 road_uv1_along_m = 7.7
 road_color = [0, 128, 0, 0]
 
-# Gravel and snow looks (a gravel or snow stage's road_look -> --visuals-style gravel_<look> / snow_<look>), the same
-# parent as Hafren's road (M_RoadSurface_Layered). UVs and vertex colours from each location's road meshes (acr-ref
-# mesh-uv, median metres per UV unit over eight track meshes; UV2/UV4 trajectory 5.5 m x 100 m as Hafren's).
-[textured.gravel_hafren]
-# the same as [textured]: Hafren South's dark, wet Welsh gravel
-road = "/Game/Environments/WalesS4HafrenSouth/GravelMaterial/MI_WalesS4HafrenSouthGravelRoad1"
-road_uv0_across_m = 2.0
-road_uv0_along_m = 3.6
-road_uv1_along_m = 7.2
-road_color = [0, 128, 0, 10]
+[textured.gravel_hard]
+# fork extension, IR stages: Hafren's gravel road, the [textured] keys as they are (GravelHard is Wales' gravel). For a
+# gravel stage to keep it by choice (-VisualStyle gravel_hard) where its surface would pick gravel_fine.
 
+[textured.gravel_fine]
+# fork extension, IR stages: a gravel stage whose surface is mostly GravelFine, the gravel of ACR's Greek stages (Elatia and
+# Loutraki use only GravelFine; GravelHard is Wales'), gets their road look: stage-build --visuals-style gravel_fine
+# (gen-ir-spec.ps1 writes the spec's VisualStyle). Loutraki's gravel road, the same parent as Hafren's
+# (M_RoadSurface_Layered) with Greek gravel, dirt and pebbles. UVs in the layout of Loutraki's road meshes (acr-ref mesh-uv
+# SM_GreeceS4LoutrakiTrack0001_Road_0 and 1007_Road_0: UV0 4.5-4.9 m across x 8.4 m along, UV1 8.9-9.9 m x 16.8 m,
+# UV2/UV4 trajectory 5.5 m x 100 m); vertex colour as Hafren's (R 0, G 128, B 0, A low).
+road = "/Game/Environments/GreeceS4Loutraki/GravelMaterial/MI_LoutrakiGravel1"
+road_uv0_across_m = 4.7
+road_uv0_along_m = 8.4
+road_uv1_along_m = 16.8
+
+# Gravel and snow looks (a stage's [install] road_look -> the spec's VisualStyle -> --visuals-style <style>), the
+# same parent as Hafren's road (M_RoadSurface_Layered). UVs and vertex colours from each location's road meshes
+# (acr-ref mesh-uv, median metres per UV unit over eight track meshes; UV2/UV4 trajectory 5.5 m x 100 m as Hafren's).
 [textured.gravel_elatia]
 # Elatia's light, dry gravel; its gravel road meshes (SM_GreeceS3ElatiaTrack01xx-03xx_Road_0, MI_ElatiaGravelRoadside*
 # beside): UV0 2.0 m across x 4.04 m along, UV1 8.09 m, vertex colour (0, 128, 0, A mostly < 20, up to 150)
@@ -197,15 +205,6 @@ road_uv0_across_m = 2.0
 road_uv0_along_m = 4.04
 road_uv1_along_m = 8.09
 road_color = [0, 128, 0, 10]
-
-[textured.gravel_loutraki]
-# Loutraki's light, loose gravel; its road meshes (SM_GreeceS4LoutrakiTrack*_Road_0): UV0 3.1-4.9 m across (its U runs
-# edge to edge on the narrower roads) x 8.38 m along, UV1 16.8 m, vertex colour (0, 128, 0, A 0-140)
-road = "/Game/Environments/GreeceS4Loutraki/GravelMaterial/MI_LoutrakiGravel1"
-road_uv0_across_m = 4.0
-road_uv0_along_m = 8.38
-road_uv1_along_m = 16.8
-road_color = [0, 128, 0, 30]
 
 [textured.snow_vargasen]
 # Vargasen's packed snow and ice (MI_SwedenS1_SnowTrack); its road meshes (SM_SweedenS1VargasenTrack*_Road_0): UV0

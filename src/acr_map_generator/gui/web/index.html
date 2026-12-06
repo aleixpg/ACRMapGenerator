@@ -205,10 +205,15 @@
         <div id="inst-progress" hidden><div class="bar"><span id="inst-bar"></span></div><span id="inst-progress-text" class="muted"></span></div>
         <div id="inst-error" class="error" hidden></div>
         <div id="inst-no-file" class="muted">Open a project to install its stages.</div>
+        <div id="inst-location" class="inst-location" hidden></div>
         <table id="inst-stages" class="inst-table" hidden>
-          <thead><tr><th>Stage</th><th>In the game as</th><th>State</th><th>Installed</th></tr></thead>
+          <thead><tr><th>Stage</th><th>Length</th><th>Surface</th><th>Road look</th><th>In the game as</th><th>State</th><th>Sky</th><th>Installed</th></tr></thead>
           <tbody></tbody>
         </table>
+        <div id="inst-spec" class="inst-spec" hidden>
+          <div class="toml-head"><span id="inst-spec-name"></span></div>
+          <pre id="inst-spec-text"></pre>
+        </div>
         <h3>What the builder needs</h3>
         <ul id="inst-reqs" class="inst-reqs"></ul>
         <p class="muted small">The game's folder and the builder's work folder (on the game's drive): <a href="#" id="inst-settings">Settings</a>.

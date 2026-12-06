@@ -232,7 +232,8 @@ wiki page [Surfaces](https://github.com/icq4ever/ACRMapGenerator/wiki/Surfaces).
 | `Grass`, `GrassGreece`, `GrassWales`, `GrassFinland`, `Sand` | Gravel | `OnGravel` | off the road (verges, fields); `Sand` nowhere | no: marked "not a valid track" in the game |
 
 For a gravel road choose by the stock stage it is like: Welsh forest roads → `GravelHard`, Greek roads → `GravelFine`.
-`GravelHard` has a little more grip (0.77 dry against 0.74) and is firmer; `GravelFine` rolls heavier. The settings
+`GravelHard` has a little more grip (0.77 dry against 0.74) and is firmer; `GravelFine` rolls heavier. The look follows:
+a gravel stage that is mostly `GravelFine` is drawn with the Greek stages' gravel road (Loutraki), else with Hafren's. The settings
 of every surface, as read from the game: wiki page
 [Surfaces](https://github.com/icq4ever/ACRMapGenerator/wiki/Surfaces#material-settings).
 
@@ -362,14 +363,15 @@ depth and a wall's height still come from the terrain where they are. The pieces
 limits: in towns the rules can mistake a pavement edge for a wall and a street for a cut; tracks that are not in
 `[junctions]` or OSM are not left open.
 
-### `[terrain]`, `[[links]]`, `[export]`
+### `[terrain]`, `[[links]]`, `[export]`, `[install]`
 
 | Table | |
 |---|---|
 | `[terrain]` | `crs` (working CRS, metres; default: the official CRS of the location's country, e.g. EPSG:2154 in France, else the terrain provider's at the start of the line, else the UTM zone), `resolution` (DTM cell size), `margin` (fetch area around the line), `sources` (provider per data kind) |
 | `[[links]]` | `title`, `url`: reference pages about the real stage, carried into the exports, never fetched |
 | `[export.package]` | optional, off unless present: the stage package for the Blender viewer. `id`, `road_width` (fallback) |
-| `[export.stage_ir]` | `id`, `surfaces` (mesh material → surface code overrides), `[[variants]]` (`full`, sections, `fit_host`), `road_look` (the game material the road is drawn with, one of the game's own stages': asphalt for a tarmac stage `montecarlo`, `alsace`, `alsace_dark`, `greece`; gravel `hafren`, `elatia`, `loutraki`; snow `vargasen`; used only when it is of the stage's menu surface, the longest; left out, the builder's default: Monte Carlo's asphalt, Hafren's gravel; the app's Terrain step sets it) |
+| `[export.stage_ir]` | `id`, `surfaces` (mesh material → surface code overrides), `[[variants]]` (`full`, sections, `fit_host`) |
+| `[install]` | optional, written by the app (4 · Terrain's Road or 6 · Install's Road look, the same value): `road_look`, the road's look in the game, one of the game's own stages' for the stage's surface (its menu category, the longest): tarmac `montecarlo`, `alsace`, `alsace_dark`, `greece` (Elatia's asphalt); gravel `wales` (Hafren's), `greece` (Loutraki's), `elatia`; snow `vargasen`. A look of another surface, or `auto` (the default), keeps the builder's: Monte Carlo's asphalt; Loutraki's gravel for a stage that is mostly `GravelFine`, else Hafren's |
 
 ## Placement and checks
 

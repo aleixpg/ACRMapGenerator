@@ -970,8 +970,8 @@ class Session:
         gets them written into it now (checked: the file must still load); one without keeps them until write()."""
         st = self.stage(key)
         look = {k: (v if k == "road_look" else bool(v)) for k, v in look.items() if k in stage_mod.LOOK_DEFAULTS}
-        if look.get("road_look", "auto") not in stage_mod.ROAD_LOOKS:
-            raise StageError(f"road_look {look['road_look']!r}: one of {', '.join(stage_mod.ROAD_LOOKS)}")
+        if look.get("road_look", "auto") not in ("auto", *stage_mod.ROAD_LOOKS):
+            raise StageError(f"road_look {look['road_look']!r}: auto or one of {', '.join(stage_mod.ROAD_LOOKS)}")
         if stage_exists(st.stage_id):
             self._write_look(st.stage_id, look)
         else:
