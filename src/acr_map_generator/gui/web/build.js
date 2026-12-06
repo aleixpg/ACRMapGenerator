@@ -1430,7 +1430,7 @@ async function drawCanopy(v) {
   const sw = (color, text, dash) =>
     el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
   if (!cv.exists) {
-    $("legend").replaceChildren(el("div", { className: "legend-head", textContent: "Canopy" }), el("div", { textContent: "Not fetched yet: Build fetches it (the canopy step; IGN LiDAR HD, France)." }));
+    $("legend").replaceChildren(el("div", { className: "legend-head", textContent: "Canopy" }), el("div", { textContent: "Not fetched yet: Fetch gets it (the canopy step), where the country has its own LiDAR (France, Wales, Estonia)." }));
     $("legend").hidden = false;
     return;
   }

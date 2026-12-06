@@ -742,6 +742,28 @@ def pointcloud_view(stage_id: str) -> dict:
     viewer = _Viewer(st, "pointcloud")
     out_dir = viewer.dir
     tiles = []
+    for s in meta.get("sheets", []):  # whole files a provider downloaded (Estonia): under the road's tiles
+        src = index.parent / s["file"]
+        if not src.exists():
+            continue
+        png = out_dir / f"pcs_{src.stem}.png"
+
+        def make_sheet(src=src):
+            import rasterio
+
+            with rasterio.open(src) as r:
+                v = r.read(1)
+            filled = _block_fill(v, GAP_BLOCK)
+            g = np.clip((filled - lo) / max(hi - lo, 1e-6), 0, 1)
+            rgba = np.zeros((*v.shape, 4), np.uint8)
+            rgba[..., :3] = (np.nan_to_num(g) * 255).astype(np.uint8)[..., None]
+            rgba[..., 3] = np.where(np.isfinite(v), 255, np.where(np.isfinite(filled), 150, 0))  # as the road's own
+            return rgba
+
+        fresh = viewer.current(png, src)
+        tiles.append(_overlay(png, None if fresh else make_sheet, (s["x0"], s["y1"]), float(s["res"]), st.area.crs))
+        if not fresh:
+            viewer.made(png)
     for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
         src = index.parent / t["file"]
         if not src.exists():
@@ -1333,11 +1355,12 @@ def fetch_view(stage_id: str, line: list[tuple[float, float]], answers: dict | N
     st = load_stage(stage_id)
     every = pipeline.status(st)
     have = [r["step"] for r in every if r["state"] in ("ok", "stale")]  # made once at least: its view can show
+    none = [r["step"] for r in every if r["state"] == "n/a"]  # no provider here (e.g. canopy in a country without)
     steps = [r for r in every if r["step"] in pipeline.FETCH_STEPS and r["state"] != "n/a"]
     rows = {r["step"]: r["state"] for r in steps}
     reach = st.area.data_dir.joinpath(*stage_mod.REACH_FILE)
     if not reach.is_file() or all(v == "missing" for v in rows.values()):
-        return {**whole, "todo": list(rows), "steps": steps, "have": have}
+        return {**whole, "todo": list(rows), "steps": steps, "have": have, "none": none}
     ref = np.array(json.loads(reach.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
     fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
@@ -1367,7 +1390,7 @@ def fetch_view(stage_id: str, line: list[tuple[float, float]], answers: dict | N
         if not fb["answers"]:
             todo.remove("imagery")
     state = "update" if missing or todo else "current"
-    out = {"state": state, "missing": missing, "todo": todo, "steps": steps, "have": have}
+    out = {"state": state, "missing": missing, "todo": todo, "steps": steps, "have": have, "none": none}
     return {**out, "imagery_fallback": fb} if fb else out
 
 

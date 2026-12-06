@@ -161,6 +161,7 @@ producers"), [docs/stage-ir.md](docs/stage-ir.md#building-with-acr-extrastages).
 |---|---|---|
 | 지형 (0.5–25 m) | IGN LiDAR HD (프랑스, 코르시카 포함) | Etalab Licence Ouverte 2.0 |
 | Wales 지형과 식생 높이 (1 m) | Welsh Government LiDAR 2020-2023 (DataMapWales) | Open Government Licence v3.0 |
+| 에스토니아 지형, 식생 높이, 노면 (1 m) | Maa- ja Ruumiamet 고도 모델 (DTM, nDSM)과 분류된 LiDAR 포인트클라우드 (지오포털) | 기관의 공개 데이터 라이선스 (상업 사용 가능, 출처와 날짜 표기) |
 | 그 밖의 지형 (30 m, 지표면 모델) | Copernicus DEM GLO-30 (AWS) | Copernicus WorldDEM-30 라이선스 ([licensing](docs/licensing.md) 참고) |
 | 노면 영역, 사이드로드 (~34 점/m²) | IGN LiDAR HD 분류 포인트클라우드 | Etalab Licence Ouverte 2.0 |
 | 식생 높이 (50 cm) | IGN LiDAR HD 수관 높이 모델 (MNH) | Etalab Licence Ouverte 2.0 |

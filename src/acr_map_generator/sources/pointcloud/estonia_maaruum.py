@@ -1,0 +1,158 @@
+"""Maa- ja Ruumiamet (Estonia) classified LiDAR point clouds, per 1 x 1 km map sheet (LAZ, LAS 1.4, EPSG:3301).
+
+Each sheet has a file per flight (e.g. `451659_2023_tava.laz`: the regular flight of 2023, about 4 points/m²; `madal`:
+the low ones, denser, over parts of the country; `mets`: forest flights, left out). The newest is used, a low flight
+before a regular one of the same year. The files have no spatial index (not COPC), so a sheet the road comes near is
+downloaded whole (16-250 MB) into the stage's cache and read there (core/laz.py). Sheets and licence:
+sources/terrain/estonia_maaruum.py.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import numpy as np
+import rasterio
+import requests
+from rasterio.transform import from_origin
+from scipy.spatial import cKDTree
+
+from ...core import laz
+from ...core.area import Area
+from ...core.copc import Points
+from ...core.registry import USER_AGENT, SourceInfo, register
+from ..terrain.estonia_maaruum import (
+    ATTRIBUTION,
+    CRS,
+    DOWNLOAD,
+    ENVELOPE,
+    LICENCE,
+    PAGE,
+    sheet_2k,
+    sheets_over,
+)
+
+KIND = "lidar_laz_tava"  # the geoportal lists every flight's file of a sheet under this kind
+LISTING = "https://geoportaal.maaruum.ee/index.php"
+FLIGHTS = {"madal": 0, "tava": 1}  # preferred first within a year
+SHEET = 1000.0  # m
+
+
+def newest(files: list[str]) -> str | None:
+    """The file to use among a sheet's, e.g. ["451659_2019_tava.laz", "451659_2023_tava.laz"] -> the 2023 one."""
+    found = []
+    for f in files:
+        m = re.fullmatch(r"\d{6}_(\d{4})_([a-z]+)\.laz", f)
+        if m and m.group(2) in FLIGHTS:
+            found.append((-int(m.group(1)), FLIGHTS[m.group(2)], f))
+    return min(found)[2] if found else None
+
+
+class EstoniaPointCloud:
+    info = SourceInfo(
+        id="ee_maaruum_laz",
+        kind="pointcloud",
+        title="Maa- ja Ruumiamet classified LiDAR point cloud (Estonia, LAZ per 1 km sheet)",
+        coverage="Estonia",
+        licence=LICENCE,
+        attribution=ATTRIBUTION,
+        url=PAGE,
+        country="EE",
+        envelope=ENVELOPE,
+        crs=CRS,
+        density=4.0,  # the regular flights (2023 on SS1); the low ones are denser
+    )
+
+    def covers(self, area: Area) -> bool:
+        return self.info.covers(area)
+
+    def fetch(self, area: Area, out_dir: Path) -> Path:
+        raise NotImplementedError("the point cloud is read along the road only: process/pointcloud.py")
+
+    def _files(self, sheet: str) -> list[str]:
+        r = requests.get(
+            LISTING,
+            params={"lang_id": 1, "plugin_act": "otsing", "kaardiruut": sheet, "andmetyyp": KIND, "page_id": 614},
+            headers={"User-Agent": USER_AGENT},
+            timeout=60,
+        )
+        r.raise_for_status()
+        return sorted(set(re.findall(r"f=(\d{6}_\d{4}_[a-z]+\.laz)", r.text)))
+
+    def tiles(self, bbox: tuple[float, float, float, float], cache: Path) -> list[dict]:
+        """The 1 km sheets over an EPSG:3301 bbox that have a file: [{"name", "url", "file"}]. Listed once per sheet
+        (cache/sheets.txt keeps the answers)."""
+        known = cache / "sheets.txt"
+        files: dict[str, str] = {}
+        if known.exists():
+            for line in known.read_text(encoding="utf-8").splitlines():
+                sheet, _, f = line.partition(" ")
+                files[sheet] = f
+        out = []
+        for sheet in sheets_over(bbox, SHEET, sheet_2k):
+            if sheet not in files:
+                files[sheet] = newest(self._files(sheet)) or ""
+                cache.mkdir(parents=True, exist_ok=True)
+                known.write_text("".join(f"{s} {f}\n" for s, f in sorted(files.items())), encoding="utf-8")
+            if files[sheet]:
+                url = DOWNLOAD.format(sheet=sheet, kind=KIND, file=files[sheet])
+                out.append({"name": files[sheet], "url": url, "file": files[sheet], "sheet": sheet})
+        return out
+
+    def read_near(self, tile_url: str, pts: np.ndarray, band: float, cache: Path) -> tuple[Points, dict]:
+        """The sheet's points within `band` m of any of the points (EPSG:3301), downloading the file once when the
+        road comes that near its square."""
+        name = re.search(r"f=([^&]+)", tile_url).group(1)
+        sheet = name[:6]
+        x0, y0 = int(sheet[3:]) * SHEET, (6000 + int(sheet[:3])) * SHEET
+        cost = {"chunks": 1, "requests": 0, "bytes": 0, "cached": 0}
+        dx = np.maximum(np.maximum(x0 - pts[:, 0], pts[:, 0] - (x0 + SHEET)), 0)
+        dy = np.maximum(np.maximum(y0 - pts[:, 1], pts[:, 1] - (y0 + SHEET)), 0)
+        if not (np.hypot(dx, dy) <= band).any():
+            return Points.concat([]), {**cost, "chunks": 0}
+        f = cache / name
+        if f.exists():
+            cost["cached"] = 1
+        else:
+            cache.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_suffix(".part")
+            with requests.get(tile_url, headers={"User-Agent": USER_AGENT}, timeout=600, stream=True) as r:
+                r.raise_for_status()
+                with tmp.open("wb") as out:
+                    for block in r.iter_content(1 << 20):
+                        out.write(block)
+            tmp.replace(f)
+            cost["requests"], cost["bytes"] = 1, f.stat().st_size
+        p = laz.read(f)
+        # the whole sheet was downloaded: its ground intensity too, for the map (beyond the band the build reads)
+        whole = cache.parent / f"sheet_{sheet}.tif"
+        if not whole.exists() or whole.stat().st_mtime < f.stat().st_mtime:
+            _ground_grid(p, x0, y0 + SHEET, whole)
+        cost["sheet"] = {"file": whole.name, "x0": x0, "y1": y0 + SHEET, "res": SHEET_RES}
+        d, _ = cKDTree(pts).query(np.column_stack([p.x, p.y]), distance_upper_bound=band)
+        k = np.isfinite(d)
+        return Points(p.x[k], p.y[k], p.z[k], p.intensity[k], p.classification[k], p.last_return[k]), cost
+
+
+SHEET_RES = 1.0  # m: the whole sheet's ground intensity for the map
+
+
+def _ground_grid(p: Points, x0: float, y1: float, out: Path) -> None:
+    """The mean intensity of the ground, last-return points on the sheet's grid (NaN where there is none)."""
+    n = int(SHEET / SHEET_RES)
+    g = (p.classification == 2) & p.last_return
+    col = np.floor((p.x[g] - x0) / SHEET_RES).astype(np.int64)
+    row = np.floor((y1 - p.y[g]) / SHEET_RES).astype(np.int64)
+    k = (col >= 0) & (col < n) & (row >= 0) & (row < n)
+    idx = row[k] * n + col[k]
+    total = np.bincount(idx, p.intensity[g][k].astype(np.float64), minlength=n * n)
+    count = np.bincount(idx, minlength=n * n)
+    img = np.where(count > 0, total / np.maximum(count, 1), np.nan).astype(np.float32).reshape(n, n)
+    profile = {"driver": "GTiff", "width": n, "height": n, "count": 1, "dtype": "float32", "crs": CRS,
+               "transform": from_origin(x0, y1, SHEET_RES, SHEET_RES), "nodata": np.nan, "compress": "deflate"}  # fmt: skip
+    with rasterio.open(out, "w", **profile) as dst:
+        dst.write(img, 1)
+
+
+register(EstoniaPointCloud())

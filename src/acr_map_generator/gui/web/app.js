@@ -1238,8 +1238,9 @@ function updateRouteViews() {
     const k = b.dataset.lidar;
     if (!k) continue;
     const ok = !!(f && (f.have || []).includes(VIEW_NEEDS[k]));
+    const none = !ok && !!(f && (f.none || []).includes(VIEW_NEEDS[k]));
     b.disabled = !ok;
-    b.title = b.title.replace(/ \((Fetch|Build) first\)$/, "") + (ok ? "" : VIEW_BUILT.includes(k) ? " (Build first)" : " (Fetch first)");
+    b.title = b.title.replace(/ \((?:Fetch first|Build first|no such data here yet)\)$/, "") + (ok ? "" : none ? " (no such data here yet)" : VIEW_BUILT.includes(k) ? " (Build first)" : " (Fetch first)");
     if (!ok && (k === "3d" ? state.route3d : map.hasLayer(lidarLayers[k]))) setRouteView("");
   }
 }

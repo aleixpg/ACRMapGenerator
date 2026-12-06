@@ -2,6 +2,7 @@
 
 Survey of open data for real-world rally stages, and the decisions behind what this tool uses.
 Currently implemented: IGN LiDAR HD (terrain, canopy height, point cloud) and BD ORTHO (aerial imagery) in France,
+the national 1 m terrain and canopy height of Wales and Estonia, Copernicus DEM (30 m) terrain elsewhere,
 OpenStreetMap (roads) everywhere, national aerial imagery in the countries of [Aerial imagery](#aerial-imagery)
 below, and Copernicus Sentinel-2 (10 m true colour, from Earth Search on AWS) as the imagery wherever no aerial
 imagery serves. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerator/issues/38).
@@ -21,7 +22,7 @@ imagery serves. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerat
 |---|---|---|---|
 | Monte-Carlo, Tour de Corse | FR | IGN **LiDAR HD** (cartes.gouv.fr, Géoplateforme) | ~10 pts/m², classified; MNT 50 cm; Etalab 2.0. **Implemented.** |
 | Finland | FI | NLS file service | 0.5–5 pts/m², CC BY 4.0 |
-| Estonia | EE | Maa-amet geoportal | free |
+| Estonia | EE | Maa- ja Ruumiamet geoportal: DTM 1 m per 5 km sheet, nDSM 1 m per 1 km sheet, LAZ per 1 km | open data licence (source and date). **Implemented** (terrain, canopy, point cloud): files by the geoportal's download links, the sheet worked out from L-EST97; the LAZ has no index, so a sheet is downloaded whole (about 4 points/m² on the regular flights) |
 | Sweden | SE | Lantmäteriet | check licence/coverage |
 | Poland | PL | Geoportal GUGiK | nationwide point cloud |
 | Latvia | LV | LĢIA | check |
