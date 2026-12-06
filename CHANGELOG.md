@@ -7,8 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
 ### Added
 
+- **Finding a place** on the map (Ctrl+F, top right): a name, looked up in OpenStreetMap's Nominatim on Enter, or a
+  position ("58.03, 26.48"); the map goes there, with a list to choose from when several places have the name.
 - Wales (#38): the Welsh Government LiDAR (2020-2023, 1 m) for terrain, and for canopy as its surface model minus
   its terrain model; one COG each for all of Wales, read where the stage is. Open Government Licence v3.0.
 - Terrain anywhere (#38): Copernicus DEM GLO-30 (30 m) where no national terrain serves, read from the public AWS
@@ -68,8 +72,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   calls of the stage shown last stayed.
 - A dialog (New project, Settings, About) no longer closes when text selected in it with the mouse is let go outside
   it: only a click on the dimmed backdrop closes it.
-- **Finding a place** on the map (Ctrl+F, top right): a name, looked up in OpenStreetMap's Nominatim on Enter, or a
-  position ("58.03, 26.48"); the map goes there, with a list to choose from when several places have the name.
 - Settings chooses the **work folder** (by default `%USERPROFILE%\ACR Map Generator`; Linux and macOS: in
   `Documents`); projects are kept in its `Projects` folder, so the work folder can also hold data shared by all
   projects (#64). A projects folder chosen before is read as the work folder. Projects left at the top of the work
@@ -94,7 +96,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The map no longer zooms in on a double-click (it did whenever no tool was on): zoom with the wheel or the +/- buttons.
 - Imagery is fetched no finer than its source: each tier at the coarser of its own resolution and the source's
   (Sentinel-2: one 10 m tier). France is unchanged (25 cm and 1 m).
-
 - No code outside the data providers assumes France any more ([#38](https://github.com/icq4ever/ACRMapGenerator/issues/38)).
   Providers declare their country, area and CRS. A new stage's working CRS is the official CRS of its location's
   country (a table of 22 countries in `core/crs.py`, e.g. EPSG:3067 in Finland even before a Finnish provider
