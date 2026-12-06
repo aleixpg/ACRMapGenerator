@@ -30,18 +30,22 @@ everything the app fetches and builds from it, is in that folder.
 
 ## The projects folder
 
-Projects are kept in the projects folder: by default `ACR Map Generator` in your user folder on Windows
-(`%USERPROFILE%\ACR Map Generator`, outside the folders OneDrive syncs by default) and in `Documents` on Linux and
-macOS. The app's **Settings** shows it and changes it. When the old folder has projects, the app asks whether to
+Projects are kept in the projects folder: by default `Projects` in the app's folder, `ACR Map Generator`, which
+is in your user folder on Windows (`%USERPROFILE%\ACR Map Generator\Projects`, outside the folders OneDrive syncs
+by default) and in `Documents` on Linux and macOS. The app's folder will also hold data shared by all projects. The
+app's **Settings** shows the projects folder and changes it; **Open** starts in it. When the old folder has projects, the app asks whether to
 **move** them to the new one or **copy** them (all of each project, builds included); nothing is changed when that
 fails half-way. The command line reads the same setting.
 
 A project opened from another folder works where it is, and the app remembers it.
 
+**From 0.5.0:** projects used to go in the app's folder itself. Those still there are listed as before, and the app
+asks once, when it opens, whether to move them into `Projects` (a folder chosen in Settings is left as it is).
+
 ## Layout
 
 ```
-ACR Map Generator/              the projects folder
+ACR Map Generator/Projects/     the projects folder
   la_fauge/                     a project (folder name = location id)
     la_fauge.acrmg                the project file: [location] id, menu name, country; [author]; app_version
     logo.png, tile.png            the location's menu images (optional, docs/menu-images.md)

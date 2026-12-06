@@ -392,3 +392,40 @@ def test_a_project_folder_copied_by_hand_is_its_own(tmp_path):
     raw = tomllib.loads((copy / "la_fauge_test.acrmg").read_text(encoding="utf-8"))
     assert raw["location"]["id"] == "la_fauge_test"
     assert (projects / "la_fauge" / "la_fauge.acrmg").read_text(encoding="utf-8") == before
+
+
+def _old_layout(tmp_path, monkeypatch):
+    """The app's folder as before 0.5.0: projects at its top, the default projects folder (Projects/) in use."""
+    monkeypatch.setattr(paths, "app_folder", lambda: tmp_path / "app")
+    monkeypatch.setattr(stage_mod, "PROJECTS_DIR", paths.default_projects_dir())
+    return make_project(tmp_path / "app" / "a"), make_project(tmp_path / "app" / "Projects" / "b")
+
+
+def test_projects_left_where_they_went_before_0_5_are_listed_and_moving_them_is_asked_once(tmp_path, monkeypatch):
+    from acr_map_generator.gui.api import Api
+
+    old, new = _old_layout(tmp_path, monkeypatch)
+    (tmp_path / "app" / "not a project").mkdir()
+    assert stage_mod.project_dirs() == [new, old]
+    api = Api(str(old / "a.acrmg"))
+    assert api.old_projects()["projects"] == ["a"]
+    r = api.move_old_projects(True)
+    moved = tmp_path / "app" / "Projects" / "a"
+    assert r["moved"] == ["a"] and not old.exists() and stage_mod.is_project(moved)
+    assert r["initial_file"] == str(moved / "a.acrmg")  # the file given on the command line follows
+    assert stage_mod.project_dirs() == [moved, new] and api.old_projects() is None
+
+
+def test_old_projects_left_where_they_are_stay_listed_and_are_not_asked_about_again(tmp_path, monkeypatch):
+    from acr_map_generator.gui.api import Api
+
+    old, new = _old_layout(tmp_path, monkeypatch)
+    api = Api()
+    assert api.move_old_projects(False)["moved"] == [] and old.is_dir()
+    assert api.old_projects() is None and stage_mod.project_dirs() == [new, old]
+
+
+def test_a_chosen_projects_folder_does_not_list_the_old_ones(tmp_path, monkeypatch):
+    _old_layout(tmp_path, monkeypatch)
+    monkeypatch.setattr(stage_mod, "PROJECTS_DIR", tmp_path / "chosen")
+    assert stage_mod.old_projects() == []

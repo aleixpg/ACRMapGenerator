@@ -445,13 +445,22 @@ def is_project(folder: Path) -> bool:
     return location_file(folder).is_file()
 
 
+def old_projects() -> list[Path]:
+    """Projects left where they went before 0.5.0 (the app's folder itself, now Projects/'s parent), while the
+    projects folder is the default one: still listed until they are moved."""
+    if PROJECTS_DIR.resolve() != paths.default_projects_dir().resolve():
+        return []
+    old = paths.old_projects_dir()
+    return [p for p in sorted(old.iterdir()) if p.is_dir() and is_project(p)] if old.is_dir() else []
+
+
 def project_dirs() -> list[Path]:
     """Every project: the folders in the projects folder that are one, and the remembered ones elsewhere."""
     found = []
     if PROJECTS_DIR.is_dir():
         found = [p for p in sorted(PROJECTS_DIR.iterdir()) if p.is_dir() and is_project(p)]
     names = {p.name for p in found}
-    for p in paths.remembered_projects():
+    for p in old_projects() + paths.remembered_projects():
         if p.name not in names and is_project(p):
             found.append(p)
             names.add(p.name)

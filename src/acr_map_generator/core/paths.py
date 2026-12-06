@@ -1,8 +1,9 @@
 """Where the app keeps things.
 
-- Projects: the user's work, one folder per location (core/stage.py). By default in the projects folder
-  (Windows: %USERPROFILE%\\ACR Map Generator, outside the folders OneDrive syncs by default; Linux and macOS:
-  ~/Documents/ACR Map Generator); projects opened from elsewhere are remembered in the settings.
+- Projects: the user's work, one folder per location (core/stage.py). By default in the projects folder, Projects/
+  in the app's folder (Windows: %USERPROFILE%\\ACR Map Generator, outside the folders OneDrive syncs by default;
+  Linux and macOS: ~/Documents/ACR Map Generator); projects opened from elsewhere are remembered in the settings.
+  Before 0.5.0 projects went in the app's folder itself: see old_projects_dir.
 - App data, per machine: the co-driver's recordings and voices, local menu images, the settings
   (Windows %LOCALAPPDATA%\\ACRMapGenerator, Linux ~/.local/share/ACRMapGenerator, macOS ~/Library/Application Support).
 - Cache, per machine: the window's browser data, areas that are not stages, lock files.
@@ -54,10 +55,21 @@ def save_settings(settings: dict) -> None:
     write_atomic(settings_path(), json.dumps(settings, indent=2, ensure_ascii=False))
 
 
-def default_projects_dir() -> Path:
+def app_folder() -> Path:
+    """The app's folder for the user's things: Projects/ (and, later, data shared by all projects)."""
     if sys.platform == "win32":
         return Path.home() / APP_NAME
     return platformdirs.user_documents_path() / APP_NAME
+
+
+def default_projects_dir() -> Path:
+    return app_folder() / "Projects"
+
+
+def old_projects_dir() -> Path:
+    """Where projects went before 0.5.0: the app's folder itself. Those still there are listed, and moving them into
+    Projects/ is offered once (gui/api.py, old_projects)."""
+    return app_folder()
 
 
 def projects_dir() -> Path:

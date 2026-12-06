@@ -3199,6 +3199,30 @@ function wireProjects() {
 }
 
 // --- wiring ---
+// projects where they went before 0.5.0 (the app's folder itself): moving them into Projects is asked once
+async function askOldProjects() {
+  const o = await api("old_projects");
+  if (!o) return;
+  const d = $("old-projects-dialog");
+  const n = o.projects.length;
+  const gb = o.bytes / 1e9;
+  const size = gb >= 0.1 ? `${gb.toFixed(1)} GB` : `${Math.max(1, Math.round(o.bytes / 1e6))} MB`;
+  $("op-what").textContent = `Move ${n} project${n > 1 ? "s" : ""} (${o.projects.join(", ")}; ${size}) into ${o.folder}?`;
+  d.returnValue = "";
+  const answer = await new Promise((done) => {
+    d.addEventListener("close", () => done(d.returnValue), { once: true });
+    d.showModal();
+  });
+  if (answer !== "move" && answer !== "leave") return; // closed (Esc): asked again next time
+  try {
+    const r = await api("move_old_projects", answer === "move");
+    state.info.initial_file = r.initial_file;
+    if (answer === "move") setStatus(`Projects moved to ${r.folder}${r.notes.length ? ` (${r.notes.join("; ")})` : ""}`);
+  } catch (e) {
+    reportError(e.message);
+  }
+}
+
 window.addEventListener("pywebviewready", async () => {
   addBackgrounds();
   state.info = await api("info");
@@ -3293,6 +3317,7 @@ window.addEventListener("pywebviewready", async () => {
   $("show-toml").onclick = showToml;
   $("close-toml").onclick = () => ($("toml-panel").hidden = true);
   $("write").onclick = write;
+  await askOldProjects(); // before a project is opened: it may be one of them
   if (state.info.initial_file) {
     try {
       setStatus(`Opening ${state.info.initial_file.split(/[\/]/).pop()}…`);

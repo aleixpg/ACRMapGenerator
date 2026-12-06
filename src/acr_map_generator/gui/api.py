@@ -280,6 +280,44 @@ class Api:
                 info["file"] = self.open_file(str(stage_mod.project_route_file(now)))
         return info
 
+    def old_projects(self) -> dict | None:
+        """Projects still where they went before 0.5.0 (the app's folder itself), asked about once when the app
+        opens: {"projects": names, "bytes", "folder": Projects/}. None when there are none, or the
+        user said to leave them."""
+        from ..core import paths, relocate
+        from ..core import stage as stage_mod
+
+        old = stage_mod.old_projects()
+        if not old or paths.load_settings().get("old_projects_asked"):
+            return None
+        return {
+            "projects": [p.name for p in old],
+            "bytes": sum(relocate.size_of(p) for p in old),
+            "folder": str(stage_mod.PROJECTS_DIR),
+        }
+
+    @_safe
+    def move_old_projects(self, move: bool) -> dict:
+        """The answer to old_projects. Move: into Projects/ (a name taken there: that one stays where it is).
+        Leave: they stay and are still listed; not asked again."""
+        from ..core import paths, relocate
+        from ..core import stage as stage_mod
+
+        done, notes = [], []
+        if move:
+            if self._job and self._job.running:
+                return {"error": "A build is running: move the projects once it is done"}
+            stage_mod.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+            moved = relocate.transfer(stage_mod.old_projects(), stage_mod.PROJECTS_DIR, "move", log=print)
+            done, notes = [p.name for _, p in moved.done], moved.skipped
+            for was, now in moved.done:  # a file given on the command line, in a project that moved
+                if self._initial and Path(self._initial).resolve().is_relative_to(was.resolve()):
+                    self._initial = str(now / Path(self._initial).resolve().relative_to(was.resolve()))
+        s = paths.load_settings()
+        s["old_projects_asked"] = True
+        paths.save_settings(s)
+        return {"moved": done, "notes": notes, "folder": str(stage_mod.PROJECTS_DIR), "initial_file": self._initial}
+
     def _unsaved_notes(self) -> list[str]:
         """The open project's stages with pacenote edits not saved yet (a draft)."""
         from ..core.stage import pacenotes_draft_path
