@@ -213,3 +213,15 @@ def test_a_server_is_asked_for_one_tile(monkeypatch):
     assert imagery.answers("ign_bdortho", area) and len(asked) == 1 and "TILEMATRIX=15" in asked[0]
     monkeypatch.setattr("requests.get", lambda url, timeout, headers: _Response(503, b"", "text/html"))
     assert not imagery.answers("ign_bdortho", area)
+
+
+def test_a_credit_asking_for_the_date_gets_the_day_of_fetch():
+    from datetime import UTC, datetime
+
+    from acr_map_generator.core import manifest
+
+    estonia = registry.get("imagery", "ee_maaamet")
+    assert "{date}" in estonia.info.attribution and "{date}" not in estonia.layer.attribution
+    when = datetime(2026, 12, 6, tzinfo=UTC)
+    assert manifest.dated(estonia.info.attribution, when).startswith("Orthophoto 06.12.2026, Republic of Estonia")
+    assert manifest.dated("© swisstopo", when) == "© swisstopo"

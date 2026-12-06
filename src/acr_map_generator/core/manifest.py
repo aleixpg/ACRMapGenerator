@@ -67,20 +67,27 @@ def drop_other_source(area: Area, layer: str, provider_id: str, files: list[Path
             f.unlink(missing_ok=True)
 
 
+def dated(attribution: str, when: datetime) -> str:
+    """An attribution with "{date}" (a licence that asks for the data's date, e.g. Estonia's) filled in as
+    dd.mm.yyyy: the day the data was fetched."""
+    return attribution.replace("{date}", when.strftime("%d.%m.%Y"))
+
+
 def record(area: Area, provider: Provider, file: Path, kind: str | None = None, extra: dict | None = None) -> None:
     """kind defaults to the provider's kind; pass e.g. "terrain_fine" for a second layer of that kind."""
     m = load(area)
     info = provider.info
+    now = datetime.now(UTC)
     m["layers"][kind or info.kind] = {
         "provider": info.id,
         "title": info.title,
         "file": file.relative_to(area.data_dir).as_posix(),
         "licence": info.licence,
-        "attribution": info.attribution,
+        "attribution": dated(info.attribution, now),
         "url": info.url,
         "crs": area.crs,
         "bbox_wgs84": [area.west, area.south, area.east, area.north],
-        "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "fetched_at": now.isoformat(timespec="seconds"),
         **(extra or {}),
     }
     _write(_path(area), m)
