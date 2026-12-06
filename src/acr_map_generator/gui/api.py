@@ -912,6 +912,29 @@ class Api:
         return v
 
     @_safe
+    def road_edges(self, key: str) -> dict:
+        """The road's edges along the selected stage's line, and the stretches drawn by hand."""
+        from ..builds import road_edges_view
+
+        st = self._session.stage(key)
+        if not stage_exists(st.stage_id):
+            return {"stage_id": st.stage_id, "built": False, "drawn": []}
+        v = road_edges_view(st.stage_id)
+        drawn = self._session.road_edges(key)
+        if drawn is not None:  # edited, not saved yet
+            v["drawn"] = [{k: [[c[1], c[0]] for c in x] if k != "side" else x for k, x in e.items()} for e in drawn]
+        return v
+
+    @_safe
+    def set_road_edges(self, key: str, drawn: list) -> dict:
+        """The road's edges drawn by hand ({side, coords, vertices: [[lat, lon], ...]}), an edit: Save writes them
+        into the stage's route file, and Fetch and Build use them from there."""
+        flip = lambda pts: [[c[1], c[0]] for c in pts or []]  # noqa: E731
+        drawn = [{"side": e["side"], "coords": flip(e["coords"]), "vertices": flip(e.get("vertices"))} for e in drawn]
+        self._session.set_road_edges(key, drawn)
+        return {"edited": self._session.edited}
+
+    @_safe
     def canopy_view(self, key: str) -> dict:
         """The canopy height (vegetation) along the route, as map overlays (served locally)."""
         from ..builds import canopy_view

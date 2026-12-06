@@ -62,6 +62,8 @@ class StageEdit:
     # its side-road zones, (length m, outer ring [(lon, lat), ...]) each, polygons in the same folder
     side_zones: list[tuple[float, list[tuple[float, float]]]] | None = None
     deleted: bool = False  # Delete stage (GUI): left out of the project on Save, its folder into the recycle bin
+    # the road's edges drawn, [{side, coords, vertices: [(lon, lat), ...]}] (None: unchanged; a project only)
+    road_edges: list[dict] | None = None
 
 
 SIDE_ROAD_COLOR = "#ff8a3d"  # the side roads' line colour in the file (as the app draws them)

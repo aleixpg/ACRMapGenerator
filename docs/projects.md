@@ -55,7 +55,7 @@ ACR Map Generator/              the work folder
       .manifest.json                what was downloaded for the project, from where and when (hidden)
       _draw/                        roads for drawing on the map (a cache)
       ss1/                          a stage: stage id la_fauge_ss1
-        ss1.route.geojson             its route: the line, its marks, its side roads (see Route files below)
+        ss1.route.geojson             its route: the line, its marks, its side roads, the road's edges drawn (see below)
         ss1.toml                      the stage file: timing, surfaces, side roads, settings (docs/stage-format.md)
         ss1.art.png                   its menu art (optional)
         ss1.pacenotes.json            its pacenotes changed by hand
@@ -146,6 +146,7 @@ latitude), so any GIS tool reads it. It is a FeatureCollection whose `properties
 | `mark` | Point | a timing point or a surface change, named as in a route file without the stage code: `start`, `split`, `finish`, `stop`, `TarmacSmooth`, `start GravelHard` ([route-import.md](route-import.md)) |
 | `side_road` | LineString | a side road from its junction to the tape, named `<name> <surface>` |
 | `side_zone` | Polygon | where side roads reach `length_m` |
+| `edge` | LineString | the road's left or right edge drawn by hand (`side`, of the driving direction), along the whole stage, with the `vertices` it was drawn through (W in Route; [stage-format.md](stage-format.md)) |
 
 The app writes these files; a route file (KML, KMZ, GPX, GeoJSON) is only read, by New project, which makes a project of
 it. The build reads each stage's route file: its line is the road the build follows; Write stage file and Build

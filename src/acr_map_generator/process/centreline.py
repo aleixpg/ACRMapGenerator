@@ -16,11 +16,13 @@ import json
 from pathlib import Path
 
 import numpy as np
+from pyproj import Transformer
 
 from ..core import manifest
 from ..core.raster import Raster, load_terrain, load_tiles
 from ..core.stage import Stage
 from .canopy import covered_along
+from .road_image import image_edges
 
 STEP = 2.0  # m between cross-sections
 HALF = 12.0  # m search half-width either side of the guide
@@ -59,6 +61,15 @@ INT_MIN_SHARE = 0.5  # share of cells with ground points needed in the window an
 INT_CAP = 0.3  # relative contrast that earns the full bonus
 K_INT = 0.3  # the full bonus, in cost units (a flat window costs ~0.05, PRIOR at HALF is 0.15)
 HALF_DEFAULT = 2.75  # m per side when no edge is found on either side
+# Road edges from the aerial imagery (process/road_image.py), each side on its own: used where the edge shows
+# clearly (IMG_CONTRAST), the road is not under trees, and on most of IMG_WINDOW m around; elsewhere the DTM's edge.
+IMG_CONTRAST = 80.0  # colour difference across the edge (RGB distance; gravel between fields: 150-230)
+# ... or a fainter edge that keeps its place along the road (a grassy track's wheel ruts: 40-65, steady within
+# 0.4 m), where noise jumps about by a metre or more
+IMG_CONTRAST_STEADY, IMG_STEADY_SD = 40.0, 0.4
+IMG_WINDOW = 21.0  # m along the road: the median of the image's edges, and the share that must show
+IMG_HALF_MIN = 1.0  # m per side (the DTM's own floor is HALF_MIN)
+MIN_WIDTH = 3.0  # m: the road is widened evenly to this
 WIDTH_WINDOW = 21.0  # m along the road for the low-percentile filter
 WIDTH_PCT = 25  # percentile: a road is only as wide as its narrow spots (a median spills over them)
 WIDTH_SIGMA = 4.0  # m smoothing after the percentile filter
@@ -239,6 +250,50 @@ def _road_edges(dtm: Raster, xy: np.ndarray, structures: list[dict], s: np.ndarr
     return out[0], out[1]
 
 
+def _with_image(dtm_side: np.ndarray, img_side: np.ndarray, contrast: np.ndarray, covered: np.ndarray):
+    """One side's edge: the image's where it shows on most of IMG_WINDOW m around and the road is open, else the
+    DTM's. Returns (m from the line, from the image or not)."""
+    from scipy.ndimage import median_filter, uniform_filter1d
+
+    size = int(IMG_WINDOW / STEP) | 1
+    mean = uniform_filter1d(img_side, size, mode="nearest")
+    sd = np.sqrt(np.maximum(uniform_filter1d(img_side**2, size, mode="nearest") - mean**2, 0))
+    c = np.nan_to_num(contrast)
+    ok = (c >= IMG_CONTRAST) | ((c >= IMG_CONTRAST_STEADY) & (sd <= IMG_STEADY_SD))
+    ok &= ~covered
+    use = uniform_filter1d(ok.astype(float), size, mode="nearest") >= 0.5
+    img = median_filter(img_side, size=size, mode="nearest")
+    w = _smooth(np.where(use, img, dtm_side), WIDTH_SIGMA / STEP)
+    return np.clip(w, IMG_HALF_MIN, HALF_MAX), use
+
+
+def edges(props: dict, n: int, default: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
+    """The road's edges along a centreline as measured (its GeoJSON properties, n vertices): m from the line to the
+    left and to the right edge. A centreline from before they were kept gives its half width to both."""
+    hw = np.asarray(props.get("half_width_m", np.full(n, default)), dtype=float)
+    left = np.asarray(props.get("left_m", hw), dtype=float)
+    right = np.asarray(props.get("right_m", hw), dtype=float)
+    return left, right
+
+
+def stage_edges(stage: Stage, feat: dict, default: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
+    """The road's edges the exports use: as measured (edges), with the sides drawn by hand in the stage's route file
+    in their place where they cross the line's cross-sections (core/road_edges.py). feat: the centreline feature."""
+    from ..core.road_edges import drawn_offsets, read_edges
+
+    xy = np.array(feat["geometry"]["coordinates"], dtype=float)[:, :2]
+    left, right = (a.copy() for a in edges(feat["properties"], len(xy), default))
+    drawn = read_edges(stage.path)
+    if drawn:
+        fwd = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
+        nrm = _normals(xy)
+        for e in drawn:
+            lon, lat = np.array(e["coords"]).T
+            i, w = drawn_offsets(xy, nrm, np.column_stack(fwd.transform(lon, lat)), e["side"])
+            (left if e["side"] == "left" else right)[i] = w
+    return left, right
+
+
 def extract_centreline(stage: Stage) -> Path:
     area = stage.area
     guide_path = manifest.layer_path(area, "route")
@@ -283,11 +338,24 @@ def extract_centreline(stage: Stage) -> Path:
     # Road width: both edges measured from the line (the line is not moved)
     s0 = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
     _, pre_structures = _bridge_profile(s0, dtm.sample(xy[:, 0], xy[:, 1]))
-    wl, wr = _road_edges(dtm, xy, pre_structures, s0)
-    half_width = (wl + wr) / 2
+    left_m, right_m = _road_edges(dtm, xy, pre_structures, s0)  # each side as the DTM shows it
+    img_l = img_r = np.zeros(len(xy), dtype=bool)
+    seen_img = image_edges(area, xy, _normals(xy))
+    if seen_img is not None:
+        hidden = covered.copy()  # under trees the image shows the trees
+        for b in pre_structures:  # on a bridge it shows the deck and what is under it: the DTM's edge is kept
+            hidden |= (s0 >= b["from_m"]) & (s0 <= b["to_m"])
+        left_m, img_l = _with_image(left_m, seen_img.left, seen_img.left_contrast, hidden)
+        right_m, img_r = _with_image(right_m, seen_img.right, seen_img.right_contrast, hidden)
+    short = np.maximum(MIN_WIDTH - (left_m + right_m), 0) / 2
+    left_m, right_m = left_m + short, right_m + short
+    src_l, src_r = img_l.astype(int), img_r.astype(int)  # where each edge comes from: 0 DTM, 1 imagery
+    half_width = (left_m + right_m) / 2
+    from_image = ((src_l == 1).mean() + (src_r == 1).mean()) / 2
     print(
         f"  road width median {np.median(half_width) * 2:.1f} m (p5 {np.percentile(half_width, 5) * 2:.1f}, "
-        f"p95 {np.percentile(half_width, 95) * 2:.1f}); the LiDAR suggestion is {np.abs(off).mean():.2f} m from the line on average"
+        f"p95 {np.percentile(half_width, 95) * 2:.1f}), {from_image:.0%} of its edges from the imagery; "
+        f"the LiDAR suggestion is {np.abs(off).mean():.2f} m from the line on average"
     )
 
     zc = dtm.sample(xy[:, 0], xy[:, 1])
@@ -317,6 +385,7 @@ def extract_centreline(stage: Stage) -> Path:
         "start_elevation_m": round(float(zc[0]), 1),
         "finish_elevation_m": round(float(zc[-1]), 1),
         "structures": structures,  # bridged spans (bare-earth DTM dips under bridges/culverts)
+        "edges_from_image_pct": round(float(from_image * 100), 1),
         "width_m": {
             "median": round(float(np.median(half_width) * 2), 2),
             "p5": round(float(np.percentile(half_width, 5) * 2), 2),
@@ -353,7 +422,13 @@ def extract_centreline(stage: Stage) -> Path:
                     "low_confidence": low.astype(int).tolist(),
                     "under_trees": covered.astype(int).tolist(),  # canopy over the road: search kept near the line
                     "road_seen": seen.astype(int).tolist(),  # the point cloud shows a road strip under the line
-                    "half_width_m": half_width.round(2).tolist(),  # road half width (centred, symmetric)
+                    "half_width_m": half_width.round(2).tolist(),  # mean of the two sides (older readers)
+                    # the road's edges: m from the line to its left and to its right edge (driving direction)
+                    "left_m": left_m.round(2).tolist(),
+                    "right_m": right_m.round(2).tolist(),
+                    # where each edge comes from: 0 the DTM, 1 the imagery (those drawn by hand: stage_edges)
+                    "left_source": src_l.tolist(),
+                    "right_source": src_r.tolist(),
                 },
                 "geometry": {"type": "LineString", "coordinates": coords.tolist()},
             },
