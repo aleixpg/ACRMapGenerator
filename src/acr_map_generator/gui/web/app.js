@@ -1056,6 +1056,7 @@ async function openFile(result, keepView = false) {
   refreshFetch();
   checkImagery(state.outlines.map((o) => o.label));
   api("warm_satellite").catch(() => {}); // the satellite tiles around the stages, made ahead in the background
+  if (state.stepNo === STEP.install) inst.refresh();
 }
 
 // every stage matched to OSM roads in the background, one after the other, so the overview shows road shapes
@@ -1540,6 +1541,12 @@ async function selectStage(o, keepView = false) {
   checkImagery([o.label]);
   edgeEdit.showFor(o); // its road's edges drawn (those of the stage before go)
   if (state.stepNo === STEP.notes) return notes.select(o, keepView);
+  if (state.stepNo === STEP.install) {
+    // no map here: the stage is picked for Install stage / Uninstall stage
+    state.stage = o;
+    markSelected();
+    return inst.select(o);
+  }
   if (state.stepNo === STEP.build) {
     state.preview = null;
     build.view = null;
@@ -3212,6 +3219,7 @@ function setStep(n) {
   for (const id of ["map", "legend"]) $(id).style.visibility = onMap ? "" : "hidden";
   if (n === STEP.build) build.enter();
   if (n === STEP.notes) notes.enter();
+  if (n === STEP.install) inst.enter();
   updateTools(); // L edits the line in Route, refines it in Build
   if (n === STEP.route) {
     if (state.route3d) set3d(true);
@@ -3294,11 +3302,19 @@ function wireProjects() {
     $("st-default").disabled = s.work_dir === s.default_work_dir;
     $("st-warning").textContent = s.warning ? `⚠ ${s.warning}` : "";
     $("st-warning").hidden = !s.warning;
+    // 5 · Install: the game's folder and the builder's work folder
+    $("st-acr-dir").textContent = s.acr_dir || "not found";
+    $("st-acr-default").disabled = !s.acr_dir_chosen;
+    $("st-builder-work").textContent = s.builder_work;
+    $("st-builder-default").disabled = !s.builder_work_chosen;
+    $("st-builder-warning").textContent = s.builder_work_ok ? "" : "⚠ Not on the game's drive: the builder cannot hard-link the game's files from there.";
+    $("st-builder-warning").hidden = s.builder_work_ok;
   };
-  $("settings").onclick = async () => {
+  state.showSettings = async () => {
     showSettings(await api("settings"));
-    sd.showModal();
+    if (!sd.open) sd.showModal();
   };
+  $("settings").onclick = () => state.showSettings();
   // the projects in the old folder go with it: move or copy, asked
   const askMove = (a) =>
     new Promise((done) => {
@@ -3332,6 +3348,21 @@ function wireProjects() {
   };
   $("st-change").onclick = change("choose_work_dir");
   $("st-default").onclick = change("set_work_dir", null);
+  const install = (call, ...args) => async () => {
+    try {
+      const s = await api(call, ...args);
+      if (s) showSettings(s);
+      $("st-install-error").hidden = true;
+      if (state.stepNo === STEP.install) inst.refresh();
+    } catch (err) {
+      $("st-install-error").textContent = err.message;
+      $("st-install-error").hidden = false;
+    }
+  };
+  $("st-acr-change").onclick = install("choose_acr_dir");
+  $("st-acr-default").onclick = install("set_acr_dir", null);
+  $("st-builder-change").onclick = install("choose_builder_work");
+  $("st-builder-default").onclick = install("set_builder_work", null);
   for (const d of [np, sd, $("move-dialog")]) closeOnBackdrop(d);
 }
 

@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **5 · Install** in the app: Install stage / Install all build each stage's ACR mod from its Stage IR with the
+  bundled builder (`gen-ir-spec.ps1`, `mods/additive/build.ps1`, `install-ir-stages.ps1`, in the background with
+  their output in the log) and install it in the game's `~mods` next to the other stage mods; Uninstall stage /
+  Uninstall all take stages out again, Check tells whether other stage mods changed since. Each stage shows not
+  installed, installed or out of date (its Stage IR built again since). The step lists what the
+  builder needs (the game, PowerShell 7, .NET SDK 10, retoc, acr-mappings, the usmap of the game's build, the host
+  level extracted from the game, the game closed) and reads the mappings or extracts the host level itself. In the
+  menu the stages are listed under the project's name (the location row), with its country's sky (Spain's for ES);
+  ACR ids are the project's and the stage's names (`perafort` SS1: `PerafortSS1`).
+- Settings: the game's folder (also used for the co-driver's voice) and the builder's work folder, which must be on
+  the game's drive.
+
 ## [0.6.0] - 2026-12-07
 
 ### Added

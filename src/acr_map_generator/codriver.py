@@ -23,8 +23,11 @@ CLIP = re.compile(r"^PN_(.+)_Any_(Any|Start|Mid|End)_(\d+)\.ogg$")
 
 
 def find_game(given: str | Path | None = None) -> Path | None:
-    """The Assetto Corsa Rally folder: the one given, ACRMG_ACR_DIR, or a Steam library that has it."""
-    for c in (given, os.environ.get("ACRMG_ACR_DIR")):
+    """The Assetto Corsa Rally folder: the one given, ACRMG_ACR_DIR, the one chosen in the app's Settings ("acr_dir"),
+    or a Steam library that has it."""
+    from .core.paths import load_settings
+
+    for c in (given, os.environ.get("ACRMG_ACR_DIR"), load_settings().get("acr_dir")):
         if c and (Path(c) / BANK).exists():
             return Path(c)
     libs: list[Path] = []
