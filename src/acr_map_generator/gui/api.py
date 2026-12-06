@@ -859,6 +859,8 @@ class Api:
         from .. import install
 
         self._busy()
+        if self._session is None:
+            raise RuntimeError("open a project first")
         s = self._session
         loc = s.location
         todo = []
@@ -877,6 +879,8 @@ class Api:
         from .. import install
 
         self._busy()
+        if self._session is None:
+            raise RuntimeError("open a project first")
         s = self._session
         ids = [install.acr_id(s.location["id"], s.stage(k).stage_id) for k in keys]
         self._install = install.uninstall_job(ids, log=s.log.append).start()

@@ -239,3 +239,11 @@ def test_uninstall_takes_the_stage_out_and_installs_the_rest(builder, monkeypatc
 def test_the_builder_output_is_read_without_colours():
     assert install._decode("\x1b[32;1mName\x1b[0m  Thiérache".encode()) == "Name  Thiérache"
     assert install._decode("caf\xe9".encode("cp850")) == "café"
+
+
+def test_install_asks_for_a_project_first():
+    from acr_map_generator.gui.api import Api
+
+    api = Api(None)
+    assert api.install(["SS1"]) == {"error": "open a project first"}
+    assert api.uninstall(["SS1"]) == {"error": "open a project first"}
