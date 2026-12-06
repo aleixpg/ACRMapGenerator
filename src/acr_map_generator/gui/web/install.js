@@ -95,7 +95,7 @@ function renderInstallLocation(loc) {
   if (box.hidden) return;
   let country = loc.country;
   try {
-    if (country) country = new Intl.DisplayNames(undefined, { type: "region" }).of(country) || country;
+    if (country) country = new Intl.DisplayNames("en", { type: "region" }).of(country) || country;
   } catch {
     // an unknown code: shown as it is
   }
@@ -153,7 +153,7 @@ function renderInstallStages(r) {
       el("td", {}, el("code", { textContent: s.acr_id || "" })),
       el("td", { className: cls, textContent: s.error ? "! stage file" : text, title: s.error || why }),
       el("td", { className: "muted", textContent: skyText(s.sky), title: skyTitle(s.sky) }),
-      el("td", { className: "muted", textContent: s.installed_at ? new Date(s.installed_at * 1000).toLocaleString() : "" })
+      el("td", { className: "muted", textContent: s.installed_at ? new Date(s.installed_at * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "" })
     );
     tr.dataset.label = o.label;
     tr.onclick = () => selectStage(o);
@@ -172,7 +172,7 @@ function utcText(h) {
 function skyText(k) {
   if (!k) return "host's";
   const d = new Date(k.date + "T12:00:00Z");
-  return `${utcText(k.utc_offset)} · ${d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" })}`;
+  return `${utcText(k.utc_offset)} · ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`;
 }
 
 function skyTitle(k) {
