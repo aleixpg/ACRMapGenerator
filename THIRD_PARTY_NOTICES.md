@@ -90,6 +90,11 @@ look at the map.
 | Terrain (LiDAR HD MNT) | IGN, via the Géoplateforme WMS-R | Etalab Licence Ouverte 2.0 | © IGN – LiDAR HD (Etalab 2.0) |
 | Roads | OpenStreetMap, via the Overpass API (overpass-api.de, else overpass.openstreetmap.fr and other public instances) | ODbL 1.0 | © OpenStreetMap contributors |
 | Aerial imagery (BD ORTHO) | IGN, via the Géoplateforme WMS-R | Etalab Licence Ouverte 2.0 | © IGN – BD ORTHO (Etalab 2.0) |
+| Aerial imagery of other countries | swisstopo, basemap.at, IGN Spain, ČÚZK, Estonian Land Board, USGS, GSI Japan, MRNF Québec | each its own: [docs/data-sources.md](docs/data-sources.md#aerial-imagery) | as listed there |
+| Satellite imagery | Copernicus Sentinel-2, via Earth Search on AWS | Copernicus Sentinel data (free, with attribution) | Contains modified Copernicus Sentinel data |
+
+Bundled data: `src/acr_map_generator/core/borders.geojson`, simplified from [Natural Earth](https://www.naturalearthdata.com/)
+1:10m admin-0 and admin-1 boundaries (public domain; no attribution required, credited here).
 
 See [docs/licensing.md](docs/licensing.md) for what this means for stages you build.
 

@@ -4,15 +4,20 @@ come back as {"error": message} so the page can show them."""
 from __future__ import annotations
 
 import os
+import time
 import traceback
 from pathlib import Path
 
-from ..core.stage import stage_exists, stage_path
+from ..core.stage import load_stage, stage_exists, stage_path
 from ..core.surfaces import SURFACES
 from ..session import Session
 
 PROJECT_FILES = ("ACR Map Generator projects (*.acrmg)",)
 ROUTE_FILES = ("Route files (*.kml;*.kmz;*.gpx;*.geojson)",)  # imported as a new project
+# national imagery servers that failed a stage's Fetch: provider id -> (when asked, whether it answered); asked again
+# after ANSWERS_S (Api.imagery_check)
+_answers: dict[str, tuple[float, bool]] = {}
+ANSWERS_S = 600.0
 OPENS = {".acrmg", ".kml", ".kmz", ".gpx", ".geojson"}  # a project, or a route file (the app started with one)
 
 # the map's surface colours, close to what the surface looks like (the lines get a casing that contrasts with
@@ -614,13 +619,38 @@ class Api:
         from ..builds import fetch_view
 
         out = {}
+        answers = {k: v for k, (_, v) in _answers.items()}
         for st in self._session.stages:
             line = [tuple(c) for c in self._session.outline(st.label)["trace"]]
             try:
-                out[st.label] = fetch_view(st.stage_id, line)
+                out[st.label] = fetch_view(st.stage_id, line, answers)
             except Exception as e:  # noqa: BLE001 - a stage file that does not load: fetching writes it again
                 out[st.label] = {"state": "update", "missing": [], "todo": [], "error": str(e)}
         return {"stages": out, "job": self._job.snapshot() if self._job else None}
+
+    @_safe
+    def imagery_check(self, keys: list) -> dict:
+        """For the stages whose imagery came from Sentinel-2 because their national server failed: whether that server
+        answers now (one tile, in the background; each server asked at most every ANSWERS_S seconds). Per stage label:
+        {"failed": provider id, "title", "answers": bool}; then fetch_states counts the imagery to fetch again."""
+        from ..process.imagery import answers, fallback
+
+        out = {}
+        for k in keys:
+            st = self._session.stage(k)
+            if not stage_exists(st.stage_id):
+                continue
+            area = load_stage(st.stage_id).area
+            fb = fallback(area)
+            if fb is None:
+                continue
+            pid = fb["failed"]
+            at, ok = _answers.get(pid, (0.0, None))
+            if ok is None or time.monotonic() - at > ANSWERS_S:
+                ok = answers(pid, area)
+                _answers[pid] = (time.monotonic(), ok)
+            out[k] = {"failed": pid, "answers": ok}
+        return out
 
     def build_status(self) -> dict | None:
         """The build's progress: stage, step, download progress [n, total], per-step results."""
@@ -730,8 +760,8 @@ class Api:
     @_safe
     def backgrounds(self) -> dict:
         """The map's imagery backgrounds: the satellite one made by the app (gui/satellite.py; its tile URL template,
-        zoom range) and the countries' own (imagery providers' map_layers, each with its provider's area)."""
-        from ..core import registry
+        zoom range) and the countries' own (imagery providers' map_layers, each with its provider's envelope and border)."""
+        from ..core import borders, registry
         from ..sources.imagery.sentinel2 import Sentinel2
         from . import satellite
         from .files import FileServer
@@ -739,6 +769,7 @@ class Api:
         if self._files is None:
             self._files = FileServer()
         url = self._files.made_url(satellite.from_path, "image/jpeg") + "{z}/{x}/{y}.jpg"
+        layers = registry.map_layers()
         return {
             "satellite": {
                 "url": url,
@@ -753,10 +784,15 @@ class Api:
                     "attribution": m.attribution,
                     "max_native_zoom": m.max_native_zoom,
                     "sharpest": m.sharpest,
+                    "scheme": m.scheme,
+                    "layer": m.layer,
                     "envelope": list(info.envelope),
+                    "border": info.border if borders.has(info.border) else None,
                 }
-                for info, m in registry.map_layers()
+                for info, m in layers
             ],
+            # the borders the national ones are listed in (core/borders.py), GeoJSON MultiPolygons by key
+            "borders": {k: borders.geometry(k) for k in sorted({i.border for i, _ in layers}) if borders.has(k)},
         }
 
     @_safe

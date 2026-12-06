@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from . import borders
 from .area import Area
 from .crs import utm_crs
 
@@ -27,17 +28,47 @@ KINDS = ("terrain", "roads", "imagery", "canopy", "pointcloud")
 USER_AGENT = "acr-map-generator/0.1"
 
 
+TILE_SCHEMES = ("xyz", "tms", "nrw", "wms")
+HALF = 20037508.342789244  # EPSG:3857 half extent (m)
+
+
 @dataclass(frozen=True)
 class MapLayer:
-    """A background the app's map can show where the provider serves (its SourceInfo.envelope): web map tiles."""
+    """A background the app's map can show where the provider serves (its SourceInfo.envelope and border): web map
+    tiles in EPSG:3857, the usual web map grid."""
 
     name: str  # in the layers menu, e.g. "IGN aerial (France)"
-    url: str  # tile URL template with {z}, {x}, {y} (EPSG:3857, the usual web map grid)
+    # tile URL template with {z}, {x}, {y}; for "wms", the service's URL (GetMap asked for a tile's bbox)
+    url: str
     attribution: str  # shown at the map's corner while the layer is on
     max_native_zoom: int = 19  # the last level the server has; closer, the tiles are enlarged
     # the country's sharpest imagery: what B shows there, laid over Sentinel-2 in "Aerial / satellite", and where it
     # has a tile the app makes no Sentinel-2 tile (gui/satellite.py)
     sharpest: bool = False
+    # how a tile is asked for: "xyz" (y from the top), "tms" (y from the bottom), "nrw" (z counted from 5, two
+    # digits: z 5 is "00"), "wms" (a GetMap of the tile's bbox, `layer`)
+    scheme: str = "xyz"
+    layer: str = ""  # wms: the layer
+
+    def tile_url(self, z: int, x: int, y: int) -> str:
+        """The URL of web map tile z/x/y (y from the top)."""
+        if self.scheme == "tms":
+            return self.url.format(z=z, x=x, y=2**z - 1 - y)
+        if self.scheme == "nrw":
+            return self.url.format(z=f"{z - 5:02d}", x=x, y=y)
+        if self.scheme == "wms":
+            size = 2 * HALF / 2**z
+            bbox = f"{-HALF + x * size},{HALF - (y + 1) * size},{-HALF + (x + 1) * size},{HALF - y * size}"
+            return self.wms_url(bbox, 256, 256)
+        return self.url.format(z=z, x=x, y=y)
+
+    def wms_url(self, bbox: str, width: int, height: int) -> str:
+        """A GetMap of an EPSG:3857 bbox ("minx,miny,maxx,maxy")."""
+        sep = "&" if "?" in self.url else "?"
+        return (
+            f"{self.url}{sep}SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS={self.layer}&STYLES=&CRS=EPSG:3857"
+            f"&BBOX={bbox}&WIDTH={width}&HEIGHT={height}&FORMAT=image/jpeg"
+        )
 
 
 @dataclass(frozen=True)
@@ -53,6 +84,9 @@ class SourceInfo:
     # (country_at) and, where the country has no entry in crs.NATIONAL_CRS, its working CRS (native_crs).
     country: str = ""  # ISO 3166-1 alpha-2, e.g. "FR"
     envelope: tuple[float, float, float, float] | None = None  # WGS84 (west, south, east, north)
+    # Its border (core/borders.py) where it is not the country's: an ISO 3166-2 state, e.g. "CA-QC". Inside the
+    # envelope, a point or a stage is served only inside the border (the envelope is a quick first check).
+    region: str = ""
     crs: str = ""  # the only working CRS the provider serves, e.g. "EPSG:2154"; empty: any
     # Point cloud: points per m² (all returns; e.g. 10 for IGN LiDAR HD). It sets the grid the point cloud is read
     # into (process/pointcloud.cell_size). 0: unknown, taken as dense.
@@ -64,20 +98,28 @@ class SourceInfo:
     # its envelope.
     map_layers: tuple[MapLayer, ...] = ()
 
+    @property
+    def border(self) -> str:
+        """The key of its border in core/borders.py: the region, else the country ("" for a worldwide one)."""
+        return self.region or self.country
+
     def contains(self, lon: float, lat: float) -> bool:
         if self.envelope is None:
             return True
         w, s, e, n = self.envelope
-        return w <= lon <= e and s <= lat <= n
+        return w <= lon <= e and s <= lat <= n and borders.contains(self.border, lon, lat)
 
     def covers(self, area: Area) -> bool:
-        """Envelope and CRS check, the usual `covers()` of a national provider."""
+        """Envelope, border and CRS check, the usual `covers()` of a national provider: the area inside the envelope,
+        its centre inside the border (a stage is in one country; Natural Earth's borders are about 1 km off, so a
+        stage on a border may need its provider named in its stage file's [sources])."""
         if self.crs and area.crs != self.crs:
             return False
         if self.envelope is None:
             return True
         w, s, e, n = self.envelope
-        return w <= area.west and area.east <= e and s <= area.south and area.north <= n
+        inside = w <= area.west and area.east <= e and s <= area.south and area.north <= n
+        return inside and borders.contains(self.border, (area.west + area.east) / 2, (area.south + area.north) / 2)
 
 
 class Provider(Protocol):

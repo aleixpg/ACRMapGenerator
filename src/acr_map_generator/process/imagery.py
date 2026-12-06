@@ -97,13 +97,57 @@ def squares_near(xy: np.ndarray, tier: Tier, band: float) -> set[tuple[int, int]
     return found
 
 
+def fallback(area) -> dict | None:
+    """Where the stage's imagery came from Sentinel-2 because its national provider failed: {"failed": its id,
+    "made": the one used}; else None."""
+    layer = manifest.load(area)["layers"].get("imagery") or {}
+    return {"failed": layer["fallback_from"], "made": layer.get("provider")} if layer.get("fallback_from") else None
+
+
+def answers(provider_id: str, area, timeout: float = 8.0) -> bool:
+    """Whether a national imagery provider's server gives a tile at the area's centre now: one request, no retry
+    (the app asks in the background when a stage that fell back is opened or selected)."""
+    import requests
+
+    from ..gui.satellite import tile_at
+
+    p = registry.get("imagery", provider_id)
+    layer = next((m for m in p.info.map_layers if m.sharpest), None)
+    if layer is None:
+        return False
+    z = min(layer.max_native_zoom, 15)
+    x, y = tile_at(z, (area.west + area.east) / 2, (area.south + area.north) / 2)
+    try:
+        r = requests.get(layer.tile_url(z, x, y), timeout=timeout, headers={"User-Agent": registry.USER_AGENT})
+    except requests.RequestException:
+        return False
+    return r.ok and r.headers.get("content-type", "").startswith("image/") and bool(r.content)
+
+
 def fetch_imagery(stage: Stage) -> Path:
+    """The imagery tiles around the stage's line from the provider that serves it. Where a national one fails (its
+    server down or refusing), with a warning, from the worldwide one (Sentinel-2) instead: the manifest says which,
+    and `fallback_from` names the one that failed (fetch the step again for its sharper imagery)."""
     area = stage.area
     route = manifest.layer_path(area, "reach")
     if route is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
     xy = np.array(json.loads(route.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
     provider = registry.select("imagery", area)
+    try:
+        return _fetch_from(area, xy, provider)
+    except Exception as e:
+        fallback = next((p for p in registry.providers("imagery") if p.info.envelope is None and p.covers(area)), None)
+        if provider.info.envelope is None or fallback is None:
+            raise
+        print(
+            f"  imagery: WARNING: {provider.info.id} failed ({e}); fetching {fallback.info.id} instead "
+            f"(coarser). Fetch the imagery again later for {provider.info.id}'s."
+        )
+        return _fetch_from(area, xy, fallback, fallback_from=provider.info.id)
+
+
+def _fetch_from(area, xy: np.ndarray, provider, fallback_from: str | None = None) -> Path:
     out_dir = area.kind_dir("imagery") / provider.info.id
     out_dir.mkdir(parents=True, exist_ok=True)
     tiers = tiers_for(provider.info.res)
@@ -125,5 +169,8 @@ def fetch_imagery(stage: Stage) -> Path:
             print(f"    {k}/{len(todo)}")
     path = out_dir / "index.json"
     path.write_text(json.dumps(index, indent=1), encoding="utf-8")
-    manifest.record(area, provider, path, extra={"tiers": {t.name: {"res_m": t.res, "band_m": t.band} for t in tiers}})
+    extra = {"tiers": {t.name: {"res_m": t.res, "band_m": t.band} for t in tiers}}
+    if fallback_from:
+        extra["fallback_from"] = fallback_from
+    manifest.record(area, provider, path, extra=extra)
     return path

@@ -60,14 +60,86 @@ const bases = {
   ]),
 };
 bases.OpenStreetMap.addTo(map);
-// a country's own backgrounds (the imagery providers' map layers, sources/imagery/), listed while the map is over
-// the provider's area
-const NATIONAL = {}; // name -> its area
+// a country's own backgrounds (the imagery providers' map layers, sources/imagery/), listed while the map's centre
+// is inside the country's border (core/borders.py)
+const NATIONAL = {}; // name -> its area: {boxes, contains(latlng)}
 const SHARPEST = []; // a country's sharpest aerial imagery: what B shows there
 // a country's sharpest aerial in "Aerial / satellite", there only while the view overlaps its area (else its
 // attribution would show far from it): [layer, area]
 const OVER_SATELLITE = [];
 const shownBases = () => Object.keys(bases).filter((n) => !NATIONAL[n] || NATIONAL[n].contains(map.getCenter()));
+// whether a point is inside a border (a GeoJSON MultiPolygon, lon/lat): even-odd over each polygon's rings
+function inBorder(geom, ll) {
+  const x = ll.lng,
+    y = ll.lat;
+  return geom.coordinates.some((poly) => {
+    let inside = false;
+    for (const ring of poly)
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i],
+          [xj, yj] = ring[j];
+        if (yi > y !== yj > y && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) inside = !inside;
+      }
+    return inside;
+  });
+}
+// a provider's area: its border's polygons (each with its box), else its envelope
+function nationalArea(envelope, geom) {
+  const [west, south, east, north] = envelope;
+  const env = L.latLngBounds([south, west], [north, east]);
+  if (!geom) return { boxes: [env], contains: (ll) => env.contains(ll), intersects: (b) => b.intersects(env) };
+  const boxes = geom.coordinates.map((poly) => L.latLngBounds(poly[0].map(([lng, lat]) => [lat, lng])));
+  return {
+    boxes,
+    parts: geom.coordinates.map((rings, i) => ({ box: boxes[i], rings })),
+    contains: (ll) => boxes.some((b) => b.contains(ll)) && inBorder(geom, ll),
+    intersects: (b) => boxes.some((x) => b.intersects(x)),
+  };
+}
+// a national layer's tiles cut to its border (options.parts): a server fills the part of a tile outside its country
+// white (IGN beyond France), which would cover the next country's imagery and Sentinel-2's
+function clipped(Base) {
+  return Base.extend({
+    createTile(coords, done) {
+      const parts = this.options.parts;
+      if (!parts) return Base.prototype.createTile.call(this, coords, done);
+      const size = this.getTileSize();
+      const canvas = L.DomUtil.create("canvas");
+      canvas.width = size.x;
+      canvas.height = size.y;
+      // the border in the tile's pixels, now while the layer is on the map (it may be off once the image comes)
+      const tile = this._tileCoordsToBounds(coords);
+      const origin = coords.scaleBy(size);
+      const rings = [];
+      for (const p of parts)
+        if (p.box.intersects(tile))
+          for (const ring of p.rings) rings.push(ring.map(([lng, lat]) => this._map.project([lat, lng], coords.z).subtract(origin)));
+      const img = new Image();
+      img.onload = () => {
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, size.x, size.y);
+        ctx.globalCompositeOperation = "destination-in"; // keep the image inside the border only
+        ctx.beginPath();
+        for (const ring of rings) ring.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+        ctx.fill("evenodd");
+        done(null, canvas);
+      };
+      img.onerror = (e) => done(e, canvas);
+      img.src = this.getTileUrl(coords);
+      return canvas;
+    },
+  });
+}
+const ClippedTiles = clipped(L.TileLayer);
+const ClippedWms = clipped(L.TileLayer.WMS);
+// a background's tile layer by how its server numbers tiles (registry.MapLayer.scheme)
+function nationalLayer(n, opts) {
+  if (n.scheme === "wms")
+    return new ClippedWms(n.url, { ...opts, layers: n.layer, format: "image/jpeg", version: "1.3.0" });
+  if (n.scheme === "nrw") // zoom counted from 5, two digits
+    return new ClippedTiles(n.url.replace("{z}", "{zz}"), { ...opts, zz: (d) => String(d.z - 5).padStart(2, "0") });
+  return new ClippedTiles(n.url, { ...opts, tms: n.scheme === "tms" });
+}
 // the imagery backgrounds the app gives (pywebviewready): Sentinel-2, and each country's own over it in its area
 async function addBackgrounds() {
   const b = await window.pywebview.api.backgrounds();
@@ -83,15 +155,21 @@ async function addBackgrounds() {
     }),
   );
   for (const n of b.national) {
+    const area = nationalArea(n.envelope, n.border && b.borders[n.border]);
     const [west, south, east, north] = n.envelope;
-    const area = L.latLngBounds([south, west], [north, east]);
-    // tiles asked for only over the provider's area
-    const opts = { maxNativeZoom: n.max_native_zoom, maxZoom: MAX_ZOOM, bounds: area, attribution: n.attribution };
-    bases[n.name] = L.tileLayer(n.url, opts);
+    // tiles asked for only over the provider's envelope
+    const opts = {
+      maxNativeZoom: n.max_native_zoom,
+      maxZoom: MAX_ZOOM,
+      bounds: L.latLngBounds([south, west], [north, east]),
+      attribution: n.attribution,
+      parts: area.parts, // its tiles cut to the border
+    };
+    bases[n.name] = nationalLayer(n, opts);
     NATIONAL[n.name] = area;
     if (n.sharpest) {
       SHARPEST.push(n.name);
-      OVER_SATELLITE.push([L.tileLayer(n.url, { ...opts, zIndex: 2 }), area]);
+      OVER_SATELLITE.push([nationalLayer(n, { ...opts, zIndex: 2 }), area]);
     }
   }
   listNational();
@@ -292,14 +370,14 @@ function nextBase() {
   const names = shownBases();
   setBase(SHARPEST.find((n) => names.includes(n)) || "Aerial / satellite");
 }
-// a country's own backgrounds are in the menu while the map is over that country; leaving it with one of them on
-// goes back to the aerial / satellite one
+// a country's own backgrounds are in the menu while the map's centre is in that country; leaving it with one of
+// them on goes back to the aerial / satellite one
 const listed = new Set(shownBases());
 function listNational() {
   const view = map.getBounds();
   for (const [layer, area] of OVER_SATELLITE) {
     const g = bases["Aerial / satellite"];
-    if (view.intersects(area)) g.hasLayer(layer) || g.addLayer(layer);
+    if (area.intersects(view)) g.hasLayer(layer) || g.addLayer(layer);
     else if (g.hasLayer(layer)) g.removeLayer(layer);
   }
   for (const [name, area] of Object.entries(NATIONAL)) {
@@ -886,6 +964,7 @@ async function openFile(result, keepView = false) {
   matchAll();
   state.fetch = {};
   refreshFetch();
+  checkImagery(state.outlines.map((o) => o.label));
 }
 
 // every stage matched to OSM roads in the background, one after the other, so the overview shows road shapes
@@ -1120,10 +1199,42 @@ async function loadFetchChecks() {
     drawProfile(v, fetchCursor); // the elevation along it, under the map
     const kids = checkItems(v, false);
     if (lineNow(v)) kids.unshift(el("div", { className: "muted", textContent: "From the line as it was at the last Fetch: Fetch again for the line now." }));
+    const note = imageryNote(o.label);
+    if (note) kids.unshift(note);
     box.replaceChildren(...kids);
   } catch (e) {
     box.replaceChildren(el("div", { className: "error", textContent: e.message }));
   }
+}
+// stages whose imagery came from Sentinel-2 because their country's server failed at Fetch: whether that server
+// answers now (asked in the background when the project opens and when a stage is selected; each server at most
+// every 10 minutes). Where it does, Fetch has the sharper imagery to get: the buttons turn orange.
+async function checkImagery(labels) {
+  if (!labels.length) return;
+  let r;
+  try {
+    r = await api("imagery_check", labels);
+  } catch (e) {
+    return; // a check only: nothing said
+  }
+  const back = Object.entries(r).filter(([, v]) => v.answers);
+  const was = (label) => (state.fetch[label] && state.fetch[label].imagery_fallback) || {};
+  if (!Object.keys(r).length || Object.entries(r).every(([k, v]) => was(k).answers === v.answers)) return;
+  await refreshFetch();
+  if (state.stepNo === STEP.route) loadFetchChecks();
+  if (back.length) {
+    const o = state.outlines.find((x) => x.label === back[0][0]);
+    const f = was(back[0][0]);
+    setStatus(`${f.title || back[0][1].failed} answers again: Fetch ${o ? shown(o) : "the stage"} for its sharper aerial imagery`);
+  }
+}
+// the selected stage's note on its imagery when it came from Sentinel-2 instead of its country's
+function imageryNote(label) {
+  const fb = state.fetch[label] && state.fetch[label].imagery_fallback;
+  if (!fb) return null;
+  const was = `The aerial imagery is Sentinel-2's (10 m): ${fb.title} did not answer at the last Fetch.`;
+  if (fb.answers) return el("div", { className: "notice", textContent: `${was} It answers again: Fetch gets its imagery (${Math.round(fb.res * 100)} cm).` });
+  return el("div", { className: "muted", textContent: `${was} ${fb.answers === false ? "It does not answer now either; the app asks again when the stage is selected." : "Asking whether it answers now…"}` });
 }
 function fetchNeed(label) {
   const f = state.fetch[label];
@@ -1328,6 +1439,7 @@ function showAll(keepView = false) {
 // --- one stage ---
 // keepView: the map stays where it is (a step change), else it shows the stage
 async function selectStage(o, keepView = false) {
+  checkImagery([o.label]);
   if (state.stepNo === STEP.notes) return notes.select(o, keepView);
   if (state.stepNo === STEP.build) {
     state.preview = null;

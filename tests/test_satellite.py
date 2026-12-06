@@ -93,9 +93,15 @@ def test_national_imagery_asked_only_over_its_area(monkeypatch):
     z = 12
     assert satellite._aerials_over(z, *_tile_at(z, -3.68, 52.47)) == []  # Wales: no country's aerial over it
     assert not satellite._national_has(z, *_tile_at(z, -3.68, 52.47)) and asked == []  # and nothing asked
-    over = satellite._aerials_over(z, *_tile_at(z, 6.2, 46.1))  # Haute-Savoie: IGN
+    over = satellite._aerials_over(z, *_tile_at(z, 2.5, 46.5))  # central France: IGN
     assert len(over) == 1 and "ORTHOIMAGERY.ORTHOPHOTOS&" in over[0]
-    assert not satellite._national_has(z, *_tile_at(z, 6.2, 46.1)) and len(asked) == 1  # asked; no image back
+    assert not satellite._national_has(z, *_tile_at(z, 2.5, 46.5)) and len(asked) == 1  # asked; no image back
+    near_geneva = satellite._aerials_over(
+        z, *_tile_at(z, 6.143, 46.204)
+    )  # Geneva, across the border: Sentinel-2 under it
+    assert near_geneva == []
+    inside = satellite._aerials_over(z, *_tile_at(z, 7.9, 46.8))  # inside Switzerland: swisstopo alone
+    assert len(inside) == 1 and "swissimage" in inside[0]
 
 
 class _NotImage:
@@ -115,3 +121,8 @@ def test_the_app_gives_the_page_its_backgrounds():
     assert b["satellite"]["url"].endswith("{z}/{x}/{y}.jpg") and "Copernicus" in b["satellite"]["attribution"]
     aerial = next(n for n in b["national"] if n["name"] == "IGN aerial (France)")
     assert aerial["sharpest"] and aerial["envelope"] == [-5.5, 41.3, 9.7, 51.2]
+    assert aerial["border"] == "FR" and b["borders"]["FR"]["type"] == "MultiPolygon"
+    quebec = next(n for n in b["national"] if n["name"] == "MRNF aerial (Québec)")
+    assert quebec["border"] == "CA-QC" and "CA-QC" in b["borders"] and "CA" not in b["borders"]
+    spain = next(n for n in b["national"] if n["name"] == "PNOA aerial (Spain)")
+    assert spain["scheme"] == "tms"

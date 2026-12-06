@@ -29,6 +29,12 @@ def bounds(z: int, x: int, y: int) -> tuple[float, float, float, float]:
     return -HALF + x * size, HALF - (y + 1) * size, -HALF + (x + 1) * size, HALF - y * size
 
 
+def tile_at(z: int, lon: float, lat: float) -> tuple[int, int]:
+    """The web map tile (x, y) at a point."""
+    n = 2**z
+    return int((lon + 180) / 360 * n), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
+
+
 def _lonlat(mx: float, my: float) -> tuple[float, float]:
     return math.degrees(mx / 6378137.0), math.degrees(2 * math.atan(math.exp(my / 6378137.0)) - math.pi / 2)
 
@@ -44,16 +50,27 @@ def _scenes(z: int, x: int, y: int) -> tuple[dict, ...]:
 
 
 def _aerials_over(z: int, x: int, y: int) -> list[str]:
-    """The tile URL templates of the countries' sharpest aerial imagery whose area overlaps the tile."""
+    """The URLs of this tile in the countries' sharpest aerial imagery whose area holds all of it (the page cuts
+    their tiles to the border: a tile across a border needs Sentinel-2 under it)."""
     from ..core import registry
 
     minx, miny, maxx, maxy = bounds(z, x, y)
     (w, s), (e, n) = _lonlat(minx, miny), _lonlat(maxx, maxy)
+    probe = [
+        (w, s),
+        (w, n),
+        (e, s),
+        (e, n),
+        ((w + e) / 2, (s + n) / 2),
+        ((w + e) / 2, s),
+        ((w + e) / 2, n),
+        (w, (s + n) / 2),
+        (e, (s + n) / 2),
+    ]
     found = []
     for info, layer in registry.map_layers():
-        ew, es, ee, en = info.envelope
-        if layer.sharpest and w <= ee and ew <= e and s <= en and es <= n:
-            found.append(layer.url)
+        if layer.sharpest and all(info.contains(lon, lat) for lon, lat in probe):
+            found.append(layer.tile_url(z, x, y))
     return found
 
 
@@ -61,7 +78,7 @@ def _national_has(z: int, x: int, y: int) -> bool:
     """Whether a country's sharpest aerial imagery has this tile (asked only where one's area overlaps it)."""
     for url in _aerials_over(z, x, y):
         try:
-            r = requests.get(url.format(z=z, x=x, y=y), timeout=10)
+            r = requests.get(url, timeout=10)
         except requests.RequestException:
             continue
         if r.ok and r.headers.get("content-type", "").startswith("image/"):
@@ -77,7 +94,9 @@ def tile(z: int, x: int, y: int, folder: Path | None = None) -> bytes | None:
         return None
     folder = folder or paths.cache_dir() / "satellite" / "sentinel2"
     f = folder / str(z) / str(x) / f"{y}.jpg"
-    none = f.with_suffix(".none")  # nothing to show there: not asked again
+    # nothing to show there: not asked again (".skip": since national imagery is cut to its border; an older ".none"
+    # may have been left under a border tile)
+    none = f.with_suffix(".skip")
     if f.is_file():
         return f.read_bytes()
     if none.is_file():
