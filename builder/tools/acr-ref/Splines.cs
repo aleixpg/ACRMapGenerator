@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using CUE4Parse.MappingsProvider;
+using CUE4Parse.MappingsProvider.Usmap;
 
 namespace AcrRef;
 
@@ -200,26 +202,71 @@ internal static class Splines
         public byte[] Suffix = [];     // values after SplineCurves + object GUID flag
     }
 
-    public const int SlotSplineCurves = 9, SlotMetaData = 7;
+    public const int SlotSplineCurves = 9, SlotMetaData = 7;   // fallback when no usmap is loaded
+
+    // DMSplineComponent slot layout (own properties first, then supers), read from the usmap when available,
+    // so an ACR patch that adds or sets a property before SplineCurves does not stop the build.
+    static List<(int index, string name, PropertyType type)>? _layout;
+
+    public static void UseMappings(string usmap)
+    {
+        if (!File.Exists(usmap)) return;
+        var types = new FileUsmapTypeMappingsProvider(usmap, StringComparer.OrdinalIgnoreCase).MappingsForGame?.Types;
+        if (types is null || !types.TryGetValue("DMSplineComponent", out var st)) return;
+        var layout = new List<(int, string, PropertyType)>();
+        int baseIndex = 0;
+        for (var cur = st; cur is not null; cur = cur.Super?.Value)
+        {
+            foreach (var (i, pi) in cur.Properties.OrderBy(kv => kv.Key))
+                layout.Add((baseIndex + i, pi.Name, pi.MappingType));   // same indexing as `acr-ref schema`
+            baseIndex += cur.PropertyCount;
+        }
+        _layout = layout;
+    }
+
+    static int SlotOf(string name, int fallback) =>
+        _layout?.FirstOrDefault(x => x.name == name) is { name: not null } hit ? hit.index : fallback;
+
+    /// Byte size of a value in unversioned serialization, or -1 when it depends on the data.
+    static int FixedSize(PropertyType? t) => t?.Type switch
+    {
+        "BoolProperty" or "ByteProperty" or "Int8Property" => 1,
+        "Int16Property" or "UInt16Property" => 2,
+        "IntProperty" or "UInt32Property" or "FloatProperty" or "ObjectProperty" or "ClassProperty" => 4,
+        "Int64Property" or "UInt64Property" or "DoubleProperty" or "NameProperty" => 8,
+        "EnumProperty" => t.InnerType is null ? 1 : FixedSize(t.InnerType),
+        "StructProperty" => t.StructType switch
+        {
+            "Color" => 4, "Vector2D" or "LinearColor" or "Guid" => 16, "Vector" or "Rotator" => 24, "Quat" => 32, _ => -1,
+        },
+        _ => -1,
+    };
 
     public static bool HasSplineCurves(byte[] d)
     {
-        int p = 0;
-        return Unv.ReadHeader(d, ref p).Any(s => s.Index == SlotSplineCurves && !s.Zero);
+        int p = 0, slot = SlotOf("SplineCurves", SlotSplineCurves);
+        return Unv.ReadHeader(d, ref p).Any(s => s.Index == slot && !s.Zero);
     }
 
     public static ComponentSplit SplitComponent(byte[] d)
     {
         int p = 0;
+        int curvesSlot = SlotOf("SplineCurves", SlotSplineCurves), metaSlot = SlotOf("MetaData", SlotMetaData);
         var slots = Unv.ReadHeader(d, ref p);
         foreach (var s in slots)
         {
-            if (s.Index >= SlotSplineCurves) break;
+            if (s.Index >= curvesSlot) break;
             if (s.Zero) continue;
-            if (s.Index == SlotMetaData) p += 4;
-            else throw new NotSupportedException($"DMSplineComponent property {s.Index} before SplineCurves");
+            if (s.Index == metaSlot) { p += 4; continue; }
+            var prop = _layout?.FirstOrDefault(x => x.index == s.Index);
+            int size = FixedSize(prop?.type);
+            if (size < 0)
+                throw new NotSupportedException($"DMSplineComponent property {s.Index}"
+                    + (prop is { name: not null } q ? $" ({q.name} : {q.type.Type}{(q.type.StructType is null ? "" : "<" + q.type.StructType + ">")})" : _layout is null ? " (no usmap loaded)" : " (not in the usmap)")
+                    + " before SplineCurves");
+            p += size;
         }
-        if (!slots.Any(s => s.Index == SlotSplineCurves && !s.Zero)) throw new InvalidDataException("component has no SplineCurves");
+        if (!slots.Any(s => s.Index == curvesSlot && !s.Zero)) throw new InvalidDataException("component has no SplineCurves");
         var split = new ComponentSplit { Prefix = d.AsSpan(0, p).ToArray() };
         split.Curves = ReadSplineCurves(d, ref p);
         split.Suffix = d.AsSpan(p).ToArray();

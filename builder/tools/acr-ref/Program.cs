@@ -20,6 +20,7 @@ internal static class Program
         }
 
         var opts = Options.Parse(args.Skip(1).ToArray());
+        Splines.UseMappings(opts.Usmap);
         try
         {
             return args[0] switch
