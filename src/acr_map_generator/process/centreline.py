@@ -239,6 +239,15 @@ def _road_edges(dtm: Raster, xy: np.ndarray, structures: list[dict], s: np.ndarr
     return out[0], out[1]
 
 
+def edges(props: dict, n: int, default: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
+    """The road's edges along a centreline (its GeoJSON properties, n vertices): m from the line to the left and to
+    the right edge. A centreline from before they were kept gives its half width to both."""
+    hw = np.asarray(props.get("half_width_m", np.full(n, default)), dtype=float)
+    left = np.asarray(props.get("left_m", hw), dtype=float)
+    right = np.asarray(props.get("right_m", hw), dtype=float)
+    return left, right
+
+
 def extract_centreline(stage: Stage) -> Path:
     area = stage.area
     guide_path = manifest.layer_path(area, "route")
@@ -285,6 +294,7 @@ def extract_centreline(stage: Stage) -> Path:
     _, pre_structures = _bridge_profile(s0, dtm.sample(xy[:, 0], xy[:, 1]))
     wl, wr = _road_edges(dtm, xy, pre_structures, s0)
     half_width = (wl + wr) / 2
+    left_m, right_m = half_width, half_width  # centred on the line, as measured until each side is kept
     print(
         f"  road width median {np.median(half_width) * 2:.1f} m (p5 {np.percentile(half_width, 5) * 2:.1f}, "
         f"p95 {np.percentile(half_width, 95) * 2:.1f}); the LiDAR suggestion is {np.abs(off).mean():.2f} m from the line on average"
@@ -353,7 +363,10 @@ def extract_centreline(stage: Stage) -> Path:
                     "low_confidence": low.astype(int).tolist(),
                     "under_trees": covered.astype(int).tolist(),  # canopy over the road: search kept near the line
                     "road_seen": seen.astype(int).tolist(),  # the point cloud shows a road strip under the line
-                    "half_width_m": half_width.round(2).tolist(),  # road half width (centred, symmetric)
+                    "half_width_m": half_width.round(2).tolist(),  # mean of the two sides (older readers)
+                    # the road's edges: m from the line to its left and to its right edge (driving direction)
+                    "left_m": left_m.round(2).tolist(),
+                    "right_m": right_m.round(2).tolist(),
                 },
                 "geometry": {"type": "LineString", "coordinates": coords.tolist()},
             },

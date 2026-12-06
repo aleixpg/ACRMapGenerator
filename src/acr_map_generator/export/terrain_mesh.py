@@ -92,7 +92,8 @@ def build_tiles(
     extra_road=None,
 ) -> list[Tile]:
     """centre_xy: centreline in the stage frame (X, Y). half_width: road half width per centreline
-    vertex (or one value). Per-centreline-vertex road profile:
+    vertex (or one value), or (left, right): m from the line to each edge, left and right of travel. Per-centreline-
+    vertex road profile:
 
     road_z: road centre height; crossfall: rise per metre towards the left of travel. Together they
     define a planar road deck; vertices within the road width get exactly that height, which keeps
@@ -108,10 +109,12 @@ def build_tiles(
     t = np.arange(0, s[-1], 0.5)
     cl = np.column_stack([np.interp(t, s, centre_xy[:, 0]), np.interp(t, s, centre_xy[:, 1])])
     tree = cKDTree(cl)
-    hw = np.broadcast_to(np.asarray(half_width, dtype=np.float64), (len(s),))
-    half_d = np.interp(t, s, hw)  # per dense centreline sample
-    band_d = half_d + VERGE
-    band_max = float(band_d.max())
+    if isinstance(half_width, tuple):
+        hl, hr = (np.broadcast_to(np.asarray(h, dtype=np.float64), (len(s),)) for h in half_width)
+    else:
+        hl = hr = np.broadcast_to(np.asarray(half_width, dtype=np.float64), (len(s),))
+    hl_d, hr_d = np.interp(t, s, hl), np.interp(t, s, hr)  # per dense centreline sample
+    band_max = float(np.maximum(hl_d, hr_d).max() + VERGE)
     surf = np.broadcast_to(np.asarray(surface, dtype=object), (len(s),))
     surf_d = surf[np.clip(np.searchsorted(s, t), 0, len(s) - 1)]  # per dense sample
     zc = np.zeros(len(s)) if z_corr is None else np.asarray(z_corr, dtype=np.float64)
@@ -128,6 +131,10 @@ def build_tiles(
         """Road deck height at points p (n, 2) whose nearest dense centreline index is j."""
         off_left = ((p - cl[j]) * cl_left[j]).sum(axis=1)
         return cl_rz[j] + cl_cf[j] * off_left
+
+    def half_at(p: np.ndarray, j: np.ndarray) -> np.ndarray:
+        """The road's half width on the side of points p (n, 2) whose nearest dense centreline index is j."""
+        return np.where(((p - cl[j]) * cl_left[j]).sum(axis=1) >= 0, hl_d[j], hr_d[j])
 
     def height(x: np.ndarray, y: np.ndarray) -> np.ndarray:
         e, n = frame.to_proj(x, y)
@@ -149,10 +156,11 @@ def build_tiles(
     d = np.gradient(rxy, axis=0)
     d /= np.linalg.norm(d, axis=1, keepdims=True)
     nrm = np.column_stack([-d[:, 1], d[:, 0]])
-    h_st = np.interp(st, s, hw)[:, None]
+    # nrm is the right of travel in the stage frame (Y south): negative offsets are on the left
+    hl_st, hr_st = np.interp(st, s, hl)[:, None], np.interp(st, s, hr)[:, None]
     unit = np.array([-1.0, -1.0, -0.5, 0.0, 0.5, 1.0, 1.0])
     verge = np.array([-VERGE, 0, 0, 0, 0, 0, VERGE])
-    offs = h_st * unit + verge  # (n_rows, 7): right verge, right edge, ..., left edge, left verge (right-positive)
+    offs = np.where(unit < 0, hl_st, hr_st) * unit + verge  # (n_rows, 7): left verge, left edge, ..., right verge
     road_col = np.abs(unit) <= 1.0
     road_col[[0, -1]] = False
     px = rxy[:, 0:1] + nrm[:, 0:1] * offs
@@ -208,7 +216,11 @@ def build_tiles(
             else:
                 sp = _spacing(dd, zones)
             on_edge = (gx % TILE == 0) | (gy % TILE == 0) | (gx == x_lo) | (gx == x_hi) | (gy == y_lo) | (gy == y_hi)
-            band_here = np.where(near, band_d[near_i], 0.0)
+            band_here = np.zeros(dd.shape)
+            if near.any():
+                band_here[near] = (
+                    half_at(np.column_stack([gx[near], gy[near]]).astype(np.float64), near_i[near]) + VERGE
+                )
             keep = (gx % sp == 0) & (gy % sp == 0) & ((dd > band_here + 0.5) | on_edge)
             # tile corners always present so the hull is the full rectangle
             keep[[0, 0, -1, -1], [0, -1, 0, -1]] = True
@@ -218,14 +230,15 @@ def build_tiles(
             gz[in_band] += cl_corr[near_i[keep][in_band]]
             if deck:  # ... and those on the road get the deck height; on the verge, blend deck edge -> terrain
                 dk, jk = dd[keep], near_i[keep]
-                on_road = dk <= half_d[jk]
+                hk = half_at(gpts, jk)
+                on_road = dk <= hk
                 gz[on_road] = deck_height(gpts[on_road], jk[on_road])
-                vg = (dk > half_d[jk]) & (dk < band_d[jk])
+                vg = (dk > hk) & (dk < hk + VERGE)
                 if vg.any():
                     p, j = gpts[vg], jk[vg]
                     side = np.sign(((p - cl[j]) * cl_left[j]).sum(axis=1))
-                    edge_pt = cl[j] + cl_left[j] * (side * half_d[j])[:, None]
-                    w_t = (dk[vg] - half_d[j]) / VERGE
+                    edge_pt = cl[j] + cl_left[j] * (side * hk[vg])[:, None]
+                    w_t = (dk[vg] - hk[vg]) / VERGE
                     gz[vg] = (1 - w_t) * deck_height(edge_pt, j) + w_t * gz[vg]
 
             r = rib[(rib_tile[:, 0] == ix) & (rib_tile[:, 1] == iy)]
@@ -241,7 +254,7 @@ def build_tiles(
 
             cen = pts[tri].mean(axis=1)
             dc, jc = tree.query(cen[:, :2])
-            hc = half_d[jc]
+            hc = half_at(cen[:, :2], jc)
             on_road = dc < hc
             mats = {}
             for name in np.unique(surf_d[jc[on_road]]) if on_road.any() else []:

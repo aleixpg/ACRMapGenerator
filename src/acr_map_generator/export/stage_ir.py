@@ -128,7 +128,10 @@ def export_stage_ir(
     props = feat["properties"]
     cl = np.array(feat["geometry"]["coordinates"])  # projected E, N, Z (road deck height)
     n = len(cl)
-    hw = np.array(props.get("half_width_m", np.full(n, (pkg.road_width if pkg else 6.0) / 2)))
+    from ..process.centreline import edges
+
+    hl, hr = edges(props, n, (pkg.road_width if pkg else 6.0) / 2)
+    hw = (hl + hr) / 2  # the road's width / 2, for the start's checks
     cf = np.array(props.get("crossfall", np.zeros(n)))
     zcorr = np.array(props.get("z_correction_m", np.zeros(n)))
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
@@ -181,9 +184,9 @@ def export_stage_ir(
     fwd = np.gradient(c3[:, :2], axis=0)
     fwd /= np.linalg.norm(fwd, axis=1, keepdims=True)
     left2 = np.column_stack([fwd[:, 1], -fwd[:, 0]])  # left of travel in the stage frame (Y south)
-    h, k = at(d, hw), at(d, cf)
-    lp = np.column_stack([c3[:, :2] + left2 * h[:, None], c3[:, 2] + k * h])
-    rp = np.column_stack([c3[:, :2] - left2 * h[:, None], c3[:, 2] - k * h])
+    a, b, k = at(d, hl), at(d, hr), at(d, cf)
+    lp = np.column_stack([c3[:, :2] + left2 * a[:, None], c3[:, 2] + k * a])
+    rp = np.column_stack([c3[:, :2] - left2 * b[:, None], c3[:, 2] - k * b])
     crossing, left, right = _to_ir(c3), _to_ir(lp), _to_ir(rp)
     f3 = _to_ir(np.column_stack([fwd, np.zeros(len(fwd))]))
     # handedness check required by the spec: right = cross(forward, +Y)
@@ -284,7 +287,7 @@ def export_stage_ir(
         dtm,
         frame,
         st[:, :2],
-        hw,
+        (hl, hr),
         surface,
         zcorr,
         road_z=cl[:, 2],
@@ -576,7 +579,9 @@ def longest_fitting_section(
     """Longest start..finish (m) whose gates incl. run-up/run-out fit box (w, h) at some rotation."""
     feat = json.loads(manifest.layer_path(stage.area, "centreline").read_text(encoding="utf-8"))["features"][0]
     cl = np.array(feat["geometry"]["coordinates"])[:, :2]
-    pad = float(np.max(feat["properties"].get("half_width_m", [3.0])))
+    from ..process.centreline import edges
+
+    pad = float(np.max(np.maximum(*edges(feat["properties"], len(cl)))))
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl, axis=0).T))]
     W, H = box[0] - 2 * pad, box[1] - 2 * pad
     rots = [np.array([[np.cos(r), -np.sin(r)], [np.sin(r), np.cos(r)]]) for r in np.radians(np.arange(180))]

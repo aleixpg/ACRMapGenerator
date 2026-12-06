@@ -1,0 +1,42 @@
+"""The road's two edges kept apart: m from the line to the left and to the right edge (no network)."""
+
+import numpy as np
+import rasterio
+from rasterio.transform import from_origin
+
+from acr_map_generator.core.raster import Raster
+from acr_map_generator.export.terrain_mesh import Frame, build_tiles
+from acr_map_generator.process.centreline import edges
+
+
+def test_edges_from_a_centreline():
+    assert [list(a) for a in edges({"left_m": [4.0, 4.0], "right_m": [2.0, 2.5]}, 2)] == [[4, 4], [2, 2.5]]
+    left, right = edges({"half_width_m": [3.0, 3.5]}, 2)  # a centreline from before: both sides alike
+    assert list(left) == list(right) == [3.0, 3.5]
+    assert list(edges({}, 2, 2.75)[0]) == [2.75, 2.75]
+
+
+def _flat(tmp_path):
+    f = tmp_path / "flat.tif"
+    profile = {"driver": "GTiff", "width": 200, "height": 200, "count": 1, "dtype": "float32",
+               "crs": "EPSG:3301", "transform": from_origin(0, 200, 1, 1)}  # fmt: skip
+    with rasterio.open(f, "w", **profile) as d:
+        d.write(np.full((200, 200), 50, np.float32), 1)
+    return Raster(f)
+
+
+def test_the_mesh_road_reaches_each_edge(tmp_path):
+    frame = Frame(100.0, 100.0)
+    x = np.arange(20.0, 181.0, 2.0)  # east, through the middle: left of travel is north
+    line = np.column_stack(frame.to_stage(x, np.full(len(x), 100.0)))
+    tiles = build_tiles(_flat(tmp_path), frame, line, (np.full(len(x), 4.0), np.full(len(x), 2.0)), "GravelHard",
+                        verbose=False)  # fmt: skip
+    north = []
+    for t in tiles:
+        tri = t.materials["road_GravelHard"]
+        c = t.positions[tri].mean(axis=1)
+        _, n = frame.to_proj(c[:, 0], c[:, 1])
+        north.append(n[(c[:, 0] > -60) & (c[:, 0] < 60)] - 100.0)
+    north = np.concatenate(north)
+    assert 3.0 < north.max() < 4.0  # the left edge 4 m north of the line
+    assert -2.0 < north.min() < -1.0  # the right edge 2 m south
