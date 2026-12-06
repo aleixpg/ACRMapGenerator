@@ -2358,6 +2358,7 @@ function toggleEdit(on) {
     return;
   }
   if (want && state.lineEdit) toggleLine(false);
+  if (want && !map.hasLayer(layers.marks)) setMarks(true); // placemarks hidden (M) could not be edited
   state.edit = want;
   if (want && measure.on) measure.finish();
   map.getContainer().classList.toggle("editing", want);
