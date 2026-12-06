@@ -27,6 +27,7 @@ inst.enter = () => inst.refresh();
 inst.select = () => {
   markInstallRows();
   updateInstallButtons();
+  showInstallSpec();
 };
 
 inst.refresh = async function () {
@@ -39,7 +40,9 @@ inst.refresh = async function () {
   }
   inst.states = r;
   renderInstallReqs(r.requirements);
+  renderInstallLocation(r.location);
   renderInstallStages(r);
+  showInstallSpec();
   if (r.job && r.job.running && !inst.timer) {
     inst.job = r.job;
     setBusy(+1);
@@ -85,6 +88,48 @@ function renderInstallReqs(reqs) {
   );
 }
 
+// The location the stages are listed under in the game's menu (install.menu_location)
+function renderInstallLocation(loc) {
+  const box = $("inst-location");
+  box.hidden = !(state.file && loc);
+  if (box.hidden) return;
+  let country = loc.country;
+  try {
+    if (country) country = new Intl.DisplayNames(undefined, { type: "region" }).of(country) || country;
+  } catch {
+    // an unknown code: shown as it is
+  }
+  const bits = [country, loc.surfaces.join(" / ")].filter(Boolean).join(" · ");
+  box.replaceChildren(
+    el("span", { className: "muted", textContent: "In the game's menu: " }),
+    el("b", { textContent: loc.name || "(no name)" }),
+    bits ? el("span", { textContent: ` · ${bits}` }) : "",
+    loc.row ? el("span", { className: "muted", title: "The location's row in the game's tables", textContent: ` (row ${loc.row})` }) : ""
+  );
+}
+
+// The selected stage's spec: the file the builder makes its mod from, written by Install
+async function showInstallSpec() {
+  const box = $("inst-spec");
+  const o = state.stage;
+  if (!state.file || !o || state.stepNo !== STEP.install) {
+    box.hidden = true;
+    return;
+  }
+  let r;
+  try {
+    r = await api("install_spec", o.label);
+  } catch (e) {
+    box.hidden = true;
+    return;
+  }
+  if (state.stage !== o) return; // another stage chosen meanwhile
+  box.hidden = false;
+  $("inst-spec-name").textContent = `${shown(o)}: ${r.path}`;
+  $("inst-spec-text").textContent = r.text ?? "Not written yet: Install writes it (from the Stage IR, with the location row and the sky above).";
+  $("inst-spec-text").classList.toggle("muted", r.text == null);
+}
+
 function renderInstallStages(r) {
   const has = !!(state.file && r.stages);
   $("inst-no-file").hidden = has;
@@ -97,7 +142,14 @@ function renderInstallStages(r) {
     const tr = el(
       "tr",
       {},
-      el("td", { textContent: shown(o) }),
+      el(
+        "td",
+        {},
+        shown(o),
+        s.name && s.name !== shown(o) ? el("span", { className: "muted", title: "Its name in the game's menu", textContent: ` · ${s.name}` }) : ""
+      ),
+      el("td", { textContent: s.length_km != null ? `${s.length_km.toFixed(2)} km` : "" }),
+      el("td", { textContent: s.surface || "" }),
       el("td", {}, el("code", { textContent: s.acr_id || "" })),
       el("td", { className: cls, textContent: s.error ? "! stage file" : text, title: s.error || why }),
       el("td", { className: "muted", textContent: skyText(s.sky), title: skyTitle(s.sky) }),

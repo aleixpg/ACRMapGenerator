@@ -3209,6 +3209,7 @@ function setStep(n) {
   if (before === STEP.build) build.leave();
   if (before === STEP.notes) notes.leave();
   state.stepNo = n;
+  document.body.classList.toggle("step-install", n === STEP.install);
   for (const b of document.querySelectorAll("#steps .step")) b.classList.toggle("on", +b.dataset.step === n);
   for (const el of document.querySelectorAll("header .toolbar")) el.hidden = +el.dataset.step !== n;
   drawFetch(); // Route only

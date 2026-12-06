@@ -276,3 +276,24 @@ def test_install_asks_for_a_project_first():
     api = Api(None)
     assert api.install(["SS1"]) == {"error": "open a project first"}
     assert api.uninstall(["SS1"]) == {"error": "open a project first"}
+
+
+def test_what_the_menu_shows(builder):
+    ir = builder / "ir" / "perafort_ss1"
+    ir.mkdir(parents=True)
+    ir_json = {"name": "Coll de Lilla", "length_m": 7480.8, "location": {"name": "Perafort, ES", "surface": "Tarmac"}}
+    (ir / "stage.json").write_text(json.dumps(ir_json), encoding="utf-8")
+    location = {"id": "perafort", "name": "Perafort, ES", "country": "ES"}
+    options = install.spec_options(location)
+    rows = install.stage_states([("SS1", "perafort_ss1")], "perafort", options)
+    assert {k: rows["SS1"][k] for k in ("name", "length_km", "surface")} == {
+        "name": "Coll de Lilla",
+        "length_km": 7.48,
+        "surface": "Tarmac",
+    }
+    assert install.menu_location(location, options, rows) == {
+        "name": "Perafort",
+        "row": "Perafort",  # up to the comma, as the menu name
+        "country": "ES",
+        "surfaces": ["Tarmac"],
+    }

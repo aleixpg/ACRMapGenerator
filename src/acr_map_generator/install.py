@@ -102,11 +102,16 @@ def acr_id(location_id: str, stage_id: str) -> str:
     return out if out[:1].isalpha() else "Amg" + out
 
 
+def menu_name(location: dict) -> str:
+    """The location's name in the game's menu: up to the first comma, as gen-ir-spec.ps1 takes it."""
+    return (location.get("name") or location.get("id") or "").split(",")[0].strip()
+
+
 def spec_options(location: dict) -> dict:
     """The spec options for a project, from its location: the menu row from its name, and its country (the legal time
     of the sky's sun, sky_time_zone)."""
     return {
-        "location_row": _pascal(location.get("name") or location.get("id") or ""),
+        "location_row": _pascal(menu_name(location)),
         "country": (location.get("country") or "").upper(),
     }
 
@@ -116,12 +121,37 @@ def spec_options(location: dict) -> dict:
 SKY_DAY = 15  # the builder's sky date: 15 July 2025, 15 January south of the equator (gen-ir-spec.ps1)
 
 
+@functools.lru_cache(maxsize=64)
+def _ir_head(path: str, mtime: float) -> dict:
+    """What install needs of a Stage IR's stage.json (read once per version of the file): its name, length, location,
+    menu surface and start."""
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    loc = d.get("location") or {}
+    return {
+        "name": d.get("name") or "",
+        "length_m": d.get("length_m"),
+        "location": loc.get("name") or "",
+        "country": loc.get("country") or "",
+        "surface": loc.get("surface") or "",
+        "start_geo": (d.get("coordinates") or {}).get("start_geo"),
+    }
+
+
+def ir_head(ir: Path) -> dict | None:
+    """The Stage IR's name, length, location, menu surface and start; None when it cannot be read."""
+    f = Path(ir) / "stage.json"
+    try:
+        return _ir_head(str(f), f.stat().st_mtime)
+    except (OSError, ValueError):
+        return None
+
+
 def start_geo(ir: Path) -> tuple[float, float] | None:
     """The Stage IR's start (lat, lon), None when it has none."""
+    geo = (ir_head(ir) or {}).get("start_geo")
     try:
-        geo = json.loads((ir / "stage.json").read_text(encoding="utf-8"))["coordinates"]["start_geo"]
         return float(geo["lat"]), float(geo["lon"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except (KeyError, TypeError, ValueError):
         return None
 
 
@@ -333,6 +363,17 @@ def read_state(work: Path | None = None) -> dict:
         return {}
 
 
+def menu_location(location: dict, options: dict, rows: dict) -> dict:
+    """The location the stages are listed under in the game's menu: its name (up to the first comma, as gen-ir-spec.ps1
+    takes it), its row, its country and the surfaces of its stages (rows: stage_states')."""
+    return {
+        "name": menu_name(location),
+        "row": options.get("location_row") or "",
+        "country": options.get("country") or "",
+        "surfaces": sorted({r["surface"] for r in rows.values() if r.get("surface")}),
+    }
+
+
 def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict) -> dict:
     """Per stage (label, stage id): its ACR id, its Stage IR and whether it is installed:
     - "no_ir": no Stage IR yet (4 · Build makes it);
@@ -356,6 +397,11 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
         row: dict = {"acr_id": acr}
         if error:
             row["error"] = error
+        head = ir_head(ir) if ir is not None else None
+        if head:  # what the menu shows of it
+            row["name"], row["surface"] = head["name"], head["surface"]
+            if head["length_m"] is not None:
+                row["length_km"] = round(head["length_m"] / 1000, 2)
         sky = stage_sky(ir, options.get("country")) if ir is not None else None
         if sky:
             row["sky"] = sky
