@@ -445,8 +445,9 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
     - "no_ir": no Stage IR yet (4 · Build makes it);
     - "none": not installed;
     - "installed": installed from the Stage IR as it is, with these options;
-    - "outdated": installed, but the Stage IR was built again since, the project's name changed, or its spec has no sky
-      of its own place (installed before the sky followed the stage)."""
+    - "outdated": installed, but the Stage IR was built again since, the project's name changed, its spec has no sky
+      of its own place (installed before the sky followed the stage), or a new container was built and not installed
+      (an install whose last step failed)."""
     work, game = work_dir(), game_dir()
     state = read_state(work)
     ids = set(state.get("ids") or [])
@@ -489,6 +490,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                 why.append("the Stage IR was built again")
             spec = specs_dir(work) / f"{acr.lower()}.json"
             try:
+                if spec.stat().st_mtime > at:  # its new container was built, then the install did not finish
+                    why.append("built again, not installed yet")
                 s = json.loads(spec.read_text(encoding="utf-8-sig"))
                 if ir is not None and Path(s.get("IrDir", "")).resolve() != ir.resolve():
                     why.append("another Stage IR")

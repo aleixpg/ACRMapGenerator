@@ -122,7 +122,9 @@ def _installed(root: Path, acr: str, ir: Path, when: float, sky: str | None = No
         spec["SkySection"] = sky
     else:
         spec["Sky"] = {"Latitude": 41.3, "Longitude": 1.1, "TimeZone": 2, "Year": 2025, "Month": 7, "Day": 15}
-    (install.specs_dir(work) / f"{acr.lower()}.json").write_text(json.dumps(spec), encoding="utf-8")
+    spec_file = install.specs_dir(work) / f"{acr.lower()}.json"
+    spec_file.write_text(json.dumps(spec), encoding="utf-8")
+    os.utime(spec_file, (when - 10, when - 10))  # written before its container was built
     for folder in (install.dist_dir(work), mods):
         f = install.container(acr, folder)
         f.write_bytes(b"")
@@ -143,7 +145,10 @@ def test_what_is_installed(builder):
     _ir(builder, "perafort_ss3", now)  # an IR, not installed
     ir5 = _ir(builder, "perafort_ss5", now - 100)
     _installed(builder, "PerafortSS5", ir5, now - 50, sky="spain")  # with the country's sky, as before
-    stages = [(f"SS{i}", f"perafort_ss{i}") for i in (1, 2, 3, 4, 5)]
+    ir6 = _ir(builder, "perafort_ss6", now - 100)
+    _installed(builder, "PerafortSS6", ir6, now - 50)
+    os.utime(install.specs_dir(builder / "work") / "perafortss6.json", (now - 20, now - 20))  # built, not installed
+    stages = [(f"SS{i}", f"perafort_ss{i}") for i in (1, 2, 3, 4, 5, 6)]
     got = install.stage_states(stages, "perafort", opts)
     assert got["SS1"]["state"] == "installed"
     assert got["SS1"]["acr_id"] == "PerafortSS1"
@@ -153,6 +158,8 @@ def test_what_is_installed(builder):
     assert got["SS4"]["state"] == "no_ir"
     assert got["SS5"]["state"] == "outdated"
     assert got["SS5"]["why"] == ["the sky now follows the stage's place"]
+    assert got["SS6"]["state"] == "outdated"
+    assert got["SS6"]["why"] == ["built again, not installed yet"]
     install.container("PerafortSS1", install.mods_dir(builder / "game")).unlink()  # taken out of ~mods by hand
     assert install.stage_states(stages[:1], "perafort", opts)["SS1"]["state"] == "none"
 
