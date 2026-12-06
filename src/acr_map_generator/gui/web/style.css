@@ -312,8 +312,6 @@ aside > section { flex: none; }
 .inst-table tbody tr.on { background: var(--sel); box-shadow: inset 3px 0 var(--accent); }
 .inst-ok { color: #2e9d47; }
 .inst-old { color: var(--warn); }
-.inst-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; }
-.inst-options label { display: flex; align-items: center; gap: 6px; }
 .inst-reqs { list-style: none; padding: 0; margin: 0; font-size: 13px; }
 .inst-reqs li { padding: 3px 0; }
 .inst-reqs .mark { display: inline-block; width: 18px; font-weight: 700; }

@@ -13,10 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   bundled builder (`gen-ir-spec.ps1`, `mods/additive/build.ps1`, `install-ir-stages.ps1`, in the background with
   their output in the log) and install it in the game's `~mods` next to the other stage mods; Uninstall stage /
   Uninstall all take stages out again, Check tells whether other stage mods changed since. Each stage shows not
-  installed, installed or out of date (its Stage IR built again, or the options changed). The step lists what the
+  installed, installed or out of date (its Stage IR built again since). The step lists what the
   builder needs (the game, PowerShell 7, .NET SDK 10, retoc, acr-mappings, the usmap of the game's build, the host
-  level extracted from the game, the game closed) and reads the mappings or extracts the host level itself. Per
-  project: the menu's location row, the template location and the sky (by default the country's: Spain's for ES).
+  level extracted from the game, the game closed) and reads the mappings or extracts the host level itself. In the
+  menu the stages are listed under the project's name (the location row), with its country's sky (Spain's for ES);
   ACR ids are the project's and the stage's names (`perafort` SS1: `PerafortSS1`).
 - Settings: the game's folder (also used for the co-driver's voice) and the builder's work folder, which must be on
   the game's drive.

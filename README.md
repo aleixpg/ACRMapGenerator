@@ -85,8 +85,9 @@ stages in France, see [examples/](examples/README.md)):
    It lists what the builder needs (the game's folder, PowerShell 7, the .NET 10 SDK, retoc and acr-mappings, the
    mappings of your game build, the host level extracted from the game) and makes the last two itself; the game's
    folder and the builder's work folder, which must be on the game's drive, are chosen in Settings. Per stage: not
-   installed, installed or out of date (its Stage IR built again, or the project's menu options changed). See
-   [Building into ACR](#building-into-acr) for the one-time setup.
+   installed, installed or out of date (its Stage IR built again since). In the game's menu the stages are listed
+   under the project's name, with its country's sky. See [Building into ACR](#building-into-acr) for the one-time
+   setup.
 
 In Pacenotes, Drive runs the stage in 3D with the calls ahead and a co-driver reading them: a Windows voice (on Linux a
 [Piper](https://github.com/OHF-Voice/piper1-gpl) voice, fetched with `tts-voice`), or the game's own co-driver once

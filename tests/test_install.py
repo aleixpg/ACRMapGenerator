@@ -1,4 +1,4 @@
-"""5 · Install (install.py): names, options, what is installed, and the job that runs the builder. No PowerShell,
+"""5 · Install (install.py): names, spec options, what is installed, and the job that runs the builder. No PowerShell,
 builder or game: the commands run here are Python."""
 
 import json
@@ -19,25 +19,18 @@ def test_acr_ids_are_the_location_and_stage_names():
     assert install.acr_id("3valls", "3valls_ss1") == "Amg3vallsSS1"  # starts with a letter
 
 
-def test_options_default_from_the_location_and_are_kept_per_project(tmp_path):
-    loc = {"id": "perafort", "name": "Perafort", "country": "ES"}
-    assert install.default_options(loc) == {"location_row": "Perafort", "template": "", "sky": "spain"}
-    assert install.default_options({"id": "x", "name": "Côte d'Or", "country": "BE"})["sky"] == ""  # no sky of its own
-    assert install.default_options({"id": "x", "name": "Côte d'Or"})["location_row"] == "CoteDOr"
-    project = tmp_path / "perafort"
-    install.save_options(project, {"location_row": "", "template": "Wales", "sky": ""})
-    # an empty row is the default one, an empty sky the host level's
-    assert install.options_for(project, loc) == {"location_row": "Perafort", "template": "Wales", "sky": ""}
-    assert install.options_for(tmp_path / "other", loc)["sky"] == "spain"
-    install.save_options(project, None)
-    assert install.options_for(project, loc) == install.default_options(loc)
-    with pytest.raises(ValueError):
-        install.save_options(project, {"location_row": "Pera fort"})
+def test_spec_options_from_the_location():
+    assert install.spec_options({"id": "perafort", "name": "Perafort", "country": "ES"}) == {
+        "location_row": "Perafort",
+        "sky": "spain",
+    }
+    assert install.spec_options({"id": "x", "name": "Côte d'Or", "country": "BE"})["sky"] == ""  # no sky of its own
+    assert install.spec_options({"id": "x", "name": "Côte d'Or"})["location_row"] == "CoteDOr"
 
 
 def test_spec_arguments(tmp_path, monkeypatch):
     monkeypatch.setattr(install, "work_dir", lambda: tmp_path / "work")
-    args = install.spec_args(Path("ir"), "PerafortSS1", {"location_row": "Perafort", "template": "", "sky": "spain"})
+    args = install.spec_args(Path("ir"), "PerafortSS1", {"location_row": "Perafort", "sky": "spain"})
     assert args[args.index("-Id") + 1] == "PerafortSS1"
     assert args[args.index("-ContentRoot") + 1] == install.CONTENT_ROOT
     assert args[args.index("-OutDir") + 1] == str(tmp_path / "work" / "acr" / "specs-ir")
@@ -112,7 +105,7 @@ def _installed(root: Path, acr: str, ir: Path, when: float, sky: str = "spain") 
 
 def test_what_is_installed(builder):
     now = time.time()
-    opts = {"location_row": "Perafort", "template": "", "sky": "spain"}
+    opts = {"location_row": "Perafort", "sky": "spain"}
     ir1 = _ir(builder, "perafort_ss1", now - 100)
     _installed(builder, "PerafortSS1", ir1, now - 50)  # installed after the IR
     ir2 = _ir(builder, "perafort_ss2", now)

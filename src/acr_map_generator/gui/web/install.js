@@ -1,10 +1,10 @@
 // 5 · Install: each stage's ACR mod built from its Stage IR with the bundled builder and installed in the game, next
-// to the other stage mods (install.py). The page shows what the builder needs, the project's options and, per stage,
-// whether it is installed; the builder runs in the background (install_status), its output in the log.
+// to the other stage mods (install.py). The page shows what the builder needs and, per stage, whether it is
+// installed; the builder runs in the background (install_status), its output in the log.
 "use strict";
 
 const inst = {
-  states: null, // install_states(): requirements, settings, options, stages
+  states: null, // install_states(): requirements, stages, job
   job: null, // install_status() while a job runs
   timer: null,
 };
@@ -40,7 +40,6 @@ inst.refresh = async function () {
   inst.states = r;
   renderInstallReqs(r.requirements);
   renderInstallStages(r);
-  renderInstallOptions(r);
   if (r.job && r.job.running && !inst.timer) {
     inst.job = r.job;
     setBusy(+1);
@@ -90,7 +89,6 @@ function renderInstallStages(r) {
   const has = !!(state.file && r.stages);
   $("inst-no-file").hidden = has;
   $("inst-stages").hidden = !has;
-  $("inst-options-box").hidden = !has;
   if (!has) return;
   const rows = state.outlines.map((o) => {
     const s = r.stages[o.label] || { state: "none" };
@@ -116,19 +114,6 @@ function markInstallRows() {
   for (const tr of $("inst-stages").tBodies[0].rows) tr.classList.toggle("on", !!state.stage && tr.dataset.label === state.stage.label);
 }
 
-function renderInstallOptions(r) {
-  if (!r.options) return;
-  const o = r.options,
-    d = r.defaults;
-  $("inst-row").value = o.location_row || "";
-  $("inst-row").placeholder = d.location_row;
-  const opt = (value, text) => el("option", { value, textContent: text });
-  $("inst-template").replaceChildren(opt("", "by surface"), ...r.templates.map((t) => opt(t, t)));
-  $("inst-template").value = o.template || "";
-  $("inst-sky").replaceChildren(opt("", "the host level's"), ...r.skies.map((t) => opt(t, t + (t === d.sky ? " (the country's)" : ""))));
-  $("inst-sky").value = o.sky || "";
-}
-
 function updateInstallButtons() {
   const busy = !!(inst.job && inst.job.running);
   const ready = installReady();
@@ -142,8 +127,6 @@ function updateInstallButtons() {
   $("uninstall-all").disabled = busy || !rows.some(isIn);
   $("install-check").disabled = busy || !inst.states || !inst.states.requirements.find((q) => q.key === "game").ok;
   $("install-cancel").hidden = !busy;
-  $("inst-options-apply").disabled = busy;
-  $("inst-options-default").disabled = busy;
   for (const b of $("inst-reqs").querySelectorAll("button")) b.disabled = busy;
 }
 
@@ -225,18 +208,4 @@ window.addEventListener("pywebviewready", () => {
     e.preventDefault();
     state.showSettings();
   };
-  const setOptions = async (options) => {
-    try {
-      const r = await api("set_install_options", options);
-      inst.states = r;
-      renderInstallStages(r);
-      renderInstallOptions(r);
-      updateInstallButtons();
-      setStatus(options ? "Options applied: the stages installed before show out of date until installed again" : "Options back to the defaults");
-    } catch (e) {
-      reportError(e.message);
-    }
-  };
-  $("inst-options-apply").onclick = () => setOptions({ location_row: $("inst-row").value.trim(), template: $("inst-template").value, sky: $("inst-sky").value });
-  $("inst-options-default").onclick = () => setOptions(null);
 });

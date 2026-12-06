@@ -829,11 +829,6 @@ class Api:
 
     # --- Install (5): the ACR mod, built by the builder and installed in the game (install.py) ---
 
-    def _project(self) -> Path:
-        from ..core import stage as stage_mod
-
-        return stage_mod.project_dir(self._session.location["id"])
-
     def _busy(self) -> None:
         if self._job and self._job.running:
             raise RuntimeError("a build or a fetch is running: install once it is done")
@@ -842,32 +837,20 @@ class Api:
 
     @_safe
     def install_states(self) -> dict:
-        """What the builder needs (each ok or not), the project's options, and per stage of the open file whether it
-        is installed in the game (install.stage_states)."""
+        """What the builder needs (each ok or not) and per stage of the open file whether it is installed in the game
+        (install.stage_states)."""
         from .. import install
 
         out: dict = {
             "requirements": install.requirements(),
-            "templates": list(install.TEMPLATES),
-            "skies": install.sky_sections(),
             "job": self._install.snapshot() if self._install else None,
         }
         if self._session:
             loc = self._session.location
-            out["options"] = install.options_for(self._project(), loc)
-            out["defaults"] = install.default_options(loc)
             out["stages"] = install.stage_states(
-                [(st.label, st.stage_id) for st in self._session.stages], loc["id"], out["options"]
+                [(st.label, st.stage_id) for st in self._session.stages], loc["id"], install.spec_options(loc)
             )
         return out
-
-    @_safe
-    def set_install_options(self, options: dict | None) -> dict:
-        """The project's options for the stages' specs: location row, template, sky (None: the defaults)."""
-        from .. import install
-
-        install.save_options(self._project(), options)
-        return self.install_states()
 
     @_safe
     def install(self, keys: list) -> dict:
@@ -885,8 +868,7 @@ class Api:
             if ir is None:
                 raise RuntimeError(f"{st.label}: no Stage IR yet: build it first (4 · Build)")
             todo.append((st.stage_id, ir, install.acr_id(loc["id"], st.stage_id)))
-        options = install.options_for(self._project(), loc)
-        self._install = install.install_job(todo, options, log=s.log.append).start()
+        self._install = install.install_job(todo, install.spec_options(loc), log=s.log.append).start()
         return self._install.snapshot()
 
     @_safe

@@ -3,7 +3,7 @@ Extra Stages) and install it into the game, next to the other stage mods. The bu
 with PowerShell 7, as README.md "Building into ACR" does by hand:
 
 1. scripts/gen-ir-spec.ps1: the stage's spec (<work>/acr/specs-ir/<id>.json) from its Stage IR's stage.json, with the
-   project's options (location row, template, sky).
+   location row from the project's name and the sky from its country (the template: by the stage's surface).
 2. mods/additive/build.ps1 -SkipRegistry: the stage's container (<work>/acr/additive/dist/zz_acrmg_s_<id>_P.*).
 3. scripts/install-ir-stages.ps1: one registry (the menu tables) for every spec in specs-ir, stacked on the other
    stage mods, verified, then linked into the game's ~mods with the containers. The game must be closed.
@@ -34,7 +34,6 @@ PREFIX = "zz_acrmg"  # the containers' file prefix: only <PREFIX>_* files in ~mo
 CONTENT_ROOT = "AcrMg"  # the stages' packages: /Game/AcrMg/Stages/<id>/
 BUILDER = paths.INSTALL_DIR / "builder"
 GAME_EXES = ("acr.exe", "acr-win64-shipping.exe")  # Assetto Corsa Rally running: the install is refused
-TEMPLATES = ("Wales", "Alsace", "Livigno")  # vanilla locations a new one copies (tile, info box); "" = by surface
 # config/sky.toml's sections, by country (ISO 3166-1); a country without one keeps the host level's sky
 SKY_BY_COUNTRY = {
     "AR": "argentina",
@@ -97,7 +96,7 @@ def mods_dir(game: Path) -> Path:
     return game / "acr" / "Content" / "Paks" / "~mods"
 
 
-# --- names and options ---
+# --- names ---
 
 
 def _pascal(text: str) -> str:
@@ -115,48 +114,12 @@ def acr_id(location_id: str, stage_id: str) -> str:
     return out if out[:1].isalpha() else "Amg" + out
 
 
-def default_options(location: dict) -> dict:
+def spec_options(location: dict) -> dict:
     """The spec options for a project, from its location: the menu row from its name, the sky from its country."""
     return {
         "location_row": _pascal(location.get("name") or location.get("id") or ""),
-        "template": "",
         "sky": SKY_BY_COUNTRY.get((location.get("country") or "").upper(), ""),
     }
-
-
-def options_for(project: Path, location: dict) -> dict:
-    """The project's options as set (the settings keep them per project folder), over the defaults. An empty
-    location row is the default one; an empty sky is the host level's."""
-    saved = paths.load_settings().get("install_options", {}).get(str(Path(project).resolve()), {})
-    out = default_options(location)
-    out.update({k: v for k, v in saved.items() if k in ("template", "sky")})
-    if saved.get("location_row"):
-        out["location_row"] = saved["location_row"]
-    return out
-
-
-def save_options(project: Path, options: dict | None) -> None:
-    """Keep the project's options (None: back to the defaults)."""
-    s = paths.load_settings()
-    key = str(Path(project).resolve())
-    if options is None:
-        s.get("install_options", {}).pop(key, None)
-        paths.save_settings(s)
-        return
-    row = (options.get("location_row") or "").strip()
-    if row and not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", row):
-        raise ValueError("the location row: letters and digits, starting with a letter")
-    s.setdefault("install_options", {})[key] = {
-        "location_row": row,
-        "template": options.get("template") or "",
-        "sky": options.get("sky") or "",
-    }
-    paths.save_settings(s)
-
-
-def sky_sections() -> list[str]:
-    names = re.findall(r"^\[([A-Za-z0-9_]+)\]", (BUILDER / "config" / "sky.toml").read_text(encoding="utf-8"), re.M)
-    return [n for n in names if n != "host"]
 
 
 def ir_folder(stage_id: str) -> Path | None:
@@ -178,8 +141,6 @@ def spec_args(ir: Path, acr: str, options: dict) -> list[str]:
     args = ["-Ir", str(ir), "-Id", acr, "-ContentRoot", CONTENT_ROOT, "-OutDir", str(specs_dir())]
     if options.get("location_row"):
         args += ["-LocationRow", options["location_row"]]
-    if options.get("template"):
-        args += ["-Template", options["template"]]
     if options.get("sky"):
         args += ["-SkySection", options["sky"]]
     return args
@@ -324,7 +285,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
     - "no_ir": no Stage IR yet (4 · Build makes it);
     - "none": not installed;
     - "installed": installed from the Stage IR as it is, with these options;
-    - "outdated": installed, but the Stage IR was built again since, or the options changed."""
+    - "outdated": installed, but the Stage IR was built again since, or the options changed (the project's name or
+      country)."""
     work, game = work_dir(), game_dir()
     state = read_state(work)
     ids = set(state.get("ids") or [])
@@ -357,8 +319,6 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                 loc = s.get("Location") or {}
                 if options.get("location_row") and loc.get("Row") != options["location_row"]:
                     why.append("the location row changed")
-                if options.get("template") and loc.get("Template") != options["template"]:
-                    why.append("the template changed")
                 if (s.get("SkySection") or "") != (options.get("sky") or ""):
                     why.append("the sky changed")
             except (OSError, ValueError):
