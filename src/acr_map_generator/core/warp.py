@@ -39,6 +39,22 @@ def _write(out: Path, grid: np.ndarray, bbox: tuple[float, float, float, float],
     return out
 
 
+def _overview(src_path: str | Path, res: float) -> int | None:
+    """The coarsest overview of a projected source still no coarser than `res` m (its index, for rasterio's
+    overview_level), None for the full resolution: a coarse grid (the vista, 25 m) from a 1 m file reads a fraction
+    of it. Read where WarpedVRT would not choose one by itself."""
+    with rasterio.open(src_path) as src:
+        if not (src.crs and src.crs.is_projected):
+            return None
+        factors = src.overviews(1)
+        step = src.res[0]
+    best = None
+    for i, f in enumerate(factors):
+        if step * f <= res:
+            best = i
+    return best
+
+
 def write_grid(
     sources: list[str | Path],
     bbox: tuple[float, float, float, float],
@@ -58,7 +74,7 @@ def write_grid(
     transform = from_origin(minx, maxy, res, res)
     with rasterio.Env(**{**HTTP_ENV, **(env or {})}):
         for src_path in sources:
-            with rasterio.open(src_path) as src:
+            with rasterio.open(src_path, overview_level=_overview(src_path, res)) as src:
                 nodata = src.nodata if src.nodata is not None else NODATA
                 with WarpedVRT(
                     src, crs=crs, transform=transform, width=width, height=height, resampling=resampling,
