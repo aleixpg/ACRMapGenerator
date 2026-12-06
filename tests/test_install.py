@@ -122,7 +122,9 @@ def _installed(root: Path, acr: str, ir: Path, when: float, sky: str | None = No
         spec["SkySection"] = sky
     else:
         spec["Sky"] = {"Latitude": 41.3, "Longitude": 1.1, "TimeZone": 2, "Year": 2025, "Month": 7, "Day": 15}
-    (install.specs_dir(work) / f"{acr.lower()}.json").write_text(json.dumps(spec), encoding="utf-8")
+    spec_file = install.specs_dir(work) / f"{acr.lower()}.json"
+    spec_file.write_text(json.dumps(spec), encoding="utf-8")
+    os.utime(spec_file, (when - 10, when - 10))  # written before its container was built
     for folder in (install.dist_dir(work), mods):
         f = install.container(acr, folder)
         f.write_bytes(b"")
@@ -143,7 +145,10 @@ def test_what_is_installed(builder):
     _ir(builder, "perafort_ss3", now)  # an IR, not installed
     ir5 = _ir(builder, "perafort_ss5", now - 100)
     _installed(builder, "PerafortSS5", ir5, now - 50, sky="spain")  # with the country's sky, as before
-    stages = [(f"SS{i}", f"perafort_ss{i}") for i in (1, 2, 3, 4, 5)]
+    ir6 = _ir(builder, "perafort_ss6", now - 100)
+    _installed(builder, "PerafortSS6", ir6, now - 50)
+    os.utime(install.specs_dir(builder / "work") / "perafortss6.json", (now - 20, now - 20))  # built, not installed
+    stages = [(f"SS{i}", f"perafort_ss{i}") for i in (1, 2, 3, 4, 5, 6)]
     got = install.stage_states(stages, "perafort", opts)
     assert got["SS1"]["state"] == "installed"
     assert got["SS1"]["acr_id"] == "PerafortSS1"
@@ -153,6 +158,8 @@ def test_what_is_installed(builder):
     assert got["SS4"]["state"] == "no_ir"
     assert got["SS5"]["state"] == "outdated"
     assert got["SS5"]["why"] == ["the sky now follows the stage's place"]
+    assert got["SS6"]["state"] == "outdated"
+    assert got["SS6"]["why"] == ["built again, not installed yet"]
     install.container("PerafortSS1", install.mods_dir(builder / "game")).unlink()  # taken out of ~mods by hand
     assert install.stage_states(stages[:1], "perafort", opts)["SS1"]["state"] == "none"
 
@@ -267,6 +274,62 @@ def test_uninstall_takes_the_stage_out_and_installs_the_rest(builder, monkeypatc
     last = install.uninstall_job(["PerafortSS2"], log=lambda line: None)
     assert last.plan[1][1] == "uninstall"
     assert last.plan[1][2][-1] == "-Uninstall"
+
+
+def _install_job(builder, monkeypatch, stage_ids: list[str]) -> install.InstallJob:
+    """install_job for these stages (ACR id: the stage id in PascalCase), with nothing missing."""
+    monkeypatch.setattr(install, "requirements", lambda: [])
+    monkeypatch.setattr(install, "usmap", lambda game, work: (None, False))
+    monkeypatch.setattr(install, "road_look", lambda stage_id: "auto")
+    stages = [(s, _ir(builder, s, time.time()), s.title().replace("_", "")) for s in stage_ids]
+    return install.install_job(stages, {}, log=lambda line: None)
+
+
+def test_the_install_takes_a_stage_installed_for_the_first_time(builder, monkeypatch):
+    job = _install_job(builder, monkeypatch, ["perafort_ss1"])  # no spec yet: gen-ir-spec writes it
+    work = builder / "work"
+    (install.specs_dir(work) / "perafortss1.json").write_text("{}")  # what the job's spec and build steps leave
+    install.container("PerafortSS1", install.dist_dir(work)).write_bytes(b"")
+    stage, name, what = job.plan[-1]
+    assert name == "install"
+    command = what()  # made when the step starts
+    assert command[-1].endswith(f"-Stages '{install.specs_dir(work) / 'perafortss1.json'}'")
+
+
+def test_a_stage_whose_build_does_not_finish_keeps_its_spec(builder, monkeypatch):
+    """Three stages: the first built, the second's build failing, the third not reached (from #81)."""
+    job = _install_job(builder, monkeypatch, ["s_one", "s_two", "s_three"])
+    work = builder / "work"
+    installed = install.specs_dir(work)
+    (installed / "sone.json").write_text("old s1", encoding="utf-8")
+    (installed / "stwo.json").write_text("old s2", encoding="utf-8")
+    assert [n for _, n, _ in job.plan] == ["spec", "build", "keep spec"] * 3 + ["install"]
+
+    def gen_ir_spec(acr):  # what gen-ir-spec.ps1 writes
+        f = install.pending_dir(work) / f"{acr}.json"
+        return py(f"import os; os.makedirs({str(f.parent)!r}, exist_ok=True); open({str(f)!r}, 'w').write('new')")
+
+    fake = {
+        ("s_one", "spec"): gen_ir_spec("sone"),
+        ("s_one", "build"): py("pass"),
+        ("s_two", "spec"): gen_ir_spec("stwo"),
+        ("s_two", "build"): py("raise SystemExit(1)"),
+        ("s_three", "spec"): gen_ir_spec("sthree"),
+        ("s_three", "build"): py("pass"),
+        (None, "install"): py("pass"),
+    }
+    plan = [(s, n, fake.get((s, n), what)) for s, n, what in job.plan]  # the keep spec steps as they are
+    run = install.InstallJob("install", plan, env=dict(os.environ), cwd=builder, log=lambda line: None).start()
+    run.wait(30)
+    assert run.snapshot()["state"] == "failed"
+    assert (installed / "sone.json").read_text(encoding="utf-8") == "new"  # built: the spec of its new container
+    assert (installed / "stwo.json").read_text(encoding="utf-8") == "old s2"  # its build failed: as before
+    assert not (installed / "sthree.json").exists()  # never got there, and had none
+
+
+def test_check_needs_something_installed(builder):
+    with pytest.raises(RuntimeError, match="nothing installed"):
+        install.check_job(log=lambda line: None)
 
 
 def test_the_builder_output_is_read_without_colours():

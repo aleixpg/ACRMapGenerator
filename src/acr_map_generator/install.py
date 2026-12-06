@@ -2,12 +2,15 @@
 Extra Stages) and install it into the game, next to the other stage mods. The builder's own scripts do the work, run
 with PowerShell 7, as README.md "Building into ACR" does by hand:
 
-1. scripts/gen-ir-spec.ps1: the stage's spec (<work>/acr/specs-ir/<id>.json) from its Stage IR's stage.json, with the
-   location row from the project's name (the template: by the stage's surface; the sky: the sun of the stage's own
-   place, from its start).
-2. mods/additive/build.ps1 -SkipRegistry: the stage's container (<work>/acr/additive/dist/zz_acrmg_s_<id>_P.*).
-3. scripts/install-ir-stages.ps1: one registry (the menu tables) for every spec in specs-ir, stacked on the other
-   stage mods, verified, then linked into the game's ~mods with the containers. The game must be closed.
+1. scripts/gen-ir-spec.ps1: the stage's spec from its Stage IR's stage.json, with the location row from the
+   project's name (the template: by the stage's surface; the sky: the sun of the stage's own place, from its start).
+   It is written to <work>/acr/install/pending/<id>.json first.
+2. mods/additive/build.ps1 -SkipRegistry: the stage's container (<work>/acr/additive/dist/zz_acrmg_s_<id>_P.*) from
+   that spec, which then goes to <work>/acr/specs-ir/<id>.json. So a spec in specs-ir is always the one its container
+   was built from: a build that fails or is stopped leaves the stage's spec there as it was (or none).
+3. scripts/install-ir-stages.ps1: one registry (the menu tables) for every spec in specs-ir with its container,
+   stacked on the other stage mods, verified, then linked into the game's ~mods with the containers. The game must be
+   closed.
 
 Uninstall takes the stage's spec and container away and installs the rest again (none left: -Uninstall).
 
@@ -69,6 +72,11 @@ def specs_dir(work: Path | None = None) -> Path:
 
 def dist_dir(work: Path | None = None) -> Path:
     return (work or work_dir()) / "acr" / "additive" / "dist"
+
+
+def pending_dir(work: Path | None = None) -> Path:
+    """Where a stage's new spec is written and built from; it goes to specs_dir once its container is built."""
+    return (work or work_dir()) / "acr" / "install" / "pending"
 
 
 def state_path(work: Path | None = None) -> Path:
@@ -267,10 +275,17 @@ def ir_folder(stage_id: str) -> Path | None:
     return None
 
 
-def spec_args(ir: Path, acr: str, options: dict, time_zone: float | None = None, style: str | None = None) -> list[str]:
+def spec_args(
+    ir: Path,
+    acr: str,
+    options: dict,
+    time_zone: float | None = None,
+    style: str | None = None,
+    out_dir: Path | None = None,
+) -> list[str]:
     """gen-ir-spec.ps1's arguments for a stage; time_zone: the legal time of its sky (sky_time_zone); style: its road
-    look (road_style)."""
-    args = ["-Ir", str(ir), "-Id", acr, "-ContentRoot", CONTENT_ROOT, "-OutDir", str(specs_dir())]
+    look (road_style); out_dir: where the spec is written (specs_dir)."""
+    args = ["-Ir", str(ir), "-Id", acr, "-ContentRoot", CONTENT_ROOT, "-OutDir", str(out_dir or specs_dir())]
     if options.get("location_row"):
         args += ["-LocationRow", options["location_row"]]
     if time_zone is not None:
@@ -430,8 +445,9 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
     - "no_ir": no Stage IR yet (4 · Build makes it);
     - "none": not installed;
     - "installed": installed from the Stage IR as it is, with these options;
-    - "outdated": installed, but the Stage IR was built again since, the project's name changed, or its spec has no sky
-      of its own place (installed before the sky followed the stage)."""
+    - "outdated": installed, but the Stage IR was built again since, the project's name changed, its spec has no sky
+      of its own place (installed before the sky followed the stage), or a new container was built and not installed
+      (an install whose last step failed)."""
     work, game = work_dir(), game_dir()
     state = read_state(work)
     ids = set(state.get("ids") or [])
@@ -474,6 +490,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                 why.append("the Stage IR was built again")
             spec = specs_dir(work) / f"{acr.lower()}.json"
             try:
+                if spec.stat().st_mtime > at:  # its new container was built, then the install did not finish
+                    why.append("built again, not installed yet")
                 s = json.loads(spec.read_text(encoding="utf-8-sig"))
                 if ir is not None and Path(s.get("IrDir", "")).resolve() != ir.resolve():
                     why.append("another Stage IR")
@@ -535,13 +553,13 @@ def pwsh_call(script: str, *args: str, stages: list[Path] | None = None) -> list
     return ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", line]
 
 
-def installed_with(work: Path, building: set[str], log: Callable[[str], None]) -> list[Path]:
-    """The specs to install: each one whose container is built, or is built by this job (building: ACR ids in
-    lowercase). A spec without one (left from a build by hand, never built) is left out, said in the log."""
+def installed_with(work: Path, log: Callable[[str], None]) -> list[Path]:
+    """The specs to install: each one whose container is built. A spec without one (left from a build by hand, never
+    built) is left out, said in the log."""
     out = []
     for f in sorted(specs_dir(work).glob("*.json")):
         key = f.stem.lower()
-        if key in building or container(key, dist_dir(work)).is_file():
+        if container(key, dist_dir(work)).is_file():
             out.append(f)
         else:
             log(f"  {f.name}: no container built for it ({dist_dir(work)}): left out of the install")
@@ -563,8 +581,9 @@ class Cancelled(Exception):
 
 class InstallJob:
     """Runs the builder's steps one after the other in a background thread: (stage, step name, command line or a
-    Python callable). A failed step ends the job. Cancel stops the step running (the install step itself, once
-    started, is let finish: it replaces the files in ~mods)."""
+    Python callable; a callable that returns a command line has it run, made when the step starts). A failed step
+    ends the job. Cancel stops the step running (the install step itself, once started, is let finish: it replaces
+    the files in ~mods)."""
 
     def __init__(
         self,
@@ -664,11 +683,11 @@ class InstallJob:
                     self.steps[i]["status"] = "running"
                 self.log(f"{stage + ': ' if stage else ''}{name}")
                 t0 = time.time()
-                if callable(what):
-                    what()
+                command = what() if callable(what) else what
+                if command is None:
                     code = 0
                 else:
-                    code = self._command(what)
+                    code = self._command(command)
                     with self._lock:
                         self.exit_code = code
                 if self._cancel.is_set() and code != 0:
@@ -732,9 +751,21 @@ def clash(stages: list[tuple[str, Path, str]], work: Path | None = None) -> str 
     return None
 
 
+def keep_spec(spec: Path, work: Path, log: Callable[[str], None]) -> Callable[[], None]:
+    """The step after a stage's build: its spec (in pending_dir) goes to specs_dir, in place of the one before."""
+
+    def keep() -> None:
+        specs_dir(work).mkdir(parents=True, exist_ok=True)
+        os.replace(spec, specs_dir(work) / spec.name)
+        log(f"  {spec.name}: in {specs_dir(work)}")
+
+    return keep
+
+
 def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callable[[str], None]) -> InstallJob:
     """Spec and container of each stage (stage id, its Stage IR, its ACR id), then the install of every spec there is.
-    Raises when something it needs is missing."""
+    The spec is written to pending_dir and goes to specs_dir once its container is built (keep_spec). Raises when
+    something it needs is missing."""
     missing = ready(requirements())
     if missing:
         raise RuntimeError(missing)
@@ -747,13 +778,19 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
         sky = stage_sky(ir, options.get("country"))
         tz = sky["utc_offset"] if sky else None
         style = road_style(ir, road_look(sid))
-        steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *spec_args(ir, acr, options, tz, style))))
-        build = ["-Stages", str(specs_dir(work) / f"{acr.lower()}.json"), "-Prefix", PREFIX, "-SkipRegistry"]
+        spec = pending_dir(work) / f"{acr.lower()}.json"
+        args = spec_args(ir, acr, options, tz, style, out_dir=pending_dir(work))
+        steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *args)))
+        build = ["-Stages", str(spec), "-Prefix", PREFIX, "-SkipRegistry"]
         if i:
             build.append("-SkipToolBuild")  # acr-ref and acr-additive: built by the first stage's
         steps.append((sid, "build", pwsh("mods/additive/build.ps1", *build)))
-    specs = installed_with(work, {acr.lower() for _, _, acr in stages}, log)
-    steps.append((None, "install", pwsh_call("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, stages=specs)))
+        steps.append((sid, "keep spec", keep_spec(spec, work, log)))
+
+    def install_all() -> list[str]:  # when the builds are done: a stage installed for the first time has its spec now
+        return pwsh_call("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, stages=installed_with(work, log))
+
+    steps.append((None, "install", install_all))
     return InstallJob("install", steps, env=environment(game, work, found), cwd=BUILDER, log=log)
 
 
@@ -772,7 +809,7 @@ def uninstall_job(acr_ids: list[str], log: Callable[[str], None]) -> InstallJob:
                     f.unlink()
                     log(f"  removed {f}")
 
-    rest = [f for f in installed_with(work, set(), log) if f.stem.lower() not in drop]
+    rest = [f for f in installed_with(work, log) if f.stem.lower() not in drop]
     steps = [
         (None, "remove", remove),
         (
@@ -788,6 +825,8 @@ def uninstall_job(acr_ids: list[str], log: Callable[[str], None]) -> InstallJob:
 
 def check_job(log: Callable[[str], None]) -> InstallJob:
     """install-ir-stages.ps1 -Check: whether the other stage mods the install stacked on changed since (exit code 3)."""
+    if not read_state().get("ids"):
+        raise RuntimeError("nothing installed from the app yet: nothing to check")
     game, work, found = _setup()
     steps = [(None, "check", pwsh("scripts/install-ir-stages.ps1", "-Prefix", PREFIX, "-Check"))]
     return InstallJob("check", steps, env=environment(game, work, found), cwd=BUILDER, log=log)
