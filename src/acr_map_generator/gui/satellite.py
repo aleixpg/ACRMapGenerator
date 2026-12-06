@@ -50,15 +50,26 @@ def _scenes(z: int, x: int, y: int) -> tuple[dict, ...]:
 
 
 def _aerials_over(z: int, x: int, y: int) -> list[str]:
-    """The URLs of this tile in the countries' sharpest aerial imagery whose area overlaps it."""
+    """The URLs of this tile in the countries' sharpest aerial imagery whose area holds all of it (the page cuts
+    their tiles to the border: a tile across a border needs Sentinel-2 under it)."""
     from ..core import registry
 
     minx, miny, maxx, maxy = bounds(z, x, y)
     (w, s), (e, n) = _lonlat(minx, miny), _lonlat(maxx, maxy)
+    probe = [
+        (w, s),
+        (w, n),
+        (e, s),
+        (e, n),
+        ((w + e) / 2, (s + n) / 2),
+        ((w + e) / 2, s),
+        ((w + e) / 2, n),
+        (w, (s + n) / 2),
+        (e, (s + n) / 2),
+    ]
     found = []
     for info, layer in registry.map_layers():
-        ew, es, ee, en = info.envelope
-        if layer.sharpest and w <= ee and ew <= e and s <= en and es <= n:
+        if layer.sharpest and all(info.contains(lon, lat) for lon, lat in probe):
             found.append(layer.tile_url(z, x, y))
     return found
 
@@ -83,7 +94,9 @@ def tile(z: int, x: int, y: int, folder: Path | None = None) -> bytes | None:
         return None
     folder = folder or paths.cache_dir() / "satellite" / "sentinel2"
     f = folder / str(z) / str(x) / f"{y}.jpg"
-    none = f.with_suffix(".none")  # nothing to show there: not asked again
+    # nothing to show there: not asked again (".skip": since national imagery is cut to its border; an older ".none"
+    # may have been left under a border tile)
+    none = f.with_suffix(".skip")
     if f.is_file():
         return f.read_bytes()
     if none.is_file():

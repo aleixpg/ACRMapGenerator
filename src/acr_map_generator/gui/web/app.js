@@ -91,17 +91,54 @@ function nationalArea(envelope, geom) {
   const boxes = geom.coordinates.map((poly) => L.latLngBounds(poly[0].map(([lng, lat]) => [lat, lng])));
   return {
     boxes,
+    parts: geom.coordinates.map((rings, i) => ({ box: boxes[i], rings })),
     contains: (ll) => boxes.some((b) => b.contains(ll)) && inBorder(geom, ll),
     intersects: (b) => boxes.some((x) => b.intersects(x)),
   };
 }
+// a national layer's tiles cut to its border (options.parts): a server fills the part of a tile outside its country
+// white (IGN beyond France), which would cover the next country's imagery and Sentinel-2's
+function clipped(Base) {
+  return Base.extend({
+    createTile(coords, done) {
+      const parts = this.options.parts;
+      if (!parts) return Base.prototype.createTile.call(this, coords, done);
+      const size = this.getTileSize();
+      const canvas = L.DomUtil.create("canvas");
+      canvas.width = size.x;
+      canvas.height = size.y;
+      // the border in the tile's pixels, now while the layer is on the map (it may be off once the image comes)
+      const tile = this._tileCoordsToBounds(coords);
+      const origin = coords.scaleBy(size);
+      const rings = [];
+      for (const p of parts)
+        if (p.box.intersects(tile))
+          for (const ring of p.rings) rings.push(ring.map(([lng, lat]) => this._map.project([lat, lng], coords.z).subtract(origin)));
+      const img = new Image();
+      img.onload = () => {
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, size.x, size.y);
+        ctx.globalCompositeOperation = "destination-in"; // keep the image inside the border only
+        ctx.beginPath();
+        for (const ring of rings) ring.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+        ctx.fill("evenodd");
+        done(null, canvas);
+      };
+      img.onerror = (e) => done(e, canvas);
+      img.src = this.getTileUrl(coords);
+      return canvas;
+    },
+  });
+}
+const ClippedTiles = clipped(L.TileLayer);
+const ClippedWms = clipped(L.TileLayer.WMS);
 // a background's tile layer by how its server numbers tiles (registry.MapLayer.scheme)
 function nationalLayer(n, opts) {
   if (n.scheme === "wms")
-    return L.tileLayer.wms(n.url, { ...opts, layers: n.layer, format: "image/jpeg", version: "1.3.0" });
+    return new ClippedWms(n.url, { ...opts, layers: n.layer, format: "image/jpeg", version: "1.3.0" });
   if (n.scheme === "nrw") // zoom counted from 5, two digits
-    return L.tileLayer(n.url.replace("{z}", "{zz}"), { ...opts, zz: (d) => String(d.z - 5).padStart(2, "0") });
-  return L.tileLayer(n.url, { ...opts, tms: n.scheme === "tms" });
+    return new ClippedTiles(n.url.replace("{z}", "{zz}"), { ...opts, zz: (d) => String(d.z - 5).padStart(2, "0") });
+  return new ClippedTiles(n.url, { ...opts, tms: n.scheme === "tms" });
 }
 // the imagery backgrounds the app gives (pywebviewready): Sentinel-2, and each country's own over it in its area
 async function addBackgrounds() {
@@ -126,6 +163,7 @@ async function addBackgrounds() {
       maxZoom: MAX_ZOOM,
       bounds: L.latLngBounds([south, west], [north, east]),
       attribution: n.attribution,
+      parts: area.parts, // its tiles cut to the border
     };
     bases[n.name] = nationalLayer(n, opts);
     NATIONAL[n.name] = area;

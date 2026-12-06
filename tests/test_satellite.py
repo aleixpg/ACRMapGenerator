@@ -96,8 +96,12 @@ def test_national_imagery_asked_only_over_its_area(monkeypatch):
     over = satellite._aerials_over(z, *_tile_at(z, 2.5, 46.5))  # central France: IGN
     assert len(over) == 1 and "ORTHOIMAGERY.ORTHOPHOTOS&" in over[0]
     assert not satellite._national_has(z, *_tile_at(z, 2.5, 46.5)) and len(asked) == 1  # asked; no image back
-    near_geneva = satellite._aerials_over(z, *_tile_at(z, 6.2, 46.1))  # Haute-Savoie: IGN and swisstopo
-    assert len(near_geneva) == 2 and any("swissimage" in u for u in near_geneva)
+    near_geneva = satellite._aerials_over(
+        z, *_tile_at(z, 6.143, 46.204)
+    )  # Geneva, across the border: Sentinel-2 under it
+    assert near_geneva == []
+    inside = satellite._aerials_over(z, *_tile_at(z, 7.9, 46.8))  # inside Switzerland: swisstopo alone
+    assert len(inside) == 1 and "swissimage" in inside[0]
 
 
 class _NotImage:
