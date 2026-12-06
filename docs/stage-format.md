@@ -232,7 +232,8 @@ wiki page [Surfaces](https://github.com/icq4ever/ACRMapGenerator/wiki/Surfaces).
 | `Grass`, `GrassGreece`, `GrassWales`, `GrassFinland`, `Sand` | Gravel | `OnGravel` | off the road (verges, fields); `Sand` nowhere | no: marked "not a valid track" in the game |
 
 For a gravel road choose by the stock stage it is like: Welsh forest roads → `GravelHard`, Greek roads → `GravelFine`.
-`GravelHard` has a little more grip (0.77 dry against 0.74) and is firmer; `GravelFine` rolls heavier. The settings
+`GravelHard` has a little more grip (0.77 dry against 0.74) and is firmer; `GravelFine` rolls heavier. The look follows:
+a gravel stage that is mostly `GravelFine` is drawn with the Greek stages' gravel road (Loutraki), else with Hafren's. The settings
 of every surface, as read from the game: wiki page
 [Surfaces](https://github.com/icq4ever/ACRMapGenerator/wiki/Surfaces#material-settings).
 

@@ -19,7 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   menu the stages are listed under the project's name (the location row); ACR ids are the project's and the stage's
   names (`perafort` SS1: `PerafortSS1`). The sky is the sun of each stage's own place: its start, on a summer
   afternoon at the game's 15:59 by the local clock (the legal time there, summer time included, from tzdata). A stage
-  installed with another sky shows as out of date.
+  installed with another sky shows as out of date. A gravel stage that is mostly `GravelFine` (the Greek stages'
+  gravel) is drawn with their gravel road (Loutraki's), one that is mostly `GravelHard` with Wales' as before.
 - Settings: the game's folder (also used for the co-driver's voice) and the builder's work folder, which must be on
   the game's drive.
 
