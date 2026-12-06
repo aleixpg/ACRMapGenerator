@@ -15,7 +15,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `acr-ref` reads the slot layout of `DMSplineComponent` (where `SplineCurves` and `MetaData` are) from the
   usmap instead of fixed slots 9 / 7, and steps over fixed-size properties before `SplineCurves`. ACR build
   26756580 has them at 2 / 0, so `stage-build` could not read the CenterSpline there. Without a usmap the old
-  slots are used.
+  slots are used; a usmap that cannot be read is reported as any other error (exit code 2).
 - `acr-ref export --out` streams the JSON to the file, so a large package (Sweden Vargåsen's baked collision,
   1.4 GB of JSON) no longer runs out of memory.
 

@@ -20,9 +20,9 @@ internal static class Program
         }
 
         var opts = Options.Parse(args.Skip(1).ToArray());
-        Splines.UseMappings(opts.Usmap);
         try
         {
+            Splines.UseMappings(opts.Usmap); // a usmap that cannot be read: reported as any other error
             return args[0] switch
             {
                 "list" => List(opts),
