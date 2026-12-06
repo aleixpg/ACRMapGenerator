@@ -33,11 +33,8 @@ const edgeEdit = {
     }
     this.on = want;
     map.getContainer().classList.toggle("edge-editing", want);
-    const ir = typeof build !== "undefined" && build.irRoad; // the Stage IR view's edges: away while editing them
-    if (ir) want ? ir.group.removeLayer(ir.layer) : ir.group.addLayer(ir.layer);
+    this.applyShown(); // the Stage IR view's edges: away while editing them
     if (!want) {
-      this.passive();
-      this.view = null;
       updateTools();
       const n = this.drawn.filter((e) => e.vertices).length;
       setStatus(n ? `The road's edges drawn (green) stay on the map for ${shown(o)} · Save keeps them, Update in Build puts them into the Stage IR` : "");
@@ -82,17 +79,37 @@ const edgeEdit = {
     return this.drawn.find((e) => e.side === side && e.vertices);
   },
 
-  // out of the mode: the lines drawn stay on the map, without their points, until another stage is selected (the
+  // out of the mode: the selected stage's lines drawn show on the map, without their points, in every step (the
   // Stage IR view shows the last build's edges, which are the drawn ones only after Update in Build)
   passive() {
     edgeLayer.clearLayers();
+    if (view.roadEdges === false || !state.stage || state.stage.label !== this.label) return; // hidden (the legend)
     for (const e of this.drawn.filter((x) => x.vertices))
       L.polyline(e.coords, { pane: "lineEdit", color: EDGE_COLOURS[2], weight: 3, opacity: 0.95, interactive: false }).addTo(edgeLayer);
   },
 
-  // another stage selected: the lines of the one before go
-  forget(o) {
-    if (!this.on && o.label !== this.label) edgeLayer.clearLayers();
+  // the legend's road edges toggle (view.roadEdges): the Stage IR view's edges and those drawn out of the mode; while
+  // editing, the lines edited show and the Stage IR's do not
+  applyShown() {
+    const shown = view.roadEdges !== false;
+    const ir = typeof build !== "undefined" && build.irRoad;
+    if (ir) this.on || !shown ? ir.group.removeLayer(ir.layer) : ir.group.addLayer(ir.layer);
+    if (!this.on) this.passive();
+  },
+
+  // a stage selected: its lines drawn (as saved, or edited since), in place of the one before's
+  async showFor(o) {
+    if (this.on || o.label === this.label) return this.passive();
+    edgeLayer.clearLayers();
+    try {
+      const v = await api("road_edges", o.label);
+      if (this.on || state.stage !== o) return;
+      Object.assign(this, { label: o.label, view: v, undoStack: [] });
+      this.take(v.drawn || []);
+      this.passive();
+    } catch (e) {
+      reportError(e.message);
+    }
   },
 
   // the measured edge, smoothed (a moving average) and simplified as the line in Build

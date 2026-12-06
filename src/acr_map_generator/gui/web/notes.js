@@ -459,6 +459,7 @@ notes.draw = function () {
     ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => sw(SEV_COLORS[s], sevName(s))),
     el("div", { className: "legend-sep" }),
     el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" })),
+    edgesToggle("road edges"),
     el("label", { className: "legend-toggle", title: "The calls in words, as the co-driver says them. Off: the pacenote notation (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, > tightens, < opens, @ places, / over); the wiki's Pacenotes page explains it" }, styleBox, el("span", { textContent: "spell out (for newcomers)" }))
   );
   $("legend").hidden = notes.drive;
@@ -1003,7 +1004,7 @@ notes.playDraw = function () {
   const t = Math.max(0, Math.min(1, P.m / 4 - i));
   const [a, b] = [v.line[i], v.line[i + 1]];
   const at = L.latLng(a[1] + (b[1] - a[1]) * t, a[0] + (b[0] - a[0]) * t);
-  if (!P.marker) P.marker = L.circleMarker(at, { radius: 8, color: "#fff", weight: 3, fillColor: "#ff3b3b", fillOpacity: 1, interactive: false });
+  if (!P.marker) P.marker = L.circleMarker(at, { pane: "car", radius: 8, color: "#fff", weight: 3, fillColor: "#ff3b3b", fillOpacity: 1, interactive: false });
   P.marker.setLatLng(at);
   if (!notes.layer.hasLayer(P.marker)) P.marker.addTo(notes.layer); // a call changed: the calls were drawn again without it
   if (P.on) notes.playFollow(at);
@@ -1165,7 +1166,7 @@ notes.timelineMark = function (i) {
   if (notes.tlMark) notes.layer.removeLayer(notes.tlMark);
   notes.tlMark = null;
   if (i == null || notes.drive || !notes.view || !notes.view.line[i]) return;
-  notes.tlMark = L.circleMarker(ll(notes.view.line[i]), { radius: 7, color: "#fff", weight: 3, fillColor: "#111", fillOpacity: 1, interactive: false }).addTo(notes.layer);
+  notes.tlMark = L.circleMarker(ll(notes.view.line[i]), { pane: "car", radius: 7, color: "#fff", weight: 3, fillColor: "#111", fillOpacity: 1, interactive: false }).addTo(notes.layer);
 };
 new ResizeObserver(() => {
   if (state.stepNo === STEP.notes && notes.view && notes.view.built) notes.timeline();

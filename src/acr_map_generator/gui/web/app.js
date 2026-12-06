@@ -186,6 +186,7 @@ const highlight = L.layerGroup().addTo(map); // the stretch a clicked warning is
 const lineLayer = L.layerGroup().addTo(map); // the drawn line with its handles while it is edited
 // its own pane, above the route lines (overlayPane 400) and below the markers (600): redrawn routes stay under it
 map.createPane("lineEdit").style.zIndex = 450;
+map.createPane("car").style.zIndex = 640; // where the car is (Pacenotes): over the calls' labels (markers, 600)
 
 // --- tape measure ---
 const measure = {
@@ -1537,7 +1538,7 @@ function showAll(keepView = false) {
 // keepView: the map stays where it is (a step change), else it shows the stage
 async function selectStage(o, keepView = false) {
   checkImagery([o.label]);
-  edgeEdit.forget(o); // the road's edges drawn of the stage before go
+  edgeEdit.showFor(o); // its road's edges drawn (those of the stage before go)
   if (state.stepNo === STEP.notes) return notes.select(o, keepView);
   if (state.stepNo === STEP.build) {
     state.preview = null;

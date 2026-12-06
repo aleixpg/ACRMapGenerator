@@ -873,7 +873,7 @@ function drawIr(ir, g = build.layer) {
   }
   L.polyline(ir.gates.map(([a, b]) => [ll(a), ll(b)]), { color: "#1d2228", weight: 1, opacity: 0.5, interactive: false }).addTo(road);
   build.irRoad = { layer: road, group: g };
-  if (!isOn(() => edgeEdit.on)) road.addTo(g);
+  if (!isOn(() => edgeEdit.on) && view.roadEdges !== false) road.addTo(g);
   for (const t of ir.timing) {
     const color = (IR_TIMING[t.type] || [null, "#888"])[1];
     const what = t.type === "time" ? `split ${t.split_id}` : t.type;
@@ -901,11 +901,22 @@ function drawIr(ir, g = build.layer) {
   $("legend").replaceChildren(
     el("div", { className: "legend-head", textContent: "Stage IR" }),
     ...used.map((s) => sw(surfaceColor(s), s)),
-    sw("#fff", "road edges (gates: thin dark lines across)"),
+    edgesToggle("road edges (gates: thin dark lines across)"),
     sw("#8e44ad", "bridged span, stop zone"),
     ...(ir.steep.length ? [sw("#ff2fb4", "steep gate steps (> 20 %)")] : [])
   );
   $("legend").hidden = false;
+}
+
+// the legend's road edges: shown or hidden, the Stage IR's and those drawn (W), kept as a view setting
+function edgesToggle(text) {
+  const box = el("input", { type: "checkbox", checked: view.roadEdges !== false });
+  box.onchange = () => {
+    view.roadEdges = box.checked;
+    saveView();
+    edgeEdit.applyShown();
+  };
+  return el("label", { className: "legend-toggle", title: "Show or hide the road's edges: the last build's, and those drawn by hand (W)" }, box, el("span", { className: "swatch", style: "background:#fff" }), el("span", { textContent: text }));
 }
 
 // --- the point cloud: ground intensity along the route, with the centre line over it ---
