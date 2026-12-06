@@ -730,8 +730,8 @@ class Api:
     @_safe
     def backgrounds(self) -> dict:
         """The map's imagery backgrounds: the satellite one made by the app (gui/satellite.py; its tile URL template,
-        zoom range) and the countries' own (imagery providers' map_layers, each with its provider's area)."""
-        from ..core import registry
+        zoom range) and the countries' own (imagery providers' map_layers, each with its provider's envelope and border)."""
+        from ..core import borders, registry
         from ..sources.imagery.sentinel2 import Sentinel2
         from . import satellite
         from .files import FileServer
@@ -739,6 +739,7 @@ class Api:
         if self._files is None:
             self._files = FileServer()
         url = self._files.made_url(satellite.from_path, "image/jpeg") + "{z}/{x}/{y}.jpg"
+        layers = registry.map_layers()
         return {
             "satellite": {
                 "url": url,
@@ -753,10 +754,15 @@ class Api:
                     "attribution": m.attribution,
                     "max_native_zoom": m.max_native_zoom,
                     "sharpest": m.sharpest,
+                    "scheme": m.scheme,
+                    "layer": m.layer,
                     "envelope": list(info.envelope),
+                    "border": info.border if borders.has(info.border) else None,
                 }
-                for info, m in registry.map_layers()
+                for info, m in layers
             ],
+            # the borders the national ones are listed in (core/borders.py), GeoJSON MultiPolygons by key
+            "borders": {k: borders.geometry(k) for k in sorted({i.border for i, _ in layers}) if borders.has(k)},
         }
 
     @_safe

@@ -60,14 +60,49 @@ const bases = {
   ]),
 };
 bases.OpenStreetMap.addTo(map);
-// a country's own backgrounds (the imagery providers' map layers, sources/imagery/), listed while the map is over
-// the provider's area
-const NATIONAL = {}; // name -> its area
+// a country's own backgrounds (the imagery providers' map layers, sources/imagery/), listed while the map's centre
+// is inside the country's border (core/borders.py)
+const NATIONAL = {}; // name -> its area: {boxes, contains(latlng)}
 const SHARPEST = []; // a country's sharpest aerial imagery: what B shows there
 // a country's sharpest aerial in "Aerial / satellite", there only while the view overlaps its area (else its
 // attribution would show far from it): [layer, area]
 const OVER_SATELLITE = [];
 const shownBases = () => Object.keys(bases).filter((n) => !NATIONAL[n] || NATIONAL[n].contains(map.getCenter()));
+// whether a point is inside a border (a GeoJSON MultiPolygon, lon/lat): even-odd over each polygon's rings
+function inBorder(geom, ll) {
+  const x = ll.lng,
+    y = ll.lat;
+  return geom.coordinates.some((poly) => {
+    let inside = false;
+    for (const ring of poly)
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i],
+          [xj, yj] = ring[j];
+        if (yi > y !== yj > y && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) inside = !inside;
+      }
+    return inside;
+  });
+}
+// a provider's area: its border's polygons (each with its box), else its envelope
+function nationalArea(envelope, geom) {
+  const [west, south, east, north] = envelope;
+  const env = L.latLngBounds([south, west], [north, east]);
+  if (!geom) return { boxes: [env], contains: (ll) => env.contains(ll), intersects: (b) => b.intersects(env) };
+  const boxes = geom.coordinates.map((poly) => L.latLngBounds(poly[0].map(([lng, lat]) => [lat, lng])));
+  return {
+    boxes,
+    contains: (ll) => boxes.some((b) => b.contains(ll)) && inBorder(geom, ll),
+    intersects: (b) => boxes.some((x) => b.intersects(x)),
+  };
+}
+// a background's tile layer by how its server numbers tiles (registry.MapLayer.scheme)
+function nationalLayer(n, opts) {
+  if (n.scheme === "wms")
+    return L.tileLayer.wms(n.url, { ...opts, layers: n.layer, format: "image/jpeg", version: "1.3.0" });
+  if (n.scheme === "nrw") // zoom counted from 5, two digits
+    return L.tileLayer(n.url.replace("{z}", "{zz}"), { ...opts, zz: (d) => String(d.z - 5).padStart(2, "0") });
+  return L.tileLayer(n.url, { ...opts, tms: n.scheme === "tms" });
+}
 // the imagery backgrounds the app gives (pywebviewready): Sentinel-2, and each country's own over it in its area
 async function addBackgrounds() {
   const b = await window.pywebview.api.backgrounds();
@@ -83,15 +118,20 @@ async function addBackgrounds() {
     }),
   );
   for (const n of b.national) {
+    const area = nationalArea(n.envelope, n.border && b.borders[n.border]);
     const [west, south, east, north] = n.envelope;
-    const area = L.latLngBounds([south, west], [north, east]);
-    // tiles asked for only over the provider's area
-    const opts = { maxNativeZoom: n.max_native_zoom, maxZoom: MAX_ZOOM, bounds: area, attribution: n.attribution };
-    bases[n.name] = L.tileLayer(n.url, opts);
+    // tiles asked for only over the provider's envelope
+    const opts = {
+      maxNativeZoom: n.max_native_zoom,
+      maxZoom: MAX_ZOOM,
+      bounds: L.latLngBounds([south, west], [north, east]),
+      attribution: n.attribution,
+    };
+    bases[n.name] = nationalLayer(n, opts);
     NATIONAL[n.name] = area;
     if (n.sharpest) {
       SHARPEST.push(n.name);
-      OVER_SATELLITE.push([L.tileLayer(n.url, { ...opts, zIndex: 2 }), area]);
+      OVER_SATELLITE.push([nationalLayer(n, { ...opts, zIndex: 2 }), area]);
     }
   }
   listNational();
@@ -292,14 +332,14 @@ function nextBase() {
   const names = shownBases();
   setBase(SHARPEST.find((n) => names.includes(n)) || "Aerial / satellite");
 }
-// a country's own backgrounds are in the menu while the map is over that country; leaving it with one of them on
-// goes back to the aerial / satellite one
+// a country's own backgrounds are in the menu while the map's centre is in that country; leaving it with one of
+// them on goes back to the aerial / satellite one
 const listed = new Set(shownBases());
 function listNational() {
   const view = map.getBounds();
   for (const [layer, area] of OVER_SATELLITE) {
     const g = bases["Aerial / satellite"];
-    if (view.intersects(area)) g.hasLayer(layer) || g.addLayer(layer);
+    if (area.intersects(view)) g.hasLayer(layer) || g.addLayer(layer);
     else if (g.hasLayer(layer)) g.removeLayer(layer);
   }
   for (const [name, area] of Object.entries(NATIONAL)) {
