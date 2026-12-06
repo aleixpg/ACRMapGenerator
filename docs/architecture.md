@@ -29,6 +29,7 @@ src/acr_map_generator/
     registry.py    data kinds, Provider protocol and each kind's (GridProvider, PointCloudProvider, ImageryProvider),
                    provider selection
     copc.py        reading COPC point clouds over HTTP near a line (any provider that serves COPC.LAZ)
+    laz.py         reading a whole LAZ/LAS file from the disk (point clouds without an index)
     warp.py        grids from rasters in any CRS (write_grid), canopy as surface minus terrain (difference)
     manifest.py    <stage>/build/manifest.json: layers, licences, attribution, step fingerprints
     raster.py      bilinear DTM sampling, LayeredRaster, load_terrain()
@@ -36,7 +37,8 @@ src/acr_map_generator/
   sources/<kind>/<provider>.py   one module per data provider, self-registering
     terrain/ign_lidarhd.py       IGN LiDAR HD MNT via Géoplateforme WMS-R
     terrain/wales_lidar.py       Welsh Government LiDAR DTM (1 m, one COG for Wales); canopy/wales_lidar.py: DSM - DTM
-    terrain/estonia_maaruum.py   Maa- ja Ruumiamet DTM (1 m, 5 km sheets by download link); canopy/estonia_maaruum.py: nDSM
+    terrain/estonia_maaruum.py   Maa- ja Ruumiamet DTM (1 m, 5 km sheets by download link); canopy/estonia_maaruum.py: nDSM;
+                                 pointcloud/estonia_maaruum.py: LAZ per 1 km sheet, downloaded whole (core/laz.py)
     terrain/copernicus_dem.py    Copernicus DEM GLO-30 (30 m, surface model), anywhere: the fallback
     roads/overpass.py            OSM roads via Overpass
     imagery/ign_bdortho.py       IGN BD ORTHO aerial imagery (20 cm) via Géoplateforme WMS-R

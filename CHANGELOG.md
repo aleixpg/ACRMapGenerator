@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   The board publishes them per map sheet (5 km, 1 km) on its geoportal; the sheets come from the stage's L-EST97
   coordinates, and only the window needed is read from each file. Its open data licence: the credit names the day of
   Fetch.
+- Estonia's classified point cloud (#38) for the road surface: each 1 km sheet the road comes near is downloaded
+  whole (LAZ with no index, 25-50 MB a sheet, about 440 MB for a 7.7 km stage; kept in the stage's cache), and the
+  points near the road read from it. The Point cloud view shows the whole of the sheets downloaded.
 
 ## [0.5.0] - 2026-12-06
 
