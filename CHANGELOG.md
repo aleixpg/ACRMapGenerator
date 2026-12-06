@@ -17,6 +17,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   points on them to drag, as the line's (L): a smooth curve through them. A side once changed is the line drawn
   (green), all along; Fetch only measures them (the guide). An edit like the line's: Save writes it into the stage's
   route file (role `edge`), Revert drops it, Build carries it into the Stage IR.
+- The road's edges on show: green in the 3D view and Drive (the Stage IR's), and those drawn on the map for the
+  selected stage in every step; one road edges toggle in the map legends and the 3D view, and Space in Route hides
+  them with the rest.
+- **Play in the 3D view** (Pacenotes): the stage from above, following a see-through car (a hot hatch's size), with
+  the calls' cards and the co-driver's voice as in Drive; Space plays there too.
 
 - Estonia (#38): the Maa- ja Ruumiamet's 1 m terrain (DTM) and canopy height (nDSM) instead of Copernicus (30 m).
   The board publishes them per map sheet (5 km, 1 km) on its geoportal; the sheets come from the stage's L-EST97
@@ -25,6 +30,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Estonia's classified point cloud (#38) for the road surface: each 1 km sheet the road comes near is downloaded
   whole (LAZ with no index, 25-50 MB a sheet, about 440 MB for a 7.7 km stage; kept in the stage's cache), and the
   points near the road read from it. The Point cloud view shows the whole of the sheets downloaded.
+
+### Changed
+
+- Pacenotes: the car's dot on the map is drawn over the calls' labels.
 
 ## [0.5.0] - 2026-12-06
 
