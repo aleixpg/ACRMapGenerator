@@ -31,6 +31,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Settings: the game's folder (also used for the co-driver's voice) and the builder's work folder, which must be on
   the game's drive.
 
+### Changed
+
+- Pacenote words reach the game (#88): the words said before a corner (Caution, Brake) and after it (OverCrest,
+  KeepLeft, ...), and the calls without a corner, are in the game's pacenote table; the builder left them out.
+
 ## [0.6.0] - 2026-12-07
 
 ### Added
