@@ -8,7 +8,7 @@
 - App data, per machine: the co-driver's recordings and voices, local menu images, the settings
   (Windows %LOCALAPPDATA%\\ACRMapGenerator, Linux ~/.local/share/ACRMapGenerator, macOS ~/Library/Application Support).
 - Cache, per machine: the window's browser data, areas that are not stages, lock files.
-- The install folder (the source tree when run from it, the package's _internal\ in the Windows package):
+- The install folder (the source tree when run from it, the package's _internal folder in the Windows package):
   builder/, tools/, the examples, the template. Read only.
 
 ACRMG_HOME (tests, a second copy of the app): app data and cache under that folder instead.

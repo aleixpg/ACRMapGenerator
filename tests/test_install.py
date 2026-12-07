@@ -422,7 +422,7 @@ def test_the_road_look_by_surface_or_chosen(tmp_path):
     assert install.road_style(fine, "wales") == "gravel_hard"
     assert install.road_style(hard, "greece") == "gravel_fine"
     assert install.road_style(tarmac, "greece") is None  # gravel stages only
-    args = install.spec_args(Path("ir"), "X", {}, None, "gravel_fine")
+    args = install.spec_args(Path("ir"), "X", {}, None, "gravel_fine", out_dir=tmp_path)
     assert args[args.index("-VisualStyle") + 1] == "gravel_fine"
 
 
