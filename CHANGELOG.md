@@ -33,6 +33,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- A start narrower than 4.5 m (the road 30 m either side of the line; Wales' stages average 4.5 m) is an error in the
+  Build step's Start panel and marked "⚠ start" in 5 · Install, which asks before installing it: the game may not
+  start the stage (#90). It was a line in the build log only. Move the start, or widen the road's edges there.
 - Pacenotes: each change is saved as made, to the edits the build uses (`<stage>.pacenotes.json`); Save as keeps them
   as a named version and Revert goes back to it. The step says "changed since <version>". A temporary file left by an
   earlier version of the app is put in use by Save or by the next change.

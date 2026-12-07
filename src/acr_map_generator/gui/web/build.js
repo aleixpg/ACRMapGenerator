@@ -243,6 +243,16 @@ function renderStart(v) {
   }
   kids.push(where(req, `${s.requested_given ? "Start placemark" : "No start placemark: from"} at ${km(req.m / 1000)}:`));
   kids.push(el("ul", { className: "checks" }, ...checkText(s.check, r)));
+  // the start the build uses narrower than the rule: the game may not start the stage (#90; Wales' stages average 4.5 m)
+  const used = s.at_check || s.check;
+  if (used && !used.wide) {
+    kids.push(
+      el("div", {
+        className: "error",
+        textContent: `The road at the start is ${used.width_m.toFixed(2)} m wide: keep it at least ${r.min_width_m} m (Wales' stages average 4.5 m), or the stage may not start in the game. Move the start, or widen the road's edges there (Route, W).`,
+      })
+    );
+  }
   if (s.moved_m > 0) {
     kids.push(where(s.at, `The build starts at ${km(s.at.m / 1000)}, ${fmtM(s.moved_m)} further on.`));
     kids.push(startHere(s.at, "Put a start placemark here"));
