@@ -39,6 +39,10 @@ This project is developed with the help of AI coding assistants. Every change is
 - To build into ACR (builder): Windows, your own copy of Assetto Corsa Rally, [.NET 10 SDK](https://dotnet.microsoft.com/),
   [PowerShell 7](https://github.com/PowerShell/PowerShell), [Rust](https://rustup.rs/) (for retoc and the mappings
   tool) and git. The builder's work folder must be on the game's drive (see below).
+- On Windows, `setup-windows.cmd` checks for all of the above (and curl, and the Visual Studio C++ Build Tools Rust
+  links with) and installs what is missing from the official downloads, each checked by its SHA-256 or signature;
+  `setup-windows.cmd -Check` only reports, `-Skip buildtools,rust` leaves those out. The script is
+  [scripts/setup-windows.ps1](scripts/setup-windows.ps1) and runs in the Windows PowerShell that comes with Windows.
 
 ## Quick start
 

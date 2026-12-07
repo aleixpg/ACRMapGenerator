@@ -38,6 +38,10 @@
 - ACR로 빌드하려면(빌더): Windows, 본인이 가진 Assetto Corsa Rally, [.NET 10 SDK](https://dotnet.microsoft.com/),
   [PowerShell 7](https://github.com/PowerShell/PowerShell), [Rust](https://rustup.rs/)(retoc과 매핑 도구용), git.
   빌더의 작업 폴더는 게임과 같은 드라이브에 있어야 합니다(아래 참고).
+- Windows에서는 `setup-windows.cmd`가 위의 모든 것(그리고 curl, Rust가 링크에 쓰는 Visual Studio C++ Build Tools)을
+  확인하고, 없는 것을 공식 배포처에서 받아 SHA-256이나 서명을 확인한 뒤 설치합니다. `setup-windows.cmd -Check`는
+  확인만 하고, `-Skip buildtools,rust`는 그 둘을 건너뜁니다. 스크립트는
+  [scripts/setup-windows.ps1](scripts/setup-windows.ps1)이며 Windows에 들어 있는 Windows PowerShell에서 돌아갑니다.
 
 ## 빠른 시작
 
