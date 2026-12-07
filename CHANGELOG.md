@@ -35,7 +35,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Apache-2.0), the version, the project's page and contact. A new version replaces the program files and leaves the
   user's things (projects, settings, the builder's work folder) as they are. The window is `ACRMapGenerator.exe`, the
   command line `acr-map-generator.exe` next to it. It holds the builder and the examples; Install still builds the
-  builder's tools on the PC (.NET SDK, cargo), as from the source tree. Not signed: Windows SmartScreen asks once.
+  builder's tools on the PC, as from the source tree, and the installer lists what that needs (PowerShell 7, .NET SDK
+  10, Rust, the C++ Build Tools) with their download pages (prebuilt tools: #98). Not signed: Windows SmartScreen
+  asks once.
 - Settings: the game's folder (also used for the co-driver's voice) and the builder's work folder, which must be on
   the game's drive.
 

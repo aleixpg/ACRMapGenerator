@@ -1,4 +1,4 @@
-; The Windows installer: the PyInstaller folder (packaging/acrmg.spec) installed for the current user, no admin rights.
+﻿; The Windows installer: the PyInstaller folder (packaging/acrmg.spec) installed for the current user, no admin rights.
 ; CI (.github/workflows/release.yml), after packaging/licence.sh has written LICENSE.txt into the folder:
 ;
 ;   makensis /DVERSION=0.7.0 /DNUMVER=0.7.0.0 /DDIST=dist\ACRMapGenerator /DOUT=<setup.exe> packaging\acrmg.nsi
@@ -69,6 +69,7 @@ VIAddVersionKey /LANG=1033 "Comments" "${URL} - ${EMAIL}"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW WelcomeShow
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${DIST}\LICENSE.txt"
+Page custom RequirementsPage
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -157,4 +158,37 @@ FunctionEnd
 Function OpenProjectPage
   Pop $0
   ExecShell "open" "${URL}"
+FunctionEnd
+
+; What 5 · Install needs besides the app (install.requirements checks them and gives the winget commands): the builder
+; still builds its tools on the PC. Each line links its download page.
+!macro REQUIREMENT y name url
+  ${NSD_CreateLabel} 0u ${y}u 130u 10u "${name}"
+  Pop $0
+  ${NSD_CreateLink} 135u ${y}u 165u 10u "${url}"
+  Pop $0
+  nsDialogs::SetUserData $0 "${url}"
+  ${NSD_OnClick} $0 OpenLink
+!macroend
+
+Function RequirementsPage
+  !insertmacro MUI_HEADER_TEXT "What else you need" "Only to put stages in the game (5 · Install)."
+  nsDialogs::Create 1018
+  Pop $0
+  ${NSD_CreateLabel} 0u 0u 300u 36u "Drawing routes and building stages works with the app alone. To put the stages in the game, 5 · Install builds the builder's tools on this PC and needs these; install them now or later, the app checks them and says what is missing:"
+  Pop $0
+  !insertmacro REQUIREMENT 42 "PowerShell 7" "https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows"
+  !insertmacro REQUIREMENT 56 ".NET SDK 10" "https://dotnet.microsoft.com/download/dotnet/10.0"
+  !insertmacro REQUIREMENT 70 "Rust (cargo)" "https://rustup.rs"
+  !insertmacro REQUIREMENT 84 "C++ Build Tools (for Rust)" "https://visualstudio.microsoft.com/visual-cpp-build-tools/"
+  ${NSD_CreateLabel} 0u 104u 300u 30u "In the C++ Build Tools installer, choose the workload Desktop development with C++. The game itself (Assetto Corsa Rally, from Steam) is found by the app."
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+Function OpenLink
+  Pop $0
+  nsDialogs::GetUserData $0
+  Pop $1
+  ExecShell "open" "$1"
 FunctionEnd
