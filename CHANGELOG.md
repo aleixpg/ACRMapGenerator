@@ -33,6 +33,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Pacenotes: each change is saved as made, to the edits the build uses (`<stage>.pacenotes.json`); Save as keeps them
+  as a named version and Revert goes back to it. The step says "changed since <version>". A temporary file left by an
+  earlier version of the app is put in use by Save or by the next change.
 - Pacenote words reach the game (#88): the words said before a corner (Caution, Brake) and after it (OverCrest,
   KeepLeft, ...), and the calls without a corner, are in the game's pacenote table; the builder left them out.
 
