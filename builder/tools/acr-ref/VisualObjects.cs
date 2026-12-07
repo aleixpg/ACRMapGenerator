@@ -34,11 +34,18 @@ internal static class VisualObjects
     /// Prefix of the per-DR2-material sections (dr2Materials): "dr2:" + glb material name.
     public const string Dr2Prefix = "dr2:";
 
+    /// Prefix of the sections of game meshes named by a template's acr_render (fork extension): "acr:" + the game
+    /// material path the section is drawn with.
+    public const string AcrPrefix = "acr:";
+
     /// dr2Materials (v1.8): render-mesh instances put their triangles of the accepted DR2 materials into one section per
     /// material, with the glb's TEXCOORD_0; everything else stays in the class sections as before.
+    /// gameMesh (fork extension, IR stages): templates with `acr_render` {mesh, material, transform} are drawn with that
+    /// game static mesh (its own UV0, placed in the template frame by transform) in a section per game material, instead
+    /// of their glb render mesh.
     public static (Dictionary<string, ProcMesh.Section> sections, JsonObject report) Build(
         StageBuild.Ir ir, StageBuild.Placement pl, Toml cfg, ObjectColliders.Result objs, Func<V3, bool> inPhysicsBounds, string vegetation, string? canopies = null,
-        Func<string, bool>? dr2Materials = null)
+        Func<string, bool>? dr2Materials = null, Func<string, GameMesh.Data>? gameMesh = null)
     {
         int maxMeshTris = (int)cfg.Num("objects", "max_mesh_triangles");
         int sides = (int)cfg.Num("objects", "prism_sides");
@@ -68,6 +75,21 @@ internal static class VisualObjects
         var kept = objs.Kept.GroupBy(s => s.Instance).ToDictionary(g => g.Key, g => g.ToList());
         var stage = JsonNode.Parse(File.ReadAllText(Path.Combine(ir.Dir, "stage.json")))!["objects"]!;
         var templates = stage["templates"]!.AsObject();
+        var gameMeshes = new JsonObject();
+        foreach (var (tname, tpl) in templates)
+        {
+            if (gameMesh is null || tpl?["acr_render"] is not JsonObject ar) continue;
+            var path = ar["mesh"]!.GetValue<string>(); var mat = ar["material"]!.GetValue<string>();
+            var d = gameMesh(path);
+            var place = ObjectColliders.Trs(ar["transform"]);
+            var pos = d.Pos.Select(p => Vector3.Transform(p, place)).ToArray();
+            if (place.GetDeterminant() < 0) throw new InvalidDataException($"{tname}: acr_render.transform mirrors (determinant < 0); use a rotation");
+            var mn = new Vector3(float.MaxValue); var mx = new Vector3(float.MinValue);
+            foreach (var v in pos) { mn = Vector3.Min(mn, v); mx = Vector3.Max(mx, v); }
+            meshes[tname] = new Mesh(pos, d.Idx, mn, mx, d.Uv, Enumerable.Repeat(AcrPrefix + mat, d.Idx.Length / 3).ToArray());
+            sec.TryAdd(AcrPrefix + mat, new ProcMesh.Section());
+            gameMeshes[tname] = $"{path} ({d.Idx.Length / 3} triangles, {mx.X - mn.X:0.00} x {mx.Y - mn.Y:0.00} x {mx.Z - mn.Z:0.00} m in the template frame) with {mat}";
+        }
         var treeClasses = cfg.Arr("objects", "tree_shape_classes").Cast<string>().ToHashSet();
         int instances = 0, outside = 0, noMesh = 0, meshInstances = 0, proxyInstances = 0, notSolid = 0, treeInstances = 0;
         int alignChecked = 0, misaligned = 0, crownsDrawn = 0, crownsDropped = 0;
@@ -157,7 +179,13 @@ internal static class VisualObjects
             {
                 meshInstances++;
                 var cls = shapes.GroupBy(s => ClassOf(s.Material)).OrderByDescending(g => g.Count()).First().Key;
-                if (dr2Materials is null) AddMesh(sec[cls], mesh, m, pl, Ue);
+                // fork extension: a game mesh (acr_render) goes whole into its game material's section
+                if (mesh.TriMaterial.Length > 0 && mesh.TriMaterial[0].StartsWith(AcrPrefix))
+                {
+                    AddMeshSplit(t => sec[mesh.TriMaterial[t]], _ => false, mesh, m, Ue);
+                    cls = mesh.TriMaterial[0];
+                }
+                else if (dr2Materials is null) AddMesh(sec[cls], mesh, m, pl, Ue);
                 else
                 {
                     int n = AddMeshSplit(t => sec.GetValueOrDefault(Dr2Prefix + mesh.TriMaterial[t]) ?? sec[cls], t => sec.ContainsKey(Dr2Prefix + mesh.TriMaterial[t]), mesh, m, Ue);
@@ -171,7 +199,7 @@ internal static class VisualObjects
                     if (ctr.X < bmn.X - 100 || ctr.X > bmx.X + 100 || ctr.Y < bmn.Y - 100 || ctr.Y > bmx.Y + 100 || ctr.Z < bmn.Z - 100 || ctr.Z > bmx.Z + 100)
                         misaligned++;
                 }
-                counts[cls]++;
+                counts[cls] = counts.GetValueOrDefault(cls) + 1;   // fork extension: cls can be an acr: section
                 perTemplate.TryAdd(tname, $"render mesh ({mesh.Idx.Length / 3} triangles), {cls}");
             }
             else if (shapes.Count > 0)
@@ -272,6 +300,9 @@ internal static class VisualObjects
                 ["instances"] = dr2Instances, ["triangles"] = dr2Tris,
             },
             ["templates"] = new JsonObject(perTemplate.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
+            ["game_meshes"] = gameMeshes.Count == 0 ? null : gameMeshes,
+            ["game_mesh_sections"] = new JsonObject(sec.Where(kv => kv.Key.StartsWith(AcrPrefix) && kv.Value.Idx.Count > 0).Select(kv => KeyValuePair.Create(kv.Key,
+                (JsonNode?)$"{counts.GetValueOrDefault(kv.Key)} objects, {kv.Value.Pos.Count} vertices, {kv.Value.Idx.Count / 3} triangles"))),
         };
         return (sec, r);
     }

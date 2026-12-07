@@ -99,7 +99,8 @@ internal static class Visuals
     }
 
     public static JsonObject Build(LegacyPackage cell, StageBuild.Ir ir, StageBuild.Placement pl, Toml cfg, Options opt,
-                                   ObjectColliders.Result? objects, Func<Splines.V3, bool> inPhysicsBounds, Dr2Materials? dr2 = null)
+                                   ObjectColliders.Result? objects, Func<Splines.V3, bool> inPhysicsBounds, Dr2Materials? dr2 = null,
+                                   Func<CUE4Parse.FileProvider.DefaultFileProvider>? openGame = null)
     {
         var r = new JsonObject();
         if (opt.Dr2 && (dr2 is null || !opt.Textured)) throw new ArgumentException("--visuals-dr2 needs --visuals-textured and the DR2 material writer");
@@ -294,11 +295,34 @@ internal static class Visuals
                 if (d is null) noTex[mat] = w!;
                 return objDiffuse[mat] = d;
             }
-            var (objSecs, objRep) = VisualObjects.Build(ir, pl, cfg, objects, inPhysicsBounds, opt.Vegetation, opt.Canopies,
-                                                        objJson is null ? null : m => Diffuse(m) is not null);
+            // IR stages (fork extension): templates with acr_render are drawn with the game's own mesh and material, read
+            // from the player's game (CUE4Parse) only when a template asks for one
+            CUE4Parse.FileProvider.DefaultFileProvider? provider = null;
+            Func<string, GameMesh.Data>? gameMesh = opt.Textured && !opt.Dr2 ? path => GameMesh.Load(provider ??= (openGame ?? throw new InvalidOperationException("acr_render needs the game files")).Invoke(), path) : null;
+            Dictionary<string, ProcMesh.Section> objSecs; JsonObject objRep;
+            try
+            {
+                (objSecs, objRep) = VisualObjects.Build(ir, pl, cfg, objects, inPhysicsBounds, opt.Vegetation, opt.Canopies,
+                                                        objJson is null ? null : m => Diffuse(m) is not null, gameMesh);
+            }
+            finally { provider?.Dispose(); }
             foreach (var cls in VisualObjects.Classes.Where(c => objSecs[c].Idx.Count > 0))
             {
-                sections.Add(objSecs[cls]); mats.Add(Mat("object_materials", cls)); sectionNames.Add($"objects:{cls}");
+                int objMat = Mat("object_materials", cls);
+                // IR stages (fork extension): a class with [textured] object_<class>_texture (a game texture) gets it through
+                // a generated MIC, box-projected every object_<class>_tile_m, instead of the flat class colour (needs the
+                // MIC writer, i.e. a ground bake); e.g. ACRMapGenerator's procedural guardrails (metal) and walls (rock)
+                if (IrObjectTexture(cfg, opt, cls) is { } tex && dr2 is not null)
+                {
+                    objRep[$"textured_{cls}"] = $"{tex}: " + BoxUv(objSecs[cls], (float)(cfg.Num("textured", $"object_{cls}_tile_m") * 100));
+                    objMat = MatPath(dr2.Mic("obj_" + cls, tex));
+                }
+                sections.Add(objSecs[cls]); mats.Add(objMat); sectionNames.Add($"objects:{cls}");
+            }
+            // fork extension: the acr_render sections, each with its game material
+            foreach (var (key, s) in objSecs.Where(kv => kv.Key.StartsWith(VisualObjects.AcrPrefix) && kv.Value.Idx.Count > 0).OrderBy(kv => kv.Key))
+            {
+                sections.Add(s); mats.Add(MatPath(key[VisualObjects.AcrPrefix.Length..])); sectionNames.Add($"objects:{key}");
             }
             var drawn = new HashSet<string>();
             foreach (var (key, s) in objSecs.Where(kv => kv.Key.StartsWith(VisualObjects.Dr2Prefix) && kv.Value.Idx.Count > 0).OrderBy(kv => kv.Key))
@@ -593,7 +617,10 @@ internal static class Visuals
                 if (or["shapes_vs_colliders"] is { } sv)
                 {
                     int compared = sv["compared"]!.GetValue<int>(), bad = sv["mismatches"]!.GetValue<int>();
-                    C(compared > 0 && bad == 0, $"visuals: {compared} drawn collider shapes vs their colliders: {bad} outside by > 2 cm or under {cfg.Num("objects", "shape_min_fill")} fill"
+                    // fork extension (IR stages: textured, no DR2 textures): nothing to compare when every solid object is
+                    // drawn from its render mesh (no trunks, no shape proxies), as ACRMapGenerator's guardrails and walls
+                    bool none = opt.Textured && !opt.Dr2 && or["trees"]?.GetValue<int>() == 0 && or["shape_proxy_instances"]?.GetValue<int>() == 0;
+                    C((compared > 0 || none) && bad == 0, $"visuals: {compared} drawn collider shapes vs their colliders: {bad} outside by > 2 cm or under {cfg.Num("objects", "shape_min_fill")} fill"
                                          + $" (max outside {sv["max_outside_collider_cm"]} cm, min fill {sv["min_fill"]})" + (bad > 0 ? $": {sv["first"]![0]}" : ""));
                 }
                 if (or["canopies"] is { } cn) C(true, $"visuals: canopies {cn}");
@@ -1041,6 +1068,10 @@ internal static class Visuals
     /// (fork extension) IR stages (textured, no DR2 textures) take the edge post spacing from [textured] posts_spacing_m.
     static bool IrPosts(Toml cfg, Options opt) => opt.Textured && !opt.Dr2 && cfg["textured"].ContainsKey("posts_spacing_m");
     static double PostSpacing(Toml cfg, Options opt) => IrPosts(cfg, opt) ? cfg.Num("textured", "posts_spacing_m") : cfg.Num("markers", "spacing_m");
+    /// (fork extension) IR stages (textured, no DR2 textures): the game texture for an object class's section, from
+    /// [textured] object_<class>_texture, or null (the flat [object_materials] colour).
+    static string? IrObjectTexture(Toml cfg, Options opt, string cls) =>
+        opt.Textured && !opt.Dr2 && cfg["textured"].ContainsKey($"object_{cls}_texture") ? cfg.Str("textured", $"object_{cls}_texture") : null;
 
     static byte[] Solid(object[] rgb)
     {

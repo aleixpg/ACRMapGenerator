@@ -7,6 +7,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- IR stages: the default tarmac road look (`[textured.tarmac]`) is Monte Carlo's asphalt (`MI_SisteronAsphalt1`,
+  neutral grey with cracks and tyre marks) instead of Alsace's (`MI_SaverneAsphalt1Simple`); `-VisualStyle
+  tarmac_alsace` keeps the old one. DR2 stages are not affected.
+
 ### Fixed
 
 - The ground checks of `stage-build` (raycasts at the gates and every metre along the centreline) no longer
@@ -23,6 +29,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   them imported a package the game does not have, and the install's check ("all hard imports resolve") refused it.
 
 ### Added
+
+- IR stages (fork extension): a template with `acr_render` {`mesh`, `material`, `transform`} in `stage.json` is drawn
+  with that game static mesh and material, read from the player's game at build time (`GameMesh.cs`), e.g. the game's
+  W-beam guardrail; `acr-ref mesh-uv <mesh> --out f.obj` writes the mesh in a template's frame and prints each
+  section's material path. Without `acr_render` nothing changes.
+- IR stages with a ground bake (fork extension): an object class with `object_<class>_texture` in `[textured]` of
+  `config/visuals.toml` is drawn with that game texture (a new MIC, box-mapped every `object_<class>_tile_m`) instead
+  of its flat colour: metal (guardrails), rock (retaining walls), concrete.
+- Road looks a spec can ask for with `VisualStyle` (fork extension, IR stages): `[textured.tarmac_montecarlo]`,
+  `tarmac_alsace`, `tarmac_alsace_dark`, `tarmac_greece`, `gravel_elatia`, `snow_vargasen` in `config/visuals.toml`.
 
 - IR stages' pacenote words reach the game (#88): a corner row says the token's `pre` words before the corner (after
   the conjunction: "Into Caution Right3") and its `extras` after its modifiers ("Right3 Tightens OverCrest"); a `note`

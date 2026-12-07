@@ -114,6 +114,15 @@ posts_colour = [225, 225, 220]
 # bake_max_slope_deg = 40
 steep_texture = "/Game/Props/MonteCarloProps/MonBolRockfaces/T_Rock_Surface_rmshykp0_2K_D"   # 2048 DXT1 sRGB, not VT
 steep_tile_m = 4
+# fork extension, IR stages with a ground bake (the MIC writer): object classes drawn with a game texture, box-projected
+# every object_<class>_tile_m, instead of the flat [object_materials] colour. All 2048 DXT1 sRGB, not VT, like the steep
+# texture. Producers' procedural objects: guardrails (PM_WallMetalGuardrail -> metal), retaining walls (PM_WallRock -> rock).
+object_metal_texture = "/Game/Props/Guardrails/MetalGuardrailA/T_MetalGuardrailA_B"
+object_metal_tile_m = 2
+object_rock_texture = "/Game/Environments/MonteCarloShared/TileableMaterialsTextures/T_RoughStoneWallUimlcgun_B"
+object_rock_tile_m = 2
+object_concrete_texture = "/Game/Environments/RallyShared/TileableMaterialsTextures/T_DirtyConcreteTjencicew_B"
+object_concrete_tile_m = 3
 
 [textured.tarmac]
 # fork extension, IR stages: stage-build --visuals-style tarmac (build.ps1 passes the spec's Location.Surface) overrides the
@@ -122,12 +131,54 @@ steep_tile_m = 4
 # 5.5 m x 100 m). Vertex colour: 55% of the road-centre vertices of three Munster road meshes are (0, 0, 0, 0); G rises
 # in patches (variation), A stays low.
 # MI_MunsterAsphalt1 (M_AsphaltMaster_Adv: dust, grime, tyre marks, patches) read dusty brown in game on the first IR test;
-# the Simple variant (M_AsphaltSimple: the same Alsace asphalt textures, macro variation only) reads as grey asphalt.
+# the Simple variant (M_AsphaltSimple: the same Alsace asphalt textures, macro variation only) reads as grey asphalt,
+# but flat. Monte Carlo's asphalt (MI_SisteronAsphalt1, M_AsphaltMaster_Adv: T_MonteCarlo_AsphaltRoad_01, cracked macro
+# mask, tyre marks on the trajectory UVs) is a neutral grey (mean texel 86, 84, 78; Alsace1 is brown, 137, 121, 105),
+# the hue closest to the light weathered asphalt of the Catalan stages' orthophotos (R:G:B 1 : 0.97 : 0.92). Sisteron's
+# road meshes (SM_MonteCarloS2SisteronTrack0001_Road_0): UV0 2.35 m across x 3.84 m along, UV1 7.8 m, UV2 5.5 x 100 m,
+# vertex colours mostly (0, 0, 0, 0). Before: MI_SaverneAsphalt1Simple, UV0 2.3 x 3.9 m, UV1 7.9 m.
+road = "/Game/Environments/MonteCarloS2Sisteron/AsphaltMaterial/MI_SisteronAsphalt1"
+road_uv0_across_m = 2.35
+road_uv0_along_m = 3.84
+road_uv1_along_m = 7.8
+road_color = [0, 0, 0, 0]
+
+# Road looks a stage can ask for (fork extension, IR stages): the spec's VisualStyle (ACRMapGenerator: the stage
+# file's [install] road_look) -> build.ps1 --visuals-style tarmac_<look>. Each is a whole set of the road
+# keys, used instead of [textured.tarmac]; an unknown look falls back to [textured] with a message.
+[textured.tarmac_montecarlo]
+# the same as [textured.tarmac]: grey, worn, cracks and tyre marks
+road = "/Game/Environments/MonteCarloS2Sisteron/AsphaltMaterial/MI_SisteronAsphalt1"
+road_uv0_across_m = 2.35
+road_uv0_along_m = 3.84
+road_uv1_along_m = 7.8
+road_color = [0, 0, 0, 0]
+
+[textured.tarmac_alsace]
+# the first IR stages' asphalt: light grey, smooth, macro variation only (M_AsphaltSimple), Munster's road layout
 road = "/Game/Environments/AlsaceS4Saverne/AsphaltMaterial/MI_SaverneAsphalt1Simple"
 road_uv0_across_m = 2.3
 road_uv0_along_m = 3.9
 road_uv1_along_m = 7.9
 road_color = [0, 0, 0, 0]
+
+[textured.tarmac_alsace_dark]
+# darker, newer asphalt (T_AlsaceAsphalt2, mean texel 62, 61, 62) with cracks and tyre marks (M_AsphaltMaster_Adv)
+road = "/Game/Environments/AlsaceS4Saverne/AsphaltMaterial/MI_SaverneAsphalt2"
+road_uv0_across_m = 2.3
+road_uv0_along_m = 3.9
+road_uv1_along_m = 7.9
+road_color = [0, 0, 0, 0]
+
+[textured.tarmac_greece]
+# Elatia's asphalt: warm grey (T_Greece_AsphaltRoad_BC, mean texel 98, 92, 82), ruined macro mask, soil and gravel
+# variation (M_AsphaltMaster_Adv). Elatia's road meshes (SM_GreeceS3ElatiaTrack0000_Road_0): UV0 2.02 m across x 3.84 m
+# along, UV1 7.7 m, UV2 5.5 x 100 m, vertex colour (0, 128, 0, 0)
+road = "/Game/Environments/GreeceS3Elatia/AsphaltMaterial/MI_ElatiaAsphalt2"
+road_uv0_across_m = 2.0
+road_uv0_along_m = 3.84
+road_uv1_along_m = 7.7
+road_color = [0, 128, 0, 0]
 
 [textured.gravel_hard]
 # fork extension, IR stages: Hafren's gravel road, the [textured] keys as they are (GravelHard is Wales' gravel). For a
@@ -144,6 +195,28 @@ road = "/Game/Environments/GreeceS4Loutraki/GravelMaterial/MI_LoutrakiGravel1"
 road_uv0_across_m = 4.7
 road_uv0_along_m = 8.4
 road_uv1_along_m = 16.8
+
+# Gravel and snow looks (a stage's [install] road_look -> the spec's VisualStyle -> --visuals-style <style>), the
+# same parent as Hafren's road (M_RoadSurface_Layered). UVs and vertex colours from each location's road meshes
+# (acr-ref mesh-uv, median metres per UV unit over eight track meshes; UV2/UV4 trajectory 5.5 m x 100 m as Hafren's).
+[textured.gravel_elatia]
+# Elatia's light, dry gravel; its gravel road meshes (SM_GreeceS3ElatiaTrack01xx-03xx_Road_0, MI_ElatiaGravelRoadside*
+# beside): UV0 2.0 m across x 4.04 m along, UV1 8.09 m, vertex colour (0, 128, 0, A mostly < 20, up to 150)
+road = "/Game/Environments/GreeceS3Elatia/GravelMaterial/MI_ElatiaGravel1"
+road_uv0_across_m = 2.0
+road_uv0_along_m = 4.04
+road_uv1_along_m = 8.09
+road_color = [0, 128, 0, 10]
+
+[textured.snow_vargasen]
+# Vargasen's packed snow and ice (MI_SwedenS1_SnowTrack); its road meshes (SM_SweedenS1VargasenTrack*_Road_0): UV0
+# 2.0 m across x 7.43 m along, UV1 14.9 m; vertex colour G and B 0, R 0-200 along the road (the layer mix), A low:
+# a middle R. Not yet seen in game.
+road = "/Game/Environments/SwedenS1Vargasen/TrackMaterials/MI_SwedenS1_SnowTrack"
+road_uv0_across_m = 2.0
+road_uv0_along_m = 7.43
+road_uv1_along_m = 14.9
+road_color = [100, 0, 0, 0]
 
 [dr2_textures]
 # only with stage-build --visuals-dr2 1 (build.ps1 v1.8, on top of [textured]): DR2's own textures (dr2-extract
