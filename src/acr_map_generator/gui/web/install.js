@@ -169,7 +169,12 @@ function renderInstallStages(r) {
         shown(o),
         s.name && s.name !== shown(o) ? el("span", { className: "muted", title: "Its name in the game's menu", textContent: ` · ${s.name}` }) : ""
       ),
-      el("td", { textContent: s.length_km != null ? `${s.length_km.toFixed(2)} km` : "" }),
+      el(
+        "td",
+        {},
+        s.length_km != null ? `${s.length_km.toFixed(2)} km` : "",
+        s.start_narrow_m != null ? el("span", { className: "warn", textContent: " ⚠ start", title: narrowText(s) }) : ""
+      ),
       el("td", { textContent: s.surface || "" }),
       el("td", {}, roadLookPick(o, s)),
       el("td", {}, el("code", { textContent: s.acr_id || "" })),
@@ -274,14 +279,25 @@ async function pollInstall() {
   await inst.refresh();
 }
 
+// a stage whose start is narrower than the build's rule (install.start_min_width): the game may not start it (#90)
+function narrowText(s) {
+  return `The road at the start is ${s.start_narrow_m.toFixed(2)} m wide: under 4.5 m the game may not start the stage. Widen it in Route (W) or move the start, then Update.`;
+}
+function startsOk(list) {
+  const narrow = list.filter((o) => (installRow(o) || {}).start_narrow_m != null);
+  if (!narrow.length) return true;
+  const lines = narrow.map((o) => `${shown(o)}: ${installRow(o).start_narrow_m.toFixed(2)} m`).join("\n");
+  return confirm(`The road at the start is narrower than 4.5 m:\n${lines}\n\nThe game may not start these stages. Install anyway?`);
+}
+
 window.addEventListener("pywebviewready", () => {
-  $("install-stage").onclick = () => state.stage && startInstallJob("install", [state.stage.label]);
+  $("install-stage").onclick = () => state.stage && startsOk([state.stage]) && startInstallJob("install", [state.stage.label]);
   $("install-all").onclick = () => {
     const todo = state.outlines.filter((o) => {
       const s = installRow(o);
       return s && (s.state === "none" || s.state === "outdated");
     });
-    if (todo.length) startInstallJob("install", todo.map((o) => o.label));
+    if (todo.length && startsOk(todo)) startInstallJob("install", todo.map((o) => o.label));
   };
   $("uninstall-stage").onclick = () => {
     const o = state.stage;

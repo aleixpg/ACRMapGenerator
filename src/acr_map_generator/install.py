@@ -148,7 +148,17 @@ def _ir_head(path: str, mtime: float) -> dict:
         "country": loc.get("country") or "",
         "surface": loc.get("surface") or "",
         "start_geo": (d.get("coordinates") or {}).get("start_geo"),
+        # the road's narrowest width 30 m either side of the start line (export/stage_ir.py start_check)
+        "start_width_m": ((d.get("validation") or {}).get("start_line") or {}).get("width_m"),
     }
+
+
+def start_min_width() -> float:
+    """The road's width the start needs (export/stage_ir.py START_MIN_WIDTH): Wales' stages average 4.5 m
+    (DT_TracksVariants AverageRoadWidness), and a start narrower than that did not start in the game (#90)."""
+    from .export.stage_ir import START_MIN_WIDTH  # numpy, scipy: only when asked
+
+    return START_MIN_WIDTH
 
 
 def ir_head(ir: Path) -> dict | None:
@@ -469,6 +479,9 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
             row["name"], row["surface"] = head["name"], head["surface"]
             if head["length_m"] is not None:
                 row["length_km"] = round(head["length_m"] / 1000, 2)
+            w = head.get("start_width_m")
+            if w is not None and w < start_min_width():  # the game may not start it (#90)
+                row["start_narrow_m"] = w
         look = "auto"
         if not error:
             try:

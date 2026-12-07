@@ -386,6 +386,19 @@ def test_what_the_menu_shows(builder):
     }
 
 
+@pytest.mark.parametrize(("width", "narrow"), [(4.2, True), (4.5, False), (4.72, False)])
+def test_a_start_narrower_than_the_rule_is_marked(builder, width, narrow):
+    ir = builder / "ir" / "perafort_ss1"
+    ir.mkdir(parents=True)
+    ir_json = {"name": "SS1", "validation": {"start_line": {"grade": 0.01, "width_m": width}}}
+    (ir / "stage.json").write_text(json.dumps(ir_json), encoding="utf-8")
+    row = install.stage_states([("SS1", "perafort_ss1")], "perafort", {})["SS1"]
+    assert install.start_min_width() == 4.5  # Wales' stages average 4.5 m
+    assert ("start_narrow_m" in row) is narrow
+    if narrow:
+        assert row["start_narrow_m"] == width
+
+
 def _ir_of(folder: Path, surface: str, segments: list[tuple[str, float]]) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     at, segs = 0.0, []
