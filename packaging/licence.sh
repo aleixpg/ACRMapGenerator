@@ -21,7 +21,11 @@ unwrap() {
   printf 'Copyright (c) Yi donghoon & ACR Map Generator contributors\r\n\r\n'
   printf 'Licensed under either of the MIT License or the Apache License 2.0, at your option. Both texts follow. '
   printf 'The software it uses and the data it downloads are listed with their licences in THIRD_PARTY_NOTICES.md, '
-  printf 'installed next to the program.\r\n\r\n%s\r\n\r\n' "$rule"
+  printf 'installed next to the program.\r\n\r\n'
+  printf 'It includes the builder (builder\\): ACR Extra Stages by cherrymcgerry, '
+  printf 'https://github.com/cherrymcgerry/acr-extrastages, with changes made for ACR Map Generator. '
+  printf '%s. Licensed under either of the MIT License or the Apache License 2.0, at your option; ' "$(grep -m1 '^Copyright' builder/LICENSE-MIT | tr -d '\r')"
+  printf 'its licence files and third-party notices are in builder\\ in the installed program.\r\n\r\n%s\r\n\r\n' "$rule"
   unwrap LICENSE-MIT
   printf '\r\n%s\r\n\r\n' "$rule"
   unwrap LICENSE-APACHE
