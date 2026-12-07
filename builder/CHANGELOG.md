@@ -49,12 +49,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   road triangles there are cut into pieces of `road_look_detail_m` (0.4 m), and a piece a patch's edge crosses is cut
   along it (marching triangles over a metaball field), so the edges are smooth curves rather than a staircase. Only
   what is drawn: the car drives on each triangle's own surface.
-- The menu's surface split of a stage with several surface kinds (fork extension, IR stages; `MenuSurfaces.cs`, called
-  from `registry`): the variant's `SurfaceTypes` (the stage card) from the Stage IR's `surface_mix` (e.g. Tarmac 66,
-  Gravel 34, as Elatia's Gravel 85, Tarmac 15), each sector's `SurfaceType` from the kind of most of it, and a new
-  location's `SurfaceTypesData` from its stages' split by length. A stage of one kind, or without `surface_mix` (DR2
-  stages), keeps the vanilla surface stage's 100 % as before. The bytes are checked first against Elatia's and Greece's
-  rows; `verify` accepts the split.
+- Ground drawn with a lining texture of its own by surface code (fork extension, IR stages with a ground bake;
+  `GroundLooks.cs`): `ground_look_<code> = "<lining>"` in `[textured]` of `config/visuals.toml` puts the collision
+  triangles of that code in a section of their own, "terrain:lining_<lining>", drawn with `ground_<lining>_texture`
+  (a new MIC, box-mapped every `ground_<lining>_tile_m`) instead of the ground bake. ACRMapGenerator's lined ditches:
+  `DitchConcrete` in Monte Carlo's light grey wall concrete (`T_ConcreteWall01_B`), `DitchGravel` in Wales' brownish
+  gravel on soil (`T_GravelOnSoil_00_BC`), 2 m tiles. Without such codes nothing changes; DR2 stages are not affected.
 - The menu's surface split of a stage with several surface kinds (fork extension, IR stages; `MenuSurfaces.cs`, called
   from `registry`): the variant's `SurfaceTypes` (the stage card) from the Stage IR's `surface_mix` (e.g. Tarmac 66,
   Gravel 34, as Elatia's Gravel 85, Tarmac 15), each sector's `SurfaceType` from the kind of most of it, and a new

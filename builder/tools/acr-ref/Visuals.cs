@@ -123,10 +123,12 @@ internal static class Visuals
         // ground: DR2 collision triangles inside the physics bounds, per material class
         var terrain = new ProcMesh.Section(); var road = new ProcMesh.Section();
         var roadTriCodes = new List<string>();   // fork extension: each road triangle's surface code (RoadLooks)
+        var linings = GroundLooks.For(cfg, opt);   // fork extension: codes drawn with a texture of their own (GroundLooks)
         var glb = new Glb(Path.Combine(ir.Dir, "collision.glb"));
         foreach (var prim in glb.Primitives())
         {
-            var target = roadCodes.Contains(prim.Material) ? road : terrain;
+            var target = roadCodes.Contains(prim.Material) ? road
+                : linings.TryGetValue(prim.Material, out var lining) ? lining.Section : terrain;   // fork extension: linings
             int nv = prim.Positions.Length / 3;
             var map = new int[nv]; Array.Fill(map, -1);
             int Add(uint v)
@@ -257,6 +259,11 @@ internal static class Visuals
             {
                 dr2Rep["terrain_uv"] = BoxUv(rest, (float)(cfg.Num("dr2_textures", "terrain_tile_m") * 100));
                 bakeSections.Add(("terrain:rest", rest, MatPath(dr2!.Mic("terrain", dr2.Texture(dr2.TerrainTexture)))));
+            }
+            foreach (var l in GroundLooks.Used(linings))   // fork extension: e.g. lined ditches (GroundLooks)
+            {
+                brep[$"lining_{l.Name}"] = $"{l.Section.Idx.Count / 3} triangles, {l.Texture}: " + BoxUv(l.Section, (float)(l.TileM * 100));
+                bakeSections.Add((GroundLooks.SectionPrefix + l.Name, l.Section, MatPath(dr2!.Mic("lining_" + l.Name, l.Texture))));
             }
             string restOn = irBake ? "[textured] terrain" : dr2!.TerrainTexture;
             dr2Rep["terrain"] = $"ground bake {manifest}: {used.Count} tile sections" + (rest.Idx.Count > 0 ? $", {rest.Idx.Count / 3} triangles over no tile on {restOn}" : "");
@@ -655,7 +662,8 @@ internal static class Visuals
         var boxSecs = new List<ProcMesh.Section> { secs[1] };
         if (opt.GroundBake is not null)
         {
-            var tileIdx = terrainIdx.Where(i => secNames?[i] is not ("terrain:rest" or "terrain:steep")).ToList();
+            var tileIdx = terrainIdx.Where(i => secNames?[i] is not ("terrain:rest" or "terrain:steep")
+                                               && secNames?[i].StartsWith(GroundLooks.SectionPrefix) != true).ToList();   // fork extension: linings
             int uvOut = tileIdx.Sum(i => secs[i].Uv.Count(u => u.X < 0 || u.X > 1 || u.Y < 0 || u.Y > 1));
             int verts = tileIdx.Sum(i => secs[i].Pos.Count);
             int rest = terrainIdx.Where(i => secNames?[i] == "terrain:rest").Sum(i => secs[i].Idx.Count / 3);
