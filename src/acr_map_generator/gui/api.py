@@ -94,7 +94,7 @@ class Api:
         self._session: Session | None = None
         self._initial = initial_file
         self._job = None  # the running or last BuildJob
-        self._install = None  # the running or last install.InstallJob (5 · Install)
+        self._install = None  # the running or last install.InstallJob (6 · Install)
         self._files = None  # FileServer for the 3D view, started when first needed
 
     def _opts(self, opts: dict | None) -> dict:
@@ -223,7 +223,7 @@ class Api:
         }
 
     def _install_settings(self) -> dict:
-        """The game's folder and the builder's work folder (5 · Install), as chosen and as found."""
+        """The game's folder and the builder's work folder (6 · Install), as chosen and as found."""
         from .. import install
         from ..core import paths
 
@@ -513,6 +513,34 @@ class Api:
         """A stage's place, its menu name (saved as its KML folder's description)."""
         self._session.set_place(key, place)
         return {"edited": self._session.edited}
+
+    @_safe
+    def looks(self) -> dict:
+        """The Terrain step: per stage its road and roadside choices (Session.looks), and the road looks to choose from."""
+        from ..core.stage import ROAD_AUTO, ROAD_LOOKS
+
+        return {"stages": self._session.looks(), "road_looks": ROAD_LOOKS, "road_auto": ROAD_AUTO}
+
+    @_safe
+    def set_look(self, key: str, look: dict) -> dict:
+        """Set a stage's road material (road_look) or roadside kinds (guardrails, ditches, walls): into its stage file at once
+        (the next build uses them), or with the file when the stage has none yet."""
+        return {"stage": self._session.set_look(key, look)}
+
+    @_safe
+    def roadside_view(self, key: str) -> dict:
+        """The Terrain step's map: the stage's built centre line and its placed guardrails, ditches and walls."""
+        return self._session.roadside_view(key)
+
+    @_safe
+    def roadside_generate(self, key: str) -> dict:
+        """Place the stage's guardrails, ditches and walls by the rules (the kinds turned on), into its stage file."""
+        return self._session.roadside_generate(key)
+
+    @_safe
+    def set_roadside_runs(self, key: str, runs: list | None) -> dict:
+        """The stage's guardrails, ditches and walls as moved, added or removed on the map, into its stage file."""
+        return self._session.set_roadside_runs(key, runs)
 
     @_safe
     def rename(self, key: str, name: str) -> dict:
@@ -828,7 +856,7 @@ class Api:
         if self._job:
             self._job.cancel()
 
-    # --- Install (5): the ACR mod, built by the builder and installed in the game (install.py) ---
+    # --- Install (6): the ACR mod, built by the builder and installed in the game (install.py) ---
 
     def _busy(self) -> None:
         if self._job and self._job.running:
@@ -853,11 +881,15 @@ class Api:
                 [(st.label, st.stage_id) for st in self._session.stages], loc["id"], options
             )
             out["location"] = install.menu_location(loc, options, out["stages"])
+        from ..core.stage import ROAD_AUTO, ROAD_LOOKS
+
+        out["road_looks"], out["road_auto"] = ROAD_LOOKS, ROAD_AUTO  # Road look's choices per surface
         return out
 
     @_safe
     def set_road_look(self, key: str, look: str) -> dict:
-        """The stage's road look (auto, wales, greece), kept in its stage file's [install]; the install states again."""
+        """The stage's road look (auto or one of core.stage.ROAD_LOOKS), kept in its stage file's [install] (the same as
+        the Terrain step's Road); the install states again."""
         from .. import install
 
         if self._session is None:
@@ -898,7 +930,7 @@ class Api:
             st = s.stage(k)
             ir = install.ir_folder(st.stage_id)
             if ir is None:
-                raise RuntimeError(f"{st.label}: no Stage IR yet: build it first (4 · Build)")
+                raise RuntimeError(f"{st.label}: no Stage IR yet: build it first (5 · Build)")
             todo.append((st.stage_id, ir, install.acr_id(loc["id"], st.stage_id)))
         self._install = install.install_job(todo, install.spec_options(loc), log=s.log.append).start()
         return self._install.snapshot()

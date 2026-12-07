@@ -51,6 +51,8 @@ from .process.route_import import (
     stage_text,
 )
 
+_STAGE_FILE_EDIT = threading.Lock()  # stage-file edits from the app, one at a time
+
 
 def _quiet(*_args, **_kw) -> None:
     pass
@@ -80,6 +82,8 @@ class Session:
         self._colors: dict[str, str] = {}  # stage label -> its line colour as edited, "#rrggbb" (GUI)
         self._names: dict[str, str] = {}  # stage label -> its new name (GUI)
         self._places: dict[str, str] = {}  # stage label -> its place (menu name) as edited (GUI)
+        # stage label -> road / roadside choices (GUI Terrain step) for a stage with no stage file yet: written with it
+        self._looks: dict[str, dict] = {}
         self._location_name: str | None = None  # the location's new name (the KML document's), GUI
         self._location_description: str | None = None  # its new description (the KML document's), GUI
         self._author: dict | None = None  # the route file's author as edited: {name, email, url}, GUI
@@ -911,6 +915,115 @@ class Session:
             a, text, created, self.location, path, self._names.get(st.label), self._places.get(st.label), self.author
         )
 
+    # --- road and roadside choices (GUI Terrain step): into the stage file at once, or with it when it is written ---
+
+    def looks(self) -> dict[str, dict]:
+        """Per stage: its road material (road_look) and which roadside kinds the build adds (guardrails, ditches, walls),
+        as its stage file has them (stage_mod.read_look) or as chosen before it had one; `file`: it has one;
+        `surfaces`: its road's ACR categories as far as the stage file tells ([] without one); `placed`: how many of
+        each kind the stage file places ([roadside] runs: {kind: n}), None when the build places them by the rules."""
+        out = {}
+        for st in self.stages:
+            row = dict(stage_mod.LOOK_DEFAULTS)
+            has = stage_exists(st.stage_id)
+            surfaces: list[str] = []
+            placed = None
+            if has:
+                f = stage_file_for(st.stage_id)
+                text = f.read_text(encoding="utf-8")
+                row |= stage_mod.read_look(text)
+                surfaces = self._categories(text, f)
+                placed = self._placed(text, f)
+            with self._lock:
+                row |= self._looks.get(st.label, {})
+            out[st.label] = row | {"file": has, "surfaces": surfaces, "placed": placed}
+        return out
+
+    @staticmethod
+    def _placed(text: str, f) -> dict[str, int] | None:
+        """How many guardrails, ditches and walls a stage file places ([roadside] runs: {kind: n}, every kind); None
+        without runs (the build places them by the rules) or when the file does not load."""
+        try:
+            runs = stage_mod.parse_stage_file(text, f).roadside.runs
+        except StageError:
+            return None
+        if runs is None:
+            return None
+        return {k: sum(r.kind == k for r in runs) for k in stage_mod.ROADSIDE_KINDS}
+
+    @staticmethod
+    def _categories(text: str, f) -> list[str]:
+        """The ACR menu categories (Tarmac, Gravel, Snow) of a stage file's road surfaces: the project's location
+        surface when it sets one, else the start surface's and its changes' (the build picks the longest); [] when
+        the file does not load."""
+        try:
+            cfg = stage_mod.parse_stage_file(text, f)
+        except StageError:
+            return []
+        if cfg.location.surface:
+            return [cfg.location.surface]
+        cats = [stage_mod.CATEGORY[cfg.route.surface]] + [stage_mod.CATEGORY[c.surface] for c in cfg.route.surfaces]
+        return list(dict.fromkeys(cats))
+
+    def set_look(self, key: str, look: dict) -> dict:
+        """Set some of a stage's road and roadside choices (keys of stage_mod.LOOK_DEFAULTS). A stage with a stage file
+        gets them written into it now (checked: the file must still load); one without keeps them until write()."""
+        st = self.stage(key)
+        look = {k: (v if k == "road_look" else bool(v)) for k, v in look.items() if k in stage_mod.LOOK_DEFAULTS}
+        if look.get("road_look", "auto") not in ("auto", *stage_mod.ROAD_LOOKS):
+            raise StageError(f"road_look {look['road_look']!r}: auto or one of {', '.join(stage_mod.ROAD_LOOKS)}")
+        if stage_exists(st.stage_id):
+            self._write_look(st.stage_id, look)
+        else:
+            with self._lock:
+                self._looks[st.label] = self._looks.get(st.label, {}) | look
+        return self.looks()[st.label]
+
+    @staticmethod
+    def _write_look(stage_id: str, look: dict) -> None:
+        Session._edit_stage_file(stage_id, lambda text: stage_mod.set_look(text, look))
+
+    @staticmethod
+    def _edit_stage_file(stage_id: str, change) -> None:
+        """The stage file rewritten by change(text) -> text, checked first: it must still load. One edit at a time:
+        two quick ones from the app (two tick boxes) would otherwise both read the file and the second undo the first."""
+        with _STAGE_FILE_EDIT:
+            f = stage_file_for(stage_id)
+            text = change(f.read_text(encoding="utf-8"))
+            stage_mod.parse_stage_file(text, f)  # never leave a stage file that does not load
+            f.write_text(text, encoding="utf-8", newline="\n")
+
+    # --- placed roadside (GUI Terrain step): generated by the rules, then edited on the map ---
+    def _roadside_stage(self, key: str):
+        st = self.stage(key)
+        if not stage_exists(st.stage_id):
+            raise StageError(f"{key}: no stage file yet: Fetch the stage first (Route)")
+        return stage_mod.load_stage(st.stage_id)
+
+    def roadside_view(self, key: str) -> dict:
+        """The stage's built centre line and its placed roadside runs (export.roadside.roadside_view)."""
+        from .export.roadside import roadside_view
+
+        return roadside_view(self._roadside_stage(key))
+
+    def roadside_generate(self, key: str) -> dict:
+        """Place the roadside by the rules now (the kinds turned on) and write the runs into the stage file, replacing
+        the ones there; the view after."""
+        from .export.roadside import generate_runs
+
+        st = self._roadside_stage(key)
+        runs = generate_runs(st)
+        self._edit_stage_file(st.name, lambda text: stage_mod.set_roadside_runs(text, runs))
+        return self.roadside_view(key)
+
+    def set_roadside_runs(self, key: str, runs: list[dict] | None) -> dict:
+        """The stage's placed runs as edited on the map ({kind, side, start: [lon, lat], end: [lon, lat]}; None: back
+        to the rules at build), written into the stage file at once; the view after."""
+        st = self._roadside_stage(key)
+        clean = None if runs is None else [{k: r[k] for k in ("kind", "side", "start", "end")} for r in runs]
+        self._edit_stage_file(st.name, lambda text: stage_mod.set_roadside_runs(text, clean))
+        return self.roadside_view(key)
+
     def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:
         """Write the stage file, <location>/<stage>/<stage>.toml, from the analysis (and the check views)."""
         if not dry_run and self.planned_moves():
@@ -920,7 +1033,7 @@ class Session:
         with self._lock:
             self._fill_side_roads(st, a)
         a = self._with_side_roads(st.label, a)
-        return import_route(
+        res = import_route(
             st.stage_id,
             self.trace_file,
             pick=st.label,
@@ -932,6 +1045,11 @@ class Session:
             dry_run=dry_run,
             log=log,
         )
+        with self._lock:
+            look = None if dry_run else self._looks.pop(st.label, None)
+        if look:  # chosen in the Terrain step before the stage had a file
+            self._write_look(st.stage_id, look)
+        return res
 
 
 WORK_SUFFIX = ".acrmg"  # the app's own copy of a route file: "<name>.acrmg.kml"

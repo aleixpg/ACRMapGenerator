@@ -160,7 +160,7 @@ Function OpenProjectPage
   ExecShell "open" "${URL}"
 FunctionEnd
 
-; What 5 · Install needs besides the app (install.requirements checks them and gives the winget commands): the builder
+; What 6 · Install needs besides the app (install.requirements checks them and gives the winget commands): the builder
 ; still builds its tools on the PC. Each line links its download page.
 !macro REQUIREMENT y name url
   ${NSD_CreateLabel} 0u ${y}u 130u 10u "${name}"
@@ -172,10 +172,10 @@ FunctionEnd
 !macroend
 
 Function RequirementsPage
-  !insertmacro MUI_HEADER_TEXT "What else you need" "Only to put stages in the game (5 · Install)."
+  !insertmacro MUI_HEADER_TEXT "What else you need" "Only to put stages in the game (6 · Install)."
   nsDialogs::Create 1018
   Pop $0
-  ${NSD_CreateLabel} 0u 0u 300u 36u "Drawing routes and building stages works with the app alone. To put the stages in the game, 5 · Install builds the builder's tools on this PC and needs these; install them now or later, the app checks them and says what is missing:"
+  ${NSD_CreateLabel} 0u 0u 300u 36u "Drawing routes and building stages works with the app alone. To put the stages in the game, 6 · Install builds the builder's tools on this PC and needs these; install them now or later, the app checks them and says what is missing:"
   Pop $0
   !insertmacro REQUIREMENT 42 "PowerShell 7" "https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows"
   !insertmacro REQUIREMENT 56 ".NET SDK 10" "https://dotnet.microsoft.com/download/dotnet/10.0"

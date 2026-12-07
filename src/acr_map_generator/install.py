@@ -1,4 +1,4 @@
-"""Install (the app's step 5): build the ACR mod from the stages' Stage IRs with the bundled builder (builder/, ACR
+"""Install (the app's step 6): build the ACR mod from the stages' Stage IRs with the bundled builder (builder/, ACR
 Extra Stages) and install it into the game, next to the other stage mods. The builder's own scripts do the work, run
 with PowerShell 7, as README.md "Building into ACR" does by hand:
 
@@ -201,46 +201,39 @@ def ir_head(ir: Path) -> dict | None:
         return None
 
 
-# --- the road's look (gravel stages): config/visuals.toml [textured.<style>] ---
-
-ROAD_STYLES = {"wales": "gravel_hard", "greece": "gravel_fine"}  # Hafren's gravel road, Loutraki's
+# --- the road's look: config/visuals.toml [textured.<style>] (core.stage.ROAD_LOOKS) ---
 
 
 def road_look(stage_id: str) -> str:
-    """The stage file's [install] road_look: auto, wales or greece."""
+    """The stage file's [install] road_look: auto or one of core.stage.ROAD_LOOKS."""
     from .core.stage import load_stage
 
     return load_stage(stage_id).config.install.road_look
 
 
 def set_road_look(stage_id: str, look: str) -> None:
-    """Keep the road's look in the stage file's [install] (auto: the section goes)."""
-    from .core.stage import stage_file_for
-    from .process.route_import import replace_blocks
+    """Keep the road's look in the stage file's [install] (auto: the key goes), as 4 · Terrain writes it."""
+    from .core.stage import ROAD_LOOKS, set_look, stage_file_for
 
-    if look not in ("auto", *ROAD_STYLES):
-        raise ValueError(f"road look: auto, wales or greece, not {look!r}")
-    block = (
-        ""
-        if look == "auto"
-        else "# How 5 · Install builds the mod: the gravel road's look, wales (Hafren) or greece (Loutraki); auto by\n"
-        "# the surface (mostly GravelFine, the Greek stages' gravel: greece)\n"
-        f'[install]\nroad_look = "{look}"\n\n'
-    )
+    if look != "auto" and look not in ROAD_LOOKS:
+        raise ValueError(f"road look: auto or one of {', '.join(ROAD_LOOKS)}, not {look!r}")
     path = stage_file_for(stage_id)
-    text = replace_blocks(path.read_text(encoding="utf-8"), {"install": block})
+    text = set_look(path.read_text(encoding="utf-8"), {"road_look": look})
     path.write_text(text.rstrip("\n") + "\n", encoding="utf-8", newline="\n")
 
 
 def road_style(ir: Path, look: str = "auto") -> str | None:
-    """The builder's road style for a stage (gen-ir-spec.ps1 -VisualStyle): the look chosen, or by its surface (a
-    gravel stage mostly GravelFine: gravel_fine); None: by the menu surface (Hafren's gravel, Alsace's asphalt)."""
+    """The builder's road style for a stage (gen-ir-spec.ps1 -VisualStyle): the look chosen, for the IR's surface
+    (core.stage.ROAD_LOOKS), or by its surface (a gravel stage mostly GravelFine: gravel_fine); None: by the menu
+    surface (the builder's own: Monte Carlo's asphalt, Hafren's gravel)."""
+    from .core.stage import ROAD_LOOKS
+
     head = ir_head(ir) or {}
-    if head.get("surface") != "Gravel":
-        return None
-    if look in ROAD_STYLES:
-        return ROAD_STYLES[look]
-    return "gravel_fine" if head.get("gravel") == "GravelFine" else None
+    surface = head.get("surface")
+    style = ROAD_LOOKS.get(look, {}).get(surface)
+    if style:
+        return style[0]
+    return "gravel_fine" if surface == "Gravel" and head.get("gravel") == "GravelFine" else None
 
 
 def start_geo(ir: Path) -> tuple[float, float] | None:
@@ -488,7 +481,7 @@ def menu_location(location: dict, options: dict, rows: dict) -> dict:
 
 def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict) -> dict:
     """Per stage (label, stage id): its ACR id, its Stage IR and whether it is installed:
-    - "no_ir": no Stage IR yet (4 · Build makes it);
+    - "no_ir": no Stage IR yet (5 · Build makes it);
     - "none": not installed;
     - "installed": installed from the Stage IR as it is, with these options;
     - "outdated": installed, but the Stage IR was built again since, the project's name changed, its spec has no sky

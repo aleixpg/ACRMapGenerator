@@ -326,6 +326,45 @@ The end nearer the route (within 30 m) is the junction, so a line may be drawn e
 `side_roads` means the stage has none. Without `[junctions]` the build finds the side roads in OSM (the first 40 m
 of each road that leaves the route; paths and bridleways found but off).
 
+### `[roadside]` (optional, off unless enabled; prototype)
+
+Ditches, guardrails and retaining walls along the road, placed by rules from the terrain model: plausible, not a
+survey of what is really there. Only the stage IR uses it.
+
+The app's Terrain step (4) sets it per stage: one tick box each for guardrails, ditches and walls (`enabled` is
+on while any is on; the other keys stay). A choice made before the stage has a stage file is written with it.
+There, Generate places them by the rules once (the kinds ticked) and writes where they go as `runs`; on the map
+they are then moved (an end dragged along the road), added or removed, each change written at once. With `runs` the
+build puts them exactly there (a kind turned off is kept but not built; `runs = []`: none); without it the build
+places them by the rules itself. A run whose end is now more than 30 m from the road (the line moved a lot) is left
+out with a warning.
+
+```toml
+[roadside]
+enabled = true
+# ditches = true, guardrails = true, walls = true    # turn one kind off
+# ditch_depth_m = 0.2         # about this deep below the road edge (0.15-1; wanders ±30 % along the road)
+# guardrail_drop_m = 2.0      # the ground falls at least this much within 6 m of the edge
+# wall_min_slope_deg = 50     # a cut at least this steep (and 1.2 m high) gets a wall
+runs = [  # where they go (Terrain: Generate, then edited): side of the line's direction, ends (lon, lat) on the road
+  { kind = "guardrail", side = "right", start = [1.2609341, 41.1861322], end = [1.2608171, 41.1858451] },
+]
+```
+
+Sampled every 2 m on both sides, 0.5 to 8 m beyond the edge:
+
+| Kind | Where | Built as |
+|---|---|---|
+| ditch | the ground rises beside the road (a cut) | a shallow rounded trough carved into the verge of the terrain mesh: it leaves the edge on a gentle curve, its bottom about 0.6 m out (0.45-0.75) and its depth wandering along the road; it fades in and out over 6 m at the ends |
+| guardrail | the ground falls away (a fill or a drop), and on bridges | steel W-beam pieces (posts every 2 m) 0.6 m beyond the edge, on a level shoulder that fades out over 6 m beyond them; the last 8 m at each end slope down into the ground; box colliders. In game: the game's own guardrail mesh and material |
+| wall | a steep cut | stone wall pieces 1.5 m beyond the edge, at the foot of the slope, their top one even line (evened out over 12 m), at least 60 cm above the road; box colliders |
+
+By the rules, side-road mouths are left open and short runs are dropped. Placed runs keep the shapes: a ditch's
+depth and a wall's height still come from the terrain where they are. The pieces go in the IR's `objects`
+([stage-ir.md](stage-ir.md)); `roadside.geojson` next to the IR shows the runs and pieces for checking. Known
+limits: in towns the rules can mistake a pavement edge for a wall and a street for a cut; tracks that are not in
+`[junctions]` or OSM are not left open.
+
 ### `[terrain]`, `[[links]]`, `[export]`, `[install]`
 
 | Table | |
@@ -334,7 +373,7 @@ of each road that leaves the route; paths and bridleways found but off).
 | `[[links]]` | `title`, `url`: reference pages about the real stage, carried into the exports, never fetched |
 | `[export.package]` | optional, off unless present: the stage package for the Blender viewer. `id`, `road_width` (fallback) |
 | `[export.stage_ir]` | `id`, `surfaces` (mesh material → surface code overrides), `[[variants]]` (`full`, sections, `fit_host`) |
-| `[install]` | optional, written by the app's 5 · Install: `road_look`, the gravel road's look in the game: `wales` (Hafren's gravel road), `greece` (Loutraki's) or `auto` (the default: `greece` for a stage that is mostly `GravelFine`, else `wales`). Gravel stages only |
+| `[install]` | optional, written by the app (4 · Terrain's Road or 6 · Install's Road look, the same value): `road_look`, the road's look in the game, one of the game's own stages' for the stage's surface (its menu category, the longest): tarmac `montecarlo`, `alsace`, `alsace_dark`, `greece` (Elatia's asphalt); gravel `wales` (Hafren's), `greece` (Loutraki's), `elatia`; snow `vargasen`. A look of another surface, or `auto` (the default), keeps the builder's: Monte Carlo's asphalt; Loutraki's gravel for a stage that is mostly `GravelFine`, else Hafren's |
 
 ## Placement and checks
 

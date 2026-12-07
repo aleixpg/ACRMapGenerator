@@ -90,7 +90,7 @@ function showBuildNone() {
     el("div", { className: "muted", textContent: "Pick a stage in the list or on the map, or build every stage at once (Build all)." })
   );
   build.ir = null;
-  for (const id of ["build-steps", "build-result", "build-start", "build-errors", "build-ir"]) $(id).replaceChildren();
+  for (const id of ["build-steps", "build-result", "build-start", "build-errors", "build-ir", "build-roadside"]) $(id).replaceChildren();
   $("build-progress").hidden = !build.job || !build.job.running;
   updateBuildButtons();
 }
@@ -103,8 +103,38 @@ build.select = async function (o, keepView = false) {
   $("build-meta").replaceChildren(el("div", { className: "muted", textContent: o.file }));
   updateBuildButtons();
   loadSidePreview(o);
+  renderRoadside(o);
   await loadBuilt(o, !keepView);
 };
+
+// what the build puts beside the road (Terrain, step 4): the kinds turned on, placed there or by the rules, the road's
+// material; a link to change them
+async function renderRoadside(o) {
+  const box = $("build-roadside");
+  box.replaceChildren();
+  let res;
+  try {
+    res = await api("looks");
+  } catch (e) {
+    return;
+  }
+  const r = res.stages[o.label];
+  if (state.stage !== o || state.stepNo !== STEP.build || !r) return;
+  const on = Object.values(ROADSIDE).filter((d) => r[d.key]);
+  const kind = (d) => Object.keys(ROADSIDE).find((k) => ROADSIDE[k] === d);
+  const names = on.map((d, i) => (i ? d.plural.toLowerCase() : d.plural));
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+  let text;
+  if (!on.length) text = "Nothing: no guardrails, ditches or walls.";
+  else if (!r.placed) text = `${list}: placed by the rules when it builds.`;
+  else text = `${on.map((d) => `${d.plural}: ${r.placed[kind(d)]}`).join(" · ")}, as placed in Terrain.`;
+  const by = res.road_looks[r.road_look] || {};
+  const mine = r.surfaces.map((x) => by[x]).find(Boolean) || Object.values(by)[0]; // the look for the stage's surface
+  const look = r.road_look === "auto" ? "the builder's default" : mine ? mine[1] : r.road_look;
+  const go = el("button", { textContent: "See or change them in Terrain", title: "Terrain (Ctrl+4): the road's material, and the guardrails, ditches and walls on the map" });
+  go.onclick = () => setStep(STEP.terrain);
+  box.replaceChildren(el("div", { textContent: text }), el("div", { className: "muted", textContent: `Road: ${look}` }), go);
+}
 
 async function loadBuilt(o, fit) {
   try {

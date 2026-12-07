@@ -1,4 +1,4 @@
-// 5 · Install: each stage's ACR mod built from its Stage IR with the bundled builder and installed in the game, next
+// 6 · Install: each stage's ACR mod built from its Stage IR with the bundled builder and installed in the game, next
 // to the other stage mods (install.py). The page shows what the builder needs and, per stage, whether it is
 // installed; the builder runs in the background (install_status), its output in the log.
 "use strict";
@@ -13,7 +13,7 @@ const INST_STATES = {
   installed: ["✓ installed", "inst-ok", "Installed from the Stage IR as it is"],
   outdated: ["● out of date", "inst-old", "Installed, but"],
   none: ["○ not installed", "", "Not in the game"],
-  no_ir: ["no Stage IR yet", "muted", "4 · Build makes it"],
+  no_ir: ["no Stage IR yet", "muted", "5 · Build makes it"],
 };
 const INST_WORDS = {
   install: ["Installing", "Installed", "Install failed", "Install stopped"],
@@ -88,18 +88,23 @@ function renderInstallReqs(reqs) {
   );
 }
 
-// The gravel road's look a stage is built with (install.road_style), chosen per stage (its stage file's [install])
-const ROAD_LOOKS = { gravel_hard: "Wales", gravel_fine: "Greece" };
+// The road's look a stage is built with (install.road_style), chosen per stage among the game's own stages' for its
+// surface (core.stage.ROAD_LOOKS), kept in its stage file's [install]: the same value as 4 · Terrain's Road
 function roadLookPick(o, s) {
-  if (s.surface !== "Gravel") return el("span", { className: "muted", textContent: s.surface ? "—" : "" });
-  const auto = ROAD_LOOKS[s.road_style] && s.road_look === "auto" ? ROAD_LOOKS[s.road_style] : "Wales";
+  const looks = (inst.states && inst.states.road_looks) || {};
+  const ofSurface = Object.entries(looks).filter(([, by]) => by[s.surface]);
+  if (!ofSurface.length) return el("span", { className: "muted", textContent: s.surface ? "—" : "" });
+  const short = (text) => text.split(":")[0];
+  const styled = ofSurface.find(([, by]) => by[s.surface][0] === s.road_style); // what auto picks (gravel by its surface)
+  const auto = s.road_look === "auto" && styled ? short(styled[1][s.surface][1]) : ((inst.states.road_auto || {})[s.surface] || "the builder's").split(",")[0];
   const pick = el(
     "select",
-    { title: "The gravel road's look in the game: Hafren's (Wales) or Loutraki's (Greece). Auto: by the surface (mostly GravelFine, the Greek stages' gravel: Greece)" },
+    { title: `The road's look in the game: one of the game's own ${s.surface.toLowerCase()} stages' (also 4 · Terrain's Road). Auto: the builder's own (${(inst.states.road_auto || {})[s.surface] || ""})` },
     el("option", { value: "auto", textContent: `Auto (${auto})` }),
-    el("option", { value: "wales", textContent: "Wales gravel" }),
-    el("option", { value: "greece", textContent: "Greek gravel" })
+    ...ofSurface.map(([value, by]) => el("option", { value, textContent: short(by[s.surface][1]), title: by[s.surface][1] }))
   );
+  pick.value = s.road_look || "auto";
+  if (pick.value !== (s.road_look || "auto")) pick.append(el("option", { value: s.road_look, textContent: `${s.road_look} (not ${s.surface.toLowerCase()})` }));
   pick.value = s.road_look || "auto";
   pick.onclick = (e) => e.stopPropagation(); // not a row click
   pick.onchange = async () => {

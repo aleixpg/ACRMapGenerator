@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **5 · Install** in the app: Install stage / Install all build each stage's ACR mod from its Stage IR with the
+- **6 · Install** in the app: Install stage / Install all build each stage's ACR mod from its Stage IR with the
   bundled builder (`gen-ir-spec.ps1`, `mods/additive/build.ps1`, `install-ir-stages.ps1`, in the background with
   their output in the log) and install it in the game's `~mods` next to the other stage mods; Uninstall stage /
   Uninstall all take stages out again, Check tells whether other stage mods changed since. Each stage shows not
@@ -21,8 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   afternoon at the game's 15:59 by the local clock (the legal time there, summer time included, from tzdata). A stage
   installed with another sky shows as out of date. A gravel stage that is mostly `GravelFine` (the Greek stages'
   gravel) is drawn with their gravel road (Loutraki's), one that is mostly `GravelHard` with Wales' as before; the
-  Road look column of 5 · Install chooses it per stage (Auto, Wales gravel, Greek gravel), kept in the stage file's
-  `[install]`. The page also shows the menu's location (name, flag, surface) and each stage's name, length, surface
+  Road look column of 6 · Install chooses it per stage (Auto, or a look of the game's own stages for its surface, the
+  same value as 4 · Terrain's Road), kept in the stage file's `[install]`. The page also shows the menu's location (name, flag, surface) and each stage's name, length, surface
   and sky, and the selected stage's spec (the file the builder reads); specs in the builder's work folder without a
   built container (left from a build by hand) are left out of the install instead of failing it. A stage already
   installed whose Stage IR is gone (its project moved or deleted) stops Install and Uninstall before the builds, with
@@ -43,11 +43,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- The builder's work folder has no default any more (it was `builder\work` in the app's folder): 5 · Install asks for
+- The builder's work folder has no default any more (it was `builder\work` in the app's folder): 6 · Install asks for
   one, chosen in Settings (or `ACRXS_WORK`), on the game's drive and outside the app's folder. The app's folder is
   read only, and the Windows package's is replaced by the next version with everything in it.
 - A start narrower than 4.5 m (the road 30 m either side of the line; Wales' stages average 4.5 m) is an error in the
-  Build step's Start panel and marked "⚠ start" in 5 · Install, which asks before installing it: the game may not
+  Build step's Start panel and marked "⚠ start" in 6 · Install, which asks before installing it: the game may not
   start the stage (#90). It was a line in the build log only. Move the start, or widen the road's edges there.
 - Pacenotes: each change is saved as made, to the edits the build uses (`<stage>.pacenotes.json`); Save as keeps them
   as a named version and Revert goes back to it. The step says "changed since <version>". A temporary file left by an
@@ -84,6 +84,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   that is as fine as the grid asked for. The ground under the trees, not their tops. CC BY 4.0. Its border
   (ES-CT) is Natural Earth's four Catalan provinces joined: scripts/make_borders.py joins the states of a region
   Natural Earth draws as several.
+- Roadside furniture (prototype, off unless the stage file has `[roadside] enabled = true`): ditches, guardrails and
+  retaining walls placed by rules from the terrain model beside the road. A cut gets a ditch carved into the verge,
+  a drop or a bridge a steel guardrail on a level shoulder, a steep cut a stone wall; side-road mouths are left open.
+  The ditches are shallow (about 20 cm) and rounded, leave the road on a gentle curve, wander in depth and width
+  along the road and fade in and out at their ends. A wall's top is one even line along it (no steps from piece to
+  piece), at least 60 cm above the road also where its foot is lower. The guardrails' ends slope down into the
+  ground, and the builder draws them with the game's own guardrail mesh and material. The guardrails and walls go
+  in the stage IR's `objects` with box colliders. `roadside.geojson` beside the IR shows what was placed. Plausible,
+  not surveyed; in towns the rules can still place a ditch or a wall where there is a pavement.
+- Tarmac stages are drawn with Monte Carlo's asphalt (cracks, tyre marks; a neutral grey like the asphalt in the
+  Catalan orthophotos) instead of the flatter Alsace asphalt.
+- The Terrain step on the map: Generate places a stage's guardrails, ditches and walls by the rules and writes
+  where they go into the stage file (`[roadside] runs`: kind, side, ends as lon/lat on the road); they show beside
+  the road, an end dragged along it moves one, Add puts a new one (two clicks), right-click removes one, Ctrl+Z
+  undoes. The build puts them exactly there (a ditch's depth and a wall's height still from the terrain); without
+  `runs` it places them by the rules as before. Under them the map, the LiDAR terrain shaded (the cuts, banks and
+  drops they go by) or the last build in 3D; Build's panel says what goes beside the road, with a way back to Terrain.
+- The app's new Terrain step (4; Build is now 5, Install 6, Ctrl+1–6): per stage the road's look in the game, among
+  those of its surface (asphalt: Monte Carlo, Alsace light or dark, Greece; gravel: Wales, Elatia, Greece's Loutraki;
+  snow: Vargåsen, not yet seen in game), and whether the build adds guardrails, ditches and walls. Saved into the stage
+  file at once (`road_look` in `[install]`, the same value as Install's Road look; `[roadside]`), or with it when the
+  stage has none yet; the next build and install use them.
 
 ### Changed
 

@@ -671,3 +671,65 @@ def test_road_edges_drawn_are_saved_in_the_route_file(tmp_path, monkeypatch):
     s.set_color("SS1", "#ff0000")
     s.save()
     assert read_edges(stage) == [line]  # saved again for another edit: kept
+
+
+def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, monkeypatch):
+    kml, roads = _files(tmp_path)
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    s = Session(kml, roads_file=roads)
+    assert s.looks()["SS1 Test"] == {
+        "road_look": "auto",
+        "guardrails": False,
+        "ditches": False,
+        "walls": False,
+        "file": False,
+        "surfaces": [],
+        "placed": None,
+    }
+    # no stage file yet: kept, then written with it
+    assert s.set_look("SS1 Test", {"road_look": "alsace_dark", "guardrails": True})["file"] is False
+    res = s.write("SS1 Test")
+    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    assert raw["install"]["road_look"] == "alsace_dark"
+    assert raw["roadside"] == {"enabled": True, "guardrails": True, "ditches": False, "walls": False}
+    # with a stage file: written at once, and a rebuild of the file keeps it
+    look = s.set_look("SS1 Test", {"ditches": True, "guardrails": False})
+    assert look["file"] and look["ditches"] and not look["guardrails"] and look["road_look"] == "alsace_dark"
+    assert look["surfaces"] == ["Tarmac", "Gravel"]  # D 1, then the track
+    res = s.write("SS1 Test")
+    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    assert raw["roadside"]["ditches"] and not raw["roadside"]["guardrails"]
+    assert raw["install"]["road_look"] == "alsace_dark"
+    with pytest.raises(Exception, match="road_look"):
+        s.set_look("SS1 Test", {"road_look": "moon"})
+    # a gravel look is kept too (the build uses the one of the stage's main surface)
+    assert s.set_look("SS1 Test", {"road_look": "elatia"})["road_look"] == "elatia"
+
+
+def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
+    kml, roads = _files(tmp_path)
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    s = Session(kml, roads_file=roads)
+    with pytest.raises(Exception, match="Fetch"):
+        s.roadside_view("SS1 Test")  # no stage file yet
+    res = s.write("SS1 Test")
+    v = s.roadside_view("SS1 Test")
+    assert v["built"] is False and v["runs"] is None  # no centre line before Fetch: nothing to place along
+    with pytest.raises(Exception, match="centre line"):
+        s.roadside_generate("SS1 Test")
+    run = {"kind": "wall", "side": "left", "start": [_lonlat(300)[0], _lonlat(300)[1]], "end": list(_lonlat(500))}
+    assert s.looks()["SS1 Test"]["placed"] is None  # the rules at build
+    s.set_roadside_runs("SS1 Test", [run])
+    assert s.looks()["SS1 Test"]["placed"] == {"ditch": 0, "guardrail": 0, "wall": 1}  # Build's panel says so
+    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    assert raw["roadside"]["runs"] == [{"kind": "wall", "side": "left", "start": run["start"], "end": run["end"]}]
+    s.write("SS1 Test")  # the stage file written again from the route: the runs stay
+    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    assert len(raw["roadside"]["runs"]) == 1
+    s.set_roadside_runs("SS1 Test", None)
+    assert "runs" not in tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["roadside"]
+
+
+def _lonlat(x):
+    lon, lat = TO_LL.transform(X0 + x, Y0)
+    return [round(lon, 7), round(lat, 7)]

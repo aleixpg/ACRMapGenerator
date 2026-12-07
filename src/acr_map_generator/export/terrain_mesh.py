@@ -17,6 +17,7 @@ and the fine grid spacing reaches around it.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
 from scipy.ndimage import distance_transform_edt
@@ -32,8 +33,57 @@ ZONES = ((40.0, 1), (200.0, 4), (float("inf"), 16))
 ZONES_LIGHT = ((15.0, 1), (60.0, 2), (200.0, 4), (float("inf"), 16))
 RIBBON_STEP = 1.0  # m between cross rows in the road band
 VERGE = 1.5  # m of verge on each side of the road
+VERGE_MID = 0.6  # m beyond the road edge: the verge's middle point (ditch bottom, shoulder) unless a profile says
+DITCH_BELOW = -0.1  # a verge profile dz at or below this (m) is a ditch bottom, above it a shoulder
+# rows across a profiled verge, beyond the road edge: fractions of the middle point's offset om, then of the rest
+# (om .. VERGE); the outer row at VERGE is the terrain
+VERGE_INNER = (1 / 3, 2 / 3, 1.0)
+VERGE_OUTER = (1 / 3, 2 / 3)
 ROAD_Z_SIGMA = 2.0  # m smoothing of road-band heights along the road
 EDGE_CLEAR = 0.5  # m: ribbon points closer than this to a tile edge are dropped
+
+
+class VergeProfile(NamedTuple):
+    """One side's verge per centreline vertex (export/roadside.py): dz the middle point's height relative to the road
+    edge (NaN = none: the plain edge -> terrain blend; <= DITCH_BELOW a ditch bottom, else a shoulder), om its
+    offset beyond the edge (m), w how much of the profile applies (0..1, tapering it in at the ends of a run)."""
+
+    dz: np.ndarray
+    om: np.ndarray
+    w: np.ndarray
+
+
+def _ease(t):
+    return 0.5 - 0.5 * np.cos(np.pi * np.clip(t, 0.0, 1.0))
+
+
+def verge_height(o, ze, zt, dz, om=VERGE_MID, w=1.0):
+    """Height across the verge, o m beyond the road edge (0..VERGE), from the road edge height ze to the terrain zt.
+
+    dz is the verge's middle point (om m out) relative to the edge: NaN = none (a straight line edge -> terrain);
+    <= DITCH_BELOW a ditch bottom (never above that straight line, so a deeper real ditch stays), reached on cosine
+    curves from the edge and up to the terrain, so the ditch leaves the road gently and its bottom is rounded; else a
+    shoulder at exactly that height (straight lines). w blends the profile over the straight line (0 = none).
+    """
+    o, ze, zt, dz, om, w = np.broadcast_arrays(*(np.asarray(a, dtype=np.float64) for a in (o, ze, zt, dz, om, w)))
+    line = ze + (o / VERGE) * (zt - ze)
+    straight = ze + (om / VERGE) * (zt - ze)
+    ditch = dz <= DITCH_BELOW
+    zm = np.where(np.isnan(dz), straight, np.where(ditch, np.minimum(ze + dz, straight), ze + dz))
+    ti, to = o / om, (o - om) / (VERGE - om)
+    inner = ze + (zm - ze) * np.where(ditch, _ease(ti), np.clip(ti, 0.0, 1.0))
+    outer = zm + (zt - zm) * np.where(ditch, _ease(to), np.clip(to, 0.0, 1.0))
+    prof = np.where(o < om, inner, outer)
+    w = np.where(np.isnan(dz), 0.0, np.clip(w, 0.0, 1.0))
+    return line + w * (prof - line)
+
+
+def verge_offsets(om) -> np.ndarray:
+    """(n, k) offsets beyond the road edge of a profiled verge's rows, outermost (VERGE) first, edge excluded."""
+    om = np.asarray(om, dtype=np.float64)[:, None]
+    inner = om * np.array(VERGE_INNER)
+    outer = om + (VERGE - om) * np.array(VERGE_OUTER)
+    return np.hstack([np.full_like(om, VERGE), outer[:, ::-1], inner[:, ::-1]])
 
 
 @dataclass
@@ -90,6 +140,7 @@ def build_tiles(
     verbose: bool = True,
     zones=ZONES,
     extra_road=None,
+    verge_mid: tuple[VergeProfile, VergeProfile] | None = None,
 ) -> list[Tile]:
     """centre_xy: centreline in the stage frame (X, Y). half_width: road half width per centreline
     vertex (or one value), or (left, right): m from the line to each edge, left and right of travel. Per-centreline-
@@ -102,6 +153,9 @@ def build_tiles(
     distance along the road so verges follow bridges too.
     extra_road: (x, y) in the stage frame -> the road surface name there, or None (not road): road beyond the
     route's band (process/surface.py). Its triangles get road_<name>; the grid is as fine around it as by the route.
+    verge_mid: (left, right) VergeProfile per centreline vertex (see verge_height): ditches and shoulders
+    (export/roadside.py), drawn with VERGE_INNER / VERGE_OUTER rows across the verge. None: the verge is a straight
+    blend as before.
     """
     # Dense centreline for distances
     seg = np.hypot(*np.diff(centre_xy, axis=0).T)
@@ -123,6 +177,10 @@ def build_tiles(
     cd /= np.linalg.norm(cd, axis=1, keepdims=True)
     cl_left = np.column_stack([cd[:, 1], -cd[:, 0]])  # left of travel in the stage frame (Y south)
     deck = road_z is not None
+    mid_d = None  # verge profile per dense centreline sample (left, right), nearest vertex
+    if verge_mid is not None:
+        k_d = np.clip(np.searchsorted(s, t), 0, len(s) - 1)
+        mid_d = tuple(VergeProfile(*(np.asarray(a, dtype=float)[k_d] for a in v)) for v in verge_mid)
     if deck:
         cl_rz = np.interp(t, s, np.asarray(road_z, dtype=np.float64))
         cl_cf = np.interp(t, s, np.zeros(len(s)) if crossfall is None else np.asarray(crossfall, dtype=np.float64))
@@ -158,11 +216,20 @@ def build_tiles(
     nrm = np.column_stack([-d[:, 1], d[:, 0]])
     # nrm is the right of travel in the stage frame (Y south): negative offsets are on the left
     hl_st, hr_st = np.interp(st, s, hl)[:, None], np.interp(st, s, hr)[:, None]
-    unit = np.array([-1.0, -1.0, -0.5, 0.0, 0.5, 1.0, 1.0])
-    verge = np.array([-VERGE, 0, 0, 0, 0, 0, VERGE])
-    offs = np.where(unit < 0, hl_st, hr_st) * unit + verge  # (n_rows, 7): left verge, left edge, ..., right verge
-    road_col = np.abs(unit) <= 1.0
-    road_col[[0, -1]] = False
+    road_unit = np.array([-1.0, -0.5, 0.0, 0.5, 1.0])
+    if verge_mid is None:
+        unit = np.r_[-1.0, road_unit, 1.0]
+        verge = np.broadcast_to(np.array([-VERGE, 0, 0, 0, 0, 0, VERGE]), (len(st), 7))
+        n_side = 1
+    else:  # rows across each verge (a ditch's curves, a shoulder), at the profile's own middle offset
+        k_row = np.clip(np.searchsorted(s, st), 0, len(s) - 1)
+        side_offs = [verge_offsets(np.asarray(v.om, dtype=float)[k_row]) for v in verge_mid]  # (rows, k) each
+        n_side = side_offs[0].shape[1]
+        unit = np.r_[-np.ones(n_side), road_unit, np.ones(n_side)]
+        verge = np.hstack([-side_offs[0], np.zeros((len(st), 5)), side_offs[1][:, ::-1]])
+    # (n_rows, cols): offsets across the road from each side's own edge: left verge, left edge, ..., right verge
+    offs = np.where(unit < 0, hl_st, hr_st) * unit + verge
+    road_col = np.r_[np.zeros(n_side, bool), np.ones(5, bool), np.zeros(n_side, bool)]
     px = rxy[:, 0:1] + nrm[:, 0:1] * offs
     py = rxy[:, 1:2] + nrm[:, 1:2] * offs
     pz = _smooth_rows(height(px, py) + np.interp(st, s, zc)[:, None], ROAD_Z_SIGMA / RIBBON_STEP)
@@ -171,6 +238,17 @@ def build_tiles(
     if deck:  # road rows (not verges) sit exactly on the planar deck
         on_road = np.tile(road_col, len(rxy))
         rib[on_road, 2] = deck_height(rib[on_road, :2], j_rib[on_road])
+    if verge_mid is not None:  # verge rows from the edge (deck) and the outer verge row (terrain)
+        nc = len(unit)
+        z2 = rib[:, 2].reshape(len(rxy), nc)
+        for v, cols, c_edge, c_out in (
+            (verge_mid[0], range(1, n_side), n_side, 0),
+            (verge_mid[1], range(nc - n_side, nc - 1), nc - n_side - 1, nc - 1),
+        ):
+            dz, om, w = (np.asarray(a, dtype=float)[k_row] for a in v)
+            for c in cols:
+                z2[:, c] = verge_height(np.abs(verge[:, c]), z2[:, c_edge], z2[:, c_out], dz, om, w)
+        rib[:, 2] = z2.ravel()
     ok = (np.abs(dist_rib - np.abs(offs.ravel())) < 0.25) & ~np.isnan(rib[:, 2])
     ok &= (rib[:, 0] > x_lo) & (rib[:, 0] < x_hi) & (rib[:, 1] > y_lo) & (rib[:, 1] < y_hi)
     rib = rib[ok]
@@ -238,8 +316,12 @@ def build_tiles(
                     p, j = gpts[vg], jk[vg]
                     side = np.sign(((p - cl[j]) * cl_left[j]).sum(axis=1))
                     edge_pt = cl[j] + cl_left[j] * (side * hk[vg])[:, None]
-                    w_t = (dk[vg] - hk[vg]) / VERGE
-                    gz[vg] = (1 - w_t) * deck_height(edge_pt, j) + w_t * gz[vg]
+                    if mid_d is None:
+                        w_t = (dk[vg] - hk[vg]) / VERGE
+                        gz[vg] = (1 - w_t) * deck_height(edge_pt, j) + w_t * gz[vg]
+                    else:  # the same verge profile as the ribbon's (ditch or shoulder)
+                        dz, om, w = (np.where(side > 0, a[j], b[j]) for a, b in zip(mid_d[0], mid_d[1]))
+                        gz[vg] = verge_height(dk[vg] - hk[vg], deck_height(edge_pt, j), gz[vg], dz, om, w)
 
             r = rib[(rib_tile[:, 0] == ix) & (rib_tile[:, 1] == iy)]
             pts = np.vstack([np.column_stack([gpts, gz]), r])

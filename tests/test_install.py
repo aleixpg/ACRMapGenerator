@@ -1,4 +1,4 @@
-"""5 · Install (install.py): names, spec options, what is installed, and the job that runs the builder. No PowerShell,
+"""6 · Install (install.py): names, spec options, what is installed, and the job that runs the builder. No PowerShell,
 builder or game: the commands run here are Python."""
 
 import json
@@ -421,7 +421,9 @@ def test_the_road_look_by_surface_or_chosen(tmp_path):
     assert install.road_style(hard) is None  # by the menu surface: Hafren's
     assert install.road_style(fine, "wales") == "gravel_hard"
     assert install.road_style(hard, "greece") == "gravel_fine"
-    assert install.road_style(tarmac, "greece") is None  # gravel stages only
+    assert install.road_style(tarmac, "greece") == "tarmac_greece"  # Elatia's asphalt: the look of its surface
+    assert install.road_style(tarmac, "wales") is None  # no Welsh asphalt: the builder's own
+    assert install.road_style(hard, "montecarlo") is None
     args = install.spec_args(Path("ir"), "X", {}, None, "gravel_fine", out_dir=tmp_path)
     assert args[args.index("-VisualStyle") + 1] == "gravel_fine"
 
