@@ -114,10 +114,13 @@ def _ir(root: Path, stage_id: str, when: float) -> Path:
     return f
 
 
-def _installed(root: Path, acr: str, ir: Path, when: float, sky: str | None = None) -> None:
-    """sky: a sky.toml section, as installed before the sky followed the stage; None: the stage's own (spec Sky)."""
+def _installed(root: Path, acr: str, ir: Path, when: float, sky: str | None = None, park: bool = True) -> None:
+    """sky: a sky.toml section, as installed before the sky followed the stage; None: the stage's own (spec Sky).
+    park: False as installed before the service park."""
     work, mods = root / "work", install.mods_dir(root / "game")
     spec = {"Id": acr, "IrDir": str(ir), "Location": {"Row": "Perafort", "Template": "Alsace"}}
+    if park:
+        spec["ServicePark"] = "MonteCarloServicePark"
     if sky:
         spec["SkySection"] = sky
     else:
@@ -148,7 +151,9 @@ def test_what_is_installed(builder):
     ir6 = _ir(builder, "perafort_ss6", now - 100)
     _installed(builder, "PerafortSS6", ir6, now - 50)
     os.utime(install.specs_dir(builder / "work") / "perafortss6.json", (now - 20, now - 20))  # built, not installed
-    stages = [(f"SS{i}", f"perafort_ss{i}") for i in (1, 2, 3, 4, 5, 6)]
+    ir7 = _ir(builder, "perafort_ss7", now - 100)
+    _installed(builder, "PerafortSS7", ir7, now - 50, park=False)  # before the service park
+    stages = [(f"SS{i}", f"perafort_ss{i}") for i in (1, 2, 3, 4, 5, 6, 7)]
     got = install.stage_states(stages, "perafort", opts)
     assert got["SS1"]["state"] == "installed"
     assert got["SS1"]["acr_id"] == "PerafortSS1"
@@ -160,6 +165,8 @@ def test_what_is_installed(builder):
     assert got["SS5"]["why"] == ["the sky now follows the stage's place"]
     assert got["SS6"]["state"] == "outdated"
     assert got["SS6"]["why"] == ["built again, not installed yet"]
+    assert got["SS7"]["state"] == "outdated"
+    assert got["SS7"]["why"] == ["a service park now stands at the start"]
     install.container("PerafortSS1", install.mods_dir(builder / "game")).unlink()  # taken out of ~mods by hand
     assert install.stage_states(stages[:1], "perafort", opts)["SS1"]["state"] == "none"
 

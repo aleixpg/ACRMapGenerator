@@ -495,6 +495,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                     why.append("the road's look changed")
                 if "Sky" not in s:  # a country's sky section or the host's: before the sky followed the stage
                     why.append("the sky now follows the stage's place")
+                if "ServicePark" not in s:  # built before the service park stood at the start of the road
+                    why.append("a service park now stands at the start")
             except (OSError, ValueError):
                 why.append("its spec is gone")
             if why:
