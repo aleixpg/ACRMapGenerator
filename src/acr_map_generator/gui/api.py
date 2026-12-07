@@ -523,7 +523,8 @@ class Api:
 
     @_safe
     def set_look(self, key: str, look: dict) -> dict:
-        """Set a stage's road material (road_look) or roadside kinds (guardrails, ditches, walls): into its stage file at once
+        """Set a stage's road look per surface kind (road_look: {kind: look or "auto"}) or roadside kinds (guardrails,
+        ditches, walls): into its stage file at once
         (the next build uses them), or with the file when the stage has none yet."""
         return {"stage": self._session.set_look(key, look)}
 
@@ -887,16 +888,16 @@ class Api:
         return out
 
     @_safe
-    def set_road_look(self, key: str, look: str) -> dict:
-        """The stage's road look (auto or one of core.stage.ROAD_LOOKS), kept in its stage file's [install] (the same as
-        the Terrain step's Road); the install states again."""
+    def set_road_look(self, key: str, kind: str, look: str) -> dict:
+        """The stage's road look for a surface kind (Tarmac, Gravel, Snow: auto or one of core.stage.ROAD_LOOKS), kept
+        in its stage file's [install] (the same as the Terrain step's Road); the install states again."""
         from .. import install
 
         if self._session is None:
             raise RuntimeError("open a project first")
         if self._install and self._install.running:
             raise RuntimeError("an install is running: change it once it is done")
-        install.set_road_look(self._session.stage(key).stage_id, look)
+        install.set_road_look(self._session.stage(key).stage_id, kind, look)
         return self.install_states()
 
     @_safe

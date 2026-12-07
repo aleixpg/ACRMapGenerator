@@ -338,9 +338,10 @@ class ExportConfig(_Strict):
     stage_ir: StageIrConfig | None = None
 
 
-# The road's looks: the game stage whose road a stage is drawn with, for its surface (the ACR menu category of its Stage
-# IR, the longest): per surface the builder's style ([textured.<style>] in builder/config/visuals.toml, the spec's
-# VisualStyle) and what it looks like. A look of another surface, and "auto", keep the builder's own (ROAD_AUTO).
+# The road's looks: the game stage whose road a stage is drawn with, per surface kind (the ACR menu category: Tarmac,
+# Gravel, Snow): the builder's style ([textured.<style>] in builder/config/visuals.toml, the spec's VisualStyle) and what
+# it looks like. A stage keeps one look per kind its road has ([install] road_look); "auto" keeps the builder's own
+# (ROAD_AUTO).
 ROAD_LOOKS: dict[str, dict[str, tuple[str, str]]] = {
     "montecarlo": {"Tarmac": ("tarmac_montecarlo", "Monte Carlo: grey, worn, cracks and tyre marks")},
     "alsace": {"Tarmac": ("tarmac_alsace", "Alsace: light grey, smooth")},
@@ -359,13 +360,46 @@ ROAD_AUTO = {  # the builder's own road per surface ("auto")
     "Snow": "Wales' gravel",
 }
 RoadLook = Literal["auto", "montecarlo", "alsace", "alsace_dark", "greece", "wales", "elatia", "vargasen"]
+CATEGORIES: tuple[str, ...] = ("Tarmac", "Gravel", "Snow")
+
+
+def road_looks_of(value) -> dict[str, str]:
+    """[install] road_look as {kind: look}, kinds in CATEGORIES order, "auto" left out. A table {Tarmac = "alsace",
+    ...} as it is; one look (a string, as written before) for every kind it has ("greece": Tarmac and Gravel). A look
+    that is not one of that kind's (ROAD_LOOKS) is an error."""
+    if value is None or value == "auto":
+        return {}
+    if isinstance(value, str):
+        if value not in ROAD_LOOKS:
+            raise ValueError(f"road_look {value!r}: auto or one of {', '.join(ROAD_LOOKS)}")
+        return {c: value for c in CATEGORIES if c in ROAD_LOOKS[value]}
+    if not isinstance(value, dict):
+        raise ValueError(f'road_look: a look per surface kind, e.g. {{ Tarmac = "alsace" }}, not {value!r}')
+    out = {}
+    for kind, look in value.items():
+        if kind not in CATEGORIES:
+            raise ValueError(f"road_look: {kind!r} is not a surface kind ({', '.join(CATEGORIES)})")
+        if look == "auto":
+            continue
+        if kind not in ROAD_LOOKS.get(look, {}):
+            mine = [k for k, by in ROAD_LOOKS.items() if kind in by]
+            raise ValueError(f"road_look.{kind} {look!r}: auto or one of {', '.join(mine)}")
+        out[kind] = look
+    return {c: out[c] for c in CATEGORIES if c in out}
 
 
 class InstallConfig(_Strict):
     """[install]: how the builder makes the stage's mod (the app's 6 · Install)."""
 
-    # the road's look in the game, the same value in 4 · Terrain (Road) and 6 · Install (Road look): ROAD_LOOKS
-    road_look: RoadLook = "auto"
+    # the road's look in the game per surface kind, { Tarmac = "alsace_dark", Gravel = "wales" } (ROAD_LOOKS; a kind
+    # left out: the builder's own); the same values in 4 · Terrain and 6 · Install. Until the builder draws each surface
+    # with its own material, the build uses the look of the stage's surface (its menu category, the longest).
+    road_look: dict[Category, RoadLook] = {}
+
+    @field_validator("road_look", mode="before")
+    @classmethod
+    def _looks(cls, v):
+        return road_looks_of(v)
 
 
 class StageConfig(_Strict):
@@ -758,17 +792,36 @@ def write_location(folder: Path, location: dict, author: dict | None = None) -> 
     return path
 
 
-LOOK_DEFAULTS = {"road_look": "auto", "guardrails": False, "ditches": False, "walls": False}
+LOOK_DEFAULTS = {"road_look": {}, "guardrails": False, "ditches": False, "walls": False}
 
 
 def read_look(text: str) -> dict:
-    """A stage file's road and roadside choices (the app's Terrain step): road_look ([install]) and which roadside kinds
-    are built ([roadside]: a kind counts only while the table is enabled)."""
+    """A stage file's road and roadside choices (the app's Terrain step): road_look ([install]: {kind: look},
+    road_looks_of) and which roadside kinds are built ([roadside]: a kind counts only while the table is enabled)."""
     data = tomllib.loads(text)
     rs = data.get("roadside") or {}
     on = bool(rs.get("enabled", False))
-    look = (data.get("install") or {}).get("road_look", "auto")
+    try:
+        look = road_looks_of((data.get("install") or {}).get("road_look"))
+    except ValueError as e:
+        raise StageError(str(e)) from None
     return {"road_look": look} | {k: on and bool(rs.get(k, True)) for k in ("guardrails", "ditches", "walls")}
+
+
+def merge_looks(cur: dict[str, str], change) -> dict[str, str]:
+    """road_look after a change: {kind: look} with "auto" taking a kind out (the others stay); a string sets that
+    look for every kind it has."""
+    if isinstance(change, str):
+        if change != "auto" and change not in ROAD_LOOKS:
+            raise StageError(f"road_look {change!r}: auto or one of {', '.join(ROAD_LOOKS)}")
+        change = {c: change for c in CATEGORIES if change == "auto" or c in ROAD_LOOKS[change]}
+    out = dict(cur)
+    for kind, look in (change or {}).items():
+        out[kind] = look
+    try:
+        return road_looks_of(out)
+    except ValueError as e:
+        raise StageError(str(e)) from None
 
 
 def roadside_block(rs: dict) -> str:
@@ -814,13 +867,14 @@ def set_roadside_runs(text: str, runs: list[dict] | None) -> str:
 def set_look(text: str, look: dict) -> str:
     """Stage-file text with the road and roadside choices set (keys of `look` as read_look gives them; the others
     stay). [roadside] is written whole, enabled while any kind is on, keeping its other keys (ditch depth, ...);
-    road_look goes into [install] (the table goes when it has nothing else)."""
+    road_look ({kind: look}, merged: merge_looks) goes into [install] (the table goes when it has nothing else)."""
     from ..process.route_import import replace_blocks
 
     data = tomllib.loads(text)
-    cur = read_look(text) | {k: v for k, v in look.items() if k in LOOK_DEFAULTS}
-    if cur["road_look"] != "auto" and cur["road_look"] not in ROAD_LOOKS:
-        raise StageError(f"road_look {cur['road_look']!r}: auto or one of {', '.join(ROAD_LOOKS)}")
+    cur = read_look(text)
+    cur |= {k: v for k, v in look.items() if k in LOOK_DEFAULTS and k != "road_look"}
+    if "road_look" in look:
+        cur["road_look"] = merge_looks(cur["road_look"], look["road_look"])
     blocks = {}
     if any(k in look for k in ("guardrails", "ditches", "walls")) or "roadside" in data:
         rs = dict(data.get("roadside") or {})
@@ -828,7 +882,7 @@ def set_look(text: str, look: dict) -> str:
         rs.update(enabled=any(kinds.values()), **kinds)
         blocks["roadside"] = roadside_block(rs)
     inst = {k: v for k, v in (data.get("install") or {}).items() if k != "road_look"}
-    if cur["road_look"] != "auto":
+    if cur["road_look"]:
         inst["road_look"] = cur["road_look"]
     blocks["install"] = install_block(inst)
     return replace_blocks(text, blocks)
@@ -839,10 +893,16 @@ def install_block(inst: dict) -> str:
     if not inst:
         return ""
     head = (
-        "# How 6 · Install builds the mod: the road's look in the game, one of the game's own stages' for the stage's\n"
-        "# surface (4 · Terrain's Road, 6 · Install's Road look; docs/stage-format.md)\n"
+        "# How 6 · Install builds the mod: the road's look in the game per surface kind, one of the game's own stages'\n"
+        "# (4 · Terrain's and 6 · Install's Road look; docs/stage-format.md)\n"
     )
-    return head + "[install]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in inst.items()) + "\n"
+
+    def lit(v) -> str:
+        if isinstance(v, dict):  # an inline table
+            return "{ " + ", ".join(f"{k} = {lit(x)}" for k, x in v.items()) + " }" if v else "{}"
+        return json.dumps(v)
+
+    return head + "[install]\n" + "".join(f"{k} = {lit(v)}\n" for k, v in inst.items()) + "\n"
 
 
 def _follow_stage_id(f: Path, old_id: str, new_id: str) -> list[str]:

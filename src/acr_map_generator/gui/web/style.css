@@ -637,6 +637,17 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #terrain-box .field select { font: inherit; font-size: 13px; }
 #terrain-box .row.tight { flex-wrap: wrap; margin: 6px 0; }
 #terrain-add button.on { background: var(--accent); color: var(--accent-text); }
+#terrain-box h4.terrain-sub { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; opacity: .75; }
+#terrain-surf-list { margin: 4px 0 0; padding: 0; list-style: none; max-height: 22vh; overflow-y: auto; font-size: 12px; }
+#terrain-surf-list li { display: flex; gap: 6px; padding: 2px 4px; border-radius: 3px; align-items: center; cursor: pointer; }
+#terrain-surf-list li:hover { background: var(--sel); }
+#terrain-surf-list li .km { flex: none; white-space: nowrap; font-size: 11px; }
+#terrain-surf-list li select { flex: 1 1 auto; min-width: 7.5em; font: inherit; font-size: 12px; }
+#terrain-surf-list .swatch { width: 14px; height: 8px; border-radius: 2px; flex: none; }
+#terrain-surf-list button.icon { padding: 0 6px; line-height: 1.2; }
+#terrain-roads .field { margin: 2px 0; }
+#terrain-surf-add.on { background: var(--accent); color: var(--accent-text); }
+.surface-cut span { display: block; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 2px; cursor: grab; box-shadow: 0 0 0 1px #000; }
 #terrain-list { margin: 8px 0 0; padding: 0; list-style: none; max-height: 45vh; overflow-y: auto; font-size: 12px; }
 #terrain-list li { display: flex; gap: 8px; padding: 2px 4px; cursor: pointer; border-radius: 3px; align-items: center; }
 #terrain-list li:hover { background: var(--sel); }

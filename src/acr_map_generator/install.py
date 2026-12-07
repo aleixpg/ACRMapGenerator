@@ -204,33 +204,38 @@ def ir_head(ir: Path) -> dict | None:
 # --- the road's look: config/visuals.toml [textured.<style>] (core.stage.ROAD_LOOKS) ---
 
 
-def road_look(stage_id: str) -> str:
-    """The stage file's [install] road_look: auto or one of core.stage.ROAD_LOOKS."""
+def road_look(stage_id: str) -> dict[str, str]:
+    """The stage file's [install] road_look: {surface kind: look} (core.stage.ROAD_LOOKS; a kind left out: auto)."""
     from .core.stage import load_stage
 
     return load_stage(stage_id).config.install.road_look
 
 
-def set_road_look(stage_id: str, look: str) -> None:
-    """Keep the road's look in the stage file's [install] (auto: the key goes), as 4 · Terrain writes it."""
-    from .core.stage import ROAD_LOOKS, set_look, stage_file_for
+def set_road_look(stage_id: str, kind: str, look: str) -> None:
+    """Keep the road's look for one surface kind (Tarmac, Gravel, Snow) in the stage file's [install] (auto: the kind
+    goes), as 4 · Terrain writes it; the other kinds' stay."""
+    from .core.stage import merge_looks, set_look, stage_file_for
 
-    if look != "auto" and look not in ROAD_LOOKS:
-        raise ValueError(f"road look: auto or one of {', '.join(ROAD_LOOKS)}, not {look!r}")
+    try:
+        merge_looks({}, {kind: look})
+    except Exception as e:  # noqa: BLE001 - a StageError: said as a ValueError, as before
+        raise ValueError(f"road look: {e}") from None
     path = stage_file_for(stage_id)
-    text = set_look(path.read_text(encoding="utf-8"), {"road_look": look})
+    text = set_look(path.read_text(encoding="utf-8"), {"road_look": {kind: look}})
     path.write_text(text.rstrip("\n") + "\n", encoding="utf-8", newline="\n")
 
 
-def road_style(ir: Path, look: str = "auto") -> str | None:
-    """The builder's road style for a stage (gen-ir-spec.ps1 -VisualStyle): the look chosen, for the IR's surface
-    (core.stage.ROAD_LOOKS), or by its surface (a gravel stage mostly GravelFine: gravel_fine); None: by the menu
-    surface (the builder's own: Monte Carlo's asphalt, Hafren's gravel)."""
-    from .core.stage import ROAD_LOOKS
+def road_style(ir: Path, look: dict[str, str] | str | None = None) -> str | None:
+    """The builder's road style for a stage (gen-ir-spec.ps1 -VisualStyle): the look chosen for the IR's surface (its
+    menu category, the longest; look: {kind: look}, core.stage.ROAD_LOOKS), or by its surface (a gravel stage mostly
+    GravelFine: gravel_fine); None: by the menu surface (the builder's own: Monte Carlo's asphalt, Hafren's gravel).
+    One style for the stage until the builder draws each surface with its own material."""
+    from .core.stage import ROAD_LOOKS, road_looks_of
 
     head = ir_head(ir) or {}
     surface = head.get("surface")
-    style = ROAD_LOOKS.get(look, {}).get(surface)
+    looks = road_looks_of(look) if not isinstance(look, dict) else look
+    style = ROAD_LOOKS.get(looks.get(surface, "auto"), {}).get(surface)
     if style:
         return style[0]
     return "gravel_fine" if surface == "Gravel" and head.get("gravel") == "GravelFine" else None
@@ -511,14 +516,15 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
             w = head.get("start_width_m")
             if w is not None and w < start_min_width():  # the game may not start it (#90)
                 row["start_narrow_m"] = w
-        look = "auto"
+        look: dict[str, str] = {}
         if not error:
             try:
                 look = road_look(sid)
             except Exception:  # noqa: BLE001 - no stage file: the default
                 pass
         style = road_style(ir, look) if ir is not None else None
-        row["road_look"], row["road_style"] = look, style
+        # road_look: the look of the IR's surface (Install's column), road_looks: every kind's
+        row["road_look"], row["road_looks"], row["road_style"] = look.get(row.get("surface"), "auto"), look, style
         sky = stage_sky(ir, options.get("country")) if ir is not None else None
         if sky:
             row["sky"] = sky

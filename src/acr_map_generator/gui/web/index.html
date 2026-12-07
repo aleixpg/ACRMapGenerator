@@ -17,7 +17,7 @@
     <span class="link"></span>
     <button data-step="3" class="step" title="Menu images, descriptions and credits (Ctrl+3)"><span class="n">3</span>Menu</button>
     <span class="link"></span>
-    <button data-step="4" class="step" title="Per stage: the road's game material, and the guardrails, ditches and walls the build adds beside it (Ctrl+4)"><span class="n">4</span>Terrain</button>
+    <button data-step="4" class="step" title="Per stage: the road's surfaces and its look in the game, and the guardrails, ditches and walls the build adds beside it (Ctrl+4)"><span class="n">4</span>Terrain</button>
     <span class="link"></span>
     <button data-step="5" class="step" title="The Stage IR of each stage, with its calls and menu: what the builder makes the mod from (Ctrl+5)"><span class="n">5</span>Build</button>
     <span class="link"></span>
@@ -49,7 +49,7 @@
   </div>
   <div class="toolbar" data-step="2" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls (the first time, it builds the Stage IR). Changes are kept in a temporary file until Save (Ctrl+S, with the rest of the project; over the version in use) or Save as… under a name (&lt;stage&gt;.pacenotes.&lt;name&gt;.json beside the stage file); Build puts the saved ones in the Stage IR. Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="3" hidden><span class="muted">Menu: coming later</span></div>
-  <div class="toolbar" data-step="4" hidden><span class="muted">Terrain: the road's material, and the guardrails, ditches and walls beside it. Generate places them by the rules; then drag an end to move one, Add one, right-click to remove; Ctrl+Z undoes.</span></div>
+  <div class="toolbar" data-step="4" hidden><span class="muted">Terrain: the road's surfaces and look, and the guardrails, ditches and walls beside it. Generate places them by the rules; then drag an end to move one, Add one, right-click to remove; Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="6" hidden>
     <button id="install-stage" class="primary" title="Build the selected stage's ACR mod from its Stage IR with the bundled builder and install it in the game (with the other stages installed from this app). The game must be closed" disabled>Install stage</button>
     <button id="install-all" title="Build and install every stage of the project that has a Stage IR and is not installed, or is out of date" disabled>Install all</button>
@@ -133,7 +133,17 @@
       <h3 id="terrain-title">Terrain</h3>
       <div id="terrain-meta"></div>
       <div id="terrain-controls" hidden>
-        <label class="field">Road<select id="terrain-road"></select></label>
+        <h4 class="terrain-sub">Road surfaces</h4>
+        <div id="terrain-surf-source" class="muted small"></div>
+        <ol id="terrain-surf-list" class="list"></ol>
+        <div class="row tight">
+          <button id="terrain-surf-detect" title="Work out the stretches from OSM's surface tags along the route (paved / unpaved), as surface placemarks: a suggestion to check on the aerial imagery and change here">Detect</button>
+          <button id="terrain-surf-add" title="Add a surface change: then click on the road where the new surface starts">Add a change</button>
+        </div>
+        <p class="muted small">Drag a change along the road to move it, right-click it to remove it, pick each stretch's surface in the list. They are the route's surface placemarks (also in 1 · Route): Save keeps them, Build (5) writes them into the stage file.</p>
+        <h4 class="terrain-sub">Road look</h4>
+        <div id="terrain-roads"></div>
+        <h4 class="terrain-sub">Beside the road</h4>
         <div id="terrain-kinds" class="row tight" title="The kinds the build adds (Generate places only these; one turned off stays in the stage file, not built)">
           <label><input type="checkbox" data-kind="guardrails"> Guardrails</label>
           <label><input type="checkbox" data-kind="ditches"> Ditches</label>

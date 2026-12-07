@@ -424,6 +424,11 @@ def test_the_road_look_by_surface_or_chosen(tmp_path):
     assert install.road_style(tarmac, "greece") == "tarmac_greece"  # Elatia's asphalt: the look of its surface
     assert install.road_style(tarmac, "wales") is None  # no Welsh asphalt: the builder's own
     assert install.road_style(hard, "montecarlo") is None
+    # a look per kind: the one of the stage's surface (the longest) is built
+    both = {"Tarmac": "alsace", "Gravel": "wales"}
+    assert install.road_style(tarmac, both) == "tarmac_alsace"
+    assert install.road_style(fine, both) == "gravel_hard"
+    assert install.road_style(fine, {"Tarmac": "alsace"}) == "gravel_fine"  # no gravel look: by its surface
     args = install.spec_args(Path("ir"), "X", {}, None, "gravel_fine", out_dir=tmp_path)
     assert args[args.index("-VisualStyle") + 1] == "gravel_fine"
 
@@ -437,13 +442,19 @@ def test_the_road_look_is_kept_in_the_stage_file(tmp_path, monkeypatch):
     original = '[route]\nsurface = "GravelHard"\n\n[terrain]\nresolution = 1.0\n'
     f.write_text(original, encoding="utf-8")
     monkeypatch.setattr(stage_mod, "stage_file_for", lambda stage_id: f)
-    install.set_road_look("ss1", "greece")
-    assert tomllib.loads(f.read_text(encoding="utf-8"))["install"] == {"road_look": "greece"}
-    assert stage_mod.InstallConfig.model_validate({"road_look": "greece"}).road_look == "greece"
-    install.set_road_look("ss1", "auto")  # the section goes
+    install.set_road_look("ss1", "Gravel", "greece")
+    install.set_road_look("ss1", "Tarmac", "alsace")
+    got = tomllib.loads(f.read_text(encoding="utf-8"))["install"]
+    assert got == {"road_look": {"Tarmac": "alsace", "Gravel": "greece"}}
+    assert stage_mod.InstallConfig.model_validate(got).road_look == {"Tarmac": "alsace", "Gravel": "greece"}
+    install.set_road_look("ss1", "Tarmac", "auto")  # that kind goes, the other stays
+    assert tomllib.loads(f.read_text(encoding="utf-8"))["install"] == {"road_look": {"Gravel": "greece"}}
+    install.set_road_look("ss1", "Gravel", "auto")  # the section goes
     assert f.read_text(encoding="utf-8") == original
     with pytest.raises(ValueError):
-        install.set_road_look("ss1", "sweden")
+        install.set_road_look("ss1", "Gravel", "sweden")
+    with pytest.raises(ValueError):  # a tarmac look for gravel
+        install.set_road_look("ss1", "Gravel", "alsace")
 
 
 def test_a_stage_installed_with_another_road_look_is_out_of_date(builder):

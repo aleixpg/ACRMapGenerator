@@ -918,7 +918,8 @@ class Session:
     # --- road and roadside choices (GUI Terrain step): into the stage file at once, or with it when it is written ---
 
     def looks(self) -> dict[str, dict]:
-        """Per stage: its road material (road_look) and which roadside kinds the build adds (guardrails, ditches, walls),
+        """Per stage: its road's look per surface kind (road_look: {kind: look}) and which roadside kinds the build adds
+        (guardrails, ditches, walls),
         as its stage file has them (stage_mod.read_look) or as chosen before it had one; `file`: it has one;
         `surfaces`: its road's ACR categories as far as the stage file tells ([] without one); `placed`: how many of
         each kind the stage file places ([roadside] runs: {kind: n}), None when the build places them by the rules."""
@@ -970,13 +971,16 @@ class Session:
         gets them written into it now (checked: the file must still load); one without keeps them until write()."""
         st = self.stage(key)
         look = {k: (v if k == "road_look" else bool(v)) for k, v in look.items() if k in stage_mod.LOOK_DEFAULTS}
-        if look.get("road_look", "auto") not in ("auto", *stage_mod.ROAD_LOOKS):
-            raise StageError(f"road_look {look['road_look']!r}: auto or one of {', '.join(stage_mod.ROAD_LOOKS)}")
+        if "road_look" in look:  # {kind: look or "auto"} (or one look for every kind it has): checked here
+            stage_mod.merge_looks({}, look["road_look"])
         if stage_exists(st.stage_id):
             self._write_look(st.stage_id, look)
         else:
             with self._lock:
-                self._looks[st.label] = self._looks.get(st.label, {}) | look
+                kept = self._looks.get(st.label, {})
+                if "road_look" in look:
+                    look["road_look"] = stage_mod.merge_looks(kept.get("road_look", {}), look["road_look"])
+                self._looks[st.label] = kept | look
         return self.looks()[st.label]
 
     @staticmethod

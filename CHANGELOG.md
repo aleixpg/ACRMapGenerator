@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   installed with another sky shows as out of date. A gravel stage that is mostly `GravelFine` (the Greek stages'
   gravel) is drawn with their gravel road (Loutraki's), one that is mostly `GravelHard` with Wales' as before; the
   Road look column of 6 · Install chooses it per stage (Auto, or a look of the game's own stages for its surface, the
-  same value as 4 · Terrain's Road), kept in the stage file's `[install]`. The page also shows the menu's location (name, flag, surface) and each stage's name, length, surface
+  same values as 4 · Terrain's Road look), kept in the stage file's `[install]`. The page also shows the menu's location (name, flag, surface) and each stage's name, length, surface
   and sky, and the selected stage's spec (the file the builder reads); specs in the builder's work folder without a
   built container (left from a build by hand) are left out of the install instead of failing it. A stage already
   installed whose Stage IR is gone (its project moved or deleted) stops Install and Uninstall before the builds, with
@@ -101,11 +101,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   undoes. The build puts them exactly there (a ditch's depth and a wall's height still from the terrain); without
   `runs` it places them by the rules as before. Under them the map, the LiDAR terrain shaded (the cuts, banks and
   drops they go by) or the last build in 3D; Build's panel says what goes beside the road, with a way back to Terrain.
-- The app's new Terrain step (4; Build is now 5, Install 6, Ctrl+1–6): per stage the road's look in the game, among
-  those of its surface (asphalt: Monte Carlo, Alsace light or dark, Greece; gravel: Wales, Elatia, Greece's Loutraki;
+- The app's new Terrain step (4; Build is now 5, Install 6, Ctrl+1–6): per stage the road's look in the game per
+  surface kind it has (asphalt: Monte Carlo, Alsace light or dark, Greece; gravel: Wales, Elatia, Greece's Loutraki;
   snow: Vargåsen, not yet seen in game), and whether the build adds guardrails, ditches and walls. Saved into the stage
-  file at once (`road_look` in `[install]`, the same value as Install's Road look; `[roadside]`), or with it when the
-  stage has none yet; the next build and install use them.
+  file at once (`road_look = { Tarmac = ..., Gravel = ... }` in `[install]`, the same values as Install's Road look;
+  `[roadside]`), or with it when the stage has none yet; the next build and install use them. The builder still
+  draws the whole road with one material, the look of the stage's surface (the longest); each stretch already drives
+  on its own surface.
+- Terrain's Road surfaces: the stretches of the route's surfaces, listed and drawn on the map in their colours. Detect
+  suggests them from OSM's surface tags; then each stretch's surface is picked in the list, a change is dragged along
+  the road, added (Add a change, then a click on the road) or removed (right-click), Ctrl+Z undoes. They are the
+  route's surface placemarks, as Route's (one source): Save keeps them, Build writes them into the stage file.
 
 ### Changed
 

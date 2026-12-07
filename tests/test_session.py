@@ -678,7 +678,7 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
     monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
     s = Session(kml, roads_file=roads)
     assert s.looks()["SS1 Test"] == {
-        "road_look": "auto",
+        "road_look": {},
         "guardrails": False,
         "ditches": False,
         "walls": False,
@@ -687,23 +687,30 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
         "placed": None,
     }
     # no stage file yet: kept, then written with it
-    assert s.set_look("SS1 Test", {"road_look": "alsace_dark", "guardrails": True})["file"] is False
+    assert s.set_look("SS1 Test", {"road_look": {"Tarmac": "alsace_dark"}, "guardrails": True})["file"] is False
+    assert s.set_look("SS1 Test", {"road_look": {"Gravel": "elatia"}})["road_look"] == {
+        "Tarmac": "alsace_dark",
+        "Gravel": "elatia",
+    }
     res = s.write("SS1 Test")
     raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
-    assert raw["install"]["road_look"] == "alsace_dark"
+    assert raw["install"]["road_look"] == {"Tarmac": "alsace_dark", "Gravel": "elatia"}
     assert raw["roadside"] == {"enabled": True, "guardrails": True, "ditches": False, "walls": False}
     # with a stage file: written at once, and a rebuild of the file keeps it
     look = s.set_look("SS1 Test", {"ditches": True, "guardrails": False})
-    assert look["file"] and look["ditches"] and not look["guardrails"] and look["road_look"] == "alsace_dark"
+    assert look["file"] and look["ditches"] and not look["guardrails"]
+    assert look["road_look"] == {"Tarmac": "alsace_dark", "Gravel": "elatia"}
     assert look["surfaces"] == ["Tarmac", "Gravel"]  # D 1, then the track
     res = s.write("SS1 Test")
     raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
     assert raw["roadside"]["ditches"] and not raw["roadside"]["guardrails"]
-    assert raw["install"]["road_look"] == "alsace_dark"
+    assert raw["install"]["road_look"] == {"Tarmac": "alsace_dark", "Gravel": "elatia"}
     with pytest.raises(Exception, match="road_look"):
         s.set_look("SS1 Test", {"road_look": "moon"})
-    # a gravel look is kept too (the build uses the one of the stage's main surface)
-    assert s.set_look("SS1 Test", {"road_look": "elatia"})["road_look"] == "elatia"
+    with pytest.raises(Exception, match="road_look"):
+        s.set_look("SS1 Test", {"road_look": {"Gravel": "alsace"}})
+    # one kind back to auto, the other kept
+    assert s.set_look("SS1 Test", {"road_look": {"Tarmac": "auto"}})["road_look"] == {"Gravel": "elatia"}
 
 
 def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
