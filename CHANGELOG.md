@@ -105,9 +105,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   surface kind it has (asphalt: Monte Carlo, Alsace light or dark, Greece; gravel: Wales, Elatia, Greece's Loutraki;
   snow: Vargåsen, not yet seen in game), and whether the build adds guardrails, ditches and walls. Saved into the stage
   file at once (`road_look = { Tarmac = ..., Gravel = ... }` in `[install]`, the same values as Install's Road look;
-  `[roadside]`), or with it when the stage has none yet; the next build and install use them. The builder still
-  draws the whole road with one material, the look of the stage's surface (the longest); each stretch already drives
-  on its own surface.
+  `[roadside]`), or with it when the stage has none yet; the next build and install use them. Each stretch of the
+  road is drawn with its surface kind's look (a kind left on auto: the builder's own for it) and drives on its own
+  surface.
 - Terrain's Road surfaces: the stretches of the route's surfaces, listed and drawn on the map in their colours. Detect
   suggests them from OSM's surface tags; then each stretch's surface is picked in the list, a change is dragged along
   the road, added (Add a change, then a click on the road) or removed (right-click), Ctrl+Z undoes. They are the

@@ -128,7 +128,7 @@ async function renderRoadside(o) {
   if (!on.length) text = "Nothing: no guardrails, ditches or walls.";
   else if (!r.placed) text = `${list}: placed by the rules when it builds.`;
   else text = `${on.map((d) => `${d.plural}: ${r.placed[kind(d)]}`).join(" · ")}, as placed in Terrain.`;
-  // the road's look per surface kind the stage has (the build draws the whole road with its main surface's for now)
+  // the road's look per surface kind the stage has (each stretch drawn with its kind's)
   const kinds = r.surfaces.length ? r.surfaces : Object.keys(r.road_look || {});
   const lookOf = (k) => (r.road_look && r.road_look[k] ? (res.road_looks[r.road_look[k]] || {})[k] : null);
   const look = kinds.length ? kinds.map((k) => `${kinds.length > 1 ? `${k}: ` : ""}${lookOf(k) ? lookOf(k)[1].split(":")[0] : "the builder's default"}`).join(" · ") : "the builder's default";

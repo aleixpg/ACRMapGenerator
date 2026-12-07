@@ -392,8 +392,8 @@ class InstallConfig(_Strict):
     """[install]: how the builder makes the stage's mod (the app's 6 · Install)."""
 
     # the road's look in the game per surface kind, { Tarmac = "alsace_dark", Gravel = "wales" } (ROAD_LOOKS; a kind
-    # left out: the builder's own); the same values in 4 · Terrain and 6 · Install. Until the builder draws each surface
-    # with its own material, the build uses the look of the stage's surface (its menu category, the longest).
+    # left out: the builder's own); the same values in 4 · Terrain and 6 · Install. The build draws each stretch of the
+    # road with its surface kind's look (install.road_style, road_styles).
     road_look: dict[Category, RoadLook] = {}
 
     @field_validator("road_look", mode="before")

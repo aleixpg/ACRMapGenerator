@@ -218,12 +218,7 @@ terrain.renderRoad = function (look) {
   });
   const note = [];
   if (kinds.length > 1)
-    note.push(
-      el("p", {
-        className: "muted small",
-        textContent: `For now the game draws the whole road with the ${kinds[0].kind.toLowerCase()} look (its longest surface); each stretch already drives on its own surface. Once the builder draws each surface with its own material, every look here is used.`,
-      })
-    );
+    note.push(el("p", { className: "muted small", textContent: "Each stretch is drawn with its surface's look, and drives on its own surface." }));
   $("terrain-roads").replaceChildren(...rows, ...note);
 };
 

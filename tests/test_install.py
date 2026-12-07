@@ -431,6 +431,25 @@ def test_the_road_look_by_surface_or_chosen(tmp_path):
     assert install.road_style(fine, {"Tarmac": "alsace"}) == "gravel_fine"  # no gravel look: by its surface
     args = install.spec_args(Path("ir"), "X", {}, None, "gravel_fine", out_dir=tmp_path)
     assert args[args.index("-VisualStyle") + 1] == "gravel_fine"
+    assert "-VisualStyles" not in args
+
+
+def test_a_mixed_road_gets_each_kinds_look(tmp_path):
+    # a tarmac stage with gravel stretches: the gravel's look besides the stage's (its main kind keeps road_style's)
+    mixed = _ir_of(tmp_path / "mixed", "Tarmac", [("TarmacSmooth", 6000), ("GravelHard", 2000), ("TarmacSmooth", 1000)])
+    assert install.road_styles(mixed, {"Tarmac": "alsace_dark", "Gravel": "elatia"}) == "Gravel=gravel_elatia"
+    assert install.road_styles(mixed) == "Gravel=gravel_hard"  # auto: Hafren's gravel
+    assert install.road_styles(mixed, "greece") == "Gravel=gravel_fine"  # one look for every kind it has
+    fine = _ir_of(tmp_path / "fine", "Tarmac", [("TarmacSmooth", 6000), ("GravelFine", 2000)])
+    assert install.road_styles(fine) == "Gravel=gravel_fine"  # auto, mostly GravelFine: Loutraki's
+    snowy = _ir_of(tmp_path / "snowy", "Gravel", [("GravelHard", 6000), ("SnowSweden", 1000), ("TarmacSmooth", 500)])
+    assert install.road_styles(snowy, {"Snow": "vargasen"}) == "Snow=snow_vargasen,Tarmac=tarmac"
+    one = _ir_of(tmp_path / "one", "Tarmac", [("TarmacSmooth", 7000)])
+    assert install.road_styles(one, {"Gravel": "elatia"}) is None  # one kind: the whole road in road_style's
+    args = install.spec_args(
+        Path("ir"), "X", {}, None, "tarmac_alsace_dark", out_dir=tmp_path, styles="Gravel=gravel_elatia"
+    )
+    assert args[args.index("-VisualStyles") + 1] == "Gravel=gravel_elatia"
 
 
 def test_the_road_look_is_kept_in_the_stage_file(tmp_path, monkeypatch):
