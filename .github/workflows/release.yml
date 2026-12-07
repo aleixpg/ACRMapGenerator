@@ -1,8 +1,8 @@
 name: Release
 
 # The Windows package: when a release is published (a pre-release too), the app is built with PyInstaller
-# (packaging/acrmg.spec), tried, zipped and attached to the release. Run by hand (workflow_dispatch), the zip is
-# kept as the run's artifact instead.
+# (packaging/acrmg.spec) and tried; its installer (NSIS, packaging/acrmg.nsi) and the same folder as a zip are
+# attached to the release. Run by hand (workflow_dispatch), they are kept as the run's artifact instead.
 
 on:
   release:
@@ -42,7 +42,9 @@ jobs:
 
       - name: Licences next to the programs
         shell: bash
-        run: cp LICENSE-MIT LICENSE-APACHE THIRD_PARTY_NOTICES.md README.md dist/ACRMapGenerator/
+        run: |
+          cp LICENSE-MIT LICENSE-APACHE THIRD_PARTY_NOTICES.md README.md dist/ACRMapGenerator/
+          packaging/licence.sh "$VERSION" dist/ACRMapGenerator/LICENSE.txt
 
       - name: Try the package (the command line on the example; no download)
         shell: bash
@@ -60,15 +62,28 @@ jobs:
           Compress-Archive -Path dist/ACRMapGenerator -DestinationPath $zip
           "ZIP=$zip" >> $env:GITHUB_ENV
 
+      - name: Installer (NSIS)
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress; if ($LASTEXITCODE) { exit 1 } }
+          $setup = "ACRMapGenerator-$env:VERSION-windows-x64-setup.exe"
+          $num = if ($env:VERSION -match '^\d+\.\d+\.\d+$') { "$env:VERSION.0" } else { "0.0.0.0" }  # setup.exe's file version
+          & $nsis -V2 "-DVERSION=$env:VERSION" "-DNUMVER=$num" "-DDIST=$pwd\dist\ACRMapGenerator" "-DOUT=$pwd\$setup" packaging\acrmg.nsi
+          if ($LASTEXITCODE) { exit 1 }
+          "SETUP=$setup" >> $env:GITHUB_ENV
+
       - name: Attach to the release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "${{ env.ZIP }}" --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" "${{ env.SETUP }}" "${{ env.ZIP }}" --clobber
 
       - name: Keep as the run's artifact
         if: github.event_name != 'release'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.ZIP }}
-          path: ${{ env.ZIP }}
+          name: ACRMapGenerator-${{ env.VERSION }}-windows-x64
+          path: |
+            ${{ env.SETUP }}
+            ${{ env.ZIP }}
