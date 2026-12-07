@@ -51,6 +51,9 @@ Spec block `"Menu": { "Images": true, "Art": "<DR2 loading tpk>", "ElevationOffs
   - `surface` = Gravel / Tarmac / Snow: the location's SurfaceTypesData (info-box surface %) comes from Wales / Alsace / Livigno, and every
     variant's SurfaceTypes, CarSetupDefaultSurfaceType and TireCompounds from WelesS4HafrenSouth / AlsaceS2Munster / LivignoTestTrack01
     (GravelOnly / TarmacSnow / FullSnow). Matches `config/surface-map.toml` (tarmac: Germany, Spain, Monte Carlo; snow: Sweden).
+    Fork extension (`MenuSurfaces.cs`): an IR stage with several surface kinds (`surface_mix` in its stage.json) gets its own split
+    in the variant's SurfaceTypes and each sector's SurfaceType (the kind of most of the sector), and a new location with such a
+    stage its stages' split by length in SurfaceTypesData, as ACR's own Elatia (Gravel 85, Tarmac 15) and Greece (0.79 / 0.21).
   - `tile` / `logo` reuse a vanilla DT_TracksLocationsBackgrounds / Logos row (only Monte Carlo: Montecarlo / MonteCarlo). Otherwise the
     registry generates them (`MenuLocations.cs`, `menu-locations`) into the **registry container** as `/Game/AcrXs/Locations/<Loc>/T_<Loc>_{Tile,Logo}`
     and appends `AcrXs<Loc>` rows to DT_TracksLocationsBackgrounds / Logos (overridden only then; add-only):
