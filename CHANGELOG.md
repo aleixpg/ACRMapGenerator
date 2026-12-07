@@ -28,15 +28,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   installed whose Stage IR is gone (its project moved or deleted) stops Install and Uninstall before the builds, with
   what to do, instead of failing the install step at the end.
 - The log has a Copy button: the whole log to the clipboard, to paste in an issue.
-- A Windows package: a release (a pre-release too) gets an installer, `ACRMapGenerator-<version>-windows-x64-setup.exe`,
-  and the same as a zip, built by CI (`.github/workflows/release.yml`, `packaging/acrmg.spec`, `packaging/acrmg.nsi`).
-  The installer needs no admin rights: it installs for the current user (`%LOCALAPPDATA%\Programs\ACR Map Generator`,
-  a Start menu shortcut, Uninstall in Windows' apps list; not in Program Files, which it refuses); it shows the licence
-  (MIT OR Apache-2.0), the version, the project's page and contact. A new version replaces the program files and leaves the
-  user's things (projects, settings, the builder's work folder) as they are. In the zip, run `ACRMapGenerator.exe` (the
-  window) or `acr-map-generator.exe` (the command line). No Python or uv needed. It holds the builder and the examples; Install
-  still builds the builder's tools on the PC (.NET SDK, cargo), as from the source tree. Not signed: Windows
-  SmartScreen asks once.
+- A Windows installer: a release (a pre-release too) gets `ACRMapGenerator-<version>-windows-x64-setup.exe`, built by
+  CI (`.github/workflows/release.yml`, `packaging/acrmg.spec`, `packaging/acrmg.nsi`). No Python or uv needed. It needs
+  no admin rights: it installs for the current user (`%LOCALAPPDATA%\Programs\ACR Map Generator`, a Start menu
+  shortcut, Uninstall in Windows' apps list; not in Program Files, which it refuses) and shows the licence (MIT OR
+  Apache-2.0), the version, the project's page and contact. A new version replaces the program files and leaves the
+  user's things (projects, settings, the builder's work folder) as they are. The window is `ACRMapGenerator.exe`, the
+  command line `acr-map-generator.exe` next to it. It holds the builder and the examples; Install still builds the
+  builder's tools on the PC (.NET SDK, cargo), as from the source tree. Not signed: Windows SmartScreen asks once.
 - Settings: the game's folder (also used for the co-driver's voice) and the builder's work folder, which must be on
   the game's drive.
 

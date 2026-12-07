@@ -1,8 +1,8 @@
 name: Release
 
 # The Windows package: when a release is published (a pre-release too), the app is built with PyInstaller
-# (packaging/acrmg.spec) and tried; its installer (NSIS, packaging/acrmg.nsi) and the same folder as a zip are
-# attached to the release. Run by hand (workflow_dispatch), they are kept as the run's artifact instead.
+# (packaging/acrmg.spec) and tried, and its installer (NSIS, packaging/acrmg.nsi) is attached to the release. Run by
+# hand (workflow_dispatch), the installer is kept as the run's artifact instead.
 
 on:
   release:
@@ -55,13 +55,6 @@ jobs:
           ./acr-map-generator.exe status _internal/examples/la_fauge/ss1/ss1.toml
           ./acr-map-generator.exe sources > /dev/null
 
-      - name: Zip
-        shell: pwsh
-        run: |
-          $zip = "ACRMapGenerator-$env:VERSION-windows-x64.zip"
-          Compress-Archive -Path dist/ACRMapGenerator -DestinationPath $zip
-          "ZIP=$zip" >> $env:GITHUB_ENV
-
       - name: Installer (NSIS)
         shell: pwsh
         run: |
@@ -77,13 +70,11 @@ jobs:
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "${{ env.SETUP }}" "${{ env.ZIP }}" --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" "${{ env.SETUP }}" --clobber
 
       - name: Keep as the run's artifact
         if: github.event_name != 'release'
         uses: actions/upload-artifact@v4
         with:
-          name: ACRMapGenerator-${{ env.VERSION }}-windows-x64
-          path: |
-            ${{ env.SETUP }}
-            ${{ env.ZIP }}
+          name: ACRMapGenerator-${{ env.VERSION }}-windows-x64-setup
+          path: ${{ env.SETUP }}
