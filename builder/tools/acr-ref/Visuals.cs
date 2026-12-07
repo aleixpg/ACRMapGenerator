@@ -214,7 +214,7 @@ internal static class Visuals
         string ground = "materials";
         var dr2Rep = new JsonObject();
         // fork extension, IR stages: the road's stretches of another surface kind in that kind's look (--visuals-road-styles)
-        var styledRoads = RoadLooks.Split(ir, opt, ref road, roadTriCodes);
+        var styledRoads = RoadLooks.Split(ir, pl, cfg, opt, ref road, roadTriCodes);
         if (opt.Textured)
         {
             ground = "textured";

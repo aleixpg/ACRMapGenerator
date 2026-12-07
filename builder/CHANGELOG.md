@@ -43,7 +43,18 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`gen-ir-spec.ps1 -VisualStyles "Gravel=gravel_elatia"`, `stage-build --visuals-road-styles`) puts the road's
   triangles of each listed kind (by their physical material: Tarmac, Gravel, Snow) in a section of their own with that
   style's road material, UVs and vertex colour (`RoadLooks.cs`); the rest keep `VisualStyle`'s. Without it the road
-  is one section as before.
+  is one section as before. Where the surface changes the two looks are mixed in round patches over
+  `road_look_blend_m` (30 m, `[textured]` in `config/visuals.toml`; 0 for a straight cut): the new surface starts as
+  scattered circles about `road_look_patch_m` (2.5 m) apart that grow and merge into it, its last gaps round too. The
+  road triangles there are cut into pieces of `road_look_detail_m` (0.4 m), and a piece a patch's edge crosses is cut
+  along it (marching triangles over a metaball field), so the edges are smooth curves rather than a staircase. Only
+  what is drawn: the car drives on each triangle's own surface.
+- The menu's surface split of a stage with several surface kinds (fork extension, IR stages; `MenuSurfaces.cs`, called
+  from `registry`): the variant's `SurfaceTypes` (the stage card) from the Stage IR's `surface_mix` (e.g. Tarmac 66,
+  Gravel 34, as Elatia's Gravel 85, Tarmac 15), each sector's `SurfaceType` from the kind of most of it, and a new
+  location's `SurfaceTypesData` from its stages' split by length. A stage of one kind, or without `surface_mix` (DR2
+  stages), keeps the vanilla surface stage's 100 % as before. The bytes are checked first against Elatia's and Greece's
+  rows; `verify` accepts the split.
 - The menu's surface split of a stage with several surface kinds (fork extension, IR stages; `MenuSurfaces.cs`, called
   from `registry`): the variant's `SurfaceTypes` (the stage card) from the Stage IR's `surface_mix` (e.g. Tarmac 66,
   Gravel 34, as Elatia's Gravel 85, Tarmac 15), each sector's `SurfaceType` from the kind of most of it, and a new
