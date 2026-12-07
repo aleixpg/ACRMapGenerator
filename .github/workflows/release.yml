@@ -1,0 +1,74 @@
+name: Release
+
+# The Windows package: when a release is published (a pre-release too), the app is built with PyInstaller
+# (packaging/acrmg.spec), tried, zipped and attached to the release. Run by hand (workflow_dispatch), the zip is
+# kept as the run's artifact instead.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # gh release upload
+
+jobs:
+  windows:
+    name: Windows package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+
+      - name: Install uv
+        run: pipx install uv
+
+      - name: The tag is the version in pyproject.toml
+        if: github.event_name == 'release'
+        shell: bash
+        run: |
+          v=$(uv run --no-project python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          [ "${GITHUB_REF_NAME#v}" = "$v" ] || { echo "tag $GITHUB_REF_NAME, pyproject.toml $v"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: Version (run by hand)
+        if: github.event_name != 'release'
+        shell: bash
+        run: echo "VERSION=$(git describe --tags --always)" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: uv run --extra gui --with pyinstaller pyinstaller --noconfirm packaging/acrmg.spec
+
+      - name: Licences next to the programs
+        shell: bash
+        run: cp LICENSE-MIT LICENSE-APACHE THIRD_PARTY_NOTICES.md README.md dist/ACRMapGenerator/
+
+      - name: Try the package (the command line on the example; no download)
+        shell: bash
+        run: |
+          cd dist/ACRMapGenerator
+          export ACRMG_HOME="$RUNNER_TEMP/acrmg-home"
+          ./acr-map-generator.exe validate _internal/examples/la_fauge/ss1/ss1.toml
+          ./acr-map-generator.exe status _internal/examples/la_fauge/ss1/ss1.toml
+          ./acr-map-generator.exe sources > /dev/null
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          $zip = "ACRMapGenerator-$env:VERSION-windows-x64.zip"
+          Compress-Archive -Path dist/ACRMapGenerator -DestinationPath $zip
+          "ZIP=$zip" >> $env:GITHUB_ENV
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "${{ env.ZIP }}" --clobber
+
+      - name: Keep as the run's artifact
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ZIP }}
+          path: ${{ env.ZIP }}

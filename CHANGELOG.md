@@ -28,6 +28,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   installed whose Stage IR is gone (its project moved or deleted) stops Install and Uninstall before the builds, with
   what to do, instead of failing the install step at the end.
 - The log has a Copy button: the whole log to the clipboard, to paste in an issue.
+- A Windows package: a release (a pre-release too) gets `ACRMapGenerator-<version>-windows-x64.zip`, built by CI
+  (`.github/workflows/release.yml`, `packaging/acrmg.spec`). Unzip it and run `ACRMapGenerator.exe` (the window) or
+  `acr-map-generator.exe` (the command line): no Python or uv needed. It holds the builder and the examples; Install
+  still builds the builder's tools on the PC (.NET SDK, cargo), as from the source tree. Not signed: Windows
+  SmartScreen asks once.
 - Settings: the game's folder (also used for the co-driver's voice) and the builder's work folder, which must be on
   the game's drive.
 
