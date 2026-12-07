@@ -24,6 +24,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- IR stages' pacenote words reach the game (#88): a corner row says the token's `pre` words before the corner (after
+  the conjunction: "Into Caution Right3") and its `extras` after its modifiers ("Right3 Tightens OverCrest"); a `note`
+  token (words with no corner) is a row of its own words at its span. They are the game's token names
+  (`DT_PacenoteTokens_EA`), written as they are. The stage-build report counts them (`words`, `note_rows`).
 - `config/sky.toml`: an `estonia` section (South Estonia, a July afternoon).
 - The sky of an IR stage is the sun of its own place: `gen-ir-spec.ps1` writes the spec's `Sky` from the IR's
   `coordinates.start_geo` (a local summer afternoon; the time zone is `-SkyTimeZone`, the legal one ACRMG passes,

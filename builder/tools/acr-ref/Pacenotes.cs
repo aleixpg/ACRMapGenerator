@@ -289,7 +289,8 @@ internal static class Pacenotes
     /// gates[].distance scale. When a corner token has both, its row is placed on that span instead of being searched for.
     public sealed record Dr2Token(int Call, int Subcall, double GateDistance, string Kind, string? Direction, string? Severity,
                                   double? DistanceCall, string[] Modifiers, double DistanceM = 0, int Angle = 0, int DelayMs = 0,
-                                  double? CornerStartGate = null, double? CornerEndGate = null, string? Link = null);
+                                  double? CornerStartGate = null, double? CornerEndGate = null, string? Link = null,
+                                  string[]? Pre = null, string[]? Extras = null);
 
     public static List<Dr2Token> LoadTokens(string stageJson)
     {
@@ -301,7 +302,9 @@ internal static class Pacenotes
             t["modifiers"]?.AsArray().Select(m => m!.GetValue<string>()).ToArray() ?? [],
             t["distance_m"]?.GetValue<double>() ?? 0, (int)Math.Round(t["angle"]?.GetValue<double>() ?? 0), t["delay_ms"]?.GetValue<int>() ?? 0,
             t["corner_start_gate"]?.GetValue<double>(), t["corner_end_gate"]?.GetValue<double>(),
-            t["link"]?.GetValue<string>())).ToList();
+            t["link"]?.GetValue<string>(),
+            Words(t["pre"]), Words(t["extras"]))).ToList();
+        static string[] Words(System.Text.Json.Nodes.JsonNode? a) => a?.AsArray().Select(w => w!.GetValue<string>()).ToArray() ?? [];
     }
 
     /// Median min radius (m) per severity on the host stage (pacenote-survey on Hafren South): the yardstick for the
@@ -466,6 +469,7 @@ internal static class Pacenotes
     {
         public double Start, End;
         public List<string> Tokens = new();
+        public string? Corner;        // the corner token (null: a row of words alone, ACRMG's "note")
         public string? Conj;          // forced conjunction (from a DR2 distance call)
         public bool Localised;
         public int Call;              // DR2 call (one recorded phrase): rows of the same call are linked
@@ -557,7 +561,7 @@ internal static class Pacenotes
         double fbAhead = m.Num("layout", "fallback_ahead_m"), fbLen = m.Num("layout", "fallback_length_m");
 
         var placed = new List<Placed>();
-        int localised = 0, fallback = 0, dirAgree = 0, cornerTokens = 0, mappedTokens = 0, droppedAfterFinish = 0;
+        int localised = 0, fallback = 0, dirAgree = 0, cornerTokens = 0, mappedTokens = 0, droppedAfterFinish = 0, words = 0, notes = 0;
         string? pendingConj = null;
         double finishRead = double.NaN;
 
@@ -581,7 +585,10 @@ internal static class Pacenotes
                     if (dir is null || sev is null) { Unmapped($"corner {t.Direction} {t.Severity}"); break; }
                     // the conjunction: a DR2 short distance before it, or the one asked for on the token (ACRMG's "link": into / and)
                     var conjAsked = pendingConj ?? (t.Link is { } lk ? Map("conjunction", lk) : null);
-                    var p = new Placed { Tokens = { sev.Replace("{Dir}", dir) }, Conj = conjAsked, Call = t.Call, Subcall = t.Subcall,
+                    var corner = sev.Replace("{Dir}", dir);
+                    // ACRMG's words: "pre" before the corner (the game's "Into-Caution", "Into-Brake"), "extras" after its modifiers;
+                    // they are the game's own tokens (DT_PacenoteTokens_EA), written as they are
+                    var p = new Placed { Tokens = { }, Corner = corner, Conj = conjAsked, Call = t.Call, Subcall = t.Subcall,
                                          Angle = t.Angle, Read = read, Want = t.Direction == "right" ? 1 : -1,
                                          PrevInSeq = lastSeq, WishBefore = pendingGap };
                     if (t.CornerStartGate is { } csg && t.CornerEndGate is { } ceg)
@@ -590,8 +597,12 @@ internal static class Pacenotes
                         if (b > a) { p.SpanStart = a; p.SpanEnd = b; }
                     }
                     pendingConj = null; pendingGap = null; lastSeq = p;
+                    p.Tokens.AddRange(t.Pre ?? []);
+                    p.Tokens.Add(corner);
                     foreach (var mod in t.Modifiers)
                         if (Map("modifiers", mod) is { } mt) p.Tokens.Add(mt); else Unmapped($"modifier {mod}");
+                    p.Tokens.AddRange(t.Extras ?? []);
+                    words += (t.Pre?.Length ?? 0) + (t.Extras?.Length ?? 0);
                     placed.Add(p);
                     mappedTokens++;
                     break;
@@ -614,6 +625,17 @@ internal static class Pacenotes
                     else Unmapped($"distance {key}");
                     break;
                 }
+                case "note":
+                {
+                    // ACRMG's call without a corner ("caution, jump"; "keep left"): its words alone, at the place the IR gives
+                    var said = (t.Pre ?? []).Concat(t.Extras ?? []).ToList();
+                    if (said.Count == 0 || t.CornerStartGate is not { } nsg || t.CornerEndGate is not { } neg) { Unmapped("note without words or place"); break; }
+                    double a = toSpline(nsg), b = toSpline(neg);
+                    placed.Add(new Placed { Tokens = said, Conj = t.Link is { } nl ? Map("conjunction", nl) : null, Call = t.Call,
+                                            Subcall = t.Subcall, Read = read, SpanStart = a, SpanEnd = Math.Max(b, a + 1) });
+                    words += said.Count; notes++; mappedTokens++;
+                    break;
+                }
                 case "finish":
                     if (Map("finish", "finish") is not null) { finishRead = read; mappedTokens++; trailingWish = pendingGap; pendingGap = null; } else Unmapped("finish");
                     break;
@@ -627,7 +649,8 @@ internal static class Pacenotes
         int fromSpan = 0;
         foreach (var p in placed.Where(p => p.SpanStart is not null))
         {
-            p.Start = p.SpanStart!.Value; p.End = p.SpanEnd!.Value; p.Localised = true; fromSpan++;
+            p.Start = p.SpanStart!.Value; p.End = p.SpanEnd!.Value; p.Localised = true;
+            if (p.Corner is not null) fromSpan++;
         }
         var walk = placed.Where(p => p.SpanStart is null).ToList();
 
@@ -658,7 +681,7 @@ internal static class Pacenotes
         for (int i = 0; i < placed.Count; i++)
         {
             var p = placed[i];
-            if (p.Localised) { localised++; dirAgree++; continue; }
+            if (p.Localised) { if (p.Corner is not null) { localised++; dirAgree++; } continue; }
             double prevEnd = placed.Take(i).Where(q => q.Localised || q.End > 0).Select(q => q.End).DefaultIfEmpty(0).Max();
             double s0 = Math.Max(p.Read + fbAhead, prevEnd);
             p.Start = s0; p.End = s0 + fbLen; fallback++;
@@ -666,7 +689,8 @@ internal static class Pacenotes
         }
         droppedAfterFinish += placed.RemoveAll(p => p.Start >= finishS);
         report["assignment"] = mode;
-        placements?.AddRange(placed.Select(p => new Placement(p.Call, p.Subcall, p.Want, p.Angle, p.Tokens[0], p.Read, p.Start, p.End, p.Localised)));
+        placements?.AddRange(placed.Where(p => p.Corner is not null)
+                                   .Select(p => new Placement(p.Call, p.Subcall, p.Want, p.Angle, p.Corner!, p.Read, p.Start, p.End, p.Localised)));
 
         // tile: overlapping corners are trimmed; straights between corners become DistNN rows
         placed.Sort((a, b) => a.Start.CompareTo(b.Start));
@@ -779,6 +803,8 @@ internal static class Pacenotes
         report["dr2_tokens"] = tokens.Count;
         report["dr2_tokens_mapped"] = mappedTokens;
         report["corner_tokens"] = cornerTokens;
+        report["words"] = words;            // ACRMG's pre / extras words written with their corner or alone
+        report["note_rows"] = notes;        // rows of words alone (ACRMG's calls without a corner)
         report["geometric_corners"] = corners.Count;
         report["corners_localised_on_geometry"] = localised;
         report["corners_fallback_placed"] = fallback;
