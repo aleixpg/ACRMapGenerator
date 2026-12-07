@@ -34,7 +34,9 @@ ZONES_LIGHT = ((15.0, 1), (60.0, 2), (200.0, 4), (float("inf"), 16))
 RIBBON_STEP = 1.0  # m between cross rows in the road band
 VERGE = 1.5  # m of verge on each side of the road
 VERGE_MID = 0.6  # m beyond the road edge: the verge's middle point (ditch bottom, shoulder) unless a profile says
-DITCH_BELOW = -0.1  # a verge profile dz at or below this (m) is a ditch bottom, above it a shoulder
+# a verge profile dz at or below this (m) is a ditch bottom (ditches are 0.05 m or deeper), above it a shoulder
+# (SHOULDER_DZ -0.03 under guardrails)
+DITCH_BELOW = -0.04
 # rows across a profiled verge, beyond the road edge: fractions of the middle point's offset om, then of the rest
 # (om .. VERGE); the outer row at VERGE is the terrain
 VERGE_INNER = (1 / 3, 2 / 3, 1.0)
@@ -141,6 +143,7 @@ def build_tiles(
     zones=ZONES,
     extra_road=None,
     verge_mid: tuple[VergeProfile, VergeProfile] | None = None,
+    verge_look: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> list[Tile]:
     """centre_xy: centreline in the stage frame (X, Y). half_width: road half width per centreline
     vertex (or one value), or (left, right): m from the line to each edge, left and right of travel. Per-centreline-
@@ -156,6 +159,8 @@ def build_tiles(
     verge_mid: (left, right) VergeProfile per centreline vertex (see verge_height): ditches and shoulders
     (export/roadside.py), drawn with VERGE_INNER / VERGE_OUTER rows across the verge. None: the verge is a straight
     blend as before.
+    verge_look: (left, right) per centreline vertex: the verge's own material there (e.g. ditch_concrete along a lined
+    ditch: export/roadside.py Plan.verge_look) or None (verge).
     """
     # Dense centreline for distances
     seg = np.hypot(*np.diff(centre_xy, axis=0).T)
@@ -181,6 +186,10 @@ def build_tiles(
     if verge_mid is not None:
         k_d = np.clip(np.searchsorted(s, t), 0, len(s) - 1)
         mid_d = tuple(VergeProfile(*(np.asarray(a, dtype=float)[k_d] for a in v)) for v in verge_mid)
+    look_d = None  # the verge's own material per dense centreline sample (left, right), nearest vertex
+    if verge_look is not None:
+        k_d = np.clip(np.searchsorted(s, t), 0, len(s) - 1)
+        look_d = tuple(np.asarray(v, dtype=object)[k_d] for v in verge_look)
     if deck:
         cl_rz = np.interp(t, s, np.asarray(road_z, dtype=np.float64))
         cl_cf = np.interp(t, s, np.zeros(len(s)) if crossfall is None else np.asarray(crossfall, dtype=np.float64))
@@ -351,7 +360,14 @@ def build_tiles(
                         np.vstack([mats[f"road_{name}"], tri[k]]) if f"road_{name}" in mats else tri[k]
                     )
                 off &= ex == None  # noqa: E711
-            mats["verge"] = tri[off & (dc < hc + VERGE)]
+            vg = off & (dc < hc + VERGE)
+            if look_d is not None and vg.any():  # a lined ditch's verge: its own material
+                on_left = ((cen[:, :2] - cl[jc]) * cl_left[jc]).sum(axis=1) >= 0
+                lk = np.where(on_left, look_d[0][jc], look_d[1][jc])
+                for name in sorted({x for x in lk[vg] if x is not None}):
+                    mats[name] = tri[vg & (lk == name)]
+                vg &= lk == None  # noqa: E711 (object array)
+            mats["verge"] = tri[vg]
             mats["terrain"] = tri[off & (dc >= hc + VERGE)]
             tiles.append(Tile(ix, iy, pts, _face_normal_sums(pts, tri), mats))
             if verbose:

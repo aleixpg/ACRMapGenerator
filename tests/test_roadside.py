@@ -62,10 +62,14 @@ def test_cut_gets_a_ditch_fill_a_guardrail():
     assert plan.guardrail["right"].mean() > 0.95 and not plan.guardrail["left"].any()
     k = plan.ditch_depth["left"] > 0
     d = plan.ditch_depth["left"][k]
-    assert 0.2 * 0.69 <= d.min() and d.max() <= 0.2 * 1.31 and d.std() > 0.01  # about 0.2 m, wandering by <= 30 %
+    # the cut rises 3.5 m over 2-5 m out: a bigger ditch than the base 0.12 m (x 1.3), wandering by <= 12 %
+    big = 0.12 * 1.3
+    assert big * 0.87 <= d.min() and d.max() <= big * 1.13 and d.std() > 0.002
     om = plan.ditch_om["left"][k]
-    assert VERGE_MID - rs.OM_VARIATION - 1e-9 <= om.min() and om.max() <= VERGE_MID + rs.OM_VARIATION + 1e-9
-    assert om.std() > 0.01  # the bottom wanders too
+    reach = rs.DITCH_OM * np.sqrt(d / rs.DITCH_REF_DEPTH)  # deeper: the bottom further out (gentle sides)
+    assert (np.abs(om - reach) <= rs.OM_VARIATION + 1e-9).all() and om.std() > 0.005  # the bottom wanders too
+    assert (np.arctan(d / om) < np.radians(12)).all()  # a shallow trough: its mean side slope under 12 degrees
+    assert set(plan.ditch_finish["left"][k]) == {"concrete"} and set(plan.ditch_finish["right"]) == {None}
     w = plan.ditch_w["left"][k]  # faded in and out at the ends of the run, whole in between
     assert w[0] < 0.5 and w[-1] < 0.5 and np.allclose(w[10:-10], 1.0)
     left, right = plan.verge_mid()
@@ -74,6 +78,56 @@ def test_cut_gets_a_ditch_fill_a_guardrail():
     # the same stage gives the same result
     again = rs.plan_roadside(Terrain(), cl, hw, cf, RoadsideConfig(enabled=True), seed="t")
     assert np.array_equal(again.ditch_depth["left"], plan.ditch_depth["left"])
+
+
+class LowCut(Terrain):
+    """The left cut rises only 0.7 m within 5 m of the edge (then levels off)."""
+
+    def sample(self, e, n):
+        e, n = np.asarray(e, float), np.asarray(n, float)
+        d = n - OY
+        return np.where(d >= 0, Z0 + np.minimum(np.maximum(0.0, d - HW), 0.7), super().sample(e, n))
+
+
+def test_ditch_size_follows_the_terrain():
+    cl, hw, cf = road()
+    cfg = RoadsideConfig(enabled=True)
+    low = rs.plan_roadside(LowCut(), cl, hw, cf, cfg, seed="t")
+    high = rs.plan_roadside(Terrain(), cl, hw, cf, cfg, seed="t")
+    k = (low.ditch_depth["left"] > 0) & (high.ditch_depth["left"] > 0)
+    assert k.sum() > 100
+    assert (low.ditch_depth["left"][k] < high.ditch_depth["left"][k]).all()  # a lower cut, a smaller ditch
+    assert (low.ditch_om["left"][k] <= high.ditch_om["left"][k] + 1e-9).mean() > 0.9  # ... and narrower
+    # a steep road: more water, a bigger ditch
+    steep = cl.copy()
+    steep[:, 2] += 0.08 * (steep[:, 0] - OX)
+
+    class Tilted(Terrain):
+        def sample(self, e, n):
+            return super().sample(e, n) + 0.08 * (np.asarray(e, float) - OX)
+
+    up = rs.plan_roadside(Tilted(), steep, hw, cf, cfg, seed="t")
+    k = (up.ditch_depth["left"] > 0) & (high.ditch_depth["left"] > 0)
+    assert (up.ditch_depth["left"][k] > high.ditch_depth["left"][k] * 1.05).mean() > 0.9
+
+
+def test_a_placed_ditch_keeps_its_own_depth_and_lining():
+    cl, hw, cf = road()
+    cfg = RoadsideConfig(enabled=True, ditch_finish="gravel")
+    runs = [
+        {"kind": "ditch", "side": "left", "from_m": 20.0, "to_m": 150.0, "depth_m": 0.3, "finish": "concrete"},
+        {"kind": "ditch", "side": "left", "from_m": 200.0, "to_m": 380.0},  # sized by the terrain, the stage's lining
+    ]
+    plan = rs.plan_roadside(Terrain(), cl, hw, cf, cfg, seed="t", runs=runs)
+    a, b = (plan.s >= 20) & (plan.s <= 150), (plan.s >= 200) & (plan.s <= 380)
+    assert np.allclose(plan.ditch_depth["left"][a], 0.3)
+    assert (plan.ditch_om["left"][a] > rs.DITCH_OM).all()  # deeper: wider
+    assert set(plan.ditch_finish["left"][a]) == {"concrete"} and set(plan.ditch_finish["left"][b]) == {"gravel"}
+    assert not np.isclose(plan.ditch_depth["left"][b], 0.3).any()
+    left, right = plan.verge_look()
+    assert set(left[a]) == {"ditch_concrete"} and set(left[b]) == {"ditch_gravel"}
+    assert set(left[~(a | b)]) == {None} and set(right) == {None}
+    assert {r.get("finish") for r in plan.runs if r["kind"] == "ditch"} == {"concrete", "gravel"}
 
 
 def test_kinds_can_be_turned_off():
@@ -263,8 +317,18 @@ def test_mesh_has_the_ditch_and_the_shoulder(dtm):
         verbose=False,
         zones=ZONES_LIGHT,
         verge_mid=(left, right),
+        verge_look=(np.full(n, "ditch_concrete", dtype=object), np.full(n, None, dtype=object)),
     )
     p = np.vstack([t.positions for t in tiles])
+
+    # the lined ditch's verge has its own material, on the left only; the right verge stays verge
+    def centroids(name):
+        c = np.vstack([t.positions[t.materials[name]].mean(axis=1) for t in tiles if name in t.materials])
+        return c[(c[:, 0] > 20) & (c[:, 0] < 180)]  # away from the line's ends
+
+    lined, verge = centroids("ditch_concrete"), centroids("verge")
+    assert len(lined) > 200 and (lined[:, 1] < -HW).all() and (lined[:, 1] > -HW - 1.5).all()
+    assert (verge[:, 1] > HW).all()
     mid = (p[:, 0] > 20) & (p[:, 0] < 180)
     ditch = p[mid & np.isclose(p[:, 1], -(HW + VERGE_MID), atol=0.05)]  # left = north = -Y
     shoulder = p[mid & np.isclose(p[:, 1], HW + VERGE_MID, atol=0.05)]

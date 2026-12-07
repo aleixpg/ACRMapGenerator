@@ -320,6 +320,7 @@ def export_stage_ir(
         zones=ZONES_LIGHT,
         extra_road=extra,
         verge_mid=rs_plan.verge_mid() if rs_plan is not None else None,
+        verge_look=rs_plan.verge_look() if rs_plan is not None else None,
     )
     tree = cKDTree(c3[:, :2])
     verts, prims, offset = [], {}, 0

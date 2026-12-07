@@ -62,7 +62,14 @@ SURFACES: dict[str, SurfaceInfo] = {n: SurfaceInfo(n, cat, call, code) for n, ca
 SURFACE_NAMES: tuple[str, ...] = tuple(SURFACES)
 
 # Collision materials besides the road (export/terrain_mesh.py): IR code and ACR physical material
-OTHER_MESH_MATERIALS = {"verge": ("DB0+", "PM_SurfaceGravelHard"), "terrain": ("GRS+", "PM_SurfaceGrass")}
+# (the lined ditches of export/roadside.py drive as the verge; their own codes let the builder draw them with their
+# lining's texture: [textured] ground_looks in its visuals.toml)
+OTHER_MESH_MATERIALS = {
+    "verge": ("DB0+", "PM_SurfaceGravelHard"),
+    "terrain": ("GRS+", "PM_SurfaceGrass"),
+    "ditch_concrete": ("DitchConcrete", "PM_SurfaceGravelHard"),
+    "ditch_gravel": ("DitchGravel", "PM_SurfaceGravelHard"),
+}
 
 
 def mesh_codes() -> dict[str, str]:

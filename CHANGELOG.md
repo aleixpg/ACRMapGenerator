@@ -84,6 +84,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   that is as fine as the grid asked for. The ground under the trees, not their tops. CC BY 4.0. Its border
   (ES-CT) is Natural Earth's four Catalan provinces joined: scripts/make_borders.py joins the states of a region
   Natural Earth draws as several.
+- Ditches lined with concrete (light grey) or gravel (brownish) in the game, shallower and gentler (about 12 cm,
+  sides of about 15 degrees), their size following the real terrain: bigger along a higher cut and a steeper road,
+  smaller along a low one. In Terrain a ditch clicked on the map or in the list shows its depth (by the terrain, or one of
+  its own, 5-50 cm) and its lining (concrete, gravel or the stage's), each change into the stage file at once
+  (`depth_m`, `finish` on its run; `[roadside] ditch_finish`, concrete by default). The map draws each ditch in its
+  lining's colour.
 - Roadside furniture (prototype, off unless the stage file has `[roadside] enabled = true`): ditches, guardrails and
   retaining walls placed by rules from the terrain model beside the road. A cut gets a ditch carved into the verge,
   a drop or a bridge a steel guardrail on a level shoulder, a steep cut a stone wall; side-road mouths are left open.

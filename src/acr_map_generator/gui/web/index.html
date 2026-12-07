@@ -156,7 +156,19 @@
         <div id="terrain-add" class="row tight" title="Add one: then click where it starts, on its side of the road, and where it ends">
           Add <button data-add="guardrail">Guardrail</button><button data-add="ditch">Ditch</button><button data-add="wall">Wall</button>
         </div>
-        <p class="muted small">Drag an end along the road to move it, right-click one to remove it, Ctrl+Z undoes. Every change goes into the stage file at once; Build (5) uses them.</p>
+        <p class="muted small">Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Every change goes into the stage file at once; Build (5) uses them.</p>
+        <div id="terrain-ditch" hidden>
+          <h4 class="terrain-sub" id="terrain-ditch-title">Ditch</h4>
+          <div class="row tight">
+            <label title="Sized by the terrain: deeper and wider where the cut beside it rises higher or the road is steeper"><input type="checkbox" id="terrain-ditch-auto"> Depth by the terrain</label>
+          </div>
+          <div class="row tight" title="Its depth below the road's edge (the deeper, the wider; it fades in and out at its ends)">
+            Depth <input type="range" id="terrain-ditch-depth" min="5" max="50" step="1"> <span id="terrain-ditch-depth-v"></span>
+          </div>
+          <div class="row tight" title="What it is lined with in the game (the car drives on it as on the verge)">
+            Lining <select id="terrain-ditch-finish"></select>
+          </div>
+        </div>
         <ol id="terrain-list" class="list"></ol>
       </div>
     </section>

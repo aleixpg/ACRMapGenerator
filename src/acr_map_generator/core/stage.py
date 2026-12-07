@@ -314,6 +314,10 @@ class RoadsideRun(_Strict):
     side: Literal["left", "right"]
     start: tuple[float, float]
     end: tuple[float, float]
+    # ditches only (set in the app's Terrain step): m below the road edge (None: sized by the terrain there, about
+    # [roadside] ditch_depth_m) and lining (None: [roadside] ditch_finish)
+    depth_m: float | None = Field(default=None, ge=0.05, le=1.0)
+    finish: Literal["concrete", "gravel"] | None = None
 
 
 class RoadsideConfig(_Strict):
@@ -327,7 +331,9 @@ class RoadsideConfig(_Strict):
     ditches: bool = True  # on the cut side (the ground rises beside the road)
     guardrails: bool = True  # where the ground drops beside the road, and on bridges
     walls: bool = True  # retaining walls at the foot of steep cuts
-    ditch_depth_m: float = Field(default=0.2, ge=0.15, le=1.0)  # below the road edge (about: it wanders +-30 %)
+    # below the road edge, about: bigger where the cut beside the road is higher or the road steeper, wandering a little
+    ditch_depth_m: float = Field(default=0.12, ge=0.05, le=1.0)
+    ditch_finish: Literal["concrete", "gravel"] = "concrete"  # the ditches' lining (a run can choose its own)
     guardrail_drop_m: float = Field(default=2.0, gt=0)  # how far the ground must fall within 6 m of the edge
     wall_min_slope_deg: float = Field(default=50.0, gt=0, lt=90)  # cut slope next to the road that gets a wall
     runs: list[RoadsideRun] | None = None  # placed (Terrain: Generate, then edited); None: the rules at build
@@ -846,7 +852,9 @@ def roadside_block(rs: dict) -> str:
         block += "runs = [\n" if runs else "runs = []\n"
         for r in runs:
             ends = ", ".join(f"{k} = [{r[k][0]:.7f}, {r[k][1]:.7f}]" for k in ("start", "end"))
-            block += f'  {{ kind = "{r["kind"]}", side = "{r["side"]}", {ends} }},\n'
+            # a ditch's own depth and lining, when set
+            extra = "".join(f", {k} = {lit(r[k])}" for k in ("depth_m", "finish") if r.get(k) is not None)
+            block += f'  {{ kind = "{r["kind"]}", side = "{r["side"]}", {ends}{extra} }},\n'
         block += "]\n" if runs else ""
     return block + "\n"
 

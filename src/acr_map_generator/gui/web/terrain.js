@@ -7,7 +7,8 @@
 // - Beside the road: Generate places them by the rules on the LiDAR terrain (export/roadside.py) and writes where they
 //   go into the stage file ([roadside] runs); on the map they are then moved (drag an end along the road), added (a
 //   kind's Add, then two clicks along the road, on its side) or removed (right-click), each change into the stage file
-//   at once. The build uses them as they are.
+//   at once. The build uses them as they are. A ditch clicked (list or map) shows its depth (by the terrain, or its
+//   own) and lining (concrete or gravel), each change into the stage file at once too.
 // Ctrl+Z undoes either. Uses app.js's globals (map, state, api, el, ...).
 "use strict";
 
@@ -16,6 +17,8 @@ const ROADSIDE = {
   ditch: { name: "Ditch", plural: "Ditches", color: "#29b6f6", casing: "#01579b", key: "ditches" },
   wall: { name: "Wall", plural: "Walls", color: "#bcaaa4", casing: "#4e342e", key: "walls" },
 };
+// a ditch's lining: its colour on the map (the ditch's blue casing kept)
+const DITCH_FINISH = { concrete: { name: "Concrete", color: "#b0bec5" }, gravel: { name: "Gravel", color: "#a1887f" } };
 
 const terrain = {
   layer: L.layerGroup(),
@@ -30,6 +33,7 @@ const terrain = {
   cutting: false, // Add a change: the next click on the road starts a new surface
   show: "", // under the roadside: "" the map, "terrain" the LiDAR terrain shaded, "3d" the last build in 3D
   on3d: false, // the 3D view is up (this step's)
+  picked: null, // the ditch whose depth and lining show (its index in the stage file's runs)
 };
 
 terrain.enter = function () {
@@ -132,6 +136,7 @@ terrain.none = function (keepView = true) {
 
 terrain.select = async function (o, keepView = false) {
   terrain.cancelAdd(true);
+  terrain.picked = null;
   state.stage = o;
   markSelected();
   $("terrain-title").textContent = shown(o);
@@ -191,6 +196,7 @@ terrain.render = function (fit = false) {
   for (const b of document.querySelectorAll("#terrain-add button")) b.disabled = !built || terrain.show === "3d";
   $("terrain-rules").hidden = !(v && v.runs);
   terrain.renderList();
+  terrain.renderDitch();
   terrain.draw();
   if (fit) {
     const pts = built ? v.line.lat.map((la, i) => [la, v.line.lon[i]]) : (o.trace || []).map(ll);
@@ -494,15 +500,19 @@ terrain.renderList = function () {
     };
     const li = el(
       "li",
-      { title: "Show it on the map", className: v.kinds[r.kind] ? "" : "off" },
-      el("span", { className: "swatch", style: `background:${kind.color};border-color:${kind.casing}` }),
+      {
+        title: r.kind === "ditch" ? "Show it on the map, and its depth and lining" : "Show it on the map",
+        className: (v.kinds[r.kind] ? "" : "off") + (terrain.picked === r.i ? " sel" : ""),
+      },
+      el("span", { className: "swatch", style: `background:${terrain.colour(r)};border-color:${kind.casing}` }),
       el("span", { className: "km", textContent: km(r.from_m / 1000) }),
-      el("span", { textContent: `${kind.name}, ${r.side} · ${Math.round(r.to_m - r.from_m)} m` }),
+      el("span", { textContent: `${kind.name}, ${r.side} · ${Math.round(r.to_m - r.from_m)} m${terrain.ditchText(r)}` }),
       del
     );
     li.onclick = () => {
       const pts = terrain.offsetLine(r.kind, r.side, r.from_m, r.to_m);
       if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 18 });
+      if (r.kind === "ditch") terrain.pick(r.i);
     };
     list.append(li);
   }
@@ -574,12 +584,14 @@ terrain.draw = function () {
     const pts = terrain.offsetLine(r.kind, r.side, r.from_m, r.to_m);
     const style = { opacity: on ? 1 : 0.45, dashArray: on ? null : "4 6" };
     L.polyline(pts, { color: kind.casing, weight: 7, ...style, interactive: false }).addTo(terrain.layer);
-    const pl = L.polyline(pts, { color: kind.color, weight: 4, ...style })
+    const picked = terrain.picked === r.i;
+    const pl = L.polyline(pts, { color: terrain.colour(r), weight: picked ? 6 : 4, ...style })
       .bindTooltip(
-        `${kind.name}, ${r.side} · ${km(r.from_m / 1000)} – ${km(r.to_m / 1000)} (${Math.round(r.to_m - r.from_m)} m)${on ? "" : " · off: not built"}<br><span class="muted">drag an end to move it · right-click to remove it</span>`,
+        `${kind.name}, ${r.side} · ${km(r.from_m / 1000)} – ${km(r.to_m / 1000)} (${Math.round(r.to_m - r.from_m)} m)${terrain.ditchText(r)}${on ? "" : " · off: not built"}<br><span class="muted">${r.kind === "ditch" ? "click to set its depth and lining · " : ""}drag an end to move it · right-click to remove it</span>`,
         { sticky: true }
       )
       .addTo(terrain.layer);
+    if (r.kind === "ditch") pl.on("click", () => terrain.pick(r.i));
     pl.on("contextmenu", (e) => {
       L.DomEvent.preventDefault(e.originalEvent);
       terrain.remove(r.i);
@@ -608,7 +620,15 @@ terrain.draw = function () {
 };
 
 // --- edits: each one written into the stage file at once (set_roadside_runs), the runs before kept for Ctrl+Z ---
-terrain.runs = () => (terrain.view.runs || []).map((r) => ({ kind: r.kind, side: r.side, start: r.start, end: r.end }));
+terrain.runs = () =>
+  (terrain.view.runs || []).map((r) => ({
+    kind: r.kind,
+    side: r.side,
+    start: r.start,
+    end: r.end,
+    ...(r.depth_m != null ? { depth_m: r.depth_m } : {}), // a ditch's own depth and lining
+    ...(r.finish ? { finish: r.finish } : {}),
+  }));
 terrain.save = async function (runs, what, before = terrain.view && terrain.view.runs ? terrain.runs() : null) {
   const o = state.stage;
   try {
@@ -631,6 +651,7 @@ terrain.change = function (fn, what) {
 terrain.remove = function (i) {
   const r = terrain.view.runs[i];
   if (!confirm(`Remove this ${ROADSIDE[r.kind].name.toLowerCase()} (${r.side}, ${Math.round(r.to_m - r.from_m)} m)?`)) return;
+  terrain.picked = null; // the indices after it move
   terrain.change((runs) => runs.splice(i, 1), `${ROADSIDE[r.kind].name} removed`);
 };
 terrain.undoLast = async function () {
@@ -659,6 +680,7 @@ terrain.generate = async function () {
     (terrain.undo[o.label] = terrain.undo[o.label] || []).push({ runs: before });
     if (state.stage !== o) return;
     terrain.view = nv;
+    terrain.picked = null;
     terrain.render();
     setStatus(`${shown(o)}: ${nv.runs.length} placed by the rules · saved in its stage file; Build (5) uses them`);
   } catch (e) {
@@ -738,3 +760,63 @@ for (const b of document.querySelectorAll("#terrain-kinds input")) b.onchange = 
 $("terrain-generate").onclick = () => terrain.generate();
 $("terrain-rules").onclick = () => terrain.useRules();
 for (const b of document.querySelectorAll("#terrain-add button")) b.onclick = () => terrain.startAdd(b.dataset.add);
+
+// --- a ditch's depth and lining (the run clicked) ---
+terrain.finishOf = (r) => r.finish || (terrain.view && terrain.view.ditch ? terrain.view.ditch.finish : "concrete");
+terrain.colour = (r) => (r.kind === "ditch" ? (DITCH_FINISH[terrain.finishOf(r)] || DITCH_FINISH.concrete).color : ROADSIDE[r.kind].color);
+terrain.ditchText = function (r) {
+  if (r.kind !== "ditch") return "";
+  const f = DITCH_FINISH[terrain.finishOf(r)];
+  return ` · ${f ? f.name.toLowerCase() : terrain.finishOf(r)} · ${r.depth_m != null ? `${Math.round(r.depth_m * 100)} cm` : "depth by the terrain"}`;
+};
+terrain.pick = function (i) {
+  terrain.picked = i;
+  terrain.renderList();
+  terrain.renderDitch();
+  terrain.draw();
+};
+terrain.renderDitch = function () {
+  const v = terrain.view;
+  const r = v && v.runs && terrain.picked !== null ? v.runs[terrain.picked] : null;
+  const box = $("terrain-ditch");
+  if (!r || r.kind !== "ditch") {
+    terrain.picked = null;
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const about = v.ditch ? v.ditch.depth_m : 0.12;
+  $("terrain-ditch-title").textContent = `Ditch, ${r.side} · ${km(r.from_m / 1000)} · ${Math.round(r.to_m - r.from_m)} m`;
+  const auto = r.depth_m == null;
+  $("terrain-ditch-auto").checked = auto;
+  const depth = $("terrain-ditch-depth");
+  depth.value = Math.round((auto ? about : r.depth_m) * 100);
+  depth.disabled = auto;
+  $("terrain-ditch-depth-v").textContent = auto ? `about ${Math.round(about * 100)} cm, more along higher cuts` : `${depth.value} cm`;
+  const sel = $("terrain-ditch-finish");
+  const def = DITCH_FINISH[v.ditch ? v.ditch.finish : "concrete"];
+  sel.replaceChildren(
+    el("option", { value: "", textContent: `The stage's (${def ? def.name.toLowerCase() : "concrete"})` }),
+    ...Object.entries(DITCH_FINISH).map(([k, f]) => el("option", { value: k, textContent: f.name }))
+  );
+  sel.value = r.finish || "";
+};
+terrain.setDitch = function (patch, what) {
+  const i = terrain.picked;
+  if (i === null) return;
+  terrain.change((runs) => {
+    const r = runs[i];
+    for (const [k, val] of Object.entries(patch)) {
+      if (val === null || val === "") delete r[k];
+      else r[k] = val;
+    }
+  }, what);
+};
+$("terrain-ditch-auto").onchange = (e) => {
+  const about = terrain.view && terrain.view.ditch ? terrain.view.ditch.depth_m : 0.12;
+  terrain.setDitch({ depth_m: e.target.checked ? null : Math.round(about * 100) / 100 }, e.target.checked ? "Ditch sized by the terrain" : "Ditch depth set");
+};
+$("terrain-ditch-depth").oninput = (e) => ($("terrain-ditch-depth-v").textContent = `${e.target.value} cm`);
+$("terrain-ditch-depth").onchange = (e) => terrain.setDitch({ depth_m: Number(e.target.value) / 100 }, `Ditch ${e.target.value} cm deep`);
+$("terrain-ditch-finish").onchange = (e) =>
+  terrain.setDitch({ finish: e.target.value || null }, `Ditch lining: ${e.target.value ? DITCH_FINISH[e.target.value].name.toLowerCase() : "the stage's"}`);

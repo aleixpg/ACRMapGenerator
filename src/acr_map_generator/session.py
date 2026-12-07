@@ -1021,10 +1021,12 @@ class Session:
         return self.roadside_view(key)
 
     def set_roadside_runs(self, key: str, runs: list[dict] | None) -> dict:
-        """The stage's placed runs as edited on the map ({kind, side, start: [lon, lat], end: [lon, lat]}; None: back
-        to the rules at build), written into the stage file at once; the view after."""
+        """The stage's placed runs as edited on the map ({kind, side, start: [lon, lat], end: [lon, lat]}, a ditch's
+        depth_m and finish when set; None: back to the rules at build), written into the stage file at once; the view
+        after."""
         st = self._roadside_stage(key)
-        clean = None if runs is None else [{k: r[k] for k in ("kind", "side", "start", "end")} for r in runs]
+        keys = ("kind", "side", "start", "end", "depth_m", "finish")
+        clean = None if runs is None else [{k: r[k] for k in keys if r.get(k) is not None} for r in runs]
         self._edit_stage_file(st.name, lambda text: stage_mod.set_roadside_runs(text, clean))
         return self.roadside_view(key)
 

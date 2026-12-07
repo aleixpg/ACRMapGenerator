@@ -265,10 +265,30 @@ def test_roadside_runs_in_the_stage_file():
     runs = [
         {"kind": "guardrail", "side": "left", "start": [1.25, 41.19], "end": [1.26, 41.18]},
         {"kind": "ditch", "side": "right", "start": [1.25, 41.19], "end": [1.251, 41.189]},
+        {
+            "kind": "ditch",
+            "side": "left",
+            "start": [1.25, 41.19],
+            "end": [1.251, 41.189],
+            "depth_m": 0.25,
+            "finish": "gravel",
+        },
     ]
     text = set_roadside_runs(VALID, runs)
     rs = parse_stage(text).roadside
-    assert rs.enabled and [r.kind for r in rs.runs] == ["guardrail", "ditch"] and rs.runs[0].end == (1.26, 41.18)
+    assert (
+        rs.enabled and [r.kind for r in rs.runs] == ["guardrail", "ditch", "ditch"] and rs.runs[0].end == (1.26, 41.18)
+    )
+    # a ditch's own depth and lining, written only when set; the stage's lining by default concrete
+    assert (rs.runs[1].depth_m, rs.runs[1].finish) == (None, None) and (rs.runs[2].depth_m, rs.runs[2].finish) == (
+        0.25,
+        "gravel",
+    )
+    assert 'depth_m = 0.25, finish = "gravel" }' in text and text.count("depth_m") == 1
+    assert rs.ditch_finish == "concrete" and rs.ditch_depth_m == 0.12
+    runs = runs[:2]
+    text = set_roadside_runs(VALID, runs)
+    rs = parse_stage(text).roadside
     # the kinds changed: the runs stay
     text = set_look(text, {"ditches": False})
     rs = parse_stage(text).roadside

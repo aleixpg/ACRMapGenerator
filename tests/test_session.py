@@ -733,6 +733,21 @@ def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
     s.write("SS1 Test")  # the stage file written again from the route: the runs stay
     raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
     assert len(raw["roadside"]["runs"]) == 1
+    # a ditch's own depth and lining (the app's ditch panel) go into the stage file; unset ones are not written
+    ditch = {
+        "kind": "ditch",
+        "side": "right",
+        "start": run["start"],
+        "end": run["end"],
+        "depth_m": 0.2,
+        "finish": "gravel",
+    }
+    s.set_roadside_runs("SS1 Test", [run | {"depth_m": None, "finish": None}, ditch])
+    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    assert raw["roadside"]["runs"] == [
+        {"kind": "wall", "side": "left", "start": run["start"], "end": run["end"]},
+        ditch,
+    ]
     s.set_roadside_runs("SS1 Test", None)
     assert "runs" not in tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["roadside"]
 

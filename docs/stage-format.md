@@ -337,17 +337,21 @@ There, Generate places them by the rules once (the kinds ticked) and writes wher
 they are then moved (an end dragged along the road), added or removed, each change written at once. With `runs` the
 build puts them exactly there (a kind turned off is kept but not built; `runs = []`: none); without it the build
 places them by the rules itself. A run whose end is now more than 30 m from the road (the line moved a lot) is left
-out with a warning.
+out with a warning. A ditch clicked on the map or in the list shows its depth (by the terrain, or its own) and its
+lining (concrete or gravel, or the stage's), written into its run at once.
 
 ```toml
 [roadside]
 enabled = true
 # ditches = true, guardrails = true, walls = true    # turn one kind off
-# ditch_depth_m = 0.2         # about this deep below the road edge (0.15-1; wanders ±30 % along the road)
+# ditch_depth_m = 0.12        # about this deep below the road edge (0.05-1): more along higher cuts and steeper road
+# ditch_finish = "concrete"   # what the ditches are lined with in the game: concrete or gravel
 # guardrail_drop_m = 2.0      # the ground falls at least this much within 6 m of the edge
 # wall_min_slope_deg = 50     # a cut at least this steep (and 1.2 m high) gets a wall
 runs = [  # where they go (Terrain: Generate, then edited): side of the line's direction, ends (lon, lat) on the road
   { kind = "guardrail", side = "right", start = [1.2609341, 41.1861322], end = [1.2608171, 41.1858451] },
+  # a ditch can set its own depth (m below the road edge, 0.05-1) and lining; without them, by the terrain and the stage's
+  { kind = "ditch", side = "left", start = [1.2610311, 41.1871776], end = [1.2609854, 41.1863058], depth_m = 0.2, finish = "gravel" },
 ]
 ```
 
@@ -355,12 +359,14 @@ Sampled every 2 m on both sides, 0.5 to 8 m beyond the edge:
 
 | Kind | Where | Built as |
 |---|---|---|
-| ditch | the ground rises beside the road (a cut) | a shallow rounded trough carved into the verge of the terrain mesh: it leaves the edge on a gentle curve, its bottom about 0.6 m out (0.45-0.75) and its depth wandering along the road; it fades in and out over 6 m at the ends |
+| ditch | the ground rises beside the road (a cut) | a shallow rounded trough carved into the verge of the terrain mesh (sides of about 15 degrees): it leaves the edge on a gentle curve. Its size follows the terrain: about `ditch_depth_m` deep, up to 1.3 times that where the cut beside it rises 3.5 m or more, down to 0.8 where it rises 0.5 m, up to 1.15 times along a road steeper than 10 %, evened out over 20 m and wandering ±12 %; the deeper, the further out its bottom (0.75 m at 12 cm, 0.5-1 m). It fades in and out over 6 m at the ends. Lined with concrete or gravel: its verge is drawn with that texture (the car drives on it as on the verge) |
 | guardrail | the ground falls away (a fill or a drop), and on bridges | steel W-beam pieces (posts every 2 m) 0.6 m beyond the edge, on a level shoulder that fades out over 6 m beyond them; the last 8 m at each end slope down into the ground; box colliders. In game: the game's own guardrail mesh and material |
 | wall | a steep cut | stone wall pieces 1.5 m beyond the edge, at the foot of the slope, their top one even line (evened out over 12 m), at least 60 cm above the road; box colliders |
 
 By the rules, side-road mouths are left open and short runs are dropped. Placed runs keep the shapes: a ditch's
-depth and a wall's height still come from the terrain where they are. The pieces go in the IR's `objects`
+depth (unless the run sets its own) and a wall's height still come from the terrain where they are. A lined ditch's
+verge triangles have their own surface codes in `collision.glb` (`DitchConcrete`, `DitchGravel`; physical material
+`PM_SurfaceGravelHard`, as the verge's) so that the builder draws them with the lining's texture. The pieces go in the IR's `objects`
 ([stage-ir.md](stage-ir.md)); `roadside.geojson` next to the IR shows the runs and pieces for checking. Known
 limits: in towns the rules can mistake a pavement edge for a wall and a street for a cut; tracks that are not in
 `[junctions]` or OSM are not left open.

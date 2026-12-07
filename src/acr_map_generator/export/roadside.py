@@ -4,10 +4,13 @@ Plausible, not surveyed. No open data maps ditches or guardrails (docs/data-sour
 terrain model across the road at every centreline sample (2 m), on each side, from the road edge outward:
 
 - **ditch** (cuneta) on the cut side: the ground 2-5 m beyond the edge stands CUT_RISE m or more above the edge. The
-  verge becomes a rounded trough (export/terrain_mesh.py VergeProfile: cosine curves from the edge down to the bottom
-  and up to the terrain), its depth (about ditch_depth_m) and the bottom's offset from the edge (about VERGE_MID)
-  wandering along the road, faded in and out over DITCH_TAPER m at the ends of a run (a deeper ditch already in the
-  terrain stays). Physics and look come from the ground mesh itself.
+  verge becomes a shallow rounded trough (export/terrain_mesh.py VergeProfile: cosine curves from the edge down to the
+  bottom and up to the terrain), faded in and out over DITCH_TAPER m at the ends of a run (a deeper ditch already in
+  the terrain stays). Its size follows the real terrain: about ditch_depth_m deep, more where the cut beside it rises
+  higher or the road is steeper (more water to carry: DITCH_SIZE_*), wandering a little, its bottom further out the
+  deeper it is (DITCH_OM). A placed run can set its own depth. The ditch is lined (ditch_finish, or the run's own
+  finish: concrete or gravel): its verge triangles get their own ground material (verge_look), which the builder
+  draws with that texture. Physics stays the verge's.
 - **guardrail** where the ground falls guardrail_drop_m or more within DROP_REACH m of the edge, and over bridges
   (both sides). The verge there becomes a level shoulder (fading out over SHOULDER_TAPER m beyond the run), and a
   W-beam on posts stands GUARD_OFFSET m beyond the edge. At both ends the beam slopes down into the ground over
@@ -64,8 +67,16 @@ WALL_FOOT_SMOOTH = 9  # points (FINE apart) of running median on a wall's foot h
 GUARD_BRIDGE_EXTEND = 6.0  # m of guardrail beyond each end of a bridge
 GUARD_END_EXTEND = 4.0  # m a guardrail run is lengthened at each end (its approach)
 JUNCTION_GAP = 8.0  # m: nothing within this of a side road (measured from its points beyond the road edge)
-DEPTH_VARIATION = 0.3  # ditch depth +-30 %, wandering over ~20 m and ~7 m
-OM_VARIATION = 0.15  # m the ditch bottom wanders around VERGE_MID (steeper or gentler sides)
+DEPTH_VARIATION = 0.12  # ditch depth +-12 %, wandering over ~20 m and ~7 m
+OM_VARIATION = 0.08  # m the ditch bottom wanders around its offset (steeper or gentler sides)
+DITCH_OM = 0.75  # m beyond the edge: the bottom of a ditch DITCH_REF_DEPTH deep (gentle sides: about 15 degrees)
+DITCH_REF_DEPTH = 0.12  # m; a deeper ditch has its bottom further out (by the square root of the depth ratio) ...
+DITCH_OM_RANGE = (0.5, 1.0)  # m ... within this, leaving the outer side at least 0.5 m to climb to the terrain
+# (m the ground 2-5 m beyond the edge stands above it, size factor): a higher cut sheds more water into the ditch
+DITCH_SIZE_CUT = ((0.5, 1.5, 3.5), (0.8, 1.0, 1.3))
+DITCH_SIZE_GRADE = ((0.02, 0.10), (1.0, 1.15))  # (road grade, factor): water runs faster down a steep road
+DITCH_SIZE_SMOOTH = 20.0  # m along the road over which the size is evened out
+DITCH_FINISHES = ("concrete", "gravel")  # linings; the terrain mesh material of a lined ditch is ditch_<finish>
 NOISE_KNOTS = ((20.0, 0.6), (7.0, 0.4))  # (m between random knots, weight): the wandering
 DITCH_TAPER = 6.0  # m over which a ditch fades in and out at the ends of its run
 SHOULDER_TAPER = 6.0  # m beyond a guardrail run over which its level shoulder fades out
@@ -108,7 +119,17 @@ class Plan:
     guardrail: dict[str, np.ndarray]  # bool
     wall_height: dict[str, np.ndarray]  # m above the foot, 0 = no wall
     excluded: dict[str, np.ndarray]  # bool: side road mouths
-    runs: list[dict] = field(default_factory=list)  # {kind, side, from_m, to_m}
+    runs: list[dict] = field(default_factory=list)  # {kind, side, from_m, to_m}, a ditch's {finish} too
+    ditch_finish: dict[str, np.ndarray] = field(default_factory=dict)  # lining per sample (object), None = no ditch
+
+    def verge_look(self) -> tuple[np.ndarray, np.ndarray]:
+        """(left, right) terrain mesh material per sample for terrain_mesh's verge: ditch_<finish> along a lined ditch,
+        None elsewhere (the plain verge)."""
+        out = []
+        for side in ("left", "right"):
+            f = self.ditch_finish.get(side, np.full(len(self.s), None, dtype=object))
+            out.append(np.array([None if x is None else f"ditch_{x}" for x in f], dtype=object))
+        return out[0], out[1]
 
     def verge_mid(self) -> tuple[VergeProfile, VergeProfile]:
         """(left, right) verge profile per sample for terrain_mesh: the ditches (rounded, wandering, faded at the ends
@@ -220,22 +241,32 @@ def plan_roadside(
     side_roads: list[np.ndarray] = (),  # side road lines (E, N)
     seed: str = "",
     runs: list[dict] | None = None,  # placed runs {kind, side, from_m, to_m}: where they go instead of the rules
+    # (a ditch's depth_m and finish, when set: its own depth and lining)
 ) -> Plan:
     """Where the ditches, guardrails and walls go along the road and how they are shaped. By the rules, or where
     `runs` puts them (placed once by the rules and edited since: core.stage.RoadsideRun); either way the ditches'
-    depth, the walls' height and the guardrails' shoulder come from the terrain there, and only the kinds turned on
-    in cfg are placed."""
+    size (unless a run sets its depth), the walls' height and the guardrails' shoulder come from the terrain there,
+    and only the kinds turned on in cfg are placed."""
     n = len(cl)
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
     hws = _half_widths(hw)
 
-    def given(kind: str, side: str) -> np.ndarray:
-        m = np.zeros(n, dtype=bool)
+    def given(kind: str, side: str, key: str | None = None):
+        """Where the runs of a kind lie on a side (bool per sample); with key, also that key's value per sample
+        (object, None where a run leaves it unset; a later run wins where runs overlap)."""
+        m, v = np.zeros(n, dtype=bool), np.full(n, None, dtype=object)
         for r in runs or ():
             if r["kind"] == kind and r["side"] == side:
                 a, b = sorted((r["from_m"], r["to_m"]))
-                m |= (s >= a - 1e-6) & (s <= b + 1e-6)
-        return m
+                k = (s >= a - 1e-6) & (s <= b + 1e-6)
+                m |= k
+                if key is not None:
+                    v[k] = r.get(key)
+        return m if key is None else (m, v)
+
+    # the road's grade, evened out along the road: a ditch beside a steep road carries more water
+    win = max(3, int(round(DITCH_SIZE_SMOOTH / STEP)) | 1)
+    grade = uniform_filter1d(np.abs(np.gradient(cl[:, 2], s)) if n > 1 else np.zeros(n), win, mode="nearest")
 
     left = _left(cl[:, :2])
     bridge = np.zeros(n, dtype=bool)
@@ -261,7 +292,7 @@ def plan_roadside(
 
     rng = np.random.default_rng(_seed(seed))
     min_slope = np.tan(np.radians(cfg.wall_min_slope_deg))
-    ditch, ditch_om, ditch_w, guard, wall, excluded = {}, {}, {}, {}, {}, {}
+    ditch, ditch_om, ditch_w, ditch_fin, guard, wall, excluded = {}, {}, {}, {}, {}, {}, {}
     for side, sg in SIDES.items():
         h = hws[side]
         edge = cl[:, :2] + left * (sg * h)[:, None]
@@ -290,17 +321,27 @@ def plan_roadside(
         guard[side] = g
 
         d, om, dw = np.zeros(n), np.full(n, VERGE_MID), np.zeros(n)
+        fin = np.full(n, None, dtype=object)
         depth_var, om_var = _wander(rng, s), _wander(rng, s)  # drawn for every side, so turning ditches off on one
         if cfg.ditches:  # side does not change the other's
+            cut_rise = np.median(rise[:, _band(*CUT_BAND)], axis=1)
+            want, fin = np.full(n, None, dtype=object), np.full(n, None, dtype=object)
             if runs is not None:
-                k = given("ditch", side) & ~g  # the guardrail's level shoulder wins
+                k, want = given("ditch", side, "depth_m")
+                fin = given("ditch", side, "finish")[1]
+                k &= ~g  # the guardrail's level shoulder wins
             else:
-                cut = np.median(rise[:, _band(*CUT_BAND)], axis=1) >= CUT_RISE
-                k = clean(cut & ~stop & ~bridge & ~g, STEP, *CLEAN["ditch"])
-            d = np.where(k, cfg.ditch_depth_m * (1.0 + DEPTH_VARIATION * depth_var), 0.0)
-            om = np.where(k, VERGE_MID + OM_VARIATION * om_var, VERGE_MID)
+                k = clean((cut_rise >= CUT_RISE) & ~stop & ~bridge & ~g, STEP, *CLEAN["ditch"])
+            size = np.interp(cut_rise, *DITCH_SIZE_CUT) * np.interp(grade, *DITCH_SIZE_GRADE)
+            size = uniform_filter1d(median_filter(size, size=win, mode="nearest"), win, mode="nearest")
+            auto = cfg.ditch_depth_m * size * (1.0 + DEPTH_VARIATION * depth_var)
+            own = np.array([np.nan if x is None else float(x) for x in want])
+            d = np.where(k, np.where(np.isnan(own), auto, own), 0.0)
+            reach = DITCH_OM * np.sqrt(np.maximum(d, 1e-6) / DITCH_REF_DEPTH) + OM_VARIATION * om_var
+            om = np.where(k, np.clip(reach, *DITCH_OM_RANGE), VERGE_MID)
             dw = _taper(k, int(round(DITCH_TAPER / STEP)))
-        ditch[side], ditch_om[side], ditch_w[side] = d, om, dw
+            fin = np.where(k, np.where(fin == None, cfg.ditch_finish, fin), None)  # noqa: E711 (object array)
+        ditch[side], ditch_om[side], ditch_w[side], ditch_fin[side] = d, om, dw, fin
 
         h = np.zeros(n)
         if cfg.walls:
@@ -316,11 +357,14 @@ def plan_roadside(
             h = np.where(k, hh, 0.0)
         wall[side] = h
 
-    plan = Plan(s, ditch, ditch_om, ditch_w, guard, wall, excluded)
+    plan = Plan(s, ditch, ditch_om, ditch_w, guard, wall, excluded, ditch_finish=ditch_fin)
     for side in SIDES:
         for kind, mask in (("ditch", ditch[side] > 0), ("guardrail", guard[side]), ("wall", wall[side] > 0)):
             for a, b in _runs(mask):
-                plan.runs.append({"kind": kind, "side": side, "from_m": float(s[a]), "to_m": float(s[b])})
+                r = {"kind": kind, "side": side, "from_m": float(s[a]), "to_m": float(s[b])}
+                if kind == "ditch":
+                    r["finish"] = ditch_fin[side][a]
+                plan.runs.append(r)
     plan.runs.sort(key=lambda r: (r["from_m"], r["side"], r["kind"]))
     return plan
 
@@ -728,7 +772,7 @@ def _metres(stage, cl: np.ndarray, s: np.ndarray) -> list[tuple[float, float, fl
 
 
 def runs_in_metres(stage, cl: np.ndarray, s: np.ndarray) -> tuple[list[dict], list[str]]:
-    """The stage file's placed runs as {kind, side, from_m, to_m} along cl, and a note for each one left out (an end
+    """The stage file's placed runs as {kind, side, from_m, to_m, depth_m, finish} along cl, and a note for each one left out (an end
     further than MAX_OFF_M from the road: the line moved a lot since they were placed)."""
     from ..core.placement import MAX_OFF_M
 
@@ -737,7 +781,9 @@ def runs_in_metres(stage, cl: np.ndarray, s: np.ndarray) -> tuple[list[dict], li
         if far > MAX_OFF_M:
             skipped.append(f"{r.kind} on the {r.side} ({far:.0f} m from the road)")
         else:
-            out.append({"kind": r.kind, "side": r.side, "from_m": a, "to_m": b})
+            out.append(
+                {"kind": r.kind, "side": r.side, "from_m": a, "to_m": b, "depth_m": r.depth_m, "finish": r.finish}
+            )
     return out, skipped
 
 
@@ -782,6 +828,10 @@ def roadside_view(stage) -> dict:
         "built": c is not None,
         "kinds": {"ditch": rs.ditches, "guardrail": rs.guardrails, "wall": rs.walls},
         "offsets": {"ditch": VERGE_MID, "guardrail": GUARD_OFFSET, "wall": WALL_FOOT},
+        "ditch": {
+            "depth_m": rs.ditch_depth_m,
+            "finish": rs.ditch_finish,
+        },  # a ditch's depth (about) and lining unless set
         "runs": None,
     }
     if c is None:
