@@ -220,3 +220,14 @@ A new processing step goes into `pipeline.STEPS` with its params, deps and code 
   [icq4ever/acr-extrastages](https://github.com/icq4ever/acr-extrastages). Merge PRs that touch `builder/` with a
   merge commit (no squash or rebase). Upstream changes:
   `git subtree pull --prefix=builder https://github.com/cherrymcgerry/acr-extrastages main`.
+- **Changing the builder (since 2026-12).** At first `builder/` was kept as close to upstream as possible, so that
+  upstream updates would come in cleanly. Upstream has had no commits since 2026-10-24, and the builder here is the one
+  that works with ACR 0.7.0 (#72, #83), so it is now changed here where the app needs it (pacenote words #88; drawing
+  each road surface with its own material next). To keep upstream reachable:
+  - new work goes in new files where it can (as `GameMesh.cs`), with one or two calls from the existing ones;
+  - each change to upstream's code or config is marked `fork extension`, with what it is for;
+  - a new feature is switched on by the spec or the config: without it the builder does what upstream's does, so the
+    DR2 stages build as before;
+  - `builder/` commits stay on their own (above), so a fix can still go upstream.
+
+  Before an upstream pull, look for the `fork extension` marks in the files it changes.
