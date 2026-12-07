@@ -69,7 +69,10 @@ def test_the_work_folder_is_chosen_in_the_settings(tmp_path, monkeypatch):
     from acr_map_generator.core import paths
 
     monkeypatch.delenv("ACRXS_WORK", raising=False)
-    assert install.work_dir() == install.BUILDER / "work"
+    assert install.work_dir() is None  # no default: the user chooses it
+    assert install.read_state() == {}
+    with pytest.raises(RuntimeError, match="not chosen"):
+        install.specs_dir()
     monkeypatch.setenv("ACRXS_WORK", str(tmp_path / "env"))
     assert install.work_dir() == tmp_path / "env"
     paths.save_settings({"builder_work": str(tmp_path / "chosen")})
@@ -419,7 +422,7 @@ def test_the_road_look_by_surface_or_chosen(tmp_path):
     assert install.road_style(fine, "wales") == "gravel_hard"
     assert install.road_style(hard, "greece") == "gravel_fine"
     assert install.road_style(tarmac, "greece") is None  # gravel stages only
-    args = install.spec_args(Path("ir"), "X", {}, None, "gravel_fine")
+    args = install.spec_args(Path("ir"), "X", {}, None, "gravel_fine", out_dir=tmp_path)
     assert args[args.index("-VisualStyle") + 1] == "gravel_fine"
 
 
@@ -449,3 +452,17 @@ def test_a_stage_installed_with_another_road_look_is_out_of_date(builder):
     got = install.stage_states([("SS1", "perafort_ss1")], "perafort", {"location_row": "Perafort"})
     assert got["SS1"]["road_style"] == "gravel_fine"
     assert got["SS1"]["why"] == ["the road's look changed"]
+
+
+def test_the_work_folder_is_not_in_the_apps_folder(tmp_path, monkeypatch):
+    from acr_map_generator.core import paths
+
+    monkeypatch.setattr(install, "game_dir", lambda: None)
+    monkeypatch.setattr(install, "game_running", lambda: False)
+    monkeypatch.setattr(install, "dotnet_sdk", lambda: None)
+    for work in (None, paths.INSTALL_DIR / "builder" / "work"):
+        monkeypatch.setattr(install, "work_dir", lambda w=work: w)
+        assert install.work_problem(work, None)
+        reqs = {r["key"]: r for r in install.requirements()}
+        assert not reqs["work"]["ok"] and "retoc" not in reqs  # nothing else is looked for in it
+    assert install.work_problem(tmp_path / "work", None) is None

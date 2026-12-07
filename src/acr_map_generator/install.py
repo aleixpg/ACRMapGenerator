@@ -14,7 +14,8 @@ with PowerShell 7, as README.md "Building into ACR" does by hand:
 
 Uninstall takes the stage's spec and container away and installs the rest again (none left: -Uninstall).
 
-The builder's work folder (ACRXS_WORK) must be on the game's drive: the builder hard-links the game's files. It holds
+The builder's work folder (Settings, else ACRXS_WORK) is the user's to choose, with no default: it must be on the game's
+drive (the builder hard-links the game's files) and outside the app's own folder, which is read only. It holds
 retoc and acr-mappings (work/bin/bin), the usmap of the game's build (work/mappings) and the host level extracted from
 the game (work/acr/legacy-vanilla); `requirements` checks them, and the app can make the last two (`fix_job`).
 """
@@ -57,9 +58,39 @@ def game_dir() -> Path | None:
     return find_game()
 
 
-def work_dir() -> Path:
-    """The builder's work folder: the one chosen in Settings, else ACRXS_WORK, else builder/work."""
-    return Path(paths.load_settings().get("builder_work") or os.environ.get("ACRXS_WORK") or BUILDER / "work")
+WORK_NOT_CHOSEN = "the builder's work folder is not chosen: choose one on the game's drive in Settings"
+
+
+def work_dir() -> Path | None:
+    """The builder's work folder: the one chosen in Settings, else ACRXS_WORK; None until one is chosen. There is no
+    default: it holds several GB and must be on the game's drive, and the app's own folder is read only (the next
+    version replaces it)."""
+    chosen = paths.load_settings().get("builder_work") or os.environ.get("ACRXS_WORK")
+    return Path(chosen) if chosen else None
+
+
+def in_app_folder(folder: Path) -> bool:
+    return Path(folder).resolve().is_relative_to(paths.INSTALL_DIR.resolve())
+
+
+def work_problem(work: Path | None, game: Path | None) -> str | None:
+    """Why the builder cannot work in this folder, None when it can."""
+    if work is None:
+        return WORK_NOT_CHOSEN
+    if in_app_folder(work):
+        return f"{work} is in the app's own folder, which is read only: choose another one on the game's drive"
+    if game is not None and not same_drive(work, game):
+        return f"{work} is not on the game's drive ({game}): the builder hard-links the game's files"
+    return None
+
+
+def require_work() -> Path:
+    """The chosen work folder, or what to do about it as an error."""
+    work = work_dir()
+    problem = work_problem(work, None)
+    if problem:
+        raise RuntimeError(problem)
+    return work
 
 
 def same_drive(a: Path, b: Path) -> bool:
@@ -67,20 +98,20 @@ def same_drive(a: Path, b: Path) -> bool:
 
 
 def specs_dir(work: Path | None = None) -> Path:
-    return (work or work_dir()) / "acr" / "specs-ir"
+    return (work or require_work()) / "acr" / "specs-ir"
 
 
 def dist_dir(work: Path | None = None) -> Path:
-    return (work or work_dir()) / "acr" / "additive" / "dist"
+    return (work or require_work()) / "acr" / "additive" / "dist"
 
 
 def pending_dir(work: Path | None = None) -> Path:
     """Where a stage's new spec is written and built from; it goes to specs_dir once its container is built."""
-    return (work or work_dir()) / "acr" / "install" / "pending"
+    return (work or require_work()) / "acr" / "install" / "pending"
 
 
 def state_path(work: Path | None = None) -> Path:
-    return (work or work_dir()) / "acr" / "install" / "state.json"
+    return (work or require_work()) / "acr" / "install" / "state.json"
 
 
 def container(acr: str, folder: Path) -> Path:
@@ -382,14 +413,17 @@ def requirements() -> list[dict]:
         sdk or "not found",
         command="winget install --id Microsoft.DotNet.SDK.10 --source winget",
     )
-    drive_ok = game is not None and same_drive(work, game)
+    problem = work_problem(work, game)
     add(
         "work",
-        drive_ok,
+        game is not None and problem is None,
         "Builder work folder on the game's drive",
-        str(work) + ("" if drive_ok or game is None else f": the game is on {Path(game).resolve().drive or '/'}"),
+        problem or str(work),
         settings=True,
     )
+    if work is None or in_app_folder(work):  # the rest is in the work folder
+        add("closed", not game_running(), "The game closed", "Assetto Corsa Rally is running" if game_running() else "")
+        return out
     bin_dir = work / "bin"
     add(
         "retoc",
@@ -432,6 +466,8 @@ def ready(reqs: list[dict]) -> str | None:
 
 
 def read_state(work: Path | None = None) -> dict:
+    if work is None and work_dir() is None:
+        return {}  # nothing installed by the app on this PC yet
     p = state_path(work)
     try:
         return json.loads(p.read_text(encoding="utf-8-sig")) if p.is_file() else {}
@@ -459,7 +495,7 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
       of its own place (installed before the sky followed the stage), or a new container was built and not installed
       (an install whose last step failed)."""
     work, game = work_dir(), game_dir()
-    state = read_state(work)
+    state = read_state(work) if work else {}
     ids = set(state.get("ids") or [])
     mods = mods_dir(game) if game else None
     out = {}
@@ -760,6 +796,9 @@ def _setup() -> tuple[Path, Path, Path | None]:
     game, work = game_dir(), work_dir()
     if game is None:
         raise RuntimeError("Assetto Corsa Rally not found: choose its folder in Settings")
+    problem = work_problem(work, game)
+    if problem:
+        raise RuntimeError(problem)
     found, _ = usmap(game, work)
     return game, work, found
 

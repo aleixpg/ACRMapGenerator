@@ -3322,10 +3322,9 @@ function wireProjects() {
     // 5 · Install: the game's folder and the builder's work folder
     $("st-acr-dir").textContent = s.acr_dir || "not found";
     $("st-acr-default").disabled = !s.acr_dir_chosen;
-    $("st-builder-work").textContent = s.builder_work;
-    $("st-builder-default").disabled = !s.builder_work_chosen;
-    $("st-builder-warning").textContent = s.builder_work_ok ? "" : "⚠ Not on the game's drive: the builder cannot hard-link the game's files from there.";
-    $("st-builder-warning").hidden = s.builder_work_ok;
+    $("st-builder-work").textContent = s.builder_work || "not chosen";
+    $("st-builder-warning").textContent = s.builder_work_problem ? `⚠ ${s.builder_work_problem}` : "";
+    $("st-builder-warning").hidden = !s.builder_work_problem;
   };
   state.showSettings = async () => {
     showSettings(await api("settings"));
@@ -3393,7 +3392,6 @@ function wireProjects() {
   $("st-acr-change").onclick = install("choose_acr_dir");
   $("st-acr-default").onclick = install("set_acr_dir", null);
   $("st-builder-change").onclick = install("choose_builder_work");
-  $("st-builder-default").onclick = install("set_builder_work", null);
   for (const d of [np, sd, $("move-dialog")]) closeOnBackdrop(d);
 }
 

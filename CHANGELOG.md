@@ -28,11 +28,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   installed whose Stage IR is gone (its project moved or deleted) stops Install and Uninstall before the builds, with
   what to do, instead of failing the install step at the end.
 - The log has a Copy button: the whole log to the clipboard, to paste in an issue.
+- A Windows installer: a release (a pre-release too) gets `ACRMapGenerator-<version>-windows-x64-setup.exe`, built by
+  CI (`.github/workflows/release.yml`, `packaging/acrmg.spec`, `packaging/acrmg.nsi`). No Python or uv needed. It needs
+  no admin rights: it installs for the current user (`%LOCALAPPDATA%\Programs\ACR Map Generator`, a Start menu
+  shortcut, Uninstall in Windows' apps list; not in Program Files, which it refuses) and shows the licence (MIT OR
+  Apache-2.0), the version, the project's page and contact. A new version replaces the program files and leaves the
+  user's things (projects, settings, the builder's work folder) as they are. The window is `ACRMapGenerator.exe`, the
+  command line `acr-map-generator.exe` next to it. It holds the builder and the examples; Install still builds the
+  builder's tools on the PC, as from the source tree, and the installer lists what that needs (PowerShell 7, .NET SDK
+  10, Rust, the C++ Build Tools) with their download pages (prebuilt tools: #98). Not signed: Windows SmartScreen
+  asks once.
 - Settings: the game's folder (also used for the co-driver's voice) and the builder's work folder, which must be on
   the game's drive.
 
 ### Changed
 
+- The builder's work folder has no default any more (it was `builder\work` in the app's folder): 5 · Install asks for
+  one, chosen in Settings (or `ACRXS_WORK`), on the game's drive and outside the app's folder. The app's folder is
+  read only, and the Windows package's is replaced by the next version with everything in it.
 - A start narrower than 4.5 m (the road 30 m either side of the line; Wales' stages average 4.5 m) is an error in the
   Build step's Start panel and marked "⚠ start" in 5 · Install, which asks before installing it: the game may not
   start the stage (#90). It was a line in the build log only. Move the start, or widen the road's edges there.
