@@ -1,16 +1,28 @@
 #!/usr/bin/env bash
 # The licence the installer shows (packaging/acrmg.nsi) and installs, LICENSE.txt: which licences, then both texts.
+# One line per paragraph and short rules: the installer's licence box wraps the lines itself.
 # Usage: packaging/licence.sh <version> <out file>   (run from the repository root)
 set -euo pipefail
+rule='----------------------------------------'
+
+# A file's paragraphs as one line each (its lines joined, no indents), with CRLF.
+unwrap() {
+  awk '
+    { sub(/\r$/, ""); sub(/^[[:space:]]+/, "") }
+    /^$/ { if (p != "") print p "\r"; p = ""; print "\r"; next }
+    { p = (p == "") ? $0 : p " " $0 }
+    END { if (p != "") print p "\r" }
+  ' "$1"
+}
+
 {
   printf 'ACR Map Generator %s\r\n' "$1"
   printf 'https://github.com/icq4ever/ACRMapGenerator\r\n\r\n'
   printf 'Copyright (c) Yi donghoon & ACR Map Generator contributors\r\n\r\n'
-  printf 'Licensed under either of the MIT License or the Apache License 2.0, at your option. Both texts follow.\r\n'
-  printf 'The software it uses and the data it downloads are listed with their licences in THIRD_PARTY_NOTICES.md,\r\n'
-  printf 'installed next to the program.\r\n\r\n'
-  printf '==============================================================================\r\n\r\n'
-  sed 's/\r$//; s/$/\r/' LICENSE-MIT
-  printf '\r\n==============================================================================\r\n\r\n'
-  sed 's/\r$//; s/$/\r/' LICENSE-APACHE
+  printf 'Licensed under either of the MIT License or the Apache License 2.0, at your option. Both texts follow. '
+  printf 'The software it uses and the data it downloads are listed with their licences in THIRD_PARTY_NOTICES.md, '
+  printf 'installed next to the program.\r\n\r\n%s\r\n\r\n' "$rule"
+  unwrap LICENSE-MIT
+  printf '\r\n%s\r\n\r\n' "$rule"
+  unwrap LICENSE-APACHE
 } > "$2"

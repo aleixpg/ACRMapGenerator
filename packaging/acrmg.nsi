@@ -57,8 +57,8 @@ VIAddVersionKey /LANG=1033 "Comments" "${URL} - ${EMAIL}"
 !define MUI_UNICON "${DIST}\_internal\acr_map_generator\gui\icon.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "${NAME} ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Rally stages for Assetto Corsa Rally from open LiDAR and OpenStreetMap data.$\r$\n$\r$\nVersion ${VERSION}$\r$\n${URL}$\r$\nContact: ${EMAIL}$\r$\n$\r$\nIt is installed for you only (no administrator rights needed). Your projects, settings and the builder's work folder are kept when you update or uninstall.$\r$\n$\r$\nClick Next to continue."
-!define MUI_LICENSEPAGE_TEXT_TOP "${NAME} is free software, licensed under ${LICENCE} (either, at your option)."
+!define MUI_WELCOMEPAGE_TEXT "Rally stages for Assetto Corsa Rally from open LiDAR and OpenStreetMap data.$\r$\n$\r$\nVersion ${VERSION}$\r$\nContact: ${EMAIL}$\r$\n$\r$\nIt is installed for you only (no administrator rights needed). Your projects, settings and the builder's work folder are kept when you update or uninstall.$\r$\n$\r$\nClick Next to continue."
+!define MUI_LICENSEPAGE_TEXT_TOP "Free software, licensed under ${LICENCE}."
 !define MUI_LICENSEPAGE_TEXT_BOTTOM "There is nothing to accept: the licence gives you the right to use, copy and change the program. Click Next to continue."
 !define MUI_LICENSEPAGE_BUTTON "&Next >"
 !define MUI_DIRECTORYPAGE_TEXT_TOP "Setup will install ${NAME} in the following folder, for you only.$\r$\n$\r$\nDo not choose a folder in Program Files: the app writes next to itself (the builder compiles its tools there), and Program Files is read only without administrator rights. The folder below is the right place for most people."
@@ -66,6 +66,7 @@ VIAddVersionKey /LANG=1033 "Comments" "${URL} - ${EMAIL}"
 !define MUI_FINISHPAGE_LINK "${URL}"
 !define MUI_FINISHPAGE_LINK_LOCATION "${URL}"
 
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW WelcomeShow
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${DIST}\LICENSE.txt"
 !insertmacro MUI_PAGE_DIRECTORY
@@ -143,4 +144,17 @@ Function .onInit
     SetErrorLevel 2
     Quit
   done:
+FunctionEnd
+
+; The project's page as a link under the welcome text (the text is a plain label: no link in it).
+Function WelcomeShow
+  ${NSD_CreateLink} 120u 175u 195u 10u "${URL}"
+  Pop $0
+  SetCtlColors $0 "0000FF" "FFFFFF"
+  ${NSD_OnClick} $0 OpenProjectPage
+FunctionEnd
+
+Function OpenProjectPage
+  Pop $0
+  ExecShell "open" "${URL}"
 FunctionEnd
