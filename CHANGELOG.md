@@ -38,6 +38,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The builder's work folder has no default any more (it was `builder\work` in the app's folder): 5 · Install asks for
+  one, chosen in Settings (or `ACRXS_WORK`), on the game's drive and outside the app's folder. The app's folder is
+  read only, and the Windows package's is replaced by the next version with everything in it.
 - A start narrower than 4.5 m (the road 30 m either side of the line; Wales' stages average 4.5 m) is an error in the
   Build step's Start panel and marked "⚠ start" in 5 · Install, which asks before installing it: the game may not
   start the stage (#90). It was a line in the build log only. Move the start, or widen the road's edges there.

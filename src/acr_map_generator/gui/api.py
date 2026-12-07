@@ -233,9 +233,8 @@ class Api:
         return {
             "acr_dir": str(game) if game else "",
             "acr_dir_chosen": bool(s.get("acr_dir")),
-            "builder_work": str(work),
-            "builder_work_chosen": bool(s.get("builder_work")),
-            "builder_work_ok": game is None or install.same_drive(work, game),
+            "builder_work": str(work) if work else "",
+            "builder_work_problem": install.work_problem(work, game) or "",
         }
 
     @_safe
@@ -274,15 +273,17 @@ class Api:
 
         from .. import install
 
-        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(install.work_dir().parent))
+        work, game = install.work_dir(), install.game_dir()
+        start = work.parent if work else Path(Path(game).resolve().anchor) if game else Path.home()
+        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(start))
         if not chosen:
             return None
         return self.set_builder_work(chosen if isinstance(chosen, str) else chosen[0])
 
     @_safe
     def set_builder_work(self, folder: str | None) -> dict:
-        """The builder's work folder (None: the default). It must be on the game's drive: the builder hard-links the
-        game's files. What is in the old one (tools, mappings, builds) stays there."""
+        """The builder's work folder (None: none chosen). It must be on the game's drive (the builder hard-links the
+        game's files) and outside the app's folder. What is in the old one (tools, mappings, builds) stays there."""
         from .. import install
         from ..core import paths
 
@@ -291,9 +292,9 @@ class Api:
         s = paths.load_settings()
         if folder:
             work = Path(folder).resolve()
-            game = install.game_dir()
-            if game is not None and not install.same_drive(work, game):
-                raise ValueError(f"{work} is not on the game's drive ({game}): the builder hard-links the game's files")
+            problem = install.work_problem(work, install.game_dir())
+            if problem:
+                raise ValueError(problem)
             s["builder_work"] = str(work)
         else:
             s.pop("builder_work", None)
@@ -875,7 +876,10 @@ class Api:
         if self._session is None:
             raise RuntimeError("open a project first")
         acr = install.acr_id(self._session.location["id"], self._session.stage(key).stage_id)
-        f = install.specs_dir() / f"{acr.lower()}.json"
+        work = install.work_dir()
+        if work is None:
+            return {"path": "", "text": None}
+        f = install.specs_dir(work) / f"{acr.lower()}.json"
         return {"path": str(f), "text": f.read_text(encoding="utf-8-sig") if f.is_file() else None}
 
     @_safe
