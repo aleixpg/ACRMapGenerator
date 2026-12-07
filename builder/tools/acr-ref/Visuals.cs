@@ -38,11 +38,16 @@ internal static class Visuals
     ///        section, texture and MIC per tile, tile UVs (GroundLod.Split); null = one terrain section, box UVs
     ///   style: (fork extension) e.g. the menu surface in lower case ("tarmac"): [textured.<style>] in the visuals config
     ///        overrides [textured] (road material, road UV scales, road colour); no such section = [textured] as is
+    ///   roadStyles: (fork extension) "<kind>=<style>,..." (e.g. "Gravel=gravel_elatia"): the road's stretches of each
+    ///        surface kind drawn with that style's road (RoadLooks); null = the whole road in the stage's style
     internal sealed record Options(string Host, bool Retarget, string? Owner, string Vegetation = "none", string? Canopies = null,
                                    bool Vista = false, bool Textured = false, bool Dr2 = false, string Dr2Revert = "",
                                    string TerrainUv = "planar", string Ground = "collision", bool GroundLod = false, string? GroundBake = null,
-                                   string? Style = null)
+                                   string? Style = null, string? RoadStyles = null)   // fork extension: RoadStyles
     {
+        /// fork extension: the visuals config's path (LoadConfig), for the other road styles' configs (RoadLooks)
+        public string? ConfigPath { get; private set; }
+
         public static Options From(IReadOnlyDictionary<string, string> named) => new(
             named.GetValueOrDefault("visuals-host", "start"),
             named.GetValueOrDefault("visuals-retarget", "1") != "0",
@@ -57,7 +62,8 @@ internal static class Visuals
             named.GetValueOrDefault("visuals-ground", "collision"),
             named.GetValueOrDefault("visuals-ground-lod", "0") != "0",
             named.GetValueOrDefault("visuals-ground-bake") is { Length: > 0 } gb ? gb : null,
-            named.GetValueOrDefault("visuals-style") is { Length: > 0 } st ? st.ToLowerInvariant() : null);
+            named.GetValueOrDefault("visuals-style") is { Length: > 0 } st ? st.ToLowerInvariant() : null,
+            named.GetValueOrDefault("visuals-road-styles") is { Length: > 0 } rs ? rs : null);   // fork extension
 
         public static readonly string[] Dr2Sections = ["terrain", "road", "vista", "objects"];
 
@@ -65,6 +71,7 @@ internal static class Visuals
         public Toml LoadConfig(string path)
         {
             var cfg = Toml.Load(path);
+            ConfigPath = path;   // fork extension
             if (Style is { } s && !cfg.Overlay("textured", "textured." + s))
                 Console.WriteLine($"visuals: no [textured.{s}] in {path}; style {s} uses [textured] as is");
             return cfg;
@@ -115,6 +122,7 @@ internal static class Visuals
 
         // ground: DR2 collision triangles inside the physics bounds, per material class
         var terrain = new ProcMesh.Section(); var road = new ProcMesh.Section();
+        var roadTriCodes = new List<string>();   // fork extension: each road triangle's surface code (RoadLooks)
         var glb = new Glb(Path.Combine(ir.Dir, "collision.glb"));
         foreach (var prim in glb.Primitives())
         {
@@ -137,6 +145,7 @@ internal static class Visuals
                 foreach (var v in new[] { a0, b0, c0 }) { var p = pl.ToPhysics(prim.Positions[v * 3], prim.Positions[v * 3 + 1], prim.Positions[v * 3 + 2]); cx += p.X / 3; cz += p.Z / 3; }
                 if (cx < StageBuild.PhysMinX || cx > StageBuild.PhysMaxX || cz < StageBuild.PhysMinZ || cz > StageBuild.PhysMaxZ) continue;
                 AddTri(target, Add(a0), Add(b0), Add(c0));
+                if (target == road) roadTriCodes.Add(prim.Material);   // fork extension
             }
         }
         if (opt.Ground == "render") (terrain, r["ground"]) = RenderGround(ir, pl, cfg, terrain, road, keepWinding: opt.GroundLod);
@@ -204,10 +213,15 @@ internal static class Visuals
         int Mat(string section, string key) => MatPath(cfg.Str(section, key));
         string ground = "materials";
         var dr2Rep = new JsonObject();
+        // fork extension, IR stages: the road's stretches of another surface kind in that kind's look (--visuals-road-styles)
+        var styledRoads = RoadLooks.Split(ir, opt, ref road, roadTriCodes);
         if (opt.Textured)
         {
             ground = "textured";
             r["textured"] = RoadUv.Apply(ir, pl, cfg, road);
+            if (styledRoads.Count > 0)   // fork extension
+                r["textured"]!["road_styles"] = new JsonObject(styledRoads.Select(x =>
+                    KeyValuePair.Create(x.Style, (JsonNode?)RoadUv.Apply(ir, pl, x.Cfg, x.Section))));
             float k = (float)(4 / cfg.Num("textured", "terrain_uv_m"));
             for (int i = 0; i < terrain.Uv.Count; i++) terrain.Uv[i] *= k;
         }
@@ -279,6 +293,10 @@ internal static class Visuals
         var sections = new List<ProcMesh.Section> { dummy, terrain, road, posts, gates };
         var sectionNames = new JsonArray("dummy", "terrain", "road", "posts", "gates");
         foreach (var (name, s, mat) in bakeSections) { sections.Add(s); mats.Add(mat); sectionNames.Add(name); }
+        foreach (var x in styledRoads)   // fork extension: a road section per other look (RoadLooks)
+        {
+            sections.Add(x.Section); mats.Add(MatPath(x.Cfg.Str("textured", "road"))); sectionNames.Add("road:" + x.Style);
+        }
         if (objects is not null && cfg.Num("objects", "enabled") != 0)
         {
             var objJson = opt.Dr2On("objects")
@@ -409,7 +427,8 @@ internal static class Visuals
         var allTerrain = bakeSections.Select(b => b.s).Prepend(terrain).ToList();
         r["terrain"] = $"{allTerrain.Sum(s => s.Pos.Count)} vertices, {allTerrain.Sum(s => s.Idx.Count / 3)} triangles" +
                        (bakeSections.Count > 0 ? $" in {allTerrain.Count} sections" : "");
-        r["road"] = $"{road.Pos.Count} vertices, {road.Idx.Count / 3} triangles (codes {string.Join(", ", roadCodes)})";
+        r["road"] = $"{road.Pos.Count} vertices, {road.Idx.Count / 3} triangles (codes {string.Join(", ", roadCodes)})" +
+                    string.Concat(styledRoads.Select(x => $"; {x.Style}: {x.Section.Pos.Count} vertices, {x.Section.Idx.Count / 3} triangles (codes {x.Codes})"));   // fork extension
         r["edge_posts"] = postCount;
         r["edge_posts_first"] = postCentres;
         r["gates"] = "start + finish: 2 posts + banner each";
@@ -573,7 +592,7 @@ internal static class Visuals
             for (int i = 0; i < n; i++)
             {
                 var name = names[i]!.GetValue<string>();
-                if (name is "dummy" or "terrain" or "road" or "gates" || name.StartsWith("terrain:")) continue;
+                if (name is "dummy" or "terrain" or "road" or "gates" || name.StartsWith("terrain:") || name.StartsWith("road:")) continue;   // fork extension: road:<style>
                 bool soft = name == "objects:soft", isPosts = name == "posts";
                 double limit = isPosts ? cfg.Num("markers", "post_width_m") * 75 : soft ? 0 : probe.MaxPen + tol;
                 var s = secs[i];

@@ -39,6 +39,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of its flat colour: metal (guardrails), rock (retaining walls), concrete.
 - Road looks a spec can ask for with `VisualStyle` (fork extension, IR stages): `[textured.tarmac_montecarlo]`,
   `tarmac_alsace`, `tarmac_alsace_dark`, `tarmac_greece`, `gravel_elatia`, `snow_vargasen` in `config/visuals.toml`.
+- A road of several surface kinds drawn with each kind's look (fork extension, IR stages): the spec's `VisualStyles`
+  (`gen-ir-spec.ps1 -VisualStyles "Gravel=gravel_elatia"`, `stage-build --visuals-road-styles`) puts the road's
+  triangles of each listed kind (by their physical material: Tarmac, Gravel, Snow) in a section of their own with that
+  style's road material, UVs and vertex colour (`RoadLooks.cs`); the rest keep `VisualStyle`'s. Without it the road
+  is one section as before.
 
 - IR stages' pacenote words reach the game (#88): a corner row says the token's `pre` words before the corner (after
   the conjunction: "Into Caution Right3") and its `extras` after its modifiers ("Right3 Tightens OverCrest"); a `note`

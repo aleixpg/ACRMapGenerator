@@ -145,6 +145,8 @@ function Build-PortedStage($s, [string]$legacy, [string]$vanillaGame, [string]$a
         # surface: [textured.<style>] in config/visuals.toml (e.g. Tarmac -> Alsace asphalt, gravel_fine -> Loutraki gravel)
         if ($s.VisualStyle) { $sbArgs += @('--visuals-style', ([string]$s.VisualStyle).ToLowerInvariant()) }
         elseif ($s.Location -and $s.Location.Surface) { $sbArgs += @('--visuals-style', $s.Location.Surface.ToLowerInvariant()) }
+        # fork extension: a mixed road, each surface kind's stretches in its own look (RoadLooks.cs)
+        if ($s.VisualStyles) { $sbArgs += @('--visuals-road-styles', [string]$s.VisualStyles) }
         # sky: the spec's SkySection when given; else its own Sky (the stage's place, gen-ir-spec.ps1) as a [stage]
         # section added to a copy of config/sky.toml (its [host] locates the values); else the host sky as shipped
         if ($s.SkySection) { $sbArgs += @('--sky', (Join-Path $root 'config\sky.toml'), '--sky-section', $s.SkySection) }

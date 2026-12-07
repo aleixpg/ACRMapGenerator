@@ -161,6 +161,7 @@ internal static class StageBuild
             if (vo.GroundLod) report["options"]!["visuals_ground_lod"] = true;
             if (vo.GroundBake is not null) report["options"]!["visuals_ground_bake"] = vo.GroundBake;
             if (vo.Style is not null) report["options"]!["visuals_style"] = vo.Style;
+            if (vo.RoadStyles is not null) report["options"]!["visuals_road_styles"] = vo.RoadStyles;   // fork extension (RoadLooks)
         }
         var road = Road(ir, pl);
 
