@@ -107,7 +107,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   file at once (`road_look = { Tarmac = ..., Gravel = ... }` in `[install]`, the same values as Install's Road look;
   `[roadside]`), or with it when the stage has none yet; the next build and install use them. Each stretch of the
   road is drawn with its surface kind's look (a kind left on auto: the builder's own for it) and drives on its own
-  surface.
+  surface; where the surface changes the new one starts as round patches with smooth edges that grow and merge over
+  about 30 m, instead of a straight cut. The game's menu shows a mixed stage's real split (e.g. Tarmac 66 %, Gravel
+  34 %) and each sector's surface, instead of 100 % of its main surface.
 - Terrain's Road surfaces: the stretches of the route's surfaces, listed and drawn on the map in their colours. Detect
   suggests them from OSM's surface tags; then each stretch's surface is picked in the list, a change is dragged along
   the road, added (Add a change, then a click on the road) or removed (right-click), Ctrl+Z undoes. They are the
