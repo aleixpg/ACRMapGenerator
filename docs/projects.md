@@ -116,8 +116,8 @@ What is yours and what the app makes again:
   right-click, Keep stage, takes it back. A folder larger than the recycle bin may be deleted outright by the
   system; a stage installed in the game stays there.
 - **Open**: a project's `.acrmg` file.
-- **Save** (Ctrl+S) writes the project: each stage's route file, and the pacenotes changed in Pacenotes (over the
-  version in use).
+- **Save** (Ctrl+S) writes the project: each stage's route file. Pacenotes are saved as they are changed (Save as
+  keeps a named version).
 
 The location's name (e.g. "La Fauge") is the project's, and the project folder's name is that name as an id
 (`la_fauge`). Write it without the country: the country is the project file's `country`, shown by its flag in

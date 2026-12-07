@@ -1003,12 +1003,12 @@ class Api:
         return pacenote_view(sid)
 
     @_safe
-    def discard_pacenote_draft(self, key: str) -> dict:
-        """The edits not saved dropped; returns the calls again (as saved)."""
-        from ..builds import discard_pacenote_draft, pacenote_view
+    def revert_pacenotes(self, key: str) -> dict:
+        """Back to the named version the edits in use come from; returns the calls again."""
+        from ..builds import pacenote_view, revert_pacenotes
 
         sid = self._session.stage(key).stage_id
-        discard_pacenote_draft(sid)
+        revert_pacenotes(sid)
         return pacenote_view(sid)
 
     @_safe
@@ -1029,8 +1029,8 @@ class Api:
 
     @_safe
     def set_pacenote_edits(self, key: str, edits: list) -> dict:
-        """The stage's pacenote edits, written to the draft beside its stage file (Save keeps them); returns the
-        calls again."""
+        """The stage's pacenote edits, saved as made beside its stage file (the build uses them); returns the calls
+        again."""
         from ..builds import change_pacenote_edits, pacenote_view
 
         st = self._session.stage(key)
