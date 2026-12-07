@@ -62,6 +62,7 @@ comes from `stage.json` and can be overridden:
 | `-SkyTimeZone` | that sun's UTC offset in force there on its date (ACRMG passes the legal one); default: the longitude's hour |
 | `-VisualStyle` | a `[textured.<style>]` of `config/visuals.toml` for the road look; default: `gravel_fine` (Loutraki's gravel road) for a gravel stage that is mostly `GravelFine`, the Greek stages' gravel, else by the surface (Tarmac: Monte Carlo's asphalt, Gravel: Hafren's gravel) |
 | `-GroundOffset` | metres added to the computed placement height |
+| `-ServicePark` | the service park beside the start of the road: `WalesServicePark`, `AlsaceServicePark`, `GreeceServicePark`, `MonteCarloServicePark`, `SwedenServicePark`, or `none`; default: the park of the road look's location (`tarmac_montecarlo` Monte Carlo, `tarmac_alsace*` Alsace, `tarmac_greece` / `gravel_fine` / `gravel_elatia` Greece, `gravel_hard` Wales, `snow_*` Sweden), else of the surface (Tarmac Monte Carlo, Gravel Wales, Snow Sweden) |
 | `-NoMenuImages` | keep the template's track map / route map / height profile |
 
 Stages of the same location share its row: give them the same location name (or `-LocationRow`).
@@ -79,6 +80,14 @@ with a ground bake, each wall class with an `object_<class>_texture` in `[textur
 that game texture as a new MIC, box-mapped every `object_<class>_tile_m`; a template with `acr_render` {`mesh`,
 `material`, `transform`} is drawn with that game static mesh instead, read from the game at build time, with its own UVs
 and that game material, the transform placing it in the template's frame: see `acr-ref mesh-uv <mesh> --out f.obj`), and the spec's own `Sky` as a `[stage]` section added to a copy of `config/sky.toml` when it has no `SkySection`.
+With a spec `ServicePark` (fork extension), that vanilla park level is streamed in (an always-loaded streaming level of the stage's
+persistent level, relocated to `/Game/<ContentRoot>/Stages/<Id>/<Id>ServicePark`) at the first place within 1 km of the
+first gate whose pad keeps 50 m from the road, its target points (start, refuel, music) moved with it and the host's own
+park hidden. The ground under the pad is levelled to the park's floor, blended back to the terrain over 40 m, in the
+visible ground and in the physics collision alike, and drawn with `service_park_texture` of `[textured]` in
+`config/visuals.toml` (gravel, every `service_park_tile_m`). What stood on the park level's own terrain is hidden with
+it: its terrain tile, trees and grass, and the props below its floor (`acr-ref service-park-survey <legacy root> <park>...`
+lists, per park, what is kept and what is hidden).
 The road is drawn with the material of the spec's `VisualStyle` when it names one (`--visuals-style`,
 `[textured.<style>]` in `config/visuals.toml`; ACRMapGenerator writes it from the stage's `[install] road_look`:
 tarmac `tarmac_montecarlo`, `tarmac_alsace`, `tarmac_alsace_dark`, `tarmac_greece`; gravel `gravel_hard`

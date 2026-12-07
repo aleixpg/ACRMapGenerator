@@ -123,6 +123,10 @@ object_rock_texture = "/Game/Environments/MonteCarloShared/TileableMaterialsText
 object_rock_tile_m = 2
 object_concrete_texture = "/Game/Environments/RallyShared/TileableMaterialsTextures/T_DirtyConcreteTjencicew_B"
 object_concrete_tile_m = 3
+# fork extension, IR stages with a spec ServicePark (stage-build --service-park): the service park's flattened pad, plan-mapped every service_park_tile_m. Wales'
+# gravel on soil (2048 DXT1 sRGB, not VT), as the steep and object textures above.
+service_park_texture = "/Game/Environments/WalesShared/TerrainTextures/T_GravelOnSoil_00_BC"
+service_park_tile_m = 4
 
 [textured.tarmac]
 # fork extension, IR stages: stage-build --visuals-style tarmac (build.ps1 passes the spec's Location.Surface) overrides the

@@ -61,6 +61,9 @@ internal static class Program
                 "ground-lod-test" => TerrainCompare.LodTest(opts),
                 "bounds-probe" => Bounds.Probe(opts),
                 "stage-fit" => StageFit.Run(opts),
+                // fork extension: the service park beside the start of an IR stage (ServicePark.cs)
+                "service-park-probe" => ServicePark.Probe(opts),
+                "service-park-survey" => ServicePark.Survey(opts),
                 _ => Fail($"unknown command '{args[0]}'"),
             };
         }

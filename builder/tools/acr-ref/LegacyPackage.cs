@@ -4,8 +4,11 @@ using System.Text;
 namespace AcrRef;
 
 /// A cooked legacy package (.uasset + .uexp) as written by `retoc to-legacy` for UE 5.6 (unversioned,
-/// FilterEditorOnly). Supports appending names and imports and replacing export data; everything else in
-/// the header is copied verbatim and only its offsets are shifted.
+/// FilterEditorOnly). Supports appending names, imports and exports, replacing export data and rewriting an export's
+/// preload dependencies; everything else in the header is copied verbatim and only its offsets are shifted. Once an
+/// export is added or its dependencies set, the header tail is rewritten the way retoc writes it (empty depends map,
+/// empty asset registry, preload dependencies in export order, then the data resources as they were).
+/// (fork extension: adding exports and setting preload dependencies, for the service park's streaming level.)
 ///
 /// Header order (retoc legacy_asset.rs): summary, name map, import map (32 B each), export map (96 B each),
 /// then cell maps / depends / asset registry / preload dependencies / data resources up to TotalHeaderSize.
@@ -15,7 +18,8 @@ internal sealed class LegacyPackage
 
     readonly byte[] _header;
     readonly int _namesOffset, _namesEnd, _importsOffset, _exportsOffset, _exportsEnd, _totalHeaderSize;
-    readonly int _origNameCount, _origImportCount;
+    readonly int _origNameCount, _origImportCount, _origExportCount;
+    readonly Dictionary<int, List<int>[]> _deps = new();
     readonly Dictionary<string, int> _fieldPos = new();
     readonly List<int> _shiftablePos = new(), _generationsPos = new();
     readonly List<string> _names = new();
@@ -101,6 +105,7 @@ internal sealed class LegacyPackage
         if (_exportsOffset != _importsOffset + _origImportCount * ImportSize) throw new InvalidDataException("export map does not follow the import map");
         int exportCount = Get("ExportCount");
         for (int e = 0; e < exportCount; e++) _exports.Add(d.AsSpan(_exportsOffset + e * ExportSize, ExportSize).ToArray());
+        _origExportCount = exportCount;
         _exportsEnd = _exportsOffset + exportCount * ExportSize;
 
         foreach (var f in new[] { "CellExportOffset", "CellImportOffset", "MetaDataOffset", "DependsOffset", "SoftPackageReferencesOffset",
@@ -142,11 +147,13 @@ internal sealed class LegacyPackage
     /// counts: SerializationBeforeSerialization, CreateBeforeSerialization, SerializationBeforeCreate, CreateBeforeCreate.
     public List<(string kind, int pos, int index)> ExportDeps(int e)
     {
+        string[] kinds = ["SBS", "CBS", "SBC", "CBC"];
+        if (_deps.TryGetValue(e, out var set))
+            return Enumerable.Range(0, 4).SelectMany(k => set[k].Select(i => (kinds[k], -1, i))).ToList();
         int first = BinaryPrimitives.ReadInt32LittleEndian(_exports[e].AsSpan(76));
         var res = new List<(string, int, int)>();
         if (first < 0) return res;
         int at = BinaryPrimitives.ReadInt32LittleEndian(_header.AsSpan(_fieldPos["PreloadDependencyOffset"])) + first * 4;
-        string[] kinds = ["SBS", "CBS", "SBC", "CBC"];
         for (int k = 0; k < 4; k++)
             for (int n = BinaryPrimitives.ReadInt32LittleEndian(_exports[e].AsSpan(80 + k * 4)); n > 0; n--, at += 4)
                 res.Add((kinds[k], at, BinaryPrimitives.ReadInt32LittleEndian(_header.AsSpan(at))));
@@ -165,6 +172,62 @@ internal sealed class LegacyPackage
     public string ImportClassPackage(int i) => FNameAt(_imports[i], 0);
     public int ImportOuter(int i) => BinaryPrimitives.ReadInt32LittleEndian(_imports[i].AsSpan(16));
     public byte[] ImportEntry(int i) => _imports[i];
+    public byte[] ExportEntry(int e) => _exports[e];
+
+    /// Appends an export (a 96-byte export map entry, its serial size/offset and dependencies are filled in on save) and
+    /// returns its index. Its preload dependencies are empty until SetExportDeps.
+    public int AddExport(byte[] entry, byte[] data)
+    {
+        if (entry.Length != ExportSize) throw new ArgumentException($"an export map entry is {ExportSize} bytes");
+        var e = (byte[])entry.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(e.AsSpan(76), -1);
+        for (int k = 0; k < 4; k++) BinaryPrimitives.WriteInt32LittleEndian(e.AsSpan(80 + k * 4), 0);
+        _exports.Add(e);
+        _exportData.Add(data);
+        return _exports.Count - 1;
+    }
+
+    /// Replaces an export's preload dependencies (package indices) by kind; see ExportDeps.
+    public void SetExportDeps(int e, IEnumerable<int> sbs, IEnumerable<int> cbs, IEnumerable<int> sbc, IEnumerable<int> cbc) =>
+        _deps[e] = [sbs.ToList(), cbs.ToList(), sbc.ToList(), cbc.ToList()];
+
+    /// Rewrites the header tail even when nothing asks for it (a self-test: with no change it must give the same bytes).
+    public bool ForceTailRebuild { get; set; }
+
+    bool RebuildTail => ForceTailRebuild || _deps.Count > 0 || _exports.Count != _origExportCount;
+
+    /// The header tail as retoc writes it: depends map (one empty array per export), empty asset registry data,
+    /// preload dependencies in export order, then the original bytes from the data resources to the end of the header.
+    /// Returns the tail and, per export, (first dependency, 4 counts).
+    (byte[] tail, int preloadCount, (int first, int[] counts)[] entries) BuildTail()
+    {
+        int F(string f) => HeaderField(f);
+        int n0 = _origExportCount;
+        if (F("CellExportCount") != 0 || F("CellImportCount") != 0 || F("DependsOffset") != _exportsEnd || F("CellExportOffset") != _exportsEnd ||
+            F("AssetRegistryDataOffset") != _exportsEnd + 4 * n0 || F("PreloadDependencyOffset") != F("AssetRegistryDataOffset") + 4 ||
+            F("DataResourceOffset") != F("PreloadDependencyOffset") + 4 * F("PreloadDependencyCount") ||
+            BinaryPrimitives.ReadInt64LittleEndian(_header.AsSpan(_fieldPos["PayloadTocOffset"])) > 0)
+            throw new NotSupportedException("header tail is not laid out as retoc writes it; adding exports is not supported");
+        foreach (var f in new[] { "MetaDataOffset", "SoftPackageReferencesOffset", "SearchableNamesOffset", "ThumbnailTableOffset", "WorldTileInfoDataOffset" })
+            if (F(f) > 0) throw new NotSupportedException($"{f} is set; adding exports is not supported");
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        for (int e = 0; e < _exports.Count; e++) w.Write(0);
+        w.Write(0);
+        var entries = new (int, int[])[_exports.Count];
+        int count = 0;
+        for (int e = 0; e < _exports.Count; e++)
+        {
+            var deps = ExportDeps(e);
+            int first = BinaryPrimitives.ReadInt32LittleEndian(_exports[e].AsSpan(76));
+            var counts = new[] { "SBS", "CBS", "SBC", "CBC" }.Select(k => deps.Count(d => d.kind == k)).ToArray();
+            entries[e] = (deps.Count == 0 && first < 0 ? -1 : count, counts);
+            foreach (var d in deps) w.Write(d.index);
+            count += deps.Count;
+        }
+        w.Write(_header, F("DataResourceOffset"), _totalHeaderSize - F("DataResourceOffset"));
+        return (ms.ToArray(), count, entries);
+    }
 
     /// Imports that a zen -> legacy conversion could not name (retoc writes /Engine/UnknownPackage / UnknownExport when the
     /// imported package was not mounted) are rewritten as the same-index import of `reference`, a clean copy of this package
@@ -276,7 +339,10 @@ internal sealed class LegacyPackage
         int delta1 = (int)nameBytes.Length - (_namesEnd - _namesOffset);
         int delta2 = (_imports.Count - _origImportCount) * ImportSize;
         int delta = delta1 + delta2;
-        int newTotal = _totalHeaderSize + delta;
+        bool rebuild = RebuildTail;
+        if (rebuild && _dataResources is not null) throw new NotSupportedException("added exports and resized data resources in one save");
+        var (tail, preloadCount, depEntries) = rebuild ? BuildTail() : (_header.AsSpan(_exportsEnd, _totalHeaderSize - _exportsEnd).ToArray(), 0, []);
+        int newTotal = _namesEnd + delta + _origImportCount * ImportSize + _exports.Count * ExportSize + tail.Length;
 
         var h = new byte[newTotal];
         _header.AsSpan(0, _namesOffset).CopyTo(h);
@@ -290,11 +356,17 @@ internal sealed class LegacyPackage
             var entry = (byte[])_exports[e].Clone();
             BinaryPrimitives.WriteInt64LittleEndian(entry.AsSpan(28), _exportData[e].Length);
             BinaryPrimitives.WriteInt64LittleEndian(entry.AsSpan(36), offset);
+            if (rebuild)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(entry.AsSpan(76), depEntries[e].first);
+                for (int k = 0; k < 4; k++) BinaryPrimitives.WriteInt32LittleEndian(entry.AsSpan(80 + k * 4), depEntries[e].counts[k]);
+            }
             offset += _exportData[e].Length;
             end = offset;
             entry.CopyTo(h, p); p += ExportSize;
         }
-        _header.AsSpan(_exportsEnd, _totalHeaderSize - _exportsEnd).CopyTo(h.AsSpan(p));
+        int tailAt = p;
+        tail.CopyTo(h.AsSpan(p));
 
         void Set32(string f, int v) => BinaryPrimitives.WriteInt32LittleEndian(h.AsSpan(_fieldPos[f]), v);
         Set32("TotalHeaderSize", newTotal);
@@ -304,12 +376,27 @@ internal sealed class LegacyPackage
         Set32("ImportCount", _imports.Count);
         Set32("ImportOffset", _namesEnd + delta1);
         Set32("ExportOffset", exportsAt);
-        foreach (var pos in _shiftablePos)
+        Set32("ExportCount", _exports.Count);
+        if (!rebuild)
+            foreach (var pos in _shiftablePos)
+            {
+                int v = BinaryPrimitives.ReadInt32LittleEndian(h.AsSpan(pos));
+                if (v > 0 && v >= _exportsOffset) BinaryPrimitives.WriteInt32LittleEndian(h.AsSpan(pos), v + delta);
+            }
+        else
         {
-            int v = BinaryPrimitives.ReadInt32LittleEndian(h.AsSpan(pos));
-            if (v > 0 && v >= _exportsOffset) BinaryPrimitives.WriteInt32LittleEndian(h.AsSpan(pos), v + delta);
+            int n = _exports.Count;
+            foreach (var f in new[] { "CellExportOffset", "CellImportOffset", "DependsOffset" }) Set32(f, tailAt);
+            Set32("AssetRegistryDataOffset", tailAt + 4 * n);
+            Set32("PreloadDependencyOffset", tailAt + 4 * n + 4);
+            Set32("PreloadDependencyCount", preloadCount);
+            Set32("DataResourceOffset", tailAt + 4 * n + 4 + 4 * preloadCount);
         }
-        foreach (var g in _generationsPos) BinaryPrimitives.WriteInt32LittleEndian(h.AsSpan(g + 4), _names.Count);
+        foreach (var g in _generationsPos)
+        {
+            if (BinaryPrimitives.ReadInt32LittleEndian(_header.AsSpan(g)) == _origExportCount) BinaryPrimitives.WriteInt32LittleEndian(h.AsSpan(g), _exports.Count);
+            BinaryPrimitives.WriteInt32LittleEndian(h.AsSpan(g + 4), _names.Count);
+        }
         BinaryPrimitives.WriteInt64LittleEndian(h.AsSpan(_fieldPos["BulkDataStartOffset"]), end);
         if (_dataResources is not null) h = SpliceDataResources(h);
         if (_newPackageName is not null) h = SplicePackageName(h);
