@@ -42,6 +42,13 @@ DITCH_BELOW = -0.04
 VERGE_INNER = (1 / 3, 2 / 3, 1.0)
 VERGE_OUTER = (1 / 3, 2 / 3)
 ROAD_Z_SIGMA = 2.0  # m smoothing of road-band heights along the road
+# The road deck's height at a point blends the planes of the centreline samples up to DECK_BLEND m further from it than
+# the nearest one (weights falling off over DECK_SIGMA m). On a straight or a gentle bend that is the nearest sample's
+# plane (symmetric along the road: a steady grade stays exact); on the inside of a hairpin, where many samples round the
+# bend are almost as near, it is their mean, so the inner side is one smooth surface instead of steps where the nearest
+# sample jumps from one to the next.
+DECK_BLEND = 2.0
+DECK_SIGMA = 0.7
 EDGE_CLEAR = 0.5  # m: ribbon points closer than this to a tile edge are dropped
 
 
@@ -195,9 +202,21 @@ def build_tiles(
         cl_cf = np.interp(t, s, np.zeros(len(s)) if crossfall is None else np.asarray(crossfall, dtype=np.float64))
 
     def deck_height(p: np.ndarray, j: np.ndarray) -> np.ndarray:
-        """Road deck height at points p (n, 2) whose nearest dense centreline index is j."""
-        off_left = ((p - cl[j]) * cl_left[j]).sum(axis=1)
-        return cl_rz[j] + cl_cf[j] * off_left
+        """Road deck height at points p (n, 2) whose nearest dense centreline index is j: the planes of the samples
+        about as near as j blended (DECK_BLEND)."""
+        if len(p) == 0:
+            return np.zeros(0)
+        d0 = np.hypot(*(p - cl[j]).T)
+        near = tree.query_ball_point(p, d0 + DECK_BLEND)
+        cnt = np.fromiter((len(x) for x in near), dtype=np.int64, count=len(near))
+        k = np.fromiter((i for x in near for i in x), dtype=np.int64, count=int(cnt.sum()))
+        q = np.repeat(np.arange(len(p)), cnt)
+        rel = p[q] - cl[k]
+        w = np.exp(-(((np.hypot(*rel.T) - d0[q]) / DECK_SIGMA) ** 2))
+        z = cl_rz[k] + cl_cf[k] * (rel * cl_left[k]).sum(axis=1)
+        num, den = np.bincount(q, w * z, len(p)), np.bincount(q, w, len(p))
+        own = cl_rz[j] + cl_cf[j] * ((p - cl[j]) * cl_left[j]).sum(axis=1)  # (a point with no sample in reach)
+        return np.where(den > 0, num / np.maximum(den, 1e-12), own)
 
     def half_at(p: np.ndarray, j: np.ndarray) -> np.ndarray:
         """The road's half width on the side of points p (n, 2) whose nearest dense centreline index is j."""

@@ -43,6 +43,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The inside of a hairpin that climbs is one smooth surface: the road's height there blends the centre line's points
+  round the bend that are about as near, instead of taking the nearest one's, which jumped from one to the next and
+  left steps in the asphalt (thin triangles up to 50 degrees steep on the first stage; now none over 10). Straights
+  and gentle bends keep their height (within 1 cm).
 - The builder's work folder has no default any more (it was `builder\work` in the app's folder): 6 · Install asks for
   one, chosen in Settings (or `ACRXS_WORK`), on the game's drive and outside the app's folder. The app's folder is
   read only, and the Windows package's is replaced by the next version with everything in it.
