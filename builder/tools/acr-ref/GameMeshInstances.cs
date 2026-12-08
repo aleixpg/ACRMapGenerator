@@ -956,7 +956,7 @@ internal sealed class GameMeshInstances
             if (mesh is not null) { meshOk++; var k = mesh.GetPathName().Split('.')[0]; meshes[k] = meshes.GetValueOrDefault(k); }
             else bad.Add($"{c.Name}: mesh {meshRef?.ResolvedObject?.GetPathName() ?? "unresolved"}");
             var over = sm?.OverrideMaterials ?? [];
-            if (over.All(o => o.Load<UMaterialInterface>() is not null)) matOk++; else bad.Add($"{c.Name}: an override material does not resolve");
+            if (over.All(o => o?.Load<UMaterialInterface>() is not null)) matOk++; else bad.Add($"{c.Name}: an override material does not resolve");
             var parent = c.GetOrDefault<CUE4Parse.UE4.Objects.UObject.FPackageIndex>("AttachParent")?.ResolvedObject;
             if (parent?.Name.Text == "Root" && parent.Outer?.Name.Text.StartsWith("SplinesActor") == true) attachOk++;
             if (c is CUE4Parse.UE4.Assets.Exports.Component.StaticMesh.UHierarchicalInstancedStaticMeshComponent h)
