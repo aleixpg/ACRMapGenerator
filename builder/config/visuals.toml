@@ -146,6 +146,9 @@ road_traj_along_m = 100
 road_color = [0, 128, 0, 10]    # RGBA vertex colour; Hafren's road vertices are R ~0, G 128, B 0, A mostly < 20
 road_follow_max_m = 15          # road-surface triangles further from the DR2 centreline (side roads) get world-planar UVs
 road_stretch_min_fraction = 0.95  # offline check: road triangles whose UV0 scale is within 1.5x of nominal
+# fork extension, IR stages: road triangles within road_follow_max_m whose road-following UV0 is stretched past this
+# factor (side-road mouths at junctions, the inside of tight bends) get world-planar UVs too (RoadUvStretch)
+road_planar_over_stretch = 1.5
 # fork extension, IR stages with a look per surface kind (RoadLooks.cs): where the surface changes, the two looks are
 # mixed over this length centred on the change (0: a straight cut) in round patches about road_look_patch_m apart that
 # grow and merge along it; the road triangles there are cut into pieces of about road_look_detail_m, and those a patch's
