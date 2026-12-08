@@ -102,3 +102,22 @@ def test_scenery_look_and_grass_choices(tmp_path, monkeypatch):
         s.set_scenery("SS1 Test", {"grass_density": "lush"})
     with pytest.raises(StageError):
         s.set_scenery("SS1 Test", {"cover_band_m": 80})
+
+
+def test_scenery_data_sizes_and_delete(tmp_path, monkeypatch):
+    s = _session(tmp_path, monkeypatch)
+    assert s.scenery("SS1 Test")["data"] is None  # no stage file yet
+    with pytest.raises(StageError):
+        s.delete_scenery_data("SS1 Test")
+    res = s.write("SS1 Test")
+    build = res.stage_path.parent / "build"
+    cache = build / "pointcloud" / "cache"
+    cache.mkdir(parents=True)
+    (cache / "tile.laz").write_bytes(b"x" * 5000)
+    (build / "scenery").mkdir(parents=True)
+    (build / "scenery" / "trees.json").write_bytes(b"y" * 300)
+    data = s.scenery("SS1 Test")["data"]
+    assert data == {"lidar": 5000, "scenery": 300, "mod": None}  # no Stage IR built
+    data = s.delete_scenery_data("SS1 Test")["data"]
+    assert data["lidar"] == 0 and data["scenery"] == 300 and not cache.exists()  # what was found stays
+    s.delete_scenery_data("SS1 Test")  # nothing left: no error

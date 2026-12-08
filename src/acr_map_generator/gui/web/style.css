@@ -665,3 +665,5 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #scenery-support .warning { color: var(--warn); }
 #scenery-box .field input[type="number"] { width: 6em; }
 #scenery-box .field input:invalid { border-color: var(--error); }
+#scenery-data { margin: 4px 0; }
+#scenery-data button { margin-top: 3px; }

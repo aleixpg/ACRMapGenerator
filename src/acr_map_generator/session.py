@@ -1054,7 +1054,60 @@ class Session:
             "auto_palette": self._auto_palette(support.get("country")),
             "clearance_min": stage_mod.SCENERY_CLEARANCE_M,
             "file": has,
+            "data": self._scenery_data(st.stage_id) if has else None,
         }
+
+    @staticmethod
+    def _scenery_data(stage_id: str) -> dict:
+        """What the trees and buildings cost, in bytes: on this computer, the point cloud downloaded for the stage
+        (`lidar`: <build>/pointcloud/cache, also read for the road's surface; downloaded again only when a step must
+        read it again) and the scenery step's files (`scenery`); in the game, about how much the last Stage IR's
+        trees, houses and ground cover add to the installed stage (`mod`: {trees, houses, ground_cover, total}, from
+        export.scenery.mod_bytes; None before a build with them)."""
+
+        def size(d: Path) -> int:
+            return sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) if d.is_dir() else 0
+
+        data_dir = stage_mod.build_dir(stage_file_for(stage_id))
+        mod = None
+        from .install import ir_folder
+
+        ir = ir_folder(stage_id)
+        f = ir / "stage.json" if ir is not None else None
+        if f is not None and f.is_file():
+            key = (str(f), f.stat().st_mtime_ns)
+            cached = Session._ir_scenery_cache.get(stage_id)
+            if cached is None or cached[0] != key:
+                try:
+                    obj = json.loads(f.read_text(encoding="utf-8")).get("objects") or {}
+                    est = (obj.get("scenery") or {}).get("mod_bytes")
+                    if est is None and obj.get("instances"):  # a Stage IR built before it was written there
+                        from .export.scenery import mod_bytes_of
+
+                        est = mod_bytes_of(obj["instances"])
+                    cached = (key, est)
+                except (OSError, ValueError):
+                    cached = (key, None)
+                Session._ir_scenery_cache[stage_id] = cached
+            mod = cached[1]
+        return {"lidar": size(data_dir / "pointcloud" / "cache"), "scenery": size(data_dir / "scenery"), "mod": mod}
+
+    _ir_scenery_cache: dict = {}  # stage id -> ((stage.json path, mtime), its objects.scenery.mod_bytes)
+
+    def delete_scenery_data(self, key: str) -> dict:
+        """Delete the point cloud downloaded for a stage (<build>/pointcloud/cache): what was found in it stays (the
+        trees, buildings and road surface built from it), so the stage builds without it until a step must read the
+        points again (its parameters, the line or the code changed), which downloads them again. The stage's
+        scenery() after."""
+        import shutil
+
+        st = self.stage(key)
+        if not stage_exists(st.stage_id):
+            raise StageError("no stage file yet: nothing downloaded")
+        cache = stage_mod.build_dir(stage_file_for(st.stage_id)) / "pointcloud" / "cache"
+        if cache.is_dir():
+            shutil.rmtree(cache)
+        return self.scenery(key)
 
     @staticmethod
     def _auto_palette(country: str | None) -> str:

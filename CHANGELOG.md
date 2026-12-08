@@ -24,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `[scenery]`): grass on the verge and within 12 m of the road, bushes and stones as the game's own tufts, boxthorn
   and rocks, drawn without a collider; bare rock found in the points is `GroundRock` ground with a rock texture.
   Temperate and boreal palettes of the game's French, Welsh, Italian and Swedish trees.
+  Terrain shows what they cost (the LiDAR downloaded on this computer, about how much they add to the installed
+  stage) and deletes the LiDAR download with a button (what was found in it stays).
 
 - **6 · Install** in the app: Install stage / Install all build each stage's ACR mod from its Stage IR with the
   bundled builder (`gen-ir-spec.ps1`, `mods/additive/build.ps1`, `install-ir-stages.ps1`, in the background with

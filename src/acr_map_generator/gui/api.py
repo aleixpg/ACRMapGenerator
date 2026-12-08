@@ -556,6 +556,11 @@ class Api:
         return self._session.set_scenery(key, change)
 
     @_safe
+    def delete_scenery_data(self, key: str) -> dict:
+        """Delete the point cloud downloaded for the stage (Session.delete_scenery_data); its scenery() after."""
+        return self._session.delete_scenery_data(key)
+
+    @_safe
     def scenery_view(self, key: str) -> dict:
         """The trees and buildings the last build placed, for the Terrain step's map (process.scenery.scenery_view):
         {trees: [[lon, lat, height_m, kind]], buildings: [[[lon, lat], ...]], stats}; none before a build."""

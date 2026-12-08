@@ -382,7 +382,11 @@ Ruumiamet; its building class comes from the topographic map's outlines). Elsewh
 build places nothing.
 
 The app's Terrain step (4) sets it per stage (the data's status, trees, buildings, ground cover, the distance, the
-clearance, the look, how far out and how dense the grass), each change written at once.
+clearance, the look, how far out and how dense the grass), each change written at once. It also shows what they
+cost: the LiDAR downloaded on this computer (with a button that deletes it: what was found in it stays, so the stage
+still builds; it is downloaded again only when it must be read again) and about how much the last Stage IR's trees,
+houses and ground cover add to the installed stage (the builder copies each one's triangles into the stage: about
+1.1 MB a tree, 20 KB a grass tuft).
 
 ```toml
 [scenery]

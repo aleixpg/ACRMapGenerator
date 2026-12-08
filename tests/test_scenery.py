@@ -208,3 +208,19 @@ def test_ground_cover_placed_clear_of_the_road():
          for d in ("sparse", "normal", "dense")}  # fmt: skip
     assert n["sparse"] < n["normal"] < n["dense"] and n["normal"] == len(out["grass"])
     assert 0.3 < n["normal"] / n["dense"] < 0.6
+
+
+def test_mod_bytes_estimate():
+    n = {"trees": {"AleppoPine01": 10}, "houses": {}, "ground_cover": {"WildGrass01": 100}}
+    est = ex.mod_bytes(n)
+    assert est["trees"] == 10 * 5164 * ex.BYTES_PER_TRIANGLE and est["houses"] == 0
+    assert (
+        est["ground_cover"] == 100 * 110 * ex.BYTES_PER_TRIANGLE and est["total"] == est["trees"] + est["ground_cover"]
+    )
+    assert 0.8e6 < est["trees"] / 10 < 1.4e6  # about 1.1 MB a pine in the visuals, as the builder reports
+    inst = [{"template": ex.tree_template("AleppoPine01")}] * 10 + [
+        {"template": ex.decor_template("WildGrass01")}
+    ] * 100
+    assert ex.mod_bytes_of(inst + [{"template": "acrmg_guardrail"}]) == est
+    assert ex.mod_bytes_of([{"template": "acrmg_guardrail"}]) is None
+    assert all(n in ex.MESH_TRIS for n in ex.TREE_MESHES)  # every tree's size is known

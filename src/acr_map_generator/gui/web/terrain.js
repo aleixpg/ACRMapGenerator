@@ -868,6 +868,7 @@ terrain.renderScenery = function () {
   if (!s) {
     box.replaceChildren(el("div", { className: "muted", textContent: "reading the stage's data…" }));
     for (const i of [enabled, trees, buildings, cover, dist, clear, pal, band, dens]) i.disabled = true;
+    $("scenery-data").hidden = true;
     return;
   }
   const c = s.config;
@@ -913,6 +914,38 @@ terrain.renderScenery = function () {
   dens.replaceChildren(...s.grass_densities.map((d) => el("option", { value: d, textContent: DENSITY_NAMES[d] || d })));
   dens.value = c.grass_density;
   band.disabled = dens.disabled = !c.enabled || c.ground_cover === false;
+  terrain.renderSceneryData();
+};
+// what the trees and buildings cost: the LiDAR downloaded on this computer (deleted with a button) and about how much
+// the last Stage IR's trees, houses and ground cover add to the installed stage
+const fmtBytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+terrain.renderSceneryData = function () {
+  const d = terrain.scenery && terrain.scenery.data;
+  const box = $("scenery-data");
+  box.hidden = !d || !(d.lidar || d.scenery || d.mod);
+  if (box.hidden) return;
+  const disk = [d.lidar ? `LiDAR downloaded ${fmtBytes(d.lidar)}` : "no LiDAR downloaded", d.scenery ? `found in it ${fmtBytes(d.scenery)}` : null];
+  $("scenery-data-disk").textContent = `On this computer: ${disk.filter(Boolean).join(" · ")}`;
+  const m = d.mod;
+  $("scenery-data-mod").textContent = m
+    ? `In the game: about ${fmtBytes(m.total)} more in the installed stage (trees ${fmtBytes(m.trees)}, houses ${fmtBytes(m.houses)}, grass, bushes and stones ${fmtBytes(m.ground_cover)}; the last Stage IR)`
+    : "";
+  $("scenery-delete").disabled = !d.lidar;
+};
+$("scenery-delete").onclick = async () => {
+  const o = state.stage;
+  const d = terrain.scenery && terrain.scenery.data;
+  if (!o || !d || !d.lidar) return;
+  if (!confirm(`Delete the LiDAR downloaded for ${shown(o)} (${fmtBytes(d.lidar)})?\n\nWhat was found in it stays, so the stage still builds. It is downloaded again only when the trees, buildings or road surface must be found again.`)) return;
+  try {
+    const s = await api("delete_scenery_data", o.label);
+    if (state.stage !== o) return;
+    terrain.scenery = s;
+    terrain.renderScenery();
+    setStatus(`${shown(o)}: LiDAR download deleted (${fmtBytes(d.lidar)} freed)`);
+  } catch (e) {
+    reportError(e.message);
+  }
 };
 // one change at a time, in the order made (as the road and roadside choices)
 let sceneryQueue = Promise.resolve();

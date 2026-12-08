@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import zlib
+from collections import Counter
 
 import numpy as np
 
@@ -109,6 +110,19 @@ PALETTES.update(MORE_PALETTES)  # the game's own temperate and northern trees (g
 # every tree mesh: name -> (package, height, half extent x, half extent y)
 TREE_MESHES = {n: (f"{TREES_DIR}/{f}/SM_{n}", h, hx, hy) for n, (f, h, hx, hy) in MESHES.items()}
 TREE_MESHES.update({n: v[:4] for n, v in MORE_TREES.items()})
+# LOD0 triangles of MESHES (acr-ref mesh-uv): with MORE_TREES', HOUSES', GROUND_COVER's and STONES' for the size estimate
+MESH_TRIS = {
+    "AleppoPine01": 5164, "AleppoPine02": 8266, "AleppoPine03": 4004, "AleppoPine04": 5676, "AleppoPine05": 4781,
+    "AleppoPine06": 4789, "AleppoPine07": 1121, "AleppoPine08": 602, "AleppoPine09": 2412, "AleppoPine10": 2916,
+    "AleppoPine11": 5163, "AleppoPine14": 3844, "AleppoPine15": 5565, "Boxthorn01": 3222, "Boxthorn02": 2026,
+    "Boxthorn03": 4838, "Cypress01": 2386, "Cypress02": 3994, "Cypress03": 2652, "Cypress04": 3356, "Fig01": 5332,
+    "Fig02": 5751, "Olivetree01": 6693, "Olivetree02": 7107, "Olivetree03": 6580, "Smoketree01": 5425,
+    "Smoketree04": 3477, "Smoketree06": 5389,
+}  # fmt: skip
+MESH_TRIS.update({n: v[4] for n, v in MORE_TREES.items()})
+# bytes the builder writes into the stage's visuals per drawn triangle of a game mesh (vertices with normals, tangents,
+# UV0..UV3 and colours, and indices): about 1.1 MB for a 5,000-triangle tree, 21 KB for a 110-triangle grass clump
+BYTES_PER_TRIANGLE = 210
 COUNTRY_PALETTE = {"ES": "mediterranean", "PT": "mediterranean", "GR": "mediterranean", "IT": "mediterranean",
                    "HR": "mediterranean", "FR": "temperate", "GB": "temperate", "DE": "temperate",
                    "EE": "boreal", "FI": "boreal", "SE": "boreal", "NO": "boreal", "LV": "boreal"}  # fmt: skip
@@ -496,6 +510,41 @@ def place(stage: Stage, trees: list[dict], blds: list[dict], edge: EdgeDistance,
     return {"trees": out_t, "buildings": out_b, "left_out": left}
 
 
+def mod_bytes(placed_counts: dict[str, dict[str, int]]) -> dict[str, int]:
+    """About how many bytes the trees, houses and ground cover add to the installed stage (the builder copies each
+    instance's triangles into the stage's visuals): {"trees", "houses", "ground_cover", "total"}, from how many of each
+    mesh ({"trees" | "houses" | "ground_cover": {mesh name: n}}) and BYTES_PER_TRIANGLE."""
+    st = stones()
+
+    def tris(kind: str, name: str) -> int:
+        if kind == "houses":
+            return HOUSES[name][7]
+        if name in GROUND_COVER:
+            return GROUND_COVER[name][4]
+        if name in st:
+            return st[name][7]
+        return MESH_TRIS.get(name, 4000)
+
+    out = {k: int(sum(tris(k, n) * c for n, c in v.items()) * BYTES_PER_TRIANGLE) for k, v in placed_counts.items()}
+    out["total"] = sum(out.values())
+    return out
+
+
+def mod_bytes_of(instances: list[dict]) -> dict[str, int] | None:
+    """mod_bytes from an IR objects block's instances (by their templates' names), for a Stage IR built before
+    objects.scenery carried it; None when none of them is a tree, house or ground cover."""
+    names = {tree_template(n): ("trees", n) for n in TREE_MESHES}
+    names.update({house_template(n): ("houses", n) for n in HOUSES})
+    for n in [*GROUND_COVER, *TREE_MESHES, *stones()]:
+        names.setdefault(decor_template(n), ("ground_cover", n))
+    counts: dict[str, Counter] = {"trees": Counter(), "houses": Counter(), "ground_cover": Counter()}
+    for i in instances:
+        if i.get("template") in names:
+            kind, n = names[i["template"]]
+            counts[kind][n] += 1
+    return mod_bytes(counts) if any(counts.values()) else None
+
+
 def stones() -> dict:
     """The stones scattered on bare rock: game_assets.STONES (name -> package, extents, bottom, top, centre,
     triangles), with the size each is drawn at (STONE_SIZE); empty until measured."""
@@ -693,6 +742,13 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
             "shrubs": len(cover["shrub"]),
             "stones": len(cover["stone"]),
             "left_out": placed["left_out"],
+            "mod_bytes": mod_bytes(
+                {
+                    "trees": Counter(t["mesh"] for t in placed["trees"]),
+                    "houses": Counter(b["house"]["name"] for b in placed["buildings"] if b.get("house") is not None),
+                    "ground_cover": Counter(c["mesh"] for k in ("grass", "shrub", "stone") for c in cover[k]),
+                }
+            ),
             "clearance_m": cfg.clearance_m,
             "max_distance_m": cfg.max_distance_m,
         },  # fmt: skip
