@@ -170,6 +170,38 @@
           </div>
         </div>
         <ol id="terrain-list" class="list"></ol>
+        <h4 class="terrain-sub">Trees and buildings (LiDAR)</h4>
+        <div id="scenery-box">
+          <div id="scenery-support" class="small"></div>
+          <div class="row tight">
+            <label title="Trees and buildings found in the stage's classified LiDAR point cloud, placed beside the road by the build (off unless ticked)"><input type="checkbox" id="scenery-enabled"> Place trees and buildings</label>
+          </div>
+          <div class="row tight" id="scenery-kinds">
+            <label title="Trees, as the game's own trees: one per crown found in the point cloud"><input type="checkbox" id="scenery-trees"> Trees</label>
+            <label title="Buildings found in the point cloud, drawn with the game's own houses (the nearest in size), else as boxes"><input type="checkbox" id="scenery-buildings"> Buildings</label>
+            <label title="Grass clumps and bushes beside the road (driven through) and stones and a rock texture on bare rock"><input type="checkbox" id="scenery-cover"> Ground cover</label>
+          </div>
+          <label class="field" title="How far from the road's edge they are placed: the nearer, the fewer for the game to draw">Max. distance from the road
+            <select id="scenery-distance"></select>
+          </label>
+          <label class="field" title="No tree or building nearer the road's edge than this (never under 0.30 m)">Clearance from the road (m)
+            <input type="number" id="scenery-clearance" min="0.30" max="5" step="0.05">
+          </label>
+          <label class="field" title="Which of the game's trees, grasses and houses they are drawn with: mediterranean (Monte Carlo, Greece, Spain), temperate (France, Wales, Livigno) or boreal (Sweden); Auto: by the location's country">Look
+            <select id="scenery-palette"></select>
+          </label>
+          <label class="field" title="How far from the road's edge grass is drawn (the open verge, 4 m, always): the nearer, the less for the game to draw">Grass out to
+            <select id="scenery-cover-band"></select>
+          </label>
+          <label class="field" title="How many grass clumps where grass was found (at most 9000 per stage, the nearest the road)">Grass density
+            <select id="scenery-grass-density"></select>
+          </label>
+          <div class="row tight" id="scenery-show-row" hidden>
+            <label title="The trees and buildings the last build placed, on the map"><input type="checkbox" id="scenery-show"> Show on the map</label>
+            <span id="scenery-stats" class="muted small"></span>
+          </div>
+          <p class="muted small">Every change goes into the stage file at once; Build (5) places them.</p>
+        </div>
       </div>
     </section>
 

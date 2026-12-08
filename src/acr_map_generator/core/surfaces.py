@@ -69,6 +69,10 @@ OTHER_MESH_MATERIALS = {
     "terrain": ("GRS+", "PM_SurfaceGrass"),
     "ditch_concrete": ("DitchConcrete", "PM_SurfaceGravelHard"),
     "ditch_gravel": ("DitchGravel", "PM_SurfaceGravelHard"),
+    # bare rock the scenery step found in the point cloud (process/scenery.py rock_lookup; export/stage_ir.py moves the
+    # terrain's triangles on it here): drawn by the builder with a rock texture ([textured] ground_look_GroundRock in its
+    # visuals.toml), drives as rock
+    "ground_rock": ("GroundRock", "PM_SurfaceRock"),
 }
 
 

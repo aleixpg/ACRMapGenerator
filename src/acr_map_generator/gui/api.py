@@ -544,6 +544,24 @@ class Api:
         return self._session.set_roadside_runs(key, runs)
 
     @_safe
+    def scenery(self, key: str) -> dict:
+        """The Terrain step's trees and buildings from the LiDAR: the stage's [scenery] choices and whether its data
+        can place them (Session.scenery)."""
+        return self._session.scenery(key)
+
+    @_safe
+    def set_scenery(self, key: str, change: dict) -> dict:
+        """Set some of the stage's [scenery] choices: into its stage file at once (the next build uses them), or with
+        the file when the stage has none yet."""
+        return self._session.set_scenery(key, change)
+
+    @_safe
+    def scenery_view(self, key: str) -> dict:
+        """The trees and buildings the last build placed, for the Terrain step's map (process.scenery.scenery_view):
+        {trees: [[lon, lat, height_m, kind]], buildings: [[[lon, lat], ...]], stats}; none before a build."""
+        return self._session.scenery_view(key)
+
+    @_safe
     def rename(self, key: str, name: str) -> dict:
         """A stage's new name (saved into the KML), e.g. "SS3 Maurines"."""
         self._session.rename(key, name)

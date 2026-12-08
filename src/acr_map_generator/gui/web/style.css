@@ -659,3 +659,9 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #terrain-ditch input[type="range"] { flex: 1; min-width: 8em; }
 #terrain-ditch select { font: inherit; font-size: 12px; }
 .roadside-end span { display: block; width: 8px; height: 8px; border: 2px solid; border-radius: 50%; cursor: grab; }
+/* Terrain: trees and buildings from the LiDAR ([scenery]) */
+#scenery-support { margin: 2px 0 4px; font-size: 12px; }
+#scenery-support .ok { color: #2e9d47; }
+#scenery-support .warning { color: var(--warn); }
+#scenery-box .field input[type="number"] { width: 6em; }
+#scenery-box .field input:invalid { border-color: var(--error); }

@@ -62,6 +62,9 @@ class EstoniaPointCloud:
         envelope=ENVELOPE,
         crs=CRS,
         density=4.0,  # the regular flights (2023 on SS1); the low ones are denser
+        # 5: all vegetation above the ground (no 3/4 split); 6: points inside the topographic map's building outlines
+        # (Maa- ja Ruumiamet): trees and buildings ([scenery]), the density checked on the points
+        classes=(2, 5, 6),
     )
 
     def covers(self, area: Area) -> bool:

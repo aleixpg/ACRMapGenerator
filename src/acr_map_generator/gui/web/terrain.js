@@ -9,7 +9,10 @@
 //   kind's Add, then two clicks along the road, on its side) or removed (right-click), each change into the stage file
 //   at once. The build uses them as they are. A ditch clicked (list or map) shows its depth (by the terrain, or its
 //   own) and lining (concrete or gravel), each change into the stage file at once too.
-// Ctrl+Z undoes either. Uses app.js's globals (map, state, api, el, ...).
+// - Trees and buildings (LiDAR): [scenery], found in the stage's classified point cloud and placed by the build; the
+//   choices go into the stage file at once (set_scenery), turned on only where the data can place them
+//   (scenery().support); what the last build placed shows on the map when asked (scenery_view).
+// Ctrl+Z undoes a surface or roadside edit. Uses app.js's globals (map, state, api, el, ...).
 "use strict";
 
 const ROADSIDE = {
@@ -34,6 +37,10 @@ const terrain = {
   show: "", // under the roadside: "" the map, "terrain" the LiDAR terrain shaded, "3d" the last build in 3D
   on3d: false, // the 3D view is up (this step's)
   picked: null, // the ditch whose depth and lining show (its index in the stage file's runs)
+  scenery: null, // scenery() of the selected stage: its [scenery] choices and whether its data can place them
+  sceneryView: null, // scenery_view() of the selected stage: the trees and buildings its last build placed
+  sceneryLayer: L.layerGroup(), // those on the map (Show on the map)
+  sceneryOn: false, // Show on the map ticked (kept from stage to stage)
 };
 
 terrain.enter = function () {
@@ -63,6 +70,7 @@ terrain.leave = function () {
   }
   map.closePopup();
   map.removeLayer(terrain.layer);
+  map.removeLayer(terrain.sceneryLayer);
   terrain.saved.forEach((g) => g.addTo(map));
   terrain.saved = [];
   terrain.clearShow();
@@ -117,7 +125,10 @@ terrain.none = function (keepView = true) {
   terrain.view = null;
   terrain.look = null;
   terrain.preview = null;
+  terrain.scenery = null;
+  terrain.sceneryView = null;
   terrain.layer.clearLayers();
+  terrain.drawScenery();
   terrain.clearShow();
   $("terrain-views").hidden = true;
   $("terrain-title").textContent = "Terrain";
@@ -156,6 +167,7 @@ terrain.select = async function (o, keepView = false) {
   terrain.view = v;
   // the surfaces: Route's preview when it is this stage's, else read now (the first time matches it to OSM roads)
   terrain.preview = state.preview && state.preview.label === o.label ? state.preview : null;
+  terrain.loadScenery(o); // its own calls: the rest does not wait for them
   terrain.render(!keepView);
   $("terrain-views").hidden = false;
   terrain.applyShow();
@@ -197,6 +209,7 @@ terrain.render = function (fit = false) {
   $("terrain-rules").hidden = !(v && v.runs);
   terrain.renderList();
   terrain.renderDitch();
+  terrain.renderScenery();
   terrain.draw();
   if (fit) {
     const pts = built ? v.line.lat.map((la, i) => [la, v.line.lon[i]]) : (o.trace || []).map(ll);
@@ -820,3 +833,157 @@ $("terrain-ditch-depth").oninput = (e) => ($("terrain-ditch-depth-v").textConten
 $("terrain-ditch-depth").onchange = (e) => terrain.setDitch({ depth_m: Number(e.target.value) / 100 }, `Ditch ${e.target.value} cm deep`);
 $("terrain-ditch-finish").onchange = (e) =>
   terrain.setDitch({ finish: e.target.value || null }, `Ditch lining: ${e.target.value ? DITCH_FINISH[e.target.value].name.toLowerCase() : "the stage's"}`);
+
+// --- trees and buildings from the LiDAR ([scenery]): the choices into the stage file at once (set_scenery), turned on
+// only where the stage's data can place them (scenery().support) ---
+const SCENERY_INPUTS = ["scenery-enabled", "scenery-trees", "scenery-buildings", "scenery-cover", "scenery-distance", "scenery-clearance",
+  "scenery-palette", "scenery-cover-band", "scenery-grass-density"];
+const PALETTE_NAMES = { auto: "Auto", mediterranean: "Mediterranean", temperate: "Temperate", boreal: "Boreal" };
+const DENSITY_NAMES = { sparse: "Sparse", normal: "Normal", dense: "Dense" };
+const sceneryCanvas = L.canvas({ padding: 0.5 }); // many trees: drawn on one canvas
+terrain.loadScenery = async function (o) {
+  terrain.scenery = null;
+  terrain.sceneryView = null;
+  terrain.renderScenery();
+  terrain.drawScenery();
+  let s,
+    v = null;
+  try {
+    s = await api("scenery", o.label);
+    if (s.file) v = await api("scenery_view", o.label).catch(() => null); // none on the map when it cannot be read
+  } catch (e) {
+    if (state.stage === o) $("scenery-support").replaceChildren(el("div", { className: "warning", textContent: e.message }));
+    return;
+  }
+  if (state.stage !== o) return;
+  terrain.scenery = s;
+  terrain.sceneryView = v;
+  terrain.renderScenery();
+  terrain.drawScenery();
+};
+terrain.renderScenery = function () {
+  const s = terrain.scenery;
+  const box = $("scenery-support");
+  const [enabled, trees, buildings, cover, dist, clear, pal, band, dens] = SCENERY_INPUTS.map($);
+  if (!s) {
+    box.replaceChildren(el("div", { className: "muted", textContent: "reading the stage's data…" }));
+    for (const i of [enabled, trees, buildings, cover, dist, clear, pal, band, dens]) i.disabled = true;
+    return;
+  }
+  const c = s.config;
+  const sup = s.support;
+  const notes = sup.notes || [];
+  if (sup.ok) {
+    const density = sup.density ? ` (${sup.density} points/m²)` : "";
+    box.replaceChildren(
+      el("div", { className: "ok", textContent: `LiDAR data OK: ${sup.pointcloud_title || sup.pointcloud}${density}` }),
+      ...notes.map((n) => el("div", { className: "muted small", textContent: n }))
+    );
+  } else
+    box.replaceChildren(
+      el("div", { className: "warning", textContent: "Not available for this stage:" }),
+      ...(notes.length ? notes : ["its data cannot place trees or buildings"]).map((n) => el("div", { className: "warning small", textContent: n }))
+    );
+  enabled.checked = !!c.enabled;
+  enabled.disabled = !sup.ok && !c.enabled; // turned on before: it can still be turned off
+  enabled.parentElement.title = sup.ok
+    ? "Trees and buildings found in the stage's classified LiDAR point cloud, placed beside the road by the build (off unless ticked)"
+    : `Not available: ${notes.join("; ") || "no LiDAR data for it"}`;
+  trees.checked = !!c.trees;
+  buildings.checked = !!c.buildings;
+  trees.disabled = !c.enabled || (sup.ok && !sup.trees);
+  buildings.disabled = !c.enabled || (sup.ok && !sup.buildings);
+  $("scenery-cover").checked = c.ground_cover !== false;
+  $("scenery-cover").disabled = !c.enabled;
+  const ds = [...s.distances];
+  if (!ds.includes(c.max_distance_m)) ds.push(c.max_distance_m); // one set in the stage file by hand
+  dist.replaceChildren(...ds.sort((a, b) => a - b).map((d) => el("option", { value: String(d), textContent: `${d} m` })));
+  dist.value = String(c.max_distance_m);
+  clear.min = s.clearance_min.toFixed(2);
+  clear.value = c.clearance_m.toFixed(2);
+  dist.disabled = clear.disabled = !c.enabled;
+  pal.replaceChildren(...s.palettes.map((p) =>
+    el("option", { value: p, textContent: p === "auto" ? `Auto (${PALETTE_NAMES[s.auto_palette] || s.auto_palette})` : PALETTE_NAMES[p] || p })));
+  pal.value = c.palette;
+  pal.disabled = !c.enabled;
+  const bs = [...s.cover_bands];
+  if (!bs.includes(c.cover_band_m)) bs.push(c.cover_band_m); // one set in the stage file by hand
+  band.replaceChildren(...bs.sort((a, b) => a - b).map((d) => el("option", { value: String(d), textContent: `${d} m` })));
+  band.value = String(c.cover_band_m);
+  dens.replaceChildren(...s.grass_densities.map((d) => el("option", { value: d, textContent: DENSITY_NAMES[d] || d })));
+  dens.value = c.grass_density;
+  band.disabled = dens.disabled = !c.enabled || c.ground_cover === false;
+};
+// one change at a time, in the order made (as the road and roadside choices)
+let sceneryQueue = Promise.resolve();
+terrain.setScenery = function (change, what) {
+  sceneryQueue = sceneryQueue.then(() => terrain.sendScenery(change, what));
+  return sceneryQueue;
+};
+terrain.sendScenery = async function (change, what) {
+  const o = state.stage;
+  if (!o) return;
+  try {
+    const s = await api("set_scenery", o.label, change);
+    if (state.stage !== o) return;
+    terrain.scenery = s;
+    terrain.renderScenery();
+    setStatus(s.file ? `${shown(o)}: ${what} · saved in its stage file; Build (5) uses it` : `${shown(o)}: ${what} · kept until the stage is fetched`);
+  } catch (e) {
+    reportError(e.message);
+    terrain.renderScenery(); // the controls back as they are
+  }
+};
+$("scenery-enabled").onchange = (e) => terrain.setScenery({ enabled: e.target.checked }, `trees and buildings ${e.target.checked ? "on" : "off"}`);
+$("scenery-trees").onchange = (e) => terrain.setScenery({ trees: e.target.checked }, `trees ${e.target.checked ? "on" : "off"}`);
+$("scenery-cover").onchange = (e) => terrain.setScenery({ ground_cover: e.target.checked }, `ground cover ${e.target.checked ? "on" : "off"}`);
+$("scenery-buildings").onchange = (e) => terrain.setScenery({ buildings: e.target.checked }, `buildings ${e.target.checked ? "on" : "off"}`);
+$("scenery-palette").onchange = (e) =>
+  terrain.setScenery({ palette: e.target.value }, `trees, grass and houses: ${e.target.selectedOptions[0]?.textContent || e.target.value}`);
+$("scenery-cover-band").onchange = (e) => terrain.setScenery({ cover_band_m: Number(e.target.value) }, `grass out to ${e.target.value} m from the road`);
+$("scenery-grass-density").onchange = (e) => terrain.setScenery({ grass_density: e.target.value }, `grass density ${e.target.value}`);
+$("scenery-distance").onchange = (e) => terrain.setScenery({ max_distance_m: Number(e.target.value) }, `trees and buildings out to ${e.target.value} m from the road`);
+$("scenery-clearance").onchange = (e) => {
+  const s = terrain.scenery;
+  if (!s) return;
+  const min = s.clearance_min;
+  const max = Number(e.target.max) || 5;
+  const v = Math.round(Number(e.target.value) * 100) / 100;
+  if (e.target.value === "" || !Number.isFinite(v) || v < min - 1e-9 || v > max) {
+    reportError(`The clearance from the road is between ${min.toFixed(2)} and ${max.toFixed(2)} m: never under ${min.toFixed(2)} m (the rule)`);
+    return terrain.renderScenery();
+  }
+  terrain.setScenery({ clearance_m: v }, `no tree or building nearer the road than ${v.toFixed(2)} m`);
+};
+
+// what the last build placed (scenery_view), on the map when Show on the map is ticked: trees as dots, buildings as
+// their footprints
+terrain.drawScenery = function () {
+  const g = terrain.sceneryLayer;
+  g.clearLayers();
+  const v = terrain.sceneryView;
+  const nt = v && v.trees ? v.trees.length : 0;
+  const nb = v && v.buildings ? v.buildings.length : 0;
+  $("scenery-show-row").hidden = !(nt + nb);
+  $("scenery-show").checked = terrain.sceneryOn;
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  $("scenery-stats").textContent = nt + nb ? `${n(nt, "tree", "trees")} · ${n(nb, "building", "buildings")} (the last build)` : "";
+  if (nt + nb) {
+    for (const b of v.buildings)
+      L.polygon(b.map(ll), { renderer: sceneryCanvas, color: "#5d4037", weight: 1, fillColor: "#a1887f", fillOpacity: 0.7, interactive: false }).addTo(g);
+    for (const [lon, lat, h, kind] of v.trees)
+      L.circleMarker([lat, lon], { renderer: sceneryCanvas, radius: 3, color: "#1b5e20", weight: 1, fillColor: "#43a047", fillOpacity: 0.85 })
+        .bindTooltip(`${kind || "Tree"}${h != null ? ` · ${Math.round(h)} m` : ""}`)
+        .addTo(g);
+  }
+  terrain.applyScenery();
+};
+terrain.applyScenery = function () {
+  const on = terrain.sceneryOn && state.stepNo === STEP.terrain && terrain.sceneryLayer.getLayers().length > 0;
+  if (on) terrain.sceneryLayer.addTo(map);
+  else map.removeLayer(terrain.sceneryLayer);
+};
+$("scenery-show").onchange = (e) => {
+  terrain.sceneryOn = e.target.checked;
+  terrain.applyScenery();
+};

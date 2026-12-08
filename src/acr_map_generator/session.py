@@ -84,6 +84,7 @@ class Session:
         self._places: dict[str, str] = {}  # stage label -> its place (menu name) as edited (GUI)
         # stage label -> road / roadside choices (GUI Terrain step) for a stage with no stage file yet: written with it
         self._looks: dict[str, dict] = {}
+        self._scenery: dict[str, dict] = {}  # stage label -> its [scenery] choices (Terrain step) until it has a file
         self._location_name: str | None = None  # the location's new name (the KML document's), GUI
         self._location_description: str | None = None  # its new description (the KML document's), GUI
         self._author: dict | None = None  # the route file's author as edited: {name, email, url}, GUI
@@ -1030,6 +1031,82 @@ class Session:
         self._edit_stage_file(st.name, lambda text: stage_mod.set_roadside_runs(text, clean))
         return self.roadside_view(key)
 
+    # --- trees and buildings from the LiDAR (GUI Terrain step): [scenery], kept like the roadside choices ---
+    def scenery(self, key: str) -> dict:
+        """A stage's [scenery] choices (stage_mod.read_scenery, every key; or as chosen before it had a stage file),
+        whether its data can place trees and buildings (`support`: process.scenery.data_support), the app's choices of
+        max_distance_m (`distances`), cover_band_m (`cover_bands`), grass_density (`grass_densities`) and palette
+        (`palettes`; `auto_palette`: the one auto picks for the stage's country), the least clearance_m
+        (`clearance_min`, the rule); `file`: it has one."""
+        st = self.stage(key)
+        has = stage_exists(st.stage_id)
+        config = stage_mod.read_scenery(stage_file_for(st.stage_id).read_text(encoding="utf-8") if has else "")
+        with self._lock:
+            config |= self._scenery.get(st.label, {})
+        support = self._scenery_support(st.stage_id, has)
+        return {
+            "config": config,
+            "support": {k: v for k, v in support.items() if k != "country"},
+            "distances": list(stage_mod.SCENERY_DISTANCES),
+            "cover_bands": list(stage_mod.SCENERY_COVER_BANDS),
+            "grass_densities": list(stage_mod.SCENERY_GRASS_DENSITIES),
+            "palettes": list(stage_mod.SCENERY_PALETTES),
+            "auto_palette": self._auto_palette(support.get("country")),
+            "clearance_min": stage_mod.SCENERY_CLEARANCE_M,
+            "file": has,
+        }
+
+    @staticmethod
+    def _auto_palette(country: str | None) -> str:
+        """The palette [scenery] palette = "auto" draws with for a country (export.scenery.COUNTRY_PALETTE)."""
+        from .export.scenery import COUNTRY_PALETTE
+
+        return COUNTRY_PALETTE.get(country or "", "mediterranean")
+
+    @staticmethod
+    def _scenery_support(stage_id: str, has: bool) -> dict:
+        """process.scenery.data_support for the stage; without a stage file, or one that does not load, not ok and
+        why (in notes)."""
+        out = {"ok": False, "trees": False, "buildings": False, "pointcloud": None, "pointcloud_title": None,
+               "density": None, "classes": None, "landcover": None, "notes": [], "checked": None}  # fmt: skip
+        if not has:
+            return out | {"notes": ["no stage file yet: Fetch the stage first (Route), then its data is checked"]}
+        from .process.scenery import data_support
+
+        try:
+            stage = stage_mod.load_stage(stage_id)
+        except (StageError, OSError) as e:
+            return out | {"notes": [f"the stage file does not load: {e}"]}
+        return data_support(stage) | {"country": stage.config.location.country}
+
+    def set_scenery(self, key: str, change: dict) -> dict:
+        """Set some of a stage's [scenery] choices (enabled, trees, buildings, ground_cover, max_distance_m,
+        clearance_m, palette, cover_band_m, grass_density),
+        checked as the build checks them (e.g. a clearance under 0.30 m is refused). A stage with a stage file gets
+        them written into it now; one without keeps them until write(). The stage's scenery() after."""
+        st = self.stage(key)
+        if stage_exists(st.stage_id):
+            self._edit_stage_file(st.stage_id, lambda text: stage_mod.set_scenery(text, change))
+        else:
+            with self._lock:
+                kept = self._scenery.get(st.label, {}) | dict(change)
+                checked = stage_mod.read_scenery(stage_mod.set_scenery("", kept))  # refused now, not at write()
+                self._scenery[st.label] = {k: checked[k] for k in kept}
+        return self.scenery(key)
+
+    def scenery_view(self, key: str) -> dict:
+        """The trees and buildings the stage's last build placed (process.scenery.scenery_view): {trees: [[lon, lat,
+        height_m, kind], ...], buildings: [[[lon, lat], ...], ...], stats}; none without a stage file or a build."""
+        none = {"trees": [], "buildings": [], "stats": None}
+        st = self.stage(key)
+        try:
+            from .process.scenery import scenery_view
+        except ImportError:  # not there yet in this version
+            return none
+        if not stage_exists(st.stage_id):
+            return none
+        return scenery_view(stage_mod.load_stage(st.stage_id))
+
     def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:
         """Write the stage file, <location>/<stage>/<stage>.toml, from the analysis (and the check views)."""
         if not dry_run and self.planned_moves():
@@ -1053,8 +1130,11 @@ class Session:
         )
         with self._lock:
             look = None if dry_run else self._looks.pop(st.label, None)
+            scenery = None if dry_run else self._scenery.pop(st.label, None)
         if look:  # chosen in the Terrain step before the stage had a file
             self._write_look(st.stage_id, look)
+        if scenery:
+            self._edit_stage_file(st.stage_id, lambda text: stage_mod.set_scenery(text, scenery))
         return res
 
 

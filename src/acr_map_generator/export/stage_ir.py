@@ -94,6 +94,24 @@ def _pacenote_edits(stage: Stage, frame) -> list[dict]:
     return out
 
 
+def _rock_split(materials: dict, positions: np.ndarray, to_proj, at) -> dict:
+    """A terrain tile's materials with the plain terrain's triangles whose centroid is on bare rock moved to
+    "ground_rock" (the road, verge and ditches stay as they are). positions: the tile's (n, 3) stage frame; to_proj:
+    stage (X, Y) -> working CRS (E, N); at: (E, N) -> bool, process.scenery.rock_lookup's answer."""
+    tri = materials.get("terrain")
+    if tri is None or len(tri) == 0:
+        return materials
+    cen = positions[tri].mean(axis=1)
+    on = np.asarray(at(*to_proj(cen[:, 0], cen[:, 1])), dtype=bool)
+    if not on.any():
+        return materials
+    out = dict(materials)
+    out["terrain"] = tri[~on]
+    rock = tri[on]
+    out["ground_rock"] = np.vstack([out["ground_rock"], rock]) if "ground_rock" in out else rock
+    return out
+
+
 def export_variant(stage: Stage, variant) -> Path:
     """Export one [[export.stage_ir.variants]] entry."""
     irc = stage.config.export.stage_ir
@@ -322,12 +340,20 @@ def export_stage_ir(
         verge_mid=rs_plan.verge_mid() if rs_plan is not None else None,
         verge_look=rs_plan.verge_look() if rs_plan is not None else None,
     )
+    # Bare rock the scenery step found ([scenery]): the terrain on it drives (and is drawn) as rock
+    rock_at = None
+    if stage.config.scenery.enabled:
+        from ..process.scenery import rock_lookup
+
+        rock_at = rock_lookup(stage)
     tree = cKDTree(c3[:, :2])
     verts, prims, offset = [], {}, 0
+    rock_n, rock_m2 = 0, 0.0
     for t in tiles:
         keep_v = np.zeros(len(t.positions), dtype=bool)
         sel = {}
-        for mat, tri in t.materials.items():
+        materials = t.materials if rock_at is None else _rock_split(t.materials, t.positions, frame.to_proj, rock_at)
+        for mat, tri in materials.items():
             if len(tri) == 0:
                 continue
             cen = t.positions[tri].mean(axis=1)
@@ -346,6 +372,12 @@ def export_stage_ir(
             if code is None:
                 raise KeyError(f"no surface code for mesh material {mat!r}")
             prims.setdefault(code, []).append(remap[tri])
+        if "ground_rock" in sel and len(sel["ground_rock"]):
+            p = t.positions[sel["ground_rock"]]
+            rock_n += len(p)
+            rock_m2 += float(0.5 * np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1).sum())
+    if rock_at is not None:
+        print(f"  rock ground: {rock_n:,} terrain triangles on bare rock, {rock_m2 / 1e4:.2f} ha")
     pos = _to_ir(np.vstack(verts))
     prims = {code: np.vstack(v) for code, v in prims.items()}
     prims = {code: v for code, v in prims.items() if len(v)}  # e.g. a gravel stretch outside this section
@@ -398,6 +430,26 @@ def export_stage_ir(
                 f"  roadside objects: {objects['instances_total']} pieces ({', '.join(sorted(objects['templates']))})"
             )
         write_preview(out / "roadside.geojson", area.crs, rs_plan, lines, cl, (hl, hr))
+
+    # Trees and buildings found in the point cloud ([scenery]): game tree meshes, building boxes (render/objects.glb)
+    if stage.config.scenery.enabled:
+        from .gltf import write_glb_meshes
+        from .scenery import build_objects as scenery_objects
+        from .scenery import merge
+
+        sc_obj, sc_proto, sc_placed = scenery_objects(stage, dtm, cl, (hl, hr), (ox, oy), s0, s1)
+        if sc_placed is None:
+            print(
+                "  WARNING: [scenery] is on but nothing was found (build the scenery step: it needs a LiDAR point cloud)"
+            )
+        else:
+            print(f"  scenery: {len(sc_placed['trees'])} trees, {len(sc_placed['buildings'])} building pieces "
+                  f"(left out: {sc_placed['left_out']})")  # fmt: skip
+        if sc_obj is not None:
+            objects = merge(objects, sc_obj)
+            proto = {**(proto if rs_plan is not None and proto else {}), **sc_proto}
+            (out / "render").mkdir(exist_ok=True)
+            write_glb_meshes(out / "render" / "objects.glb", proto)
 
     # Ground colour from aerial imagery (optional: needs the imagery layer)
     ge, gn = frame.to_proj(c3[:, 0], c3[:, 1])
@@ -477,7 +529,7 @@ def export_stage_ir(
             }
             for m in meshes
         ],
-        "objects": objects,  # procedural roadside ([roadside]): guardrails and walls, or None
+        "objects": objects,  # roadside ([roadside]: guardrails, walls) and scenery ([scenery]: trees, buildings), or None
         "render": render,
         "ground_bake": ground_bake,  # render/ground_bake/manifest.json summary (aerial imagery), or None
         "links": [x.model_dump() for x in stage.config.links],  # extension: reference pages about the real stage

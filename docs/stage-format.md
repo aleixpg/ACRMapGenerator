@@ -371,6 +371,59 @@ verge triangles have their own surface codes in `collision.glb` (`DitchConcrete`
 limits: in towns the rules can mistake a pavement edge for a wall and a street for a cut; tracks that are not in
 `[junctions]` or OSM are not left open.
 
+### `[scenery]` (optional, off unless enabled)
+
+Trees and buildings beside the road, found in a classified LiDAR point cloud: the real ones, where they really
+are. Only the stage IR uses it, and only where the data is good enough: a point cloud provider covers the stage
+whose points carry the vegetation classes (ASPRS 4/5) for trees and the building class (6) for buildings, at 4
+points/m² or more (`process/scenery.py` `data_support`, and checked again on the points read; what was found is in
+`build/scenery/index.json` under `check`). Today: Catalonia (ICGC), France (IGN LiDAR HD) and Estonia (Maa- ja
+Ruumiamet; its building class comes from the topographic map's outlines). Elsewhere the app says why not, and the
+build places nothing.
+
+The app's Terrain step (4) sets it per stage (the data's status, trees, buildings, ground cover, the distance, the
+clearance, the look, how far out and how dense the grass), each change written at once.
+
+```toml
+[scenery]
+enabled = true
+# trees = true, buildings = true   # turn one off
+# max_distance_m = 60      # drawn only what reaches within this of the road's edge (5-250; the app: 15, 30, 60, 100,
+                           # 150, 250): fewer objects, a lighter stage
+# clearance_m = 0.3        # nothing comes closer to the road's edge (at least 0.30)
+# palette = "auto"         # the game's trees, grasses and houses they are drawn with: mediterranean, temperate,
+                           # boreal; auto: by country
+# ground_cover = true      # grass, shrubs, stones and rock ground found in the points
+# cover_band_m = 12        # grass within this of the road's edge (2-50; the app: 6, 12, 25, 50)
+# grass_density = "normal" # sparse (about 1 clump per 5 m² of grass), normal (1 per 2.2 m²), dense (1 per m²)
+```
+
+- **Trees**: one per crown (a local maximum of the height above the ground at least 3 m high), with its height,
+  crown and kind (pine, olive, orchard, broadleaf, garden: the land cover's where a land cover provider covers the
+  stage, ICGC's Cobertes del Sòl in Catalonia; else by its shape). Drawn with the game's own tree meshes of the
+  palette (mediterranean: Aleppo pine, olive, fig, cypress, smoke tree, boxthorn; temperate: the French, Welsh and
+  Italian stages' broadleaves and conifers; boreal: the Swedish stages' spruces, pines and birches), the one of its
+  kind nearest in height, scaled to it, turned at random; a trunk collider. At most 800 per stage, the nearest the
+  road (each adds 0.1-1.4 MB to the visuals export).
+- **Buildings**: footprints of points of the building class (or flat-topped surfaces with few vegetation points)
+  at least 2.5 m high and 20 m², as oriented boxes as high as found (an L-shaped one is split). Each is drawn as
+  the game's own house of the palette's style (the houses of Monte Carlo, Greece, France, Wales, Livigno, Sweden:
+  `export/game_assets.py`) whose footprint and height fit it best, scaled 0.75-1.3 to it and set on the lowest
+  ground under it; a piece no house fits is a grey box. A concrete collider either way.
+- **Ground cover** (`ground_cover`): where the ground is free of trees and buildings, low vegetation points (under
+  0.6 m, or the land cover's grassland) are grass, those 0.6-3 m shrubs, and bare, steep, rough ground rock. Grass
+  is drawn within `cover_band_m` of the road, as dense as `grass_density`, and on the open verge (4 m, not across
+  side roads) with the game's grass tufts (dry in the mediterranean palette, green elsewhere), shrubs within
+  `max_distance_m` with the game's boxthorn, both without a collider (decor) and at most 9 000 and 120; loose stones
+  on rock. The terrain's triangles on rock become surface code `GroundRock` (`PM_SurfaceRock`, drawn with a rock
+  texture).
+- **Clearance**: no tree's, building's, tuft's or stone's plan footprint comes within `clearance_m` (never under
+  0.30 m) of the road's edge (the built centre line and its edges, as the roadside's). A tree too close is turned,
+  then made smaller (down to 60 %), else left out; a building loses the strip facing the road, else is left out.
+
+The objects go in the IR's `objects` with the roadside's ([stage-ir.md](stage-ir.md)). The point cloud is read
+whole tile by tile (ICGC: about 350 MB per 1 km sheet, cached in `build/pointcloud/cache`).
+
 ### `[terrain]`, `[[links]]`, `[export]`, `[install]`
 
 | Table | |

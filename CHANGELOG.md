@@ -9,6 +9,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Trees and buildings from LiDAR** (`[scenery]`, off unless enabled; the app's Terrain step): the real trees and
+  buildings beside the road, found in a classified point cloud (tree tops, heights, crowns, kinds from the land
+  cover; building footprints as boxes as high as found), drawn with the game's own tree meshes and as buildings in
+  the Stage IR's objects. Only where the data is good enough (vegetation and building classes, 4 points/m² or
+  more; checked again on the points), today Catalonia, France and Estonia; elsewhere the app and the build say why
+  not. Drawn only within a chosen distance of the road (15-250 m) and never closer than 30 cm to the road's edge
+  (a tree too close is turned or made smaller, a building trimmed, else left out); at most 800 trees. New
+  providers: ICGC LiDAR Territorial 2021-2023 (point cloud) and Cobertes del Sòl 2024 (land cover, a new data
+  kind); IGN LiDAR HD and Maa- ja Ruumiamet state their classes. A Catalan stage now also reads the point cloud for
+  the road surface and centre line (the 1 km sheets are downloaded whole, about 350 MB each, and cached).
+  Buildings are drawn as the game's own houses (Monte Carlo, Greece, France, Wales, Livigno, Sweden; the best fit
+  of the palette's style, scaled to the piece), a grey box only where none fits. Ground cover (on by default with
+  `[scenery]`): grass on the verge and within 12 m of the road, bushes and stones as the game's own tufts, boxthorn
+  and rocks, drawn without a collider; bare rock found in the points is `GroundRock` ground with a rock texture.
+  Temperate and boreal palettes of the game's French, Welsh, Italian and Swedish trees.
+
 - **6 · Install** in the app: Install stage / Install all build each stage's ACR mod from its Stage IR with the
   bundled builder (`gen-ir-spec.ps1`, `mods/additive/build.ps1`, `install-ir-stages.ps1`, in the background with
   their output in the log) and install it in the game's `~mods` next to the other stage mods; Uninstall stage /

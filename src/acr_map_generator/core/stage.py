@@ -339,6 +339,39 @@ class RoadsideConfig(_Strict):
     runs: list[RoadsideRun] | None = None  # placed (Terrain: Generate, then edited); None: the rules at build
 
 
+# The app's choices for [scenery] max_distance_m: metres from the road's edge out to which trees and buildings are
+# placed (the nearer, the fewer objects for the game to draw)
+SCENERY_DISTANCES: tuple[int, ...] = (15, 30, 60, 100, 150, 250)
+SCENERY_CLEARANCE_M = 0.30  # the least room between the road's edge and any tree or building (the rule)
+SCENERY_PALETTES: tuple[str, ...] = ("auto", "mediterranean", "temperate", "boreal")
+# the app's choices for [scenery] cover_band_m (m beyond the road's edge the grass reaches; the verge's 4 m always)
+SCENERY_COVER_BANDS: tuple[int, ...] = (6, 12, 25, 50)
+SCENERY_GRASS_DENSITIES: tuple[str, ...] = ("sparse", "normal", "dense")
+
+
+class SceneryConfig(_Strict):
+    """Trees and buildings beside the road, detected in a classified LiDAR point cloud (process/scenery.py) and placed
+    as objects in the Stage IR: trees as the game's own foliage meshes, buildings as boxes. Off unless enabled; built
+    only where the data is good enough (process/scenery.data_support: a classified point cloud with vegetation and
+    building classes); otherwise the build says why and places none."""
+
+    enabled: bool = False
+    trees: bool = True
+    buildings: bool = True
+    # m beyond the road's edge out to which objects are placed: fewer objects, less for the game to draw
+    max_distance_m: float = Field(default=60.0, ge=5.0, le=250.0)
+    # m: no tree (its crown) or building (its walls) nearer the road's edge than this; never under 0.30 m
+    clearance_m: float = Field(default=SCENERY_CLEARANCE_M, ge=SCENERY_CLEARANCE_M, le=5.0)
+    # the game's trees, grasses and houses to draw them with (export/scenery.PALETTES, HOUSE_STYLES, GRASS_MIX); auto:
+    # by the stage's country
+    palette: Literal["auto", "mediterranean", "temperate", "boreal"] = "auto"
+    # grass clumps, bushes and stones beside the road (decoration, driven through) and bare rock on the ground
+    ground_cover: bool = True
+    cover_band_m: float = Field(default=12.0, ge=2.0, le=50.0)  # m beyond the road's edge the grass and stones reach
+    # how many grass clumps where grass was found: sparse (about 1 per 5 m²), normal (1 per 2.2 m²), dense (1 per m²)
+    grass_density: Literal["sparse", "normal", "dense"] = "normal"
+
+
 class ExportConfig(_Strict):
     package: PackageConfig | None = None
     stage_ir: StageIrConfig | None = None
@@ -423,6 +456,7 @@ class StageConfig(_Strict):
     links: list[Link] = []  # reference pages, carried into the exports
     notes: str = ""  # free text about the real stage; never used for geometry
     roadside: RoadsideConfig = RoadsideConfig()  # procedural ditches, guardrails and walls (off by default)
+    scenery: SceneryConfig = SceneryConfig()  # trees and buildings from the LiDAR (off by default)
     export: ExportConfig = ExportConfig()
     install: InstallConfig = InstallConfig()  # how 6 · Install builds the mod (the road's look)
 
@@ -894,6 +928,35 @@ def set_look(text: str, look: dict) -> str:
         inst["road_look"] = cur["road_look"]
     blocks["install"] = install_block(inst)
     return replace_blocks(text, blocks)
+
+
+def read_scenery(text: str) -> dict:
+    """A stage file's [scenery] choices (the app's Terrain step), every key filled with its default."""
+    try:
+        return SceneryConfig(**(tomllib.loads(text).get("scenery") or {})).model_dump()
+    except ValueError as e:
+        raise StageError(f"[scenery]: {e}") from None
+
+
+def set_scenery(text: str, change: dict) -> str:
+    """Stage-file text with [scenery] keys changed (enabled, trees, buildings, max_distance_m, clearance_m; the others
+    stay). Checked as the build checks them: e.g. a clearance under 0.30 m is refused."""
+    from ..process.route_import import replace_blocks
+
+    unknown = set(change) - set(SceneryConfig.model_fields)
+    if unknown:
+        raise StageError(f"[scenery]: unknown keys {sorted(unknown)}")
+    cur = read_scenery(text) | change
+    try:
+        cur = SceneryConfig(**cur).model_dump()
+    except ValueError as e:
+        raise StageError(f"[scenery]: {e}") from None
+    block = (
+        "[scenery]  # trees and buildings from the LiDAR, placed beside the road (docs/stage-format.md)\n"
+        + "".join(f"{k} = {('true' if v else 'false') if isinstance(v, bool) else repr(v)}\n" for k, v in cur.items())
+        + "\n"
+    )
+    return replace_blocks(text, {"scenery": block})
 
 
 def install_block(inst: dict) -> str:
