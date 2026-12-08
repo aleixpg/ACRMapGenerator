@@ -146,10 +146,15 @@ def _write_line(stage: Stage, kind: str, name: str, role: str, xy: np.ndarray, s
 
 def build_route(stage: Stage) -> Path:
     """The stage's line (its route file) in the working CRS: the road's centre line for the steps after."""
+    from ..core.curve import smooth_line
+
     t = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
-    xy = np.array([t.transform(lon, lat) for lon, lat in stage.line])
+    drawn = np.array([t.transform(lon, lat) for lon, lat in stage.line])
+    xy, curve = smooth_line(drawn)  # a smooth curve through the drawn vertices (core/curve.py)
     length = float(np.hypot(*np.diff(xy, axis=0).T).sum())
-    stats = {"length_m": round(length, 1), "points": len(xy)}
+    stats = {"length_m": round(length, 1), "points": len(drawn), **curve}
+    if curve["reversals_dropped"]:
+        print(f"  dropped {len(curve['reversals_dropped'])} vertices where the line turns back on itself")
     # the published length is start -> finish: measure that stretch when [timing] has both
     timed, what = length, "route"
     tm = stage.config.timing
