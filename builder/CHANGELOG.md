@@ -32,6 +32,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   stretch's road drawn in it (`RoadLooks.cs`: each road triangle takes the stretch its centroid projects to on the
   centre line), mixed in round patches where it changes as between kinds. `--visuals-road-styles` (`VisualStyles`)
   is then for the stretches without one; an IR without styles is drawn by kind as before.
+- IR stages (fork extension): road triangles within `road_follow_max_m` of the centreline whose road-following UV0 is
+  stretched past `[textured] road_planar_over_stretch` (1.5x; the mouths of side roads at junctions, the inside of
+  tight bends) get world-planar UVs at the same scale, as the side roads further out do (`RoadUvStretch.cs`, one call
+  in `RoadUv.cs`; reported as `stretched_planar_triangles`). A stage with many junctions failed `stage-check`'s road
+  UV check (92 % of triangles within 1.5x, 95 % needed). DR2 stages are not affected.
 - Visuals (fork extension): a ground code with a lining (`ground_look_<code>`) is drawn with it also when it is one
   of the road's codes (a painted centre line lies under the route's centre line, which makes it one); before, the
   road came first. Which section a collision code goes to is now `GroundLooks.Target`, one call in `Visuals.cs`.
