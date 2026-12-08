@@ -27,6 +27,23 @@ max_mesh_triangles = 4000       # per instance; heavier render meshes (vehicles,
                                 # are drawn as their collider shapes instead
 prism_sides = 6                 # capsule colliders (tree trunks) drawn as n-sided prisms
 max_total_triangles = 3000000   # offline check budget for the whole visuals mesh
+# fork extension (IR stages, acr_render game meshes such as ACRMapGenerator's trees): per-instance limit for a game mesh
+# (the foliage meshes are 600-6700 triangles at LOD0); heavier ones are drawn as their collider shapes
+max_game_mesh_triangles = 10000
+# fork extension: sections of a game mesh drawn with its own materials (acr_render material null) whose material path
+# matches one of these regexes are not drawn: the foliage meshes' impostor / billboard cards (LOD1 and up; e.g.
+# MI_AleppoPine08Impostor, MI_AleppoPine01Billboard) are cards their material turns to the camera around the mesh's own
+# position and bounds, which the merged visuals mesh does not have
+game_mesh_skip_materials = ["(?i)impostor", "(?i)billboard"]
+# fork extension (IR stages): decor objects, templates with `decor: true`, an acr_render game mesh and no shapes (e.g.
+# ACRMapGenerator's grass clumps and low shrubs beside the road): drawn with that mesh (as above), never solid. false: not
+# drawn (reported). One whose mesh reaches into the road corridor as a solid render mesh may not is dropped, not proxied.
+decor = true
+# all decor together at most this many triangles; over it the instances farthest from the road edges are dropped. Each
+# visuals vertex takes ~100 export bytes (UV0 only; 16 more per extra UV channel, up to UV3): a 110-triangle grass clump
+# (SM_WildGrass01, 206 vertices) ~21 KB, a 3222-triangle shrub (SM_Boxthorn01, 5777 vertices) ~870 KB. The report's
+# objects block gives each decor template's bytes and the decor's share of the visuals export.
+max_decor_triangles = 1500000
 tree_shape_classes = ["sSolidTreeLeafy", "sSolidPalmShortTree"]
 # v1.4: nothing non-solid is drawn (v1.3 drew ~8,800 bush/fern/flax/grass clumps as 9-17 m octahedra). The only
 # non-solid geometry left is the optional tree crowns (stage-build --visuals-vegetation crowns / build.ps1 -Vegetation).
@@ -131,6 +148,12 @@ ground_concrete_texture = "/Game/Environments/MonteCarloShared/TileableMaterials
 ground_concrete_tile_m = 2
 ground_gravel_texture = "/Game/Environments/WalesShared/TerrainTextures/T_GravelOnSoil_00_BC"   # 2048 DXT1 sRGB, not VT
 ground_gravel_tile_m = 2
+# fork extension: ACRMapGenerator's bare rock (code GroundRock, physics PM_SurfaceRock) in the steep texture, a tileable
+# Megascans rock surface (warm grey-tan). Also 2048 DXT1 sRGB, not VT, if a darker look is wanted: the lichened
+# /Game/Environments/RallyShared/TileableMaterialsTextures/T_LichenedRockVclkdculw_B (grey-brown)
+ground_look_GroundRock = "rock"
+ground_rock_texture = "/Game/Props/MonteCarloProps/MonBolRockfaces/T_Rock_Surface_rmshykp0_2K_D"   # 2048 DXT1 sRGB, not VT
+ground_rock_tile_m = 4
 # fork extension, IR stages with a ground bake (the MIC writer): object classes drawn with a game texture, box-projected
 # every object_<class>_tile_m, instead of the flat [object_materials] colour. All 2048 DXT1 sRGB, not VT, like the steep
 # texture. Producers' procedural objects: guardrails (PM_WallMetalGuardrail -> metal), retaining walls (PM_WallRock -> rock).

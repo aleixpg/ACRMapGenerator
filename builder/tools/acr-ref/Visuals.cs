@@ -204,13 +204,13 @@ internal static class Visuals
         dummy.Idx.AddRange([0u, 2u, 1u]);
 
         var imported = new Dictionary<string, int>();
-        int MatPath(string path)
+        int MatPath(string path, string cls = "MaterialInstanceConstant")   // fork extension: cls (a game mesh's own Material)
         {
             if (path.Length == 0) return 0;
             if (imported.TryGetValue(path, out var known)) return known;
             var name = path[(path.LastIndexOf('/') + 1)..];
             int pkgImp = cell.AddImport("/Script/CoreUObject", "Package", 0, path);
-            return imported[path] = cell.AddImport("/Script/Engine", "MaterialInstanceConstant", pkgImp, name);
+            return imported[path] = cell.AddImport("/Script/Engine", cls, pkgImp, name);
         }
         int Mat(string section, string key) => MatPath(cfg.Str(section, key));
         string ground = "materials";
@@ -323,7 +323,13 @@ internal static class Visuals
             // IR stages (fork extension): templates with acr_render are drawn with the game's own mesh and material, read
             // from the player's game (CUE4Parse) only when a template asks for one
             CUE4Parse.FileProvider.DefaultFileProvider? provider = null;
-            Func<string, GameMesh.Data>? gameMesh = opt.Textured && !opt.Dr2 ? path => GameMesh.Load(provider ??= (openGame ?? throw new InvalidOperationException("acr_render needs the game files")).Invoke(), path) : null;
+            var acrMatClass = new Dictionary<string, string>();   // fork extension: a game mesh section's material -> its class
+            Func<string, int, GameMesh.Data>? gameMesh = opt.Textured && !opt.Dr2 ? (path, lod) =>
+            {
+                var d = GameMesh.Load(provider ??= (openGame ?? throw new InvalidOperationException("acr_render needs the game files")).Invoke(), path, lod);
+                foreach (var ms in d.Sections) if (ms.Material is { } mp) acrMatClass[mp] = ms.MaterialClass;
+                return d;
+            } : null;
             Dictionary<string, ProcMesh.Section> objSecs; JsonObject objRep;
             try
             {
@@ -347,7 +353,8 @@ internal static class Visuals
             // fork extension: the acr_render sections, each with its game material
             foreach (var (key, s) in objSecs.Where(kv => kv.Key.StartsWith(VisualObjects.AcrPrefix) && kv.Value.Idx.Count > 0).OrderBy(kv => kv.Key))
             {
-                sections.Add(s); mats.Add(MatPath(key[VisualObjects.AcrPrefix.Length..])); sectionNames.Add($"objects:{key}");
+                var mp = key[VisualObjects.AcrPrefix.Length..];
+                sections.Add(s); mats.Add(MatPath(mp, acrMatClass.GetValueOrDefault(mp, "MaterialInstanceConstant"))); sectionNames.Add($"objects:{key}");
             }
             var drawn = new HashSet<string>();
             foreach (var (key, s) in objSecs.Where(kv => kv.Key.StartsWith(VisualObjects.Dr2Prefix) && kv.Value.Idx.Count > 0).OrderBy(kv => kv.Key))
@@ -445,6 +452,14 @@ internal static class Visuals
         r["bounds_m"] = $"({mn.X / 100:0},{mn.Y / 100:0},{mn.Z / 100:0})..({mx.X / 100:0},{mx.Y / 100:0},{mx.Z / 100:0})";
         Console.WriteLine($"visuals: terrain {r["terrain"]}, road {r["road"]}, {postCount} edge posts, {sections.Count} sections, " +
                           $"{r["triangles_total"]} triangles total{(r["objects"] is { } ob ? $" (objects {ob["triangles"]})" : "")}, export {r["export_bytes"]} bytes");
+        if (r["objects"] is JsonObject dor && dor["decor_export_bytes"] is JsonValue dbv)   // fork extension: decor objects
+        {
+            long db = dbv.GetValue<long>();
+            dor["decor_export_share"] = Math.Round((double)db / data.Length, 3);
+            Console.WriteLine($"visuals: decor {dor["decor"]}: {dor["decor_instances"]} instances, {dor["decor_triangles"]} triangles, {db} export bytes " +
+                              $"({100.0 * db / data.Length:0.0} % of the visuals export); dropped {dor["decor_dropped_road"]} on the road, " +
+                              $"{dor["decor_dropped_budget"]} over max_decor_triangles, {dor["decor_dropped_too_heavy"]} over max_game_mesh_triangles");
+        }
         return r;
     }
 

@@ -378,7 +378,7 @@ ACRMapGenerator): which keys the build reads, which it ignores, and what it expe
 | `coordinates` | the convention in "Coordinate convention"; `y` is used as **absolute elevation** for the menu's min / max / start elevation |
 | `centreline`, `gates`, `timing` | as above: placement, splines, start / splits / finish, respawn, menu maps and height profile |
 | `collision` + its `.glb` | physics ground. Mesh material names are the surface codes listed in `surfaces[]` |
-| `surfaces[]` | `code` -> `acr_physical_material` (an ACR `PM_*` name); `dr2` may be `null` |
+| `surfaces[]` | `code` -> `acr_physical_material` (an ACR `PM_*` name); `dr2` may be `null`. Any code works (none has to be in `config/surface-map.toml`, which only `stage-ir` reads): physics comes from `collision.meshes[].acr_asset_path`, which must be in DA_PhysMaterialsMappingCommon (else remapped to `--unregistered-ground`); e.g. ACRMapGenerator's `DitchConcrete` (`PM_SurfaceGravelHard`) and `GroundRock` (`PM_SurfaceRock`), drawn by `[textured] ground_look_<code>` (fork extension) |
 
 ### Read when present
 
@@ -392,10 +392,80 @@ ACRMapGenerator): which keys the build reads, which it ignores, and what it expe
 | the file `render/vista.glb` (listed in `render[]` as `kind: "vista"`) | distant terrain ring (`--visuals-vista 1`) | no vista |
 | the file `render/ground_bake/manifest.json` (schema `ground_bake/1`, as in "ground_bake" above; **fork extension** for IRs) | ground colour: one BC1 texture and M_Simple MIC per tile on the collision ground, tile UVs; ground over no tile keeps the `[textured]` terrain material. Any top-down colour source works (ACRMapGenerator: aerial imagery) | `[textured]` terrain material everywhere |
 | `pacenotes.tokens[]` | co-driver calls, see below | the host pace note table is emptied (no calls) |
-| `objects` | object collision (`config/object-collision.toml`) | none |
+| `objects` | object collision (`config/object-collision.toml`); drawn from `render/objects.glb`, or from a game mesh named in a template's `acr_render` (**fork extension**, below) | none |
 
 Ignored by the build (kept for the producer's own use): `structures`, `surface_segments` beyond the menu surface,
 `validation`, `sources` beyond `attribution` and `credit`, `location.id` / `archive` / `route_index`, `triggers`.
+
+### objects.templates.*.acr_render (fork extension)
+
+A template of an IR's `objects` may name one of the game's own static meshes; `stage-build --visuals-textured 1`
+(IR stages, not `--visuals-dr2`) reads it from the player's game (`GameMesh.cs`) and draws it for every instance
+instead of the template's mesh in `render/objects.glb`. The colliders still come from the template's `bodies` only.
+
+```json
+"acr_render": { "mesh": "/Game/Foliage/Trees/AleppoPine/SM_AleppoPine08", "material": null, "lod": 0,
+                "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": null, "matrix": null } }
+```
+
+| field | meaning |
+|---|---|
+| `mesh` | `/Game/...` path of a StaticMesh package (`acr-ref mesh-uv <package> [--lod N]` prints its LODs, sections and materials) |
+| `material` | a `/Game/...` MaterialInstanceConstant path: the whole mesh is drawn with it, UV0 only, normals from the faces (the guardrails: `SM_MetalGuardrailASimpleCenter` with `MI_MetalGuardrailA`). **`null` or absent** (trees): each section of the mesh in the mesh's own material (`StaticMaterials[MaterialIndex]`, imported with its own class), with the mesh's own normals, tangents and binormal sign, UV0..UV3 (a procedural mesh vertex has four; UV4/UV5 are dropped) and vertex colours. Sections whose material matches `[objects] game_mesh_skip_materials` (impostor / billboard cards) are not drawn |
+| `lod` | optional, default 0: which LOD of the mesh is read; past the last LOD the last one, a LOD stripped from the cooked package the nearest one with data. If nothing is left to draw (a LOD of impostor cards only) the template is drawn as without `acr_render` |
+| `transform` | places the mesh in the template frame (the IR's: x along, y up, z across, metres); no mirroring |
+
+Instances are drawn with the mesh if it has at most `[objects] max_game_mesh_triangles` (10000) triangles (other render
+meshes: `max_mesh_triangles`, 4000) and, placed, reaches no further into the road corridor than the colliders may (as
+every render mesh: `road_overlap_tolerance_m`, from car height up to `overhang_height_m`); else their kept collider
+shapes. Tree templates (a shape with a `[objects] tree_shape_classes` class or a `PM_WallWoodTreeTrunks` wall), e.g.
+ACRMapGenerator's `acrmg_tree_<mesh>` with one `cylinder` trunk (`sSolidTreeLeafy`, `PM_WallWoodTreeTrunks`), are drawn
+with their game mesh the same way, and as trunk shapes otherwise (the glb proxy of a tree is never drawn, as for DR2
+trees). Instance transforms may scale non-uniformly (ACRMapGenerator's `acrmg_building`, a unit box with a
+`PM_WallConcrete` box collider). The report's `objects` block lists each game mesh (`game_meshes`), its sections
+(`game_mesh_sections`) and the trees drawn with it or not (`trees_game_mesh`, `trees_game_mesh_on_road`,
+`trees_game_mesh_too_heavy`; `render_mesh_road_fallback` per template).
+
+The foliage meshes (`/Game/Foliage/Trees/...`) have four LODs: LOD0 bark + leaves; LOD1 the same geometry in
+`...Transition` materials (a screen-size fade computed from the object's position and `ObjectRadius`) plus an
+impostor card; LOD2 / LOD3 an impostor or billboard card only. In the visuals mesh every tree is part of one
+procedural mesh component, so per-object material inputs (position, bounds, screen size) are that component's, not the
+tree's: use `lod` 0.
+
+#### decor (fork extension)
+
+A template with `"decor": true`, an `acr_render` and **no shapes** is decor: drawn, never solid (grass clumps, small
+stones, low shrubs beside the road). Nothing of it goes into BakedData (ObjectColliders finds no shape; the simple
+entries check counts only what was added), and it is not counted in `solid_instances_*`.
+
+```json
+"acrmg_decor_sm_wildgrass01": {
+  "acr_render": { "mesh": "/Game/Foliage/GroundCover/WildGrass/SM_WildGrass01", "material": null, "lod": 0,
+                  "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": null, "matrix": null } },
+  "decor": true,
+  "bodies": [ { "sub_entity": "acrmg_decor_sm_wildgrass01", "static": true, "renderable": "acrmg_decor_sm_wildgrass01", "shapes": [] } ]
+}
+```
+
+Instances are ordinary (`{id, template, kind: "basic", tag: null, transform}`, any rotation, uniform or non-uniform
+scale). Each is drawn with the game mesh as above (the mesh is read once per template; `material: null` keeps its own
+materials, vertex colours and UV0..UV3, sections matching `game_mesh_skip_materials` left out) when:
+
+- `[objects] decor` is true (false: none drawn, `decor_not_drawn_off`);
+- the stage is built with `--visuals-textured 1` (no game mesh otherwise: `decor_without_game_mesh`; the glb mesh of a
+  decor template is never drawn);
+- the mesh has at most `max_game_mesh_triangles` triangles (else `decor_dropped_too_heavy`);
+- placed, it reaches no further into the road corridor than a solid render mesh may (`road_overlap_tolerance_m` past
+  `max_penetration_m`, car height up): else it is dropped (`decor_dropped_road`), never drawn as a proxy;
+- all decor together stays within `[objects] max_decor_triangles` (1500000): over it, the instances farthest from the
+  road edges (clearance at the instance origin; ties in IR order) are dropped (`decor_dropped_budget`).
+
+The report's `objects` block adds `decor_instances`, `decor_triangles`, `decor_export_bytes` (the decor vertices and
+indices as written; ~100 bytes per vertex with UV0 only, 16 more per extra UV channel up to UV3: a 110-triangle grass
+clump ~21 KB, the 3222-triangle `SM_Boxthorn01` ~870 KB) and `decor_export_share` (of the visuals export), and a line
+per template in `decor_templates`. `decor: true` on a template that has shapes is ignored (`decor_ignored_with_shapes`):
+it is drawn and collides as any other template. Ground cover meshes have one LOD; their `M_GrassNew` materials sway
+with the wind in the game's foliage, which in one procedural mesh is not checked.
 
 ### pacenotes for non-DR2 IRs
 

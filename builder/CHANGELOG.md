@@ -39,6 +39,29 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with that game static mesh and material, read from the player's game at build time (`GameMesh.cs`), e.g. the game's
   W-beam guardrail; `acr-ref mesh-uv <mesh> --out f.obj` writes the mesh in a template's frame and prints each
   section's material path. Without `acr_render` nothing changes.
+- Trees and other game meshes in their own materials (fork extension, IR stages): `acr_render.material` may be `null`
+  (or absent): each section of the mesh is then drawn with the mesh's own material (e.g. a foliage mesh's bark and
+  leaf MICs, imported with their own class) and its own normals, tangents and binormal sign, UV0..UV3 and vertex
+  colours (the procedural mesh writer takes per-vertex colours and `bFlipTangentY`; `ProcMesh.cs`). `acr_render.lod`
+  (optional, default 0) picks the LOD read; past the last one the last. A tree template (trunk shape class) with a game
+  mesh is drawn with it instead of trunk prisms, unless it reaches into the road corridor (then its trunk shapes, as a
+  render mesh falls back to its colliders); its colliders are kept in BakedData as before. Game meshes have their own
+  per-instance limit, `max_game_mesh_triangles` (10000; other render meshes keep `max_mesh_triangles`, 4000), and
+  sections whose material matches `game_mesh_skip_materials` (impostor and billboard cards) are not drawn (`[objects]`
+  in `config/visuals.toml`). `acr-ref mesh-uv --lod N` shows another LOD and lists every LOD's triangles. A template
+  with a `material` is drawn as before; DR2 stages are not affected.
+- Decor objects (fork extension, IR stages): a template with `"decor": true`, an `acr_render` game mesh and no shapes
+  (`bodies[].shapes` empty), e.g. ACRMapGenerator's grass clumps (`SM_Drygrass04`, `SM_HighGrass_01`, `SM_WildGrass01`)
+  and low shrubs (`SM_Boxthorn01`), is drawn with that mesh like the game-mesh trees (its own materials, sections
+  matching `game_mesh_skip_materials` left out, the mesh read once per template) and never collides: nothing goes into
+  BakedData and nothing is counted as solid. `[objects]` in `config/visuals.toml`: `decor` (true; false: not drawn,
+  reported) and `max_decor_triangles` (1500000) for all decor together; over it the instances farthest from the road
+  edges are dropped. An instance whose mesh reaches into the road corridor as a solid render mesh may not is dropped,
+  never drawn as a proxy. The report's `objects` block gives `decor_instances`, `decor_triangles`,
+  `decor_dropped_budget`, `decor_dropped_road`, `decor_dropped_too_heavy`, `decor_export_bytes`, `decor_export_share`
+  and a line per template (`decor_templates`) with its export bytes per instance (~100 per vertex with UV0 only: a
+  110-triangle grass clump ~21 KB, the 3222-triangle boxthorn ~870 KB). `decor: true` on a template with shapes is
+  ignored (listed in `decor_ignored_with_shapes`). Without decor templates nothing changes.
 - IR stages with a ground bake (fork extension): an object class with `object_<class>_texture` in `[textured]` of
   `config/visuals.toml` is drawn with that game texture (a new MIC, box-mapped every `object_<class>_tile_m`) instead
   of its flat colour: metal (guardrails), rock (retaining walls), concrete.
@@ -59,7 +82,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   triangles of that code in a section of their own, "terrain:lining_<lining>", drawn with `ground_<lining>_texture`
   (a new MIC, box-mapped every `ground_<lining>_tile_m`) instead of the ground bake. ACRMapGenerator's lined ditches:
   `DitchConcrete` in Monte Carlo's light grey wall concrete (`T_ConcreteWall01_B`), `DitchGravel` in Wales' brownish
-  gravel on soil (`T_GravelOnSoil_00_BC`), 2 m tiles. Without such codes nothing changes; DR2 stages are not affected.
+  gravel on soil (`T_GravelOnSoil_00_BC`), 2 m tiles; its bare rock, `GroundRock` (physics `PM_SurfaceRock`), in the
+  steep texture (Monte Carlo's `T_Rock_Surface_rmshykp0_2K_D`), 4 m tiles. Without such codes nothing changes; DR2
+  stages are not affected.
 - The menu's surface split of a stage with several surface kinds (fork extension, IR stages; `MenuSurfaces.cs`, called
   from `registry`): the variant's `SurfaceTypes` (the stage card) from the Stage IR's `surface_mix` (e.g. Tarmac 66,
   Gravel 34, as Elatia's Gravel 85, Tarmac 15), each sector's `SurfaceType` from the kind of most of it, and a new
