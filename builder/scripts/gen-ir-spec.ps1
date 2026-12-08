@@ -37,10 +37,12 @@ param(
     [Nullable[double]]$SkyTimeZone,             # that sun's UTC offset in force there on its date (default: the longitude's hour)
     [string]$VisualStyle,                       # config/visuals.toml [textured.<style>]: tarmac_montecarlo, tarmac_alsace, tarmac_alsace_dark, tarmac_greece, gravel_hard (Hafren), gravel_fine (Loutraki), gravel_elatia, snow_vargasen (default: gravel_fine for a mostly GravelFine gravel stage, else by surface)
     [string]$VisualStyles,                      # fork extension: a look per surface kind for a mixed road, "Gravel=gravel_elatia,Tarmac=tarmac_alsace_dark" (the spec's VisualStyles; stage-build --visuals-road-styles): each kind's stretches drawn in its style, the rest in VisualStyle's
+    [string]$NativeGround,                      # fork extension: "on" or "key=value;..." (config/native-ground.toml keys; scripts/native-ground-lib.ps1): the ground in the game's own textures instead of the aerial imagery (the spec's NativeGround)
     [double]$GroundOffset = 0,
     [switch]$NoMenuImages
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'native-ground-lib.ps1')   # fork extension
 if ($Id -notmatch '^[A-Za-z][A-Za-z0-9]*$') { throw "-Id must be letters and digits, starting with a letter: $Id" }
 if ($ContentRoot -notmatch '^[A-Za-z][A-Za-z0-9]*$') { throw "-ContentRoot must be letters and digits, starting with a letter: $ContentRoot" }
 $irDir = (Resolve-Path $Ir).Path
@@ -186,6 +188,7 @@ elseif ($irJson.coordinates.start_geo) {
 }
 if ($VisualStyle) { $spec.VisualStyle = $VisualStyle }
 if ($VisualStyles) { $spec.VisualStyles = $VisualStyles }   # fork extension
+if ($NativeGround) { $spec.NativeGround = ConvertTo-NativeGroundSpec $NativeGround }   # fork extension
 if ($GroundOffset -ne 0) { $spec.GroundOffset = $GroundOffset }
 # IR elevations are absolute (metres above sea level), so the menu's min / max / start elevation need no offset
 if (-not $NoMenuImages) { $spec.Menu = [ordered]@{ Images = $true; ElevationOffset = 0 } }

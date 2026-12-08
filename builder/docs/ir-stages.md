@@ -89,7 +89,13 @@ tarmac `tarmac_montecarlo`, `tarmac_alsace`, `tarmac_alsace_dark`, `tarmac_greec
 (`MI_SisteronAsphalt1`: cracks, tyre marks) with UVs in the layout of Sisteron's road meshes; a surface without such
 a section keeps
 Hafren's gravel road. When the IR has `render/ground_bake/manifest.json`, the ground (the collision mesh minus the road)
-gets those colour tiles (`--visuals-ground-bake`), as new Texture2D / MIC packages in the stage container. Then the usual overlay, relocate, menu images and registry. `-Verify` re-reads everything with CUE4Parse (`work\acr\additive\check\verify.txt`).
+gets those colour tiles (`--visuals-ground-bake`), as new Texture2D / MIC packages in the stage container.
+Fork extension: a spec with `NativeGround` (`gen-ir-spec.ps1 -NativeGround on`, or `"key=value;..."` with keys of
+`config/native-ground.toml`) draws the ground in the game's own tiling textures instead (`--visuals-native-ground`,
+`tools/acr-ref/NativeGround.cs`): each terrain triangle a class by its surface code (the verge), its slope (dirt, rock)
+or the default (grass), each class's textures mixed in seeded patches, box-projected UVs every `tile_<class>_m` metres
+(none stretched on banks; `stage-check` checks it); no aerial imagery is used. Only the look changes: heights,
+triangles and surface codes stay the IR's. Then the usual overlay, relocate, menu images and registry. `-Verify` re-reads everything with CUE4Parse (`work\acr\additive\check\verify.txt`).
 
 Output: `work\acr\additive\dist\<prefix>_s_<id>_P.*` per stage and `<prefix>_registry_P.*`.
 `-Prefix` overrides `$env:ACRXS_PREFIX` (default `zz_acrxs`).

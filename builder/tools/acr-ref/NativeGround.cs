@@ -1,0 +1,165 @@
+using System.Numerics;
+
+namespace AcrRef;
+
+/// fork extension (IR stages, ACRMapGenerator): the ground drawn with the game's own tiling textures instead of the
+/// top-down aerial imagery (the ground bake). Switched on by stage-build --visuals-native-ground <config.toml>
+/// (config/native-ground.toml, plus the stage's own [stage] values over [native_ground]); without it nothing changes.
+///
+/// Only how the ground is drawn: positions, heights, triangles and every triangle's surface code (what the car drives
+/// on) stay as the Stage IR has them. Each terrain triangle gets a class:
+///   - by its surface code (codes_<class> = [...]: e.g. the verge, DB0+), taken as the collision mesh is read,
+///   - else by its slope (slope_<class>_deg: the steepest threshold it reaches; face normal, degrees from level),
+///   - else the default class;
+/// then one of the class's textures (class_<class> = [...], "variants") by patches about patch_m across (seeded value
+/// noise on the triangle's plan centroid), so one texture does not repeat over the whole stage. Each class and variant
+/// is a section of its own with box-projected UVs (Visuals.BoxUv: each triangle on the axis plane its normal points
+/// along most), one texture repeat every tile_<class>_m x tile_scale metres: no stretching on banks and cuttings.
+/// A class may name a game material instance instead (material_<class>): drawn with that material's own shader.
+/// The visuals' Visuals.NativeGround.cs builds and checks the sections.
+internal static class NativeGround
+{
+    public const string SectionPrefix = "terrain:native_";
+    public const string LiningPrefix = "native_";
+
+    /// What a class is drawn with: game textures (one MIC each, the MIC writer's M_Simple) or one game material.
+    internal sealed record Class(string Name, string[] Textures, string? Material, double TileM, double? SlopeDeg, string[] Codes)
+    {
+        public int Variants => Material is not null ? 1 : Textures.Length;
+        public string Look(int variant) => Material ?? Textures[variant];
+    }
+
+    internal sealed record Config(string Path, string Default, double TileScale, int Seed, double PatchM, Dictionary<string, Class> Classes)
+    {
+        /// Classes with a slope threshold, steepest first.
+        public IEnumerable<Class> BySlope => Classes.Values.Where(c => c.SlopeDeg is not null).OrderByDescending(c => c.SlopeDeg);
+        public double Repeat(Class c) => c.TileM * TileScale;
+    }
+
+    static readonly Dictionary<string, Config> _loaded = new();
+
+    /// The config: [native_ground], with the stage's own [stage] keys over it (build.ps1 writes them from the spec).
+    public static Config Load(string path)
+    {
+        if (_loaded.TryGetValue(path, out var known)) return known;
+        var t = Toml.Load(path);
+        t.Overlay("native_ground", "stage");
+        var s = t["native_ground"];
+        string[] Strs(string key) => s.TryGetValue(key, out var v)
+            ? v switch { object[] a => a.OfType<string>().Where(x => x.Length > 0).ToArray(), string one when one.Length > 0 => [one], _ => [] }
+            : [];
+        double? Num(string key) => s.TryGetValue(key, out var v) && v is double d ? d : null;
+        var names = s.Keys.Where(k => k.StartsWith("class_") || k.StartsWith("material_"))
+            .Select(k => k[(k.IndexOf('_') + 1)..]).Distinct().Order().ToList();
+        var classes = new Dictionary<string, Class>();
+        foreach (var n in names)
+        {
+            var material = s.TryGetValue("material_" + n, out var m) && m is string ms && ms.Length > 0 ? ms : null;
+            var tex = Strs("class_" + n);
+            if (material is null && tex.Length == 0) throw new ArgumentException($"{path}: class {n} has neither class_{n} textures nor material_{n}");
+            foreach (var p in tex.Append(material).OfType<string>())
+                if (!p.StartsWith("/Game/")) throw new ArgumentException($"{path}: class {n}: {p} is not a /Game/ package path");
+            double tile = Num($"tile_{n}_m") ?? throw new ArgumentException($"{path}: class {n} has no tile_{n}_m");
+            if (tile <= 0) throw new ArgumentException($"{path}: tile_{n}_m must be over 0");
+            classes[n] = new Class(n, tex, material, tile, Num($"slope_{n}_deg"), Strs("codes_" + n));
+        }
+        var def = s.TryGetValue("default", out var dv) && dv is string ds ? ds : throw new ArgumentException($"{path}: [native_ground] default (a class) missing");
+        if (!classes.ContainsKey(def)) throw new ArgumentException($"{path}: default class {def} is not defined (class_{def} or material_{def})");
+        var code = classes.Values.SelectMany(c => c.Codes.Select(x => (x, c.Name))).GroupBy(x => x.x).FirstOrDefault(g => g.Count() > 1);
+        if (code is not null) throw new ArgumentException($"{path}: code {code.Key} is in more than one class ({string.Join(", ", code.Select(x => x.Name))})");
+        double scale = Num("tile_scale") ?? 1;
+        if (scale <= 0) throw new ArgumentException($"{path}: tile_scale must be over 0");
+        return _loaded[path] = new Config(path, def, scale, (int)(Num("seed") ?? 1), Math.Max(1, Num("patch_m") ?? 20), classes);
+    }
+
+    /// Adds the classes' surface codes to the ground looks (GroundLooks.Target sends a code's triangles to its lining's
+    /// section as the collision mesh is read): a class's code wins over a [textured] ground_look_<code>. Road codes are
+    /// left to the road. Called from Visuals.Build next to GroundLooks.For.
+    public static void AddCodeLooks(Dictionary<string, GroundLooks.Lining> looks, Visuals.Options opt, ICollection<string> roadCodes)
+    {
+        if (opt.NativeGround is not { } path) return;
+        var cfg = Load(path);
+        foreach (var c in cfg.Classes.Values.Where(c => c.Codes.Length > 0))
+        {
+            var lining = new GroundLooks.Lining(LiningPrefix + c.Name, new ProcMesh.Section(), c.Look(0), cfg.Repeat(c));
+            foreach (var code in c.Codes.Where(x => !roadCodes.Contains(x))) looks[code] = lining;
+        }
+    }
+
+    /// A terrain triangle's class by slope (cross: the face's un-normalised normal, UE: Z up), else the default.
+    public static Class BySlope(Config cfg, Vector3 cross)
+    {
+        float len = cross.Length();
+        if (len > 0)
+        {
+            double deg = Math.Acos(Math.Clamp(Math.Abs(cross.Z) / len, 0, 1)) * 180 / Math.PI;
+            foreach (var c in cfg.BySlope) if (deg >= c.SlopeDeg) return c;
+        }
+        return cfg.Classes[cfg.Default];
+    }
+
+    /// The variant of a class at a plan point (UE cm): seeded value noise over a patch_m grid, smoothed, in 0..n-1.
+    public static int Variant(Config cfg, Class c, float xCm, float yCm)
+    {
+        int n = c.Variants;
+        if (n <= 1) return 0;
+        double gx = xCm / (cfg.PatchM * 100), gy = yCm / (cfg.PatchM * 100);
+        int ix = (int)Math.Floor(gx), iy = (int)Math.Floor(gy);
+        double fx = Smooth(gx - ix), fy = Smooth(gy - iy);
+        int salt = cfg.Seed * 7919 + c.Name.Aggregate(17, (h, ch) => h * 31 + ch);
+        double v = Lerp(Lerp(Hash(ix, iy, salt), Hash(ix + 1, iy, salt), fx), Lerp(Hash(ix, iy + 1, salt), Hash(ix + 1, iy + 1, salt), fx), fy);
+        return Math.Clamp((int)(v * n), 0, n - 1);
+    }
+
+    static double Smooth(double t) => t * t * (3 - 2 * t);
+    static double Lerp(double a, double b, double t) => a + (b - a) * t;
+
+    /// 0..1 from a grid cell and a salt (integer hash; the same everywhere for the same seed).
+    static double Hash(int x, int y, int salt)
+    {
+        unchecked
+        {
+            uint h = (uint)(x * 374761393 + y * 668265263 + salt * 1442695041);
+            h = (h ^ (h >> 13)) * 1274126177u;
+            h ^= h >> 16;
+            return (h & 0xFFFFFF) / (double)0x1000000;
+        }
+    }
+
+    /// Splits a section by a key per triangle (positions, normals and UV0 copied; indices renumbered per part).
+    public static SortedDictionary<(string cls, int variant), ProcMesh.Section> Split(ProcMesh.Section s,
+        Func<Vector3, Vector3, Vector3, (string cls, int variant)> key)
+    {
+        var parts = new SortedDictionary<(string, int), ProcMesh.Section>();
+        var maps = new Dictionary<(string, int), Dictionary<uint, uint>>();
+        for (int t = 0; t + 2 < s.Idx.Count; t += 3)
+        {
+            var k = key(s.Pos[(int)s.Idx[t]], s.Pos[(int)s.Idx[t + 1]], s.Pos[(int)s.Idx[t + 2]]);
+            if (!parts.TryGetValue(k, out var dst)) { parts[k] = dst = new ProcMesh.Section(); maps[k] = new(); }
+            var map = maps[k];
+            for (int j = 0; j < 3; j++)
+            {
+                uint v = s.Idx[t + j];
+                if (!map.TryGetValue(v, out var nv))
+                {
+                    map[v] = nv = (uint)dst.Pos.Count;
+                    dst.Pos.Add(s.Pos[(int)v]); dst.Nrm.Add(s.Nrm[(int)v]); dst.Uv.Add(v < s.Uv.Count ? s.Uv[(int)v] : Vector2.Zero);
+                }
+                dst.Idx.Add(nv);
+            }
+        }
+        return parts;
+    }
+
+    /// Splits a section into its class's variants (all triangles in class c).
+    public static SortedDictionary<(string cls, int variant), ProcMesh.Section> ByVariant(Config cfg, Class c, ProcMesh.Section s) =>
+        Split(s, (a, b, d) => (c.Name, Variant(cfg, c, (a.X + b.X + d.X) / 3, (a.Y + b.Y + d.Y) / 3)));
+
+    /// Splits terrain triangles into class (by slope) and variant.
+    public static SortedDictionary<(string cls, int variant), ProcMesh.Section> Classify(Config cfg, ProcMesh.Section s) =>
+        Split(s, (a, b, d) =>
+        {
+            var c = BySlope(cfg, Vector3.Cross(b - a, d - a));
+            return (c.Name, Variant(cfg, c, (a.X + b.X + d.X) / 3, (a.Y + b.Y + d.Y) / 3));
+        });
+}

@@ -19,7 +19,7 @@ internal static class GroundLooks
     public static Dictionary<string, Lining> For(Toml cfg, Visuals.Options opt)
     {
         var d = new Dictionary<string, Lining>();
-        if (!opt.Textured || opt.Dr2 || opt.GroundBake is null) return d;
+        if (!opt.Textured || opt.Dr2 || opt.GroundBake is null && opt.NativeGround is null) return d;   // or the native ground (NativeGround)
         var t = cfg["textured"];
         var byName = new Dictionary<string, Lining>();
         foreach (var (key, v) in t)
