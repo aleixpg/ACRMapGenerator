@@ -292,6 +292,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             roadMat = MatPath(dr2!.Mic("road", dr2.Texture(dr2.RoadTexture)));
             dr2Rep["road"] = $"{dr2!.RoadTexture} on UV0 = UV1 (0..1 edge to edge, {cfg.Num("textured", "road_uv1_along_m")} m along)";
         }
+        string gatesBy = "2 posts + banner each";   // fork extension: or the game's gantry (Visuals.GameGates.cs)
         // IR stages (fork extension): plain coloured roadside posts instead of the physics debug colour, when a MIC writer exists
         int postsMat = IrPosts(cfg, opt) && dr2 is not null && cfg["textured"].ContainsKey("posts_colour")
             ? MatPath(dr2.Mic("posts", dr2.Texture("posts_colour", Dds.Fmt.BC1, false, 4, 4, [Dds.EncodeBc1(Solid(cfg.Arr("textured", "posts_colour")), 4, 4)])))
@@ -324,8 +325,9 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
                 return objDiffuse[mat] = d;
             }
             // fork extension: with the game meshes (acr_render), by reference and the decor's room (Visuals.IrObjects.cs)
-            var (objSecs, objRep, acrMatClass) = BuildObjects(cell, e, ir, pl, cfg, opt, objects, inPhysicsBounds,
+            var (objSecs, objRep, acrMatClass, gameGates) = BuildObjects(cell, e, ir, pl, cfg, opt, objects, inPhysicsBounds,
                                                               objJson is null ? null : m => Diffuse(m) is not null, openGame, sections, vistaBuilt?.Item1);
+            if (gameGates) { HideGates(gates, d0 + new Vector3(0, 0, 100)); gatesBy = "the game's gantry by reference (objects.by_reference.gates)"; }   // fork extension
             foreach (var cls in VisualObjects.Classes.Where(c => objSecs[c].Idx.Count > 0))
             {
                 sections.Add(objSecs[cls]); mats.Add(IrObjectMaterial(cfg, opt, cls, objSecs[cls], objRep, dr2, MatPath, flat: Mat("object_materials", cls))); sectionNames.Add($"objects:{cls}");   // fork extension: IrObjectMaterial
@@ -420,7 +422,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
                     string.Concat(styledRoads.Select(x => $"; {x.Style}: {x.Section.Pos.Count} vertices, {x.Section.Idx.Count / 3} triangles (codes {x.Codes})"));   // fork extension
         r["edge_posts"] = postCount;
         r["edge_posts_first"] = postCentres;
-        r["gates"] = "start + finish: 2 posts + banner each";
+        r["gates"] = $"start + finish: {gatesBy}";   // fork extension: gatesBy
         r["materials"] = new JsonArray(mats.Select(m => (JsonNode)(m == 0 ? "default" : cell.ImportName(-m - 1))).ToArray());
         r["export_bytes"] = $"{comp.Data.Length} -> {data.Length}";
         var (mn, mx) = ProcMesh.Bounds(sections.SelectMany(s => s.Pos));

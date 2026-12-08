@@ -11,8 +11,9 @@ internal static partial class Visuals
     /// template asks for one; IR stages: textured, no DR2 textures), [objects] game_mesh_by_reference (accepted game
     /// meshes placed as components that reference them, GameMeshInstances, written into the cell) and the decor's room:
     /// what the visuals export has left after the sections so far and the vista (ExportRoom). acrMatClass: a game mesh
-    /// section's material -> its class.
-    static (Dictionary<string, ProcMesh.Section> secs, JsonObject rep, Dictionary<string, string> acrMatClass) BuildObjects(
+    /// section's material -> its class. gameGates: the start / finish gates placed by reference as the game's gantry
+    /// ([markers] gate_game_mesh, Visuals.GameGates.cs).
+    static (Dictionary<string, ProcMesh.Section> secs, JsonObject rep, Dictionary<string, string> acrMatClass, bool gameGates) BuildObjects(
         LegacyPackage cell, int e, StageBuild.Ir ir, StageBuild.Placement pl, Toml cfg, Options opt, ObjectColliders.Result objects,
         Func<Splines.V3, bool> inPhysicsBounds, Func<string, bool>? dr2Materials, Func<CUE4Parse.FileProvider.DefaultFileProvider>? openGame,
         List<ProcMesh.Section> sections, ProcMesh.Section? vista)
@@ -33,9 +34,13 @@ internal static partial class Visuals
             long before = sections.Sum(ProcMesh.SectionBytes) + (vista is not null ? ProcMesh.SectionBytes(vista) : 0);
             var (objSecs, objRep) = VisualObjects.Build(ir, pl, cfg, objects, inPhysicsBounds, opt.Vegetation, opt.Canopies,
                                                         dr2Materials, gameMesh, byRef, decorRoom: room - before);
+            // the ground under the gantries' legs: the sections so far but the dummy, posts and gates (Visuals.Build:
+            // dummy, terrain, road, posts, gates, then the ground tiles and road looks)
+            bool gameGates = byRef is not null && GameGatesOn(cfg) &&
+                             AddGameGates(byRef, ir, pl, cfg, objRep, sections.Where((_, i) => i is 1 or 2 or >= 5).ToList());
             if (byRef is { Count: > 0 } && objRep["by_reference"] is JsonObject brep)
                 foreach (var (k, v) in byRef.Write(cell, Game().MappingsForGame!)) brep[k] = v?.DeepClone();
-            return (objSecs, objRep, acrMatClass);
+            return (objSecs, objRep, acrMatClass, gameGates);
         }
         finally { provider?.Dispose(); }
     }

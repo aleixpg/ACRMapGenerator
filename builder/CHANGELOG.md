@@ -9,6 +9,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- IR stages (fork extension): the start and finish gates are the game's own rally gantry (`SM_RallyGantry6m` .. `9m`
+  by the gate's width, `MI_RallyGantryAcr`) placed by reference, instead of the 2 posts and banner, when objects are
+  placed by reference (`[markers] gate_game_mesh`, `gate_game_widths_m`, `gate_game_margin_m`, `gate_game_material`;
+  `Visuals.GameGates.cs`), its feet lowered to the ground under the lower leg (at most `gate_game_max_sink_m`). `stage-check` checks them against the IR's gates. DR2 stages are not affected.
 - IR stages (fork extension): ACRMapGenerator's painted lines (`RoadLine`) and gravel edge strip (`VergeEdge`) drawn
   as linings, `[textured] ground_look_RoadLine = "paint"` (Monte Carlo's `T_Melting_Snow_B`, a near-white that reads
   as worn paint, 2 m tiles) and `ground_look_VergeEdge = "gravel"`; its hard concrete ditch (`DitchConcreteHard`) as

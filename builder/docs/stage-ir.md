@@ -507,6 +507,23 @@ physics bounds and the road corridor as for every render mesh. `stage-verify` an
 instances and cluster tree). Not checked offline: how the game draws them (LOD transitions, impostors, wind, shadows,
 frame rate); the decor and trees are then at the game's own LOD distances, not always LOD0 as in the visuals mesh.
 
+#### start and finish gantries (fork extension)
+
+With objects placed by reference and `[markers] gate_game_mesh` set (the default), the start and finish gates are the
+game's own rally gantry instead of the 2 posts and banner (`Visuals.GameGates.cs`), as the game's stages place theirs
+(`BC_Gantry*`: a `StaticMeshComponent` of `SM_RallyGantry6m` .. `9m`, the clear width between its legs, with the
+location's `MI_RallyGantry*`). Each gate gets the narrowest of `gate_game_widths_m` that takes the gate (left to right
+edge) plus `gate_game_margin_m` on each side; a wider gate gets the widest, stretched across the road only. The gantry
+is centred on the gate, its X along the gate from the left edge to the right; its feet go down to the ground under
+the lower leg (the highest visuals ground, terrain, road or ground tile, under the leg's footprint), so neither leg
+floats and the other stands in its higher ground, at most `gate_game_max_sink_m` (1.5 m; the beam is 4 m above the
+feet) below the gate's lower edge;
+`gate_game_material` is drawn on it (`MI_RallyGantryAcr` by default). They are instances `gate:start` / `gate:finish`
+among the components placed by reference, reported in `objects.by_reference.gates`; the visuals mesh keeps its gates
+section as one hidden triangle. Render only, as the posts were. `stage-check` checks their matrices against the IR's
+gates instead of `stage.json` (the feet at the report's `foot_z_cm`, within the sink limit), without the road corridor test (they span the road by design). Without `gate_game_mesh`,
+for DR2 stages, or for an IR without objects, the posts and banner are drawn as before.
+
 ### pacenotes for non-DR2 IRs
 
 `stage-build --pacenote-map` reads only `pacenotes.tokens`, one object per call, in driving order:

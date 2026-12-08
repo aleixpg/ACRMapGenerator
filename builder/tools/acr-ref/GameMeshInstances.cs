@@ -611,7 +611,8 @@ internal sealed class GameMeshInstances
     /// Reads the components back from the built (or round-tripped) cell: every reported component is there, owned by the
     /// SplinesActor, listed in its InstanceComponents and attached to its Root, names its mesh; HISM data parses to its
     /// end (fixed block, instances, tree), the tree covers every instance once and bounds each placed mesh; each
-    /// instance matrix is the one the IR gives (stage.json transform, acr_render.transform, placement), the mesh's LOD0
+    /// instance matrix is the one the IR gives (stage.json transform, acr_render.transform, placement; the start / finish
+    /// gantries: the IR's gates, Visuals.GameGates.cs, without the corridor test), the mesh's LOD0
     /// vertices placed by it land where the merged mesh would put them (handedness), positive determinant; origins inside
     /// the physics bounds; LOD0 placed by the read-back matrix stays out of the road corridor as a drawn game mesh must.
     public static int Check(LegacyPackage cell, StageBuild.Ir ir, StageBuild.Placement pl, Toml cfg, RoadProbe? probe, JsonNode? report,
@@ -642,6 +643,7 @@ internal sealed class GameMeshInstances
             var problems = new List<string>();
             var lod0 = new Dictionary<string, GameMesh.Data>();
             var infos = new GameMeshInstances(() => game!);
+            List<Visuals.GameGate>? gates = null;
             foreach (var cn in listed)
             {
                 string name = cn!["export"]!.GetValue<string>(), cls = cn["class"]!.GetValue<string>(), mesh = cn["mesh"]!.GetValue<string>();
@@ -673,6 +675,23 @@ internal sealed class GameMeshInstances
                     var m = r.Matrices[k];
                     if (Det(m) <= 0) mirrored++;
                     if (!inPhysicsBounds(new V3(m[12] / 100, m[14] / 100, m[13] / 100))) outside++;   // UE cm -> physics metres (x, y up, z)
+                    // the start / finish gantries (Visuals.GameGates.cs): placed on the IR's gates, not stage.json; they
+                    // span the road by design, so no corridor test
+                    if (ids[k].StartsWith(Visuals.GatePrefix))
+                    {
+                        var gate = (gates ??= Visuals.GameGates(ir, pl, cfg)).FirstOrDefault(g => g.Id == ids[k]);
+                        if (gate is null || gate.Mesh != mesh) { problems.Add($"{name}: gate {ids[k]} is not the {gate?.Mesh ?? "gantry"} the IR's gates give"); continue; }
+                        // its feet: lowered to the ground under its lower leg (measured on the visuals ground, in the
+                        // report), between the gate's lower edge and gate_game_max_sink_m below it
+                        double foot = report?["gates"]?[ids[k]]?["foot_z_cm"]?.GetValue<double>() ?? double.NaN;
+                        if (!(foot <= gate.EdgeZ + 1 && foot >= gate.EdgeZ - Visuals.MaxSinkCm(cfg) - 1))
+                        { problems.Add($"{name}: gate {ids[k]} feet at {foot:0.#} cm, not within {Visuals.MaxSinkCm(cfg):0} cm below its lower edge {gate.EdgeZ:0.#} cm"); continue; }
+                        var gm = Visuals.AtFoot(gate, foot);
+                        double gdev = Corners(info).Max(c => (Apply(m, c.X, c.Y, c.Z) - Apply(gm, c.X, c.Y, c.Z)).Length);
+                        worstIr = Math.Max(worstIr, gdev);
+                        if (gdev <= 1) irOk++;
+                        continue;
+                    }
                     // expected from the IR: instance transform x template acr_render.transform
                     if (!byId.TryGetValue(ids[k], out var inst)) { problems.Add($"{name}: id {ids[k]} not in stage.json"); continue; }
                     var tname = inst["template"]!.GetValue<string>();
