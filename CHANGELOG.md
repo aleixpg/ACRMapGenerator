@@ -15,7 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the Stage IR's objects. Only where the data is good enough (vegetation and building classes, 4 points/m² or
   more; checked again on the points), today Catalonia, France and Estonia; elsewhere the app and the build say why
   not. Drawn only within a chosen distance of the road (15-250 m) and never closer than 30 cm to the road's edge
-  (a tree too close is turned or made smaller, a building trimmed, else left out); at most 800 trees. New
+  (a tree too close is turned or made smaller, a building trimmed, else left out); at most 800 trees, or 10,000 when
+  the builder places the game's meshes by reference (its default; then also 30,000 grass clumps, 3,000 bushes and
+  5,000 stones instead of 9,000, 120 and 1,500, and Terrain's estimate of what they add is ~200 bytes each). New
   providers: ICGC LiDAR Territorial 2021-2023 (point cloud) and Cobertes del Sòl 2024 (land cover, a new data
   kind); IGN LiDAR HD and Maa- ja Ruumiamet state their classes. A Catalan stage now also reads the point cloud for
   the road surface and centre line (the 1 km sheets are downloaded whole, about 350 MB each, and cached).

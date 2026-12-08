@@ -1076,9 +1076,9 @@ class Session:
                     obj = json.loads(f.read_text(encoding="utf-8")).get("objects") or {}
                     est = (obj.get("scenery") or {}).get("mod_bytes")
                     if est is None and obj.get("instances"):  # a Stage IR built before it was written there
-                        from .export.scenery import mod_bytes_of
+                        from .export.scenery import by_reference, mod_bytes_of
 
-                        est = mod_bytes_of(obj["instances"])
+                        est = mod_bytes_of(obj["instances"], by_reference())
                     cached = (key, est)
                 except (OSError, ValueError):
                     cached = (key, None)

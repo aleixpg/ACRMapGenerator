@@ -228,6 +228,46 @@ def test_mod_bytes_estimate():
     assert ex.mod_bytes_of(inst + [{"template": "acrmg_guardrail"}]) == est
     assert ex.mod_bytes_of([{"template": "acrmg_guardrail"}]) is None
     assert all(n in ex.MESH_TRIS for n in ex.TREE_MESHES)  # every tree's size is known
+    # placed by reference: a component's matrix per instance, whatever the mesh
+    ref = ex.mod_bytes(n, by_ref=True)
+    assert ref == {"trees": 10 * ex.BYTES_PER_INSTANCE, "houses": 0, "ground_cover": 100 * ex.BYTES_PER_INSTANCE,
+                   "total": 110 * ex.BYTES_PER_INSTANCE}  # fmt: skip
+    assert ex.mod_bytes_of(inst, by_ref=True) == ref
+
+
+def test_by_reference_read_from_the_builder_config(tmp_path):
+    f = tmp_path / "visuals.toml"
+    text = [
+        "[textured]",
+        'road = "C:\\x"  # not strict TOML',
+        "[objects]",
+        "decor = true",
+        "game_mesh_by_reference = true  # on",
+        "[vista]",
+        "game_mesh_by_reference = false",
+    ]
+    f.write_text("\n".join(text), encoding="utf-8")
+    assert ex.by_reference(f)
+    f.write_text("[objects]\ngame_mesh_by_reference = false\n", encoding="utf-8")
+    assert not ex.by_reference(f)
+    f.write_text("[other]\ngame_mesh_by_reference = true\n", encoding="utf-8")  # only [objects]' counts
+    assert not ex.by_reference(f) and not ex.by_reference(tmp_path / "missing.toml")
+    assert ex.by_reference(ex.BUILDER_VISUALS)  # the builder's default: on
+
+
+def test_caps_by_reference():
+    copied, ref = ex.caps(False), ex.caps(True)
+    assert copied == {"trees": ex.MAX_TREES, "grass": ex.MAX_GRASS, "shrub": ex.MAX_SHRUBS, "stone": ex.MAX_STONES}
+    assert all(ref[k] > copied[k] for k in copied)
+    cl, hw = _road()
+    edge = ex.EdgeDistance(cl, hw)
+    rng = np.random.default_rng(3)
+    pts = [[float(x), float(y), 0.0, 0.2] for x, y in zip(rng.uniform(10, 390, 30000), rng.uniform(-20, 20, 30000))]
+    st = _stage(max_distance_m=30, grass_density="dense")
+    few = ex.place_cover(st, {"grass": pts}, edge, (0, 400))
+    many = ex.place_cover(st, {"grass": pts}, edge, (0, 400), by_ref=True)
+    assert len(few["grass"]) == ex.MAX_GRASS and few["left_out"]["over the limit"] > 0
+    assert len(many["grass"]) > ex.MAX_GRASS and many["left_out"]["over the limit"] == 0
 
 
 @pytest.mark.parametrize("classes", [(2, 3, 4, 5, 6), ()])

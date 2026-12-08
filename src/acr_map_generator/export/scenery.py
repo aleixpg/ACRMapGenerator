@@ -1,8 +1,9 @@
 """Trees and buildings found in the point cloud (process/scenery.py) as Stage IR objects ([scenery]).
 
 - **Trees** are drawn with the game's own tree meshes (the builder's `acr_render` with the mesh's own materials, at
-  LOD TREE_LOD), MAX_TREES at most (the nearest the road), one template per mesh: the one of the tree's kind (PALETTES) whose height and crown are nearest to the
-  tree found, scaled (uniformly) to its height, turned at random about the vertical; a trunk collider
+  LOD TREE_LOD), at most MAX_TREES (the builder copying them) or CAPS_BY_REFERENCE's (placing them by reference), the
+  nearest the road, one template per mesh: the one of the tree's kind (PALETTES) whose height and crown are nearest to
+  the tree found, scaled (uniformly) to its height, turned at random about the vertical; a trunk collider
   (PM_WallWoodTreeTrunks).
 - **Buildings** are boxes (the oriented rectangles of their footprint, as high as found), from below the ground to the
   roof: one unit template scaled per piece; a concrete collider. Drawn as the roadside walls are (render/objects.glb).
@@ -18,11 +19,14 @@ widths (as the roadside), measured as the scenery step does (process/scenery.py 
 from __future__ import annotations
 
 import json
+import re
 import zlib
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 
+from ..core import paths
 from ..core.stage import SCENERY_CLEARANCE_M, Stage
 from ..process.scenery import SHRUB_MIN_H, EdgeDistance
 from .game_assets import HOUSE_STYLES, HOUSES, MORE_PALETTES, MORE_TREES
@@ -40,8 +44,8 @@ BLD_SINK = 0.3  # m a building reaches below the lowest ground under it
 TREE_SINK = 0.1  # m
 SCALE_RANGE = (0.5, 1.8)  # of a mesh's own size
 TRUNK = (0.22, 3.0)  # m: collider radius and height at scale 1
-# trees at most (the nearest the road kept): each adds 0.1-1.4 MB to the visuals export (one mesh, no culling; 2 GB
-# package limit) and its draw cost
+# trees at most (the nearest the road kept) when the builder copies them: each adds 0.1-1.4 MB to the visuals export
+# (one mesh, no culling; 2 GB package limit) and its draw cost. Placed by reference: CAPS_BY_REFERENCE
 MAX_TREES = 800
 
 TREES_DIR = "/Game/Foliage/Trees"
@@ -161,8 +165,40 @@ SHRUB_SCALE = (0.2, 1.0)
 GRASS_KEEP = {"sparse": 0.2, "normal": 0.45, "dense": 1.0}  # [scenery] grass_density: share of the 1 m samples drawn
 MAX_GRASS = 9000  # clumps at most, the nearest the road kept (about 30-110 triangles each)
 MAX_SHRUBS = 120  # bushes at most (2,000-4,800 triangles, ~0.9 MB of visuals export each); with the grass
-# within the builder's [objects] max_decor_triangles (1.5 M)
+# within the builder's [objects] max_decor_bytes (400 MB)
 MAX_STONES = 1500
+# The builder's config, read for [objects] game_mesh_by_reference (by_reference)
+BUILDER_VISUALS = paths.INSTALL_DIR / "builder" / "config" / "visuals.toml"
+# Placed by reference, an instance costs the installed stage BYTES_PER_INSTANCE (its component's matrix and cluster
+# tree: 130-240 bytes measured, Perafort SS1) instead of its triangles, and the game draws it with the mesh's own
+# LODs and impostors: the caps are then for the game's draw cost and the colliders (a trunk per tree), not bytes
+CAPS_BY_REFERENCE = {"trees": 10000, "grass": 30000, "shrub": 3000, "stone": 5000}
+BYTES_PER_INSTANCE = 200
+
+
+def by_reference(path: Path = BUILDER_VISUALS) -> bool:
+    """Whether the builder places the game's meshes by reference ([objects] game_mesh_by_reference = true in its
+    config/visuals.toml) rather than copying their triangles into the stage's visuals; False when it cannot be read.
+    Read line by line: the builder's TOML is its own (Windows paths with single backslashes), not tomllib's."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    table = None
+    for line in lines:
+        if m := re.match(r"\s*\[([^\]]+)\]", line):
+            table = m.group(1).strip()
+        elif table == "objects" and (m := re.match(r"\s*game_mesh_by_reference\s*=\s*(\w+)", line)):
+            return m.group(1) == "true"
+    return False
+
+
+def caps(by_ref: bool) -> dict[str, int]:
+    """How many trees, grass clumps, bushes and stones at most (the nearest the road kept): CAPS_BY_REFERENCE when the
+    builder places them by reference, else MAX_TREES, MAX_GRASS, MAX_SHRUBS, MAX_STONES."""
+    if by_ref:
+        return dict(CAPS_BY_REFERENCE)
+    return {"trees": MAX_TREES, "grass": MAX_GRASS, "shrub": MAX_SHRUBS, "stone": MAX_STONES}
 
 
 def tree_template(name: str) -> str:
@@ -427,10 +463,19 @@ def load(stage: Stage) -> tuple[list[dict], list[dict]]:
     return trees, blds
 
 
-def place(stage: Stage, trees: list[dict], blds: list[dict], edge: EdgeDistance, along: tuple[float, float]) -> dict:
+def place(
+    stage: Stage,
+    trees: list[dict],
+    blds: list[dict],
+    edge: EdgeDistance,
+    along: tuple[float, float],
+    by_ref: bool = False,
+) -> dict:
     """Which trees and buildings go in, where and how big (plan, working CRS): {"trees": [{x, y, ground, mesh,
-    scale, yaw}], "buildings": [{x, y, length, width, angle, top, ground}], "left_out": {reason: n}}."""
+    scale, yaw}], "buildings": [{x, y, length, width, angle, top, ground}], "left_out": {reason: n}}. by_ref: the
+    builder places them by reference (caps)."""
     cfg = stage.config.scenery
+    max_trees = caps(by_ref)["trees"]
     need = max(cfg.clearance_m, SCENERY_CLEARANCE_M) + SAFETY
     kinds = palette(stage)
     style = palette_name(stage)
@@ -458,10 +503,10 @@ def place(stage: Stage, trees: list[dict], blds: list[dict], edge: EdgeDistance,
                 continue
             out_t.append({"x": t["x"], "y": t["y"], "ground": t["ground"], "mesh": name, "scale": round(fit[0], 4),
                           "yaw": round(fit[1], 4), "kind": t["kind"]})  # fmt: skip
-    if len(out_t) > MAX_TREES:
+    if len(out_t) > max_trees:
         gap = edge(np.array([[t["x"], t["y"]] for t in out_t]))
-        keep = np.sort(np.argsort(gap, kind="stable")[:MAX_TREES])
-        left["over the limit"] = len(out_t) - MAX_TREES
+        keep = np.sort(np.argsort(gap, kind="stable")[:max_trees])
+        left["over the limit"] = len(out_t) - max_trees
         out_t = [out_t[i] for i in keep]
     if cfg.buildings and blds:
         _, m = edge(np.array([[b["x"], b["y"]] for b in blds]), with_along=True)
@@ -482,10 +527,15 @@ def place(stage: Stage, trees: list[dict], blds: list[dict], edge: EdgeDistance,
     return {"trees": out_t, "buildings": out_b, "left_out": left}
 
 
-def mod_bytes(placed_counts: dict[str, dict[str, int]]) -> dict[str, int]:
-    """About how many bytes the trees, houses and ground cover add to the installed stage (the builder copies each
-    instance's triangles into the stage's visuals): {"trees", "houses", "ground_cover", "total"}, from how many of each
-    mesh ({"trees" | "houses" | "ground_cover": {mesh name: n}}) and BYTES_PER_TRIANGLE."""
+def mod_bytes(placed_counts: dict[str, dict[str, int]], by_ref: bool = False) -> dict[str, int]:
+    """About how many bytes the trees, houses and ground cover add to the installed stage: {"trees", "houses",
+    "ground_cover", "total"}, from how many of each mesh ({"trees" | "houses" | "ground_cover": {mesh name: n}}). The
+    builder copies each instance's triangles into the stage's visuals (BYTES_PER_TRIANGLE), or with by_ref places it by
+    reference (BYTES_PER_INSTANCE)."""
+    if by_ref:
+        out = {k: int(sum(v.values()) * BYTES_PER_INSTANCE) for k, v in placed_counts.items()}
+        out["total"] = sum(out.values())
+        return out
     st = stones()
 
     def tris(kind: str, name: str) -> int:
@@ -502,7 +552,7 @@ def mod_bytes(placed_counts: dict[str, dict[str, int]]) -> dict[str, int]:
     return out
 
 
-def mod_bytes_of(instances: list[dict]) -> dict[str, int] | None:
+def mod_bytes_of(instances: list[dict], by_ref: bool = False) -> dict[str, int] | None:
     """mod_bytes from an IR objects block's instances (by their templates' names), for a Stage IR built before
     objects.scenery carried it; None when none of them is a tree, house or ground cover."""
     names = {tree_template(n): ("trees", n) for n in TREE_MESHES}
@@ -514,7 +564,7 @@ def mod_bytes_of(instances: list[dict]) -> dict[str, int] | None:
         if i.get("template") in names:
             kind, n = names[i["template"]]
             counts[kind][n] += 1
-    return mod_bytes(counts) if any(counts.values()) else None
+    return mod_bytes(counts, by_ref) if any(counts.values()) else None
 
 
 def stones() -> dict:
@@ -537,10 +587,13 @@ def load_cover(stage: Stage) -> dict:
         return {}
 
 
-def place_cover(stage: Stage, cover: dict, edge: EdgeDistance, along: tuple[float, float]) -> dict:
+def place_cover(
+    stage: Stage, cover: dict, edge: EdgeDistance, along: tuple[float, float], by_ref: bool = False
+) -> dict:
     """Grass clumps, bushes and stones (plan): {"grass" | "shrub" | "stone": [{x, y, ground, mesh, yaw, scale}],
     "left_out": {reason: n}}. Each one's plan box (its mesh's, turned and scaled) clears the road's edge by the
-    clearance; a clump or stone that does not is left out, a bush is turned or made smaller as a tree."""
+    clearance; a clump or stone that does not is left out, a bush is turned or made smaller as a tree. by_ref: the
+    builder places them by reference (caps)."""
     cfg = stage.config.scenery
     need = max(cfg.clearance_m, SCENERY_CLEARANCE_M) + SAFETY
     style = palette_name(stage)
@@ -593,7 +646,7 @@ def place_cover(stage: Stage, cover: dict, edge: EdgeDistance, along: tuple[floa
                 continue
             cand.append((float(dd), {"x": q[0], "y": q[1], "ground": q[2], "mesh": name, "yaw": round(yaw, 4),
                                      "scale": round(s, 4)}))  # fmt: skip
-        cap = {"grass": MAX_GRASS, "shrub": MAX_SHRUBS, "stone": MAX_STONES}[kind]
+        cap = caps(by_ref)[kind]
         cand.sort(key=lambda c: c[0])
         out["left_out"]["over the limit"] += max(0, len(cand) - cap)
         out[kind] = [c[1] for c in cand[:cap]]
@@ -610,8 +663,9 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
     cfg = stage.config.scenery
     edge = EdgeDistance(cl, hw)
     along = (s0 - cfg.max_distance_m, s1 + cfg.max_distance_m)
-    placed = place(stage, trees, blds, edge, along)
-    cover = place_cover(stage, cover_pts, edge, along)
+    by_ref = by_reference()
+    placed = place(stage, trees, blds, edge, along, by_ref)
+    cover = place_cover(stage, cover_pts, edge, along, by_ref)
     placed["cover"] = {k: cover[k] for k in ("grass", "shrub", "stone")}
     for k, v in cover["left_out"].items():
         placed["left_out"][f"ground cover {k}"] = v
@@ -719,8 +773,10 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
                     "trees": Counter(t["mesh"] for t in placed["trees"]),
                     "houses": Counter(b["house"]["name"] for b in placed["buildings"] if b.get("house") is not None),
                     "ground_cover": Counter(c["mesh"] for k in ("grass", "shrub", "stone") for c in cover[k]),
-                }
+                },
+                by_ref,
             ),
+            "by_reference": by_ref,
             "clearance_m": cfg.clearance_m,
             "max_distance_m": cfg.max_distance_m,
         },  # fmt: skip

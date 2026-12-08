@@ -279,6 +279,12 @@ def _scenery_params(st: Stage) -> dict:
             "provider": _provider(st, "pointcloud"), "landcover": _provider(st, "landcover")}  # fmt: skip
 
 
+def _by_reference() -> bool:
+    from .export.scenery import by_reference
+
+    return by_reference()
+
+
 def _package(st: Stage):
     from .export.package import write_package
 
@@ -481,6 +487,8 @@ STEPS: list[Step] = [
             "menu_images": _menu_fingerprint(st),
             "roadside": st.config.roadside.model_dump(),
             "scenery": st.config.scenery.model_dump(),
+            # the builder places the game's meshes by reference: the scenery's caps (export/scenery.caps)
+            "game_mesh_by_reference": _by_reference(),
         },
         _stage_ir,
         _stage_ir_outputs,
