@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import os
 import re
 import tomllib
 from dataclasses import dataclass
@@ -1061,6 +1062,55 @@ def ir_dir(stage: Stage, ir_id: str) -> Path:
 def build_dir(stage_file: Path) -> Path:
     """A stage's build folder: <project>/<stage>/build/."""
     return stage_file.parent / BUILD_DIR
+
+
+LIDAR_DIR = "_lidar"  # in a project folder: the point cloud files its stages downloaded, shared by them
+
+
+def lidar_dir(project: Path) -> Path:
+    """A project's shared point cloud downloads: <project>/_lidar/ (not a stage: its name starts with "_")."""
+    return project / LIDAR_DIR
+
+
+def pointcloud_cache(area: Area) -> Path:
+    """Where the point cloud files are downloaded to and read from. For a stage (its area's root is its build folder),
+    its project's _lidar/, shared by the project's stages: stages that pass near each other read the same 1 km tiles,
+    downloaded once. A stage's own cache from before (<build>/pointcloud/cache/) is moved in the first time. Any other
+    area (a view): its own pointcloud/cache/."""
+    root = area.root
+    if root is None or root.name != BUILD_DIR:
+        d = area.kind_dir("pointcloud") / "cache"
+        d.mkdir(exist_ok=True)
+        return d
+    shared = lidar_dir(root.parent.parent)
+    shared.mkdir(parents=True, exist_ok=True)
+    _move_into(root / "pointcloud" / "cache", shared)
+    return shared
+
+
+def _move_into(old: Path, shared: Path) -> None:
+    """Every file of `old` into `shared` (the same name; a folder into its namesake); where `shared` has the file
+    already, the bigger of the two is kept (a download cut short is the smaller). `old` is removed after."""
+    if not old.is_dir():
+        return
+    for f in old.iterdir():
+        dst = shared / f.name
+        if f.is_dir():
+            dst.mkdir(exist_ok=True)
+            _move_into(f, dst)
+        elif f.suffix == ".part" and dst.with_suffix("").exists():  # what is left of a download the shared one has
+            f.unlink()
+        elif not dst.exists() or f.stat().st_size > dst.stat().st_size:
+            os.replace(f, dst)
+            part = dst.with_name(dst.name + ".part")
+            if part.exists():  # the whole file is here now: what was left of another download of it goes
+                part.unlink()
+        else:
+            f.unlink()
+    try:
+        old.rmdir()
+    except OSError:
+        pass
 
 
 PACENOTE_VERSION = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a named version: letters, digits, "_" and "-"

@@ -383,8 +383,9 @@ build places nothing.
 
 The app's Terrain step (4) sets it per stage (the data's status, trees, buildings, ground cover, the distance, the
 clearance, the look, how far out and how dense the grass), each change written at once. It also shows what they
-cost: the LiDAR downloaded on this computer (with a button that deletes it: what was found in it stays, so the stage
-still builds; it is downloaded again only when it must be read again) and about how much the last Stage IR's trees,
+cost: the LiDAR downloaded on this computer for the project (one download, shared by its stages; with a button that
+deletes it: what was found in it stays, so the stages still build; it is downloaded again only when it must be read
+again) and about how much the last Stage IR's trees,
 houses and ground cover add to the installed stage (the builder copies each one's triangles into the stage: about
 1.1 MB a tree, 20 KB a grass tuft).
 
@@ -426,7 +427,9 @@ enabled = true
   then made smaller (down to 60 %), else left out; a building loses the strip facing the road, else is left out.
 
 The objects go in the IR's `objects` with the roadside's ([stage-ir.md](stage-ir.md)). The point cloud is read
-whole tile by tile (ICGC: about 350 MB per 1 km sheet, cached in `build/pointcloud/cache`).
+whole tile by tile (ICGC: about 350 MB per 1 km sheet), cached in the project's `_lidar/` folder: stages that pass
+near each other download a sheet once (a stage's own `build/pointcloud/cache` from before is moved in at its next
+build).
 
 ### `[terrain]`, `[[links]]`, `[export]`, `[install]`
 

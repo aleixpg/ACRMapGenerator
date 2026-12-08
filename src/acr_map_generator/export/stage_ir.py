@@ -94,6 +94,18 @@ def _pacenote_edits(stage: Stage, frame) -> list[dict]:
     return out
 
 
+def _rock_at(stage):
+    """Bare rock the scenery step found, where the terrain on it drives (and is drawn) as rock: (E, N) -> bool
+    (process.scenery.rock_lookup), or None: [scenery] off, its ground cover off, or no rock files (a scenery step
+    from before them, or none run)."""
+    cfg = stage.config.scenery
+    if not (cfg.enabled and cfg.ground_cover):
+        return None
+    from ..process.scenery import rock_lookup
+
+    return rock_lookup(stage)
+
+
 def _rock_split(materials: dict, positions: np.ndarray, to_proj, at) -> dict:
     """A terrain tile's materials with the plain terrain's triangles whose centroid is on bare rock moved to
     "ground_rock" (the road, verge and ditches stay as they are). positions: the tile's (n, 3) stage frame; to_proj:
@@ -340,12 +352,7 @@ def export_stage_ir(
         verge_mid=rs_plan.verge_mid() if rs_plan is not None else None,
         verge_look=rs_plan.verge_look() if rs_plan is not None else None,
     )
-    # Bare rock the scenery step found ([scenery]): the terrain on it drives (and is drawn) as rock
-    rock_at = None
-    if stage.config.scenery.enabled and stage.config.scenery.ground_cover:
-        from ..process.scenery import rock_lookup
-
-        rock_at = rock_lookup(stage)
+    rock_at = _rock_at(stage)
     tree = cKDTree(c3[:, :2])
     verts, prims, offset = [], {}, 0
     rock_n, rock_m2 = 0, 0.0

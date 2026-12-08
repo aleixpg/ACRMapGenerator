@@ -75,6 +75,9 @@ def test_edge_distance_both_sides():
     d, along = edge(np.array([[100.0, 5.0], [200.0, -10.0], [50.0, 1.0]]), with_along=True)
     assert d == pytest.approx([2.0, 7.0, -2.0], abs=0.02)
     assert along == pytest.approx([100, 200, 50], abs=0.3)
+    d2, along2, side = edge(np.array([[100.0, 5.0], [200.0, -10.0], [50.0, 1.0]]), with_along=True, with_side=True)
+    assert side.tolist() == [1.0, -1.0, 1.0] and (d2 == d).all() and (along2 == along).all()  # the step's: +1 left
+    assert ex.EdgeDistance(cl, 3.0)(np.array([[100.0, 5.0]])) == pytest.approx([2.0], abs=0.02)  # one width for both
 
 
 @pytest.mark.parametrize("y", [3.4, 4.0, 5.0, 6.0, 9.0, -5.0])

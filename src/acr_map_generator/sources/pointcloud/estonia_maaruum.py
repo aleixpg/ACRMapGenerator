@@ -3,8 +3,8 @@
 Each sheet has a file per flight (e.g. `451659_2023_tava.laz`: the regular flight of 2023, about 4 points/m²; `madal`:
 the low ones, denser, over parts of the country; `mets`: forest flights, left out). The newest is used, a low flight
 before a regular one of the same year. The files have no spatial index (not COPC), so a sheet the road comes near is
-downloaded whole (16-250 MB) into the stage's cache and read there (core/laz.py). Sheets and licence:
-sources/terrain/estonia_maaruum.py.
+downloaded whole (16-250 MB) into the project's shared cache (<project>/_lidar/) and read there (core/laz.py). Sheets
+and licence: sources/terrain/estonia_maaruum.py.
 """
 
 from __future__ import annotations
@@ -120,8 +120,9 @@ class EstoniaPointCloud:
             laz.download(tile_url, f, user_agent=USER_AGENT, timeout=600)
             cost["requests"], cost["bytes"] = 1, f.stat().st_size
         p = laz.read(f)
-        # the whole sheet was downloaded: its ground intensity too, for the map (beyond the band the build reads)
-        whole = cache.parent / f"sheet_{sheet}.tif"
+        # the whole sheet was downloaded: its ground intensity too, for the map (beyond the band the build reads), kept
+        # beside it (the caller copies it beside its own results)
+        whole = cache / f"sheet_{sheet}.tif"
         if not whole.exists() or whole.stat().st_mtime < f.stat().st_mtime:
             _ground_grid(p, x0, y0 + SHEET, whole)
         cost["sheet"] = {"file": whole.name, "x0": x0, "y1": y0 + SHEET, "res": SHEET_RES}

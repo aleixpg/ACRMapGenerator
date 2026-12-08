@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 
 from ..core import manifest, registry
-from ..core.stage import Stage
+from ..core.stage import Stage, pointcloud_cache
 
 MIN_DENSITY = 4.0  # points/m²: thinner point clouds see too few returns in a crown to tell trees apart
 TREE_CLASSES = (4, 5)  # medium and high vegetation
@@ -99,6 +99,7 @@ def data_support(stage: Stage) -> dict:
 TILE = 256.0  # m: the grid the points are gathered on (as the corridor's)
 PAD = 10.0  # m of the neighbouring tiles around a tile while it is read (crowns and buildings across its edge)
 MARGIN = 5.0  # m beyond max_distance_m that is read too, so the objects at the limit are whole
+EDGE_STEP = 0.25  # m between the centre line's points the distance to the road's edge is measured from (EdgeDistance)
 NOISE_CLASSES = (7, 18)
 TREE_MIN_H = 3.0  # m above the ground
 PEAK_WINDOW = 3.5  # m: one tree per local maximum of the smoothed height in a window this wide
@@ -326,19 +327,40 @@ def _road(stage: Stage) -> dict:
     return ci
 
 
-def edge_distance(ci: dict, pts: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """For plan points: m beyond the road's edge (negative: on the road), metres along the line, side (+1 left)."""
-    from scipy.spatial import cKDTree
+class EdgeDistance:
+    """Metres from plan points to the road's edge (negative: on the road), from the built centre line and its half
+    widths (left, right; or one for both) every EDGE_STEP m; also how far along the line, and on which side. The
+    scenery step keeps what is within reach with it, the export keeps the clearance (export/scenery.py)."""
 
-    cl, s = ci["cl"][:, :2], ci["s"]
-    hl, hr = (np.asarray(h, float) for h in ci["hw"]) if isinstance(ci["hw"], tuple) else (ci["hw"], ci["hw"])
-    t = np.arange(0, s[-1], 0.5)
-    dense = np.column_stack([np.interp(t, s, cl[:, 0]), np.interp(t, s, cl[:, 1])])
-    d, j = cKDTree(dense).query(pts)
-    tang = np.gradient(dense, axis=0)[j]
-    side = np.sign(tang[:, 0] * (pts[:, 1] - dense[j, 1]) - tang[:, 1] * (pts[:, 0] - dense[j, 0]))
-    hw = np.where(side > 0, np.interp(t[j], s, hl), np.interp(t[j], s, hr))
-    return d - hw, t[j], side
+    def __init__(self, cl: np.ndarray, hw, s: np.ndarray | None = None):
+        from scipy.spatial import cKDTree
+
+        xy = np.asarray(cl, float)[:, :2]
+        if s is None:
+            s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+        if not isinstance(hw, tuple):
+            hw = (hw, hw)
+        hl, hr = (np.broadcast_to(np.asarray(h, float), (len(xy),)) for h in hw)
+        t = np.arange(0, s[-1] + EDGE_STEP / 2, EDGE_STEP)
+        self.t = t
+        self.p = np.column_stack([np.interp(t, s, xy[:, 0]), np.interp(t, s, xy[:, 1])])
+        self.tan = np.gradient(self.p, axis=0)
+        self.hl, self.hr = np.interp(t, s, hl), np.interp(t, s, hr)
+        self.tree = cKDTree(self.p)
+
+    def __call__(self, pts: np.ndarray, with_along: bool = False, with_side: bool = False):
+        """The distance beyond the edge; with_along: and the metres along the line; with_side: and the side (+1 left,
+        -1 right)."""
+        pts = np.asarray(pts, float).reshape(-1, 2)
+        d, j = self.tree.query(pts)
+        rel = pts - self.p[j]
+        left = self.tan[j, 0] * rel[:, 1] - self.tan[j, 1] * rel[:, 0] > 0
+        out = [d - np.where(left, self.hl[j], self.hr[j])]
+        if with_along:
+            out.append(self.t[j])
+        if with_side:
+            out.append(np.where(left, 1.0, -1.0))
+        return out[0] if len(out) == 1 else tuple(out)
 
 
 def build_scenery(stage: Stage) -> Path:
@@ -359,7 +381,7 @@ def build_scenery(stage: Stage) -> Path:
     band = reach + PAD
     keys = route_tiles(line, band, TILE)
     accs = {k: _Acc(*k, res) for k in keys}
-    cache = area.kind_dir("pointcloud") / "cache"
+    cache = pointcloud_cache(area)
     lo, hi = line.min(0) - band, line.max(0) + band
     hist: dict[int, int] = {}
     files = provider.tiles((lo[0], lo[1], hi[0], hi[1]), cache)
@@ -492,10 +514,11 @@ def build_scenery(stage: Stage) -> Path:
                                       "ground": round(gz, 2), "area_m2": round(len(pts) * res * res, 1)})  # fmt: skip
 
     # keep what is within reach of the road's edge
+    edge = EdgeDistance(ci["cl"], ci["hw"], ci["s"])
     tr = np.array([t[:2] for t in trees]) if trees else np.zeros((0, 2))
     out_trees = []
     if len(tr):
-        d, m, side = edge_distance(ci, tr)
+        d, m, side = edge(tr, with_along=True, with_side=True)
         for t, dd, mm, sd in zip(trees, d, m, side):
             if dd - t[4] <= cfg.max_distance_m + MARGIN:
                 out_trees.append({"x": round(t[0], 2), "y": round(t[1], 2), "ground": round(t[2], 2),
@@ -504,7 +527,7 @@ def build_scenery(stage: Stage) -> Path:
                                   "side": "left" if sd > 0 else "right"})  # fmt: skip
     out_bld = []
     if buildings:
-        d, m, side = edge_distance(ci, np.array([[b["x"], b["y"]] for b in buildings]))
+        d, m, side = edge(np.array([[b["x"], b["y"]] for b in buildings]), with_along=True, with_side=True)
         for b, dd, mm, sd in zip(buildings, d, m, side):
             if dd - max(b["length"], b["width"]) / 2 <= cfg.max_distance_m + MARGIN:
                 out_bld.append({**b, "edge_m": round(float(dd), 2), "along_m": round(float(mm), 1),
@@ -516,7 +539,7 @@ def build_scenery(stage: Stage) -> Path:
         if not pts:
             out_cover[kind] = []
             continue
-        d = edge_distance(ci, np.array([q[:2] for q in pts]))[0]
+        d = edge(np.array([q[:2] for q in pts]))
         out_cover[kind] = [q for q, dd in zip(pts, d) if 0 < dd <= band]
     # the verge's open ground is grass too, but not where a side road leaves (a track, a drive)
     verge = out_cover.pop("verge")

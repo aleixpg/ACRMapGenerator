@@ -111,13 +111,17 @@ def test_scenery_data_sizes_and_delete(tmp_path, monkeypatch):
         s.delete_scenery_data("SS1 Test")
     res = s.write("SS1 Test")
     build = res.stage_path.parent / "build"
-    cache = build / "pointcloud" / "cache"
-    cache.mkdir(parents=True)
-    (cache / "tile.laz").write_bytes(b"x" * 5000)
+    shared = res.stage_path.parent.parent / "_lidar"  # the project's, shared by its stages
+    shared.mkdir(parents=True)
+    (shared / "tile.laz").write_bytes(b"x" * 5000)
+    old = build / "pointcloud" / "cache"  # a stage's own, from before (moved in at its next build)
+    old.mkdir(parents=True)
+    (old / "other.laz").write_bytes(b"z" * 700)
     (build / "scenery").mkdir(parents=True)
     (build / "scenery" / "trees.json").write_bytes(b"y" * 300)
     data = s.scenery("SS1 Test")["data"]
-    assert data == {"lidar": 5000, "scenery": 300, "mod": None}  # no Stage IR built
+    assert data == {"lidar": 5700, "scenery": 300, "mod": None}  # no Stage IR built
     data = s.delete_scenery_data("SS1 Test")["data"]
-    assert data["lidar"] == 0 and data["scenery"] == 300 and not cache.exists()  # what was found stays
+    assert data["lidar"] == 0 and data["scenery"] == 300  # what was found stays
+    assert not shared.exists() and not old.exists()
     s.delete_scenery_data("SS1 Test")  # nothing left: no error

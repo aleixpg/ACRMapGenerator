@@ -12,7 +12,7 @@ comes closer than [scenery] clearance_m (at least SCENERY_CLEARANCE_M = 0.30 m) 
 mesh's bounding box (plan, symmetric about the trunk) at its scale and turn; a tree too close is turned (another of
 YAWS), then made smaller (down to MIN_SHRINK of its size), else left out; a building piece too close loses the strip
 facing the road, else is left out (a side under BLD_MIN_SIDE m). The road's edge: the built centre line and its
-widths (as the roadside), measured every EDGE_STEP m.
+widths (as the roadside), measured as the scenery step does (process/scenery.py EdgeDistance).
 """
 
 from __future__ import annotations
@@ -24,14 +24,13 @@ from collections import Counter
 import numpy as np
 
 from ..core.stage import SCENERY_CLEARANCE_M, Stage
-from ..process.scenery import SHRUB_MIN_H
+from ..process.scenery import SHRUB_MIN_H, EdgeDistance
 from .game_assets import HOUSE_STYLES, HOUSES, MORE_PALETTES, MORE_TREES
 from .roadside import _quat
 
 TREE_LOD = 0  # LOD1 has the same triangles with fading "Transition" materials and impostor cards, which fade or turn
 # wrongly in the builder's one mesh for the whole stage
 SAFETY = 0.05  # m on top of the clearance (the edge measured every EDGE_STEP m, the box sampled every BOX_STEP m)
-EDGE_STEP = 0.25
 BOX_STEP = 0.25
 YAWS = 8  # turns tried for a tree too close to the road
 MIN_SHRINK = 0.6  # a tree made smaller than this (of its height) to clear the road is left out instead
@@ -219,33 +218,6 @@ def pick_house(style: str, length: float, width: float, height: float, rng) -> d
         "sy": down(min(sy, HOUSE_SCALE[1])),
         "sh": round(float(np.clip(max(height, 2.5) / top, *HOUSE_SCALE)), 4),
     }
-
-
-class EdgeDistance:
-    """Metres from plan points to the road's edge (negative: on the road), from the built centre line and its widths
-    (left, right) every EDGE_STEP m."""
-
-    def __init__(self, cl: np.ndarray, hw, s: np.ndarray | None = None):
-        from scipy.spatial import cKDTree
-
-        xy = np.asarray(cl, float)[:, :2]
-        if s is None:
-            s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
-        hl, hr = (np.broadcast_to(np.asarray(h, float), (len(xy),)) for h in hw)
-        t = np.arange(0, s[-1] + EDGE_STEP / 2, EDGE_STEP)
-        self.t = t
-        self.p = np.column_stack([np.interp(t, s, xy[:, 0]), np.interp(t, s, xy[:, 1])])
-        self.tan = np.gradient(self.p, axis=0)
-        self.hl, self.hr = np.interp(t, s, hl), np.interp(t, s, hr)
-        self.tree = cKDTree(self.p)
-
-    def __call__(self, pts: np.ndarray, with_along: bool = False):
-        pts = np.asarray(pts, float).reshape(-1, 2)
-        d, j = self.tree.query(pts)
-        rel = pts - self.p[j]
-        left = self.tan[j, 0] * rel[:, 1] - self.tan[j, 1] * rel[:, 0] > 0
-        out = d - np.where(left, self.hl[j], self.hr[j])
-        return (out, self.t[j]) if with_along else out
 
 
 def _box_ring(c, hx: float, hy: float, yaw: float, step: float = BOX_STEP) -> np.ndarray:

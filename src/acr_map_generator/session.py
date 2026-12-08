@@ -1059,16 +1059,17 @@ class Session:
 
     @staticmethod
     def _scenery_data(stage_id: str) -> dict:
-        """What the trees and buildings cost, in bytes: on this computer, the point cloud downloaded for the stage
-        (`lidar`: <build>/pointcloud/cache, also read for the road's surface; downloaded again only when a step must
-        read it again) and the scenery step's files (`scenery`); in the game, about how much the last Stage IR's
+        """What the trees and buildings cost, in bytes: on this computer, the point cloud downloaded for the stage's
+        project (`lidar`: _lidar_dirs, shared by its stages, also read for the road's surface; downloaded again only
+        when a step must read it again) and the scenery step's files (`scenery`); in the game, about how much the last Stage IR's
         trees, houses and ground cover add to the installed stage (`mod`: {trees, houses, ground_cover, total}, from
         export.scenery.mod_bytes; None before a build with them)."""
 
         def size(d: Path) -> int:
             return sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) if d.is_dir() else 0
 
-        data_dir = stage_mod.build_dir(stage_file_for(stage_id))
+        stage_file = stage_file_for(stage_id)
+        data_dir = stage_mod.build_dir(stage_file)
         mod = None
         from .install import ir_folder
 
@@ -1090,23 +1091,31 @@ class Session:
                     cached = (key, None)
                 Session._ir_scenery_cache[stage_id] = cached
             mod = cached[1]
-        return {"lidar": size(data_dir / "pointcloud" / "cache"), "scenery": size(data_dir / "scenery"), "mod": mod}
+        lidar = sum(size(d) for d in Session._lidar_dirs(stage_file))
+        return {"lidar": lidar, "scenery": size(data_dir / "scenery"), "mod": mod}
+
+    @staticmethod
+    def _lidar_dirs(stage_file: Path) -> list[Path]:
+        """Where the point cloud of a stage's project is: the project's shared _lidar/ (stage.pointcloud_cache) and
+        the caches its stages kept before it (<build>/pointcloud/cache, moved into it at their next build)."""
+        project = stage_file.parent.parent
+        return [stage_mod.lidar_dir(project), *sorted(project.glob(f"*/{stage_mod.BUILD_DIR}/pointcloud/cache"))]
 
     _ir_scenery_cache: dict = {}  # stage id -> ((stage.json path, mtime), its objects.scenery.mod_bytes)
 
     def delete_scenery_data(self, key: str) -> dict:
-        """Delete the point cloud downloaded for a stage (<build>/pointcloud/cache): what was found in it stays (the
-        trees, buildings and road surface built from it), so the stage builds without it until a step must read the
-        points again (its parameters, the line or the code changed), which downloads them again. The stage's
-        scenery() after."""
+        """Delete the point cloud downloaded for a stage's project (_lidar_dirs: shared by its stages): what was found
+        in it stays (the trees, buildings and road surface built from it), so its stages build without it until a step
+        must read the points again (its parameters, the line or the code changed), which downloads them again. The
+        stage's scenery() after."""
         import shutil
 
         st = self.stage(key)
         if not stage_exists(st.stage_id):
             raise StageError("no stage file yet: nothing downloaded")
-        cache = stage_mod.build_dir(stage_file_for(st.stage_id)) / "pointcloud" / "cache"
-        if cache.is_dir():
-            shutil.rmtree(cache)
+        for d in self._lidar_dirs(stage_file_for(st.stage_id)):
+            if d.is_dir():
+                shutil.rmtree(d)
         return self.scenery(key)
 
     @staticmethod

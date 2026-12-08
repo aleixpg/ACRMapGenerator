@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from acr_map_generator.core.surfaces import OTHER_MESH_MATERIALS, code_materials, mesh_codes
-from acr_map_generator.export.stage_ir import _rock_split
+from acr_map_generator.export.stage_ir import _rock_at, _rock_split
 from acr_map_generator.export.terrain_mesh import Frame
 from acr_map_generator.process.scenery import TILE, rock_lookup
 
@@ -83,3 +83,19 @@ def test_rock_split_unchanged_without_rock():
     assert out is mats and "ground_rock" not in out
     no_terrain = {"verge": mats["verge"]}
     assert _rock_split(no_terrain, pos, frame.to_proj, lambda e, n: np.ones(np.shape(e), bool)) is no_terrain
+
+
+def _rock_stage(tmp_path, enabled, ground_cover):
+    st = _fake_stage(tmp_path)
+    st.config = SimpleNamespace(scenery=SimpleNamespace(enabled=enabled, ground_cover=ground_cover))
+    return st
+
+
+def test_rock_ground_only_with_scenery_and_its_ground_cover(tmp_path):
+    res = 4.0
+    n = int(TILE / res)
+    _write_tile(tmp_path, 3, 7, np.ones((n, n), bool), res)  # rock files from an earlier scenery step
+    assert _rock_at(_rock_stage(tmp_path, True, True)) is not None
+    assert _rock_at(_rock_stage(tmp_path, False, True)) is None  # [scenery] off: the files are not read
+    assert _rock_at(_rock_stage(tmp_path, True, False)) is None  # its ground cover off
+    assert _rock_at(_rock_stage(tmp_path / "none", True, True)) is None  # on, but no rock found yet

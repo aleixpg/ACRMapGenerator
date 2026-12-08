@@ -25,7 +25,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   and rocks, drawn without a collider; bare rock found in the points is `GroundRock` ground with a rock texture.
   Temperate and boreal palettes of the game's French, Welsh, Italian and Swedish trees.
   Terrain shows what they cost (the LiDAR downloaded on this computer, about how much they add to the installed
-  stage) and deletes the LiDAR download with a button (what was found in it stays).
+  stage) and deletes the LiDAR download with a button (what was found in it stays). The point cloud files are kept
+  once per project (`<project>/_lidar/`), shared by its stages: a 1 km sheet two stages pass near is downloaded once
+  (a stage's own cache from before is moved in at its next build).
   LAZ point clouds (ICGC, Maa- ja Ruumiamet) are decompressed on all cores and only the fields read (a 400 MB ICGC
   tile: 2.5 s instead of 21 s) and sorted on a grid before the exact distance to the road (2.7 s instead of 11.5 s);
   a download cut short carries on where it stopped.
@@ -102,7 +104,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   coordinates, and only the window needed is read from each file. Its open data licence: the credit names the day of
   Fetch.
 - Estonia's classified point cloud (#38) for the road surface: each 1 km sheet the road comes near is downloaded
-  whole (LAZ with no index, 25-50 MB a sheet, about 440 MB for a 7.7 km stage; kept in the stage's cache), and the
+  whole (LAZ with no index, 25-50 MB a sheet, about 440 MB for a 7.7 km stage; kept in the project's cache), and the
   points near the road read from it. The Point cloud view shows the whole of the sheets downloaded.
 - Catalonia (#70, #38): the ICGC's LiDAR terrain model (third coverage, 2021-2023, 50 cm) for terrain where Copernicus
   served: one COG for all of Catalonia per resolution (50 cm, 1 m, 5 m), read where the stage is from the coarsest
