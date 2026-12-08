@@ -83,10 +83,13 @@ def data_support(stage: Stage) -> dict:
         except (OSError, ValueError):
             chk = None
         if chk:
+            # what the last build found is information: it depends on that build's line and distance. It decides only
+            # for a provider whose classes are not stated, and only when points were read
             out["checked"] = chk
-            out["trees"] = out["trees"] and chk.get("trees", True)
-            out["buildings"] = out["buildings"] and chk.get("buildings", True)
-            out["notes"] += chk.get("notes", [])
+            if not cls and chk.get("points"):
+                out["trees"] = out["trees"] and chk.get("trees", True)
+                out["buildings"] = out["buildings"] and chk.get("buildings", True)
+            out["notes"] += [f"last build: {n}" for n in chk.get("notes", [])]
     out["ok"] = out["trees"] or out["buildings"]
     return out
 
@@ -309,7 +312,7 @@ def detect_tile(top, gsum, cnt, res: float, kinds=None, grass_lc=None, rock_lc=N
     low = (veg > 0) if grass_lc is None else (veg > 0) | grass_lc
     grass = free & ~rock & ~shrub & (chm < SHRUB_MIN_H) & low
     masks = {"tree": tree, "building": bld, "seen": seen, "grass": grass,
-             "open": free & ~rock & ~shrub & (chm < SHRUB_MIN_H), "shrub": shrub, "rock": rock, "chm": chm,
+             "open": free & ~rock & ~shrub & ~grass & (chm < SHRUB_MIN_H), "shrub": shrub, "rock": rock, "chm": chm,
              "ground": ground}  # fmt: skip
     return {"trees": trees, "buildings": buildings}, masks
 
@@ -397,18 +400,23 @@ def build_scenery(stage: Stage) -> Path:
     if not total:
         check["notes"].append("no points were read along the road")
 
-    # land cover: the kind of tree, where a provider covers the stage
     lc_tiles = {}
-    try:
-        lc = registry.select("landcover", area)
-    except LookupError:
-        lc = None
     pad = int(round(PAD / res))
     trees, buildings = [], []
     stats = {"tree_m2": 0.0, "building_m2": 0.0, "grass_m2": 0.0, "shrub_m2": 0.0, "rock_m2": 0.0, "seen_m2": 0.0}
     cover = {"grass": [], "shrub": [], "stone": [], "verge": []}  # [x, y, ground, height]
+    # land cover: the kind of tree, where a provider covers the stage
+    try:
+        lc = registry.select("landcover", area)
+    except LookupError:
+        lc = None
     for f in out_dir.glob("rock_*.npz"):
         f.unlink()
+    # land cover tiles are kept between builds, named by what they were fetched for (provider, cell, tile, pad)
+    lc_tag = f"lc_{lc.info.id}_{res:g}_{TILE:g}_{PAD:g}_" if lc is not None else None
+    for f in out_dir.glob("lc_*.tif"):
+        if lc_tag is None or not f.name.startswith(lc_tag):
+            f.unlink()
     for key in keys:
         a = accs[key]
         if not (a.cnt[0] > 0).any():
@@ -416,7 +424,7 @@ def build_scenery(stage: Stage) -> Path:
         top, gsum, cnt = _canvas(accs, *key, pad)
         kinds = grass_lc = rock_lc = None
         if lc is not None and check["trees"]:
-            f = out_dir / f"lc_{key[0]}_{key[1]}.tif"
+            f = out_dir / f"{lc_tag}{key[0]}_{key[1]}.tif"
             x0, y1 = a.x0 - PAD, a.y1 + PAD
             if not f.exists():
                 try:

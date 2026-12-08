@@ -16,7 +16,6 @@ import numpy as np
 import rasterio
 import requests
 from rasterio.transform import from_origin
-from scipy.spatial import cKDTree
 
 from ...core import laz
 from ...core.area import Area
@@ -118,14 +117,7 @@ class EstoniaPointCloud:
         if f.exists():
             cost["cached"] = 1
         else:
-            cache.mkdir(parents=True, exist_ok=True)
-            tmp = f.with_suffix(".part")
-            with requests.get(tile_url, headers={"User-Agent": USER_AGENT}, timeout=600, stream=True) as r:
-                r.raise_for_status()
-                with tmp.open("wb") as out:
-                    for block in r.iter_content(1 << 20):
-                        out.write(block)
-            tmp.replace(f)
+            laz.download(tile_url, f, user_agent=USER_AGENT, timeout=600)
             cost["requests"], cost["bytes"] = 1, f.stat().st_size
         p = laz.read(f)
         # the whole sheet was downloaded: its ground intensity too, for the map (beyond the band the build reads)
@@ -133,9 +125,7 @@ class EstoniaPointCloud:
         if not whole.exists() or whole.stat().st_mtime < f.stat().st_mtime:
             _ground_grid(p, x0, y0 + SHEET, whole)
         cost["sheet"] = {"file": whole.name, "x0": x0, "y1": y0 + SHEET, "res": SHEET_RES}
-        d, _ = cKDTree(pts).query(np.column_stack([p.x, p.y]), distance_upper_bound=band)
-        k = np.isfinite(d)
-        return Points(p.x[k], p.y[k], p.z[k], p.intensity[k], p.classification[k], p.last_return[k]), cost
+        return laz.near(p, pts, band), cost
 
 
 SHEET_RES = 1.0  # m: the whole sheet's ground intensity for the map

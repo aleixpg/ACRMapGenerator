@@ -15,8 +15,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-import requests
-from scipy.spatial import cKDTree
 
 from ...core import laz
 from ...core.area import Area
@@ -33,18 +31,8 @@ PAGE = "https://www.icgc.cat/ca/Geoinformacio-i-mapes/Dades-i-productes/Elevacio
 
 
 def _get(url: str, out: Path) -> Path:
-    """Download url to out once (through a .part file)."""
-    if out.exists():
-        return out
-    out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_suffix(out.suffix + ".part")
-    with requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=900, stream=True) as r:
-        r.raise_for_status()
-        with tmp.open("wb") as f:
-            for block in r.iter_content(1 << 20):
-                f.write(block)
-    tmp.replace(out)
-    return out
+    """Download url to out once (resumed where a download was cut short: core/laz.download)."""
+    return laz.download(url, out, user_agent=USER_AGENT)
 
 
 def tiles_index(cache: Path) -> dict[str, str]:
@@ -108,10 +96,7 @@ class IcgcLidar:
             print(f"  downloading {name} (about 350 MB)", flush=True)
             _get(tile_url, f)
             cost["requests"], cost["bytes"] = 1, f.stat().st_size
-        p = laz.read(f)
-        d, _ = cKDTree(pts).query(np.column_stack([p.x, p.y]), distance_upper_bound=band)
-        k = np.isfinite(d)
-        return Points(p.x[k], p.y[k], p.z[k], p.intensity[k], p.classification[k], p.last_return[k]), cost
+        return laz.near(laz.read(f), pts, band), cost
 
 
 register(IcgcLidar())

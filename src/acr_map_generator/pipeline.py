@@ -270,8 +270,12 @@ def _scenery_params(st: Stage) -> dict:
     from .process import scenery as sc
 
     consts = {k: getattr(sc, k) for k in dir(sc) if k.isupper() and isinstance(getattr(sc, k), (int, float, tuple))}
+    from .core.road_edges import read_edges
+
+    # the road's edges as drawn by hand narrow or widen the road the cover is sampled beside (export/roadside's
+    # centreline_inputs)
     return {"max_distance_m": st.config.scenery.max_distance_m, "cover_band_m": st.config.scenery.cover_band_m,
-            "res": sc._cell(st), **consts,
+            "edges": read_edges(st.path), "res": sc._cell(st), **consts,
             "provider": _provider(st, "pointcloud"), "landcover": _provider(st, "landcover")}  # fmt: skip
 
 
@@ -428,13 +432,21 @@ STEPS: list[Step] = [
     ),
     Step(
         "scenery",
-        ("centreline", "pointcloud", "junctions"),
+        ("centreline", "junctions"),  # reads the point cloud itself ({pointcloud}), not the pointcloud step's output
         _scenery_params,
         _scenery,
         lambda st: [
             st.area.data_dir / "scenery" / f for f in ("index.json", "trees.json", "buildings.json", "cover.json")
         ],
-        code=("process/scenery.py", "{pointcloud}", "{landcover}", "process/corridor.py"),
+        code=(
+            "process/scenery.py",
+            "{pointcloud}",
+            "{landcover}",
+            "process/corridor.py",
+            "export/roadside.py",
+            "core/road_edges.py",
+            "core/laz.py",
+        ),
         doc="trees and buildings beside the road, found in a classified LiDAR point cloud ([scenery])",
         optional=lambda st: st.config.scenery.enabled and _provider(st, "pointcloud") is not None,
     ),

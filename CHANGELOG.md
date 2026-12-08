@@ -26,6 +26,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Temperate and boreal palettes of the game's French, Welsh, Italian and Swedish trees.
   Terrain shows what they cost (the LiDAR downloaded on this computer, about how much they add to the installed
   stage) and deletes the LiDAR download with a button (what was found in it stays).
+  LAZ point clouds (ICGC, Maa- ja Ruumiamet) are decompressed on all cores and only the fields read (a 400 MB ICGC
+  tile: 2.5 s instead of 21 s) and sorted on a grid before the exact distance to the road (2.7 s instead of 11.5 s);
+  a download cut short carries on where it stopped.
 
 - **6 · Install** in the app: Install stage / Install all build each stage's ACR mod from its Stage IR with the
   bundled builder (`gen-ir-spec.ps1`, `mods/additive/build.ps1`, `install-ir-stages.ps1`, in the background with

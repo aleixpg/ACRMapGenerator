@@ -342,7 +342,7 @@ def export_stage_ir(
     )
     # Bare rock the scenery step found ([scenery]): the terrain on it drives (and is drawn) as rock
     rock_at = None
-    if stage.config.scenery.enabled:
+    if stage.config.scenery.enabled and stage.config.scenery.ground_cover:
         from ..process.scenery import rock_lookup
 
         rock_at = rock_lookup(stage)

@@ -185,6 +185,7 @@ def test_ground_cover_masks():
     assert m["grass"][field].mean() > 0.8 and not m["grass"][bush].any()
     assert m["shrub"][bush].mean() > 0.5
     assert m["rock"][rock].mean() > 0.4 and not m["rock"][field].any()
+    assert m["open"].any() and not (m["open"] & m["grass"]).any()  # the verge's open ground: grass sampled once
 
 
 def test_ground_cover_placed_clear_of_the_road():
@@ -224,3 +225,27 @@ def test_mod_bytes_estimate():
     assert ex.mod_bytes_of(inst + [{"template": "acrmg_guardrail"}]) == est
     assert ex.mod_bytes_of([{"template": "acrmg_guardrail"}]) is None
     assert all(n in ex.MESH_TRIS for n in ex.TREE_MESHES)  # every tree's size is known
+
+
+@pytest.mark.parametrize("classes", [(2, 3, 4, 5, 6), ()])
+def test_the_last_builds_check_is_information(tmp_path, monkeypatch, classes):
+    import json
+
+    info = SimpleNamespace(id="pc", title="PC", density=20.0, classes=classes)
+
+    def select(kind, area):
+        if kind == "pointcloud":
+            return SimpleNamespace(info=info)
+        raise LookupError(kind)
+
+    monkeypatch.setattr(sc, "registry", SimpleNamespace(select=select))
+    idx = tmp_path / "index.json"
+    monkeypatch.setattr(sc, "_scenery_index", lambda stage: idx)
+    stage = SimpleNamespace(area=None)
+    idx.write_text(json.dumps({"check": {"points": 5000, "trees": False, "buildings": True,
+                                         "notes": ["no vegetation points here: no trees"]}}))  # fmt: skip
+    out = sc.data_support(stage)
+    assert out["ok"] and any(n.startswith("last build: no vegetation") for n in out["notes"])
+    assert out["trees"] is bool(classes)  # stated classes: the box stays on; unstated: the points decide
+    idx.write_text(json.dumps({"check": {"points": 0, "trees": False, "buildings": False, "notes": []}}))
+    assert sc.data_support(stage)["trees"] and sc.data_support(stage)["ok"]  # nothing read: no lock either way
