@@ -44,6 +44,14 @@ decor = true
 # (SM_WildGrass01, 206 vertices) ~21 KB, a 3222-triangle shrub (SM_Boxthorn01, 5777 vertices) ~870 KB. The report's
 # objects block gives each decor template's bytes and the decor's share of the visuals export.
 max_decor_triangles = 1500000
+# fork extension (IR stages): place the game meshes (acr_render game meshes drawn in their own materials: trees, houses,
+# decor) by reference instead of copying their vertices into the visuals mesh: one HierarchicalInstancedStaticMesh
+# component per (mesh, material override) on the visuals host's SplinesActor in the gameplay cell, or one
+# StaticMeshComponent per instance where the mesh's materials do not allow instancing (bUsedWithInstancedStaticMeshes off,
+# e.g. M_MasterBuildings). The game then draws them with their own LODs, impostors and wind; collision off (the colliders
+# stay in BakedData). All the checks above still decide which instances are drawn; mirrored instances, and those a
+# StaticMeshComponent cannot place exactly, stay in the visuals mesh. false: copied as before.
+game_mesh_by_reference = false
 tree_shape_classes = ["sSolidTreeLeafy", "sSolidPalmShortTree"]
 # v1.4: nothing non-solid is drawn (v1.3 drew ~8,800 bush/fern/flax/grass clumps as 9-17 m octahedra). The only
 # non-solid geometry left is the optional tree crowns (stage-build --visuals-vegetation crowns / build.ps1 -Vegetation).

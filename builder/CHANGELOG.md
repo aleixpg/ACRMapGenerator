@@ -62,6 +62,20 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and a line per template (`decor_templates`) with its export bytes per instance (~100 per vertex with UV0 only: a
   110-triangle grass clump ~21 KB, the 3222-triangle boxthorn ~870 KB). `decor: true` on a template with shapes is
   ignored (listed in `decor_ignored_with_shapes`). Without decor templates nothing changes.
+- Game meshes by reference (fork extension, IR stages, off unless asked): with `[objects] game_mesh_by_reference = true`
+  in `config/visuals.toml` the game meshes drawn in their own materials (trees, houses, decor) are placed as
+  components of the visuals host's `SplinesActor` instead of being copied into the visuals mesh: one
+  `HierarchicalInstancedStaticMeshComponent` per (mesh, material override) with a cluster tree built as the engine
+  does, or one `StaticMeshComponent` per instance where a material does not allow instancing (the buildings'
+  `M_MasterBuildings`). The game then draws them with their own LODs, impostors and wind, and the stage container
+  holds no copy of their vertices (Perafort SS1: 1.37 GB container, 5.9 M visuals triangles -> 0.36 GB, 0.56 M
+  triangles; 5280 instances in 74 components). Collision stays off (colliders in BakedData as before); the same checks decide which
+  instances are drawn; mirrored instances stay in the visuals mesh. `stage-check` reads the components back (matrices
+  against the IR, LOD0 handedness, physics bounds, road corridor), `stage-verify` and the new `acr-ref
+  game-mesh-verify` read them through CUE4Parse; the report's `objects.by_reference` block lists them per mesh.
+  `LegacyPackage` can append exports (`AddExport`, `SetExportDeps`, `FindOrAddImport`), growing the export map,
+  depends and preload tables; `stage-selftest` covers it and the cluster tree. Off by default; DR2 stages are not
+  affected.
 - IR stages with a ground bake (fork extension): an object class with `object_<class>_texture` in `[textured]` of
   `config/visuals.toml` is drawn with that game texture (a new MIC, box-mapped every `object_<class>_tile_m`) instead
   of its flat colour: metal (guardrails), rock (retaining walls), concrete.

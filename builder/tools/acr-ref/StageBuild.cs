@@ -932,6 +932,10 @@ internal static class StageBuild
                 ? NewProbe(ir, pl, objCfg) : null;
             failures += Visuals.Check(new LegacyPackage(HostPaths.Resolve(root, HostPaths.Cell)), ir, pl, opt.LoadConfig(visualsCfg), opt, w,
                                       report["cell"]?["visuals"], probe, root, report["options"]?["package_root"]?.GetValue<string>());
+            // fork extension: game meshes placed by reference ([objects] game_mesh_by_reference; reads the meshes' LOD0 from the game)
+            if (report["cell"]?["visuals"]?["objects"]?["by_reference"] is JsonObject byRef && byRef["component_list"] is not null)
+                failures += GameMeshInstances.Check(new LegacyPackage(HostPaths.Resolve(root, HostPaths.Cell)), ir, pl, opt.LoadConfig(visualsCfg), probe, byRef,
+                                                    InPhysicsBounds, () => Program.Open(new Options()), w);
         }
 
         if (report["options"]?["scenery"]?.GetValue<string>() is { } sceneryCfg)

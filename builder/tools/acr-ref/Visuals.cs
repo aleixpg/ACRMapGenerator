@@ -324,17 +324,23 @@ internal static class Visuals
             // from the player's game (CUE4Parse) only when a template asks for one
             CUE4Parse.FileProvider.DefaultFileProvider? provider = null;
             var acrMatClass = new Dictionary<string, string>();   // fork extension: a game mesh section's material -> its class
+            CUE4Parse.FileProvider.DefaultFileProvider Game() => provider ??= (openGame ?? throw new InvalidOperationException("acr_render needs the game files")).Invoke();
             Func<string, int, GameMesh.Data>? gameMesh = opt.Textured && !opt.Dr2 ? (path, lod) =>
             {
-                var d = GameMesh.Load(provider ??= (openGame ?? throw new InvalidOperationException("acr_render needs the game files")).Invoke(), path, lod);
+                var d = GameMesh.Load(Game(), path, lod);
                 foreach (var ms in d.Sections) if (ms.Material is { } mp) acrMatClass[mp] = ms.MaterialClass;
                 return d;
             } : null;
+            // fork extension, IR stages: [objects] game_mesh_by_reference: accepted game meshes placed as components that
+            // reference them (GameMeshInstances) instead of copied into this mesh
+            var byRef = gameMesh is not null && GameMeshInstances.Enabled(cfg) ? new GameMeshInstances(Game) : null;
             Dictionary<string, ProcMesh.Section> objSecs; JsonObject objRep;
             try
             {
                 (objSecs, objRep) = VisualObjects.Build(ir, pl, cfg, objects, inPhysicsBounds, opt.Vegetation, opt.Canopies,
-                                                        objJson is null ? null : m => Diffuse(m) is not null, gameMesh);
+                                                        objJson is null ? null : m => Diffuse(m) is not null, gameMesh, byRef);
+                if (byRef is { Count: > 0 } && objRep["by_reference"] is JsonObject brep)   // fork extension
+                    foreach (var (k, v) in byRef.Write(cell, Game().MappingsForGame!)) brep[k] = v?.DeepClone();
             }
             finally { provider?.Dispose(); }
             foreach (var cls in VisualObjects.Classes.Where(c => objSecs[c].Idx.Count > 0))
