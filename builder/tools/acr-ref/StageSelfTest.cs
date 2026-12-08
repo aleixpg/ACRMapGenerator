@@ -11,6 +11,9 @@ internal static class StageSelfTest
         var root = o.Named.GetValueOrDefault("legacy") ?? throw new ArgumentException("--legacy <dir> is required");
         int failures = 0;
         void Check(bool ok, string what) { Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {what}"); if (!ok) failures++; }
+        // fork extension: the export's size counted before it is written (Visuals: the cell's 2 GiB; decor budget in bytes)
+        var sectionBytes = ProcMesh.CheckSectionBytes();
+        Check(sectionBytes.Length == 0, "ProcMesh.SectionBytes = the bytes WriteSection writes" + (sectionBytes.Length > 0 ? $": {sectionBytes}" : ""));
 
         foreach (var rel in HostPaths.All)
         {

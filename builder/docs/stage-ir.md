@@ -457,11 +457,17 @@ materials, vertex colours and UV0..UV3, sections matching `game_mesh_skip_materi
 - the mesh has at most `max_game_mesh_triangles` triangles (else `decor_dropped_too_heavy`);
 - placed, it reaches no further into the road corridor than a solid render mesh may (`road_overlap_tolerance_m` past
   `max_penetration_m`, car height up): else it is dropped (`decor_dropped_road`), never drawn as a proxy;
-- all decor together stays within `[objects] max_decor_triangles` (1500000): over it, the instances farthest from the
-  road edges (clearance at the instance origin; ties in IR order) are dropped (`decor_dropped_budget`).
+- all decor together stays within `[objects] max_decor_bytes` (400000000) of the visuals export, and within the room
+  the export has left after the ground, road, vista and other objects (the gameplay cell's exports are written
+  together, under 2 GiB): over it, the instances farthest from the road edges (clearance at the instance origin; ties in
+  IR order) are dropped (`decor_dropped_budget`). Each instance's bytes are counted before it is drawn, as the export
+  writes them (`decor_budget_bytes` in the report).
+
+Whatever the objects, the build stops with a message naming the largest sections, instead of failing as it writes,
+when the visuals mesh would not fit in the gameplay cell.
 
 The report's `objects` block adds `decor_instances`, `decor_triangles`, `decor_export_bytes` (the decor vertices and
-indices as written; ~100 bytes per vertex with UV0 only, 16 more per extra UV channel up to UV3: a 110-triangle grass
+indices as written; 82-130 bytes per vertex: 81, one more when a UV is zero, 16 per UV channel used, up to UV3: a 110-triangle grass
 clump ~21 KB, the 3222-triangle `SM_Boxthorn01` ~870 KB) and `decor_export_share` (of the visuals export), and a line
 per template in `decor_templates`. `decor: true` on a template that has shapes is ignored (`decor_ignored_with_shapes`):
 it is drawn and collides as any other template. Ground cover meshes have one LOD; their `M_GrassNew` materials sway

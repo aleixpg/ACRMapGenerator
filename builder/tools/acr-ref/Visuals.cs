@@ -117,7 +117,8 @@ internal static class Visuals
         if (!ProcMesh.RoundTrips(comp, out var why)) throw new InvalidDataException($"trigger mesh sections do not round trip: {why}");
 
         var roadCodes = objects?.RoadCodes is { Count: > 0 } oc ? oc
-            : RoadSurfaces.For(cfg.Arr("road", "surfaces"), new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl), ir.Centre.Select(pl.ToUe).ToList());
+            : RoadSurfaces.For(cfg.Arr("road", "surfaces"), new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl), ir.Centre.Select(pl.ToUe).ToList(),
+                               underLine: ir.FromProducer);   // fork extension: underLine
         Vector3 PhysToUe(double x, double y, double z) => new((float)(x * 100), (float)(z * 100), (float)(y * 100));
 
         // ground: DR2 collision triangles inside the physics bounds, per material class
@@ -304,6 +305,10 @@ internal static class Visuals
         {
             sections.Add(x.Section); mats.Add(MatPath(x.Cfg.Str("textured", "road"))); sectionNames.Add("road:" + x.Style);
         }
+        // fork extension: the vista is made before the objects (added after them as before), so the room the visuals export
+        // has left for the decor is known (ExportRoom: the cell's exports together under 2 GiB)
+        (ProcMesh.Section, JsonObject)? vistaBuilt = opt.Vista ? BuildVista(ir, pl, cfg, [terrain, road, .. bakeSections.Select(b => b.s)], colourMapUv: opt.Dr2On("vista")) : null;
+        long room = ExportRoom(cell, e);
         if (objects is not null && cfg.Num("objects", "enabled") != 0)
         {
             var objJson = opt.Dr2On("objects")
@@ -333,8 +338,9 @@ internal static class Visuals
             Dictionary<string, ProcMesh.Section> objSecs; JsonObject objRep;
             try
             {
+                long before = sections.Sum(ProcMesh.SectionBytes) + (vistaBuilt is { } vb ? ProcMesh.SectionBytes(vb.Item1) : 0);   // fork extension
                 (objSecs, objRep) = VisualObjects.Build(ir, pl, cfg, objects, inPhysicsBounds, opt.Vegetation, opt.Canopies,
-                                                        objJson is null ? null : m => Diffuse(m) is not null, gameMesh);
+                                                        objJson is null ? null : m => Diffuse(m) is not null, gameMesh, decorRoom: room - before);
             }
             finally { provider?.Dispose(); }
             foreach (var cls in VisualObjects.Classes.Where(c => objSecs[c].Idx.Count > 0))
@@ -374,9 +380,8 @@ internal static class Visuals
                 };
             r["objects"] = objRep;
         }
-        if (opt.Vista)
+        if (vistaBuilt is (var vista, var vr))   // fork extension: made above, before the objects
         {
-            var (vista, vr) = BuildVista(ir, pl, cfg, [terrain, road, .. bakeSections.Select(b => b.s)], colourMapUv: opt.Dr2On("vista"));
             int vistaMat;
             if (opt.Dr2On("vista"))
             {
@@ -405,6 +410,13 @@ internal static class Visuals
         }
         r["sections"] = sectionNames;
         r["triangles_total"] = sections.Sum(s => s.Idx.Count / 3);
+        // fork extension: the cell's exports are written into one array (LegacyPackage.Save), so together they stay under
+        // 2 GiB: said here with what takes the room, instead of an out-of-memory error while writing
+        long need = sections.Sum(ProcMesh.SectionBytes);
+        if (need > room)
+            throw new InvalidOperationException($"visuals: the mesh would take {need / 1e6:0} MB, over the {room / 1e6:0} MB the gameplay cell has left " +
+                $"(its exports together under 2 GiB); largest sections: {string.Join(", ", sections.Select((s, i) => (s, i)).OrderByDescending(x => ProcMesh.SectionBytes(x.s)).Take(4).Select(x => $"{sectionNames[x.i]} {ProcMesh.SectionBytes(x.s) / 1e6:0} MB"))}. " +
+                "Fewer objects (an IR stage's trees, houses, decor: [objects] max_decor_bytes), or a shorter stage");
         var data = ProcMesh.BuildComponent(comp, sections, mats);
         r["component"] = $"{cell.ExportName(e)} of {cell.ExportName(cell.ExportOuter(e) - 1)} (export {e})";
 
@@ -458,9 +470,17 @@ internal static class Visuals
             dor["decor_export_share"] = Math.Round((double)db / data.Length, 3);
             Console.WriteLine($"visuals: decor {dor["decor"]}: {dor["decor_instances"]} instances, {dor["decor_triangles"]} triangles, {db} export bytes " +
                               $"({100.0 * db / data.Length:0.0} % of the visuals export); dropped {dor["decor_dropped_road"]} on the road, " +
-                              $"{dor["decor_dropped_budget"]} over max_decor_triangles, {dor["decor_dropped_too_heavy"]} over max_game_mesh_triangles");
+                              $"{dor["decor_dropped_budget"]} over the decor budget, {dor["decor_dropped_too_heavy"]} over max_game_mesh_triangles");
         }
         return r;
+    }
+
+    /// fork extension: bytes the visuals component may take: LegacyPackage.Save writes every export of the cell into one
+    /// array (at most Array.MaxLength bytes), so the other exports and a margin for the component's own properties come off.
+    static long ExportRoom(LegacyPackage cell, int e)
+    {
+        long others = Enumerable.Range(0, cell.ExportCount).Where(i => i != e).Sum(i => (long)cell.GetExportData(i).Length);
+        return Array.MaxLength - others - 4 - (16 << 20);
     }
 
     /// Offline check of the rebuilt component in a built (or round-tripped) cell.
@@ -658,9 +678,10 @@ internal static class Visuals
                 if (or["shapes_vs_colliders"] is { } sv)
                 {
                     int compared = sv["compared"]!.GetValue<int>(), bad = sv["mismatches"]!.GetValue<int>();
-                    // fork extension (IR stages: textured, no DR2 textures): nothing to compare when every solid object is
-                    // drawn from its render mesh (no trunks, no shape proxies), as ACRMapGenerator's guardrails and walls
-                    bool none = opt.Textured && !opt.Dr2 && or["trees"]?.GetValue<int>() == 0 && or["shape_proxy_instances"]?.GetValue<int>() == 0;
+                    // fork extension (IRs from other producers, Ir.FromProducer; a DR2 stage built textured without DR2 textures
+                    // is not one): nothing to compare when every solid object is drawn from its render mesh (no trunks, no shape
+                    // proxies), as ACRMapGenerator's guardrails and walls
+                    bool none = ir.FromProducer && or["trees"]?.GetValue<int>() == 0 && or["shape_proxy_instances"]?.GetValue<int>() == 0;
                     C((compared > 0 || none) && bad == 0, $"visuals: {compared} drawn collider shapes vs their colliders: {bad} outside by > 2 cm or under {cfg.Num("objects", "shape_min_fill")} fill"
                                          + $" (max outside {sv["max_outside_collider_cm"]} cm, min fill {sv["min_fill"]})" + (bad > 0 ? $": {sv["first"]![0]}" : ""));
                 }

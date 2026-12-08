@@ -72,8 +72,9 @@ Stages of the same location share its row: give them the same location name (or 
 pwsh -File mods\additive\build.ps1 -Stages work\acr\specs-ir -Verify
 ```
 
-For each spec with `IrDir`, `stage-build` runs without the DR2-only options (no DR2 render ground, canopies or
-default sky) and adds what the IR carries: the vista ring when `render/vista.glb` exists, pace notes when
+For each spec with `IrDir`, `stage-build` runs with `--ir-producer 1` (fork extension: the rules for IRs from other
+producers only, e.g. the road's codes taken under the centreline itself) and without the DR2-only options (no DR2
+render ground, canopies or default sky), and adds what the IR carries: the vista ring when `render/vista.glb` exists, pace notes when
 `pacenotes.tokens` is non-empty, object collision when `objects` is set (drawn from the IR's object render meshes;
 with a ground bake, each wall class with an `object_<class>_texture` in `[textured]` of `config/visuals.toml` gets
 that game texture as a new MIC, box-mapped every `object_<class>_tile_m`; a template with `acr_render` {`mesh`,

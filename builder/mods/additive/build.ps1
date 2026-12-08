@@ -136,6 +136,8 @@ function Build-PortedStage($s, [string]$legacy, [string]$vanillaGame, [string]$a
         if ($irJson.objects) { $sbArgs += @('--objects', (Join-Path $root 'config\object-collision.toml')) }
         # without --pacenote-map stage-build empties the host pace note table, reading it from a mods-free game (--game)
         if ($irJson.pacenotes -and @($irJson.pacenotes.tokens).Count) { $sbArgs += $pacenoteArgs }
+        # fork extension: the rules for IRs from other producers (stage-build Ir.FromProducer), not DR2 stages'
+        $sbArgs += @('--ir-producer', '1')
         $sbArgs += @('--game', $vanillaGame, '--respawn', 'relay',
             '--scenery', (Join-Path $root 'config\scenery.toml'), '--scenery-actor-hidden', '1',
             '--visuals', (Join-Path $root 'config\visuals.toml'), '--visuals-host', 'start', '--visuals-retarget', '1',

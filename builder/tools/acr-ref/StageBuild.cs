@@ -69,6 +69,9 @@ internal static class StageBuild
         public double[] CollisionMin = [], CollisionMax = [];
         public long CollisionTriangles;
         public string Dir = "";
+        /// fork extension: an IR from another producer (stage-build --ir-producer 1, which build.ps1 passes for a spec with
+        /// IrDir; kept in the report's options for stage-check): the rules for such IRs only, so DR2 stages build as before
+        public bool FromProducer;
 
         public static Ir Load(string dir)
         {
@@ -112,6 +115,7 @@ internal static class StageBuild
     public static int Run(Options o)
     {
         var ir = Ir.Load(Need(o, "ir"));
+        ir.FromProducer = o.Named.GetValueOrDefault("ir-producer") is "1" or "true";   // fork extension
         var legacy = Need(o, "legacy");
         var outRoot = o.Out ?? throw new ArgumentException("--out <dir> is required");
         var reportPath = o.Named.GetValueOrDefault("report") ?? Path.Combine(outRoot, "stage-report.json");
@@ -145,6 +149,7 @@ internal static class StageBuild
             ["visuals"] = o.Named.GetValueOrDefault("visuals"), ["ground_offset_m"] = groundOffset,
             ["additive"] = additive, ["package_root"] = packageRoot, ["bounds"] = bounds, ["bounds_margin_m"] = bounds ? boundsMargin : null,
         };
+        if (ir.FromProducer) report["options"]!["ir_producer"] = true;   // fork extension
         if (o.Named.ContainsKey("visuals"))
         {
             var vo = Visuals.Options.From(o.Named);
@@ -216,7 +221,7 @@ internal static class StageBuild
     {
         var cfg = Toml.Load(objCfg);
         var surf = new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl);
-        return new RoadProbe(Road(ir, pl), surf, cfg, RoadSurfaces.For(cfg.Arr("road", "surfaces"), surf, ir.Centre.Select(pl.ToUe).ToList()));
+        return new RoadProbe(Road(ir, pl), surf, cfg, RoadSurfaces.For(cfg.Arr("road", "surfaces"), surf, ir.Centre.Select(pl.ToUe).ToList(), underLine: ir.FromProducer));   // fork extension: underLine
     }
 
     internal static RoadCorridor Road(Ir ir, Placement pl) =>
@@ -421,7 +426,8 @@ internal static class StageBuild
         if (objectsCfg is not null)
         {
             var surfaces = new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl);
-            objs = ObjectColliders.Build(Path.Combine(ir.Dir, "stage.json"), pl, objectsCfg, road, InPhysicsBounds, surfaces, ir.Centre.Select(pl.ToUe).ToList());
+            objs = ObjectColliders.Build(Path.Combine(ir.Dir, "stage.json"), pl, objectsCfg, road, InPhysicsBounds, surfaces, ir.Centre.Select(pl.ToUe).ToList(),
+                                        underLine: ir.FromProducer);   // fork extension: underLine
             var objRemap = new JsonObject();
             foreach (var s in objs.Kept.Where(s => !registry.Contains(ObjPrefix + s.Material)))
             {
@@ -886,6 +892,7 @@ internal static class StageBuild
     {
         var ir = Ir.Load(Need(o, "ir"));
         var report = JsonNode.Parse(File.ReadAllText(Need(o, "report")))!;
+        ir.FromProducer = report["options"]?["ir_producer"]?.GetValue<bool>() == true;   // fork extension
         var p = report["placement"]!;
         var pl = new Placement(p["theta_deg"]!.GetValue<double>(), p["cx"]!.GetValue<double>(), p["cz"]!.GetValue<double>(),
             p["tx"]!.GetValue<double>(), p["tz"]!.GetValue<double>(), p["dy"]!.GetValue<double>(), p["slack_m"]!.GetValue<double>(),
@@ -961,7 +968,7 @@ internal static class StageBuild
         {
             var cfg = Toml.Load(report["options"]!["objects"]!.GetValue<string>());
             var surf = new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl);
-            var roadSurf = RoadSurfaces.For(cfg.Arr("road", "surfaces"), surf, ir.Centre.Select(pl.ToUe).ToList());
+            var roadSurf = RoadSurfaces.For(cfg.Arr("road", "surfaces"), surf, ir.Centre.Select(pl.ToUe).ToList(), underLine: ir.FromProducer);   // fork extension: underLine
             failures += CheckObjects(data, simpleStart, mapStart, simple, addedNode.GetValue<int>(), road,
                                      (x, y) => surf.At(x / 100, y / 100) is { } s && roadSurf.Contains(s), w);
         }

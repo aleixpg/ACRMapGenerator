@@ -12,14 +12,26 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - IR stages: the default tarmac road look (`[textured.tarmac]`) is Monte Carlo's asphalt (`MI_SisteronAsphalt1`,
   neutral grey with cracks and tyre marks) instead of Alsace's (`MI_SaverneAsphalt1Simple`); `-VisualStyle
   tarmac_alsace` keeps the old one. DR2 stages are not affected.
+- Decor objects (fork extension, IR stages): their budget is in bytes of the visuals export, `[objects]
+  max_decor_bytes` (400 MB; it replaces `max_decor_triangles`), and never more than the room the export has left
+  after the ground, road, vista and other objects. Each instance is counted before it is drawn, as the export writes
+  it (`ProcMesh.VertexSize`; the same numbers as before, without writing the decor twice); the report adds
+  `decor_budget_bytes`.
 
 ### Fixed
 
-- The road's ground codes of a stage whose centreline runs over codes other than `[road] surfaces` (`RoadSurfaces`)
-  are those found under the centreline itself; the samples 2 m either side still count towards each code's share
-  but no longer bring in a code of their own. On a narrow road they landed on the verge (an IR stage's `DB0+`),
-  which was then taken for road: its triangles got the road's UVs and `stage-build` failed "road UVs follow the
-  road".
+- The visuals mesh is measured before it is written (`ProcMesh.SectionBytes`; fork extension): when it would not fit
+  in the gameplay cell, whose exports are written together under 2 GiB, `stage-build` stops with a message naming
+  the largest sections instead of running out of memory while writing. `stage-selftest` checks the count against
+  the writer.
+- The road's ground codes of an IR from another producer (fork extension, `stage-build --ir-producer 1`, which
+  `build.ps1` passes for a spec with `IrDir`) whose centreline runs over codes other than `[road] surfaces`
+  (`RoadSurfaces`) are those found under the centreline itself; the samples 2 m either side still count towards each
+  code's share but no longer bring in a code of their own. On a narrow road they landed on the verge (`DB0+`), which
+  was then taken for road: its triangles got the road's UVs and `stage-build` failed "road UVs follow the road".
+  DR2 stages keep the rule as it was (this fix first applied to them too).
+- The visuals check accepts no drawn collider shapes only for an IR from another producer (`--ir-producer 1`), as
+  meant; it also let through a DR2 stage built textured without DR2 textures (v1.7) that drew none.
 - The ground checks of `stage-build` (raycasts at the gates and every metre along the centreline) no longer
   report a missing ground where a point falls on the edge two triangles share: float32 rounding put such a point
   just outside both (a slack of 1e-4 in the barycentric test). A 0.5 m LiDAR terrain mesh puts many points on edges.

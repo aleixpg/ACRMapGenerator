@@ -17,7 +17,8 @@ namespace AcrRef;
 ///     drawn; their render bounds are 9-17 m wide but low, so any proxy over them hides the road
 ///   - (fork extension, IR stages) decor: instances of a template with `decor: true`, an acr_render game mesh and no
 ///     shapes (ACRMapGenerator's grass clumps, small shrubs): drawn with that mesh, never solid (no collider, not counted
-///     as solid), within [objects] max_decor_triangles (the farthest from the road dropped first); one whose mesh reaches
+///     as solid), within [objects] max_decor_bytes and the room left in the visuals export (decorRoom; the farthest from
+///     the road dropped first, counted in the bytes the export takes, before drawing); one whose mesh reaches
 ///     into the road corridor as a render mesh may not is dropped, never drawn as a proxy. [objects] decor = false: none
 internal static class VisualObjects
 {
@@ -63,7 +64,7 @@ internal static class VisualObjects
     /// is (path, lod) -> mesh.
     public static (Dictionary<string, ProcMesh.Section> sections, JsonObject report) Build(
         StageBuild.Ir ir, StageBuild.Placement pl, Toml cfg, ObjectColliders.Result objs, Func<V3, bool> inPhysicsBounds, string vegetation, string? canopies = null,
-        Func<string, bool>? dr2Materials = null, Func<string, int, GameMesh.Data>? gameMesh = null)
+        Func<string, bool>? dr2Materials = null, Func<string, int, GameMesh.Data>? gameMesh = null, long decorRoom = long.MaxValue)   // fork extension: decorRoom
     {
         int maxMeshTris = (int)cfg.Num("objects", "max_mesh_triangles");
         // fork extension: game meshes (acr_render) have their own per-instance limit; sections whose material matches
@@ -71,9 +72,10 @@ internal static class VisualObjects
         int maxGameTris = cfg["objects"].ContainsKey("max_game_mesh_triangles") ? (int)cfg.Num("objects", "max_game_mesh_triangles") : maxMeshTris;
         var skipMats = cfg["objects"].ContainsKey("game_mesh_skip_materials")
             ? cfg.Arr("objects", "game_mesh_skip_materials").Cast<string>().Select(x => new System.Text.RegularExpressions.Regex(x)).ToArray() : [];
-        // fork extension: decor templates (`decor: true`, acr_render, no shapes) drawn or not, and their triangle budget
+        // fork extension: decor templates (`decor: true`, acr_render, no shapes) drawn or not, and their budget in export
+        // bytes (decorRoom: what the visuals export has left; the objects drawn before the decor are taken from it below)
         bool decorOn = !cfg["objects"].TryGetValue("decor", out var dcv) || dcv is true || dcv is double dcd && dcd != 0;
-        long decorBudget = cfg["objects"].ContainsKey("max_decor_triangles") ? (long)cfg.Num("objects", "max_decor_triangles") : 1_500_000;
+        long maxDecorBytes = cfg["objects"].ContainsKey("max_decor_bytes") ? (long)cfg.Num("objects", "max_decor_bytes") : 400_000_000;
         var decor = new SortedDictionary<string, Decor>();
         var decorWithShapes = new JsonArray();
         int sides = (int)cfg.Num("objects", "prism_sides");
@@ -197,7 +199,7 @@ internal static class VisualObjects
             var origin = Vector3.Transform(Vector3.Zero, m);
             if (!inPhysicsBounds(pl.ToPhysics(origin.X, origin.Y, origin.Z))) { outside++; continue; }
             meshes.TryGetValue(tname, out var mesh);
-            // fork extension: decor is collected here and drawn after the loop, within max_decor_triangles; without a game
+            // fork extension: decor is collected here and drawn after the loop, within its byte budget; without a game
             // mesh (not --visuals-textured, or nothing left to draw) it is not drawn (reported per template)
             if (decor.TryGetValue(tname, out var dc))
             {
@@ -325,10 +327,31 @@ internal static class VisualObjects
                 extents.Add((tname, inst["id"]!.GetValue<string>(), ext, bounds));
             }
         }
-        // fork extension: decor within max_decor_triangles; over it, the instances farthest from the road edges are dropped
-        // (clearance to the gate edges at the instance origin, then IR order). Drawn by template, so each one's export
-        // bytes are counted (ProcMesh.VertexBytes, + 4 per index); the sections' other content is already in.
-        long decorWanted = decorDraw.Sum(x => (long)x.mesh.Idx.Length / 3);
+        // fork extension: decor within max_decor_bytes and the room the visuals export has left after the objects drawn
+        // above (decorRoom: the cell's 2 GiB less the ground, road and vista, Visuals); over it, the instances farthest from
+        // the road edges are dropped (clearance to the gate edges at the instance origin, then IR order). An instance's
+        // bytes are counted before it is drawn (DrawBytes); drawn by template, so each one's export bytes are reported
+        // (ProcMesh.VertexBytes, + 4 per index); the sections' other content is already in.
+        var drawBytes = new Dictionary<Mesh, long>();
+        long DrawBytes(Mesh mesh)
+        {
+            if (drawBytes.TryGetValue(mesh, out var b)) return b;
+            var used = new HashSet<(string, uint)>();   // AddMeshSplit: each section its own copy of the vertices it uses
+            Vector2 Extra(int k, uint i) => mesh.Own?.UvExtra[k][i] ?? Vector2.Zero;
+            for (int t = 0; t + 2 < mesh.Idx.Length; t += 3)
+            {
+                var (p0, p1, p2) = (mesh.Pos[mesh.Idx[t]], mesh.Pos[mesh.Idx[t + 1]], mesh.Pos[mesh.Idx[t + 2]]);
+                if (Vector3.Cross(p1 - p0, p2 - p0).LengthSquared() == 0) continue;   // not drawn (AddMeshSplit)
+                b += 12;
+                for (int k = 0; k < 3; k++)
+                    if (mesh.Idx[t + k] is var i && used.Add((mesh.TriMaterial[t / 3], i)))
+                        b += ProcMesh.VertexSize(mesh.Uv[i], Extra(0, i), Extra(1, i), Extra(2, i));
+            }
+            return drawBytes[mesh] = b;
+        }
+        long objBytes = sec.Values.Where(s => s.Idx.Count > 0).Sum(ProcMesh.SectionBytes);
+        long decorBudget = Math.Max(0, Math.Min(maxDecorBytes, decorRoom - objBytes));
+        long decorWanted = decorDraw.Sum(x => DrawBytes(x.mesh));
         if (decorWanted > decorBudget)
         {
             double Clear(V3 q) => objs.Probe.Road.QueryNear(q.X, q.Y).clearance is var c && c < double.MaxValue ? c : objs.Probe.Road.Query(q.X, q.Y).clearance;
@@ -336,9 +359,9 @@ internal static class VisualObjects
             var keep = new HashSet<int>();
             foreach (var (x, i) in decorDraw.Select((x, i) => (x, i)).OrderBy(t => Clear(t.x.at)).ThenBy(t => t.i))
             {
-                long tris = x.mesh.Idx.Length / 3;
-                if (full || sum + tris > decorBudget) { full = true; decor[x.tname].Budget++; continue; }
-                sum += tris; keep.Add(i);
+                long bytes = DrawBytes(x.mesh);
+                if (full || sum + bytes > decorBudget) { full = true; decor[x.tname].Budget++; continue; }
+                sum += bytes; keep.Add(i);
             }
             decorDraw = decorDraw.Where((_, i) => keep.Contains(i)).ToList();
         }
@@ -438,7 +461,9 @@ internal static class VisualObjects
         if (decor.Count > 0 || decorWithShapes.Count > 0)   // fork extension: decor (in game_mesh_sections too, not in the solid counts)
         {
             long bytes = decor.Values.Sum(d => d.Bytes);
-            r["decor"] = decorOn ? $"drawn, at most {decorBudget} triangles" : "off ([objects] decor = false): not drawn";
+            r["decor"] = decorOn ? $"drawn, at most {decorBudget} export bytes" + (decorBudget < maxDecorBytes ? " (the room left in the visuals export)" : "")
+                                 : "off ([objects] decor = false): not drawn";
+            r["decor_budget_bytes"] = decorBudget;
             r["decor_instances"] = decor.Values.Sum(d => d.Drawn);
             r["decor_triangles"] = decor.Values.Sum(d => d.Triangles);
             r["decor_dropped_budget"] = decor.Values.Sum(d => d.Budget);
@@ -456,7 +481,7 @@ internal static class VisualObjects
                     : gm is not { Game: true } ? $"{d.Seen} instances, not drawn: no game mesh ({(gameMesh is null ? "acr_render needs --visuals-textured 1, IR stages" : "nothing to draw, see game_meshes")})"
                     : $"{gm.Idx.Length / 3} triangles each: {d.Seen} instances, {d.Drawn} drawn ({d.Triangles} triangles, {d.Bytes} export bytes"
                       + (d.Drawn > 0 ? $", {d.Bytes / d.Drawn} per instance" : "") + $"), {d.Road} dropped on the road"
-                      + (d.Road > 0 ? $" (up to {d.RoadDepth / 100:0.00} m into the corridor)" : "") + $", {d.Budget} over max_decor_triangles"
+                      + (d.Road > 0 ? $" (up to {d.RoadDepth / 100:0.00} m into the corridor)" : "") + $", {d.Budget} over the decor budget"
                       + (d.Heavy > 0 ? $", {d.Heavy} over max_game_mesh_triangles" : "");
                 return KeyValuePair.Create(t, (JsonNode?)what);
             }));

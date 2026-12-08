@@ -39,11 +39,13 @@ game_mesh_skip_materials = ["(?i)impostor", "(?i)billboard"]
 # ACRMapGenerator's grass clumps and low shrubs beside the road): drawn with that mesh (as above), never solid. false: not
 # drawn (reported). One whose mesh reaches into the road corridor as a solid render mesh may not is dropped, not proxied.
 decor = true
-# all decor together at most this many triangles; over it the instances farthest from the road edges are dropped. Each
-# visuals vertex takes ~100 export bytes (UV0 only; 16 more per extra UV channel, up to UV3): a 110-triangle grass clump
-# (SM_WildGrass01, 206 vertices) ~21 KB, a 3222-triangle shrub (SM_Boxthorn01, 5777 vertices) ~870 KB. The report's
-# objects block gives each decor template's bytes and the decor's share of the visuals export.
-max_decor_triangles = 1500000
+# all decor together at most this many bytes of the visuals export, and never more than the room the export has left
+# after the ground, road, vista and other objects (the gameplay cell's exports are written together, under 2 GiB); over
+# it the instances farthest from the road edges are dropped. Counted before drawing, as the export writes them: a
+# vertex takes 82-130 bytes (81, one more when a UV is zero, 16 per UV channel used, up to UV3), a triangle 12: a
+# 110-triangle grass clump (SM_WildGrass01, 206 vertices) ~21 KB, a 3222-triangle shrub (SM_Boxthorn01, 5777 vertices)
+# ~870 KB. The report's objects block gives the budget, each decor template's bytes and the decor's share of the export.
+max_decor_bytes = 400000000
 tree_shape_classes = ["sSolidTreeLeafy", "sSolidPalmShortTree"]
 # v1.4: nothing non-solid is drawn (v1.3 drew ~8,800 bush/fern/flax/grass clumps as 9-17 m octahedra). The only
 # non-solid geometry left is the optional tree crowns (stage-build --visuals-vegetation crowns / build.ps1 -Vegetation).
