@@ -473,6 +473,40 @@ per template in `decor_templates`. `decor: true` on a template that has shapes i
 it is drawn and collides as any other template. Ground cover meshes have one LOD; their `M_GrassNew` materials sway
 with the wind in the game's foliage, which in one procedural mesh is not checked.
 
+#### game meshes by reference (fork extension, off unless asked)
+
+With `[objects] game_mesh_by_reference = true` in `config/visuals.toml` (default `false`) the game meshes drawn in
+their own materials (`acr_render` with `material: null`: trees, houses, decor) are not copied into the visuals mesh but
+placed by reference, so the game draws each instance with the mesh's own LODs, impostors, wind and shadows and the
+stage container holds no copy of the vertices. Every check above still decides which instances are drawn; what changes
+is only how an accepted instance is written (`GameMeshInstances.cs`):
+
+- one `HierarchicalInstancedStaticMeshComponent` (`AcrMgHISM_<mesh>`) per (mesh, material override), when every
+  material of the mesh has `bUsedWithInstancedStaticMeshes` (read up the MIC parent chain): instances in cluster-tree
+  order with an identity `SortedInstances` / `InstanceReorderTable`, the cluster tree built like the engine's
+  (`clamp(16384 / LOD0 vertices, 1, 1024)` instances per leaf, 16 children per node), `NumBuiltInstances`,
+  `BuiltInstanceBounds` and `CacheMeshExtendedBounds` filled in as the cooker writes them;
+- one `StaticMeshComponent` (`AcrMgSM_<mesh>`, Movable) per instance when a material does not allow instancing (e.g.
+  the buildings' `M_MasterBuildings`, `M_MasterGlassSimple`); its relative location / rotation / scale must place the
+  mesh within 0.5 cm of the instance matrix at the mesh's bounds corners, else the instance stays in the visuals mesh;
+- mirrored instances (negative determinant) stay in the visuals mesh (an instanced component does not flip winding).
+
+The components are new exports of the gameplay cell that hosts the visuals (`22VG0QIP9ATUQI633K86KWPFP`), owned by its
+`SplinesActor`, attached to its `Root` (identity, no properties) and listed in the actor's `InstanceComponents`, with the
+dependencies a cooked component has (`LegacyPackage.AddExport` / `SetExportDeps` grow the export map, depends and
+preload tables). Collision is off on every component (`bDisableCollision`, `NoCollision`): the colliders stay in
+BakedData as before. The report's `objects.by_reference` block gives the components, instances, export bytes, each
+mesh (`meshes`: component kind, instances, bytes) and the instances refused (`refused_kept_in_visuals_mesh`).
+Decor placed by reference takes none of `max_decor_bytes` and is never dropped for it; only the copied instances
+share the budget. The components are exports of the gameplay cell, so they count in its 2 GiB as the visuals mesh does.
+
+`stage-check` reads the components back from the cell: ownership and attachment, the cluster tree, every instance's
+matrix against the IR (1 cm), LOD0 under each read-back matrix against the copied geometry's handedness, origins in the
+physics bounds and the road corridor as for every render mesh. `stage-verify` and `acr-ref game-mesh-verify --game
+<dir> --cell <package>` read them through CUE4Parse from built containers (meshes and materials resolve, attachment,
+instances and cluster tree). Not checked offline: how the game draws them (LOD transitions, impostors, wind, shadows,
+frame rate); the decor and trees are then at the game's own LOD distances, not always LOD0 as in the visuals mesh.
+
 ### pacenotes for non-DR2 IRs
 
 `stage-build --pacenote-map` reads only `pacenotes.tokens`, one object per call, in driving order:

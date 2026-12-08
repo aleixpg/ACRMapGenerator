@@ -104,6 +104,8 @@ internal static class StageVerify
                 w.WriteLine($"     {trig.ExportType}.MeshComponent -> {target?.Outer?.Name}.{target?.Name} ({(target?.Name.ToString() == startMesh.Name && target?.Outer?.Name.ToString() == startMesh.Outer?.Name.ToString() ? "the visuals mesh" : "a ring")})");
             }
         }
+        // fork extension: game meshes placed by reference ([objects] game_mesh_by_reference), if any
+        failures += GameMeshInstances.Verify(p, "acr/Content/Levels/WalesS4HafrenSouth/_Generated_/22VG0QIP9ATUQI633K86KWPFP.umap", w);
         foreach (var name in new[] { "RaceSector", "BC_StartSequenceTrigger_C", "BC_EndSequenceTrigger_C", "BC_CompleStartTargetPoint_C" })
             foreach (var a in cell.Where(e => e.ExportType == name))
                 foreach (var comp in cell.Where(e => e.Outer?.Name.ToString() == a.Name && e.TryGetValue(out CUE4Parse.UE4.Objects.Core.Math.FVector _, "RelativeLocation")))

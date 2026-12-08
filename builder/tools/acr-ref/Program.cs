@@ -39,6 +39,7 @@ internal static class Program
                 "stage-build" => StageBuild.Run(opts),
                 "stage-check" => StageBuild.RunCheck(opts),
                 "stage-verify" => StageVerify.Run(opts),
+                "game-mesh-verify" => GameMeshInstances.RunVerify(opts),   // fork extension
                 "pacenote-survey" => Pacenotes.Survey(opts),
                 "surface-map-check" => SurfaceMapCheck.Run(opts),
                 "height-survey" => HeightSurvey.Run(opts),
@@ -97,6 +98,8 @@ internal static class Program
           acr-ref stage-check    --ir <dir> --legacy <root> --report <f.json> [--out file]   offline collision/raycast/spline checks
           acr-ref stage-verify   --ir <dir> --game <dir with Paks incl. the built container> [--out file]   CUE4Parse re-read
           acr-ref stage-selftest --legacy <root>   byte-exact round trips of the host packages
+          acr-ref game-mesh-verify --game <dir with Paks incl. the built container> --cell <acr/Content/...umap> [--out file]
+                                 (fork extension) CUE4Parse re-read of the game meshes placed by reference ([objects] game_mesh_by_reference)
           acr-ref surface-map-check --map config/surface-map.toml --registry <DA_PhysMaterialsMappingCommon .json>
                                  every surface-map target must be a registered Kunos surface
           acr-ref schema <Type>...                 usmap property indices (unversioned serialization order)

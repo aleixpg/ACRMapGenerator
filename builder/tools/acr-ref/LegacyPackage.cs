@@ -9,7 +9,7 @@ namespace AcrRef;
 ///
 /// Header order (retoc legacy_asset.rs): summary, name map, import map (32 B each), export map (96 B each),
 /// then cell maps / depends / asset registry / preload dependencies / data resources up to TotalHeaderSize.
-internal sealed class LegacyPackage
+internal sealed partial class LegacyPackage   // fork extension: partial, appended exports in LegacyPackageExports.cs
 {
     const int ImportSize = 32, ExportSize = 96;
 
@@ -145,6 +145,7 @@ internal sealed class LegacyPackage
         int first = BinaryPrimitives.ReadInt32LittleEndian(_exports[e].AsSpan(76));
         var res = new List<(string, int, int)>();
         if (first < 0) return res;
+        if (first >= OrigPreloadCount) return AppendedDeps(e, first);   // fork extension
         int at = BinaryPrimitives.ReadInt32LittleEndian(_header.AsSpan(_fieldPos["PreloadDependencyOffset"])) + first * 4;
         string[] kinds = ["SBS", "CBS", "SBC", "CBC"];
         for (int k = 0; k < 4; k++)
@@ -156,6 +157,7 @@ internal sealed class LegacyPackage
     /// Rewrites one preload dependency in place (positions come from ExportDeps; the region is copied verbatim on save).
     public void SetDep(int pos, int index)
     {
+        if (pos < 0) { _preloadExtra[~pos] = index; return; }   // fork extension: an appended list (LegacyPackageExports.cs)
         if (pos < _exportsEnd || pos + 4 > _totalHeaderSize) throw new ArgumentOutOfRangeException(nameof(pos));
         BinaryPrimitives.WriteInt32LittleEndian(_header.AsSpan(pos), index);
     }
@@ -276,7 +278,8 @@ internal sealed class LegacyPackage
         int delta1 = (int)nameBytes.Length - (_namesEnd - _namesOffset);
         int delta2 = (_imports.Count - _origImportCount) * ImportSize;
         int delta = delta1 + delta2;
-        int newTotal = _totalHeaderSize + delta;
+        var grow = Growth();   // fork extension: appended exports / dependency lists (LegacyPackageExports.cs)
+        int newTotal = _totalHeaderSize + delta + grow.Size;
 
         var h = new byte[newTotal];
         _header.AsSpan(0, _namesOffset).CopyTo(h);
@@ -294,7 +297,7 @@ internal sealed class LegacyPackage
             end = offset;
             entry.CopyTo(h, p); p += ExportSize;
         }
-        _header.AsSpan(_exportsEnd, _totalHeaderSize - _exportsEnd).CopyTo(h.AsSpan(p));
+        CopyTail(h, p, grow);   // fork extension: was the verbatim copy of [_exportsEnd, _totalHeaderSize)
 
         void Set32(string f, int v) => BinaryPrimitives.WriteInt32LittleEndian(h.AsSpan(_fieldPos[f]), v);
         Set32("TotalHeaderSize", newTotal);
@@ -307,9 +310,10 @@ internal sealed class LegacyPackage
         foreach (var pos in _shiftablePos)
         {
             int v = BinaryPrimitives.ReadInt32LittleEndian(h.AsSpan(pos));
-            if (v > 0 && v >= _exportsOffset) BinaryPrimitives.WriteInt32LittleEndian(h.AsSpan(pos), v + delta);
+            if (v > 0 && v >= _exportsOffset) BinaryPrimitives.WriteInt32LittleEndian(h.AsSpan(pos), v + delta + ShiftOf(v, grow));   // fork extension: + grow
         }
         foreach (var g in _generationsPos) BinaryPrimitives.WriteInt32LittleEndian(h.AsSpan(g + 4), _names.Count);
+        WriteGrownCounts(h, grow);   // fork extension
         BinaryPrimitives.WriteInt64LittleEndian(h.AsSpan(_fieldPos["BulkDataStartOffset"]), end);
         if (_dataResources is not null) h = SpliceDataResources(h);
         if (_newPackageName is not null) h = SplicePackageName(h);

@@ -329,18 +329,24 @@ internal static class Visuals
             // from the player's game (CUE4Parse) only when a template asks for one
             CUE4Parse.FileProvider.DefaultFileProvider? provider = null;
             var acrMatClass = new Dictionary<string, string>();   // fork extension: a game mesh section's material -> its class
+            CUE4Parse.FileProvider.DefaultFileProvider Game() => provider ??= (openGame ?? throw new InvalidOperationException("acr_render needs the game files")).Invoke();
             Func<string, int, GameMesh.Data>? gameMesh = opt.Textured && !opt.Dr2 ? (path, lod) =>
             {
-                var d = GameMesh.Load(provider ??= (openGame ?? throw new InvalidOperationException("acr_render needs the game files")).Invoke(), path, lod);
+                var d = GameMesh.Load(Game(), path, lod);
                 foreach (var ms in d.Sections) if (ms.Material is { } mp) acrMatClass[mp] = ms.MaterialClass;
                 return d;
             } : null;
+            // fork extension, IR stages: [objects] game_mesh_by_reference: accepted game meshes placed as components that
+            // reference them (GameMeshInstances) instead of copied into this mesh
+            var byRef = gameMesh is not null && GameMeshInstances.Enabled(cfg) ? new GameMeshInstances(Game) : null;
             Dictionary<string, ProcMesh.Section> objSecs; JsonObject objRep;
             try
             {
                 long before = sections.Sum(ProcMesh.SectionBytes) + (vistaBuilt is { } vb ? ProcMesh.SectionBytes(vb.Item1) : 0);   // fork extension
                 (objSecs, objRep) = VisualObjects.Build(ir, pl, cfg, objects, inPhysicsBounds, opt.Vegetation, opt.Canopies,
-                                                        objJson is null ? null : m => Diffuse(m) is not null, gameMesh, decorRoom: room - before);
+                                                        objJson is null ? null : m => Diffuse(m) is not null, gameMesh, byRef, decorRoom: room - before);
+                if (byRef is { Count: > 0 } && objRep["by_reference"] is JsonObject brep)   // fork extension
+                    foreach (var (k, v) in byRef.Write(cell, Game().MappingsForGame!)) brep[k] = v?.DeepClone();
             }
             finally { provider?.Dispose(); }
             foreach (var cls in VisualObjects.Classes.Where(c => objSecs[c].Idx.Count > 0))
@@ -413,6 +419,7 @@ internal static class Visuals
         // fork extension: the cell's exports are written into one array (LegacyPackage.Save), so together they stay under
         // 2 GiB: said here with what takes the room, instead of an out-of-memory error while writing
         long need = sections.Sum(ProcMesh.SectionBytes);
+        room = ExportRoom(cell, e);   // again: components placed by reference are exports of the cell too
         if (need > room)
             throw new InvalidOperationException($"visuals: the mesh would take {need / 1e6:0} MB, over the {room / 1e6:0} MB the gameplay cell has left " +
                 $"(its exports together under 2 GiB); largest sections: {string.Join(", ", sections.Select((s, i) => (s, i)).OrderByDescending(x => ProcMesh.SectionBytes(x.s)).Take(4).Select(x => $"{sectionNames[x.i]} {ProcMesh.SectionBytes(x.s) / 1e6:0} MB"))}. " +
