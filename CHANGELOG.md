@@ -110,6 +110,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A building longer than 40 m (a factory shed, a warehouse) is placed as equal boxes side by side: one box of 141 m
+  failed the builder's check of the largest object (80 m in plan), and the install with it.
 - 6 · Install's road look and 4 · Terrain's choices write the stage file one at a time: one made while the other was
   being written could be lost.
 - The terrain mesh takes the road's surface, verge profile and verge look from the nearest centre line vertex, not

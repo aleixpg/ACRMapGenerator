@@ -12,8 +12,10 @@ What is placed: whatever reaches within [scenery] max_distance_m of the road's e
 comes closer than [scenery] clearance_m (at least SCENERY_CLEARANCE_M = 0.30 m) to it: a tree's footprint is its
 mesh's bounding box (plan, symmetric about the trunk) at its scale and turn; a tree too close is turned (another of
 YAWS), then made smaller (down to MIN_SHRINK of its size), else left out; a building piece too close loses the strip
-facing the road, else is left out (a side under BLD_MIN_SIDE m). The road's edge: the built centre line and its
-widths (as the roadside), measured as the scenery step does (process/scenery.py EdgeDistance).
+facing the road, else is left out (a side under BLD_MIN_SIDE m); one with a side over BLD_MAX_SIDE m (a factory
+shed, a warehouse) is placed as equal boxes side by side, none longer (the builder takes a longer object for a
+misplaced one). The road's edge: the built centre line and its widths (as the roadside), measured as the scenery step
+does (process/scenery.py EdgeDistance).
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ YAWS = 8  # turns tried for a tree too close to the road
 MIN_SHRINK = 0.6  # a tree made smaller than this (of its height) to clear the road is left out instead
 MIN_TREE_H = 2.0  # m
 BLD_MIN_SIDE = 2.0  # m
+BLD_MAX_SIDE = 40.0  # m: longer sides are split (the builder's checks allow 80 m in plan, diagonal)
 BLD_SINK = 0.3  # m a building reaches below the lowest ground under it
 TREE_SINK = 0.1  # m
 SCALE_RANGE = (0.5, 1.8)  # of a mesh's own size
@@ -351,6 +354,27 @@ def fit_building(edge: EdgeDistance, b: dict, need: float) -> dict | None:
     return None
 
 
+def split_building(b: dict, most: float = BLD_MAX_SIDE) -> list[dict]:
+    """A building piece (centre x, y, length, width, angle) as equal pieces side by side, none with a side over `most`
+    m; the piece itself when it has none."""
+    nl, nw = max(1, int(np.ceil(b["length"] / most))), max(1, int(np.ceil(b["width"] / most)))
+    if nl == nw == 1:
+        return [b]
+    a = b["angle"]
+    u, v = np.array([np.cos(a), np.sin(a)]), np.array([-np.sin(a), np.cos(a)])
+    L, W = b["length"] / nl, b["width"] / nw
+    out = []
+    for i in range(nl):
+        for j in range(nw):
+            c = (
+                np.array([b["x"], b["y"]])
+                + ((i + 0.5) * L - b["length"] / 2) * u
+                + ((j + 0.5) * W - b["width"] / 2) * v
+            )
+            out.append({**b, "x": float(c[0]), "y": float(c[1]), "length": L, "width": W})
+    return out
+
+
 def _cylinder_cone(r0: float, h0: float, r1: float, h1: float, sides: int = 8):
     """A trunk (cylinder r0 x h0) under a crown (cone r1 from h0 to h1): the render prototype of a tree template (the
     builder draws the game's mesh; this is for the previews)."""
@@ -522,8 +546,14 @@ def place(
             if fb is None:
                 left["too close"] += 1
                 continue
-            house = pick_house(style, fb["length"], fb["width"], b["height"], _rng(b["x"], b["y"]))
-            out_b.append({**fb, "top": b["ground"] + b["height"], "house": house})
+            pieces = split_building(fb)
+            for p in pieces:  # a game house only for a whole building
+                house = (
+                    pick_house(style, p["length"], p["width"], b["height"], _rng(b["x"], b["y"]))
+                    if len(pieces) == 1
+                    else None
+                )
+                out_b.append({**p, "top": b["ground"] + b["height"], "house": house})
     return {"trees": out_t, "buildings": out_b, "left_out": left}
 
 
