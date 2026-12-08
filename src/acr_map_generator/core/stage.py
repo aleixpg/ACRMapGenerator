@@ -39,6 +39,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from pyproj import Transformer
 
+from ..native_terrain_texturing import NativeGroundConfig
 from . import paths
 from .area import Area
 from .surfaces import (  # noqa: F401  ROAD_AUTO: re-exported (the app reads it from here)
@@ -505,6 +506,8 @@ class StageConfig(_Strict):
     scenery: SceneryConfig = SceneryConfig()  # trees and buildings from the LiDAR (off by default)
     export: ExportConfig = ExportConfig()
     install: InstallConfig = InstallConfig()  # how 6 · Install builds the mod (the road's look)
+    # the ground in the game's own textures, not the aerial imagery (off by default; native_terrain_texturing.py)
+    native_ground: NativeGroundConfig | None = None
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 

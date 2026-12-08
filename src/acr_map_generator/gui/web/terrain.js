@@ -220,6 +220,7 @@ terrain.render = function (fit = false) {
   terrain.renderList();
   terrain.renderDitch();
   terrain.renderScenery();
+  nativeGround.render(o); // Ground look (native_ground.js)
   terrain.draw();
   if (fit) {
     const pts = built ? v.line.lat.map((la, i) => [la, v.line.lon[i]]) : (o.trace || []).map(ll);

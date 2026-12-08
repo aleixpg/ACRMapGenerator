@@ -36,6 +36,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .core import paths
+from .native_terrain_texturing import spec_matches, stage_value
 
 PREFIX = "zz_acrmg"  # the containers' file prefix: only <PREFIX>_* files in ~mods are written or removed
 CONTENT_ROOT = "AcrMg"  # the stages' packages: /Game/AcrMg/Stages/<id>/
@@ -396,10 +397,11 @@ def spec_args(
     style: str | None = None,
     out_dir: Path | None = None,
     styles: str | None = None,
+    native: str | None = None,
 ) -> list[str]:
     """gen-ir-spec.ps1's arguments for a stage; time_zone: the legal time of its sky (sky_time_zone); style: its road
     look (road_style); out_dir: where the spec is written (specs_dir); styles: the other surface kinds' looks
-    (road_styles)."""
+    (road_styles); native: its ground in the game's own textures (native_terrain_texturing.stage_value)."""
     args = ["-Ir", str(ir), "-Id", acr, "-ContentRoot", CONTENT_ROOT, "-OutDir", str(out_dir or specs_dir())]
     if options.get("location_row"):
         args += ["-LocationRow", options["location_row"]]
@@ -409,6 +411,8 @@ def spec_args(
         args += ["-VisualStyle", style]
     if styles:
         args += ["-VisualStyles", styles]
+    if native:
+        args += ["-NativeGround", native]
     return args
 
 
@@ -600,6 +604,12 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                 look = road_look(sid)
             except Exception:  # noqa: BLE001 - no stage file: the default
                 pass
+        native = None  # the ground in the game's own textures ([native_ground]), when on
+        if not error:
+            try:
+                native = stage_value(sid)
+            except Exception:  # noqa: BLE001 - a stage file that does not load: as road_look
+                pass
         style = road_style(ir, look) if ir is not None else None
         styles = road_styles(ir, look) if ir is not None else None
         # road_look: the look of the IR's surface (an IR from before the looks per stretch), road_looks: every kind's;
@@ -629,6 +639,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                     why.append("the location row changed")
                 if (s.get("VisualStyle") or None) != style or (s.get("VisualStyles") or None) != styles:
                     why.append("the road's look changed")
+                if not error and not spec_matches(s, native):
+                    why.append("the ground's look changed")
                 if "Sky" not in s:  # a country's sky section or the host's: before the sky followed the stage
                     why.append("the sky now follows the stage's place")
                 if "ServicePark" not in s:  # built before the service park stood at the start of the road
@@ -941,7 +953,16 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
         looks = road_look(sid)
         style = road_style(ir, looks)
         spec = pending_dir(work) / f"{acr.lower()}.json"
-        args = spec_args(ir, acr, options, tz, style, out_dir=pending_dir(work), styles=road_styles(ir, looks))
+        args = spec_args(
+            ir,
+            acr,
+            options,
+            tz,
+            style,
+            out_dir=pending_dir(work),
+            styles=road_styles(ir, looks),
+            native=stage_value(sid),
+        )
         steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *args)))
         build = ["-Stages", str(spec), "-Prefix", PREFIX, "-SkipRegistry"]
         if i:

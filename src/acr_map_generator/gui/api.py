@@ -564,6 +564,21 @@ class Api:
         return self._session.set_scenery(key, change)
 
     @_safe
+    def native_ground(self, key: str) -> dict:
+        """The Terrain step's Ground look: the stage's [native_ground] (the game's own ground textures instead of the
+        aerial imagery) and the choices (native_terrain_texturing.settings)."""
+        from ..native_terrain_texturing import settings
+
+        return settings(self._session.stage(key).stage_id)
+
+    @_safe
+    def set_native_ground(self, key: str, change: dict) -> dict:
+        """Set some of the stage's [native_ground] keys (None: the default) into its stage file; Install (6) uses them."""
+        from ..native_terrain_texturing import set_settings
+
+        return set_settings(self._session.stage(key).stage_id, change)
+
+    @_safe
     def delete_scenery_data(self, key: str) -> dict:
         """Delete the point cloud downloaded for the stage (Session.delete_scenery_data); its scenery() after."""
         return self._session.delete_scenery_data(key)

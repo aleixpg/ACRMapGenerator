@@ -493,6 +493,32 @@ whole tile by tile (ICGC: about 350 MB per 1 km sheet), cached in the project's 
 near each other download a sheet once (a stage's own `build/pointcloud/cache` from before is moved in at its next
 build).
 
+### `[native_ground]` (optional, off unless enabled)
+
+The ground in the game drawn with the game's own tiling textures instead of the aerial imagery (the app's
+4 · Terrain, Ground look; `native_terrain_texturing.py`). Only the look: heights, triangles and what the car drives on
+stay the same, so a change needs no new build, only installing the stage again (6 · Install says it is out of date).
+
+```toml
+[native_ground]
+enabled = true
+# grass = "green"          # open ground: green (Wales, Monte Carlo), dry (Greece, Wales), lush (Alsace), mossy (Wales)
+# dirt = "soil"            # banks: soil (Greece, Monte Carlo), light (Monte Carlo), mud (Alsace)
+# rock = "warm"            # the steepest faces: warm (grey), lichen (grey-brown)
+# verge = "gravel"         # the strip beside the road: gravel (Wales), pebbles (Greece)
+# tile_scale = 1.0         # every texture drawn this much larger (0.25-4; the app: 0.5-2)
+# dirt_slope_deg = 35      # ground at least this steep is dirt,
+# rock_slope_deg = 55      # ... at least this steep rock (steeper than dirt)
+# patch_m = 20             # a class's textures (e.g. two grasses) mixed in patches about this wide (5-200)
+# seed = 1                 # which texture goes where
+```
+
+Install passes it to the builder (`gen-ir-spec.ps1 -NativeGround`, the builder's `config/native-ground.toml`,
+[ir-stages.md](../builder/docs/ir-stages.md)): each terrain triangle of the collision ground is drawn by its surface
+code (the verge), its slope or as grass, with box-projected UVs (no stretching on banks or cuttings). The aerial
+imagery is still fetched and baked (the menu's top-down view, the app's 3D view); the game's ground no longer shows it.
+The lined ditches, rock found by the scenery, the gravel edge strip and the painted lines keep their own textures.
+
 ### `[terrain]`, `[[links]]`, `[export]`, `[install]`
 
 | Table | |

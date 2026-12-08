@@ -11,6 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Terrain's view switch has Route's pictures too: Canopy (where the scenery's trees come from), Stage IR, Surface
   and Point cloud (to check the surface stretches against), besides Map, Terrain and 3D.
+- **Ground look** (`[native_ground]`, off by default; Terrain's Ground look): the ground in the game drawn with the
+  game's own tiling textures instead of the aerial imagery stretched over it: grass, dirt on banks, rock on the
+  steepest faces, gravel on the verge, each a choice of the game's textures, with their size, the slopes, the patches
+  that mix a class's textures and their seed. Box-projected UVs, so nothing stretches on banks and cuttings. Only the
+  look: heights and surfaces stay, the stage needs installing again, not building (Install says it is out of date).
+  The builder's native ground (`builder/config/native-ground.toml`), `native_terrain_texturing.py`.
 - **Painted lines** (`[road_lines]`, on by default; Terrain's Painted lines): white lines on the `TarmacSmooth`
   stretches, a continuous one along each edge (broken where a side road leaves) and, on a road 5 m wide or more, a
   centre line, dashed (3.5 m every 12.5 m), solid through bends tighter than 150 m radius and 30 m either side.
