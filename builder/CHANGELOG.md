@@ -18,6 +18,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   it (`ProcMesh.VertexSize`; the same numbers as before, without writing the decor twice); the report adds
   `decor_budget_bytes`. Decor placed by reference (`game_mesh_by_reference`) takes none of it and is never dropped
   for it.
+- Game meshes by reference (fork extension, IR stages) are on by default: `[objects] game_mesh_by_reference = true` in
+  `config/visuals.toml` (`false` copies them into the visuals mesh as before). Only IR stages have game meshes, so DR2
+  stages build as before; the report's `by_reference` block is there only when a game mesh was offered.
 - The fork's code in upstream files moved to files of its own (partial classes), leaving one call where it was:
   `VisualObjects.GameMeshes.cs` (the game meshes acr_render names, by reference), `VisualObjects.Decor.cs` (decor),
   `Visuals.IrObjects.cs` (reading the game meshes, object textures, the export's 2 GiB check, the decor line),

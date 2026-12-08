@@ -53,8 +53,9 @@ max_decor_bytes = 400000000
 # StaticMeshComponent per instance where the mesh's materials do not allow instancing (bUsedWithInstancedStaticMeshes off,
 # e.g. M_MasterBuildings). The game then draws them with their own LODs, impostors and wind; collision off (the colliders
 # stay in BakedData). All the checks above still decide which instances are drawn; mirrored instances, and those a
-# StaticMeshComponent cannot place exactly, stay in the visuals mesh. false: copied as before.
-game_mesh_by_reference = false
+# StaticMeshComponent cannot place exactly, stay in the visuals mesh. false: copied into the visuals mesh. Only IR
+# stages have game meshes (acr_render, --visuals-textured without DR2 textures), so DR2 stages build as before.
+game_mesh_by_reference = true
 tree_shape_classes = ["sSolidTreeLeafy", "sSolidPalmShortTree"]
 # v1.4: nothing non-solid is drawn (v1.3 drew ~8,800 bush/fern/flax/grass clumps as 9-17 m octahedra). The only
 # non-solid geometry left is the optional tree crowns (stage-build --visuals-vegetation crowns / build.ps1 -Vegetation).

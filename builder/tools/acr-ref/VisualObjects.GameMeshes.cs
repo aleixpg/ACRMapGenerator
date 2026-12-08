@@ -101,11 +101,13 @@ internal static partial class VisualObjects
     sealed class ByReference(GameMeshInstances? placer, Func<Vector3, V3> ue)
     {
         readonly SortedDictionary<string, int> templates = new();
+        bool tried;   // a game mesh was offered (a stage without acr_render, e.g. DR2's, reports nothing)
 
         /// True if the instance is placed by reference (not to be copied): a game mesh the placer takes.
         public bool Place(Mesh mesh, Matrix4x4 m, string tname, string id)
         {
             if (placer is null || mesh.GamePath is null) return false;
+            tried = true;
             var M = GameMeshInstances.UeMatrix(mesh.Place * m, ue);
             if (!placer.TryAdd(mesh.GamePath, mesh.GameMaterial, tname, id, M, out _)) return false;
             foreach (var i in mesh.Used)
@@ -118,11 +120,11 @@ internal static partial class VisualObjects
             return true;
         }
 
-        /// The instances placed, per template; Visuals adds the components. Only with the switch on, so a report built
-        /// without it is unchanged.
+        /// The instances placed, per template; Visuals adds the components. Only with the switch on and a game mesh
+        /// offered, so a report built without either is unchanged.
         public void Report(JsonObject r)
         {
-            if (placer is null) return;
+            if (placer is null || !tried) return;
             r["by_reference"] = new JsonObject
             {
                 ["placed"] = placer.Summary(),

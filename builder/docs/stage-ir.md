@@ -473,13 +473,13 @@ per template in `decor_templates`. `decor: true` on a template that has shapes i
 it is drawn and collides as any other template. Ground cover meshes have one LOD; their `M_GrassNew` materials sway
 with the wind in the game's foliage, which in one procedural mesh is not checked.
 
-#### game meshes by reference (fork extension, off unless asked)
+#### game meshes by reference (fork extension, on by default)
 
-With `[objects] game_mesh_by_reference = true` in `config/visuals.toml` (default `false`) the game meshes drawn in
-their own materials (`acr_render` with `material: null`: trees, houses, decor) are not copied into the visuals mesh but
-placed by reference, so the game draws each instance with the mesh's own LODs, impostors, wind and shadows and the
-stage container holds no copy of the vertices. Every check above still decides which instances are drawn; what changes
-is only how an accepted instance is written (`GameMeshInstances.cs`):
+With `[objects] game_mesh_by_reference = true` in `config/visuals.toml` (the default; `false` copies them) the game
+meshes drawn in their own materials (`acr_render` with `material: null`: trees, houses, decor) are not copied into the
+visuals mesh but placed by reference, so the game draws each instance with the mesh's own LODs, impostors, wind and
+shadows and the stage container holds no copy of the vertices. Every check above still decides which instances are
+drawn; what changes is only how an accepted instance is written (`GameMeshInstances.cs`):
 
 - one `HierarchicalInstancedStaticMeshComponent` (`AcrMgHISM_<mesh>`) per (mesh, material override), when every
   material of the mesh has `bUsedWithInstancedStaticMeshes` (read up the MIC parent chain): instances in cluster-tree
