@@ -167,6 +167,7 @@ internal static class StageBuild
             if (vo.GroundBake is not null) report["options"]!["visuals_ground_bake"] = vo.GroundBake;
             if (vo.Style is not null) report["options"]!["visuals_style"] = vo.Style;
             if (vo.RoadStyles is not null) report["options"]!["visuals_road_styles"] = vo.RoadStyles;   // fork extension (RoadLooks)
+            if (vo.NativeGround is not null) report["options"]!["visuals_native_ground"] = vo.NativeGround;   // fork extension (NativeGround)
         }
         var road = Road(ir, pl);
 
@@ -769,7 +770,8 @@ internal static class StageBuild
             var vopt = Visuals.Options.From(o.Named);
             var vcfg = vopt.LoadConfig(visualsCfg);
             // texture / MIC writer: DR2 textures, or (IR stages) the ground-bake tiles alone
-            var dr2 = vopt.Dr2 || vopt.GroundBake is not null ? new Dr2Materials(vcfg, ir.Dir, legacy, outRoot, packageRoot) : null;
+            // fork extension: or the native ground's game textures (Visuals.MicWriter)
+            var dr2 = Visuals.MicWriter(vopt) ? new Dr2Materials(vcfg, ir.Dir, legacy, outRoot, packageRoot) : null;
             r["visuals"] = Visuals.Build(cell, ir, pl, vcfg, vopt, objectShapes, InPhysicsBounds, dr2, () => Program.Open(o), pad);   // fork extension: the game files for acr_render meshes
         }
         r["actors"] = actors;

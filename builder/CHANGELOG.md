@@ -9,6 +9,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- IR stages (fork extension): the ground in the game's own tiling textures instead of the aerial imagery, when the
+  spec has `NativeGround` (`gen-ir-spec.ps1 -NativeGround`; `stage-build --visuals-native-ground`,
+  `config/native-ground.toml`, `NativeGround.cs`, `Visuals.NativeGround.cs`): terrain triangles classed by surface code
+  (the verge `DB0+`: Wales' gravel on soil), slope (dirt from 35°, rock from 55°) or the default (grass: Wales' tall
+  grass, Monte Carlo's uncut grass), variants in seeded patches, box-projected UVs (no stretching on banks). Only the
+  look changes: physics and geometry are byte-identical. `stage-check` checks the sections, that no imagery tile is
+  drawn and that no triangle's UVs are stretched. Without `NativeGround` the ground bake is used as before.
 - IR stages (fork extension): the start and finish gates are the game's own rally gantry (`SM_RallyGantry6m` .. `9m`
   by the gate's width, `MI_RallyGantryAcr`) placed by reference, instead of the 2 posts and banner, when objects are
   placed by reference (`[markers] gate_game_mesh`, `gate_game_widths_m`, `gate_game_margin_m`, `gate_game_material`;
