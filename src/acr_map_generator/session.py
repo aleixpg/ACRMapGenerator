@@ -917,8 +917,9 @@ class Session:
     # --- road and roadside choices (GUI Terrain step): into the stage file at once, or with it when it is written ---
 
     def looks(self) -> dict[str, dict]:
-        """Per stage: its road's look per surface kind (road_look: {kind: look}) and which roadside kinds the build adds
-        (guardrails, ditches, walls),
+        """Per stage: its road's look per surface kind (road_look: {kind: look}), which roadside kinds the build adds
+        (guardrails, parapets, ditches, walls, rockfaces), painted lines (road_lines) and the advanced settings
+        (advanced: {table: {key: value}}, stage_mod.ADVANCED),
         as its stage file has them (stage_mod.read_look) or as chosen before it had one; `file`: it has one;
         `surfaces`: its road's ACR categories as far as the stage file tells ([] without one); `placed`: how many of
         each kind the stage file places ([roadside] runs: {kind: n}), None when the build places them by the rules."""
@@ -935,13 +936,17 @@ class Session:
                 surfaces = self._categories(text, f)
                 placed = self._placed(text, f)
             with self._lock:
-                row |= self._looks.get(st.label, {})
+                kept = dict(self._looks.get(st.label, {}))
+            adv = kept.pop("advanced", None)  # only the ones changed: over the defaults
+            row |= kept
+            if adv:
+                row["advanced"] = {t: row["advanced"][t] | adv.get(t, {}) for t in stage_mod.ADVANCED}
             out[st.label] = row | {"file": has, "surfaces": surfaces, "placed": placed}
         return out
 
     @staticmethod
     def _placed(text: str, f) -> dict[str, int] | None:
-        """How many guardrails, ditches and walls a stage file places ([roadside] runs: {kind: n}, every kind); None
+        """How many of each roadside kind a stage file places ([roadside] runs: {kind: n}, every kind); None
         without runs (the build places them by the rules) or when the file does not load."""
         try:
             runs = stage_mod.parse_stage_file(text, f).roadside.runs
@@ -969,9 +974,15 @@ class Session:
         """Set some of a stage's road and roadside choices (keys of stage_mod.LOOK_DEFAULTS). A stage with a stage file
         gets them written into it now (checked: the file must still load); one without keeps them until write()."""
         st = self.stage(key)
-        look = {k: (v if k == "road_look" else bool(v)) for k, v in look.items() if k in stage_mod.LOOK_DEFAULTS}
+        look = {
+            k: (v if k in ("road_look", "advanced") else bool(v))
+            for k, v in look.items()
+            if k in stage_mod.LOOK_DEFAULTS
+        }
         if "road_look" in look:  # {kind: look or "auto"} (or one look for every kind it has): checked here
             stage_mod.merge_looks({}, look["road_look"])
+        if "advanced" in look:  # {table: {key: value or None}}: checked here as the build checks them
+            stage_mod.set_advanced("", stage_mod.merge_advanced({}, look["advanced"]))
         if stage_exists(st.stage_id):
             self._write_look(st.stage_id, look)
         else:
@@ -979,6 +990,8 @@ class Session:
                 kept = self._looks.get(st.label, {})
                 if "road_look" in look:
                     look["road_look"] = stage_mod.merge_looks(kept.get("road_look", {}), look["road_look"])
+                if "advanced" in look:
+                    look["advanced"] = stage_mod.merge_advanced(kept.get("advanced", {}), look["advanced"])
                 self._looks[st.label] = kept | look
         return self.looks()[st.label]
 

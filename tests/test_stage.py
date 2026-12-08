@@ -187,12 +187,12 @@ def test_look_defaults_and_round_trip():
     assert cfg.install.road_look == {"Tarmac": "alsace"} and cfg.export.stage_ir.id == "test_stage"
     assert 'road_look = { Tarmac = "alsace" }' in text
     assert cfg.roadside.enabled and cfg.roadside.guardrails and not cfg.roadside.ditches
-    assert read_look(text) == {"road_look": {"Tarmac": "alsace"}, "guardrails": True, "ditches": False, "walls": False}
+    assert read_look(text) == LOOK_DEFAULTS | {"road_look": {"Tarmac": "alsace"}, "guardrails": True}
     # again, another kind: one road_look line (both kinds), one [roadside] table
     text = set_look(text, {"road_look": {"Gravel": "greece"}, "ditches": True})
     assert text.count("road_look") == 1 and text.count("[roadside]") == 1
     want = {"Tarmac": "alsace", "Gravel": "greece"}
-    assert read_look(text) == {"road_look": want, "guardrails": True, "ditches": True, "walls": False}
+    assert read_look(text) == LOOK_DEFAULTS | {"road_look": want, "guardrails": True, "ditches": True}
     assert parse_stage(text).install.road_look == want
     # auto takes one kind out, the other stays
     text = set_look(text, {"road_look": {"Tarmac": "auto"}})
@@ -204,13 +204,48 @@ def test_look_defaults_and_round_trip():
 
 
 def test_look_keeps_other_roadside_keys():
-    from acr_map_generator.core.stage import read_look, set_look
+    from acr_map_generator.core.stage import ADVANCED_DEFAULTS, read_look, set_look
 
     text = VALID + "\n[roadside]\nenabled = true\nwalls = false\nditch_depth_m = 0.3\n"
-    assert read_look(text) == {"road_look": {}, "guardrails": True, "ditches": True, "walls": False}
+    want = {"road_look": {}, "guardrails": True, "parapets": True, "ditches": True, "walls": False, "rockfaces": True}
+    assert read_look(text) == want | {"road_lines": True, "advanced": ADVANCED_DEFAULTS}  # a kind not written: on
     text = set_look(text, {"ditches": False})
     rs = parse_stage(text).roadside
     assert rs.enabled and rs.guardrails and not rs.ditches and not rs.walls and rs.ditch_depth_m == 0.3
+
+
+def test_advanced_settings():
+    from acr_map_generator.core.stage import ADVANCED_DEFAULTS, read_advanced, set_look
+
+    assert read_advanced(VALID) == ADVANCED_DEFAULTS
+    assert ADVANCED_DEFAULTS["roadside"]["guardrail_bend_radius_m"] == 80.0
+    assert ADVANCED_DEFAULTS["road_lines"]["centre"] == "auto"
+    text = VALID + "\n[roadside]\nenabled = true\nwalls = false\n"
+    change = {"roadside": {"guardrail_bend_radius_m": 120, "edge_strip_m": 0}, "road_lines": {"centre": "dashed"}}
+    text = set_look(text, {"advanced": change})
+    cfg = parse_stage(text)
+    assert cfg.roadside.guardrail_bend_radius_m == 120 and cfg.roadside.edge_strip_m == 0
+    assert cfg.roadside.enabled and not cfg.roadside.walls  # the table's other keys stay
+    assert cfg.road_lines.centre == "dashed" and cfg.road_lines.enabled
+    assert "guardrail_bend_radius_m = 120.0" in text  # as the build reads it
+    adv = read_advanced(text)
+    assert adv["roadside"] == ADVANCED_DEFAULTS["roadside"] | {"guardrail_bend_radius_m": 120.0, "edge_strip_m": 0.0}
+    # None: back to the default, taken out of the file
+    text = set_look(text, {"advanced": {"roadside": {"guardrail_bend_radius_m": None}}})
+    assert "guardrail_bend_radius_m" not in text and "edge_strip_m = 0.0" in text
+    road_lines_default = set_look(text, {"advanced": {"road_lines": {"centre": None}}})
+    assert "[road_lines]" not in road_lines_default  # nothing left in it: the table goes
+    # a table the file lacks is written only when a key is set
+    assert "[road_lines]" not in set_look(VALID, {"advanced": {"road_lines": {"centre": None}}})
+    # checked as the build checks them
+    for bad in (
+        {"roadside": {"edge_strip_m": 2}},
+        {"road_lines": {"centre": "zigzag"}},
+        {"roadside": {"walls": False}},
+        {"sea": {"x": 1}},
+    ):
+        with pytest.raises(StageError):
+            set_look(text, {"advanced": bad})
 
 
 def test_look_rejects_an_unknown_asphalt():

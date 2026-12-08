@@ -125,7 +125,7 @@ async function renderRoadside(o) {
   const names = on.map((d, i) => (i ? d.plural.toLowerCase() : d.plural));
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
   let text;
-  if (!on.length) text = "Nothing: no guardrails, ditches or walls.";
+  if (!on.length) text = "Nothing: no guardrails, parapets, ditches, walls or rockfaces.";
   else if (!r.placed) text = `${list}: placed by the rules when it builds.`;
   else text = `${on.map((d) => `${d.plural}: ${r.placed[kind(d)]}`).join(" · ")}, as placed in Terrain.`;
   // the road's look per surface kind the stage has (each stretch drawn with its kind's)

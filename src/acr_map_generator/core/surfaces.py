@@ -69,10 +69,18 @@ OTHER_MESH_MATERIALS = {
     "terrain": ("GRS+", "PM_SurfaceGrass"),
     "ditch_concrete": ("DitchConcrete", "PM_SurfaceGravelHard"),
     "ditch_gravel": ("DitchGravel", "PM_SurfaceGravelHard"),
+    # a concrete-lined ditch that drives as what it is: hard and smooth ([roadside] ditch_concrete_hard), drawn as the
+    # concrete lining (the builder's ground_look_DitchConcreteHard)
+    "ditch_concrete_hard": ("DitchConcreteHard", "PM_SurfaceTarmacSmooth"),
     # bare rock the scenery step found in the point cloud (process/scenery.py rock_lookup; export/stage_ir.py moves the
     # terrain's triangles on it here): drawn by the builder with a rock texture ([textured] ground_look_GroundRock in its
     # visuals.toml), drives as rock
     "ground_rock": ("GroundRock", "PM_SurfaceRock"),
+    # the strip of gravel and dirt at the road's edge ([roadside] edge_strip_m: export/terrain_mesh.py verge_edge),
+    # drawn as gravel (the builder's ground_look_VergeEdge)
+    "verge_edge": ("VergeEdge", "PM_SurfaceGravelHard"),
+    # the painted lines on a tarmac road ([road_lines]: export/road_lines.py), drawn as paint (ground_look_RoadLine)
+    "road_line": ("RoadLine", "PM_SurfaceTarmacSmooth"),
 }
 
 

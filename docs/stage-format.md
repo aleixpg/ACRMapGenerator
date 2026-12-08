@@ -328,11 +328,14 @@ of each road that leaves the route; paths and bridleways found but off).
 
 ### `[roadside]` (optional, off unless enabled; prototype)
 
-Ditches, guardrails and retaining walls along the road, placed by rules from the terrain model: plausible, not a
-survey of what is really there. Only the stage IR uses it.
+Ditches, guardrails, stone parapets, retaining walls and rockfaces along the road, and a gravel strip at its edge,
+placed by rules from the terrain model: plausible, not a survey of what is really there. Only the stage IR uses it.
 
-The app's Terrain step (4) sets it per stage: one tick box each for guardrails, ditches and walls (`enabled` is
-on while any is on; the other keys stay). A choice made before the stage has a stage file is written with it.
+The app's Terrain step (4) sets it per stage: one tick box each for guardrails, ditches, walls, parapets and
+rockfaces (`enabled` is on while any is on; the other keys stay; a kind the file does not name is on); its
+Advanced settings set `ditch_concrete_hard`, `guardrail_bend_radius_m`, `guardrail_bend_drop_m`, `guardrail_sea`,
+`rockface_min_slope_deg` and `edge_strip_m` (Defaults takes them out of the file). A choice made before the stage has
+a stage file is written with it.
 There, Generate places them by the rules once (the kinds ticked) and writes where they go as `runs`; on the map
 they are then moved (an end dragged along the road), added or removed, each change written at once. With `runs` the
 build puts them exactly there (a kind turned off is kept but not built; `runs = []`: none); without it the build
@@ -343,11 +346,17 @@ lining (concrete or gravel, or the stage's), written into its run at once.
 ```toml
 [roadside]
 enabled = true
-# ditches = true, guardrails = true, walls = true    # turn one kind off
+# ditches = true, guardrails = true, walls = true, parapets = true, rockfaces = true   # turn one kind off
 # ditch_depth_m = 0.12        # about this deep below the road edge (0.05-1): more along higher cuts and steeper road
 # ditch_finish = "concrete"   # what the ditches are lined with in the game: concrete or gravel
+# ditch_concrete_hard = true  # a concrete ditch drives as concrete (hard, smooth); false: as the verge (gravel)
 # guardrail_drop_m = 2.0      # the ground falls at least this much within 6 m of the edge
+# guardrail_bend_radius_m = 80  # ... or, on the outside of a bend tighter than this (0: no such rule),
+# guardrail_bend_drop_m = 1.0   #     at least this much
+# guardrail_sea = true        # ... and above the sea (a parapet there while parapets are on)
 # wall_min_slope_deg = 50     # a cut at least this steep (and 1.2 m high) gets a wall
+# rockface_min_slope_deg = 60 # ... boulders instead where it is bare rock or at least this steep
+# edge_strip_m = 0.4          # gravel and dirt along the road's edge on the verge, wandering +-20 % (0-0.5; 0: none)
 runs = [  # where they go (Terrain: Generate, then edited): side of the line's direction, ends (lon, lat) on the road
   { kind = "guardrail", side = "right", start = [1.2609341, 41.1861322], end = [1.2608171, 41.1858451] },
   # a ditch can set its own depth (m below the road edge, 0.05-1) and lining; without them, by the terrain and the stage's
@@ -360,16 +369,47 @@ Sampled every 2 m on both sides, 0.5 to 8 m beyond the edge:
 | Kind | Where | Built as |
 |---|---|---|
 | ditch | the ground rises beside the road (a cut) | a shallow rounded trough carved into the verge of the terrain mesh (sides of about 15 degrees): it leaves the edge on a gentle curve. Its size follows the terrain: about `ditch_depth_m` deep, up to 1.3 times that where the cut beside it rises 3.5 m or more, down to 0.8 where it rises 0.5 m, up to 1.15 times along a road steeper than 10 %, evened out over 20 m and wandering ±12 %; the deeper, the further out its bottom (0.75 m at 12 cm, 0.5-1 m). It fades in and out over 6 m at the ends. Lined with concrete or gravel: its verge is drawn with that texture (the car drives on it as on the verge) |
-| guardrail | the ground falls away (a fill or a drop), and on bridges | steel W-beam pieces (posts every 2 m) 0.6 m beyond the edge, on a level shoulder that fades out over 6 m beyond them; the last 8 m at each end slope down into the ground; box colliders. In game: the game's own guardrail mesh and material |
+| guardrail | the ground falls away (a fill or a drop: `guardrail_drop_m` within 6 m), the outside of a bend tighter than `guardrail_bend_radius_m` where it falls `guardrail_bend_drop_m`, above the sea (the ground 8-40 m out at sea level or lower, the road 3 m or more above it, falling 1 m beside it), and on bridges | steel W-beam pieces (posts every 2 m) 0.6 m beyond the edge, on a level shoulder that fades out over 6 m beyond them; the last 8 m at each end slope down into the ground; box colliders. In game: the game's own guardrail mesh and material |
+| parapet | above the sea, instead of a guardrail (`parapets`) | a stone parapet (pretil) in 2 m pieces, its face 0.5 m beyond the edge on the same level shoulder, 80 cm above the road, 45 cm thick, down to 30 cm below the lowest ground under it (4 m tall at most); box colliders (`PM_WallRock`), drawn with the builder's rock wall texture |
 | wall | a steep cut | stone wall pieces 1.5 m beyond the edge, at the foot of the slope, their top one even line (evened out over 12 m), at least 60 cm above the road; box colliders |
+| rockface | a steep cut that is bare rock (found by `[scenery]`'s ground cover in the point cloud) or steeper than `rockface_min_slope_deg` | the game's own boulders (six `ForestBoulder` meshes) side by side along the cut's foot, their front 1.5 m beyond the edge, each turned at random and scaled 1.5-4 times (5 m across at most) to about the height a wall would have, a quarter of it in the ground; a box collider 85 % of each one's bounds (`PM_WallRock`) |
 
 By the rules, side-road mouths are left open and short runs are dropped. Placed runs keep the shapes: a ditch's
 depth (unless the run sets its own) and a wall's height still come from the terrain where they are. A lined ditch's
-verge triangles have their own surface codes in `collision.glb` (`DitchConcrete`, `DitchGravel`; physical material
-`PM_SurfaceGravelHard`, as the verge's) so that the builder draws them with the lining's texture. The pieces go in the IR's `objects`
+verge triangles have their own surface codes in `collision.glb` (`DitchConcreteHard`: `PM_SurfaceTarmacSmooth`, or
+`DitchConcrete` with `ditch_concrete_hard = false`, and `DitchGravel`: `PM_SurfaceGravelHard`, as the verge's) so
+that the builder draws them with the lining's texture. The edge strip's (`VergeEdge`, `PM_SurfaceGravelHard`) is
+drawn in gravel; a lined ditch keeps its lining there. The pieces go in the IR's `objects`
 ([stage-ir.md](stage-ir.md)); `roadside.geojson` next to the IR shows the runs and pieces for checking. Known
 limits: in towns the rules can mistake a pavement edge for a wall and a street for a cut; tracks that are not in
 `[junctions]` or OSM are not left open.
+
+### `[road_lines]` (optional, on by default)
+
+White lines painted on the road's `TarmacSmooth` stretches (not on gravel, snow, concrete or cobbles), plausible, not
+surveyed: a continuous line along each edge, broken where a side road leaves, and, where the road is 5 m wide or
+more (evened out over 20 m), a centre line, dashed, solid through bends tighter than `solid_radius_m` and 30 m
+either side of them. Only the stage IR uses it. The app's Terrain step (4) turns it on and off (Painted lines)
+and sets `centre`, `solid_radius_m`, `centre_min_width_m` and `edges` (Advanced settings; a table left with no key
+goes); the other keys are set in the file.
+
+```toml
+[road_lines]
+enabled = true
+# edges = true                 # the edge lines
+# centre = "auto"              # auto (dashed, solid through tight bends), dashed, solid or none
+# centre_min_width_m = 5.0     # a centre line only on a road this wide or wider
+# solid_radius_m = 150         # auto: solid where the bend is tighter than this
+# width_m = 0.12               # each line's width (0.08-0.3)
+# edge_inset_m = 0.15          # the edge lines this far in from the edge
+# dash_m = 3.5                 # a dashed line: painted this long,
+# gap_m = 9.0                  # then not this long
+```
+
+The lines are part of the terrain mesh: its road ribbon gets rows along both sides of every line (the road
+triangles between them have the surface code `RoadLine`, physical material `PM_SurfaceTarmacSmooth`, as the
+road's), drawn by the builder in a paint texture (`[textured] ground_look_RoadLine`, or as the road without it).
+Where the road crosses one of the mesh's 1,024 m tiles' edges, a line can have a gap about a metre long.
 
 ### `[scenery]` (optional, off unless enabled)
 

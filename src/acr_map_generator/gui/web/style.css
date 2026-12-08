@@ -658,6 +658,16 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #terrain-list li.sel { background: var(--sel); font-weight: 600; }
 #terrain-ditch input[type="range"] { flex: 1; min-width: 8em; }
 #terrain-ditch select { font: inherit; font-size: 12px; }
+/* Terrain: advanced settings ([roadside] and [road_lines] keys beyond the kinds) */
+#terrain-advanced { margin-top: 10px; font-size: 13px; }
+#terrain-advanced summary { cursor: pointer; font-weight: 600; }
+#terrain-advanced .adv-head { margin: 8px 0 0; font-size: 12px; opacity: .75; }
+#terrain-advanced .row.tight { flex-wrap: nowrap; margin: 4px 0; }
+#terrain-advanced .adv-label { flex: none; width: 9.5em; }
+#terrain-advanced input[type="range"] { flex: 1; min-width: 6em; }
+#terrain-advanced output { flex: none; width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
+#terrain-advanced select { flex: 1; font: inherit; font-size: 12px; }
+#terrain-advanced .adv-foot { justify-content: space-between; gap: 8px; margin-top: 8px; }
 .roadside-end span { display: block; width: 8px; height: 8px; border: 2px solid; border-radius: 50%; cursor: grab; }
 /* Terrain: trees and buildings from the LiDAR ([scenery]) */
 #scenery-support { margin: 2px 0 4px; font-size: 12px; }

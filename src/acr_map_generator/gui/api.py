@@ -523,24 +523,27 @@ class Api:
 
     @_safe
     def set_look(self, key: str, look: dict) -> dict:
-        """Set a stage's road look per surface kind (road_look: {kind: look or "auto"}) or roadside kinds (guardrails,
-        ditches, walls): into its stage file at once
+        """Set a stage's road look per surface kind (road_look: {kind: look or "auto"}), roadside kinds (guardrails,
+        parapets, ditches, walls, rockfaces), painted lines (road_lines) or advanced settings (advanced: {table: {key:
+        value or None}}, None: its default): into its stage file at once
         (the next build uses them), or with the file when the stage has none yet."""
         return {"stage": self._session.set_look(key, look)}
 
     @_safe
     def roadside_view(self, key: str) -> dict:
-        """The Terrain step's map: the stage's built centre line and its placed guardrails, ditches and walls."""
+        """The Terrain step's map: the stage's built centre line and its placed guardrails, parapets, ditches, walls
+        and rockfaces."""
         return self._session.roadside_view(key)
 
     @_safe
     def roadside_generate(self, key: str) -> dict:
-        """Place the stage's guardrails, ditches and walls by the rules (the kinds turned on), into its stage file."""
+        """Place the stage's roadside (guardrails, parapets, ditches, walls, rockfaces) by the rules (the kinds turned
+        on), into its stage file."""
         return self._session.roadside_generate(key)
 
     @_safe
     def set_roadside_runs(self, key: str, runs: list | None) -> dict:
-        """The stage's guardrails, ditches and walls as moved, added or removed on the map, into its stage file."""
+        """The stage's roadside runs as moved, added or removed on the map, into its stage file."""
         return self._session.set_roadside_runs(key, runs)
 
     @_safe

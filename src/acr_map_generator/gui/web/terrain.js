@@ -1,5 +1,5 @@
 // Terrain: per stage the road's surfaces along the route, its look in the game per surface kind, and what the build
-// puts beside the road (guardrails, ditches, retaining walls).
+// puts beside the road (guardrails, stone parapets, ditches, retaining walls, rockfaces of the game's boulders).
 // - Surfaces: the stretches of the route's surface placemarks (the same as 1 · Route's): Detect suggests them from OSM,
 //   then each stretch's surface is picked in the list and each change dragged along the road, added or removed on the
 //   map. They are route edits (set_marks): Save keeps them, Build writes them into the stage file.
@@ -12,6 +12,8 @@
 // - Trees and buildings (LiDAR): [scenery], found in the stage's classified point cloud and placed by the build; the
 //   choices go into the stage file at once (set_scenery), turned on only where the data can place them
 //   (scenery().support); what the last build placed shows on the map when asked (scenery_view).
+// - Advanced settings: the rest of [roadside] and [road_lines] the app shows (core.stage.ADVANCED), into the stage
+//   file at once; Defaults takes them out of it.
 // Ctrl+Z undoes a surface or roadside edit. Uses app.js's globals (map, state, api, el, ...).
 "use strict";
 
@@ -19,6 +21,8 @@ const ROADSIDE = {
   guardrail: { name: "Guardrail", plural: "Guardrails", color: "#cfd8dc", casing: "#37474f", key: "guardrails" },
   ditch: { name: "Ditch", plural: "Ditches", color: "#29b6f6", casing: "#01579b", key: "ditches" },
   wall: { name: "Wall", plural: "Walls", color: "#bcaaa4", casing: "#4e342e", key: "walls" },
+  parapet: { name: "Parapet", plural: "Parapets", color: "#ffe0b2", casing: "#e65100", key: "parapets" },
+  rockface: { name: "Rockface", plural: "Rockfaces", color: "#8d6e63", casing: "#212121", key: "rockfaces" },
 };
 // a ditch's lining: its colour on the map (the ditch's blue casing kept)
 const DITCH_FINISH = { concrete: { name: "Concrete", color: "#b0bec5" }, gravel: { name: "Gravel", color: "#a1887f" } };
@@ -197,7 +201,8 @@ terrain.render = function (fit = false) {
   $("terrain-controls").hidden = false;
   terrain.renderSurfaces();
   terrain.renderRoad(look);
-  for (const b of document.querySelectorAll("#terrain-kinds input")) b.checked = !!look[b.dataset.kind];
+  for (const b of document.querySelectorAll("#terrain-kinds input, #terrain-paint input")) b.checked = !!look[b.dataset.kind];
+  terrain.renderAdvanced(look);
   const built = v && v.built;
   const meta = [];
   if (!look.file) meta.push(el("div", { className: "muted", textContent: "No stage file yet: the road and the kinds are kept until Fetch writes it; then Generate places them." }));
@@ -769,7 +774,36 @@ async function terrainSendLook(change) {
 }
 $("terrain-surf-detect").onclick = () => terrain.detect();
 $("terrain-surf-add").onclick = () => terrain.startCut();
-for (const b of document.querySelectorAll("#terrain-kinds input")) b.onchange = () => terrainSetLook({ [b.dataset.kind]: b.checked });
+for (const b of document.querySelectorAll("#terrain-kinds input, #terrain-paint input")) b.onchange = () => terrainSetLook({ [b.dataset.kind]: b.checked });
+
+// --- advanced settings: [roadside] and [road_lines] keys beyond the kinds (core.stage.ADVANCED), each into the stage
+// file at once (set_look advanced: {table: {key: value}}; Defaults: every one null, taken out of the file) ---
+const ADVANCED_INPUTS = () => document.querySelectorAll("#terrain-advanced [data-key]");
+terrain.advancedShown = function (i) {
+  const out = i.parentElement.querySelector("output");
+  if (!out) return;
+  const v = Number(i.value);
+  out.textContent = v === 0 && i.dataset.zero ? i.dataset.zero : `${+v.toFixed(2)}${i.dataset.unit || ""}`;
+};
+terrain.renderAdvanced = function (look) {
+  const adv = look.advanced || {};
+  for (const i of ADVANCED_INPUTS()) {
+    const v = (adv[i.dataset.table] || {})[i.dataset.key];
+    if (i.type === "checkbox") i.checked = !!v;
+    else if (v !== undefined) i.value = v;
+    terrain.advancedShown(i);
+  }
+};
+for (const i of ADVANCED_INPUTS()) {
+  const value = () => (i.type === "checkbox" ? i.checked : i.type === "range" ? Number(i.value) : i.value);
+  if (i.type === "range") i.oninput = () => terrain.advancedShown(i);
+  i.onchange = () => terrainSetLook({ advanced: { [i.dataset.table]: { [i.dataset.key]: value() } } });
+}
+$("terrain-advanced-defaults").onclick = () => {
+  const change = {};
+  for (const i of ADVANCED_INPUTS()) (change[i.dataset.table] ||= {})[i.dataset.key] = null;
+  terrainSetLook({ advanced: change });
+};
 $("terrain-generate").onclick = () => terrain.generate();
 $("terrain-rules").onclick = () => terrain.useRules();
 for (const b of document.querySelectorAll("#terrain-add button")) b.onclick = () => terrain.startAdd(b.dataset.add);

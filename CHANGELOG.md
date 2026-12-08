@@ -9,6 +9,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Painted lines** (`[road_lines]`, on by default; Terrain's Painted lines): white lines on the `TarmacSmooth`
+  stretches, a continuous one along each edge (broken where a side road leaves) and, on a road 5 m wide or more, a
+  centre line, dashed (3.5 m every 12.5 m), solid through bends tighter than 150 m radius and 30 m either side.
+  Part of the terrain mesh (rows along each line in the road ribbon), surface code `RoadLine`, which drives as
+  tarmac and which the builder draws in a paint texture.
+- **Roadside** (`[roadside]`): stone **parapets** (pretiles) instead of guardrails above the sea (`parapets`,
+  `guardrail_sea`); **rockfaces**: where a steep cut is bare rock (the scenery step's) or steeper than 60 degrees, the
+  game's own boulders along its foot with box colliders instead of a masonry wall (`rockfaces`,
+  `rockface_min_slope_deg`); guardrails also on the outside of bends tighter than 80 m where the ground falls 1 m
+  (`guardrail_bend_radius_m`, `guardrail_bend_drop_m`); a gravel and dirt **strip** about 40 cm wide along the
+  road's edge on the verge (`edge_strip_m`, surface code `VergeEdge`). Parapets and rockfaces are new kinds in the
+  Terrain step (tick boxes, Add, the list and the map).
+- **Terrain: Advanced settings** (folded under the roadside list): the painted centre line (auto, dashed, solid,
+  none), its solid radius and least road width, the edge lines; guardrails on tight bends (radius, fall) and above the
+  sea; the bare-rock slope for rockfaces; the gravel strip's width; whether concrete ditches drive as tarmac. Each
+  into the stage file at once (`[road_lines]`, `[roadside]`); Defaults takes them out of it.
+
 - **Trees and buildings from LiDAR** (`[scenery]`, off unless enabled; the app's Terrain step): the real trees and
   buildings beside the road, found in a classified point cloud (tree tops, heights, crowns, kinds from the land
   cover; building footprints as boxes as high as found), drawn with the game's own tree meshes and as buildings in
@@ -67,6 +84,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the game's drive.
 
 ### Changed
+
+- Roadside: a concrete-lined ditch drives as concrete (`DitchConcreteHard`, `PM_SurfaceTarmacSmooth`) instead of as
+  the verge's gravel; `[roadside] ditch_concrete_hard = false` keeps the old one.
 
 - The inside of a hairpin that climbs is one smooth surface: the road's height there blends the centre line's points
   round the bend that are about as near, instead of taking the nearest one's, which jumped from one to the next and

@@ -674,14 +674,20 @@ def test_road_edges_drawn_are_saved_in_the_route_file(tmp_path, monkeypatch):
 
 
 def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, monkeypatch):
+    from acr_map_generator.core import stage as stage_mod
+
     kml, roads = _files(tmp_path)
     monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
     s = Session(kml, roads_file=roads)
     assert s.looks()["SS1 Test"] == {
         "road_look": {},
         "guardrails": False,
+        "parapets": False,
         "ditches": False,
         "walls": False,
+        "rockfaces": False,
+        "road_lines": True,
+        "advanced": stage_mod.ADVANCED_DEFAULTS,
         "file": False,
         "surfaces": [],
         "placed": None,
@@ -692,10 +698,21 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
         "Tarmac": "alsace_dark",
         "Gravel": "elatia",
     }
+    adv = s.set_look("SS1 Test", {"advanced": {"roadside": {"guardrail_sea": False}}})["advanced"]
+    assert adv["roadside"] == stage_mod.ADVANCED_DEFAULTS["roadside"] | {"guardrail_sea": False}
     res = s.write("SS1 Test")
     raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
     assert raw["install"]["road_look"] == {"Tarmac": "alsace_dark", "Gravel": "elatia"}
-    assert raw["roadside"] == {"enabled": True, "guardrails": True, "ditches": False, "walls": False}
+    assert raw["roadside"] == {
+        "enabled": True,
+        "guardrails": True,
+        "parapets": False,
+        "ditches": False,
+        "walls": False,
+        "rockfaces": False,
+        "guardrail_sea": False,
+    }
+    assert "road_lines" not in raw  # the default (on): not written
     # with a stage file: written at once, and a rebuild of the file keeps it
     look = s.set_look("SS1 Test", {"ditches": True, "guardrails": False})
     assert look["file"] and look["ditches"] and not look["guardrails"]
@@ -705,6 +722,21 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
     raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
     assert raw["roadside"]["ditches"] and not raw["roadside"]["guardrails"]
     assert raw["install"]["road_look"] == {"Tarmac": "alsace_dark", "Gravel": "elatia"}
+    # no painted lines: [road_lines] enabled = false, into the file at once
+    assert not s.set_look("SS1 Test", {"road_lines": False})["road_lines"]
+    assert tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["road_lines"] == {"enabled": False}
+    assert s.set_look("SS1 Test", {"road_lines": True})["road_lines"]
+    # advanced settings: into the file at once, None back to the default
+    adv = s.set_look("SS1 Test", {"advanced": {"road_lines": {"solid_radius_m": 90}}})["advanced"]
+    assert adv["road_lines"]["solid_radius_m"] == 90 and not adv["roadside"]["guardrail_sea"]
+    assert tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["road_lines"]["solid_radius_m"] == 90
+    adv = s.set_look(
+        "SS1 Test", {"advanced": {"road_lines": {"solid_radius_m": None}, "roadside": {"guardrail_sea": None}}}
+    )
+    adv = adv["advanced"]
+    assert adv == stage_mod.ADVANCED_DEFAULTS
+    with pytest.raises(Exception, match="edge_strip_m"):
+        s.set_look("SS1 Test", {"advanced": {"roadside": {"edge_strip_m": 3}}})
     with pytest.raises(Exception, match="road_look"):
         s.set_look("SS1 Test", {"road_look": "moon"})
     with pytest.raises(Exception, match="road_look"):
@@ -727,7 +759,8 @@ def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
     run = {"kind": "wall", "side": "left", "start": [_lonlat(300)[0], _lonlat(300)[1]], "end": list(_lonlat(500))}
     assert s.looks()["SS1 Test"]["placed"] is None  # the rules at build
     s.set_roadside_runs("SS1 Test", [run])
-    assert s.looks()["SS1 Test"]["placed"] == {"ditch": 0, "guardrail": 0, "wall": 1}  # Build's panel says so
+    placed = {"ditch": 0, "guardrail": 0, "parapet": 0, "wall": 1, "rockface": 0}
+    assert s.looks()["SS1 Test"]["placed"] == placed  # Build's panel says so
     raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
     assert raw["roadside"]["runs"] == [{"kind": "wall", "side": "left", "start": run["start"], "end": run["end"]}]
     s.write("SS1 Test")  # the stage file written again from the route: the runs stay

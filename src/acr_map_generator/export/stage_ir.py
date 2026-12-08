@@ -301,7 +301,9 @@ def export_stage_ir(
 
     # Physics ground: the terrain mesh, cropped to the corridor around the exported centreline
     dtm = load_terrain(area)
-    # Procedural roadside ([roadside]): ditches shape the verge in the mesh; guardrails and walls become objects
+    rock_at = _rock_at(stage)  # bare rock the scenery step found (None: none): drawn as rock, rockfaces on it
+    # Procedural roadside ([roadside]): ditches shape the verge in the mesh; guardrails, parapets, walls and rockfaces
+    # become objects
     rs_plan = None
     if stage.config.roadside.enabled:
         from ..process.junctions import side_road_lines
@@ -323,6 +325,7 @@ def export_stage_ir(
             side_road_lines(stage),
             seed=stage.name,
             runs=placed,
+            rock_at=rock_at,
         )
         print(f"  roadside (m): {rs_plan.summary() or 'nothing placed'}")
     runs = stage.surface_runs(s0, s1, cl[:, :2], s)
@@ -337,6 +340,15 @@ def export_stage_ir(
 
     labels = SurfaceLabels(area)  # road found as an area (side roads, junction corners): road in the mesh too
     extra = (lambda x, y: labels.name_at(*frame.to_proj(x, y))) if labels.ok else None
+    # Painted lines on the tarmac ([road_lines]): edge lines, a centre line where the road is wide enough
+    paint = None
+    if stage.config.road_lines.enabled:
+        from ..process.junctions import side_road_lines
+        from .road_lines import plan_lines
+        from .road_lines import summary as lines_summary
+
+        paint = plan_lines(cl, (hl, hr), surface, stage.config.road_lines, side_road_lines(stage))
+        print(f"  road lines: {lines_summary(paint, cl)}")
     tiles = build_tiles(
         dtm,
         frame,
@@ -351,8 +363,9 @@ def export_stage_ir(
         extra_road=extra,
         verge_mid=rs_plan.verge_mid() if rs_plan is not None else None,
         verge_look=rs_plan.verge_look() if rs_plan is not None else None,
+        edge_strip=rs_plan.edge_strip_widths() if rs_plan is not None else None,
+        road_lines=paint,
     )
-    rock_at = _rock_at(stage)
     tree = cKDTree(c3[:, :2])
     verts, prims, offset = [], {}, 0
     rock_n, rock_m2 = 0, 0.0
@@ -423,7 +436,7 @@ def export_stage_ir(
         )
         print(f"  vista: {len(vtri):,} triangles, {np.ptp(vpts[:, 0]) / 1000:.1f} x {np.ptp(vpts[:, 1]) / 1000:.1f} km")
 
-    # Roadside objects (guardrails, walls): the builder's object format, prototypes in render/objects.glb
+    # Roadside objects (guardrails, parapets, walls, rockfaces): the builder's object format, prototypes in render/objects.glb
     objects = None
     if rs_plan is not None:
         from .gltf import write_glb_meshes

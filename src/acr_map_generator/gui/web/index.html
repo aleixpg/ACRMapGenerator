@@ -143,18 +143,23 @@
         <p class="muted small">Drag a change along the road to move it, right-click it to remove it, pick each stretch's surface in the list. They are the route's surface placemarks (also in 1 · Route): Save keeps them, Build (5) writes them into the stage file.</p>
         <h4 class="terrain-sub">Road look</h4>
         <div id="terrain-roads"></div>
+        <div id="terrain-paint" class="row tight" title="White lines painted on the tarmac (TarmacSmooth) stretches: along both edges, and a centre line where the road is 5 m wide or more, dashed, solid through tight bends ([road_lines] in the stage file for the rest)">
+          <label><input type="checkbox" data-kind="road_lines"> Painted lines</label>
+        </div>
         <h4 class="terrain-sub">Beside the road</h4>
         <div id="terrain-kinds" class="row tight" title="The kinds the build adds (Generate places only these; one turned off stays in the stage file, not built)">
           <label><input type="checkbox" data-kind="guardrails"> Guardrails</label>
           <label><input type="checkbox" data-kind="ditches"> Ditches</label>
           <label><input type="checkbox" data-kind="walls"> Walls</label>
+          <label title="Stone parapets (pretiles) instead of guardrails above the sea"><input type="checkbox" data-kind="parapets"> Parapets</label>
+          <label title="The game's boulders instead of a wall where the steep cut is bare rock"><input type="checkbox" data-kind="rockfaces"> Rockfaces</label>
         </div>
         <div class="row tight">
-          <button id="terrain-generate" class="primary" title="Place the kinds ticked by the rules on the LiDAR terrain (guardrails where the ground falls away and on bridges, ditches along cuts, walls at steep cuts), into the stage file; they replace the ones placed">Generate</button>
+          <button id="terrain-generate" class="primary" title="Place the kinds ticked by the rules on the LiDAR terrain (guardrails where the ground falls away, on the outside of tight bends and on bridges; parapets above the sea; ditches along cuts; walls at steep cuts, boulders where they are bare rock), into the stage file; they replace the ones placed">Generate</button>
           <button id="terrain-rules" title="Drop the placed ones: the build places them by the rules itself" hidden>Use the rules</button>
         </div>
         <div id="terrain-add" class="row tight" title="Add one: then click where it starts, on its side of the road, and where it ends">
-          Add <button data-add="guardrail">Guardrail</button><button data-add="ditch">Ditch</button><button data-add="wall">Wall</button>
+          Add <button data-add="guardrail">Guardrail</button><button data-add="ditch">Ditch</button><button data-add="wall">Wall</button><button data-add="parapet">Parapet</button><button data-add="rockface">Rockface</button>
         </div>
         <p class="muted small">Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Every change goes into the stage file at once; Build (5) uses them.</p>
         <div id="terrain-ditch" hidden>
@@ -170,6 +175,57 @@
           </div>
         </div>
         <ol id="terrain-list" class="list"></ol>
+        <details id="terrain-advanced">
+          <summary>Advanced settings</summary>
+          <div class="adv-group">
+            <div class="adv-head">Painted lines</div>
+            <div class="row tight" title="The centre line where the road is wide enough: Auto is dashed, solid through tight bends">
+              <span class="adv-label">Centre line</span><select data-table="road_lines" data-key="centre">
+                <option value="auto">Auto (solid in bends)</option><option value="dashed">Dashed</option><option value="solid">Solid</option><option value="none">None</option>
+              </select>
+            </div>
+            <div class="row tight" title="Auto: the centre line is solid through bends tighter than this radius, and 30 m either side">
+              <span class="adv-label">Solid below radius</span><input type="range" data-table="road_lines" data-key="solid_radius_m" min="50" max="400" step="10" data-unit=" m"><output></output>
+            </div>
+            <div class="row tight" title="A centre line only where the road is this wide or wider">
+              <span class="adv-label">Centre from width</span><input type="range" data-table="road_lines" data-key="centre_min_width_m" min="3" max="8" step="0.5" data-unit=" m"><output></output>
+            </div>
+            <div class="row tight" title="A continuous line along each edge, broken where a side road leaves">
+              <label><input type="checkbox" data-table="road_lines" data-key="edges"> Edge lines</label>
+            </div>
+          </div>
+          <div class="adv-group">
+            <div class="adv-head">Guardrails</div>
+            <div class="row tight" title="Guardrails also on the outside of bends tighter than this radius (Off: no such rule)">
+              <span class="adv-label">Bends tighter than</span><input type="range" data-table="roadside" data-key="guardrail_bend_radius_m" min="0" max="200" step="10" data-unit=" m" data-zero="Off"><output></output>
+            </div>
+            <div class="row tight" title="On such a bend's outside, where the ground falls at least this much">
+              <span class="adv-label">Where ground falls</span><input type="range" data-table="roadside" data-key="guardrail_bend_drop_m" min="0.5" max="5" step="0.5" data-unit=" m"><output></output>
+            </div>
+            <div class="row tight" title="Guardrails (or parapets, when ticked) where the road runs 3 m or more above the sea">
+              <label><input type="checkbox" data-table="roadside" data-key="guardrail_sea"> Above the sea</label>
+            </div>
+          </div>
+          <div class="adv-group">
+            <div class="adv-head">Rockfaces</div>
+            <div class="row tight" title="A steep cut gets boulders instead of a wall where it is bare rock (the LiDAR's) or steeper than this">
+              <span class="adv-label">Bare rock from slope</span><input type="range" data-table="roadside" data-key="rockface_min_slope_deg" min="50" max="90" step="5" data-unit="°"><output></output>
+            </div>
+          </div>
+          <div class="adv-group">
+            <div class="adv-head">Verge</div>
+            <div class="row tight" title="Gravel and dirt along the road's edge on the verge, about this wide (Off: none)">
+              <span class="adv-label">Gravel strip</span><input type="range" data-table="roadside" data-key="edge_strip_m" min="0" max="0.5" step="0.05" data-unit=" m" data-zero="Off"><output></output>
+            </div>
+            <div class="row tight" title="A concrete-lined ditch drives hard and smooth; off: as the verge's gravel">
+              <label><input type="checkbox" data-table="roadside" data-key="ditch_concrete_hard"> Concrete ditches drive as tarmac</label>
+            </div>
+          </div>
+          <div class="row tight adv-foot">
+            <span class="muted small">Into the stage file at once. The guardrail and rockface rules apply when Generate places them.</span>
+            <button id="terrain-advanced-defaults" title="Every advanced setting back to its default (taken out of the stage file)">Defaults</button>
+          </div>
+        </details>
         <h4 class="terrain-sub">Trees and buildings (LiDAR)</h4>
         <div id="scenery-box">
           <div id="scenery-support" class="small"></div>
