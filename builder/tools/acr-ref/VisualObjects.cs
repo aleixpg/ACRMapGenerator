@@ -23,7 +23,8 @@ namespace AcrRef;
 ///   - (fork extension, IR stages, [objects] game_mesh_by_reference) game meshes that pass the checks above are placed by
 ///     reference (GameMeshInstances: components naming the game's mesh in the gameplay cell) instead of being copied
 ///     here; a mirrored instance (or one a StaticMeshComponent cannot place) is still copied
-internal static class VisualObjects
+/// (fork extension: the game meshes and by reference in VisualObjects.GameMeshes.cs, decor in VisualObjects.Decor.cs)
+internal static partial class VisualObjects
 {
     public static readonly string[] Classes = ["trunks", "wood", "metal", "concrete", "rock", "plastic", "other", "soft"];
 
@@ -39,31 +40,10 @@ internal static class VisualObjects
         _ => "other",
     };
 
-    sealed record Mesh(Vector3[] Pos, uint[] Idx, Vector3 Min, Vector3 Max, Vector2[] Uv, string[] TriMaterial)
-    {
-        public bool Game { get; init; }          // fork extension: an acr_render game mesh
-        public Attr? Own { get; init; }          // fork extension: its own vertex data (per-section materials)
-        // fork extension (by reference): the game mesh's path, acr_render.material (null: its own), acr_render.transform,
-        // its vertices in the template frame before that transform, and the vertices the copy uses
-        public string? GamePath { get; init; }
-        public string? GameMaterial { get; init; }
-        public Matrix4x4 Place { get; init; } = Matrix4x4.Identity;
-        public Vector3[] Raw { get; init; } = [];
-        public uint[] Used { get; init; } = [];
-    }
-
-    /// fork extension: a game mesh's own vertex data in the template frame (GameMesh.Data, placed by acr_render.transform).
-    sealed record Attr(Vector3[] Nrm, Vector3[] Tan, float[] TanSign, Vector2[][] UvExtra, uint[]? Colour);
-
-    /// fork extension: one decor template's instances (seen in the physics bounds) and what became of them.
-    sealed class Decor { public int Seen, Drawn, Road, Budget, Heavy, ByRef; public long Triangles, Bytes; public double RoadDepth; }   // fork extension: ByRef
+    sealed partial record Mesh(Vector3[] Pos, uint[] Idx, Vector3 Min, Vector3 Max, Vector2[] Uv, string[] TriMaterial);   // fork extension: partial (game mesh data)
 
     /// Prefix of the per-DR2-material sections (dr2Materials): "dr2:" + glb material name.
     public const string Dr2Prefix = "dr2:";
-
-    /// Prefix of the sections of game meshes named by a template's acr_render (fork extension): "acr:" + the game
-    /// material path the section is drawn with.
-    public const string AcrPrefix = "acr:";
 
     /// dr2Materials (v1.8): render-mesh instances put their triangles of the accepted DR2 materials into one section per
     /// material, with the glb's TEXCOORD_0; everything else stays in the class sections as before.
@@ -78,17 +58,9 @@ internal static class VisualObjects
         long decorRoom = long.MaxValue)   // fork extension: byRef, decorRoom
     {
         int maxMeshTris = (int)cfg.Num("objects", "max_mesh_triangles");
-        // fork extension: game meshes (acr_render) have their own per-instance limit; sections whose material matches
-        // game_mesh_skip_materials (impostor cards) are not drawn
-        int maxGameTris = cfg["objects"].ContainsKey("max_game_mesh_triangles") ? (int)cfg.Num("objects", "max_game_mesh_triangles") : maxMeshTris;
-        var skipMats = cfg["objects"].ContainsKey("game_mesh_skip_materials")
-            ? cfg.Arr("objects", "game_mesh_skip_materials").Cast<string>().Select(x => new System.Text.RegularExpressions.Regex(x)).ToArray() : [];
-        // fork extension: decor templates (`decor: true`, acr_render, no shapes) drawn or not, and their budget in export
-        // bytes (decorRoom: what the visuals export has left; the objects drawn before the decor are taken from it below)
-        bool decorOn = !cfg["objects"].TryGetValue("decor", out var dcv) || dcv is true || dcv is double dcd && dcd != 0;
-        long maxDecorBytes = cfg["objects"].ContainsKey("max_decor_bytes") ? (long)cfg.Num("objects", "max_decor_bytes") : 400_000_000;
-        var decor = new SortedDictionary<string, Decor>();
-        var decorWithShapes = new JsonArray();
+        int maxGameTris = MaxGameTriangles(cfg, maxMeshTris);   // fork extension
+        var skipMats = SkipMaterials(cfg);                      // fork extension
+        var decor = new DecorObjects(cfg);                      // fork extension
         int sides = (int)cfg.Num("objects", "prism_sides");
         var sec = Classes.ToDictionary(c => c, _ => new ProcMesh.Section());
         var counts = Classes.ToDictionary(c => c, _ => 0);
@@ -119,64 +91,8 @@ internal static class VisualObjects
         var gameMeshes = new JsonObject();
         foreach (var (tname, tpl) in templates)
         {
-            // fork extension: decor; with shapes the flag is ignored (the template is drawn as any other)
-            if (tpl?["decor"] is JsonValue dfv && dfv.TryGetValue<bool>(out var df) && df)
-            {
-                if (tpl["bodies"]?.AsArray().Any(b => b?["shapes"]?.AsArray().Count > 0) == true) decorWithShapes.Add(tname);
-                else
-                {
-                    decor[tname] = new Decor();
-                    if (!decorOn) continue;   // its game mesh is not read
-                }
-            }
-            if (gameMesh is null || tpl?["acr_render"] is not JsonObject ar) continue;
-            var path = ar["mesh"]!.GetValue<string>();
-            var mat = ar["material"] is JsonValue mv ? mv.GetValue<string>() : null;   // fork extension: null / absent = the mesh's own
-            int lod = ar["lod"] is JsonValue lv ? lv.GetValue<int>() : 0;               // fork extension
-            var d = gameMesh(path, lod);
-            var place = ObjectColliders.Trs(ar["transform"]);
-            var pos = d.Pos.Select(p => Vector3.Transform(p, place)).ToArray();
-            if (place.GetDeterminant() < 0) throw new InvalidDataException($"{tname}: acr_render.transform mirrors (determinant < 0); use a rotation");
-            var idx = d.Idx; string[] triMat; Attr? own = null; string with;
-            if (mat is not null)
-            {
-                triMat = Enumerable.Repeat(AcrPrefix + mat, d.Idx.Length / 3).ToArray();
-                with = mat;
-            }
-            else
-            {
-                // fork extension: one section per mesh section, in its own material; skipped sections are left out
-                var keepIdx = new List<uint>(); var keepMat = new List<string>(); var used = new List<string>(); var skipped = new List<string>();
-                foreach (var ms in d.Sections)
-                {
-                    if (ms.Material is null || skipMats.Any(r => r.IsMatch(ms.Material))) { skipped.Add($"{ms.Material ?? $"material {ms.MaterialIndex} (none)"}: {ms.NumTriangles} triangles"); continue; }
-                    for (int t = 0; t < ms.NumTriangles; t++) for (int k = 0; k < 3; k++) keepIdx.Add(d.Idx[ms.FirstIndex + 3 * t + k]);
-                    keepMat.AddRange(Enumerable.Repeat(AcrPrefix + ms.Material, ms.NumTriangles));
-                    used.Add($"{ms.Material} ({ms.NumTriangles} triangles)");
-                }
-                if (keepIdx.Count == 0)   // e.g. a LOD of impostor cards only: the template keeps its glb mesh / trunk shapes
-                {
-                    gameMeshes[tname] = $"{path} LOD{d.Lod} of {d.LodCount}: nothing to draw ({string.Join("; ", skipped)}), not used";
-                    continue;
-                }
-                idx = keepIdx.ToArray(); triMat = keepMat.ToArray();
-                Matrix4x4.Invert(place, out var inv);
-                var nrmM = Matrix4x4.Transpose(inv);
-                static Vector3 Unit(Vector3 v) => v.LengthSquared() > 0 ? Vector3.Normalize(v) : v;
-                own = new Attr(d.Nrm.Select(n => Unit(Vector3.TransformNormal(n, nrmM))).ToArray(), d.Tan.Select(t => Unit(Vector3.TransformNormal(t, place))).ToArray(),
-                               d.TanSign, d.UvExtra, d.Colour);
-                with = $"its own materials: {string.Join(", ", used)}" + (skipped.Count > 0 ? $"; not drawn: {string.Join(", ", skipped)}" : "")
-                       + $"; LOD{d.Lod} of {d.LodCount}, {d.UvChannels} UV channels (UV0..UV3 kept), {(d.Colour is null ? "no vertex colours" : "vertex colours")}"
-                       + $", binormal sign -1 on {idx.Distinct().Count(i => d.TanSign[i] < 0)} of {idx.Distinct().Count()} vertices";
-            }
-            var mn = new Vector3(float.MaxValue); var mx = new Vector3(float.MinValue);
-            foreach (var i in idx) { mn = Vector3.Min(mn, pos[i]); mx = Vector3.Max(mx, pos[i]); }
-            meshes[tname] = new Mesh(pos, idx, mn, mx, d.Uv, triMat)
-            {
-                Game = true, Own = own, GamePath = path, GameMaterial = mat, Place = place, Raw = d.Pos, Used = idx.Distinct().ToArray(),   // fork extension: by reference
-            };
-            foreach (var key in triMat.Distinct()) sec.TryAdd(key, new ProcMesh.Section());
-            gameMeshes[tname] = $"{path} ({idx.Length / 3} triangles, {mx.X - mn.X:0.00} x {mx.Y - mn.Y:0.00} x {mx.Z - mn.Z:0.00} m in the template frame) with {with}";
+            if (decor.SkipTemplate(tname, tpl)) continue;   // fork extension: decor while decor is off, its game mesh not read
+            if (gameMesh is not null && tpl?["acr_render"] is JsonObject ar) AddGameMesh(tname, ar, gameMesh, skipMats, meshes, sec, gameMeshes);   // fork extension
         }
         var treeClasses = cfg.Arr("objects", "tree_shape_classes").Cast<string>().ToHashSet();
         int instances = 0, outside = 0, noMesh = 0, meshInstances = 0, proxyInstances = 0, notSolid = 0, treeInstances = 0;
@@ -203,24 +119,7 @@ internal static class VisualObjects
         static string Dims(Vector3 a, Vector3 b) => $"{(b.X - a.X) / 100:0.0} x {(b.Y - a.Y) / 100:0.0} x {(b.Z - a.Z) / 100:0.0} m";
 
         V3 Ue(Vector3 dr2) => pl.ToUe([dr2.X, dr2.Y, dr2.Z]);
-        var decorDraw = new List<(string tname, Mesh mesh, Matrix4x4 m, V3 at, string id)>();   // fork extension
-        // fork extension: a game mesh instance placed by reference (GameMeshInstances) instead of copied; the copy it
-        // replaces is compared with the matrix on the mesh's own vertices (handedness, frames)
-        var byRefTemplates = new SortedDictionary<string, int>();
-        bool ByRef(Mesh mesh, Matrix4x4 m, string tname, string id)
-        {
-            if (byRef is null || mesh.GamePath is null) return false;
-            var M = GameMeshInstances.UeMatrix(mesh.Place * m, Ue);
-            if (!byRef.TryAdd(mesh.GamePath, mesh.GameMaterial, tname, id, M, out _)) return false;
-            foreach (var i in mesh.Used)
-            {
-                var r = mesh.Raw[i];
-                var dev = (Ue(Vector3.Transform(mesh.Pos[i], m)) - GameMeshInstances.Apply(M, r.X * 100, r.Z * 100, r.Y * 100)).Length;
-                if (dev > byRef.MaxVertexDeviationCm) byRef.MaxVertexDeviationCm = dev;
-            }
-            byRefTemplates[tname] = byRefTemplates.GetValueOrDefault(tname) + 1;
-            return true;
-        }
+        var byRefs = new ByReference(byRef, Ue);   // fork extension: game meshes placed by reference instead of copied
 
         foreach (var inst in stage["instances"]!.AsArray())
         {
@@ -230,17 +129,8 @@ internal static class VisualObjects
             var origin = Vector3.Transform(Vector3.Zero, m);
             if (!inPhysicsBounds(pl.ToPhysics(origin.X, origin.Y, origin.Z))) { outside++; continue; }
             meshes.TryGetValue(tname, out var mesh);
-            // fork extension: decor is collected here and drawn after the loop, within its byte budget; without a game
-            // mesh (not --visuals-textured, or nothing left to draw) it is not drawn (reported per template)
-            if (decor.TryGetValue(tname, out var dc))
-            {
-                dc.Seen++;
-                if (!decorOn || mesh is not { Game: true }) continue;
-                if (mesh.Idx.Length / 3 > maxGameTris) { dc.Heavy++; continue; }
-                if (MeshDepth(mesh, m, Ue, objs.Probe, overhang) is var dd && dd > meshPenLimit) { dc.Road++; dc.RoadDepth = Math.Max(dc.RoadDepth, dd); continue; }
-                decorDraw.Add((tname, mesh, m, Ue(origin), inst["id"]!.GetValue<string>()));
-                continue;
-            }
+            // fork extension: decor is collected here and drawn after the loop, within its byte budget
+            if (decor.Collect(tname, mesh, m, Ue(origin), inst["id"]!.GetValue<string>(), maxGameTris, x => MeshDepth(x, m, Ue, objs.Probe, overhang), meshPenLimit)) continue;
             var shapes = kept.GetValueOrDefault(inst["id"]!.GetValue<string>()) ?? [];
             bool tree = shapes.Any(s => s.Material == "PM_WallWoodTreeTrunks") || templates[tname]?["bodies"]?.AsArray()
                 .SelectMany(b => b!["shapes"]!.AsArray()).Any(s => treeClasses.Contains(s!["shape_class"]?.GetValue<string>() ?? "")) == true;
@@ -310,7 +200,7 @@ internal static class VisualObjects
                 // fork extension: a game mesh (acr_render) goes into its game material sections (one, or one per mesh section)
                 if (mesh.Game)
                 {
-                    if (!ByRef(mesh, m, tname, inst["id"]!.GetValue<string>()))   // fork extension: by reference, else copied
+                    if (!byRefs.Place(mesh, m, tname, inst["id"]!.GetValue<string>()))   // fork extension: by reference, else copied
                     {
                         AddMeshSplit(t => sec[mesh.TriMaterial[t]], _ => false, mesh, m, Ue);
                         foreach (var key in mesh.TriMaterial.Distinct().Skip(1)) counts[key] = counts.GetValueOrDefault(key) + 1;
@@ -362,65 +252,7 @@ internal static class VisualObjects
                 extents.Add((tname, inst["id"]!.GetValue<string>(), ext, bounds));
             }
         }
-        // fork extension: decor within max_decor_bytes and the room the visuals export has left after the objects drawn
-        // above (decorRoom: the cell's 2 GiB less the ground, road and vista, Visuals); over it, the instances farthest from
-        // the road edges are dropped (clearance to the gate edges at the instance origin, then IR order). An instance's
-        // bytes are counted before it is drawn (DrawBytes); drawn by template, so each one's export bytes are reported
-        // (ProcMesh.VertexBytes, + 4 per index); the sections' other content is already in.
-        var drawBytes = new Dictionary<Mesh, long>();
-        long DrawBytes(Mesh mesh)
-        {
-            if (drawBytes.TryGetValue(mesh, out var b)) return b;
-            var used = new HashSet<(string, uint)>();   // AddMeshSplit: each section its own copy of the vertices it uses
-            Vector2 Extra(int k, uint i) => mesh.Own?.UvExtra[k][i] ?? Vector2.Zero;
-            for (int t = 0; t + 2 < mesh.Idx.Length; t += 3)
-            {
-                var (p0, p1, p2) = (mesh.Pos[mesh.Idx[t]], mesh.Pos[mesh.Idx[t + 1]], mesh.Pos[mesh.Idx[t + 2]]);
-                if (Vector3.Cross(p1 - p0, p2 - p0).LengthSquared() == 0) continue;   // not drawn (AddMeshSplit)
-                b += 12;
-                for (int k = 0; k < 3; k++)
-                    if (mesh.Idx[t + k] is var i && used.Add((mesh.TriMaterial[t / 3], i)))
-                        b += ProcMesh.VertexSize(mesh.Uv[i], Extra(0, i), Extra(1, i), Extra(2, i));
-            }
-            return drawBytes[mesh] = b;
-        }
-        long objBytes = sec.Values.Where(s => s.Idx.Count > 0).Sum(ProcMesh.SectionBytes);
-        long decorBudget = Math.Max(0, Math.Min(maxDecorBytes, decorRoom - objBytes));
-        // fork extension (by reference): an instance placed by reference costs the export nothing, so it is decided first
-        // (IR order) and only the copied instances share the budget; one placed by reference is never dropped
-        var refd = decorDraw.Select(x => ByRef(x.mesh, x.m, x.tname, x.id)).ToList();
-        long Cost(int i) => refd[i] ? 0 : DrawBytes(decorDraw[i].mesh);
-        long decorWanted = Enumerable.Range(0, decorDraw.Count).Sum(Cost);
-        if (decorWanted > decorBudget)
-        {
-            double Clear(V3 q) => objs.Probe.Road.QueryNear(q.X, q.Y).clearance is var c && c < double.MaxValue ? c : objs.Probe.Road.Query(q.X, q.Y).clearance;
-            long sum = 0; bool full = false;
-            var keep = new HashSet<int>();
-            foreach (var (x, i) in decorDraw.Select((x, i) => (x, i)).OrderBy(t => Clear(t.x.at)).ThenBy(t => t.i))
-            {
-                if (refd[i]) { keep.Add(i); continue; }
-                long bytes = Cost(i);
-                if (full || sum + bytes > decorBudget) { full = true; decor[x.tname].Budget++; continue; }
-                sum += bytes; keep.Add(i);
-            }
-            refd = refd.Where((_, i) => keep.Contains(i)).ToList();
-            decorDraw = decorDraw.Where((_, i) => keep.Contains(i)).ToList();
-        }
-        var decorKeys = new Dictionary<Mesh, string[]>();
-        foreach (var g in decorDraw.Select((x, i) => (x, byRefd: refd[i])).GroupBy(t => t.x.tname))
-        {
-            var start = sec.ToDictionary(kv => kv.Key, kv => (v: kv.Value.Pos.Count, i: kv.Value.Idx.Count));
-            var dc = decor[g.Key];
-            foreach (var ((_, mesh, m, _, _), byRefd) in g)
-            {
-                dc.Drawn++; dc.Triangles += mesh.Idx.Length / 3;
-                if (byRefd) { dc.ByRef++; continue; }   // fork extension: placed by reference above
-                AddMeshSplit(t => sec[mesh.TriMaterial[t]], _ => false, mesh, m, Ue);
-                if (!decorKeys.TryGetValue(mesh, out var keys)) decorKeys[mesh] = keys = mesh.TriMaterial.Distinct().ToArray();
-                foreach (var key in keys) counts[key] = counts.GetValueOrDefault(key) + 1;
-            }
-            dc.Bytes = sec.Sum(kv => ProcMesh.VertexBytes(kv.Value, start[kv.Key].v, kv.Value.Pos.Count) + 4L * (kv.Value.Idx.Count - start[kv.Key].i));
-        }
+        decor.Draw(sec, counts, decorRoom, objs.Probe.Road, byRefs, Ue);   // fork extension: decor, within its byte budget
 
         // kept colliders above car height over the road (ObjectColliders only checks the car-height band)
         var overhead = new JsonArray();
@@ -500,42 +332,8 @@ internal static class VisualObjects
             ["game_mesh_sections"] = new JsonObject(sec.Where(kv => kv.Key.StartsWith(AcrPrefix) && kv.Value.Idx.Count > 0).Select(kv => KeyValuePair.Create(kv.Key,
                 (JsonNode?)$"{counts.GetValueOrDefault(kv.Key)} objects, {kv.Value.Pos.Count} vertices, {kv.Value.Idx.Count / 3} triangles"))),
         };
-        // fork extension: game meshes placed by reference (GameMeshInstances), per template; Visuals adds the components.
-        // Only with the switch on, so a report built without it is unchanged.
-        if (byRef is not null)
-            r["by_reference"] = new JsonObject
-            {
-                ["placed"] = byRef.Summary(),
-                ["templates"] = new JsonObject(byRefTemplates.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
-            };
-        if (decor.Count > 0 || decorWithShapes.Count > 0)   // fork extension: decor (in game_mesh_sections too, not in the solid counts)
-        {
-            long bytes = decor.Values.Sum(d => d.Bytes);
-            r["decor"] = decorOn ? $"drawn, at most {decorBudget} export bytes" + (decorBudget < maxDecorBytes ? " (the room left in the visuals export)" : "")
-                                 : "off ([objects] decor = false): not drawn";
-            r["decor_budget_bytes"] = decorBudget;
-            r["decor_instances"] = decor.Values.Sum(d => d.Drawn);
-            r["decor_triangles"] = decor.Values.Sum(d => d.Triangles);
-            r["decor_dropped_budget"] = decor.Values.Sum(d => d.Budget);
-            r["decor_dropped_road"] = decor.Values.Sum(d => d.Road);
-            r["decor_dropped_too_heavy"] = decor.Values.Sum(d => d.Heavy);
-            r["decor_not_drawn_off"] = decorOn ? 0 : decor.Values.Sum(d => d.Seen);
-            r["decor_without_game_mesh"] = decorOn ? decor.Where(kv => !meshes.TryGetValue(kv.Key, out var dm) || !dm.Game).Sum(kv => kv.Value.Seen) : 0;
-            r["decor_export_bytes"] = bytes;
-            r["decor_ignored_with_shapes"] = decorWithShapes;
-            r["decor_templates"] = new JsonObject(decor.Select(kv =>
-            {
-                var (t, d) = (kv.Key, kv.Value);
-                var gm = meshes.GetValueOrDefault(t);
-                string what = !decorOn ? $"{d.Seen} instances, not drawn (decor off)"
-                    : gm is not { Game: true } ? $"{d.Seen} instances, not drawn: no game mesh ({(gameMesh is null ? "acr_render needs --visuals-textured 1, IR stages" : "nothing to draw, see game_meshes")})"
-                    : $"{gm.Idx.Length / 3} triangles each: {d.Seen} instances, {d.Drawn} drawn{(d.ByRef > 0 ? $" ({d.ByRef} by reference)" : "")} ({d.Triangles} triangles, {d.Bytes} export bytes"
-                      + (d.Drawn > 0 ? $", {d.Bytes / d.Drawn} per instance" : "") + $"), {d.Road} dropped on the road"
-                      + (d.Road > 0 ? $" (up to {d.RoadDepth / 100:0.00} m into the corridor)" : "") + $", {d.Budget} over the decor budget"
-                      + (d.Heavy > 0 ? $", {d.Heavy} over max_game_mesh_triangles" : "");
-                return KeyValuePair.Create(t, (JsonNode?)what);
-            }));
-        }
+        byRefs.Report(r);                                   // fork extension
+        decor.Report(r, meshes, gameMesh is not null);      // fork extension
         return (sec, r);
     }
 
@@ -761,20 +559,6 @@ internal static class VisualObjects
             if (dr2(t / 3)) n++;
         }
         return n;
-    }
-
-    /// fork extension: the per-vertex data of the vertex just added (index Pos.Count - 1), after padding the lists for the
-    /// earlier vertices of the section that had none (zero tangent = derived from the normal, the section colour).
-    static void AddOwn(ProcMesh.Section s, Vector3 tan, bool flip, Vector2 uv1, Vector2 uv2, Vector2 uv3, uint colour)
-    {
-        int n = s.Pos.Count - 1;
-        while (s.Tan.Count < n) s.Tan.Add(Vector3.Zero);
-        while (s.TanFlip.Count < n) s.TanFlip.Add(false);
-        while (s.Uv1.Count < n) s.Uv1.Add(Vector2.Zero);
-        while (s.Uv2.Count < n) s.Uv2.Add(Vector2.Zero);
-        while (s.Uv3.Count < n) s.Uv3.Add(Vector2.Zero);
-        while (s.Colors.Count < n) s.Colors.Add(s.Color);
-        s.Tan.Add(tan); s.TanFlip.Add(flip); s.Uv1.Add(uv1); s.Uv2.Add(uv2); s.Uv3.Add(uv3); s.Colors.Add(colour);
     }
 
     /// UE-space axis-aligned box of a local box under the instance transform.

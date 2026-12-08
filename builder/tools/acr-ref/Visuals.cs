@@ -8,7 +8,7 @@ namespace AcrRef;
 /// variant 1/2, see ProcMesh) is rebuilt in world space with the DR2 ground (terrain + road surface), edge posts along
 /// both road edges and start/finish gates. Render only: sections have no collision (the car uses BakedData).
 /// Sections: 0 hidden dummy (keeps slot 0 for any runtime SetMaterial(0)), 1 terrain, 2 road, 3 edge posts, 4 gates.
-internal static class Visuals
+internal static partial class Visuals   // fork extension: partial (Visuals.IrObjects.cs)
 {
     const uint RfDefaultSubObject = 0x40000;
 
@@ -308,7 +308,6 @@ internal static class Visuals
         // fork extension: the vista is made before the objects (added after them as before), so the room the visuals export
         // has left for the decor is known (ExportRoom: the cell's exports together under 2 GiB)
         (ProcMesh.Section, JsonObject)? vistaBuilt = opt.Vista ? BuildVista(ir, pl, cfg, [terrain, road, .. bakeSections.Select(b => b.s)], colourMapUv: opt.Dr2On("vista")) : null;
-        long room = ExportRoom(cell, e);
         if (objects is not null && cfg.Num("objects", "enabled") != 0)
         {
             var objJson = opt.Dr2On("objects")
@@ -325,49 +324,14 @@ internal static class Visuals
                 if (d is null) noTex[mat] = w!;
                 return objDiffuse[mat] = d;
             }
-            // IR stages (fork extension): templates with acr_render are drawn with the game's own mesh and material, read
-            // from the player's game (CUE4Parse) only when a template asks for one
-            CUE4Parse.FileProvider.DefaultFileProvider? provider = null;
-            var acrMatClass = new Dictionary<string, string>();   // fork extension: a game mesh section's material -> its class
-            CUE4Parse.FileProvider.DefaultFileProvider Game() => provider ??= (openGame ?? throw new InvalidOperationException("acr_render needs the game files")).Invoke();
-            Func<string, int, GameMesh.Data>? gameMesh = opt.Textured && !opt.Dr2 ? (path, lod) =>
-            {
-                var d = GameMesh.Load(Game(), path, lod);
-                foreach (var ms in d.Sections) if (ms.Material is { } mp) acrMatClass[mp] = ms.MaterialClass;
-                return d;
-            } : null;
-            // fork extension, IR stages: [objects] game_mesh_by_reference: accepted game meshes placed as components that
-            // reference them (GameMeshInstances) instead of copied into this mesh
-            var byRef = gameMesh is not null && GameMeshInstances.Enabled(cfg) ? new GameMeshInstances(Game) : null;
-            Dictionary<string, ProcMesh.Section> objSecs; JsonObject objRep;
-            try
-            {
-                long before = sections.Sum(ProcMesh.SectionBytes) + (vistaBuilt is { } vb ? ProcMesh.SectionBytes(vb.Item1) : 0);   // fork extension
-                (objSecs, objRep) = VisualObjects.Build(ir, pl, cfg, objects, inPhysicsBounds, opt.Vegetation, opt.Canopies,
-                                                        objJson is null ? null : m => Diffuse(m) is not null, gameMesh, byRef, decorRoom: room - before);
-                if (byRef is { Count: > 0 } && objRep["by_reference"] is JsonObject brep)   // fork extension
-                    foreach (var (k, v) in byRef.Write(cell, Game().MappingsForGame!)) brep[k] = v?.DeepClone();
-            }
-            finally { provider?.Dispose(); }
+            // fork extension: with the game meshes (acr_render), by reference and the decor's room (Visuals.IrObjects.cs)
+            var (objSecs, objRep, acrMatClass) = BuildObjects(cell, e, ir, pl, cfg, opt, objects, inPhysicsBounds,
+                                                              objJson is null ? null : m => Diffuse(m) is not null, openGame, sections, vistaBuilt?.Item1);
             foreach (var cls in VisualObjects.Classes.Where(c => objSecs[c].Idx.Count > 0))
             {
-                int objMat = Mat("object_materials", cls);
-                // IR stages (fork extension): a class with [textured] object_<class>_texture (a game texture) gets it through
-                // a generated MIC, box-projected every object_<class>_tile_m, instead of the flat class colour (needs the
-                // MIC writer, i.e. a ground bake); e.g. ACRMapGenerator's procedural guardrails (metal) and walls (rock)
-                if (IrObjectTexture(cfg, opt, cls) is { } tex && dr2 is not null)
-                {
-                    objRep[$"textured_{cls}"] = $"{tex}: " + BoxUv(objSecs[cls], (float)(cfg.Num("textured", $"object_{cls}_tile_m") * 100));
-                    objMat = MatPath(dr2.Mic("obj_" + cls, tex));
-                }
-                sections.Add(objSecs[cls]); mats.Add(objMat); sectionNames.Add($"objects:{cls}");
+                sections.Add(objSecs[cls]); mats.Add(IrObjectMaterial(cfg, opt, cls, objSecs[cls], objRep, dr2, MatPath, flat: Mat("object_materials", cls))); sectionNames.Add($"objects:{cls}");   // fork extension: IrObjectMaterial
             }
-            // fork extension: the acr_render sections, each with its game material
-            foreach (var (key, s) in objSecs.Where(kv => kv.Key.StartsWith(VisualObjects.AcrPrefix) && kv.Value.Idx.Count > 0).OrderBy(kv => kv.Key))
-            {
-                var mp = key[VisualObjects.AcrPrefix.Length..];
-                sections.Add(s); mats.Add(MatPath(mp, acrMatClass.GetValueOrDefault(mp, "MaterialInstanceConstant"))); sectionNames.Add($"objects:{key}");
-            }
+            AddGameMeshSections(objSecs, acrMatClass, sections, mats, sectionNames, MatPath);   // fork extension
             var drawn = new HashSet<string>();
             foreach (var (key, s) in objSecs.Where(kv => kv.Key.StartsWith(VisualObjects.Dr2Prefix) && kv.Value.Idx.Count > 0).OrderBy(kv => kv.Key))
             {
@@ -416,14 +380,7 @@ internal static class Visuals
         }
         r["sections"] = sectionNames;
         r["triangles_total"] = sections.Sum(s => s.Idx.Count / 3);
-        // fork extension: the cell's exports are written into one array (LegacyPackage.Save), so together they stay under
-        // 2 GiB: said here with what takes the room, instead of an out-of-memory error while writing
-        long need = sections.Sum(ProcMesh.SectionBytes);
-        room = ExportRoom(cell, e);   // again: components placed by reference are exports of the cell too
-        if (need > room)
-            throw new InvalidOperationException($"visuals: the mesh would take {need / 1e6:0} MB, over the {room / 1e6:0} MB the gameplay cell has left " +
-                $"(its exports together under 2 GiB); largest sections: {string.Join(", ", sections.Select((s, i) => (s, i)).OrderByDescending(x => ProcMesh.SectionBytes(x.s)).Take(4).Select(x => $"{sectionNames[x.i]} {ProcMesh.SectionBytes(x.s) / 1e6:0} MB"))}. " +
-                "Fewer objects (an IR stage's trees, houses, decor: [objects] max_decor_bytes), or a shorter stage");
+        CheckExportRoom(cell, e, sections, sectionNames);   // fork extension: the cell's exports under 2 GiB
         var data = ProcMesh.BuildComponent(comp, sections, mats);
         r["component"] = $"{cell.ExportName(e)} of {cell.ExportName(cell.ExportOuter(e) - 1)} (export {e})";
 
@@ -471,23 +428,8 @@ internal static class Visuals
         r["bounds_m"] = $"({mn.X / 100:0},{mn.Y / 100:0},{mn.Z / 100:0})..({mx.X / 100:0},{mx.Y / 100:0},{mx.Z / 100:0})";
         Console.WriteLine($"visuals: terrain {r["terrain"]}, road {r["road"]}, {postCount} edge posts, {sections.Count} sections, " +
                           $"{r["triangles_total"]} triangles total{(r["objects"] is { } ob ? $" (objects {ob["triangles"]})" : "")}, export {r["export_bytes"]} bytes");
-        if (r["objects"] is JsonObject dor && dor["decor_export_bytes"] is JsonValue dbv)   // fork extension: decor objects
-        {
-            long db = dbv.GetValue<long>();
-            dor["decor_export_share"] = Math.Round((double)db / data.Length, 3);
-            Console.WriteLine($"visuals: decor {dor["decor"]}: {dor["decor_instances"]} instances, {dor["decor_triangles"]} triangles, {db} export bytes " +
-                              $"({100.0 * db / data.Length:0.0} % of the visuals export); dropped {dor["decor_dropped_road"]} on the road, " +
-                              $"{dor["decor_dropped_budget"]} over the decor budget, {dor["decor_dropped_too_heavy"]} over max_game_mesh_triangles");
-        }
+        ReportDecor(r, data.Length);   // fork extension: decor objects
         return r;
-    }
-
-    /// fork extension: bytes the visuals component may take: LegacyPackage.Save writes every export of the cell into one
-    /// array (at most Array.MaxLength bytes), so the other exports and a margin for the component's own properties come off.
-    static long ExportRoom(LegacyPackage cell, int e)
-    {
-        long others = Enumerable.Range(0, cell.ExportCount).Where(i => i != e).Sum(i => (long)cell.GetExportData(i).Length);
-        return Array.MaxLength - others - 4 - (16 << 20);
     }
 
     /// Offline check of the rebuilt component in a built (or round-tripped) cell.
@@ -1138,10 +1080,6 @@ internal static class Visuals
     /// (fork extension) IR stages (textured, no DR2 textures) take the edge post spacing from [textured] posts_spacing_m.
     static bool IrPosts(Toml cfg, Options opt) => opt.Textured && !opt.Dr2 && cfg["textured"].ContainsKey("posts_spacing_m");
     static double PostSpacing(Toml cfg, Options opt) => IrPosts(cfg, opt) ? cfg.Num("textured", "posts_spacing_m") : cfg.Num("markers", "spacing_m");
-    /// (fork extension) IR stages (textured, no DR2 textures): the game texture for an object class's section, from
-    /// [textured] object_<class>_texture, or null (the flat [object_materials] colour).
-    static string? IrObjectTexture(Toml cfg, Options opt, string cls) =>
-        opt.Textured && !opt.Dr2 && cfg["textured"].ContainsKey($"object_{cls}_texture") ? cfg.Str("textured", $"object_{cls}_texture") : null;
 
     static byte[] Solid(object[] rgb)
     {

@@ -18,6 +18,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   it (`ProcMesh.VertexSize`; the same numbers as before, without writing the decor twice); the report adds
   `decor_budget_bytes`. Decor placed by reference (`game_mesh_by_reference`) takes none of it and is never dropped
   for it.
+- The fork's code in upstream files moved to files of its own (partial classes), leaving one call where it was:
+  `VisualObjects.GameMeshes.cs` (the game meshes acr_render names, by reference), `VisualObjects.Decor.cs` (decor),
+  `Visuals.IrObjects.cs` (reading the game meshes, object textures, the export's 2 GiB check, the decor line),
+  `ProcMesh.Bytes.cs` (the export's size before it is written) and `StageSelfTest.Fork.cs` (their self-tests). Builds
+  are byte for byte the same.
 
 ### Fixed
 
