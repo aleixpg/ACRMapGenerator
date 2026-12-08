@@ -15,6 +15,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The road's ground codes of a stage whose centreline runs over codes other than `[road] surfaces` (`RoadSurfaces`)
+  are those found under the centreline itself; the samples 2 m either side still count towards each code's share
+  but no longer bring in a code of their own. On a narrow road they landed on the verge (an IR stage's `DB0+`),
+  which was then taken for road: its triangles got the road's UVs and `stage-build` failed "road UVs follow the
+  road".
 - The ground checks of `stage-build` (raycasts at the gates and every metre along the centreline) no longer
   report a missing ground where a point falls on the edge two triangles share: float32 rounding put such a point
   just outside both (a slack of 1e-4 in the barycentric test). A 0.5 m LiDAR terrain mesh puts many points on edges.
