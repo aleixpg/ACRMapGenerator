@@ -33,6 +33,19 @@ internal static class GroundLooks
         return d;
     }
 
+    /// The section a collision primitive of surface code `code` goes to: its lining's when it has one (first, also for a
+    /// code the road has: e.g. a lined ditch beside it), else the road for a road code or a road paint code ([road]
+    /// paint_codes in config/visuals.toml: ACRMapGenerator's painted lines, RoadLine, drawn as the road where they have
+    /// no lining of their own), else the terrain.
+    public static ProcMesh.Section Target(string code, Dictionary<string, Lining> linings, ICollection<string> roadCodes, Toml cfg,
+                                          ProcMesh.Section road, ProcMesh.Section terrain)
+    {
+        if (linings.TryGetValue(code, out var lining)) return lining.Section;
+        if (roadCodes.Contains(code)) return road;
+        return cfg["road"].TryGetValue("paint_codes", out var pc) && pc is object[] paint && paint.OfType<string>().Contains(code)
+            ? road : terrain;
+    }
+
     /// The linings that got triangles, their normals normalised (as the terrain's).
     public static List<Lining> Used(Dictionary<string, Lining> looks)
     {

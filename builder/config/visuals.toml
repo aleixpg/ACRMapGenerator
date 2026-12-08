@@ -4,6 +4,9 @@
 [road]
 # DR2 ground codes drawn with the road material; all other DR2 collision is drawn as terrain
 surfaces = ["GD0+", "CATG"]
+# fork extension: codes of road paint, drawn with the road where [textured] gives them no lining of their own
+# (ACRMapGenerator's painted lines; a lining, e.g. ground_look_RoadLine, always wins over the road)
+paint_codes = ["RoadLine"]
 
 [markers]
 spacing_m = 15          # edge posts along both gate edges
@@ -153,8 +156,9 @@ steep_tile_m = 4
 # fork extension, IR stages with a ground bake (the MIC writer): collision codes drawn with a lining texture of their own
 # (GroundLooks.cs): ground_look_<code> = "<lining>", the lining's game texture box-projected every ground_<lining>_tile_m.
 # ACRMapGenerator's lined ditches (cunetas): concrete (a light grey tileable wall concrete) or gravel (Wales' gravel on
-# soil, a brownish grey).
+# soil, a brownish grey). DitchConcreteHard: a concrete ditch that drives as concrete (PM_SurfaceTarmacSmooth).
 ground_look_DitchConcrete = "concrete"
+ground_look_DitchConcreteHard = "concrete"
 ground_look_DitchGravel = "gravel"
 ground_concrete_texture = "/Game/Environments/MonteCarloShared/TileableMaterialsTextures/T_ConcreteWall01_B"   # 2048 DXT1 sRGB, not VT
 ground_concrete_tile_m = 2
@@ -166,6 +170,13 @@ ground_gravel_tile_m = 2
 ground_look_GroundRock = "rock"
 ground_rock_texture = "/Game/Props/MonteCarloProps/MonBolRockfaces/T_Rock_Surface_rmshykp0_2K_D"   # 2048 DXT1 sRGB, not VT
 ground_rock_tile_m = 4
+# fork extension: ACRMapGenerator's gravel strip at the road's edge (VergeEdge, physics PM_SurfaceGravelHard) in the
+# ditches' gravel, and its painted lines (RoadLine, physics PM_SurfaceTarmacSmooth) in a near-white texture (Monte
+# Carlo's melting snow, which reads as worn paint at road distance)
+ground_look_VergeEdge = "gravel"
+ground_look_RoadLine = "paint"
+ground_paint_texture = "/Game/Environments/MonteCarloShared/TerrainTextures/T_Melting_Snow_B"   # 2048 DXT1, not VT
+ground_paint_tile_m = 2
 # fork extension, IR stages with a ground bake (the MIC writer): object classes drawn with a game texture, box-projected
 # every object_<class>_tile_m, instead of the flat [object_materials] colour. All 2048 DXT1 sRGB, not VT, like the steep
 # texture. Producers' procedural objects: guardrails (PM_WallMetalGuardrail -> metal), retaining walls (PM_WallRock -> rock).

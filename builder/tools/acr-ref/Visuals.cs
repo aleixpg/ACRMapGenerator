@@ -128,8 +128,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
         var glb = new Glb(Path.Combine(ir.Dir, "collision.glb"));
         foreach (var prim in glb.Primitives())
         {
-            var target = roadCodes.Contains(prim.Material) ? road
-                : linings.TryGetValue(prim.Material, out var lining) ? lining.Section : terrain;   // fork extension: linings
+            var target = GroundLooks.Target(prim.Material, linings, roadCodes, cfg, road, terrain);   // fork extension: linings, road paint (GroundLooks)
             int nv = prim.Positions.Length / 3;
             var map = new int[nv]; Array.Fill(map, -1);
             int Add(uint v)

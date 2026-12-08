@@ -7,7 +7,19 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- IR stages (fork extension): ACRMapGenerator's painted lines (`RoadLine`) and gravel edge strip (`VergeEdge`) drawn
+  as linings, `[textured] ground_look_RoadLine = "paint"` (Monte Carlo's `T_Melting_Snow_B`, a near-white that reads
+  as worn paint, 2 m tiles) and `ground_look_VergeEdge = "gravel"`; its hard concrete ditch (`DitchConcreteHard`) as
+  concrete. `[road] paint_codes` (`["RoadLine"]`): codes drawn with the road where no lining is set for them, not as
+  terrain.
+
 ### Changed
+
+- Visuals (fork extension): a ground code with a lining (`ground_look_<code>`) is drawn with it also when it is one
+  of the road's codes (a painted centre line lies under the route's centre line, which makes it one); before, the
+  road came first. Which section a collision code goes to is now `GroundLooks.Target`, one call in `Visuals.cs`.
 
 - IR stages: the default tarmac road look (`[textured.tarmac]`) is Monte Carlo's asphalt (`MI_SisteronAsphalt1`,
   neutral grey with cracks and tyre marks) instead of Alsace's (`MI_SaverneAsphalt1Simple`); `-VisualStyle
