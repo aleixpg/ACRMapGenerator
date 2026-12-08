@@ -26,6 +26,7 @@ src/acr_map_generator/
     trace.py       route files (GPX / KML / KMZ / GeoJSON): stage lines and placemark names (import-route)
     route_store.py a project's route: one <stage>/<stage>.route.geojson per stage, read as a route file
     placement.py   timing and surface points on a centreline (metres along it), with checks
+    curve.py       the line for the build: a smooth curve through the drawn vertices, slips of the drawing dropped
     registry.py    data kinds, Provider protocol and each kind's (GridProvider, PointCloudProvider, ImageryProvider),
                    provider selection
     copc.py        reading COPC point clouds over HTTP near a line (any provider that serves COPC.LAZ)
