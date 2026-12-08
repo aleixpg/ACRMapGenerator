@@ -458,7 +458,10 @@ def test_the_road_look_is_kept_in_the_stage_file(tmp_path, monkeypatch):
     from acr_map_generator.core import stage as stage_mod
 
     f = tmp_path / "ss1.toml"
-    original = '[route]\nsurface = "GravelHard"\n\n[terrain]\nresolution = 1.0\n'
+    original = (  # a stage file that loads: each edit is checked
+        'schema = "acrmg/stage"\nversion = 1\n\n[location]\nid = "x"\nname = "X"\ncountry = "ES"\n\n'
+        '[stage]\nname = "T"\n\n[route]\nsurface = "GravelHard"\n\n[terrain]\nresolution = 1.0\n'
+    )
     f.write_text(original, encoding="utf-8")
     monkeypatch.setattr(stage_mod, "stage_file_for", lambda stage_id: f)
     install.set_road_look("ss1", "Gravel", "greece")
@@ -474,6 +477,28 @@ def test_the_road_look_is_kept_in_the_stage_file(tmp_path, monkeypatch):
         install.set_road_look("ss1", "Gravel", "sweden")
     with pytest.raises(ValueError):  # a tarmac look for gravel
         install.set_road_look("ss1", "Gravel", "alsace")
+
+
+def test_the_road_look_waits_for_another_stage_file_edit(tmp_path, monkeypatch):
+    """Install's road look and Terrain's edits (Session) write the same file: one at a time, not one undoing the other."""
+    import threading
+
+    from acr_map_generator.core import stage as stage_mod
+
+    f = tmp_path / "ss1.toml"
+    f.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(stage_mod, "stage_file_for", lambda stage_id: f)
+    seen = []
+    monkeypatch.setattr(stage_mod, "set_look", lambda text, look: seen.append(text) or text)
+    monkeypatch.setattr(stage_mod, "parse_stage_file", lambda text, path: None)
+    with stage_mod._EDIT:  # an edit from Terrain under way
+        th = threading.Thread(target=install.set_road_look, args=("ss1", "Gravel", "greece"))
+        th.start()
+        th.join(0.3)
+        assert th.is_alive() and not seen
+        f.write_text("y", encoding="utf-8")  # what that edit wrote
+    th.join(5)
+    assert seen == ["y"]  # read after it, not before
 
 
 def test_a_stage_installed_with_another_road_look_is_out_of_date(builder):

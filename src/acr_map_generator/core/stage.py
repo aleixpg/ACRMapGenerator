@@ -30,6 +30,7 @@ import datetime as _dt
 import json
 import os
 import re
+import threading
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -1197,6 +1198,19 @@ def _walk(d, prefix=""):
             yield from _walk(v, f"{prefix}{i}.")
     else:
         yield prefix.rstrip("."), d
+
+
+_EDIT = threading.Lock()  # stage-file edits from the app (any step), one at a time
+
+
+def edit_stage_file(path: Path, change) -> None:
+    """The stage file rewritten by change(text) -> text, checked first: it must still load. One edit at a time, from
+    whichever step of the app: two quick ones (two tick boxes, or Terrain's road look and Install's) would otherwise
+    both read the file and the second undo the first."""
+    with _EDIT:
+        text = change(path.read_text(encoding="utf-8"))
+        parse_stage_file(text, path)  # never leave a stage file that does not load
+        path.write_text(text, encoding="utf-8", newline="\n")
 
 
 def parse_stage_file(text: str, path: Path) -> StageConfig:

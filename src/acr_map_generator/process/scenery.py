@@ -6,8 +6,10 @@ does not state its classes is checked on the points themselves at build (check_p
 index ("check") and shown by the app. Without enough data nothing is placed and the build says why.
 
 Within [scenery] max_distance_m of the road's edge (plus MARGIN), on RES-m tiles of TILE m along the route:
-- the ground (class 2) gives the terrain, the highest return the surface; their difference is the height above the
-  ground (canopy height model);
+- the ground (class 2, and 8: LAS 1.2's model key points, ground points the ICGC keeps apart) gives the terrain, the
+  highest return the surface; their difference is the height above the ground (canopy height model). Points whose
+  kind is not stated (12: LAS 1.2's overlap, a second flight line's points; 64 and up: a provider's own) are part of
+  the surface but are counted neither as ground nor as off it;
 - **trees**: cells at least TREE_MIN_H m high with vegetation points (classes 4/5) and few building ones; one tree per
   local maximum of the smoothed height (PEAK_WINDOW), its crown the cells that drain to it (watershed); its height,
   crown radius (capped by its height: CROWN_CAP) and kind: the land cover's (olive grove, pine forest, orchard, town)
@@ -35,6 +37,9 @@ MIN_DENSITY = 4.0  # points/m²: thinner point clouds see too few returns in a c
 TREE_CLASSES = (4, 5)  # medium and high vegetation
 VEG_CLASSES = (3, 4, 5)
 BUILDING_CLASS = 6
+GROUND_CLASSES = (2, 8)  # 8: LAS 1.2's model key points (ground points kept for the terrain model: the ICGC's)
+UNSTATED_CLASSES = (12,)  # LAS 1.2's overlap: points of a second flight line, whatever they hit (the ICGC's)
+OWN_CLASSES = 64  # and up: a provider's own classes (LAS 1.4 user definable; the ICGC's 75-77), not told what they are
 MIN_VEG_SHARE = 0.005  # of all points: fewer vegetation points than this and the cloud is not classified for it
 
 
@@ -144,7 +149,8 @@ class _Acc:
         self.x0, self.y1, self.n, self.res = ix * TILE, (iy + 1) * TILE, n, res
         self.top = np.full((n, n), -np.inf, np.float32)
         self.gsum = np.zeros((n, n), np.float32)
-        # counts: all (not noise), ground, low vegetation (3), trees (4, 5), building (6)
+        # counts: all of a stated kind (not noise, overlap or a provider's own), ground, low vegetation (3), trees (4, 5),
+        # building (6)
         self.cnt = np.zeros((5, n, n), np.uint16)
 
     def add(self, x, y, z, c) -> None:
@@ -157,11 +163,12 @@ class _Acc:
         top = self.top.reshape(-1)
         o = np.argsort(z, kind="stable")
         top[idx[o]] = np.maximum(top[idx[o]], z[o])  # the last write of a cell is its highest point
-        g = c == 2
+        g = np.isin(c, GROUND_CLASSES)
         self.gsum.reshape(-1)[:] += np.bincount(idx[g], z[g], minlength=self.n * self.n).astype(np.float32)
         cnt = self.cnt.reshape(5, -1)
-        for j, sel in enumerate((None, g, c == 3, np.isin(c, TREE_CLASSES), c == BUILDING_CLASS)):
-            add = np.bincount(idx if sel is None else idx[sel], minlength=self.n * self.n)
+        stated = ~np.isin(c, UNSTATED_CLASSES) & (c < OWN_CLASSES)  # else "off the ground" (off) would count them
+        for j, sel in enumerate((stated, g, c == 3, np.isin(c, TREE_CLASSES), c == BUILDING_CLASS)):
+            add = np.bincount(idx[sel], minlength=self.n * self.n)
             cnt[j] = np.minimum(cnt[j].astype(np.int64) + add, 65535).astype(np.uint16)
 
 

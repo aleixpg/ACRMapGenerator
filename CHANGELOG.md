@@ -82,6 +82,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Pacenote words reach the game (#88): the words said before a corner (Caution, Brake) and after it (OverCrest,
   KeepLeft, ...), and the calls without a corner, are in the game's pacenote table; the builder left them out.
 
+### Fixed
+
+- 6 · Install's road look and 4 · Terrain's choices write the stage file one at a time: one made while the other was
+  being written could be lost.
+- The terrain mesh takes the road's surface, verge profile and verge look from the nearest centre line vertex, not
+  the next one: a change of surface came up to a vertex early.
+- Trees and buildings: the ICGC's model key points (class 8) are ground, and its overlap points (12) and own classes
+  (75-77) no longer count as something above the ground. On Perafort SS1 the ground has 70 % more points, and the
+  overlap points (a third of those read) no longer thin the vegetation's share of what stands on it (1164 trees
+  instead of 1179, the same 54 buildings).
+
 ## [0.6.0] - 2026-12-07
 
 ### Added

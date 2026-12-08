@@ -10,7 +10,7 @@ from rasterio.transform import from_origin
 
 from acr_map_generator.core.raster import Raster
 from acr_map_generator.export.gltf import write_glb
-from acr_map_generator.export.terrain_mesh import TILE, ZONES_LIGHT, Frame, build_tiles
+from acr_map_generator.export.terrain_mesh import TILE, ZONES_LIGHT, Frame, build_tiles, nearest_vertex
 from acr_map_generator.process.centreline import _bridge_profile
 
 # Synthetic DTM in Lambert-93 around (1,000,000 E, 6,000,000 N): a tilted plane with gentle waves
@@ -195,3 +195,10 @@ def test_hairpin_inner_side_has_no_steps(dtm, monkeypatch):
         assert np.allclose(p[straight, 2], 500 + 0.07 * s_at[straight], atol=0.002)
     monkeypatch.setattr(tm, "DECK_BLEND", 1e-6)  # the nearest sample alone: the steps come back
     assert _road_slopes(build()).max() > 15.0
+
+
+def test_a_value_per_vertex_changes_halfway_between_vertices():
+    s = np.array([0.0, 10.0, 20.0, 40.0])
+    t = np.array([0.0, 4.0, 5.0, 6.0, 10.0, 29.0, 31.0, 40.0, 45.0])
+    # before: the first vertex at or past t (a surface 10 m early on 10 m vertices)
+    assert nearest_vertex(s, t).tolist() == [0, 0, 0, 1, 1, 2, 3, 3, 3]

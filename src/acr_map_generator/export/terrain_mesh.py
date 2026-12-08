@@ -118,6 +118,14 @@ class Tile:
     materials: dict[str, np.ndarray]  # name -> (m, 3) triangle indices
 
 
+def nearest_vertex(s: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """For distances t along a line whose vertices are at s (increasing): the index of the nearest vertex (the one
+    before on a tie). A value per vertex (surface, verge profile, verge look) is taken there: halfway between two
+    vertices it changes, not at the first vertex past it."""
+    k = np.clip(np.searchsorted(s, t), 1, len(s) - 1)
+    return np.where(t - s[k - 1] <= s[k] - t, k - 1, k)
+
+
 def _spacing(d: np.ndarray, zones=ZONES) -> np.ndarray:
     sp = np.full(d.shape, zones[-1][1], dtype=np.int64)
     for dmax, s in reversed(zones[:-1]):
@@ -182,7 +190,7 @@ def build_tiles(
     hl_d, hr_d = np.interp(t, s, hl), np.interp(t, s, hr)  # per dense centreline sample
     band_max = float(np.maximum(hl_d, hr_d).max() + VERGE)
     surf = np.broadcast_to(np.asarray(surface, dtype=object), (len(s),))
-    surf_d = surf[np.clip(np.searchsorted(s, t), 0, len(s) - 1)]  # per dense sample
+    surf_d = surf[nearest_vertex(s, t)]  # per dense sample
     zc = np.zeros(len(s)) if z_corr is None else np.asarray(z_corr, dtype=np.float64)
     cl_corr = np.interp(t, s, zc)
     cd = np.gradient(cl, axis=0)
@@ -191,11 +199,11 @@ def build_tiles(
     deck = road_z is not None
     mid_d = None  # verge profile per dense centreline sample (left, right), nearest vertex
     if verge_mid is not None:
-        k_d = np.clip(np.searchsorted(s, t), 0, len(s) - 1)
+        k_d = nearest_vertex(s, t)
         mid_d = tuple(VergeProfile(*(np.asarray(a, dtype=float)[k_d] for a in v)) for v in verge_mid)
     look_d = None  # the verge's own material per dense centreline sample (left, right), nearest vertex
     if verge_look is not None:
-        k_d = np.clip(np.searchsorted(s, t), 0, len(s) - 1)
+        k_d = nearest_vertex(s, t)
         look_d = tuple(np.asarray(v, dtype=object)[k_d] for v in verge_look)
     if deck:
         cl_rz = np.interp(t, s, np.asarray(road_z, dtype=np.float64))
@@ -250,7 +258,7 @@ def build_tiles(
         verge = np.broadcast_to(np.array([-VERGE, 0, 0, 0, 0, 0, VERGE]), (len(st), 7))
         n_side = 1
     else:  # rows across each verge (a ditch's curves, a shoulder), at the profile's own middle offset
-        k_row = np.clip(np.searchsorted(s, st), 0, len(s) - 1)
+        k_row = nearest_vertex(s, st)
         side_offs = [verge_offsets(np.asarray(v.om, dtype=float)[k_row]) for v in verge_mid]  # (rows, k) each
         n_side = side_offs[0].shape[1]
         unit = np.r_[-np.ones(n_side), road_unit, np.ones(n_side)]

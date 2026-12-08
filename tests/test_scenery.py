@@ -252,3 +252,17 @@ def test_the_last_builds_check_is_information(tmp_path, monkeypatch, classes):
     assert out["trees"] is bool(classes)  # stated classes: the box stays on; unstated: the points decide
     idx.write_text(json.dumps({"check": {"points": 0, "trees": False, "buildings": False, "notes": []}}))
     assert sc.data_support(stage)["trees"] and sc.data_support(stage)["ok"]  # nothing read: no lock either way
+
+
+def test_key_points_are_ground_and_overlap_is_not_off_the_ground():
+    """The ICGC's class 8 (model key points) is ground; 12 (overlap) and its own 75-77 are counted neither as ground
+    nor as off it, so they do not thin the vegetation's share of what is off the ground."""
+    acc = sc._Acc(0, 0, 1.0)
+    cls = np.array([2, 8, 8, 5, 5, 12, 12, 12, 75, 1], np.uint8)
+    z = np.array([100, 101, 101, 112, 110, 111, 100, 105, 108, 103], float)
+    x, y = np.full(len(cls), 0.5), np.full(len(cls), sc.TILE - 0.5)  # all in the first cell
+    acc.add(x, y, z, cls)
+    every, ground, low, trees, bld = (int(acc.cnt[j, 0, 0]) for j in range(5))
+    assert (every, ground, trees) == (6, 3, 2)  # 2, 8, 8, 5, 5, 1
+    assert acc.gsum[0, 0] / ground == pytest.approx((100 + 101 + 101) / 3)
+    assert acc.top[0, 0] == 112  # the surface: every return

@@ -221,15 +221,14 @@ def road_look(stage_id: str) -> dict[str, str]:
 def set_road_look(stage_id: str, kind: str, look: str) -> None:
     """Keep the road's look for one surface kind (Tarmac, Gravel, Snow) in the stage file's [install] (auto: the kind
     goes), as 4 · Terrain writes it; the other kinds' stay."""
-    from .core.stage import merge_looks, set_look, stage_file_for
+    from .core.stage import edit_stage_file, merge_looks, set_look, stage_file_for
 
     try:
         merge_looks({}, {kind: look})
     except Exception as e:  # noqa: BLE001 - a StageError: said as a ValueError, as before
         raise ValueError(f"road look: {e}") from None
-    path = stage_file_for(stage_id)
-    text = set_look(path.read_text(encoding="utf-8"), {"road_look": {kind: look}})
-    path.write_text(text.rstrip("\n") + "\n", encoding="utf-8", newline="\n")
+    # through the app's one stage-file lock: Terrain writes the same file (its road look, the roadside, the scenery)
+    edit_stage_file(stage_file_for(stage_id), lambda text: set_look(text, {"road_look": {kind: look}}))
 
 
 def road_style(ir: Path, look: dict[str, str] | str | None = None) -> str | None:
