@@ -6,10 +6,20 @@ The methods behind each step, with the numbers measured on the first stage
 ## The line
 
 Each stage's line is in its route file. It is drawn in the app along OSM roads (Route) and refined on the LiDAR
-terrain, point cloud and aerial imagery (Build), or imported. The build follows it as it is: it is the road. The
+terrain, point cloud and aerial imagery (Build), or imported. The build follows it through every vertex as drawn: it is the road. The
 data (terrain tiles, canopy, point cloud, imagery, side roads) is fetched around it; while the line stays within
 10 m of the line it was fetched around, nothing is downloaded again. Import prints the OSM surface tags along the
 line as a suggestion for `[[route.surfaces]]`.
+
+**A smooth curve through the vertices.** A line drawn along OSM roads is a polygon: on Perafort its vertices are 9-12 m
+apart (up to 200 m on straights) and 67-248 of them per stage turn by more than 10° at once (up to 46° in 2 m on SS4),
+so the road's edges and mesh had corners. The build follows a centripetal Catmull-Rom curve through every vertex (the
+curve the app draws through moved vertices; `core/curve.py`): it passes through each vertex as drawn and rounds the
+corners between them. A segment longer than 25 m is held straight but for 10 m at each end, or the curve leaves a long
+straight beside a hairpin drawn as one corner by up to 10 m (SS2); with that, no point is more than 1.7 m off the
+drawn line, 0.85 m on SS4. A vertex where the line turns back on itself (170° or more, both segments under 20 m: the
+line goes out a few metres and straight back) is a slip of the drawing that folds the mesh, and is dropped (3 on
+Perafort). On SS4 the curvature changes 6x less steeply (p95), the sharpest turn per 2 m went from 44° to 30°.
 
 ## Centreline (LiDAR)
 
@@ -27,6 +37,26 @@ by more than 10 cm on two consecutive samples (cut slope, ditch or drop-off). A 
 the other side. The width is filtered along the road with a **25th percentile over 21 m**, then lightly smoothed,
 because a road is only as wide as its narrow spots. A median filter spread narrow sections and was worse than a
 fixed width. The centreline then moves to the middle of the measured road.
+
+**Edges from the imagery: on unless turned off.** The measured edges are a guide: the edges drawn by hand (Route,
+W) start from them, and a side not drawn keeps them. Imagery differs by region: on La Fauge SS1 (IGN, France) 40 %
+of the image's edges looked like shadows, against 7-10 % on Perafort. A stage whose imagery does not help takes the
+terrain's edges only with `[route] edges_from_imagery = false`.
+
+**Shadows in the imagery.** Where the imagery shows a clear edge the road takes it. A tree's shadow across the road shows
+as a sharper edge than the road's own: on Perafort SS1-SS4, with a shadow on the road side the image's edge was over
+0.75 m inside the terrain's on 41-79 % of the sections (10-28 % in the sun). Catalonia has no canopy model, so nothing
+told the road was under trees. A shadow keeps the colour of what it falls on and darkens it, grass and trees change it:
+an edge with pixels of the road's colour (r, g, b / sum within 0.03) at under 0.6 times its brightness on 30 % of the
+metres around it is a shadow's, and the terrain's edge is kept there (8 % of the edges on SS4). Without the colour test
+70 % of the edges looked like shadows (dark green verges).
+
+**A consistent road.** Each side measured on its own let the edges move apart, one in and the other out (an S in a
+straight road), and the width changed by over 1 m in 10 m on 10-15 % of SS1-SS4, mostly where an edge switched between
+the imagery and the terrain (9-19 times per km, up to 2.4 m at once). Now an edge moves from one source to the other
+over 21 m, and the width and the road's middle are kept apart: the width is the median of 61 m and narrows or widens
+by at most 0.5 m in 20 m (the narrow spots kept, ramped into), the middle is smoothed over 15 m. On SS4: width changes
+over 1 m in 10 m 11.8 % -> 0, edges moving opposite ways 4.9 % -> 0.25 %, the middle's wobble (p95) 0.58 -> 0.25 m.
 
 SS8: median 5.8 m (4.7–7.0 m). Road edges more than 20 cm off the 0.5 m DTM: 18% with a fixed 6 m, 2.9% measured.
 

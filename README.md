@@ -68,16 +68,11 @@ stages in France, see [examples/](examples/README.md)):
    only read. Fetch gets each stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
    and measures the line on it: the LiDAR suggestion and the stretches to check are listed, and the LiDAR views show
    on the map. The road's edges (its width) come from the aerial imagery where the road shows there, else from the
-   terrain; W shows them and lets each side be drawn by hand (points to drag, a smooth curve; Save keeps it). Data is downloaded only for a stage with none yet, or where its line moved more than 10 m (red dashes
+   terrain (`[route] edges_from_imagery = false`: the terrain's only); W shows them and lets each side be drawn by hand (points to drag, a smooth curve; Save keeps it). Data is downloaded only for a stage with none yet, or where its line moved more than 10 m (red dashes
    on the map). The line is then refined over them (L): vertices moved by hand, joined by smooth curves. Export KML writes
    all the location's stages (lines and placemarks, no side roads) as one KML to share (Google Earth, My Maps); New
    project from a route file makes a project of it again.
-2. **Pacenotes.** The co-driver's calls computed from the centre line (once fetched), on the map and a height
-   timeline: change, add or remove calls, add words only a person knows (caution, jump, over crest), or a call of
-   words alone. Saved under a name; Build puts them in the Stage IR. 3D and Drive build the stage's Stage IR first
-   when it has none or its line changed (asked; about 30 s).
-3. **Menu** (coming later).
-4. **Terrain.** Per stage, the road's surfaces along the route (Detect suggests the stretches from OSM's tags; then
+2. **Terrain.** Per stage, the road's surfaces along the route (Detect suggests the stretches from OSM's tags; then
    each stretch's surface is picked and each change dragged along the road, added or removed: the route's surface
    placemarks, as in Route), the road's look in the game per surface kind (the asphalts, gravels and snow of the
    game's own stages) and the guardrails, ditches and retaining walls beside the road:
@@ -85,6 +80,11 @@ stages in France, see [examples/](examples/README.md)):
    to move one, Add puts a new one (two clicks, on its side of the road), right-click removes one, Ctrl+Z undoes.
    Saved into the stage file at once; Build uses them as they are. Under them: the map, the LiDAR terrain shaded
    (where the cuts, banks and drops are) or the last build in 3D.
+3. **Pacenotes.** The co-driver's calls computed from the centre line (once fetched), on the map and a height
+   timeline: change, add or remove calls, add words only a person knows (caution, jump, over crest), or a call of
+   words alone. Saved under a name; Build puts them in the Stage IR. 3D and Drive build the stage's Stage IR first
+   when it has none or its line changed (asked; about 30 s).
+4. **Menu** (coming later).
 5. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
    The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
    elevation profile. The line can be refined there too, and the surface tags moved along it.

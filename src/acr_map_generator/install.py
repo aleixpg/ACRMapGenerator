@@ -170,6 +170,9 @@ def _ir_head(path: str, mtime: float) -> dict:
     loc = d.get("location") or {}
     gravel: dict[str, float] = {}  # metres of each gravel surface: the longest one picks the road's look (auto)
     kinds: dict[str, float] = {}  # metres of each surface kind (Tarmac, Gravel, Snow): one road look each
+    # metres of each (kind, style) the stretches have: a Stage IR with a look per stretch (its segments' "style")
+    styles: dict[tuple[str, str | None], float] = {}
+    per_stretch = False
     for seg in d.get("surface_segments") or []:
         name = str(seg.get("surface") or "")
         metres = float(seg.get("to", 0)) - float(seg.get("from", 0))
@@ -177,8 +180,12 @@ def _ir_head(path: str, mtime: float) -> dict:
             gravel[name] = gravel.get(name, 0.0) + metres
         if CATEGORY.get(name):
             kinds[CATEGORY[name]] = kinds.get(CATEGORY[name], 0.0) + metres
+            key = (CATEGORY[name], seg.get("style") or None)
+            styles[key] = styles.get(key, 0.0) + metres
+        per_stretch |= "style" in seg
     return {
         "gravel": max(gravel, key=gravel.get) if gravel else "",
+        "styles": styles if per_stretch else None,
         "kinds": kinds,
         "name": d.get("name") or "",
         "length_m": d.get("length_m"),
@@ -220,7 +227,7 @@ def road_look(stage_id: str) -> dict[str, str]:
 
 def set_road_look(stage_id: str, kind: str, look: str) -> None:
     """Keep the road's look for one surface kind (Tarmac, Gravel, Snow) in the stage file's [install] (auto: the kind
-    goes), as 4 · Terrain writes it; the other kinds' stay."""
+    goes), as 2 · Terrain writes it; the other kinds' stay."""
     from .core.stage import edit_stage_file, merge_looks, set_look, stage_file_for
 
     try:
@@ -232,19 +239,48 @@ def set_road_look(stage_id: str, kind: str, look: str) -> None:
 
 
 def road_style(ir: Path, look: dict[str, str] | str | None = None) -> str | None:
-    """The builder's road style for a stage (gen-ir-spec.ps1 -VisualStyle): the look chosen for the IR's surface (its
-    menu category, the longest; look: {kind: look}, core.stage.ROAD_LOOKS), or by its surface (a gravel stage mostly
-    GravelFine: gravel_fine); None: by the menu surface (the builder's own: Monte Carlo's asphalt, Hafren's gravel).
-    The road's stretches of another surface kind get theirs (road_styles)."""
+    """The builder's road style for a stage (gen-ir-spec.ps1 -VisualStyle): the road's main look. A Stage IR with a
+    look per stretch (its segments' "style"): the style most of the IR's surface (its menu category) is drawn with;
+    the other stretches are drawn with their own (the builder reads them from the IR). An older one: the look chosen
+    for its surface (look: {kind: look}, core.stage.ROAD_LOOKS). Without either, by its surface (a gravel stage mostly
+    GravelFine: gravel_fine); None: by the menu surface (the builder's own: Monte Carlo's asphalt, Hafren's gravel)."""
     from .core.stage import ROAD_LOOKS, road_looks_of
 
     head = ir_head(ir) or {}
     surface = head.get("surface")
-    looks = road_looks_of(look) if not isinstance(look, dict) else look
-    style = ROAD_LOOKS.get(looks.get(surface, "auto"), {}).get(surface)
-    if style:
-        return style[0]
+    if head.get("styles") is not None:
+        mine = {st: m for (kind, st), m in head["styles"].items() if kind == surface}
+        style = max(mine, key=mine.get) if mine else None
+        if style:
+            return style
+    else:
+        looks = road_looks_of(look) if not isinstance(look, dict) else look
+        chosen = ROAD_LOOKS.get(looks.get(surface, "auto"), {}).get(surface)
+        if chosen:
+            return chosen[0]
     return "gravel_fine" if surface == "Gravel" and head.get("gravel") == "GravelFine" else None
+
+
+def looks_used(ir: Path) -> list[dict]:
+    """The looks a Stage IR's road is drawn with, most of the road first: [{kind, style, text, km}] (style None: the
+    kind's own, text: what it looks like, core/surfaces.py ROAD_LOOKS); [] for an IR from before the looks per
+    stretch."""
+    from .core.surfaces import ROAD_AUTO, ROAD_LOOKS
+
+    styles = (ir_head(ir) or {}).get("styles")
+    if not styles:
+        return []
+    text = {by[k][0]: by[k][1] for by in ROAD_LOOKS.values() for k in by}
+    out = [
+        {
+            "kind": kind,
+            "style": st,
+            "text": text.get(st, st) if st else f"{kind}: its own ({ROAD_AUTO[kind]})",
+            "km": m / 1000,
+        }
+        for (kind, st), m in styles.items()
+    ]
+    return sorted(out, key=lambda x: -x["km"])
 
 
 # a surface kind's road style when its look is auto and it is not the stage's main kind (the builder's own for a
@@ -256,11 +292,15 @@ def road_styles(ir: Path, look: dict[str, str] | str | None = None) -> str | Non
     """The road's look per surface kind for a mixed road (gen-ir-spec.ps1 -VisualStyles, "Gravel=gravel_elatia"): each
     kind the Stage IR has besides its main one (its menu surface: those stretches keep road_style's), in the look chosen
     for it or the builder's own for that kind (Loutraki's gravel where the stretches are mostly GravelFine). None for a
-    road of one kind: the whole road in road_style's look, as before."""
+    road of one kind: the whole road in road_style's look, as before. A Stage IR with a look per stretch: each kind's own
+    look, for its stretches without one (the others are drawn with theirs)."""
     from .core.stage import ROAD_LOOKS, road_looks_of
 
     head = ir_head(ir) or {}
-    looks = road_looks_of(look) if not isinstance(look, dict) else look
+    if head.get("styles") is not None:
+        looks = {}
+    else:
+        looks = road_looks_of(look) if not isinstance(look, dict) else look
     out = []
     for kind in sorted(head.get("kinds") or {}):
         if kind == head.get("surface"):
@@ -562,8 +602,10 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                 pass
         style = road_style(ir, look) if ir is not None else None
         styles = road_styles(ir, look) if ir is not None else None
-        # road_look: the look of the IR's surface (Install's column), road_looks: every kind's
+        # road_look: the look of the IR's surface (an IR from before the looks per stretch), road_looks: every kind's;
+        # looks: the IR's stretches' (Install's column)
         row["road_look"], row["road_looks"], row["road_style"] = look.get(row.get("surface"), "auto"), look, style
+        row["looks"] = looks_used(ir) if ir is not None else []
         sky = stage_sky(ir, options.get("country")) if ir is not None else None
         if sky:
             row["sky"] = sky

@@ -90,3 +90,17 @@ def test_defaults():
     assert rs.ditch_concrete_hard and rs.parapets and rs.rockfaces and rs.guardrail_sea
     assert rs.guardrail_bend_radius_m == 80.0 and rs.guardrail_bend_drop_m == 1.0 and rs.edge_strip_m == 0.4
     assert RoadLinesConfig().enabled and RoadLinesConfig().centre == "auto"
+
+
+def test_changing_the_painted_lines_makes_the_stage_ir_stale(example_location):
+    """[road_lines] is in the stage_ir step's parameters, and its code (export/road_lines.py) in its code list."""
+    from acr_map_generator import pipeline
+    from acr_map_generator.core import stage as stage_mod
+
+    stages = example_location()
+    step = pipeline.BY_NAME["stage_ir"]
+    assert "export/road_lines.py" in step.code
+    before = step.params(stage_mod.load_stage("x_t"))
+    text = (stages / "t.toml").read_text(encoding="utf-8")
+    (stages / "t.toml").write_text(text + "\n[road_lines]\nenabled = false\n", encoding="utf-8")
+    assert step.params(stage_mod.load_stage("x_t")) != before

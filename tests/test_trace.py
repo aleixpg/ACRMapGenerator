@@ -110,16 +110,23 @@ def test_parts_of_one_line_are_joined_and_flipped(tmp_path):
 @pytest.mark.parametrize(
     "name, want",
     [
-        ("start", ("start", None)),
-        ("SS", ("start", None)),
-        ("Départ", ("start", None)),
-        ("split", ("split", None)),
-        ("FF", ("finish", None)),
-        ("Stop control", ("stop", None)),
-        ("TarmacSmooth", (None, "TarmacSmooth")),
-        ("gravelhard", (None, "GravelHard")),
-        ("GravelFine", (None, "GravelFine")),
-        ("start GravelHard", ("start", "GravelHard")),
+        ("start", ("start", None, None)),
+        ("SS", ("start", None, None)),
+        ("Départ", ("start", None, None)),
+        ("split", ("split", None, None)),
+        ("FF", ("finish", None, None)),
+        ("Stop control", ("stop", None, None)),
+        ("TarmacSmooth", (None, "TarmacSmooth", None)),
+        ("gravelhard", (None, "GravelHard", None)),
+        ("GravelFine", (None, "GravelFine", None)),
+        ("start GravelHard", ("start", "GravelHard", None)),
+        ("GravelHard wales", (None, "GravelHard", "wales")),  # a stretch's look
+        ("start TarmacSmooth Alsace_Dark", ("start", "TarmacSmooth", "alsace_dark")),
+        ("TarmacSmooth greece", (None, "TarmacSmooth", "greece")),  # Elatia's asphalt: greece is both kinds'
+        ("TarmacSmooth wales", None),  # no Welsh asphalt
+        ("wales", None),  # a look needs its surface
+        ("Concrete alsace", None),  # not a road surface: no look
+        ("GravelHard wales elatia", None),
         ("tarmac", None),  # surfaces: the stage file's names only, no aliases
         ("loose", None),
         ("gravel_loose", None),

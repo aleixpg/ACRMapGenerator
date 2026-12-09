@@ -69,6 +69,19 @@ def test_an_edge_drawn_by_hand(tmp_path):
     assert len(drawn_offsets(xy, left, stretch, "right")[0]) == 0  # it lies left of the line
 
 
+def test_an_edge_drawn_by_hand_in_a_hairpin_is_the_nearest_crossing():
+    from acr_map_generator.core.road_edges import drawn_offsets
+
+    # a line east along y = 0; the same side's edge drawn 2 m off it and, further on, back west 10 m off (the other
+    # leg of a hairpin): every cross-section crosses both, and the edge is the near one
+    xy = np.column_stack([np.arange(0.0, 50.0, 2.0), np.zeros(25)])
+    left = np.tile([0.0, 1.0], (25, 1))
+    near = np.column_stack([np.arange(0.0, 50.0, 0.1), np.full(500, 2.0)])
+    far = np.column_stack([np.arange(50.0, 0.0, -0.1), np.full(500, 10.0)])
+    i, w = drawn_offsets(xy, left, np.vstack([near, far]), "left")
+    assert len(i) == 25 and np.allclose(w, 2.0, atol=0.05)
+
+
 def test_edges_kept_in_the_route_file(tmp_path):
     import json
 
@@ -85,3 +98,20 @@ def test_edges_kept_in_the_route_file(tmp_path):
     route_file(tmp_path / "ss1").write_text(json.dumps(doc), encoding="utf-8")
     assert read_edges(tmp_path / "ss1" / "ss1.toml") == [line]  # the points it was drawn through come back
     assert read_edges(tmp_path / "ss2" / "ss2.toml") == []  # no route file: none
+
+
+def test_a_centreline_without_widths_takes_the_stage_s_road_width_everywhere(tmp_path):
+    """stage_edges' fallback is half [export.package] road_width (6 m without one) for every caller: Terrain's
+    Generate measured with 3 m while the build used road_width."""
+    from types import SimpleNamespace
+
+    from acr_map_generator.process.centreline import stage_edges
+
+    feat = {"geometry": {"coordinates": [[0, 0, 0], [2, 0, 0], [4, 0, 0]]}, "properties": {}}
+
+    def stage(pkg):
+        return SimpleNamespace(path=tmp_path / "ss1.toml", config=SimpleNamespace(export=SimpleNamespace(package=pkg)))
+
+    left, right = stage_edges(stage(SimpleNamespace(road_width=8.0)), feat)
+    assert list(left) == list(right) == [4.0, 4.0, 4.0]
+    assert list(stage_edges(stage(None), feat)[0]) == [3.0, 3.0, 3.0]

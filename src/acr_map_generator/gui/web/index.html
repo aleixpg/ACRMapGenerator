@@ -13,11 +13,11 @@
   <nav id="steps" aria-label="Steps">
     <button data-step="1" class="step on" title="Draw and mark the route of each stage (Ctrl+1)"><span class="n">1</span>Route</button>
     <span class="link"></span>
-    <button data-step="2" class="step" title="The co-driver's calls, from the stage's line as fetched, edited on the map (Ctrl+2)"><span class="n">2</span>Pacenotes</button>
+    <button data-step="2" class="step" title="Per stage: the road's surfaces and its look in the game, and the guardrails, ditches and walls the build adds beside it (Ctrl+2)"><span class="n">2</span>Terrain</button>
     <span class="link"></span>
-    <button data-step="3" class="step" title="Menu images, descriptions and credits (Ctrl+3)"><span class="n">3</span>Menu</button>
+    <button data-step="3" class="step" title="The co-driver's calls, from the stage's line as fetched, edited on the map (Ctrl+3)"><span class="n">3</span>Pacenotes</button>
     <span class="link"></span>
-    <button data-step="4" class="step" title="Per stage: the road's surfaces and its look in the game, and the guardrails, ditches and walls the build adds beside it (Ctrl+4)"><span class="n">4</span>Terrain</button>
+    <button data-step="4" class="step" title="Menu images, descriptions and credits (Ctrl+4)"><span class="n">4</span>Menu</button>
     <span class="link"></span>
     <button data-step="5" class="step" title="The Stage IR of each stage, with its calls and menu: what the builder makes the mod from (Ctrl+5)"><span class="n">5</span>Build</button>
     <span class="link"></span>
@@ -47,9 +47,9 @@
     <button id="pin-edit-top" title="Refine the stage's line (L): drag a vertex, drag a faint middle point to add one, right-click to delete. The line is the road: Save keeps it, Update builds the stage from it.">Draw the line</button>
     <label class="row tight" title="Run every step again, even those that are up to date"><input type="checkbox" id="build-force"> Rebuild all steps</label>
   </div>
-  <div class="toolbar" data-step="2" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls (the first time, it builds the Stage IR). Changes are kept in a temporary file until Save (Ctrl+S, with the rest of the project; over the version in use) or Save as… under a name (&lt;stage&gt;.pacenotes.&lt;name&gt;.json beside the stage file); Build puts the saved ones in the Stage IR. Ctrl+Z undoes.</span></div>
-  <div class="toolbar" data-step="3" hidden><span class="muted">Menu: coming later</span></div>
-  <div class="toolbar" data-step="4" hidden><span class="muted">Terrain: the road's surfaces and look, and the guardrails, ditches and walls beside it. Generate places them by the rules; then drag an end to move one, Add one, right-click to remove; Ctrl+Z undoes.</span></div>
+  <div class="toolbar" data-step="3" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls (the first time, it builds the Stage IR). Changes are kept in a temporary file until Save (Ctrl+S, with the rest of the project; over the version in use) or Save as… under a name (&lt;stage&gt;.pacenotes.&lt;name&gt;.json beside the stage file); Build puts the saved ones in the Stage IR. Ctrl+Z undoes.</span></div>
+  <div class="toolbar" data-step="4" hidden><span class="muted">Menu: coming later</span></div>
+  <div class="toolbar" data-step="2" hidden><span class="muted">Terrain: the road's surfaces and look, and the guardrails, ditches and walls beside it. Generate places them by the rules; then drag an end to move one, Add one, right-click to remove; Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="6" hidden>
     <button id="install-stage" class="primary" title="Build the selected stage's ACR mod from its Stage IR with the bundled builder and install it in the game (with the other stages installed from this app). The game must be closed" disabled>Install stage</button>
     <button id="install-all" title="Build and install every stage of the project that has a Stage IR and is not installed, or is out of date" disabled>Install all</button>
@@ -140,9 +140,8 @@
           <button id="terrain-surf-detect" title="Work out the stretches from OSM's surface tags along the route (paved / unpaved), as surface placemarks: a suggestion to check on the aerial imagery and change here">Detect</button>
           <button id="terrain-surf-add" title="Add a surface change: then click on the road where the new surface starts">Add a change</button>
         </div>
-        <p class="muted small">Drag a change along the road to move it, right-click it to remove it, pick each stretch's surface in the list. They are the route's surface placemarks (also in 1 · Route): Save keeps them, Build (5) writes them into the stage file.</p>
-        <h4 class="terrain-sub">Road look</h4>
-        <div id="terrain-roads"></div>
+        <p class="muted small">Drag a change along the road to move it, right-click it to remove it. Pick each stretch's surface (how it drives: grip, sound) and its look (which of the game's stages its road is drawn like) in the list. They are the route's surface placemarks (also in 1 · Route): Save keeps them, Build (5) writes them into the stage file.</p>
+        <h4 class="terrain-sub">Road markings</h4>
         <div id="terrain-paint" class="row tight" title="White lines painted on the tarmac (TarmacSmooth) stretches: along both edges, and a centre line where the road is 5 m wide or more, dashed, solid through tight bends ([road_lines] in the stage file for the rest)">
           <label><input type="checkbox" data-kind="road_lines"> Painted lines</label>
         </div>
@@ -306,8 +305,8 @@
   <div id="map-wrap">
     <div id="map"></div>
     <div id="step-pane" hidden>
-      <div class="step-card" data-step="3" hidden>
-        <h2>3 · Menu</h2>
+      <div class="step-card" data-step="4" hidden>
+        <h2>4 · Menu</h2>
         <p>What the game's menus show: the location's logo and tile, each stage's artwork, descriptions and the
         credits.</p>
         <p class="muted">Coming later.</p>
@@ -358,6 +357,10 @@
     <div id="terrain-views" hidden title="What the map shows under the roadside (Terrain)">
       <button data-tview="" class="on" title="The map (the background picked in the layers box) with the guardrails, ditches and walls beside the road">Map</button>
       <button data-tview="terrain" title="The LiDAR terrain along the route, shaded: cuts, banks and drops show, also under trees: where guardrails, ditches and walls belong">Terrain</button>
+      <button data-tview="canopy" title="Vegetation along the route: the LiDAR canopy height (trees and shrubs above the ground), green by height: where the scenery's trees come from">Canopy</button>
+      <button data-tview="ir" title="The Stage IR the last build made, on the map: road edges, gates, timing. Build (5) again to see a change">Stage IR</button>
+      <button data-tview="surface" title="The road surface found from the point cloud: to check the surface stretches against">Surface</button>
+      <button data-tview="pointcloud" title="The point cloud's ground intensity: asphalt dark, gravel and grass light: to check the surface stretches against">Point cloud</button>
       <button data-tview="3d" title="The last build in 3D: the ground as built, ditches included (guardrails and walls are not drawn in 3D yet). Build (5) again to see a change">3D</button>
     </div>
     <div id="view-note" hidden></div>

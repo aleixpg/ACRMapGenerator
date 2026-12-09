@@ -9,7 +9,7 @@ import traceback
 from pathlib import Path
 
 from ..core.stage import load_stage, stage_exists, stage_path
-from ..core.surfaces import SURFACES
+from ..core.surfaces import ROAD_AUTO, ROAD_LOOKS, SURFACES, looks_for
 from ..session import Session
 
 PROJECT_FILES = ("ACR Map Generator projects (*.acrmg)",)
@@ -105,8 +105,13 @@ class Api:
     def info(self) -> dict:
         return {
             "surfaces": [
-                {"name": s.name, "category": s.category, "color": gui_color(s.name)} for s in SURFACES.values()
+                # looks: the looks a stretch of it can take (core/surfaces.py looks_for), [] for none
+                {"name": s.name, "category": s.category, "color": gui_color(s.name), "looks": looks_for(s.name)}
+                for s in SURFACES.values()
             ],
+            # the looks: {look: {kind: (builder style, what it looks like)}}, and each kind's own (no look chosen)
+            "road_looks": ROAD_LOOKS,
+            "road_auto": ROAD_AUTO,
             "gravels": [n for n in SURFACES if n.startswith("Gravel")],
             "initial_file": self._initial,
             "app": _app_info(),

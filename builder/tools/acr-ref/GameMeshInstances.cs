@@ -86,19 +86,23 @@ internal sealed class GameMeshInstances
     /// Takes an instance by reference, or says why not (the caller then copies it into the visuals mesh as before).
     public bool TryAdd(string mesh, string? material, string template, string id, double[] m, out string why)
     {
-        why = "";
-        if (Det(m) <= 0) why = "mirrored (determinant <= 0)";
-        else
-        {
-            var (inst, iwhy) = Instanced(mesh, material);
-            if (!inst && Trs(m) is not { } trs) why = $"no instancing ({iwhy}) and a zero scale";
-            else if (!inst && TrsError(m, Trs(m)!.Value, Info(mesh)) > 0.5) why = $"no instancing ({iwhy}) and the transform is not location / rotation / scale (shear)";
-        }
+        why = Refusal(mesh, material, m);
         if (why.Length > 0) { _refused[why] = _refused.GetValueOrDefault(why) + 1; return false; }
         var key = (mesh, material ?? "");
         if (!_groups.TryGetValue(key, out var list)) _groups[key] = list = new();
         list.Add(new Instance(template, id, m));
         return true;
+    }
+
+    /// Why the instance cannot be placed by reference ("" if it can), without placing it: TryAdd's checks, so a caller
+    /// can check several instances before placing any (the start and finish gantries, Visuals.GameGates.cs).
+    public string Refusal(string mesh, string? material, double[] m)
+    {
+        if (Det(m) <= 0) return "mirrored (determinant <= 0)";
+        var (inst, iwhy) = Instanced(mesh, material);
+        if (!inst && Trs(m) is null) return $"no instancing ({iwhy}) and a zero scale";
+        if (!inst && TrsError(m, Trs(m)!.Value, Info(mesh)) > 0.5) return $"no instancing ({iwhy}) and the transform is not location / rotation / scale (shear)";
+        return "";
     }
 
     public MeshInfo Info(string path)

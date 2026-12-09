@@ -1013,6 +1013,10 @@ def _metres(stage, cl: np.ndarray, s: np.ndarray) -> list[tuple[float, float, fl
     ends = np.array([p for r in runs for p in (r.start, r.end)], dtype=float)
     x, y = t.transform(ends[:, 0], ends[:, 1])
     m, d = project(np.column_stack([x, y]), cl[:, :2], s)
+    # each end on its nearest sample: an end written with 7 decimals comes back a little off the sample it was placed
+    # at, and one just short of it would leave that sample out of the run
+    j = np.clip(np.searchsorted(s, m), 1, len(s) - 1)
+    m = np.where(m - s[j - 1] < s[j] - m, s[j - 1], s[j])
     return [
         (float(min(m[2 * i], m[2 * i + 1])), float(max(m[2 * i], m[2 * i + 1])), float(max(d[2 * i], d[2 * i + 1])))
         for i in range(len(runs))
@@ -1047,14 +1051,18 @@ def generate_runs(stage) -> list[dict]:
     """The runs the rules place for the stage now (the kinds turned on in its [roadside]), as stage-file runs
     {kind, side, start: [lon, lat], end: [lon, lat]}: the ends on the centre line."""
     from ..core.raster import load_terrain
+    from ..core.stage import ROADSIDE_TOGGLES
     from ..process.junctions import side_road_lines
 
+    cfg = stage.config.roadside.model_copy(update={"runs": None})
+    # the kinds as the app shows them: none while [roadside] is missing or off (its kinds' own defaults are on)
+    if not cfg.enabled or not any(getattr(cfg, k) for k in ROADSIDE_TOGGLES):
+        raise ValueError(f"{stage.name}: no roadside kind is turned on: tick the kinds to place first (Terrain)")
     c = centreline_inputs(stage)
     if c is None:
         raise ValueError(f"{stage.name}: no centre line yet: Fetch the stage first (Route)")
     from .stage_ir import _rock_at
 
-    cfg = stage.config.roadside.model_copy(update={"runs": None})
     plan = plan_roadside(
         load_terrain(stage.area),
         c["cl"],

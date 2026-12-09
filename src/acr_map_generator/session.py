@@ -187,7 +187,8 @@ class Session:
             "length_km": round(length / 1000, 2),
             "trace": [[round(lon, 7), round(lat, 7)] for lon, lat in coords],
             "marks": [
-                {"name": m.name, "timing": m.timing, "surface": m.surface, "lon": m.lon, "lat": m.lat} for m in marks
+                {"name": m.name, "timing": m.timing, "surface": m.surface, "look": m.look, "lon": m.lon, "lat": m.lat}
+                for m in marks
             ],
             "edited": st.label in self.edited,
             "name": self._names.get(st.label, st.label),
@@ -881,6 +882,7 @@ class Session:
                     "name": p.mark.name,
                     "timing": p.mark.timing,
                     "surface": p.mark.surface,
+                    "look": p.mark.look,
                     "km": round(p.s / 1000, 3),
                     "off_m": round(p.off, 1),
                     "lon": round(p.lon, 7),
@@ -922,26 +924,31 @@ class Session:
         (advanced: {table: {key: value}}, stage_mod.ADVANCED),
         as its stage file has them (stage_mod.read_look) or as chosen before it had one; `file`: it has one;
         `surfaces`: its road's ACR categories as far as the stage file tells ([] without one); `placed`: how many of
-        each kind the stage file places ([roadside] runs: {kind: n}), None when the build places them by the rules."""
+        each kind the stage file places ([roadside] runs: {kind: n}), None when the build places them by the rules;
+        `error`: why its stage file does not read (the defaults shown), else None."""
         out = {}
         for st in self.stages:
             row = dict(stage_mod.LOOK_DEFAULTS)
             has = stage_exists(st.stage_id)
             surfaces: list[str] = []
             placed = None
+            error = None
             if has:
                 f = stage_file_for(st.stage_id)
-                text = f.read_text(encoding="utf-8")
-                row |= stage_mod.read_look(text)
-                surfaces = self._categories(text, f)
-                placed = self._placed(text, f)
+                try:  # one stage file that does not read leaves the others shown (it shows why)
+                    text = f.read_text(encoding="utf-8")
+                    row |= stage_mod.read_look(text)
+                    surfaces = self._categories(text, f)
+                    placed = self._placed(text, f)
+                except (OSError, ValueError, StageError) as e:  # tomllib's error is a ValueError
+                    error = f"{f.name}: {e}"
             with self._lock:
                 kept = dict(self._looks.get(st.label, {}))
             adv = kept.pop("advanced", None)  # only the ones changed: over the defaults
             row |= kept
             if adv:
                 row["advanced"] = {t: row["advanced"][t] | adv.get(t, {}) for t in stage_mod.ADVANCED}
-            out[st.label] = row | {"file": has, "surfaces": surfaces, "placed": placed}
+            out[st.label] = row | {"file": has, "surfaces": surfaces, "placed": placed, "error": error}
         return out
 
     @staticmethod
@@ -1377,10 +1384,12 @@ def _surface_json(sp: SurfacePlan) -> dict:
     return {
         "source": sp.source,
         "start": sp.start,
+        "start_look": sp.start_look,
         "start_note": sp.start_note,
         "changes": [
             {
                 "surface": c["surface"],
+                "look": c.get("look"),
                 "km": round(float(np.round(c["s"], 1)) / 1000, 3),
                 "lon": round(c["lon"], 7),
                 "lat": round(c["lat"], 7),

@@ -97,3 +97,46 @@ def code_materials() -> dict[str, str]:
     out.update({code: pm for code, pm in OTHER_MESH_MATERIALS.values()})
     out.setdefault("ROK+", "PM_SurfaceRock")
     return out
+
+
+# The road's looks: the game stage whose road a stretch is drawn with, per surface kind (the ACR menu category: Tarmac,
+# Gravel, Snow): the builder's style ([textured.<style>] in builder/config/visuals.toml) and what it looks like. Each
+# surface stretch of a road surface (LOOK_SURFACES) picks one, as a word of its placemark's name ("GravelHard wales")
+# and in the stage file ([route] look, [[route.surfaces]] look); none: its kind's own (ROAD_AUTO). The physics stays the
+# surface's: a stretch can look like one stage and drive like another.
+ROAD_LOOKS: dict[str, dict[str, tuple[str, str]]] = {
+    "montecarlo": {"Tarmac": ("tarmac_montecarlo", "Monte Carlo: grey, worn, cracks and tyre marks")},
+    "alsace": {"Tarmac": ("tarmac_alsace", "Alsace: light grey, smooth")},
+    "alsace_dark": {"Tarmac": ("tarmac_alsace_dark", "Alsace dark: newer, cracks and tyre marks")},
+    "greece": {
+        "Tarmac": ("tarmac_greece", "Greece (Elatia): warm grey, rough, patches"),
+        "Gravel": ("gravel_fine", "Greece (Loutraki): light, loose gravel"),
+    },
+    "wales": {"Gravel": ("gravel_hard", "Wales (Hafren): dark, wet gravel")},
+    "elatia": {"Gravel": ("gravel_elatia", "Elatia: light, dry gravel")},
+    "vargasen": {"Snow": ("snow_vargasen", "Sweden (Vargåsen): packed snow and ice")},
+}
+ROAD_AUTO = {  # the builder's own road per surface kind (no look chosen)
+    "Tarmac": "Monte Carlo",
+    "Gravel": "Wales, or Greece (Loutraki) for a stage that is mostly GravelFine",
+    "Snow": "Wales' gravel",
+}
+CATEGORIES: tuple[str, ...] = ("Tarmac", "Gravel", "Snow")
+# the surfaces a road is made of, which take a look; the others (Concrete, Cobblestones, Rock, Sand, grass, deep snow,
+# ice: short stretches) are drawn with their kind's look around them
+LOOK_SURFACES: tuple[str, ...] = ("TarmacSmooth", "GravelHard", "GravelFine", "SnowSweden")
+
+
+def looks_for(surface: str) -> list[str]:
+    """The looks a stretch of this surface can take (ROAD_LOOKS of its kind); [] for one that takes none."""
+    if surface not in LOOK_SURFACES:
+        return []
+    kind = SURFACES[surface].category
+    return [k for k, by in ROAD_LOOKS.items() if kind in by]
+
+
+def look_style(surface: str, look: str | None) -> str | None:
+    """The builder's style for a stretch (its look's, for its surface's kind), None: its kind's own."""
+    if not look or look not in looks_for(surface):
+        return None
+    return ROAD_LOOKS[look][SURFACES[surface].category][0]

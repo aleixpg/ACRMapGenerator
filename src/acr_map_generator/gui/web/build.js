@@ -107,7 +107,7 @@ build.select = async function (o, keepView = false) {
   await loadBuilt(o, !keepView);
 };
 
-// what the build puts beside the road (Terrain, step 4): the kinds turned on, placed there or by the rules, the road's
+// what the build puts beside the road (Terrain, step 2): the kinds turned on, placed there or by the rules, the road's
 // material; a link to change them
 async function renderRoadside(o) {
   const box = $("build-roadside");
@@ -132,7 +132,7 @@ async function renderRoadside(o) {
   const kinds = r.surfaces.length ? r.surfaces : Object.keys(r.road_look || {});
   const lookOf = (k) => (r.road_look && r.road_look[k] ? (res.road_looks[r.road_look[k]] || {})[k] : null);
   const look = kinds.length ? kinds.map((k) => `${kinds.length > 1 ? `${k}: ` : ""}${lookOf(k) ? lookOf(k)[1].split(":")[0] : "the builder's default"}`).join(" · ") : "the builder's default";
-  const go = el("button", { textContent: "See or change them in Terrain", title: "Terrain (Ctrl+4): the road's surfaces and look, and the guardrails, ditches and walls on the map" });
+  const go = el("button", { textContent: "See or change them in Terrain", title: "Terrain (Ctrl+2): the road's surfaces and look, and the guardrails, ditches and walls on the map" });
   go.onclick = () => setStep(STEP.terrain);
   box.replaceChildren(el("div", { textContent: text }), el("div", { className: "muted", textContent: `Road: ${look}` }), go);
 }

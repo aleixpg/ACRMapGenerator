@@ -60,6 +60,11 @@ uv run python scripts/check_repo_content.py  # no game data, generated data or b
 CI runs the same checks on every push and pull request. User-visible changes go into `CHANGELOG.md`
 under `[Unreleased]`.
 
+Start each pull request from `main`, one feature per pull request, so it can be reviewed and merged on its own. If
+it can only work on top of another open pull request, say so at the top and keep it to its own commits; once that
+one is merged, rebase on `main`. Changes to `builder/` go in commits of their own (docs/architecture.md, Changing
+the builder).
+
 For a stage contribution, run `uv run acr-map-generator validate <id>` and `build <id>`. In the pull request,
 say how you checked the result, e.g. with the Blender viewer or in game.
 

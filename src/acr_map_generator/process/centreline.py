@@ -1,7 +1,9 @@
-"""Centre line: the stage's line (its route file, as drawn and refined in the app) as it is; its heights, width and
-crossfall from the LiDAR terrain.
+"""Centre line: the stage's line (its route file, as drawn and refined in the app) through every vertex as drawn; its
+heights, width and crossfall from the LiDAR terrain.
 
-The line is resampled every STEP metres; it is not moved or smoothed. The road edges are measured from it in the DTM.
+The line (the route step's: a smooth curve through the drawn vertices, core/curve.py) is resampled every STEP metres; it
+is not moved. The road edges are measured from it in the DTM and the imagery, then kept consistent along the road: the
+road's width and where its middle lies from the line change slowly, and both edges move together (_consistent).
 
 The terrain search for the road bed is kept beside it as a suggestion (shown in the app), never applied by itself: at
 every STEP metres a cross-section of the DTM is taken perpendicular to the line (±HALF metres), each candidate centre
@@ -75,6 +77,15 @@ WIDTH_PCT = 25  # percentile: a road is only as wide as its narrow spots (a medi
 WIDTH_SIGMA = 4.0  # m smoothing after the percentile filter
 # Tuned on SS8 against "road edge more than 20 cm off the DTM": fixed 6 m = 22% of samples, median
 # filter = 27%, this = ~2%.
+# A consistent road (_consistent): each side measured on its own let the edges move apart (one in, the other out: an S
+# in a straight road) and the width change by over 1 m in 10 m on 10-15 % of Perafort SS1-SS4, mostly where an edge
+# switched between the imagery and the terrain (9-19 times per km, up to 2.4 m at once). The width and the middle are
+# kept apart instead: the width is the median of WIDTH_LONG m and narrows or widens by at most WIDTH_SLOPE m per m
+# (keeping the narrow spots), the middle is smoothed over CENTRE_SIGMA m; an edge moves from the image's to the
+# terrain's over IMG_WINDOW m.
+WIDTH_LONG = 61.0  # m along the road: the median of the width
+WIDTH_SLOPE = 0.025  # m of width per m along the road (0.5 m in 20 m)
+CENTRE_SIGMA = 15.0  # m: smoothing of the road's middle (from the line)
 
 
 def _bridge_profile(s: np.ndarray, z: np.ndarray) -> tuple[np.ndarray, list[dict]]:
@@ -250,21 +261,61 @@ def _road_edges(dtm: Raster, xy: np.ndarray, structures: list[dict], s: np.ndarr
     return out[0], out[1]
 
 
-def _with_image(dtm_side: np.ndarray, img_side: np.ndarray, contrast: np.ndarray, covered: np.ndarray):
-    """One side's edge: the image's where it shows on most of IMG_WINDOW m around and the road is open, else the
-    DTM's. Returns (m from the line, from the image or not)."""
-    from scipy.ndimage import median_filter, uniform_filter1d
+def _nan_median(a: np.ndarray, size: int) -> np.ndarray:
+    """Running median of a over size samples (odd), NaN ignored (NaN where the window has no value)."""
+    import warnings
+
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    r = size // 2
+    win = sliding_window_view(np.pad(a, r, mode="edge"), size)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN windows
+        return np.nanmedian(win, axis=1)
+
+
+def _with_image(dtm_side: np.ndarray, img_side: np.ndarray, contrast: np.ndarray, hidden: np.ndarray):
+    """One side's edge: the image's where it shows on most of IMG_WINDOW m around and is not hidden (trees, a bridge,
+    a shadow's edge), else the DTM's, moving from one to the other over IMG_WINDOW m. The image's edge is the median of
+    those that show. Returns (m from the line, from the image or not)."""
+    from scipy.ndimage import uniform_filter1d
 
     size = int(IMG_WINDOW / STEP) | 1
     mean = uniform_filter1d(img_side, size, mode="nearest")
     sd = np.sqrt(np.maximum(uniform_filter1d(img_side**2, size, mode="nearest") - mean**2, 0))
     c = np.nan_to_num(contrast)
     ok = (c >= IMG_CONTRAST) | ((c >= IMG_CONTRAST_STEADY) & (sd <= IMG_STEADY_SD))
-    ok &= ~covered
+    ok &= ~hidden
     use = uniform_filter1d(ok.astype(float), size, mode="nearest") >= 0.5
-    img = median_filter(img_side, size=size, mode="nearest")
-    w = _smooth(np.where(use, img, dtm_side), WIDTH_SIGMA / STEP)
-    return np.clip(w, IMG_HALF_MIN, HALF_MAX), use
+    img = _nan_median(np.where(ok, img_side, np.nan), size)
+    use &= np.isfinite(img)
+    share = uniform_filter1d(use.astype(float), size, mode="nearest")  # 0..1: a ramp where the source changes
+    w = share * np.nan_to_num(img) + (1 - share) * dtm_side
+    return np.clip(_smooth(w, WIDTH_SIGMA / STEP), IMG_HALF_MIN, HALF_MAX), use
+
+
+def _lipschitz_floor(w: np.ndarray, s: np.ndarray, slope: float) -> np.ndarray:
+    """The highest curve under w that changes by at most slope per m along s: w where it is narrowest, and from there a
+    ramp up to the rest. min over j of w_j + slope |s_i - s_j|, the j behind and the j ahead each a running minimum."""
+    behind = np.minimum.accumulate(w - slope * s) + slope * s
+    ahead = np.minimum.accumulate((w + slope * s)[::-1])[::-1] - slope * s
+    return np.minimum(behind, ahead)
+
+
+def _consistent(left: np.ndarray, right: np.ndarray, s: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The edges as a road of slowly changing width around a slowly moving middle (see WIDTH_LONG): (left, right)."""
+    from scipy.ndimage import median_filter
+
+    step = float(np.median(np.diff(s))) if len(s) > 1 else STEP
+    width = np.maximum(left + right, MIN_WIDTH)
+    width = median_filter(width, size=int(WIDTH_LONG / step) | 1, mode="nearest")
+    width = _smooth(_lipschitz_floor(width, s, WIDTH_SLOPE), WIDTH_SIGMA / step)
+    half = width / 2
+    mid = _smooth((left - right) / 2, CENTRE_SIGMA / step)  # the road's middle, m left of the line
+    lo = np.maximum(half - IMG_HALF_MIN, 0)  # each edge at least IMG_HALF_MIN from the line, at most HALF_MAX
+    hi = np.maximum(HALF_MAX - half, 0)
+    mid = np.clip(mid, -np.minimum(lo, hi), np.minimum(lo, hi))
+    return half + mid, half - mid
 
 
 def edges(props: dict, n: int, default: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
@@ -276,11 +327,15 @@ def edges(props: dict, n: int, default: float = 3.0) -> tuple[np.ndarray, np.nda
     return left, right
 
 
-def stage_edges(stage: Stage, feat: dict, default: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
+def stage_edges(stage: Stage, feat: dict) -> tuple[np.ndarray, np.ndarray]:
     """The road's edges the exports use: as measured (edges), with the sides drawn by hand in the stage's route file
-    in their place where they cross the line's cross-sections (core/road_edges.py). feat: the centreline feature."""
+    in their place where they cross the line's cross-sections (core/road_edges.py). feat: the centreline feature. A
+    centreline without them gives half the stage's [export.package] road_width to both sides (6 m without one), the
+    same for every caller (the build, the package, Terrain's Generate)."""
     from ..core.road_edges import drawn_offsets, read_edges
 
+    pkg = stage.config.export.package
+    default = (pkg.road_width if pkg else 6.0) / 2
     xy = np.array(feat["geometry"]["coordinates"], dtype=float)[:, :2]
     left, right = (a.copy() for a in edges(feat["properties"], len(xy), default))
     drawn = read_edges(stage.path)
@@ -340,15 +395,17 @@ def extract_centreline(stage: Stage) -> Path:
     _, pre_structures = _bridge_profile(s0, dtm.sample(xy[:, 0], xy[:, 1]))
     left_m, right_m = _road_edges(dtm, xy, pre_structures, s0)  # each side as the DTM shows it
     img_l = img_r = np.zeros(len(xy), dtype=bool)
-    seen_img = image_edges(area, xy, _normals(xy))
+    # the imagery's edges unless the stage turns them off ([route] edges_from_imagery): its quality differs by region
+    seen_img = image_edges(area, xy, _normals(xy)) if stage.config.route.edges_from_imagery else None
     if seen_img is not None:
         hidden = covered.copy()  # under trees the image shows the trees
         for b in pre_structures:  # on a bridge it shows the deck and what is under it: the DTM's edge is kept
             hidden |= (s0 >= b["from_m"]) & (s0 <= b["to_m"])
-        left_m, img_l = _with_image(left_m, seen_img.left, seen_img.left_contrast, hidden)
-        right_m, img_r = _with_image(right_m, seen_img.right, seen_img.right_contrast, hidden)
-    short = np.maximum(MIN_WIDTH - (left_m + right_m), 0) / 2
-    left_m, right_m = left_m + short, right_m + short
+        shadows = (seen_img.left_shadow.mean() + seen_img.right_shadow.mean()) / 2
+        print(f"  {shadows:.0%} of the image's edges are a shadow's: the terrain's kept there")
+        left_m, img_l = _with_image(left_m, seen_img.left, seen_img.left_contrast, hidden | seen_img.left_shadow)
+        right_m, img_r = _with_image(right_m, seen_img.right, seen_img.right_contrast, hidden | seen_img.right_shadow)
+    left_m, right_m = _consistent(left_m, right_m, s0)
     src_l, src_r = img_l.astype(int), img_r.astype(int)  # where each edge comes from: 0 DTM, 1 imagery
     half_width = (left_m + right_m) / 2
     from_image = ((src_l == 1).mean() + (src_r == 1).mean()) / 2

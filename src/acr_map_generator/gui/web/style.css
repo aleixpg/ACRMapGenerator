@@ -642,7 +642,10 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #terrain-surf-list li { display: flex; gap: 6px; padding: 2px 4px; border-radius: 3px; align-items: center; cursor: pointer; }
 #terrain-surf-list li:hover { background: var(--sel); }
 #terrain-surf-list li .km { flex: none; white-space: nowrap; font-size: 11px; }
-#terrain-surf-list li select { flex: 1 1 auto; min-width: 7.5em; font: inherit; font-size: 12px; }
+#terrain-surf-list li select { flex: 1 1 0; min-width: 0; font: inherit; font-size: 12px; }
+#terrain-surf-list li.head { cursor: default; color: var(--muted, #999); font-size: 11px; padding-bottom: 0; }
+#terrain-surf-list li.head:hover { background: none; }
+#terrain-surf-list li.head .col { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #terrain-surf-list .swatch { width: 14px; height: 8px; border-radius: 2px; flex: none; }
 #terrain-surf-list button.icon { padding: 0 6px; line-height: 1.2; }
 #terrain-roads .field { margin: 2px 0; }

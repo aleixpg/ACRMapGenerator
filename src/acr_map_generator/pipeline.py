@@ -341,7 +341,7 @@ STEPS: list[Step] = [
         lambda st: {"line": [[round(c, 7) for c in p] for p in st.line], "length_km": st.config.route.length_km},
         _route,
         _layer("route"),
-        code=("process/route.py",),
+        code=("process/route.py", "core/curve.py"),
         doc="the stage's line (its route file): the road's centre line",
     ),
     Step(
@@ -430,7 +430,7 @@ STEPS: list[Step] = [
     Step(
         "centreline",
         ("terrain", "route", "corridor", "canopy", "pointcloud", "imagery"),
-        lambda st: {},
+        lambda st: {"edges_from_imagery": st.config.route.edges_from_imagery},
         _centreline,
         _layer("centreline"),
         code=("process/centreline.py", "process/road_image.py", "core/raster.py"),
@@ -486,6 +486,7 @@ STEPS: list[Step] = [
             "stage_ir": st.config.export.stage_ir.model_dump(),
             "menu_images": _menu_fingerprint(st),
             "roadside": st.config.roadside.model_dump(),
+            "road_lines": st.config.road_lines.model_dump(),
             "scenery": st.config.scenery.model_dump(),
             # the builder places the game's meshes by reference: the scenery's caps (export/scenery.caps)
             "game_mesh_by_reference": _by_reference(),
@@ -497,7 +498,10 @@ STEPS: list[Step] = [
             "export/pacenotes.py",
             "process/surface.py",
             "export/roadside.py",
+            "export/road_lines.py",
             "export/scenery.py",
+            "process/scenery.py",
+            "process/junctions.py",
             "export/game_assets.py",
             "export/terrain_mesh.py",
             "export/gltf.py",

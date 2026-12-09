@@ -29,6 +29,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- A road look per stretch (fork extension, IR stages): a Stage IR whose `surface_segments` carry a `style` has each
+  stretch's road drawn in it (`RoadLooks.cs`: each road triangle takes the stretch its centroid projects to on the
+  centre line), mixed in round patches where it changes as between kinds. `--visuals-road-styles` (`VisualStyles`)
+  is then for the stretches without one; an IR without styles is drawn by kind as before.
 - Visuals (fork extension): a ground code with a lining (`ground_look_<code>`) is drawn with it also when it is one
   of the road's codes (a painted centre line lies under the route's centre line, which makes it one); before, the
   road came first. Which section a collision code goes to is now `GroundLooks.Target`, one call in `Visuals.cs`.
@@ -53,6 +57,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Game meshes by reference and the game's gantry (fork extension) are for IR stages only (`Ir.FromProducer`): a DR2
+  stage (`mods/stage/build.ps1`) keeps its copies and its posts and banner whatever `config/visuals.toml` says. The
+  export's 2 GiB check (`CheckExportRoom`) runs for IR stages only too.
+- The start and finish gantries are placed both or neither (`GameMeshInstances.Refusal` checks both first): one
+  refused no longer leaves its gate with the gantry and the posts.
+- A game mesh read at a LOD above 0 (`acr_render.lod`) is placed by reference only if its LOD0, which the game draws,
+  is clear of the road corridor; else it is copied at the LOD it passed at (`objects.by_reference.copied_lod0_on_road`).
+- The vista's exclusion takes the road-look sections (`road:<style>`) too.
+- `-Verify`: a mixed stage's `SurfaceTypes` may be the template's when the registry left the split out (its encoding
+  check, `MenuSurfaces.SelfCheck`).
 - The visuals mesh is measured before it is written (`ProcMesh.SectionBytes`; fork extension): when it would not fit
   in the gameplay cell, whose exports are written together under 2 GiB, `stage-build` stops with a message naming
   the largest sections instead of running out of memory while writing. `stage-selftest` checks the count against

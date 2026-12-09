@@ -88,10 +88,18 @@ function renderInstallReqs(reqs) {
   );
 }
 
-// The road's look a stage is built with (install.road_style): the look of its surface kind (its menu surface, the
-// longest), chosen among the game's own stages' for that kind (core.stage.ROAD_LOOKS), kept in its stage file's
-// [install] road_look per kind: the same values as 4 · Terrain's Road look (which has every kind the stage has)
+// The looks a stage's road is drawn with (install.looks_used): each surface stretch has its own, chosen in 2 · Terrain
+// (or on its placemark in 1 · Route); shown here, most of the road first. A Stage IR from before the looks per stretch:
+// the look of its surface kind, chosen here as before ([install] road_look)
 function roadLookPick(o, s) {
+  if (s.looks && s.looks.length) {
+    const short = (text) => text.split(":")[0];
+    const all = s.looks.map((x) => `${x.text} (${x.km.toFixed(1)} km)`).join("\n");
+    return el("span", {
+      textContent: s.looks.map((x) => short(x.text)).join(", "),
+      title: `The road's looks, per surface stretch:\n${all}\nChanged per stretch in 2 · Terrain (Build again to apply)`,
+    });
+  }
   const looks = (inst.states && inst.states.road_looks) || {};
   const ofSurface = Object.entries(looks).filter(([, by]) => by[s.surface]);
   if (!ofSurface.length) return el("span", { className: "muted", textContent: s.surface ? "—" : "" });
@@ -100,7 +108,7 @@ function roadLookPick(o, s) {
   const auto = s.road_look === "auto" && styled ? short(styled[1][s.surface][1]) : ((inst.states.road_auto || {})[s.surface] || "the builder's").split(",")[0];
   const pick = el(
     "select",
-    { title: `The ${s.surface.toLowerCase()} road's look in the game: one of the game's own ${s.surface.toLowerCase()} stages' (also 4 · Terrain's Road look, with the stage's other surfaces). Auto: the builder's own (${(inst.states.road_auto || {})[s.surface] || ""})` },
+    { title: `The ${s.surface.toLowerCase()} road's look in the game: one of the game's own ${s.surface.toLowerCase()} stages' (also 2 · Terrain's Road look, with the stage's other surfaces). Auto: the builder's own (${(inst.states.road_auto || {})[s.surface] || ""})` },
     el("option", { value: "auto", textContent: `Auto (${auto})` }),
     ...ofSurface.map(([value, by]) => el("option", { value, textContent: short(by[s.surface][1]), title: by[s.surface][1] }))
   );

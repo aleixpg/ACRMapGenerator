@@ -28,7 +28,7 @@ from ..core import manifest
 from ..core.placement import TimingPlan, place_timing
 from ..core.raster import load_terrain
 from ..core.stage import Stage, ir_dir
-from ..core.surfaces import SURFACES, code_materials, mesh_codes
+from ..core.surfaces import SURFACES, code_materials, look_style, mesh_codes
 from . import menu_images
 from .gltf import write_glb
 from .ground_bake import write_ground_bake
@@ -148,7 +148,6 @@ def export_stage_ir(
     irc = stage.config.export.stage_ir
     if irc is None:
         raise ValueError(f"{stage.name}: no [export.stage_ir] section")
-    pkg = stage.config.export.package
     surfaces = {**DEFAULT_SURFACES, **irc.surfaces}
 
     cl_path = manifest.layer_path(area, "centreline")
@@ -160,7 +159,7 @@ def export_stage_ir(
     n = len(cl)
     from ..process.centreline import stage_edges
 
-    hl, hr = stage_edges(stage, feat, (pkg.road_width if pkg else 6.0) / 2)  # as measured, or drawn by hand
+    hl, hr = stage_edges(stage, feat)  # as measured, or drawn by hand
     hw = (hl + hr) / 2  # the road's width / 2, for the start's checks
     cf = np.array(props.get("crossfall", np.zeros(n)))
     zcorr = np.array(props.get("z_correction_m", np.zeros(n)))
@@ -570,6 +569,10 @@ def export_stage_ir(
                 "from": round(r["from_m"] - s0, 1),
                 "to": round(r["to_m"] - s0, 1),
                 "surface": r["surface"],  # ACR physical material name (PM_Surface<surface>)
+                # how the stretch looks: its look (core/surfaces.py ROAD_LOOKS) and the builder's style for it
+                # ([textured.<style>] in its visuals.toml); None: its kind's own
+                "look": r.get("look"),
+                "style": look_style(r["surface"], r.get("look")),
                 "code": surfaces[SURFACES[r["surface"]].mesh_material],
                 "from_start_m": round(max(r["from_m"], start) - start, 1),
                 "to_start_m": round(min(r["to_m"], finish) - start, 1),
