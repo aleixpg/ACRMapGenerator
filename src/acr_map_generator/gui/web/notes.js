@@ -371,8 +371,9 @@ notes.draw = function () {
     if (measure.on) return measure.add(e.latlng); // measuring (D): a point, not a call
     notes.addPopup(notes.snap(e.latlng));
   });
-  for (const [p, t] of [[v.start, "S"], [v.finish, "F"]]) {
-    L.marker(ll(p), { icon: L.divIcon({ className: "note-tf", html: t, iconSize: [18, 18] }), interactive: false }).addTo(notes.layer);
+  // start, finish and stop as Route shows them (its placemarks' badges)
+  for (const [p, timing] of [[v.start, "start"], [v.finish, "finish"], [v.stop, "stop"]]) {
+    if (p) mapBadge({ timing, lon: p[0], lat: p[1] }, null, { title: timing[0].toUpperCase() + timing.slice(1) }).addTo(notes.layer);
   }
   const corners = v.calls.filter((c) => c.kind === "corner");
   for (const c of v.calls.filter(isSpot)) {
@@ -857,7 +858,7 @@ notes.timeline = function () {
     H = box.clientHeight || 118;
   const pad = { l: 44, r: 12, t: 22, b: 18 };
   const m0 = Math.max(0, v.start_m - 30),
-    m1 = Math.min(4 * (v.line_z.length - 1), v.finish_m + 30); // the stage, and a little either side
+    m1 = Math.min(4 * (v.line_z.length - 1), Math.max(v.finish_m, v.stop_m || 0) + 30); // the stage (to the stop), and a little either side
   const i0 = Math.floor(m0 / 4),
     i1 = Math.ceil(m1 / 4);
   const zs = v.line_z.slice(i0, i1 + 1);
@@ -884,7 +885,8 @@ notes.timeline = function () {
   add("path", { d, class: "t-line" });
   for (const z of [zmin, zmax]) add("text", { x: pad.l - 6, y: y(z) + 4, class: "t-axis", "text-anchor": "end" }, `${z.toFixed(0)} m`);
   for (let k = 0; k <= (v.finish_m - v.start_m) / 1000; k++) add("text", { x: x(v.start_m + k * 1000), y: H - 4, class: "t-axis", "text-anchor": "middle" }, `${k} km`);
-  for (const [m, cls, label, color] of [[v.start_m, "start", "S", "#2e9d47"], [v.finish_m, "finish", "F", "#d93025"]]) {
+  for (const [m, cls, label, color] of [[v.start_m, "start", "S", "#2e9d47"], [v.finish_m, "finish", "F", "#d93025"], [v.stop_m, "stop", "STOP", "#b71c1c"]]) {
+    if (m == null) continue;
     add("line", { x1: x(m), x2: x(m), y1: pad.t - 14, y2: H - pad.b, class: "t-sf", stroke: color });
     add("text", { x: x(m) + 3, y: H - pad.b - 3, class: "t-label", fill: color }, label);
   }

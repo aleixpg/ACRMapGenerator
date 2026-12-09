@@ -920,6 +920,9 @@ def pacenote_view(stage_id: str) -> dict:
         "finish_m": round(float(finish), 1),
         "start": ll(start)[0],
         "finish": ll(finish)[0],
+        # the stop zone's place (the stage file's stop placemark), where the car stops after the finish; None: none
+        "stop_m": round(float(plan.stop), 1) if plan.stop is not None else None,
+        "stop": ll(plan.stop)[0] if plan.stop is not None else None,
         "calls": calls,
         "edits": [{**e.model_dump(), "index": k} for k, e in enumerate(in_use)],
         "words": PACENOTE_WORDS,
