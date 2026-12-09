@@ -813,7 +813,7 @@ terrain.useRules = function () {
 // adding: the kind's button, then two clicks along the road (the first one's side of the road is the run's side)
 terrain.startAdd = function (kind) {
   const btn = document.getElementById(`tool-add-${kind}`);
-  if (btn && btn.classList.contains("disabled")) return setStatus("Fetch the stage first (Route): the roadside goes along its measured line");
+  if (btn && btn.classList.contains("disabled")) return setStatus("Fetch the stage first (top right): the roadside goes along its measured line");
   if (terrain.adding && terrain.adding.kind === kind) return terrain.cancelAdd();
   terrain.cancelAdd(true);
   terrain.adding = { kind, first: null, marker: null };

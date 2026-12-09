@@ -97,6 +97,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sit under the layers button.
 - The elevation graph under the map shows in Terrain too, and can be hidden: G, or the map tools' graph button (Route,
   Terrain, Build; in Pacenotes it folds the timeline). The choice is kept between runs.
+- Terrain has Route's Fetch buttons too: after editing the line (L) or the edges (W) there, Fetch measures it again
+  without going back to Route; the stage's roadside and views are read again after.
 - Terrain's view switch (Terrain, Canopy, Stage IR...) no longer stays greyed out after a Save or an Open.
 - The map asks again for a background tile that failed to load (up to 3 times), instead of leaving a grey square
   until the map moves.

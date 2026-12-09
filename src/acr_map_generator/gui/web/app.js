@@ -3474,7 +3474,7 @@ function setStep(n) {
   state.stepNo = n;
   document.body.classList.toggle("step-install", n === STEP.install);
   for (const b of document.querySelectorAll("#steps .step")) b.classList.toggle("on", +b.dataset.step === n);
-  for (const el of document.querySelectorAll("#topbar .step-tools")) el.hidden = +el.dataset.step !== n;
+  for (const el of document.querySelectorAll("#topbar .step-tools")) el.hidden = !el.dataset.step.split(" ").map(Number).includes(n);
   drawFetch(); // Route only
   markFetch();
   for (const el of document.querySelectorAll("#step-pane .step-card")) el.hidden = +el.dataset.step !== n;

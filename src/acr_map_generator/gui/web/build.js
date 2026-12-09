@@ -784,6 +784,7 @@ async function pollBuild() {
       fillAllLidar();
       loadFetchChecks();
     }
+    if (state.stepNo === STEP.terrain && state.stage) terrain.select(state.stage, true); // the line measured again
     build.sf = build.pc = build.hs = build.cv = null;
     if (state.stepNo === STEP.build && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
     const then = build.whenDone; // e.g. Pacenotes' 3D, waiting for its Stage IR
