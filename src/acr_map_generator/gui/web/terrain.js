@@ -162,7 +162,8 @@ terrain.select = async function (o, keepView = false) {
   let looks, v;
   try {
     looks = await api("looks");
-    v = looks.stages[o.label] && looks.stages[o.label].file ? await api("roadside_view", o.label) : null;
+    const row = looks.stages[o.label];
+    v = row && row.file && !row.error ? await api("roadside_view", o.label) : null; // a file that does not read: its error shown
   } catch (e) {
     if (state.stage === o) $("terrain-meta").replaceChildren(el("div", { className: "warning small", textContent: e.message }));
     return;
@@ -208,7 +209,8 @@ terrain.render = function (fit = false) {
   terrain.renderAdvanced(look);
   const built = v && v.built;
   const meta = [];
-  if (!look.file) meta.push(el("div", { className: "muted", textContent: "No stage file yet: the road and the kinds are kept until Fetch writes it; then Generate places them." }));
+  if (look.error) meta.push(el("div", { className: "warning small", textContent: `The stage file does not read: ${look.error}` }));
+  else if (!look.file) meta.push(el("div", { className: "muted", textContent: "No stage file yet: the road and the kinds are kept until Fetch writes it; then Generate places them." }));
   else if (!built) meta.push(el("div", { className: "muted", textContent: "Fetch the stage first (Route): they go along its centre line measured on the LiDAR terrain." }));
   else if (v.runs === null) meta.push(el("div", { className: "muted", textContent: "Not placed yet: Generate places them by the rules here, to see and change them. Without it the build places them by the same rules." }));
   $("terrain-meta").replaceChildren(...meta);

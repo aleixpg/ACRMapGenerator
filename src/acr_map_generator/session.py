@@ -922,26 +922,31 @@ class Session:
         (advanced: {table: {key: value}}, stage_mod.ADVANCED),
         as its stage file has them (stage_mod.read_look) or as chosen before it had one; `file`: it has one;
         `surfaces`: its road's ACR categories as far as the stage file tells ([] without one); `placed`: how many of
-        each kind the stage file places ([roadside] runs: {kind: n}), None when the build places them by the rules."""
+        each kind the stage file places ([roadside] runs: {kind: n}), None when the build places them by the rules;
+        `error`: why its stage file does not read (the defaults shown), else None."""
         out = {}
         for st in self.stages:
             row = dict(stage_mod.LOOK_DEFAULTS)
             has = stage_exists(st.stage_id)
             surfaces: list[str] = []
             placed = None
+            error = None
             if has:
                 f = stage_file_for(st.stage_id)
-                text = f.read_text(encoding="utf-8")
-                row |= stage_mod.read_look(text)
-                surfaces = self._categories(text, f)
-                placed = self._placed(text, f)
+                try:  # one stage file that does not read leaves the others shown (it shows why)
+                    text = f.read_text(encoding="utf-8")
+                    row |= stage_mod.read_look(text)
+                    surfaces = self._categories(text, f)
+                    placed = self._placed(text, f)
+                except (OSError, ValueError, StageError) as e:  # tomllib's error is a ValueError
+                    error = f"{f.name}: {e}"
             with self._lock:
                 kept = dict(self._looks.get(st.label, {}))
             adv = kept.pop("advanced", None)  # only the ones changed: over the defaults
             row |= kept
             if adv:
                 row["advanced"] = {t: row["advanced"][t] | adv.get(t, {}) for t in stage_mod.ADVANCED}
-            out[st.label] = row | {"file": has, "surfaces": surfaces, "placed": placed}
+            out[st.label] = row | {"file": has, "surfaces": surfaces, "placed": placed, "error": error}
         return out
 
     @staticmethod
