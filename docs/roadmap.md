@@ -26,19 +26,27 @@ Each step also has a command-line form, so stages can be made and rebuilt withou
   splits, finish, stop and surface changes; `import-route --all` ([route-import.md](route-import.md)).
 - **Surfaces** from the game's own physical materials (wiki: Surfaces); without surface placemarks they come from
   OSM's tags.
+- **Countries besides France** (0.6.0): Wales, Estonia and Catalonia with their own terrain (and canopy and point
+  cloud where published), and anywhere else Copernicus GLO-30 terrain and Sentinel-2 imagery as lower-quality
+  fallbacks ([data-sources.md](data-sources.md)).
+- **Scenery** from the classified point cloud: trees and buildings placed where the LiDAR has them.
 
 ## Now: the app
 
 | Step | What it does | State |
 |---|---|---|
 | **1. Route** | Draw stages on the map (clicks joined along the roads) or make a project from a route file; start / splits / finish / stop, surfaces and side roads; Fetch the data around each line and refine the line over LiDAR and aerial imagery; save the project (each stage's route file). | done (0.4.0) |
-| **2. Pacenotes** | The co-driver's calls computed from the fetched centre line, on the map: change, add or remove calls, words only a person knows (caution, jump, over crest), surface calls; saved under a name; drive the stage top-down or in 3D with the calls (3D builds the Stage IR first when needed). | done |
-| **3. Menu** | Location logo and tile, stage artwork, descriptions and credits ([menu-images.md](menu-images.md)). The build already makes the menu images; no app step yet. | planned |
-| **4. Terrain** | Per stage the road's game material, and the guardrails, ditches and walls beside the road: placed by rules on the LiDAR terrain, then moved, added or removed on the map (over the map, the terrain shaded or the last build in 3D). | done |
+| **2. Terrain** | Per stage the road's surfaces and their look in the game per stretch, painted lines, and the guardrails, parapets, ditches and walls beside the road: placed by rules on the LiDAR terrain (Auto-place), then moved, added or removed on the map (over the map, the terrain shaded, the canopy, the point cloud or the last build); trees and buildings. | done (0.6.0, its tools on the map in 0.7.0) |
+| **3. Pacenotes** | The co-driver's calls computed from the fetched centre line, on the map: change, add or remove calls, words only a person knows (caution, jump, over crest), surface calls; versions kept under a name; drive the stage top-down or in 3D with the calls (3D builds the Stage IR first when needed). | done |
+| **4. Menu** | Location logo and tile, stage artwork, descriptions and credits ([menu-images.md](menu-images.md)). The build already makes the menu images; no app step yet. | planned |
 | **5. Build** | The Stage IR per stage with progress; surface and Stage IR on the map, a 3D view. | done |
-| **6. Install** | Build the mod with the builder and install it (per stage or all, uninstall, check); what the builder needs, with the mappings and the host level made from the app; per stage installed / out of date; listed in the menu under the project's name, with the sun of the stage's own place. | done |
+| **6. Install** | Build the mod with the builder and install it (per stage or all, uninstall, check: on each stage's row); what the builder needs, with the mappings and the host level made from the app; per stage installed / out of date; listed in the menu under the project's name, with the sun of the stage's own place. | done |
 
-Then: a Windows download (zip) on GitHub Releases, so the app runs without installing Python.
+Around the steps (0.7.0): a project bar with one Save for every step (each step's changes wait in a draft until
+then), the elevation under the map in every step, and the log in a panel at the bottom.
+
+Then: a Windows installer on GitHub Releases, so the app runs without installing Python (built by CI for each
+release; #98: the builder's tools prebuilt in it).
 
 ## Next
 
@@ -46,16 +54,16 @@ Then: a Windows download (zip) on GitHub Releases, so the app runs without insta
   (stages sharing roads, terrain fetched once).
 - **Road realism:** side-road stubs at junctions, verge material from aerial imagery and land cover (grass beside
   tarmac, gravel at tracks and lay-bys), track limits from the measured road edges, bridge decks and railings.
-- **Visual detail:** trees from the canopy height model (the biggest gap), imagery on the distant scenery, buildings
-  in villages.
+- **Visual detail:** trees where there is no point cloud (from the canopy height model), the game's own ground
+  textures instead of the aerial photo (#113), building façades (#111), imagery on the distant scenery.
 - **Sharing:** `release <id>`, a versioned zip per stage (Stage IR, stage file, attribution, licence).
 - **Stage quality report** per build: length and elevation against the reference, width, low-confidence stretches,
   bridges, map thumbnails.
 
 ## Later
 
-- **More countries**, in this order: Spain / Catalunya, Wales, Finland, Estonia (see
-  [data-sources.md](data-sources.md)), and a global fallback (Copernicus GLO-30) marked as lower quality.
+- **More countries** with their own data, Finland next (see [data-sources.md](data-sources.md) and #38); the
+  fallbacks (Copernicus GLO-30, Sentinel-2) already cover the rest, at lower quality.
 - **Own LiDAR capture** for places without open data, as local data providers
   ([architecture.md](architecture.md#local-and-own-data-planned)).
 - **A shared catalogue** of stages.
