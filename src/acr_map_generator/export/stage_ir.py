@@ -304,7 +304,7 @@ def export_stage_ir(
     # Procedural roadside ([roadside]): ditches shape the verge in the mesh; guardrails, parapets, walls and rockfaces
     # become objects
     rs_plan = None
-    if stage.config.roadside.enabled:
+    if stage.config.roadside.built:  # turned on, or runs placed (built whatever kind is ticked)
         from ..process.junctions import side_road_lines
         from .roadside import plan_roadside, runs_in_metres
 
