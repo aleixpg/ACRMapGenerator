@@ -153,22 +153,6 @@
           <button id="terrain-rules" title="Drop the placed ones: the build places them by the rules itself" hidden>Use the rules</button>
         </div>
         <p class="muted small">Add one by hand with the map's Roadside tools (click where it starts, on its side of the road, then where it ends). Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Save (Ctrl+S) keeps the changes, with the rest of the project.</p>
-        <div id="terrain-ditch" hidden>
-          <h4 class="terrain-sub" id="terrain-ditch-title">Ditch</h4>
-          <div class="row tight">
-            <label title="Sized by the terrain: deeper and wider where the cut beside it rises higher or the road is steeper"><input type="checkbox" id="terrain-ditch-auto"> Depth by the terrain</label>
-          </div>
-          <div class="row tight" title="Its depth below the road's edge (the deeper, the wider; it fades in and out at its ends)">
-            Depth <input type="range" id="terrain-ditch-depth" min="5" max="50" step="1"> <span id="terrain-ditch-depth-v"></span>
-          </div>
-          <div class="row tight" title="What it is lined with in the game (the car drives on it as on the verge)">
-            Lining <select id="terrain-ditch-finish"></select>
-          </div>
-        </div>
-        <details id="terrain-list-box">
-          <summary>Placed <span id="terrain-list-sum" class="muted"></span></summary>
-          <ol id="terrain-list" class="list"></ol>
-        </details>
         <details id="terrain-advanced">
           <summary>Advanced settings</summary>
           <div class="adv-group">
@@ -219,6 +203,22 @@
             <span class="muted small">Save (Ctrl+S) keeps them. The guardrail and rockface rules apply when Auto-place places them.</span>
             <button id="terrain-advanced-defaults" title="Every advanced setting back to its default (taken out of the stage file)">Defaults</button>
           </div>
+        </details>
+        <div id="terrain-ditch" hidden>
+          <h4 class="terrain-sub" id="terrain-ditch-title">Ditch</h4>
+          <div class="row tight">
+            <label title="Sized by the terrain: deeper and wider where the cut beside it rises higher or the road is steeper"><input type="checkbox" id="terrain-ditch-auto"> Depth by the terrain</label>
+          </div>
+          <div class="row tight" title="Its depth below the road's edge (the deeper, the wider; it fades in and out at its ends)">
+            Depth <input type="range" id="terrain-ditch-depth" min="5" max="50" step="1"> <span id="terrain-ditch-depth-v"></span>
+          </div>
+          <div class="row tight" title="What it is lined with in the game (the car drives on it as on the verge)">
+            Lining <select id="terrain-ditch-finish"></select>
+          </div>
+        </div>
+        <details id="terrain-list-box">
+          <summary>Placed <span id="terrain-list-sum" class="muted"></span></summary>
+          <ol id="terrain-list" class="list"></ol>
         </details>
         <h4 class="terrain-sub">Trees and buildings (LiDAR)</h4>
         <div id="scenery-box">
