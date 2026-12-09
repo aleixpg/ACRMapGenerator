@@ -71,7 +71,7 @@ function renderInstallReqs(reqs) {
         { className: q.ok ? "ok" : "missing" },
         el("span", { className: "mark", textContent: q.ok ? "✓" : "✗" }),
         el("b", { textContent: q.title }),
-        q.detail ? el("span", { className: "muted", textContent: ` ${q.detail}` }) : null
+        q.detail ? el("span", { className: /^([A-Za-z]:[\\/]|\\\\|\/)/.test(q.detail) ? "muted mono" : "muted", textContent: ` ${q.detail}` }) : null // a path: monospace
       );
       if (!q.ok && q.fix) {
         const b = el("button", { textContent: q.fix === "mappings" ? "Read them" : "Extract", title: q.fix === "mappings" ? "acr-mappings dump: starts the game, reads its types and closes it (a minute or two)" : "mods/stage/build.ps1 -ExtractOnly: the host level and texture templates from the game's files" });

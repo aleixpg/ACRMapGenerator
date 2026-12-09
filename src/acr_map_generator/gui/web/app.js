@@ -1955,7 +1955,7 @@ function showStretch(a, b) {
 
 function stageMeta(rows) {
   $("stage-meta").replaceChildren(
-    ...rows.map(([k, v]) => el("div", { className: "meta-row" }, el("span", { className: "k", textContent: k }), el("span", { textContent: v })))
+    ...rows.map(([k, v]) => el("div", { className: "meta-row" }, el("span", { className: "k", textContent: k }), el("span", { className: k === "file" ? "mono" : "", textContent: v })))
   );
 }
 
@@ -3577,7 +3577,7 @@ function wireProjects() {
   const np = $("new-project-dialog");
   const showFolder = async () => {
     const s = await api("settings");
-    $("np-folder").textContent = `In ${s.projects_dir}`;
+    $("np-folder").replaceChildren("In ", el("span", { className: "mono", textContent: s.projects_dir }));
   };
   // the country: typed by name (or code), picked from a list with the flags; #np-country keeps its code
   const cq = $("np-country-q"),

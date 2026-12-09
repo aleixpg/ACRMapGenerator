@@ -249,6 +249,10 @@ input.rename { font: inherit; font-weight: 600; width: 100%; min-width: 0; paddi
 /* the toolbar: file actions, then the stage ones */
 .toolbar { display: flex; align-items: center; gap: 6px; }
 .toolbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+/* the project's name and its file on one baseline (their sizes differ: centred boxes put the path's text higher) */
+#projectbar #project-name, #projectbar #file { align-self: baseline; }
+/* paths and codes in the monospace font */
+#projectbar #file:not(.muted), .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
 #projectbar #file { margin-left: 8px; font-size: 12px; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 aside { display: flex; flex-direction: column; }
@@ -759,7 +763,7 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 .pick-list li { display: flex; gap: 8px; align-items: center; padding: 3px 8px; cursor: pointer; }
 .pick-list li.on, .pick-list li:hover { background: #8883; }
 .pick-list .cname { flex: 1; }
-.pick-list .ccode { opacity: 0.6; font-family: monospace; }
+.pick-list .ccode { opacity: 0.6; font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
 .place-field { position: relative; }
 .place-row { display: flex; gap: 4px; }
 .place-row input { flex: 1; min-width: 0; }
