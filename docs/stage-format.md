@@ -98,7 +98,7 @@ author = "Yi donghoon"              # import: the KML's atom:author (with author
 roads = ["D 413", "D 13"]          # import: OSM refs along the line
 # length_km = 0.0                 # by hand: published timed length, when there is one
 surface = "TarmacSmooth"           # import: 'TarmacSmooth' at the line start
-# edges_from_imagery = true       # by hand: road edges from the aerial imagery where it shows (off: the terrain's)
+# edges_from_imagery = false      # by hand: road edges from the terrain only (on: the aerial imagery's where it shows)
 
 [[route.surfaces]]                 # import: 'GravelHard', 'TarmacSmooth' along the line
 surface = "GravelHard"
@@ -258,10 +258,10 @@ whole road to the line end is kept; without one, 150 m after the finish.
 
 ### The road's edges: measured, or drawn in the route file (optional, written by the app)
 
-The road's width is measured on each side of the line on its own (Fetch, the centreline step): the edge in the
-terrain (DTM); at least 3 m wide. With `[route] edges_from_imagery = true` (off by default: imagery differs by
-region) the edge in the aerial imagery is taken where it shows (imagery of 50 cm or finer, a clear or steady change
-of colour, no trees over the road, not a shadow's), else the terrain's. Where it is still wrong, the left or right edge is drawn in the
+The road's width is measured on each side of the line on its own (Fetch, the centreline step): the edge in the aerial
+imagery where it shows (imagery of 50 cm or finer, a clear or steady change of colour, no trees over the road, not a
+shadow's), else the edge in the terrain (DTM); at least 3 m wide. `[route] edges_from_imagery = false` takes the
+terrain's only, for a stage whose imagery does not help (it differs by region). Where it is still wrong, the left or right edge is drawn in the
 app (Route, W), as the line is refined (L): the measured edge is the guide to start from (points on it, dragged, a
 smooth curve through them); once changed, the side is the line drawn, all along. Save writes it into the stage's
 route file with its line and placemarks, a feature with the role `edge` ([projects.md](projects.md)). The centre

@@ -82,8 +82,8 @@ def test_a_shadow_on_the_road_is_not_grass():
     assert not dark_road[0]
 
 
-def test_imagery_edges_only_when_the_stage_asks(example_location):
-    """[route] edges_from_imagery: off by default (the terrain's edges only); turning it on makes the centreline
+def test_imagery_edges_can_be_turned_off(example_location):
+    """[route] edges_from_imagery: on by default; turning it off (the terrain's edges only) makes the centreline
     stale."""
     from acr_map_generator import pipeline
     from acr_map_generator.core import stage as stage_mod
@@ -91,12 +91,12 @@ def test_imagery_edges_only_when_the_stage_asks(example_location):
     stages = example_location()
     step = pipeline.BY_NAME["centreline"]
     st = stage_mod.load_stage("x_t")
-    assert st.config.route.edges_from_imagery is False
+    assert st.config.route.edges_from_imagery is True
     before = step.params(st)
     text = (stages / "t.toml").read_text(encoding="utf-8")
     (stages / "t.toml").write_text(
-        text.replace("[route]\n", "[route]\nedges_from_imagery = true\n", 1), encoding="utf-8"
+        text.replace("[route]\n", "[route]\nedges_from_imagery = false\n", 1), encoding="utf-8"
     )
     st = stage_mod.load_stage("x_t")
-    assert st.config.route.edges_from_imagery is True
+    assert st.config.route.edges_from_imagery is False
     assert step.params(st) != before

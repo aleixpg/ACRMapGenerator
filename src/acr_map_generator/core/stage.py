@@ -127,8 +127,8 @@ class RouteConfig(_Strict):
     length_km: float | None = Field(default=None, gt=0)  # published timed length (start to finish), checked
     surface: Surface  # surface at the line start
     surfaces: list[SurfaceChange] = []  # surface changes along the route, "from here on"
-    # road edges from the aerial imagery where it shows (off: the terrain's only; imagery differs by region)
-    edges_from_imagery: bool = False
+    # road edges from the aerial imagery where it shows (off: the terrain's only, where the imagery does not help)
+    edges_from_imagery: bool = True
 
 
 class Timing(_Strict):

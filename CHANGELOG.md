@@ -95,10 +95,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   there), move from the imagery's to the terrain's gradually, and keep together: the width changes by at most 0.5 m in
   20 m and the road's middle moves slowly, so a straight road has no S. On Perafort SS4 width changes of over 1 m in
   10 m went from 11.8 % of the road to none. Build again to apply ([how-it-works](docs/how-it-works.md#the-line)).
-- **Road edges from the aerial imagery are an option** (`[route] edges_from_imagery`, off by default): the edges are
-  the terrain's (DTM) unless a stage turns it on. Imagery differs by region (resolution, shadows: 40 % of the edges
-  on a French stage looked like shadows against 7-10 % on Perafort), and where it does not help the edges are drawn
-  by hand (Route, W). A stage built before takes the terrain's edges at its next build.
+- **Road edges from the aerial imagery can be turned off** per stage (`[route] edges_from_imagery = false`; on by
+  default): then the edges are the terrain's (DTM) only. Imagery differs by region (on a French stage 40 % of the
+  image's edges looked like shadows, against 7-10 % on Perafort). The measured edges are the guide drawn by hand
+  from (Route, W) and the edges of a side not drawn.
 - Roadside: a concrete-lined ditch drives as concrete (`DitchConcreteHard`, `PM_SurfaceTarmacSmooth`) instead of as
   the verge's gravel; `[roadside] ditch_concrete_hard = false` keeps the old one.
 
