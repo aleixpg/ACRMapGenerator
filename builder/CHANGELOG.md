@@ -7,8 +7,56 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- IR stages (fork extension): the start and finish gates are the game's own rally gantry (`SM_RallyGantry6m` .. `9m`
+  by the gate's width, `MI_RallyGantryAcr`) placed by reference, instead of the 2 posts and banner, when objects are
+  placed by reference (`[markers] gate_game_mesh`, `gate_game_widths_m`, `gate_game_margin_m`, `gate_game_material`;
+  `Visuals.GameGates.cs`), its feet lowered to the ground under the lower leg (at most `gate_game_max_sink_m`). `stage-check` checks them against the IR's gates. DR2 stages are not affected.
+- IR stages (fork extension): ACRMapGenerator's painted lines (`RoadLine`) and gravel edge strip (`VergeEdge`) drawn
+  as linings, `[textured] ground_look_RoadLine = "paint"` (Monte Carlo's `T_Melting_Snow_B`, a near-white that reads
+  as worn paint, 2 m tiles) and `ground_look_VergeEdge = "gravel"`; its hard concrete ditch (`DitchConcreteHard`) as
+  concrete. `[road] paint_codes` (`["RoadLine"]`): codes drawn with the road where no lining is set for them, not as
+  terrain.
+
+### Changed
+
+- Visuals (fork extension): a ground code with a lining (`ground_look_<code>`) is drawn with it also when it is one
+  of the road's codes (a painted centre line lies under the route's centre line, which makes it one); before, the
+  road came first. Which section a collision code goes to is now `GroundLooks.Target`, one call in `Visuals.cs`.
+
+- IR stages: the default tarmac road look (`[textured.tarmac]`) is Monte Carlo's asphalt (`MI_SisteronAsphalt1`,
+  neutral grey with cracks and tyre marks) instead of Alsace's (`MI_SaverneAsphalt1Simple`); `-VisualStyle
+  tarmac_alsace` keeps the old one. DR2 stages are not affected.
+- Decor objects (fork extension, IR stages): their budget is in bytes of the visuals export, `[objects]
+  max_decor_bytes` (400 MB; it replaces `max_decor_triangles`), and never more than the room the export has left
+  after the ground, road, vista and other objects. Each instance is counted before it is drawn, as the export writes
+  it (`ProcMesh.VertexSize`; the same numbers as before, without writing the decor twice); the report adds
+  `decor_budget_bytes`. Decor placed by reference (`game_mesh_by_reference`) takes none of it and is never dropped
+  for it.
+- Game meshes by reference (fork extension, IR stages) are on by default: `[objects] game_mesh_by_reference = true` in
+  `config/visuals.toml` (`false` copies them into the visuals mesh as before). Only IR stages have game meshes, so DR2
+  stages build as before; the report's `by_reference` block is there only when a game mesh was offered.
+- The fork's code in upstream files moved to files of its own (partial classes), leaving one call where it was:
+  `VisualObjects.GameMeshes.cs` (the game meshes acr_render names, by reference), `VisualObjects.Decor.cs` (decor),
+  `Visuals.IrObjects.cs` (reading the game meshes, object textures, the export's 2 GiB check, the decor line),
+  `ProcMesh.Bytes.cs` (the export's size before it is written) and `StageSelfTest.Fork.cs` (their self-tests). Builds
+  are byte for byte the same.
+
 ### Fixed
 
+- The visuals mesh is measured before it is written (`ProcMesh.SectionBytes`; fork extension): when it would not fit
+  in the gameplay cell, whose exports are written together under 2 GiB, `stage-build` stops with a message naming
+  the largest sections instead of running out of memory while writing. `stage-selftest` checks the count against
+  the writer.
+- The road's ground codes of an IR from another producer (fork extension, `stage-build --ir-producer 1`, which
+  `build.ps1` passes for a spec with `IrDir`) whose centreline runs over codes other than `[road] surfaces`
+  (`RoadSurfaces`) are those found under the centreline itself; the samples 2 m either side still count towards each
+  code's share but no longer bring in a code of their own. On a narrow road they landed on the verge (`DB0+`), which
+  was then taken for road: its triangles got the road's UVs and `stage-build` failed "road UVs follow the road".
+  DR2 stages keep the rule as it was (this fix first applied to them too).
+- The visuals check accepts no drawn collider shapes only for an IR from another producer (`--ir-producer 1`), as
+  meant; it also let through a DR2 stage built textured without DR2 textures (v1.7) that drew none.
 - The ground checks of `stage-build` (raycasts at the gates and every metre along the centreline) no longer
   report a missing ground where a point falls on the edge two triangles share: float32 rounding put such a point
   just outside both (a slack of 1e-4 in the barycentric test). A 0.5 m LiDAR terrain mesh puts many points on edges.
@@ -23,6 +71,77 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   them imported a package the game does not have, and the install's check ("all hard imports resolve") refused it.
 
 ### Added
+
+- IR stages (fork extension): a template with `acr_render` {`mesh`, `material`, `transform`} in `stage.json` is drawn
+  with that game static mesh and material, read from the player's game at build time (`GameMesh.cs`), e.g. the game's
+  W-beam guardrail; `acr-ref mesh-uv <mesh> --out f.obj` writes the mesh in a template's frame and prints each
+  section's material path. Without `acr_render` nothing changes.
+- Trees and other game meshes in their own materials (fork extension, IR stages): `acr_render.material` may be `null`
+  (or absent): each section of the mesh is then drawn with the mesh's own material (e.g. a foliage mesh's bark and
+  leaf MICs, imported with their own class) and its own normals, tangents and binormal sign, UV0..UV3 and vertex
+  colours (the procedural mesh writer takes per-vertex colours and `bFlipTangentY`; `ProcMesh.cs`). `acr_render.lod`
+  (optional, default 0) picks the LOD read; past the last one the last. A tree template (trunk shape class) with a game
+  mesh is drawn with it instead of trunk prisms, unless it reaches into the road corridor (then its trunk shapes, as a
+  render mesh falls back to its colliders); its colliders are kept in BakedData as before. Game meshes have their own
+  per-instance limit, `max_game_mesh_triangles` (10000; other render meshes keep `max_mesh_triangles`, 4000), and
+  sections whose material matches `game_mesh_skip_materials` (impostor and billboard cards) are not drawn (`[objects]`
+  in `config/visuals.toml`). `acr-ref mesh-uv --lod N` shows another LOD and lists every LOD's triangles. A template
+  with a `material` is drawn as before; DR2 stages are not affected.
+- Decor objects (fork extension, IR stages): a template with `"decor": true`, an `acr_render` game mesh and no shapes
+  (`bodies[].shapes` empty), e.g. ACRMapGenerator's grass clumps (`SM_Drygrass04`, `SM_HighGrass_01`, `SM_WildGrass01`)
+  and low shrubs (`SM_Boxthorn01`), is drawn with that mesh like the game-mesh trees (its own materials, sections
+  matching `game_mesh_skip_materials` left out, the mesh read once per template) and never collides: nothing goes into
+  BakedData and nothing is counted as solid. `[objects]` in `config/visuals.toml`: `decor` (true; false: not drawn,
+  reported) and `max_decor_triangles` (1500000) for all decor together; over it the instances farthest from the road
+  edges are dropped. An instance whose mesh reaches into the road corridor as a solid render mesh may not is dropped,
+  never drawn as a proxy. The report's `objects` block gives `decor_instances`, `decor_triangles`,
+  `decor_dropped_budget`, `decor_dropped_road`, `decor_dropped_too_heavy`, `decor_export_bytes`, `decor_export_share`
+  and a line per template (`decor_templates`) with its export bytes per instance (~100 per vertex with UV0 only: a
+  110-triangle grass clump ~21 KB, the 3222-triangle boxthorn ~870 KB). `decor: true` on a template with shapes is
+  ignored (listed in `decor_ignored_with_shapes`). Without decor templates nothing changes.
+- Game meshes by reference (fork extension, IR stages, off unless asked): with `[objects] game_mesh_by_reference = true`
+  in `config/visuals.toml` the game meshes drawn in their own materials (trees, houses, decor) are placed as
+  components of the visuals host's `SplinesActor` instead of being copied into the visuals mesh: one
+  `HierarchicalInstancedStaticMeshComponent` per (mesh, material override) with a cluster tree built as the engine
+  does, or one `StaticMeshComponent` per instance where a material does not allow instancing (the buildings'
+  `M_MasterBuildings`). The game then draws them with their own LODs, impostors and wind, and the stage container
+  holds no copy of their vertices (Perafort SS1: 1.37 GB container, 5.9 M visuals triangles -> 0.36 GB, 0.56 M
+  triangles; 5280 instances in 74 components). Collision stays off (colliders in BakedData as before); the same checks decide which
+  instances are drawn; mirrored instances stay in the visuals mesh. `stage-check` reads the components back (matrices
+  against the IR, LOD0 handedness, physics bounds, road corridor), `stage-verify` and the new `acr-ref
+  game-mesh-verify` read them through CUE4Parse; the report's `objects.by_reference` block lists them per mesh.
+  `LegacyPackage` can append exports (`AddExport`, `SetExportDeps`, `FindOrAddImport`), growing the export map,
+  depends and preload tables; `stage-selftest` covers it and the cluster tree. Off by default; DR2 stages are not
+  affected.
+- IR stages with a ground bake (fork extension): an object class with `object_<class>_texture` in `[textured]` of
+  `config/visuals.toml` is drawn with that game texture (a new MIC, box-mapped every `object_<class>_tile_m`) instead
+  of its flat colour: metal (guardrails), rock (retaining walls), concrete.
+- Road looks a spec can ask for with `VisualStyle` (fork extension, IR stages): `[textured.tarmac_montecarlo]`,
+  `tarmac_alsace`, `tarmac_alsace_dark`, `tarmac_greece`, `gravel_elatia`, `snow_vargasen` in `config/visuals.toml`.
+- A road of several surface kinds drawn with each kind's look (fork extension, IR stages): the spec's `VisualStyles`
+  (`gen-ir-spec.ps1 -VisualStyles "Gravel=gravel_elatia"`, `stage-build --visuals-road-styles`) puts the road's
+  triangles of each listed kind (by their physical material: Tarmac, Gravel, Snow) in a section of their own with that
+  style's road material, UVs and vertex colour (`RoadLooks.cs`); the rest keep `VisualStyle`'s. Without it the road
+  is one section as before. Where the surface changes the two looks are mixed in round patches over
+  `road_look_blend_m` (30 m, `[textured]` in `config/visuals.toml`; 0 for a straight cut): the new surface starts as
+  scattered circles about `road_look_patch_m` (2.5 m) apart that grow and merge into it, its last gaps round too. The
+  road triangles there are cut into pieces of `road_look_detail_m` (0.4 m), and a piece a patch's edge crosses is cut
+  along it (marching triangles over a metaball field), so the edges are smooth curves rather than a staircase. Only
+  what is drawn: the car drives on each triangle's own surface.
+- Ground drawn with a lining texture of its own by surface code (fork extension, IR stages with a ground bake;
+  `GroundLooks.cs`): `ground_look_<code> = "<lining>"` in `[textured]` of `config/visuals.toml` puts the collision
+  triangles of that code in a section of their own, "terrain:lining_<lining>", drawn with `ground_<lining>_texture`
+  (a new MIC, box-mapped every `ground_<lining>_tile_m`) instead of the ground bake. ACRMapGenerator's lined ditches:
+  `DitchConcrete` in Monte Carlo's light grey wall concrete (`T_ConcreteWall01_B`), `DitchGravel` in Wales' brownish
+  gravel on soil (`T_GravelOnSoil_00_BC`), 2 m tiles; its bare rock, `GroundRock` (physics `PM_SurfaceRock`), in the
+  steep texture (Monte Carlo's `T_Rock_Surface_rmshykp0_2K_D`), 4 m tiles. Without such codes nothing changes; DR2
+  stages are not affected.
+- The menu's surface split of a stage with several surface kinds (fork extension, IR stages; `MenuSurfaces.cs`, called
+  from `registry`): the variant's `SurfaceTypes` (the stage card) from the Stage IR's `surface_mix` (e.g. Tarmac 66,
+  Gravel 34, as Elatia's Gravel 85, Tarmac 15), each sector's `SurfaceType` from the kind of most of it, and a new
+  location's `SurfaceTypesData` from its stages' split by length. A stage of one kind, or without `surface_mix` (DR2
+  stages), keeps the vanilla surface stage's 100 % as before. The bytes are checked first against Elatia's and Greece's
+  rows; `verify` accepts the split.
 
 - IR stages' pacenote words reach the game (#88): a corner row says the token's `pre` words before the corner (after
   the conjunction: "Into Caution Right3") and its `extras` after its modifiers ("Right3 Tightens OverCrest"); a `note`

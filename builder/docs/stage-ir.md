@@ -378,7 +378,7 @@ ACRMapGenerator): which keys the build reads, which it ignores, and what it expe
 | `coordinates` | the convention in "Coordinate convention"; `y` is used as **absolute elevation** for the menu's min / max / start elevation |
 | `centreline`, `gates`, `timing` | as above: placement, splines, start / splits / finish, respawn, menu maps and height profile |
 | `collision` + its `.glb` | physics ground. Mesh material names are the surface codes listed in `surfaces[]` |
-| `surfaces[]` | `code` -> `acr_physical_material` (an ACR `PM_*` name); `dr2` may be `null` |
+| `surfaces[]` | `code` -> `acr_physical_material` (an ACR `PM_*` name); `dr2` may be `null`. Any code works (none has to be in `config/surface-map.toml`, which only `stage-ir` reads): physics comes from `collision.meshes[].acr_asset_path`, which must be in DA_PhysMaterialsMappingCommon (else remapped to `--unregistered-ground`); e.g. ACRMapGenerator's `DitchConcrete` (`PM_SurfaceGravelHard`) and `GroundRock` (`PM_SurfaceRock`), drawn by `[textured] ground_look_<code>` (fork extension) |
 
 ### Read when present
 
@@ -392,10 +392,137 @@ ACRMapGenerator): which keys the build reads, which it ignores, and what it expe
 | the file `render/vista.glb` (listed in `render[]` as `kind: "vista"`) | distant terrain ring (`--visuals-vista 1`) | no vista |
 | the file `render/ground_bake/manifest.json` (schema `ground_bake/1`, as in "ground_bake" above; **fork extension** for IRs) | ground colour: one BC1 texture and M_Simple MIC per tile on the collision ground, tile UVs; ground over no tile keeps the `[textured]` terrain material. Any top-down colour source works (ACRMapGenerator: aerial imagery) | `[textured]` terrain material everywhere |
 | `pacenotes.tokens[]` | co-driver calls, see below | the host pace note table is emptied (no calls) |
-| `objects` | object collision (`config/object-collision.toml`) | none |
+| `objects` | object collision (`config/object-collision.toml`); drawn from `render/objects.glb`, or from a game mesh named in a template's `acr_render` (**fork extension**, below) | none |
 
 Ignored by the build (kept for the producer's own use): `structures`, `surface_segments` beyond the menu surface,
 `validation`, `sources` beyond `attribution` and `credit`, `location.id` / `archive` / `route_index`, `triggers`.
+
+### objects.templates.*.acr_render (fork extension)
+
+A template of an IR's `objects` may name one of the game's own static meshes; `stage-build --visuals-textured 1`
+(IR stages, not `--visuals-dr2`) reads it from the player's game (`GameMesh.cs`) and draws it for every instance
+instead of the template's mesh in `render/objects.glb`. The colliders still come from the template's `bodies` only.
+
+```json
+"acr_render": { "mesh": "/Game/Foliage/Trees/AleppoPine/SM_AleppoPine08", "material": null, "lod": 0,
+                "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": null, "matrix": null } }
+```
+
+| field | meaning |
+|---|---|
+| `mesh` | `/Game/...` path of a StaticMesh package (`acr-ref mesh-uv <package> [--lod N]` prints its LODs, sections and materials) |
+| `material` | a `/Game/...` MaterialInstanceConstant path: the whole mesh is drawn with it, UV0 only, normals from the faces (the guardrails: `SM_MetalGuardrailASimpleCenter` with `MI_MetalGuardrailA`). **`null` or absent** (trees): each section of the mesh in the mesh's own material (`StaticMaterials[MaterialIndex]`, imported with its own class), with the mesh's own normals, tangents and binormal sign, UV0..UV3 (a procedural mesh vertex has four; UV4/UV5 are dropped) and vertex colours. Sections whose material matches `[objects] game_mesh_skip_materials` (impostor / billboard cards) are not drawn |
+| `lod` | optional, default 0: which LOD of the mesh is read; past the last LOD the last one, a LOD stripped from the cooked package the nearest one with data. If nothing is left to draw (a LOD of impostor cards only) the template is drawn as without `acr_render` |
+| `transform` | places the mesh in the template frame (the IR's: x along, y up, z across, metres); no mirroring |
+
+Instances are drawn with the mesh if it has at most `[objects] max_game_mesh_triangles` (10000) triangles (other render
+meshes: `max_mesh_triangles`, 4000) and, placed, reaches no further into the road corridor than the colliders may (as
+every render mesh: `road_overlap_tolerance_m`, from car height up to `overhang_height_m`); else their kept collider
+shapes. Tree templates (a shape with a `[objects] tree_shape_classes` class or a `PM_WallWoodTreeTrunks` wall), e.g.
+ACRMapGenerator's `acrmg_tree_<mesh>` with one `cylinder` trunk (`sSolidTreeLeafy`, `PM_WallWoodTreeTrunks`), are drawn
+with their game mesh the same way, and as trunk shapes otherwise (the glb proxy of a tree is never drawn, as for DR2
+trees). Instance transforms may scale non-uniformly (ACRMapGenerator's `acrmg_building`, a unit box with a
+`PM_WallConcrete` box collider). The report's `objects` block lists each game mesh (`game_meshes`), its sections
+(`game_mesh_sections`) and the trees drawn with it or not (`trees_game_mesh`, `trees_game_mesh_on_road`,
+`trees_game_mesh_too_heavy`; `render_mesh_road_fallback` per template).
+
+The foliage meshes (`/Game/Foliage/Trees/...`) have four LODs: LOD0 bark + leaves; LOD1 the same geometry in
+`...Transition` materials (a screen-size fade computed from the object's position and `ObjectRadius`) plus an
+impostor card; LOD2 / LOD3 an impostor or billboard card only. In the visuals mesh every tree is part of one
+procedural mesh component, so per-object material inputs (position, bounds, screen size) are that component's, not the
+tree's: use `lod` 0.
+
+#### decor (fork extension)
+
+A template with `"decor": true`, an `acr_render` and **no shapes** is decor: drawn, never solid (grass clumps, small
+stones, low shrubs beside the road). Nothing of it goes into BakedData (ObjectColliders finds no shape; the simple
+entries check counts only what was added), and it is not counted in `solid_instances_*`.
+
+```json
+"acrmg_decor_sm_wildgrass01": {
+  "acr_render": { "mesh": "/Game/Foliage/GroundCover/WildGrass/SM_WildGrass01", "material": null, "lod": 0,
+                  "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": null, "matrix": null } },
+  "decor": true,
+  "bodies": [ { "sub_entity": "acrmg_decor_sm_wildgrass01", "static": true, "renderable": "acrmg_decor_sm_wildgrass01", "shapes": [] } ]
+}
+```
+
+Instances are ordinary (`{id, template, kind: "basic", tag: null, transform}`, any rotation, uniform or non-uniform
+scale). Each is drawn with the game mesh as above (the mesh is read once per template; `material: null` keeps its own
+materials, vertex colours and UV0..UV3, sections matching `game_mesh_skip_materials` left out) when:
+
+- `[objects] decor` is true (false: none drawn, `decor_not_drawn_off`);
+- the stage is built with `--visuals-textured 1` (no game mesh otherwise: `decor_without_game_mesh`; the glb mesh of a
+  decor template is never drawn);
+- the mesh has at most `max_game_mesh_triangles` triangles (else `decor_dropped_too_heavy`);
+- placed, it reaches no further into the road corridor than a solid render mesh may (`road_overlap_tolerance_m` past
+  `max_penetration_m`, car height up): else it is dropped (`decor_dropped_road`), never drawn as a proxy;
+- all decor together stays within `[objects] max_decor_bytes` (400000000) of the visuals export, and within the room
+  the export has left after the ground, road, vista and other objects (the gameplay cell's exports are written
+  together, under 2 GiB): over it, the instances farthest from the road edges (clearance at the instance origin; ties in
+  IR order) are dropped (`decor_dropped_budget`). Each instance's bytes are counted before it is drawn, as the export
+  writes them (`decor_budget_bytes` in the report).
+
+Whatever the objects, the build stops with a message naming the largest sections, instead of failing as it writes,
+when the visuals mesh would not fit in the gameplay cell.
+
+The report's `objects` block adds `decor_instances`, `decor_triangles`, `decor_export_bytes` (the decor vertices and
+indices as written; 82-130 bytes per vertex: 81, one more when a UV is zero, 16 per UV channel used, up to UV3: a 110-triangle grass
+clump ~21 KB, the 3222-triangle `SM_Boxthorn01` ~870 KB) and `decor_export_share` (of the visuals export), and a line
+per template in `decor_templates`. `decor: true` on a template that has shapes is ignored (`decor_ignored_with_shapes`):
+it is drawn and collides as any other template. Ground cover meshes have one LOD; their `M_GrassNew` materials sway
+with the wind in the game's foliage, which in one procedural mesh is not checked.
+
+#### game meshes by reference (fork extension, on by default)
+
+With `[objects] game_mesh_by_reference = true` in `config/visuals.toml` (the default; `false` copies them) the game
+meshes drawn in their own materials (`acr_render` with `material: null`: trees, houses, decor) are not copied into the
+visuals mesh but placed by reference, so the game draws each instance with the mesh's own LODs, impostors, wind and
+shadows and the stage container holds no copy of the vertices. Every check above still decides which instances are
+drawn; what changes is only how an accepted instance is written (`GameMeshInstances.cs`):
+
+- one `HierarchicalInstancedStaticMeshComponent` (`AcrMgHISM_<mesh>`) per (mesh, material override), when every
+  material of the mesh has `bUsedWithInstancedStaticMeshes` (read up the MIC parent chain): instances in cluster-tree
+  order with an identity `SortedInstances` / `InstanceReorderTable`, the cluster tree built like the engine's
+  (`clamp(16384 / LOD0 vertices, 1, 1024)` instances per leaf, 16 children per node), `NumBuiltInstances`,
+  `BuiltInstanceBounds` and `CacheMeshExtendedBounds` filled in as the cooker writes them;
+- one `StaticMeshComponent` (`AcrMgSM_<mesh>`, Movable) per instance when a material does not allow instancing (e.g.
+  the buildings' `M_MasterBuildings`, `M_MasterGlassSimple`); its relative location / rotation / scale must place the
+  mesh within 0.5 cm of the instance matrix at the mesh's bounds corners, else the instance stays in the visuals mesh;
+- mirrored instances (negative determinant) stay in the visuals mesh (an instanced component does not flip winding).
+
+The components are new exports of the gameplay cell that hosts the visuals (`22VG0QIP9ATUQI633K86KWPFP`), owned by its
+`SplinesActor`, attached to its `Root` (identity, no properties) and listed in the actor's `InstanceComponents`, with the
+dependencies a cooked component has (`LegacyPackage.AddExport` / `SetExportDeps` grow the export map, depends and
+preload tables). Collision is off on every component (`bDisableCollision`, `NoCollision`): the colliders stay in
+BakedData as before. The report's `objects.by_reference` block gives the components, instances, export bytes, each
+mesh (`meshes`: component kind, instances, bytes) and the instances refused (`refused_kept_in_visuals_mesh`).
+Decor placed by reference takes none of `max_decor_bytes` and is never dropped for it; only the copied instances
+share the budget. The components are exports of the gameplay cell, so they count in its 2 GiB as the visuals mesh does.
+
+`stage-check` reads the components back from the cell: ownership and attachment, the cluster tree, every instance's
+matrix against the IR (1 cm), LOD0 under each read-back matrix against the copied geometry's handedness, origins in the
+physics bounds and the road corridor as for every render mesh. `stage-verify` and `acr-ref game-mesh-verify --game
+<dir> --cell <package>` read them through CUE4Parse from built containers (meshes and materials resolve, attachment,
+instances and cluster tree). Not checked offline: how the game draws them (LOD transitions, impostors, wind, shadows,
+frame rate); the decor and trees are then at the game's own LOD distances, not always LOD0 as in the visuals mesh.
+
+#### start and finish gantries (fork extension)
+
+With objects placed by reference and `[markers] gate_game_mesh` set (the default), the start and finish gates are the
+game's own rally gantry instead of the 2 posts and banner (`Visuals.GameGates.cs`), as the game's stages place theirs
+(`BC_Gantry*`: a `StaticMeshComponent` of `SM_RallyGantry6m` .. `9m`, the clear width between its legs, with the
+location's `MI_RallyGantry*`). Each gate gets the narrowest of `gate_game_widths_m` that takes the gate (left to right
+edge) plus `gate_game_margin_m` on each side; a wider gate gets the widest, stretched across the road only. The gantry
+is centred on the gate, its X along the gate from the left edge to the right; its feet go down to the ground under
+the lower leg (the highest visuals ground, terrain, road or ground tile, under the leg's footprint), so neither leg
+floats and the other stands in its higher ground, at most `gate_game_max_sink_m` (1.5 m; the beam is 4 m above the
+feet) below the gate's lower edge;
+`gate_game_material` is drawn on it (`MI_RallyGantryAcr` by default). They are instances `gate:start` / `gate:finish`
+among the components placed by reference, reported in `objects.by_reference.gates`; the visuals mesh keeps its gates
+section as one hidden triangle. Render only, as the posts were. `stage-check` checks their matrices against the IR's
+gates instead of `stage.json` (the feet at the report's `foot_z_cm`, within the sink limit), without the road corridor test (they span the road by design). Without `gate_game_mesh`,
+for DR2 stages, or for an IR without objects, the posts and banner are drawn as before.
 
 ### pacenotes for non-DR2 IRs
 

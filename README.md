@@ -57,7 +57,7 @@ in your user folder; outside the source tree, so they stay yours): [docs/project
 ### The app
 
 A window instead of the command line (work in progress): `uv run --extra gui acr-map-generator-gui [project]`.
-It works on a project, all the stages of a location, in five steps (to try it: the project `examples/la_fauge/`, three
+It works on a project, all the stages of a location, in six steps (to try it: the project `examples/la_fauge/`, three
 stages in France, see [examples/](examples/README.md)):
 
 1. **Route.** Make a new project, empty (then find the place on the map, Ctrl+F, right-click the location: New stage,
@@ -77,10 +77,18 @@ stages in France, see [examples/](examples/README.md)):
    words alone. Saved under a name; Build puts them in the Stage IR. 3D and Drive build the stage's Stage IR first
    when it has none or its line changed (asked; about 30 s).
 3. **Menu** (coming later).
-4. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
+4. **Terrain.** Per stage, the road's surfaces along the route (Detect suggests the stretches from OSM's tags; then
+   each stretch's surface is picked and each change dragged along the road, added or removed: the route's surface
+   placemarks, as in Route), the road's look in the game per surface kind (the asphalts, gravels and snow of the
+   game's own stages) and the guardrails, ditches and retaining walls beside the road:
+   Generate places them by rules on the LiDAR terrain (after Fetch), then on the map an end is dragged along the road
+   to move one, Add puts a new one (two clicks, on its side of the road), right-click removes one, Ctrl+Z undoes.
+   Saved into the stage file at once; Build uses them as they are. Under them: the map, the LiDAR terrain shaded
+   (where the cuts, banks and drops are) or the last build in 3D.
+5. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
    The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
    elevation profile. The line can be refined there too, and the surface tags moved along it.
-5. **Install.** Builds each stage's ACR mod from its Stage IR with the bundled builder and installs it in the game,
+6. **Install.** Builds each stage's ACR mod from its Stage IR with the bundled builder and installs it in the game,
    next to the other stage mods (Install stage, Install all, Uninstall; a few minutes a stage, with the game closed).
    It lists what the builder needs (the game's folder, PowerShell 7, the .NET 10 SDK, retoc and acr-mappings, the
    mappings of your game build, the host level extracted from the game) and makes the last two itself; the game's
@@ -122,7 +130,7 @@ mods. Its licence files and notices are in `builder/`.
 One-time setup (details in [builder/docs/ir-stages.md](builder/docs/ir-stages.md#one-time-setup)): the builder reuses
 the game's files through hard links, so its work folder must be **on the game's drive**. Set `ACRXS_WORK` to a folder
 there (in the app: Settings, Builder work folder), then build retoc, the mappings tool and the usmap for your game
-build into it. The app's step 5 (Install) runs the commands below for you and lists what is still missing; by hand:
+build into it. The app's step 6 (Install) runs the commands below for you and lists what is still missing; by hand:
 
 ```powershell
 $env:ACR_GAME_DIR = '<ACR dir>'

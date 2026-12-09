@@ -27,7 +27,10 @@ line fetches nothing again), else the line as it is now (Stage.reach).
 from __future__ import annotations
 
 import datetime as _dt
+import json
+import os
 import re
+import threading
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -302,20 +305,171 @@ class StageIrConfig(_Strict):
         return v.id or (self.id if v.name == "full" else f"{self.id}_{v.name}")
 
 
+ROADSIDE_KINDS = ("ditch", "guardrail", "parapet", "wall", "rockface")
+
+
+class RoadsideRun(_Strict):
+    """One placed stretch of a roadside kind on one side of the road (left / right of the line's direction), from one
+    point of the line to another (lon, lat; projected onto the centre line at build)."""
+
+    kind: Literal["ditch", "guardrail", "parapet", "wall", "rockface"]
+    side: Literal["left", "right"]
+    start: tuple[float, float]
+    end: tuple[float, float]
+    # ditches only (set in the app's Terrain step): m below the road edge (None: sized by the terrain there, about
+    # [roadside] ditch_depth_m) and lining (None: [roadside] ditch_finish)
+    depth_m: float | None = Field(default=None, ge=0.05, le=1.0)
+    finish: Literal["concrete", "gravel"] | None = None
+
+
+class RoadsideConfig(_Strict):
+    """Procedural roadside (export/roadside.py): ditches carved into the ground, guardrails, stone parapets, retaining
+    walls and rockfaces (the game's boulders) as objects, a gravel strip along the road's edge. Placed by rules on the
+    LiDAR terrain beside the road, so they are plausible, not surveyed. Off unless enabled; each kind can be turned off
+    on its own. `runs`: where they go, as placed by the rules once and edited
+    since (the app's Terrain step: Generate, then moved, added, removed on the map); the build uses them as they are,
+    for the kinds turned on. Without `runs` the build places them by the rules itself."""
+
+    enabled: bool = False
+    ditches: bool = True  # on the cut side (the ground rises beside the road)
+    guardrails: bool = True  # where the ground drops beside the road, and on bridges
+    parapets: bool = True  # stone parapets instead of guardrails above the sea (guardrail_sea)
+    walls: bool = True  # retaining walls at the foot of steep cuts
+    rockfaces: bool = True  # the game's boulders instead of a wall where the steep cut is bare rock
+    # below the road edge, about: bigger where the cut beside the road is higher or the road steeper, wandering a little
+    ditch_depth_m: float = Field(default=0.12, ge=0.05, le=1.0)
+    ditch_finish: Literal["concrete", "gravel"] = "concrete"  # the ditches' lining (a run can choose its own)
+    # a concrete-lined ditch drives hard and smooth, as concrete (PM_SurfaceTarmacSmooth); off: as the verge (gravel)
+    ditch_concrete_hard: bool = True
+    guardrail_drop_m: float = Field(default=2.0, gt=0)  # how far the ground must fall within 6 m of the edge
+    # the outside of a bend tighter than this radius (m; 0: no such rule) needs a smaller fall: guardrail_bend_drop_m
+    guardrail_bend_radius_m: float = Field(default=80.0, ge=0)
+    guardrail_bend_drop_m: float = Field(default=1.0, gt=0)
+    guardrail_sea: bool = True  # above the sea (the ground beyond at sea level, the road 3 m higher or more)
+    wall_min_slope_deg: float = Field(default=50.0, gt=0, lt=90)  # cut slope next to the road that gets a wall
+    # such a cut gets boulders where it is bare rock (the scenery step's) or steeper than this
+    rockface_min_slope_deg: float = Field(default=60.0, gt=0, le=90)
+    # m of gravel and dirt along the road's edge on the verge (wandering a little; a lined ditch keeps its lining); 0: none
+    edge_strip_m: float = Field(default=0.4, ge=0.0, le=0.5)
+    runs: list[RoadsideRun] | None = None  # placed (Terrain: Generate, then edited); None: the rules at build
+
+
+class RoadLinesConfig(_Strict):
+    """Painted lines on the road (export/road_lines.py), on its TarmacSmooth stretches only: a continuous white line
+    along each edge (broken where a side road leaves) and, where the road is wide enough, a centre line: dashed, solid
+    through tight bends (auto). Drawn by the builder in a paint texture; they drive as tarmac."""
+
+    enabled: bool = True
+    edges: bool = True  # along both edges, edge_inset_m in from them
+    centre: Literal["auto", "dashed", "solid", "none"] = "auto"  # auto: dashed, solid through bends (solid_radius_m)
+    centre_min_width_m: float = Field(default=5.0, gt=0)  # a centre line only where the road is this wide or wider
+    solid_radius_m: float = Field(default=150.0, ge=0)  # auto: solid where the bend is tighter than this radius
+    width_m: float = Field(default=0.12, ge=0.08, le=0.3)  # of each line
+    edge_inset_m: float = Field(default=0.15, ge=0.0, le=0.5)  # the edge lines this far in from the edge
+    dash_m: float = Field(default=3.5, gt=0)  # a dashed line: painted this long ...
+    gap_m: float = Field(default=9.0, gt=0)  # ... then this long not
+
+
+# The app's choices for [scenery] max_distance_m: metres from the road's edge out to which trees and buildings are
+# placed (the nearer, the fewer objects for the game to draw)
+SCENERY_DISTANCES: tuple[int, ...] = (15, 30, 60, 100, 150, 250)
+SCENERY_CLEARANCE_M = 0.30  # the least room between the road's edge and any tree or building (the rule)
+SCENERY_PALETTES: tuple[str, ...] = ("auto", "mediterranean", "temperate", "boreal")
+# the app's choices for [scenery] cover_band_m (m beyond the road's edge the grass reaches; the verge's 4 m always)
+SCENERY_COVER_BANDS: tuple[int, ...] = (6, 12, 25, 50)
+SCENERY_GRASS_DENSITIES: tuple[str, ...] = ("sparse", "normal", "dense")
+
+
+class SceneryConfig(_Strict):
+    """Trees and buildings beside the road, detected in a classified LiDAR point cloud (process/scenery.py) and placed
+    as objects in the Stage IR: trees as the game's own foliage meshes, buildings as boxes. Off unless enabled; built
+    only where the data is good enough (process/scenery.data_support: a classified point cloud with vegetation and
+    building classes); otherwise the build says why and places none."""
+
+    enabled: bool = False
+    trees: bool = True
+    buildings: bool = True
+    # m beyond the road's edge out to which objects are placed: fewer objects, less for the game to draw
+    max_distance_m: float = Field(default=60.0, ge=5.0, le=250.0)
+    # m: no tree (its crown) or building (its walls) nearer the road's edge than this; never under 0.30 m
+    clearance_m: float = Field(default=SCENERY_CLEARANCE_M, ge=SCENERY_CLEARANCE_M, le=5.0)
+    # the game's trees, grasses and houses to draw them with (export/scenery.PALETTES, HOUSE_STYLES, GRASS_MIX); auto:
+    # by the stage's country
+    palette: Literal["auto", "mediterranean", "temperate", "boreal"] = "auto"
+    # grass clumps, bushes and stones beside the road (decoration, driven through) and bare rock on the ground
+    ground_cover: bool = True
+    cover_band_m: float = Field(default=12.0, ge=2.0, le=50.0)  # m beyond the road's edge the grass and stones reach
+    # how many grass clumps where grass was found: sparse (about 1 per 5 m²), normal (1 per 2.2 m²), dense (1 per m²)
+    grass_density: Literal["sparse", "normal", "dense"] = "normal"
+
+
 class ExportConfig(_Strict):
     package: PackageConfig | None = None
     stage_ir: StageIrConfig | None = None
 
 
-RoadLook = Literal["auto", "wales", "greece"]
+# The road's looks: the game stage whose road a stage is drawn with, per surface kind (the ACR menu category: Tarmac,
+# Gravel, Snow): the builder's style ([textured.<style>] in builder/config/visuals.toml, the spec's VisualStyle) and what
+# it looks like. A stage keeps one look per kind its road has ([install] road_look); "auto" keeps the builder's own
+# (ROAD_AUTO).
+ROAD_LOOKS: dict[str, dict[str, tuple[str, str]]] = {
+    "montecarlo": {"Tarmac": ("tarmac_montecarlo", "Monte Carlo: grey, worn, cracks and tyre marks")},
+    "alsace": {"Tarmac": ("tarmac_alsace", "Alsace: light grey, smooth")},
+    "alsace_dark": {"Tarmac": ("tarmac_alsace_dark", "Alsace dark: newer, cracks and tyre marks")},
+    "greece": {
+        "Tarmac": ("tarmac_greece", "Greece (Elatia): warm grey, rough, patches"),
+        "Gravel": ("gravel_fine", "Greece (Loutraki): light, loose gravel"),
+    },
+    "wales": {"Gravel": ("gravel_hard", "Wales (Hafren): dark, wet gravel")},
+    "elatia": {"Gravel": ("gravel_elatia", "Elatia: light, dry gravel")},
+    "vargasen": {"Snow": ("snow_vargasen", "Sweden (Vargåsen): packed snow and ice")},
+}
+ROAD_AUTO = {  # the builder's own road per surface ("auto")
+    "Tarmac": "Monte Carlo",
+    "Gravel": "Wales, or Greece (Loutraki) for a stage that is mostly GravelFine",
+    "Snow": "Wales' gravel",
+}
+RoadLook = Literal["auto", "montecarlo", "alsace", "alsace_dark", "greece", "wales", "elatia", "vargasen"]
+CATEGORIES: tuple[str, ...] = ("Tarmac", "Gravel", "Snow")
+
+
+def road_looks_of(value) -> dict[str, str]:
+    """[install] road_look as {kind: look}, kinds in CATEGORIES order, "auto" left out. A table {Tarmac = "alsace",
+    ...} as it is; one look (a string, as written before) for every kind it has ("greece": Tarmac and Gravel). A look
+    that is not one of that kind's (ROAD_LOOKS) is an error."""
+    if value is None or value == "auto":
+        return {}
+    if isinstance(value, str):
+        if value not in ROAD_LOOKS:
+            raise ValueError(f"road_look {value!r}: auto or one of {', '.join(ROAD_LOOKS)}")
+        return {c: value for c in CATEGORIES if c in ROAD_LOOKS[value]}
+    if not isinstance(value, dict):
+        raise ValueError(f'road_look: a look per surface kind, e.g. {{ Tarmac = "alsace" }}, not {value!r}')
+    out = {}
+    for kind, look in value.items():
+        if kind not in CATEGORIES:
+            raise ValueError(f"road_look: {kind!r} is not a surface kind ({', '.join(CATEGORIES)})")
+        if look == "auto":
+            continue
+        if kind not in ROAD_LOOKS.get(look, {}):
+            mine = [k for k, by in ROAD_LOOKS.items() if kind in by]
+            raise ValueError(f"road_look.{kind} {look!r}: auto or one of {', '.join(mine)}")
+        out[kind] = look
+    return {c: out[c] for c in CATEGORIES if c in out}
 
 
 class InstallConfig(_Strict):
-    """[install]: how the builder makes the stage's mod (the app's 5 · Install)."""
+    """[install]: how the builder makes the stage's mod (the app's 6 · Install)."""
 
-    # the gravel road's look: Hafren's (Wales) or Loutraki's (Greece) gravel road; auto: by the surface (mostly
-    # GravelFine, the Greek stages' gravel: Greece; else Wales). Gravel stages only.
-    road_look: RoadLook = "auto"
+    # the road's look in the game per surface kind, { Tarmac = "alsace_dark", Gravel = "wales" } (ROAD_LOOKS; a kind
+    # left out: the builder's own); the same values in 4 · Terrain and 6 · Install. The build draws each stretch of the
+    # road with its surface kind's look (install.road_style, road_styles).
+    road_look: dict[Category, RoadLook] = {}
+
+    @field_validator("road_look", mode="before")
+    @classmethod
+    def _looks(cls, v):
+        return road_looks_of(v)
 
 
 class StageConfig(_Strict):
@@ -332,8 +486,11 @@ class StageConfig(_Strict):
     pacenotes: PacenotesConfig = PacenotesConfig()  # the co-driver's calls changed by hand (the app's Pacenotes step)
     links: list[Link] = []  # reference pages, carried into the exports
     notes: str = ""  # free text about the real stage; never used for geometry
+    roadside: RoadsideConfig = RoadsideConfig()  # procedural ditches, guardrails and walls (off by default)
+    road_lines: RoadLinesConfig = RoadLinesConfig()  # painted lines on the tarmac (on by default)
+    scenery: SceneryConfig = SceneryConfig()  # trees and buildings from the LiDAR (off by default)
     export: ExportConfig = ExportConfig()
-    install: InstallConfig = InstallConfig()  # how 5 · Install builds the mod (the road's look)
+    install: InstallConfig = InstallConfig()  # how 6 · Install builds the mod (the road's look)
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -707,6 +864,255 @@ def write_location(folder: Path, location: dict, author: dict | None = None) -> 
     return path
 
 
+ROADSIDE_TOGGLES = ("guardrails", "parapets", "ditches", "walls", "rockfaces")  # [roadside] kinds the app turns on
+# the Terrain step's advanced settings: the keys of [roadside] and [road_lines] it shows, with their defaults
+ADVANCED_MODELS = {"roadside": RoadsideConfig, "road_lines": RoadLinesConfig}
+ADVANCED = {
+    "roadside": (
+        "ditch_concrete_hard",
+        "guardrail_bend_radius_m",
+        "guardrail_bend_drop_m",
+        "guardrail_sea",
+        "rockface_min_slope_deg",
+        "edge_strip_m",
+    ),
+    "road_lines": ("edges", "centre", "centre_min_width_m", "solid_radius_m"),
+}
+ADVANCED_DEFAULTS = {t: {k: ADVANCED_MODELS[t].model_fields[k].default for k in keys} for t, keys in ADVANCED.items()}
+LOOK_DEFAULTS = {
+    "road_look": {},
+    **{k: False for k in ROADSIDE_TOGGLES},
+    "road_lines": True,
+    "advanced": ADVANCED_DEFAULTS,
+}
+
+
+def read_advanced(text: str) -> dict:
+    """A stage file's advanced settings ({table: {key: value}}, ADVANCED): as it has them, else their defaults."""
+    data = tomllib.loads(text)
+    return {t: {k: (data.get(t) or {}).get(k, d) for k, d in ADVANCED_DEFAULTS[t].items()} for t in ADVANCED}
+
+
+def _advanced_change(change: dict) -> dict:
+    """An advanced-settings change ({table: {key: value or None}}) checked for its tables and keys."""
+    if not isinstance(change, dict):
+        raise StageError("advanced: {table: {key: value}}")
+    for t, kv in change.items():
+        if t not in ADVANCED or not isinstance(kv, dict):
+            raise StageError(f"advanced: {t!r} is not one of {', '.join(ADVANCED)}")
+        bad = set(kv) - set(ADVANCED[t])
+        if bad:
+            raise StageError(f"advanced [{t}]: {', '.join(sorted(bad))} not one of {', '.join(ADVANCED[t])}")
+    return change
+
+
+def merge_advanced(cur: dict, change: dict) -> dict:
+    """Advanced settings kept before a stage has a file ({table: {key: value}}) after a change (None: the default)."""
+    out = {t: dict((cur or {}).get(t) or {}) for t in ADVANCED}
+    for t, kv in _advanced_change(change).items():
+        for k, v in kv.items():
+            if v is None:
+                out[t].pop(k, None)
+            else:
+                out[t][k] = v
+    return {t: kv for t, kv in out.items() if kv}
+
+
+def set_advanced(text: str, change: dict) -> str:
+    """Stage-file text with some advanced settings set ({table: {key: value}}; None takes a key out: its default).
+    Checked as the build checks them; the tables' other keys (runs, the kinds, ...) stay. A table the file does not
+    have is written only when a key is set."""
+    from ..process.route_import import replace_blocks
+
+    data = tomllib.loads(text)
+    blocks = {}
+    for t, kv in _advanced_change(change).items():
+        tab = dict(data.get(t) or {})
+        for k, v in kv.items():
+            if v is None:
+                tab.pop(k, None)
+            else:
+                tab[k] = v
+        if not tab:  # nothing left: the table goes (every key its default)
+            if t in data:
+                blocks[t] = ""
+            continue
+        try:
+            m = ADVANCED_MODELS[t](**tab)
+        except ValueError as e:
+            raise StageError(f"[{t}]: {e}") from None
+        tab |= {k: getattr(m, k) for k in kv if k in tab}  # as the build reads them (80 -> 80.0)
+        blocks[t] = roadside_block(tab) if t == "roadside" else road_lines_block(tab)
+    return replace_blocks(text, blocks) if blocks else text
+
+
+def read_look(text: str) -> dict:
+    """A stage file's road and roadside choices (the app's Terrain step): road_look ([install]: {kind: look},
+    road_looks_of), which roadside kinds are built ([roadside]: a kind counts only while the table is enabled) and
+    whether the tarmac gets painted lines (road_lines: [road_lines] enabled) and the advanced settings (advanced:
+    read_advanced)."""
+    data = tomllib.loads(text)
+    rs = data.get("roadside") or {}
+    on = bool(rs.get("enabled", False))
+    try:
+        look = road_looks_of((data.get("install") or {}).get("road_look"))
+    except ValueError as e:
+        raise StageError(str(e)) from None
+    lines = bool((data.get("road_lines") or {}).get("enabled", True))
+    kinds = {k: on and bool(rs.get(k, True)) for k in ROADSIDE_TOGGLES}
+    return {"road_look": look, "road_lines": lines} | kinds | {"advanced": read_advanced(text)}
+
+
+def merge_looks(cur: dict[str, str], change) -> dict[str, str]:
+    """road_look after a change: {kind: look} with "auto" taking a kind out (the others stay); a string sets that
+    look for every kind it has."""
+    if isinstance(change, str):
+        if change != "auto" and change not in ROAD_LOOKS:
+            raise StageError(f"road_look {change!r}: auto or one of {', '.join(ROAD_LOOKS)}")
+        change = {c: change for c in CATEGORIES if change == "auto" or c in ROAD_LOOKS[change]}
+    out = dict(cur)
+    for kind, look in (change or {}).items():
+        out[kind] = look
+    try:
+        return road_looks_of(out)
+    except ValueError as e:
+        raise StageError(str(e)) from None
+
+
+def roadside_block(rs: dict) -> str:
+    """The [roadside] table's text from its keys (as tomllib reads them); `runs`, when there, one run a line."""
+
+    def lit(v) -> str:
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if isinstance(v, str):
+            return json.dumps(v)
+        if isinstance(v, (list, tuple)):
+            return "[" + ", ".join(lit(x) for x in v) + "]"
+        return repr(v)
+
+    block = "[roadside]  # the app's Terrain step: ditches, guardrails, walls placed by rules (docs/stage-format.md)\n"
+    block += "".join(f"{k} = {lit(v)}\n" for k, v in rs.items() if k != "runs")
+    runs = rs.get("runs")
+    if runs is not None:
+        block += (
+            "# where they go: placed by the rules (Generate), then edited on the map; the build uses them as they are\n"
+        )
+        block += "runs = [\n" if runs else "runs = []\n"
+        for r in runs:
+            ends = ", ".join(f"{k} = [{r[k][0]:.7f}, {r[k][1]:.7f}]" for k in ("start", "end"))
+            # a ditch's own depth and lining, when set
+            extra = "".join(f", {k} = {lit(r[k])}" for k in ("depth_m", "finish") if r.get(k) is not None)
+            block += f'  {{ kind = "{r["kind"]}", side = "{r["side"]}", {ends}{extra} }},\n'
+        block += "]\n" if runs else ""
+    return block + "\n"
+
+
+def road_lines_block(rl: dict) -> str:
+    """The [road_lines] table's text from its keys (checked as the build checks them)."""
+    try:
+        RoadLinesConfig(**rl)
+    except ValueError as e:
+        raise StageError(f"[road_lines]: {e}") from None
+
+    def lit(v) -> str:
+        return ("true" if v else "false") if isinstance(v, bool) else json.dumps(v) if isinstance(v, str) else repr(v)
+
+    head = "[road_lines]  # painted lines on the tarmac: edges, a centre line (docs/stage-format.md)\n"
+    return head + "".join(f"{k} = {lit(v)}\n" for k, v in rl.items()) + "\n"
+
+
+def set_roadside_runs(text: str, runs: list[dict] | None) -> str:
+    """Stage-file text with [roadside] runs set (each {kind, side, start: [lon, lat], end: [lon, lat]}), or dropped
+    (None: the build places them by the rules). The other keys stay; a stage without [roadside] gets it, enabled with
+    every kind on."""
+    from ..process.route_import import replace_blocks
+
+    rs = dict(tomllib.loads(text).get("roadside") or {"enabled": True})
+    rs.pop("runs", None)
+    if runs is not None:
+        rs["runs"] = [RoadsideRun(**r).model_dump() for r in runs]
+    return replace_blocks(text, {"roadside": roadside_block(rs)})
+
+
+def set_look(text: str, look: dict) -> str:
+    """Stage-file text with the road and roadside choices set (keys of `look` as read_look gives them; the others
+    stay). [roadside] is written whole, enabled while any kind is on, keeping its other keys (ditch depth, ...);
+    road_look ({kind: look}, merged: merge_looks) goes into [install] (the table goes when it has nothing else);
+    advanced ({table: {key: value or None}}): set_advanced."""
+    from ..process.route_import import replace_blocks
+
+    if "advanced" in look:
+        text = set_advanced(text, look["advanced"])
+    data = tomllib.loads(text)
+    cur = read_look(text)
+    cur |= {k: v for k, v in look.items() if k in LOOK_DEFAULTS and k not in ("road_look", "advanced")}
+    if "road_look" in look:
+        cur["road_look"] = merge_looks(cur["road_look"], look["road_look"])
+    blocks = {}
+    if any(k in look for k in ROADSIDE_TOGGLES) or "roadside" in data:
+        rs = dict(data.get("roadside") or {})
+        kinds = {k: bool(cur[k]) for k in ROADSIDE_TOGGLES}
+        rs.update(enabled=any(kinds.values()), **kinds)
+        blocks["roadside"] = roadside_block(rs)
+    if "road_lines" in look:  # [road_lines] enabled, its other keys kept (written whole only when it changes)
+        rl = dict(data.get("road_lines") or {})
+        if bool(rl.get("enabled", True)) != bool(cur["road_lines"]) or "road_lines" in data:
+            rl["enabled"] = bool(cur["road_lines"])
+            blocks["road_lines"] = road_lines_block(rl)
+    inst = {k: v for k, v in (data.get("install") or {}).items() if k != "road_look"}
+    if cur["road_look"]:
+        inst["road_look"] = cur["road_look"]
+    blocks["install"] = install_block(inst)
+    return replace_blocks(text, blocks)
+
+
+def read_scenery(text: str) -> dict:
+    """A stage file's [scenery] choices (the app's Terrain step), every key filled with its default."""
+    try:
+        return SceneryConfig(**(tomllib.loads(text).get("scenery") or {})).model_dump()
+    except ValueError as e:
+        raise StageError(f"[scenery]: {e}") from None
+
+
+def set_scenery(text: str, change: dict) -> str:
+    """Stage-file text with [scenery] keys changed (enabled, trees, buildings, max_distance_m, clearance_m; the others
+    stay). Checked as the build checks them: e.g. a clearance under 0.30 m is refused."""
+    from ..process.route_import import replace_blocks
+
+    unknown = set(change) - set(SceneryConfig.model_fields)
+    if unknown:
+        raise StageError(f"[scenery]: unknown keys {sorted(unknown)}")
+    cur = read_scenery(text) | change
+    try:
+        cur = SceneryConfig(**cur).model_dump()
+    except ValueError as e:
+        raise StageError(f"[scenery]: {e}") from None
+    block = (
+        "[scenery]  # trees and buildings from the LiDAR, placed beside the road (docs/stage-format.md)\n"
+        + "".join(f"{k} = {('true' if v else 'false') if isinstance(v, bool) else repr(v)}\n" for k, v in cur.items())
+        + "\n"
+    )
+    return replace_blocks(text, {"scenery": block})
+
+
+def install_block(inst: dict) -> str:
+    """The [install] table's text from its keys ("" when none: the table goes)."""
+    if not inst:
+        return ""
+    head = (
+        "# How 6 · Install builds the mod: the road's look in the game per surface kind, one of the game's own stages'\n"
+        "# (4 · Terrain's and 6 · Install's Road look; docs/stage-format.md)\n"
+    )
+
+    def lit(v) -> str:
+        if isinstance(v, dict):  # an inline table
+            return "{ " + ", ".join(f"{k} = {lit(x)}" for k, x in v.items()) + " }" if v else "{}"
+        return json.dumps(v)
+
+    return head + "[install]\n" + "".join(f"{k} = {lit(v)}\n" for k, v in inst.items()) + "\n"
+
+
 def _follow_stage_id(f: Path, old_id: str, new_id: str) -> list[str]:
     """After a stage's id changed (its file `f` already where it now is): a Stage IR id that was the stage id becomes
     the new one (its folders in <stage>/stage_ir/ renamed), and the stage id in its pacenote files too. Its build
@@ -794,6 +1200,55 @@ def build_dir(stage_file: Path) -> Path:
     return stage_file.parent / BUILD_DIR
 
 
+LIDAR_DIR = "_lidar"  # in a project folder: the point cloud files its stages downloaded, shared by them
+
+
+def lidar_dir(project: Path) -> Path:
+    """A project's shared point cloud downloads: <project>/_lidar/ (not a stage: its name starts with "_")."""
+    return project / LIDAR_DIR
+
+
+def pointcloud_cache(area: Area) -> Path:
+    """Where the point cloud files are downloaded to and read from. For a stage (its area's root is its build folder),
+    its project's _lidar/, shared by the project's stages: stages that pass near each other read the same 1 km tiles,
+    downloaded once. A stage's own cache from before (<build>/pointcloud/cache/) is moved in the first time. Any other
+    area (a view): its own pointcloud/cache/."""
+    root = area.root
+    if root is None or root.name != BUILD_DIR:
+        d = area.kind_dir("pointcloud") / "cache"
+        d.mkdir(exist_ok=True)
+        return d
+    shared = lidar_dir(root.parent.parent)
+    shared.mkdir(parents=True, exist_ok=True)
+    _move_into(root / "pointcloud" / "cache", shared)
+    return shared
+
+
+def _move_into(old: Path, shared: Path) -> None:
+    """Every file of `old` into `shared` (the same name; a folder into its namesake); where `shared` has the file
+    already, the bigger of the two is kept (a download cut short is the smaller). `old` is removed after."""
+    if not old.is_dir():
+        return
+    for f in old.iterdir():
+        dst = shared / f.name
+        if f.is_dir():
+            dst.mkdir(exist_ok=True)
+            _move_into(f, dst)
+        elif f.suffix == ".part" and dst.with_suffix("").exists():  # what is left of a download the shared one has
+            f.unlink()
+        elif not dst.exists() or f.stat().st_size > dst.stat().st_size:
+            os.replace(f, dst)
+            part = dst.with_name(dst.name + ".part")
+            if part.exists():  # the whole file is here now: what was left of another download of it goes
+                part.unlink()
+        else:
+            f.unlink()
+    try:
+        old.rmdir()
+    except OSError:
+        pass
+
+
 PACENOTE_VERSION = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a named version: letters, digits, "_" and "-"
 
 
@@ -878,6 +1333,19 @@ def _walk(d, prefix=""):
             yield from _walk(v, f"{prefix}{i}.")
     else:
         yield prefix.rstrip("."), d
+
+
+_EDIT = threading.Lock()  # stage-file edits from the app (any step), one at a time
+
+
+def edit_stage_file(path: Path, change) -> None:
+    """The stage file rewritten by change(text) -> text, checked first: it must still load. One edit at a time, from
+    whichever step of the app: two quick ones (two tick boxes, or Terrain's road look and Install's) would otherwise
+    both read the file and the second undo the first."""
+    with _EDIT:
+        text = change(path.read_text(encoding="utf-8"))
+        parse_stage_file(text, path)  # never leave a stage file that does not load
+        path.write_text(text, encoding="utf-8", newline="\n")
 
 
 def parse_stage_file(text: str, path: Path) -> StageConfig:

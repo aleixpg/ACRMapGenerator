@@ -136,6 +136,8 @@ function Build-PortedStage($s, [string]$legacy, [string]$vanillaGame, [string]$a
         if ($irJson.objects) { $sbArgs += @('--objects', (Join-Path $root 'config\object-collision.toml')) }
         # without --pacenote-map stage-build empties the host pace note table, reading it from a mods-free game (--game)
         if ($irJson.pacenotes -and @($irJson.pacenotes.tokens).Count) { $sbArgs += $pacenoteArgs }
+        # fork extension: the rules for IRs from other producers (stage-build Ir.FromProducer), not DR2 stages'
+        $sbArgs += @('--ir-producer', '1')
         $sbArgs += @('--game', $vanillaGame, '--respawn', 'relay',
             '--scenery', (Join-Path $root 'config\scenery.toml'), '--scenery-actor-hidden', '1',
             '--visuals', (Join-Path $root 'config\visuals.toml'), '--visuals-host', 'start', '--visuals-retarget', '1',
@@ -145,6 +147,8 @@ function Build-PortedStage($s, [string]$legacy, [string]$vanillaGame, [string]$a
         # surface: [textured.<style>] in config/visuals.toml (e.g. Tarmac -> Alsace asphalt, gravel_fine -> Loutraki gravel)
         if ($s.VisualStyle) { $sbArgs += @('--visuals-style', ([string]$s.VisualStyle).ToLowerInvariant()) }
         elseif ($s.Location -and $s.Location.Surface) { $sbArgs += @('--visuals-style', $s.Location.Surface.ToLowerInvariant()) }
+        # fork extension: a mixed road, each surface kind's stretches in its own look (RoadLooks.cs)
+        if ($s.VisualStyles) { $sbArgs += @('--visuals-road-styles', [string]$s.VisualStyles) }
         # sky: the spec's SkySection when given; else its own Sky (the stage's place, gen-ir-spec.ps1) as a [stage]
         # section added to a copy of config/sky.toml (its [host] locates the values); else the host sky as shipped
         if ($s.SkySection) { $sbArgs += @('--sky', (Join-Path $root 'config\sky.toml'), '--sky-section', $s.SkySection) }

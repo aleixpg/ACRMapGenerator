@@ -20,8 +20,9 @@ everything the app fetches and builds from it, is in that folder.
  1 Route      draw the line, its marks ───── Fetch ───► data around the line, centre line measured on it
  2 Pacenotes  change, add, remove calls ◄──────────────  calls computed from the centre line
  3 Menu       images, descriptions, credits
- 4 Build                                     ─────────► Stage IR: ground, scenery, road, gates, calls, menu
- 5 Install                                   ─────────► the builder makes the ACR mod from the Stage IR
+ 4 Terrain    road surfaces and look, guardrails, ditches, walls
+ 5 Build                                     ─────────► Stage IR: ground, scenery, road, gates, calls, menu
+ 6 Install                                   ─────────► the builder makes the ACR mod from the Stage IR
 ```
 
 - **What is yours** is small (the route files, the stage files, your pacenote changes, images): keep it, share it.
@@ -54,6 +55,7 @@ ACR Map Generator/              the work folder
       logo.png, tile.png            the location's menu images (optional, docs/menu-images.md)
       .manifest.json                what was downloaded for the project, from where and when (hidden)
       _draw/                        roads for drawing on the map (a cache)
+      _lidar/                       the LiDAR point cloud files its stages downloaded, shared by them (a cache)
       ss1/                          a stage: stage id la_fauge_ss1
         ss1.route.geojson             its route: the line, its marks, its side roads, the road's edges drawn (see below)
         ss1.toml                      the stage file: timing, surfaces, side roads, settings (docs/stage-format.md)
@@ -66,7 +68,7 @@ ACR Map Generator/              the work folder
           terrain_vista/                25 m terrain ~5 km around (the distant scenery)
           roads/ route/ reach/          OSM roads; the line as the build reads it; the line the data was fetched around
           side_candidates/ junctions/   side roads: those that may be kept, those kept
-          canopy/ pointcloud/ imagery/  canopy height, LiDAR ground intensity (pointcloud/cache/: its chunks), aerial imagery
+          canopy/ pointcloud/ imagery/  canopy height, LiDAR ground intensity (read from the project's _lidar/), aerial imagery
           centreline/                   the centre line measured on the data: width, profile, the LiDAR suggestion
           surface/ package/             Build: the road surface as an area; the stage package (optional)
           viewer/ import/               pictures for the app's map

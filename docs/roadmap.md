@@ -1,10 +1,10 @@
 # Roadmap
 
 ACR Map Generator turns open geodata (LiDAR, OpenStreetMap, aerial imagery) into Assetto Corsa Rally stages. The
-plan is one desktop app that takes a stage from a route drawn on a map to the game, in five steps:
+plan is one desktop app that takes a stage from a route drawn on a map to the game, in six steps:
 
 ```
-(1) Route ── (2) Pacenotes ── (3) Menu ── (4) Build ── (5) Install
+(1) Route ── (2) Pacenotes ── (3) Menu ── (4) Terrain ── (5) Build ── (6) Install
 ```
 
 Each step also has a command-line form, so stages can be made and rebuilt without the app.
@@ -34,8 +34,9 @@ Each step also has a command-line form, so stages can be made and rebuilt withou
 | **1. Route** | Draw stages on the map (clicks joined along the roads) or make a project from a route file; start / splits / finish / stop, surfaces and side roads; Fetch the data around each line and refine the line over LiDAR and aerial imagery; save the project (each stage's route file). | done (0.4.0) |
 | **2. Pacenotes** | The co-driver's calls computed from the fetched centre line, on the map: change, add or remove calls, words only a person knows (caution, jump, over crest), surface calls; saved under a name; drive the stage top-down or in 3D with the calls (3D builds the Stage IR first when needed). | done |
 | **3. Menu** | Location logo and tile, stage artwork, descriptions and credits ([menu-images.md](menu-images.md)). The build already makes the menu images; no app step yet. | planned |
-| **4. Build** | The Stage IR per stage with progress; surface and Stage IR on the map, a 3D view. | done |
-| **5. Install** | Build the mod with the builder and install it (per stage or all, uninstall, check); what the builder needs, with the mappings and the host level made from the app; per stage installed / out of date; listed in the menu under the project's name, with the sun of the stage's own place. | done |
+| **4. Terrain** | Per stage the road's game material, and the guardrails, ditches and walls beside the road: placed by rules on the LiDAR terrain, then moved, added or removed on the map (over the map, the terrain shaded or the last build in 3D). | done |
+| **5. Build** | The Stage IR per stage with progress; surface and Stage IR on the map, a 3D view. | done |
+| **6. Install** | Build the mod with the builder and install it (per stage or all, uninstall, check); what the builder needs, with the mappings and the host level made from the app; per stage installed / out of date; listed in the menu under the project's name, with the sun of the stage's own place. | done |
 
 Then: a Windows download (zip) on GitHub Releases, so the app runs without installing Python.
 

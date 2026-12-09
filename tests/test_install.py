@@ -1,4 +1,4 @@
-"""5 · Install (install.py): names, spec options, what is installed, and the job that runs the builder. No PowerShell,
+"""6 · Install (install.py): names, spec options, what is installed, and the job that runs the builder. No PowerShell,
 builder or game: the commands run here are Python."""
 
 import json
@@ -421,9 +421,35 @@ def test_the_road_look_by_surface_or_chosen(tmp_path):
     assert install.road_style(hard) is None  # by the menu surface: Hafren's
     assert install.road_style(fine, "wales") == "gravel_hard"
     assert install.road_style(hard, "greece") == "gravel_fine"
-    assert install.road_style(tarmac, "greece") is None  # gravel stages only
+    assert install.road_style(tarmac, "greece") == "tarmac_greece"  # Elatia's asphalt: the look of its surface
+    assert install.road_style(tarmac, "wales") is None  # no Welsh asphalt: the builder's own
+    assert install.road_style(hard, "montecarlo") is None
+    # a look per kind: the one of the stage's surface (the longest) is built
+    both = {"Tarmac": "alsace", "Gravel": "wales"}
+    assert install.road_style(tarmac, both) == "tarmac_alsace"
+    assert install.road_style(fine, both) == "gravel_hard"
+    assert install.road_style(fine, {"Tarmac": "alsace"}) == "gravel_fine"  # no gravel look: by its surface
     args = install.spec_args(Path("ir"), "X", {}, None, "gravel_fine", out_dir=tmp_path)
     assert args[args.index("-VisualStyle") + 1] == "gravel_fine"
+    assert "-VisualStyles" not in args
+
+
+def test_a_mixed_road_gets_each_kinds_look(tmp_path):
+    # a tarmac stage with gravel stretches: the gravel's look besides the stage's (its main kind keeps road_style's)
+    mixed = _ir_of(tmp_path / "mixed", "Tarmac", [("TarmacSmooth", 6000), ("GravelHard", 2000), ("TarmacSmooth", 1000)])
+    assert install.road_styles(mixed, {"Tarmac": "alsace_dark", "Gravel": "elatia"}) == "Gravel=gravel_elatia"
+    assert install.road_styles(mixed) == "Gravel=gravel_hard"  # auto: Hafren's gravel
+    assert install.road_styles(mixed, "greece") == "Gravel=gravel_fine"  # one look for every kind it has
+    fine = _ir_of(tmp_path / "fine", "Tarmac", [("TarmacSmooth", 6000), ("GravelFine", 2000)])
+    assert install.road_styles(fine) == "Gravel=gravel_fine"  # auto, mostly GravelFine: Loutraki's
+    snowy = _ir_of(tmp_path / "snowy", "Gravel", [("GravelHard", 6000), ("SnowSweden", 1000), ("TarmacSmooth", 500)])
+    assert install.road_styles(snowy, {"Snow": "vargasen"}) == "Snow=snow_vargasen,Tarmac=tarmac"
+    one = _ir_of(tmp_path / "one", "Tarmac", [("TarmacSmooth", 7000)])
+    assert install.road_styles(one, {"Gravel": "elatia"}) is None  # one kind: the whole road in road_style's
+    args = install.spec_args(
+        Path("ir"), "X", {}, None, "tarmac_alsace_dark", out_dir=tmp_path, styles="Gravel=gravel_elatia"
+    )
+    assert args[args.index("-VisualStyles") + 1] == "Gravel=gravel_elatia"
 
 
 def test_the_road_look_is_kept_in_the_stage_file(tmp_path, monkeypatch):
@@ -432,16 +458,47 @@ def test_the_road_look_is_kept_in_the_stage_file(tmp_path, monkeypatch):
     from acr_map_generator.core import stage as stage_mod
 
     f = tmp_path / "ss1.toml"
-    original = '[route]\nsurface = "GravelHard"\n\n[terrain]\nresolution = 1.0\n'
+    original = (  # a stage file that loads: each edit is checked
+        'schema = "acrmg/stage"\nversion = 1\n\n[location]\nid = "x"\nname = "X"\ncountry = "ES"\n\n'
+        '[stage]\nname = "T"\n\n[route]\nsurface = "GravelHard"\n\n[terrain]\nresolution = 1.0\n'
+    )
     f.write_text(original, encoding="utf-8")
     monkeypatch.setattr(stage_mod, "stage_file_for", lambda stage_id: f)
-    install.set_road_look("ss1", "greece")
-    assert tomllib.loads(f.read_text(encoding="utf-8"))["install"] == {"road_look": "greece"}
-    assert stage_mod.InstallConfig.model_validate({"road_look": "greece"}).road_look == "greece"
-    install.set_road_look("ss1", "auto")  # the section goes
+    install.set_road_look("ss1", "Gravel", "greece")
+    install.set_road_look("ss1", "Tarmac", "alsace")
+    got = tomllib.loads(f.read_text(encoding="utf-8"))["install"]
+    assert got == {"road_look": {"Tarmac": "alsace", "Gravel": "greece"}}
+    assert stage_mod.InstallConfig.model_validate(got).road_look == {"Tarmac": "alsace", "Gravel": "greece"}
+    install.set_road_look("ss1", "Tarmac", "auto")  # that kind goes, the other stays
+    assert tomllib.loads(f.read_text(encoding="utf-8"))["install"] == {"road_look": {"Gravel": "greece"}}
+    install.set_road_look("ss1", "Gravel", "auto")  # the section goes
     assert f.read_text(encoding="utf-8") == original
     with pytest.raises(ValueError):
-        install.set_road_look("ss1", "sweden")
+        install.set_road_look("ss1", "Gravel", "sweden")
+    with pytest.raises(ValueError):  # a tarmac look for gravel
+        install.set_road_look("ss1", "Gravel", "alsace")
+
+
+def test_the_road_look_waits_for_another_stage_file_edit(tmp_path, monkeypatch):
+    """Install's road look and Terrain's edits (Session) write the same file: one at a time, not one undoing the other."""
+    import threading
+
+    from acr_map_generator.core import stage as stage_mod
+
+    f = tmp_path / "ss1.toml"
+    f.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(stage_mod, "stage_file_for", lambda stage_id: f)
+    seen = []
+    monkeypatch.setattr(stage_mod, "set_look", lambda text, look: seen.append(text) or text)
+    monkeypatch.setattr(stage_mod, "parse_stage_file", lambda text, path: None)
+    with stage_mod._EDIT:  # an edit from Terrain under way
+        th = threading.Thread(target=install.set_road_look, args=("ss1", "Gravel", "greece"))
+        th.start()
+        th.join(0.3)
+        assert th.is_alive() and not seen
+        f.write_text("y", encoding="utf-8")  # what that edit wrote
+    th.join(5)
+    assert seen == ["y"]  # read after it, not before
 
 
 def test_a_stage_installed_with_another_road_look_is_out_of_date(builder):

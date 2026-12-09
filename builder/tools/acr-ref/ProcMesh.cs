@@ -13,7 +13,7 @@ namespace AcrRef;
 ///   FProcMeshVertex:  0 Position, 1 Normal (FVector, native 3 x f64), 2 Tangent {0 TangentX, 1 bFlipTangentY},
 ///                     3 Color (FColor BGRA), 4..7 UV0..UV3 (FVector2D, 2 x f64)
 /// Unversioned bools: true = one byte 1, false = zero-mask bit.
-internal static class ProcMesh
+internal static partial class ProcMesh   // fork extension: partial (ProcMesh.Bytes.cs)
 {
     internal sealed class Section
     {
@@ -22,6 +22,10 @@ internal static class ProcMesh
         public List<Vector2> Uv1 = new(), Uv2 = new(), Uv3 = new();  // optional: written when filled for every vertex
         public List<uint> Idx = new();
         public uint Color = 0xFFFFFFFF;            // BGRA bytes as written
+        // fork extension (game meshes drawn with their own materials, e.g. trees): per-vertex colour (BGRA as Color) and
+        // bFlipTangentY, used when filled for every vertex; a zero Tan entry is derived from the normal as without Tan
+        public List<uint> Colors = new();
+        public List<bool> TanFlip = new();
         public bool Collision;                     // keep false: the car uses Kunos BakedData, not UE collision
     }
 
@@ -98,7 +102,11 @@ internal static class ProcMesh
                                     {
                                         if (t.Zero) { if (t.Index == 0) s.Tan.Add(Vector3.Zero); continue; }
                                         if (t.Index == 0) { s.Tan.Add(V3(d, p)); p += 24; }
-                                        else throw new InvalidDataException("bFlipTangentY set");
+                                        else   // fork extension: bFlipTangentY (written for game meshes' own tangents)
+                                        {
+                                            while (s.TanFlip.Count < v) s.TanFlip.Add(false);
+                                            s.TanFlip.Add(d[p] != 0); p += 1;
+                                        }
                                     }
                                     break;
                                 case 3: s.Color = BitConverter.ToUInt32(d, p); p += 4; break;
@@ -109,6 +117,7 @@ internal static class ProcMesh
                             }
                         }
                         foreach (var list in extra) if (list.Count > 0 && list.Count < v + 1) list.Add(Vector2.Zero);
+                        if (s.TanFlip.Count > 0 && s.TanFlip.Count < v + 1) s.TanFlip.Add(false);   // fork extension
                     }
                     break;
                 case 1:
@@ -133,33 +142,39 @@ internal static class ProcMesh
     {
         if (s.Pos.Count != s.Nrm.Count || s.Pos.Count != s.Uv.Count) throw new ArgumentException("vertex attribute counts differ");
         if (new[] { s.Uv1, s.Uv2, s.Uv3 }.Any(l => l.Count != 0 && l.Count != s.Pos.Count)) throw new ArgumentException("UV1..UV3 must be empty or one per vertex");
+        if (s.Colors.Count is not 0 && s.Colors.Count != s.Pos.Count || s.TanFlip.Count is not 0 && s.TanFlip.Count != s.Pos.Count)   // fork extension
+            throw new ArgumentException("Colors / TanFlip must be empty or one per vertex");
         Unv.WriteHeader(w, [new(0, s.Pos.Count == 0), new(1, s.Idx.Count == 0), new(2, false), new(3, !s.Collision), new(4, false)]);
         if (s.Pos.Count > 0)
         {
             w.Write(s.Pos.Count);
-            for (int i = 0; i < s.Pos.Count; i++)
-            {
-                var n = s.Nrm[i];
-                var tangent = s.Tan.Count == s.Pos.Count ? s.Tan[i]
-                    : Vector3.Normalize(Math.Abs(n.Z) < 0.9f ? Vector3.Cross(Vector3.UnitZ, n) : Vector3.Cross(Vector3.UnitX, n));
-                bool uvZero = s.Uv[i] == Vector2.Zero;
-                Vector2 Extra(List<Vector2> l) => l.Count == s.Pos.Count ? l[i] : Vector2.Zero;
-                Vector2 u1 = Extra(s.Uv1), u2 = Extra(s.Uv2), u3 = Extra(s.Uv3);
-                Unv.WriteHeader(w, [new(0, false), new(1, false), new(2, false), new(3, false), new(4, uvZero),
-                                    new(5, u1 == Vector2.Zero), new(6, u2 == Vector2.Zero), new(7, u3 == Vector2.Zero)]);
-                W3(w, s.Pos[i]); W3(w, n);
-                Unv.WriteHeader(w, [new(0, false), new(1, true)]);
-                W3(w, tangent);
-                w.Write(s.Color);
-                foreach (var uv in new[] { s.Uv[i], u1, u2, u3 })
-                    if (uv != Vector2.Zero) { w.Write((double)uv.X); w.Write((double)uv.Y); }
-            }
+            for (int i = 0; i < s.Pos.Count; i++) WriteVertex(w, s, i);
         }
         if (s.Idx.Count > 0) { w.Write(s.Idx.Count); foreach (var i in s.Idx) w.Write(i); }
         var (mn, mx) = Bounds(s.Pos);
         W3(w, mn); W3(w, mx); w.Write((byte)1);
         if (s.Collision) w.Write((byte)1);
         w.Write((byte)1);                                          // bSectionVisible
+    }
+
+    static void WriteVertex(BinaryWriter w, Section s, int i)   // fork extension: split out of WriteSection (VertexSize counts it)
+    {
+        var n = s.Nrm[i];
+        var tangent = s.Tan.Count == s.Pos.Count && s.Tan[i] != Vector3.Zero ? s.Tan[i]   // fork extension: zero = derive
+            : Vector3.Normalize(Math.Abs(n.Z) < 0.9f ? Vector3.Cross(Vector3.UnitZ, n) : Vector3.Cross(Vector3.UnitX, n));
+        bool uvZero = s.Uv[i] == Vector2.Zero;
+        Vector2 Extra(List<Vector2> l) => l.Count == s.Pos.Count ? l[i] : Vector2.Zero;
+        Vector2 u1 = Extra(s.Uv1), u2 = Extra(s.Uv2), u3 = Extra(s.Uv3);
+        Unv.WriteHeader(w, [new(0, false), new(1, false), new(2, false), new(3, false), new(4, uvZero),
+                            new(5, u1 == Vector2.Zero), new(6, u2 == Vector2.Zero), new(7, u3 == Vector2.Zero)]);
+        W3(w, s.Pos[i]); W3(w, n);
+        bool flip = s.TanFlip.Count == s.Pos.Count && s.TanFlip[i];   // fork extension
+        Unv.WriteHeader(w, [new(0, false), new(1, !flip)]);
+        W3(w, tangent);
+        if (flip) w.Write((byte)1);
+        w.Write(s.Colors.Count == s.Pos.Count ? s.Colors[i] : s.Color);
+        foreach (var uv in new[] { s.Uv[i], u1, u2, u3 })
+            if (uv != Vector2.Zero) { w.Write((double)uv.X); w.Write((double)uv.Y); }
     }
 
     static void W3(BinaryWriter w, Vector3 v) { w.Write((double)v.X); w.Write((double)v.Y); w.Write((double)v.Z); }

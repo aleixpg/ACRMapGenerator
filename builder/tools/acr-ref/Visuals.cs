@@ -8,7 +8,7 @@ namespace AcrRef;
 /// variant 1/2, see ProcMesh) is rebuilt in world space with the DR2 ground (terrain + road surface), edge posts along
 /// both road edges and start/finish gates. Render only: sections have no collision (the car uses BakedData).
 /// Sections: 0 hidden dummy (keeps slot 0 for any runtime SetMaterial(0)), 1 terrain, 2 road, 3 edge posts, 4 gates.
-internal static class Visuals
+internal static partial class Visuals   // fork extension: partial (Visuals.IrObjects.cs)
 {
     const uint RfDefaultSubObject = 0x40000;
 
@@ -38,11 +38,16 @@ internal static class Visuals
     ///        section, texture and MIC per tile, tile UVs (GroundLod.Split); null = one terrain section, box UVs
     ///   style: (fork extension) e.g. the menu surface in lower case ("tarmac"): [textured.<style>] in the visuals config
     ///        overrides [textured] (road material, road UV scales, road colour); no such section = [textured] as is
+    ///   roadStyles: (fork extension) "<kind>=<style>,..." (e.g. "Gravel=gravel_elatia"): the road's stretches of each
+    ///        surface kind drawn with that style's road (RoadLooks); null = the whole road in the stage's style
     internal sealed record Options(string Host, bool Retarget, string? Owner, string Vegetation = "none", string? Canopies = null,
                                    bool Vista = false, bool Textured = false, bool Dr2 = false, string Dr2Revert = "",
                                    string TerrainUv = "planar", string Ground = "collision", bool GroundLod = false, string? GroundBake = null,
-                                   string? Style = null)
+                                   string? Style = null, string? RoadStyles = null)   // fork extension: RoadStyles
     {
+        /// fork extension: the visuals config's path (LoadConfig), for the other road styles' configs (RoadLooks)
+        public string? ConfigPath { get; private set; }
+
         public static Options From(IReadOnlyDictionary<string, string> named) => new(
             named.GetValueOrDefault("visuals-host", "start"),
             named.GetValueOrDefault("visuals-retarget", "1") != "0",
@@ -57,7 +62,8 @@ internal static class Visuals
             named.GetValueOrDefault("visuals-ground", "collision"),
             named.GetValueOrDefault("visuals-ground-lod", "0") != "0",
             named.GetValueOrDefault("visuals-ground-bake") is { Length: > 0 } gb ? gb : null,
-            named.GetValueOrDefault("visuals-style") is { Length: > 0 } st ? st.ToLowerInvariant() : null);
+            named.GetValueOrDefault("visuals-style") is { Length: > 0 } st ? st.ToLowerInvariant() : null,
+            named.GetValueOrDefault("visuals-road-styles") is { Length: > 0 } rs ? rs : null);   // fork extension
 
         public static readonly string[] Dr2Sections = ["terrain", "road", "vista", "objects"];
 
@@ -65,6 +71,7 @@ internal static class Visuals
         public Toml LoadConfig(string path)
         {
             var cfg = Toml.Load(path);
+            ConfigPath = path;   // fork extension
             if (Style is { } s && !cfg.Overlay("textured", "textured." + s))
                 Console.WriteLine($"visuals: no [textured.{s}] in {path}; style {s} uses [textured] as is");
             return cfg;
@@ -99,7 +106,8 @@ internal static class Visuals
     }
 
     public static JsonObject Build(LegacyPackage cell, StageBuild.Ir ir, StageBuild.Placement pl, Toml cfg, Options opt,
-                                   ObjectColliders.Result? objects, Func<Splines.V3, bool> inPhysicsBounds, Dr2Materials? dr2 = null)
+                                   ObjectColliders.Result? objects, Func<Splines.V3, bool> inPhysicsBounds, Dr2Materials? dr2 = null,
+                                   Func<CUE4Parse.FileProvider.DefaultFileProvider>? openGame = null)
     {
         var r = new JsonObject();
         if (opt.Dr2 && (dr2 is null || !opt.Textured)) throw new ArgumentException("--visuals-dr2 needs --visuals-textured and the DR2 material writer");
@@ -109,15 +117,18 @@ internal static class Visuals
         if (!ProcMesh.RoundTrips(comp, out var why)) throw new InvalidDataException($"trigger mesh sections do not round trip: {why}");
 
         var roadCodes = objects?.RoadCodes is { Count: > 0 } oc ? oc
-            : RoadSurfaces.For(cfg.Arr("road", "surfaces"), new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl), ir.Centre.Select(pl.ToUe).ToList());
+            : RoadSurfaces.For(cfg.Arr("road", "surfaces"), new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl), ir.Centre.Select(pl.ToUe).ToList(),
+                               underLine: ir.FromProducer);   // fork extension: underLine
         Vector3 PhysToUe(double x, double y, double z) => new((float)(x * 100), (float)(z * 100), (float)(y * 100));
 
         // ground: DR2 collision triangles inside the physics bounds, per material class
         var terrain = new ProcMesh.Section(); var road = new ProcMesh.Section();
+        var roadTriCodes = new List<string>();   // fork extension: each road triangle's surface code (RoadLooks)
+        var linings = GroundLooks.For(cfg, opt);   // fork extension: codes drawn with a texture of their own (GroundLooks)
         var glb = new Glb(Path.Combine(ir.Dir, "collision.glb"));
         foreach (var prim in glb.Primitives())
         {
-            var target = roadCodes.Contains(prim.Material) ? road : terrain;
+            var target = GroundLooks.Target(prim.Material, linings, roadCodes, cfg, road, terrain);   // fork extension: linings, road paint (GroundLooks)
             int nv = prim.Positions.Length / 3;
             var map = new int[nv]; Array.Fill(map, -1);
             int Add(uint v)
@@ -136,6 +147,7 @@ internal static class Visuals
                 foreach (var v in new[] { a0, b0, c0 }) { var p = pl.ToPhysics(prim.Positions[v * 3], prim.Positions[v * 3 + 1], prim.Positions[v * 3 + 2]); cx += p.X / 3; cz += p.Z / 3; }
                 if (cx < StageBuild.PhysMinX || cx > StageBuild.PhysMaxX || cz < StageBuild.PhysMinZ || cz > StageBuild.PhysMaxZ) continue;
                 AddTri(target, Add(a0), Add(b0), Add(c0));
+                if (target == road) roadTriCodes.Add(prim.Material);   // fork extension
             }
         }
         if (opt.Ground == "render") (terrain, r["ground"]) = RenderGround(ir, pl, cfg, terrain, road, keepWinding: opt.GroundLod);
@@ -192,21 +204,26 @@ internal static class Visuals
         dummy.Idx.AddRange([0u, 2u, 1u]);
 
         var imported = new Dictionary<string, int>();
-        int MatPath(string path)
+        int MatPath(string path, string cls = "MaterialInstanceConstant")   // fork extension: cls (a game mesh's own Material)
         {
             if (path.Length == 0) return 0;
             if (imported.TryGetValue(path, out var known)) return known;
             var name = path[(path.LastIndexOf('/') + 1)..];
             int pkgImp = cell.AddImport("/Script/CoreUObject", "Package", 0, path);
-            return imported[path] = cell.AddImport("/Script/Engine", "MaterialInstanceConstant", pkgImp, name);
+            return imported[path] = cell.AddImport("/Script/Engine", cls, pkgImp, name);
         }
         int Mat(string section, string key) => MatPath(cfg.Str(section, key));
         string ground = "materials";
         var dr2Rep = new JsonObject();
+        // fork extension, IR stages: the road's stretches of another surface kind in that kind's look (--visuals-road-styles)
+        var styledRoads = RoadLooks.Split(ir, pl, cfg, opt, ref road, roadTriCodes);
         if (opt.Textured)
         {
             ground = "textured";
             r["textured"] = RoadUv.Apply(ir, pl, cfg, road);
+            if (styledRoads.Count > 0)   // fork extension
+                r["textured"]!["road_styles"] = new JsonObject(styledRoads.Select(x =>
+                    KeyValuePair.Create(x.Style, (JsonNode?)RoadUv.Apply(ir, pl, x.Cfg, x.Section))));
             float k = (float)(4 / cfg.Num("textured", "terrain_uv_m"));
             for (int i = 0; i < terrain.Uv.Count; i++) terrain.Uv[i] *= k;
         }
@@ -243,6 +260,11 @@ internal static class Visuals
                 dr2Rep["terrain_uv"] = BoxUv(rest, (float)(cfg.Num("dr2_textures", "terrain_tile_m") * 100));
                 bakeSections.Add(("terrain:rest", rest, MatPath(dr2!.Mic("terrain", dr2.Texture(dr2.TerrainTexture)))));
             }
+            foreach (var l in GroundLooks.Used(linings))   // fork extension: e.g. lined ditches (GroundLooks)
+            {
+                brep[$"lining_{l.Name}"] = $"{l.Section.Idx.Count / 3} triangles, {l.Texture}: " + BoxUv(l.Section, (float)(l.TileM * 100));
+                bakeSections.Add((GroundLooks.SectionPrefix + l.Name, l.Section, MatPath(dr2!.Mic("lining_" + l.Name, l.Texture))));
+            }
             string restOn = irBake ? "[textured] terrain" : dr2!.TerrainTexture;
             dr2Rep["terrain"] = $"ground bake {manifest}: {used.Count} tile sections" + (rest.Idx.Count > 0 ? $", {rest.Idx.Count / 3} triangles over no tile on {restOn}" : "");
             if (irBake)
@@ -270,6 +292,7 @@ internal static class Visuals
             roadMat = MatPath(dr2!.Mic("road", dr2.Texture(dr2.RoadTexture)));
             dr2Rep["road"] = $"{dr2!.RoadTexture} on UV0 = UV1 (0..1 edge to edge, {cfg.Num("textured", "road_uv1_along_m")} m along)";
         }
+        string gatesBy = "2 posts + banner each";   // fork extension: or the game's gantry (Visuals.GameGates.cs)
         // IR stages (fork extension): plain coloured roadside posts instead of the physics debug colour, when a MIC writer exists
         int postsMat = IrPosts(cfg, opt) && dr2 is not null && cfg["textured"].ContainsKey("posts_colour")
             ? MatPath(dr2.Mic("posts", dr2.Texture("posts_colour", Dds.Fmt.BC1, false, 4, 4, [Dds.EncodeBc1(Solid(cfg.Arr("textured", "posts_colour")), 4, 4)])))
@@ -278,6 +301,13 @@ internal static class Visuals
         var sections = new List<ProcMesh.Section> { dummy, terrain, road, posts, gates };
         var sectionNames = new JsonArray("dummy", "terrain", "road", "posts", "gates");
         foreach (var (name, s, mat) in bakeSections) { sections.Add(s); mats.Add(mat); sectionNames.Add(name); }
+        foreach (var x in styledRoads)   // fork extension: a road section per other look (RoadLooks)
+        {
+            sections.Add(x.Section); mats.Add(MatPath(x.Cfg.Str("textured", "road"))); sectionNames.Add("road:" + x.Style);
+        }
+        // fork extension: the vista is made before the objects (added after them as before), so the room the visuals export
+        // has left for the decor is known (ExportRoom: the cell's exports together under 2 GiB)
+        (ProcMesh.Section, JsonObject)? vistaBuilt = opt.Vista ? BuildVista(ir, pl, cfg, [terrain, road, .. bakeSections.Select(b => b.s)], colourMapUv: opt.Dr2On("vista")) : null;
         if (objects is not null && cfg.Num("objects", "enabled") != 0)
         {
             var objJson = opt.Dr2On("objects")
@@ -294,12 +324,15 @@ internal static class Visuals
                 if (d is null) noTex[mat] = w!;
                 return objDiffuse[mat] = d;
             }
-            var (objSecs, objRep) = VisualObjects.Build(ir, pl, cfg, objects, inPhysicsBounds, opt.Vegetation, opt.Canopies,
-                                                        objJson is null ? null : m => Diffuse(m) is not null);
+            // fork extension: with the game meshes (acr_render), by reference and the decor's room (Visuals.IrObjects.cs)
+            var (objSecs, objRep, acrMatClass, gameGates) = BuildObjects(cell, e, ir, pl, cfg, opt, objects, inPhysicsBounds,
+                                                              objJson is null ? null : m => Diffuse(m) is not null, openGame, sections, vistaBuilt?.Item1);
+            if (gameGates) { HideGates(gates, d0 + new Vector3(0, 0, 100)); gatesBy = "the game's gantry by reference (objects.by_reference.gates)"; }   // fork extension
             foreach (var cls in VisualObjects.Classes.Where(c => objSecs[c].Idx.Count > 0))
             {
-                sections.Add(objSecs[cls]); mats.Add(Mat("object_materials", cls)); sectionNames.Add($"objects:{cls}");
+                sections.Add(objSecs[cls]); mats.Add(IrObjectMaterial(cfg, opt, cls, objSecs[cls], objRep, dr2, MatPath, flat: Mat("object_materials", cls))); sectionNames.Add($"objects:{cls}");   // fork extension: IrObjectMaterial
             }
+            AddGameMeshSections(objSecs, acrMatClass, sections, mats, sectionNames, MatPath);   // fork extension
             var drawn = new HashSet<string>();
             foreach (var (key, s) in objSecs.Where(kv => kv.Key.StartsWith(VisualObjects.Dr2Prefix) && kv.Value.Idx.Count > 0).OrderBy(kv => kv.Key))
             {
@@ -318,9 +351,8 @@ internal static class Visuals
                 };
             r["objects"] = objRep;
         }
-        if (opt.Vista)
+        if (vistaBuilt is (var vista, var vr))   // fork extension: made above, before the objects
         {
-            var (vista, vr) = BuildVista(ir, pl, cfg, [terrain, road, .. bakeSections.Select(b => b.s)], colourMapUv: opt.Dr2On("vista"));
             int vistaMat;
             if (opt.Dr2On("vista"))
             {
@@ -349,6 +381,7 @@ internal static class Visuals
         }
         r["sections"] = sectionNames;
         r["triangles_total"] = sections.Sum(s => s.Idx.Count / 3);
+        CheckExportRoom(cell, e, sections, sectionNames);   // fork extension: the cell's exports under 2 GiB
         var data = ProcMesh.BuildComponent(comp, sections, mats);
         r["component"] = $"{cell.ExportName(e)} of {cell.ExportName(cell.ExportOuter(e) - 1)} (export {e})";
 
@@ -385,16 +418,18 @@ internal static class Visuals
         var allTerrain = bakeSections.Select(b => b.s).Prepend(terrain).ToList();
         r["terrain"] = $"{allTerrain.Sum(s => s.Pos.Count)} vertices, {allTerrain.Sum(s => s.Idx.Count / 3)} triangles" +
                        (bakeSections.Count > 0 ? $" in {allTerrain.Count} sections" : "");
-        r["road"] = $"{road.Pos.Count} vertices, {road.Idx.Count / 3} triangles (codes {string.Join(", ", roadCodes)})";
+        r["road"] = $"{road.Pos.Count} vertices, {road.Idx.Count / 3} triangles (codes {string.Join(", ", roadCodes)})" +
+                    string.Concat(styledRoads.Select(x => $"; {x.Style}: {x.Section.Pos.Count} vertices, {x.Section.Idx.Count / 3} triangles (codes {x.Codes})"));   // fork extension
         r["edge_posts"] = postCount;
         r["edge_posts_first"] = postCentres;
-        r["gates"] = "start + finish: 2 posts + banner each";
+        r["gates"] = $"start + finish: {gatesBy}";   // fork extension: gatesBy
         r["materials"] = new JsonArray(mats.Select(m => (JsonNode)(m == 0 ? "default" : cell.ImportName(-m - 1))).ToArray());
         r["export_bytes"] = $"{comp.Data.Length} -> {data.Length}";
         var (mn, mx) = ProcMesh.Bounds(sections.SelectMany(s => s.Pos));
         r["bounds_m"] = $"({mn.X / 100:0},{mn.Y / 100:0},{mn.Z / 100:0})..({mx.X / 100:0},{mx.Y / 100:0},{mx.Z / 100:0})";
         Console.WriteLine($"visuals: terrain {r["terrain"]}, road {r["road"]}, {postCount} edge posts, {sections.Count} sections, " +
                           $"{r["triangles_total"]} triangles total{(r["objects"] is { } ob ? $" (objects {ob["triangles"]})" : "")}, export {r["export_bytes"]} bytes");
+        ReportDecor(r, data.Length);   // fork extension: decor objects
         return r;
     }
 
@@ -549,7 +584,7 @@ internal static class Visuals
             for (int i = 0; i < n; i++)
             {
                 var name = names[i]!.GetValue<string>();
-                if (name is "dummy" or "terrain" or "road" or "gates" || name.StartsWith("terrain:")) continue;
+                if (name is "dummy" or "terrain" or "road" or "gates" || name.StartsWith("terrain:") || name.StartsWith("road:")) continue;   // fork extension: road:<style>
                 bool soft = name == "objects:soft", isPosts = name == "posts";
                 double limit = isPosts ? cfg.Num("markers", "post_width_m") * 75 : soft ? 0 : probe.MaxPen + tol;
                 var s = secs[i];
@@ -593,7 +628,11 @@ internal static class Visuals
                 if (or["shapes_vs_colliders"] is { } sv)
                 {
                     int compared = sv["compared"]!.GetValue<int>(), bad = sv["mismatches"]!.GetValue<int>();
-                    C(compared > 0 && bad == 0, $"visuals: {compared} drawn collider shapes vs their colliders: {bad} outside by > 2 cm or under {cfg.Num("objects", "shape_min_fill")} fill"
+                    // fork extension (IRs from other producers, Ir.FromProducer; a DR2 stage built textured without DR2 textures
+                    // is not one): nothing to compare when every solid object is drawn from its render mesh (no trunks, no shape
+                    // proxies), as ACRMapGenerator's guardrails and walls
+                    bool none = ir.FromProducer && or["trees"]?.GetValue<int>() == 0 && or["shape_proxy_instances"]?.GetValue<int>() == 0;
+                    C((compared > 0 || none) && bad == 0, $"visuals: {compared} drawn collider shapes vs their colliders: {bad} outside by > 2 cm or under {cfg.Num("objects", "shape_min_fill")} fill"
                                          + $" (max outside {sv["max_outside_collider_cm"]} cm, min fill {sv["min_fill"]})" + (bad > 0 ? $": {sv["first"]![0]}" : ""));
                 }
                 if (or["canopies"] is { } cn) C(true, $"visuals: canopies {cn}");
@@ -609,7 +648,8 @@ internal static class Visuals
         var boxSecs = new List<ProcMesh.Section> { secs[1] };
         if (opt.GroundBake is not null)
         {
-            var tileIdx = terrainIdx.Where(i => secNames?[i] is not ("terrain:rest" or "terrain:steep")).ToList();
+            var tileIdx = terrainIdx.Where(i => secNames?[i] is not ("terrain:rest" or "terrain:steep")
+                                               && secNames?[i].StartsWith(GroundLooks.SectionPrefix) != true).ToList();   // fork extension: linings
             int uvOut = tileIdx.Sum(i => secs[i].Uv.Count(u => u.X < 0 || u.X > 1 || u.Y < 0 || u.Y > 1));
             int verts = tileIdx.Sum(i => secs[i].Pos.Count);
             int rest = terrainIdx.Where(i => secNames?[i] == "terrain:rest").Sum(i => secs[i].Idx.Count / 3);

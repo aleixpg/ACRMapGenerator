@@ -4,6 +4,7 @@ namespace AcrRef;
 
 /// `acr-ref mesh-uv <StaticMesh package> [--limit N]`: LOD0 UV channels and vertex colours of a static mesh (ranges,
 /// world metres per UV unit, sample vertices), to copy a host mesh's UV layout onto the visuals mesh.
+/// fork extension: `--lod N` prints that LOD instead of LOD0 (as acr_render's `lod`), and every LOD's triangle count.
 internal static class MeshUv
 {
     public static int Run(Options o)
@@ -12,15 +13,21 @@ internal static class MeshUv
         using var p = Program.Open(o);
         var pkg = p.LoadPackage(o.Positional[0]);
         var mesh = pkg.GetExports().OfType<UStaticMesh>().First();
-        var lod = mesh.RenderData!.LODs[0];
+        int lodIndex = Math.Clamp(int.Parse(o.Named.GetValueOrDefault("lod", "0")), 0, mesh.RenderData!.LODs!.Length - 1);   // fork extension
+        var lod = mesh.RenderData!.LODs[lodIndex];
         var pos = lod.PositionVertexBuffer!.Verts;
         var vb = lod.VertexBuffer!;
         int nuv = vb.NumTexCoords;
         var colours = lod.ColorVertexBuffer?.Data;
         var idx = lod.IndexBuffer!;
         Console.WriteLine($"{mesh.Name}: {pos.Length} vertices, {idx.Length / 3} triangles, {nuv} UV channels, colours {(colours?.Length ?? 0)}");
+        Console.WriteLine($"  LODs ({mesh.RenderData.LODs.Length}, showing LOD{lodIndex}): {GameMesh.LodSummary(mesh)}");   // fork extension
         foreach (var s in lod.Sections!)
-            Console.WriteLine($"  section material {s.MaterialIndex} {mesh.StaticMaterials?[s.MaterialIndex].MaterialSlotName}: {s.NumTriangles} triangles");
+        {
+            var m = mesh.StaticMaterials?[s.MaterialIndex];   // fork extension: and the section's material path
+            var mo = m?.MaterialInterface?.ResolvedObject;
+            Console.WriteLine($"  section material {s.MaterialIndex} {m?.MaterialSlotName}: {s.NumTriangles} triangles ({mo?.GetPathName() ?? "no material"}{(mo?.Class is { } mc ? $", {mc.Name.Text}" : "")})");
+        }
         var mn = pos.Aggregate((a, b) => new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z)));
         var mx = pos.Aggregate((a, b) => new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z)));
         Console.WriteLine($"  bounds m: ({mn.X / 100:0.0},{mn.Y / 100:0.0},{mn.Z / 100:0.0})..({mx.X / 100:0.0},{mx.Y / 100:0.0},{mx.Z / 100:0.0})");
@@ -55,6 +62,12 @@ internal static class MeshUv
             var uvs = string.Join("  ", Enumerable.Range(0, nuv).Select(c => $"uv{c} {vb.UV[i].UV[c].U,8:0.###},{vb.UV[i].UV[c].V,8:0.###}"));
             var col = colours is { Length: > 0 } ? $"  rgba {colours[i].R},{colours[i].G},{colours[i].B},{colours[i].A}" : "";
             Console.WriteLine($"  v{i,6} ({pos[i].X / 100,8:0.0},{pos[i].Y / 100,8:0.0},{pos[i].Z / 100,7:0.0})  {uvs}{col}");
+        }
+        if (o.Out is not null)  // fork extension, --out f.obj: LOD0 (or --lod) in an IR template's frame, as stage-build draws acr_render meshes
+        {
+            var p0 = o.Positional[0];
+            GameMesh.WriteObj(GameMesh.Load(p, "/Game/" + p0[(p0.IndexOf("/Content/") + "/Content/".Length)..].Replace(".uasset", ""), lodIndex), o.Out);
+            Console.WriteLine($"wrote {o.Out}");
         }
         return 0;
     }

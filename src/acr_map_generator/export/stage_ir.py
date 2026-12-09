@@ -94,6 +94,36 @@ def _pacenote_edits(stage: Stage, frame) -> list[dict]:
     return out
 
 
+def _rock_at(stage):
+    """Bare rock the scenery step found, where the terrain on it drives (and is drawn) as rock: (E, N) -> bool
+    (process.scenery.rock_lookup), or None: [scenery] off, its ground cover off, or no rock files (a scenery step
+    from before them, or none run)."""
+    cfg = stage.config.scenery
+    if not (cfg.enabled and cfg.ground_cover):
+        return None
+    from ..process.scenery import rock_lookup
+
+    return rock_lookup(stage)
+
+
+def _rock_split(materials: dict, positions: np.ndarray, to_proj, at) -> dict:
+    """A terrain tile's materials with the plain terrain's triangles whose centroid is on bare rock moved to
+    "ground_rock" (the road, verge and ditches stay as they are). positions: the tile's (n, 3) stage frame; to_proj:
+    stage (X, Y) -> working CRS (E, N); at: (E, N) -> bool, process.scenery.rock_lookup's answer."""
+    tri = materials.get("terrain")
+    if tri is None or len(tri) == 0:
+        return materials
+    cen = positions[tri].mean(axis=1)
+    on = np.asarray(at(*to_proj(cen[:, 0], cen[:, 1])), dtype=bool)
+    if not on.any():
+        return materials
+    out = dict(materials)
+    out["terrain"] = tri[~on]
+    rock = tri[on]
+    out["ground_rock"] = np.vstack([out["ground_rock"], rock]) if "ground_rock" in out else rock
+    return out
+
+
 def export_variant(stage: Stage, variant) -> Path:
     """Export one [[export.stage_ir.variants]] entry."""
     irc = stage.config.export.stage_ir
@@ -271,6 +301,33 @@ def export_stage_ir(
 
     # Physics ground: the terrain mesh, cropped to the corridor around the exported centreline
     dtm = load_terrain(area)
+    rock_at = _rock_at(stage)  # bare rock the scenery step found (None: none): drawn as rock, rockfaces on it
+    # Procedural roadside ([roadside]): ditches shape the verge in the mesh; guardrails, parapets, walls and rockfaces
+    # become objects
+    rs_plan = None
+    if stage.config.roadside.enabled:
+        from ..process.junctions import side_road_lines
+        from .roadside import plan_roadside, runs_in_metres
+
+        placed = None  # by the rules, unless the stage file lists where they go (the app's Terrain step)
+        if stage.config.roadside.runs is not None:
+            placed, skipped = runs_in_metres(stage, cl, s)
+            print(f"  roadside: {len(placed)} runs placed in the stage file")
+            for note in skipped:
+                print(f"  WARNING: roadside run left out, its end is off the road now: {note}")
+        rs_plan = plan_roadside(
+            dtm,
+            cl,
+            (hl, hr),
+            cf,
+            stage.config.roadside,
+            props.get("structures", []),
+            side_road_lines(stage),
+            seed=stage.name,
+            runs=placed,
+            rock_at=rock_at,
+        )
+        print(f"  roadside (m): {rs_plan.summary() or 'nothing placed'}")
     runs = stage.surface_runs(s0, s1, cl[:, :2], s)
     timed = [
         {**r, "from_m": max(r["from_m"], start), "to_m": min(r["to_m"], finish)}
@@ -283,6 +340,15 @@ def export_stage_ir(
 
     labels = SurfaceLabels(area)  # road found as an area (side roads, junction corners): road in the mesh too
     extra = (lambda x, y: labels.name_at(*frame.to_proj(x, y))) if labels.ok else None
+    # Painted lines on the tarmac ([road_lines]): edge lines, a centre line where the road is wide enough
+    paint = None
+    if stage.config.road_lines.enabled:
+        from ..process.junctions import side_road_lines
+        from .road_lines import plan_lines
+        from .road_lines import summary as lines_summary
+
+        paint = plan_lines(cl, (hl, hr), surface, stage.config.road_lines, side_road_lines(stage))
+        print(f"  road lines: {lines_summary(paint, cl)}")
     tiles = build_tiles(
         dtm,
         frame,
@@ -295,13 +361,19 @@ def export_stage_ir(
         verbose=False,
         zones=ZONES_LIGHT,
         extra_road=extra,
+        verge_mid=rs_plan.verge_mid() if rs_plan is not None else None,
+        verge_look=rs_plan.verge_look() if rs_plan is not None else None,
+        edge_strip=rs_plan.edge_strip_widths() if rs_plan is not None else None,
+        road_lines=paint,
     )
     tree = cKDTree(c3[:, :2])
     verts, prims, offset = [], {}, 0
+    rock_n, rock_m2 = 0, 0.0
     for t in tiles:
         keep_v = np.zeros(len(t.positions), dtype=bool)
         sel = {}
-        for mat, tri in t.materials.items():
+        materials = t.materials if rock_at is None else _rock_split(t.materials, t.positions, frame.to_proj, rock_at)
+        for mat, tri in materials.items():
             if len(tri) == 0:
                 continue
             cen = t.positions[tri].mean(axis=1)
@@ -320,6 +392,12 @@ def export_stage_ir(
             if code is None:
                 raise KeyError(f"no surface code for mesh material {mat!r}")
             prims.setdefault(code, []).append(remap[tri])
+        if "ground_rock" in sel and len(sel["ground_rock"]):
+            p = t.positions[sel["ground_rock"]]
+            rock_n += len(p)
+            rock_m2 += float(0.5 * np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1).sum())
+    if rock_at is not None:
+        print(f"  rock ground: {rock_n:,} terrain triangles on bare rock, {rock_m2 / 1e4:.2f} ha")
     pos = _to_ir(np.vstack(verts))
     prims = {code: np.vstack(v) for code, v in prims.items()}
     prims = {code: v for code, v in prims.items() if len(v)}  # e.g. a gravel stretch outside this section
@@ -357,6 +435,41 @@ def export_stage_ir(
             }
         )
         print(f"  vista: {len(vtri):,} triangles, {np.ptp(vpts[:, 0]) / 1000:.1f} x {np.ptp(vpts[:, 1]) / 1000:.1f} km")
+
+    # Roadside objects (guardrails, parapets, walls, rockfaces): the builder's object format, prototypes in render/objects.glb
+    objects = None
+    if rs_plan is not None:
+        from .gltf import write_glb_meshes
+        from .roadside import build_objects, write_preview
+
+        objects, proto, lines = build_objects(rs_plan, dtm, cl, (hl, hr), cf, (ox, oy), s0, s1)
+        if objects is not None:
+            (out / "render").mkdir(exist_ok=True)
+            write_glb_meshes(out / "render" / "objects.glb", proto)  # template space is already y-up
+            print(
+                f"  roadside objects: {objects['instances_total']} pieces ({', '.join(sorted(objects['templates']))})"
+            )
+        write_preview(out / "roadside.geojson", area.crs, rs_plan, lines, cl, (hl, hr))
+
+    # Trees and buildings found in the point cloud ([scenery]): game tree meshes, building boxes (render/objects.glb)
+    if stage.config.scenery.enabled:
+        from .gltf import write_glb_meshes
+        from .scenery import build_objects as scenery_objects
+        from .scenery import merge
+
+        sc_obj, sc_proto, sc_placed = scenery_objects(stage, dtm, cl, (hl, hr), (ox, oy), s0, s1)
+        if sc_placed is None:
+            print(
+                "  WARNING: [scenery] is on but nothing was found (build the scenery step: it needs a LiDAR point cloud)"
+            )
+        else:
+            print(f"  scenery: {len(sc_placed['trees'])} trees, {len(sc_placed['buildings'])} building pieces "
+                  f"(left out: {sc_placed['left_out']})")  # fmt: skip
+        if sc_obj is not None:
+            objects = merge(objects, sc_obj)
+            proto = {**(proto if rs_plan is not None and proto else {}), **sc_proto}
+            (out / "render").mkdir(exist_ok=True)
+            write_glb_meshes(out / "render" / "objects.glb", proto)
 
     # Ground colour from aerial imagery (optional: needs the imagery layer)
     ge, gn = frame.to_proj(c3[:, 0], c3[:, 1])
@@ -436,7 +549,7 @@ def export_stage_ir(
             }
             for m in meshes
         ],
-        "objects": None,
+        "objects": objects,  # roadside ([roadside]: guardrails, walls) and scenery ([scenery]: trees, buildings), or None
         "render": render,
         "ground_bake": ground_bake,  # render/ground_bake/manifest.json summary (aerial imagery), or None
         "links": [x.model_dump() for x in stage.config.links],  # extension: reference pages about the real stage

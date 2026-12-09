@@ -35,7 +35,8 @@ param(
     [string]$LogoColors = '#1F3A93,#FFFFFF',    # generated plate: "<plate>,<stripe>,..."
     [string]$SkySection,                        # config/sky.toml section (default: the sun of the IR's start, coordinates.start_geo)
     [Nullable[double]]$SkyTimeZone,             # that sun's UTC offset in force there on its date (default: the longitude's hour)
-    [string]$VisualStyle,                       # config/visuals.toml [textured.<style>]: gravel_hard (Hafren), gravel_fine (Loutraki), ... (default: gravel_fine for a mostly GravelFine gravel stage, else by surface)
+    [string]$VisualStyle,                       # config/visuals.toml [textured.<style>]: tarmac_montecarlo, tarmac_alsace, tarmac_alsace_dark, tarmac_greece, gravel_hard (Hafren), gravel_fine (Loutraki), gravel_elatia, snow_vargasen (default: gravel_fine for a mostly GravelFine gravel stage, else by surface)
+    [string]$VisualStyles,                      # fork extension: a look per surface kind for a mixed road, "Gravel=gravel_elatia,Tarmac=tarmac_alsace_dark" (the spec's VisualStyles; stage-build --visuals-road-styles): each kind's stretches drawn in its style, the rest in VisualStyle's
     [double]$GroundOffset = 0,
     [switch]$NoMenuImages
 )
@@ -184,6 +185,7 @@ elseif ($irJson.coordinates.start_geo) {
     }
 }
 if ($VisualStyle) { $spec.VisualStyle = $VisualStyle }
+if ($VisualStyles) { $spec.VisualStyles = $VisualStyles }   # fork extension
 if ($GroundOffset -ne 0) { $spec.GroundOffset = $GroundOffset }
 # IR elevations are absolute (metres above sea level), so the menu's min / max / start elevation need no offset
 if (-not $NoMenuImages) { $spec.Menu = [ordered]@{ Images = $true; ElevationOffset = 0 } }
