@@ -1013,6 +1013,10 @@ def _metres(stage, cl: np.ndarray, s: np.ndarray) -> list[tuple[float, float, fl
     ends = np.array([p for r in runs for p in (r.start, r.end)], dtype=float)
     x, y = t.transform(ends[:, 0], ends[:, 1])
     m, d = project(np.column_stack([x, y]), cl[:, :2], s)
+    # each end on its nearest sample: an end written with 7 decimals comes back a little off the sample it was placed
+    # at, and one just short of it would leave that sample out of the run
+    j = np.clip(np.searchsorted(s, m), 1, len(s) - 1)
+    m = np.where(m - s[j - 1] < s[j] - m, s[j - 1], s[j])
     return [
         (float(min(m[2 * i], m[2 * i + 1])), float(max(m[2 * i], m[2 * i + 1])), float(max(d[2 * i], d[2 * i + 1])))
         for i in range(len(runs))
