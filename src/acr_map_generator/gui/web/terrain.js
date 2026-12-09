@@ -1158,10 +1158,16 @@ terrain.drawScenery = function () {
   const v = terrain.sceneryView;
   const nt = v && v.trees ? v.trees.length : 0;
   const nb = v && v.buildings ? v.buildings.length : 0;
-  $("scenery-show-row").hidden = !(nt + nb);
   $("scenery-show").checked = terrain.sceneryOn;
   const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-  $("scenery-stats").textContent = nt + nb ? `${n(nt, "tree", "trees")} · ${n(nb, "building", "buildings")} (the last build)` : "";
+  const on = !!(terrain.scenery && terrain.scenery.config && terrain.scenery.config.enabled);
+  $("scenery-stats").textContent = nt + nb
+    ? `${n(nt, "tree", "trees")} · ${n(nb, "building", "buildings")} (the last build)`
+    : on
+      ? "Not placed yet: Build (5) places them, then Show on the map shows them here"
+      : "";
+  $("scenery-show").parentElement.hidden = !(nt + nb); // something to show
+  $("scenery-show-row").hidden = !$("scenery-stats").textContent;
   if (nt + nb) {
     for (const b of v.buildings)
       L.polygon(b.map(ll), { renderer: sceneryCanvas, color: "#5d4037", weight: 1, fillColor: "#a1887f", fillOpacity: 0.7, interactive: false }).addTo(g);
