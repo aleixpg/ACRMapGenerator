@@ -271,10 +271,11 @@ def test_gravel_and_snow_looks():
     text = set_look(VALID, {"road_look": {"Gravel": "wales", "Snow": "vargasen"}})
     assert read_look(text)["road_look"] == {"Gravel": "wales", "Snow": "vargasen"} and text.count("[install]") == 1
     assert parse_stage(text).install.road_look == {"Gravel": "wales", "Snow": "vargasen"}
-    # one look, as written before the looks were per kind: that look for every kind it has
+    # one look, as written before the looks were per kind, meant the gravel's: its gravel only when it has one (#100)
     old = VALID + '\n[install]\nroad_look = "greece"\n'
-    assert parse_stage(old).install.road_look == {"Tarmac": "greece", "Gravel": "greece"}
-    assert read_look(old)["road_look"] == {"Tarmac": "greece", "Gravel": "greece"}
+    assert parse_stage(old).install.road_look == {"Gravel": "greece"}
+    assert read_look(old)["road_look"] == {"Gravel": "greece"}
+    assert parse_stage(VALID + '\n[install]\nroad_look = "alsace"\n').install.road_look == {"Tarmac": "alsace"}
     # [install]'s other keys stay; auto drops road_look only
     text = text.replace("road_look = {", "keep = true\nroad_look = {")
     text = set_look(text, {"road_look": "auto"})
@@ -333,3 +334,23 @@ def test_roadside_runs_in_the_stage_file():
     assert parse_stage(set_roadside_runs(text, None)).roadside.runs is None
     with pytest.raises(ValueError, match="kind"):
         set_roadside_runs(VALID, [{"kind": "fence", "side": "left", "start": [1, 2], "end": [3, 4]}])
+
+
+def test_a_look_per_surface_stretch():
+    """[route] look and [[route.surfaces]] look: one of its surface's kind (core/surfaces.py looks_for), none for a
+    surface that takes no look; [install] road_look (before the looks per stretch) fills the stretches without one."""
+    stretch = '\n[[route.surfaces]]\nsurface = "GravelHard"\nlook = "wales"\nlat = 42.1\nlon = 9.1\n'
+    text = VALID.replace('surface = "TarmacSmooth"\n', 'surface = "TarmacSmooth"\nlook = "alsace_dark"\n') + stretch
+    cfg = parse_stage(text)
+    assert cfg.route.look == "alsace_dark" and cfg.route.surfaces[0].look == "wales"
+    with pytest.raises(StageError, match="look 'wales' for TarmacSmooth"):
+        parse_stage(VALID.replace('surface = "TarmacSmooth"\n', 'surface = "TarmacSmooth"\nlook = "wales"\n'))
+    with pytest.raises(StageError, match="takes none"):
+        parse_stage(VALID + '\n[[route.surfaces]]\nsurface = "Concrete"\nlook = "alsace"\nlat = 42.1\nlon = 9.1\n')
+    # an older file: its road_look per kind becomes the look of each stretch of that kind without one
+    old = VALID + '\n[[route.surfaces]]\nsurface = "GravelFine"\nlat = 42.1\nlon = 9.1\n'
+    old += '\n[[route.surfaces]]\nsurface = "Concrete"\nlat = 42.2\nlon = 9.2\n'
+    cfg = parse_stage(old + '\n[install]\nroad_look = { Tarmac = "alsace", Gravel = "elatia" }\n')
+    assert [cfg.route.look, *(x.look for x in cfg.route.surfaces)] == ["alsace", "elatia", None]
+    cfg = parse_stage(old + '\n[install]\nroad_look = "greece"\n')  # one look, as before the kinds: the gravel's
+    assert [cfg.route.look, *(x.look for x in cfg.route.surfaces)] == [None, "greece", None]

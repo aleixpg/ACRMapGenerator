@@ -297,13 +297,16 @@ def route_block(
     surface_note: str,
     surfaces: list[dict],
     comment: list[str],
+    look: str | None = None,  # the line start's look (core/surfaces.py ROAD_LOOKS)
 ) -> str:
     out = [f"# {c}\n" for c in comment]
     out += ["[route]\n", f"roads = [{', '.join(_toml_str(r) for r in roads)}]\n", length_line.rstrip("\n") + "\n"]
-    out += [f"surface = {_toml_str(surface)}" + (f"    # {surface_note}" if surface_note else "") + "\n", "\n"]
+    out += [f"surface = {_toml_str(surface)}" + (f"    # {surface_note}" if surface_note else "") + "\n"]
+    out += ([f"look = {_toml_str(look)}\n"] if look else []) + ["\n"]
     for c in surfaces:
-        out += ["[[route.surfaces]]\n", f"surface = {_toml_str(c['surface'])}\n", f"lat = {c['lat']:.7f}\n"]
-        out += [f"lon = {c['lon']:.7f}\n", f"note = {_toml_str(c['note'])}\n", "\n"]
+        out += ["[[route.surfaces]]\n", f"surface = {_toml_str(c['surface'])}\n"]
+        out += [f"look = {_toml_str(c['look'])}\n"] if c.get("look") else []
+        out += [f"lat = {c['lat']:.7f}\n", f"lon = {c['lon']:.7f}\n", f"note = {_toml_str(c['note'])}\n", "\n"]
     return "".join(out)
 
 
@@ -590,13 +593,13 @@ def plan_route(features: list[dict], trace_xy: np.ndarray, kind: str) -> Plan:
     return Plan(path, free, off, float(dd.max()), float(np.percentile(dd, 95)), (snaps[0], snaps[1]))
 
 
-def split_start_surface(placed: list[PlacedMark], surface: str | None) -> tuple[str, str, list[PlacedMark]]:
-    """(surface at the line start, where it came from, the later surface placemarks)."""
+def split_start_surface(placed: list[PlacedMark], surface: str | None) -> tuple[str, str, list[PlacedMark], str | None]:
+    """(surface at the line start, where it came from, the later surface placemarks, the line start's look)."""
     changes = [p for p in placed if p.mark.surface]
     if changes and changes[0].s <= START_SURFACE_M:
-        return changes[0].mark.surface, f"from {changes[0].mark.name!r}", changes[1:]
+        return changes[0].mark.surface, f"from {changes[0].mark.name!r}", changes[1:], changes[0].mark.look
     note = "--surface" if surface else "default; no surface placemark at the line start"
-    return surface or DEFAULT_SURFACE, note, changes
+    return surface or DEFAULT_SURFACE, note, changes, None
 
 
 def route_segments(path: list[Node], surfaces: SurfacePlan, placed: list[PlacedMark]) -> list[tuple[np.ndarray, str]]:
@@ -670,7 +673,8 @@ class SurfacePlan:
     source: str  # "placemarks", "--surface" or "OSM"
     start: str
     start_note: str
-    changes: list[dict]  # {surface, lat, lon, note, s}
+    changes: list[dict]  # {surface, lat, lon, note, s}, a placemark's {look} too
+    start_look: str | None = None  # the line start's look (core/surfaces.py ROAD_LOOKS), None: its kind's own
 
     def at(self, s: np.ndarray) -> np.ndarray:
         out = np.full(len(s), self.start, dtype=object)
@@ -957,17 +961,19 @@ def analyse_route(
     for c in osm.changes:  # where OSM's changes are along the line
         c["s"] = float(project(np.array([t.transform(c["lon"], c["lat"])]), dense, _cumlen(dense))[0][0])
     if any(p.mark.surface for p in placed):
-        start_surface, start_note, later = split_start_surface(placed, surface)
+        start_surface, start_note, later, start_look = split_start_surface(placed, surface)
         if not surface and start_note.startswith("default"):  # no placemark at the line start: OSM's surface there
             start_surface, start_note = osm.start, f"{osm.start_note}; no surface placemark at the line start"
-        changes, current = [], start_surface
+        changes, current = [], (start_surface, start_look)
         for p in later:
-            if p.mark.surface == current:  # the same surface again: nothing changes there, so it is left out
+            if (p.mark.surface, p.mark.look) == current:  # the same again: nothing changes there, so it is left out
                 continue
             note_p = f"{p.mark.name}, {p.s / 1000:.2f} km"
-            changes.append({"surface": p.mark.surface, "lat": p.lat, "lon": p.lon, "note": note_p, "s": p.s})
-            current = p.mark.surface
-        surfaces = SurfacePlan("placemarks", start_surface, start_note, changes)
+            changes.append(
+                {"surface": p.mark.surface, "look": p.mark.look, "lat": p.lat, "lon": p.lon, "note": note_p, "s": p.s}
+            )
+            current = (p.mark.surface, p.mark.look)
+        surfaces = SurfacePlan("placemarks", start_surface, start_note, changes, start_look)
         warnings += [note(f"surface: {d}", *d.span) for d in surface_disagreements(surfaces, osm, route_len)]
     elif surface:
         surfaces = SurfacePlan("--surface", surface, "--surface", [])
@@ -1013,7 +1019,13 @@ def stage_text(
     sp = a.surfaces
     blocks = {
         "route": route_block(
-            a.roads, length_line(text) or DEFAULT_LENGTH_LINE, sp.start, sp.start_note, sp.changes, comment
+            a.roads,
+            length_line(text) or DEFAULT_LENGTH_LINE,
+            sp.start,
+            sp.start_note,
+            sp.changes,
+            comment,
+            sp.start_look,
         ),
         "source": source_block(  # the author here too: a stage file shared alone keeps its credit (CC BY-SA)
             a.trace_file.name, title or a.trace.name, "The line is the road: the build follows it as drawn.", author
@@ -1203,7 +1215,7 @@ def write_stage_route(folder: Path, trace: Trace, name: str, place: str | None =
         words = m.name.split()
         if len(words) > 1 and words[0].casefold() == code.casefold():
             words = words[1:]
-        marks.append(Mark(" ".join(words), m.lon, m.lat, m.timing, m.surface))
+        marks.append(Mark(" ".join(words), m.lon, m.lat, m.timing, m.surface, m.look))
     side = [(sr.name, list(sr.coords)) for sr in trace.side_roads] if trace.side_roads is not None else None
     zones = [(z.length_m, list(z.coords)) for z in trace.side_zones] if trace.side_roads is not None else None
     doc = stage_document(code, place, None, trace.coords, marks, side, zones)

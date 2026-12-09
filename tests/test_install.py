@@ -428,7 +428,9 @@ def test_the_road_look_by_surface_or_chosen(tmp_path):
     assert install.road_style(hard) is None  # by the menu surface: Hafren's
     assert install.road_style(fine, "wales") == "gravel_hard"
     assert install.road_style(hard, "greece") == "gravel_fine"
-    assert install.road_style(tarmac, "greece") == "tarmac_greece"  # Elatia's asphalt: the look of its surface
+    # one look as written before the looks per kind meant the gravel's: "greece" is Loutraki's gravel only (#100)
+    assert install.road_style(tarmac, "greece") is None
+    assert install.road_style(tarmac, {"Tarmac": "greece"}) == "tarmac_greece"  # Elatia's asphalt, asked by kind
     assert install.road_style(tarmac, "wales") is None  # no Welsh asphalt: the builder's own
     assert install.road_style(hard, "montecarlo") is None
     # a look per kind: the one of the stage's surface (the longest) is built
