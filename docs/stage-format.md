@@ -454,7 +454,12 @@ enabled = true
   at least 2.5 m high and 20 m², as oriented boxes as high as found (an L-shaped one is split). Each is drawn as
   the game's own house of the palette's style (the houses of Monte Carlo, Greece, France, Wales, Livigno, Sweden:
   `export/game_assets.py`) whose footprint and height fit it best, scaled 0.75-1.3 to it and set on the lowest
-  ground under it; a piece no house fits is a grey box. A concrete collider either way.
+  ground under it; a piece no house fits is a grey box. A concrete collider either way. A box of two storeys or
+  more (5 m) that looks like a block of flats has façades instead: windows with roller shutters, balconies and a
+  ground floor of shops and doorways, in ochre, off-white or salmon plaster (one per building, by its place). Where
+  the land cover has towns (Catalonia), only in a town (old town, Eixample, residential areas: not farms or
+  industrial estates) and up to 30 m high; elsewhere 6-25 m deep, up to 19 m high and not a tower. The atlas is drawn
+  by the export (`render/facades.dds`, about 0.7 MB in the installed stage; no game pixels).
 - **Ground cover** (`ground_cover`): where the ground is free of trees and buildings, low vegetation points (under
   0.6 m, or the land cover's grassland) are grass, those 0.6-3 m shrubs, and bare, steep, rough ground rock. Grass
   is drawn within `cover_band_m` of the road, as dense as `grass_density`, and on the open verge (4 m, not across

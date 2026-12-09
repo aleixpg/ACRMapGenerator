@@ -66,6 +66,7 @@ src/acr_map_generator/
     stage_ir.py      Stage IR (stage.json, collision.glb), sections, start rule
     vista.py         distant scenery mesh
     ground_bake.py   ground colour tiles for the IR (render/ground_bake, schema ground_bake/1); dds.py BC1 writer
+    facades.py       the building boxes' façade atlas (render/facades.dds, procedural) and their acr_facade
     package.py       stage package; images.py menu images; gltf.py minimal glb writer
     kml.py           the built stages out to a clean KML (refined centre lines, start, finish, stop) to share
   pipeline.py      ordered build steps with fingerprints (the API for the CLI and a future web UI)

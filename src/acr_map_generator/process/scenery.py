@@ -630,6 +630,43 @@ def scenery_view(stage: Stage) -> dict:
     return {"trees": out_t, "buildings": out_b, "stats": stats}
 
 
+def town_lookup(stage: Stage):
+    """(E, N arrays) -> int8 array: 1 where the land cover tiles the last build kept (lc_<provider>_*.tif) state a
+    town (the provider's town_codes), 0 where they state something else, -1 where none covers; None when the stage's
+    land cover provider has no town classes or no tile was kept."""
+    d = stage.area.data_dir / "scenery"
+    try:
+        lc = registry.select("landcover", stage.area)
+    except (LookupError, ValueError):
+        return None
+    codes = getattr(lc, "town_codes", ())
+    files = sorted(d.glob(f"lc_{lc.info.id}_*.tif")) if d.is_dir() and codes else []
+    if not files:
+        return None
+    import rasterio
+
+    tiles = []
+    for f in files:
+        with rasterio.open(f) as r:
+            a = r.read(1)
+            tiles.append(
+                (np.isin(np.where(np.isfinite(a), a, -1).astype(np.int64), codes), np.isfinite(a), ~r.transform)
+            )
+
+    def at(e, n):
+        e, n = np.asarray(e, float), np.asarray(n, float)
+        out = np.full(e.shape, -1, np.int8)
+        for town, seen, inv in tiles:
+            c, r_ = inv * (e, n)
+            c, r_ = np.floor(c).astype(int), np.floor(r_).astype(int)
+            ok = (out < 0) & (r_ >= 0) & (r_ < town.shape[0]) & (c >= 0) & (c < town.shape[1])
+            ok[ok] = seen[r_[ok], c[ok]]
+            out[ok] = town[r_[ok], c[ok]]
+        return out
+
+    return at
+
+
 def rock_lookup(stage: Stage):
     """(E, N arrays) -> bool array: where the last build found bare rock (rock_<ix>_<iy>.npz); None without any."""
     d = stage.area.data_dir / "scenery"

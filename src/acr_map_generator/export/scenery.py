@@ -7,6 +7,9 @@
   (PM_WallWoodTreeTrunks).
 - **Buildings** are boxes (the oriented rectangles of their footprint, as high as found), from below the ground to the
   roof: one unit template scaled per piece; a concrete collider. Drawn as the roadside walls are (render/objects.glb).
+  One of at least two storeys (FACADE_MIN_H m high) and at most FACADE_MAX_DEPTH m deep, a block of flats rather than
+  a shed, is drawn with façades instead (export/facades.py: windows, balconies and a ground floor, in one of
+  FACADE_COLOURS plasters picked by its place, every piece of a split building alike).
 
 What is placed: whatever reaches within [scenery] max_distance_m of the road's edge, and nothing whose plan footprint
 comes closer than [scenery] clearance_m (at least SCENERY_CLEARANCE_M = 0.30 m) to it: a tree's footprint is its
@@ -30,7 +33,8 @@ import numpy as np
 
 from ..core import paths
 from ..core.stage import SCENERY_CLEARANCE_M, Stage
-from ..process.scenery import SHRUB_MIN_H, EdgeDistance
+from ..process.scenery import SHRUB_MIN_H, EdgeDistance, town_lookup
+from .facades import FACADE_COLOURS, facade_field, facade_template
 from .game_assets import HOUSE_STYLES, HOUSES, MORE_PALETTES, MORE_TREES
 from .roadside import _quat
 
@@ -44,6 +48,15 @@ MIN_TREE_H = 2.0  # m
 BLD_MIN_SIDE = 2.0  # m
 BLD_MAX_SIDE = 40.0  # m: longer sides are split (the builder's checks allow 80 m in plan, diagonal)
 BLD_SINK = 0.3  # m a building reaches below the lowest ground under it
+# A box gets façades when it is FACADE_MIN_H m high (two storeys) or more, its footprint's shorter side (depth) within
+# FACADE_DEPTH m (wider: a shed, a warehouse; narrower: a wall, a tank's frame), its height at most FACADE_SLENDER times
+# its depth (taller: a tower, a silo), and where the land cover says a town (process/scenery.town_lookup) at most
+# FACADE_MAX_H_TOWN m high; where no land cover map says either, at most FACADE_MAX_H m (six storeys)
+FACADE_MIN_H = 5.0  # m
+FACADE_DEPTH = (6.0, 25.0)  # m
+FACADE_SLENDER = 2.5
+FACADE_MAX_H = 19.0  # m
+FACADE_MAX_H_TOWN = 30.0  # m
 TREE_SINK = 0.1  # m
 SCALE_RANGE = (0.5, 1.8)  # of a mesh's own size
 TRUNK = (0.22, 3.0)  # m: collider radius and height at scale 1
@@ -354,6 +367,19 @@ def fit_building(edge: EdgeDistance, b: dict, need: float) -> dict | None:
     return None
 
 
+def pick_facade(b: dict, height: float, town: int = -1) -> int | None:
+    """The façade colour (export/facades.py) of a building (its whole footprint, before splitting; its height, m;
+    town: 1 / 0 the land cover says a town / not, -1 no land cover there), picked by its place; None for a plain box:
+    not a town's, or outside FACADE_MIN_H .. FACADE_MAX_H(_TOWN) m high, FACADE_DEPTH deep, FACADE_SLENDER."""
+    depth = min(b["length"], b["width"])
+    top = FACADE_MAX_H_TOWN if town == 1 else FACADE_MAX_H
+    if town == 0 or not FACADE_MIN_H <= height <= top or not FACADE_DEPTH[0] <= depth <= FACADE_DEPTH[1]:
+        return None
+    if height > FACADE_SLENDER * depth:
+        return None
+    return int(_rng(b["y"], b["x"], height).integers(FACADE_COLOURS))
+
+
 def split_building(b: dict, most: float = BLD_MAX_SIDE) -> list[dict]:
     """A building piece (centre x, y, length, width, angle) as equal pieces side by side, none with a side over `most`
     m; the piece itself when it has none."""
@@ -438,6 +464,12 @@ def templates(used: set[str]) -> dict:
         shape = _shape(BUILDING_TEMPLATE, "box", {"width": 1.0, "height": 1.0, "length": 1.0}, (0.0, 0.5, 0.0),
                        "sConcrete", "PM_WallConcrete")  # fmt: skip
         out[BUILDING_TEMPLATE] = _template(BUILDING_TEMPLATE, shape)
+    for k in range(FACADE_COLOURS):  # the same box, drawn with façades (the builder's acr_facade)
+        t = facade_template(k)
+        if t in used:
+            shape = _shape(t, "box", {"width": 1.0, "height": 1.0, "length": 1.0}, (0.0, 0.5, 0.0), "sConcrete",
+                           "PM_WallConcrete")  # fmt: skip
+            out[t] = {"acr_facade": facade_field(k), **_template(t, shape)}
     for n, (path, ex, ey, _z0, top, cx, cy, _tris) in HOUSES.items():
         t = house_template(n)
         if t in used:
@@ -494,10 +526,11 @@ def place(
     edge: EdgeDistance,
     along: tuple[float, float],
     by_ref: bool = False,
+    town=None,
 ) -> dict:
     """Which trees and buildings go in, where and how big (plan, working CRS): {"trees": [{x, y, ground, mesh,
-    scale, yaw}], "buildings": [{x, y, length, width, angle, top, ground}], "left_out": {reason: n}}. by_ref: the
-    builder places them by reference (caps)."""
+    scale, yaw}], "buildings": [{x, y, length, width, angle, top, ground, house, facade}], "left_out": {reason: n}}.
+    by_ref: the builder places them by reference (caps). town: process/scenery.town_lookup's answer, or None."""
     cfg = stage.config.scenery
     max_trees = caps(by_ref)["trees"]
     need = max(cfg.clearance_m, SCENERY_CLEARANCE_M) + SAFETY
@@ -533,8 +566,10 @@ def place(
         left["over the limit"] = len(out_t) - max_trees
         out_t = [out_t[i] for i in keep]
     if cfg.buildings and blds:
-        _, m = edge(np.array([[b["x"], b["y"]] for b in blds]), with_along=True)
-        for b, mm in zip(blds, m):
+        bxy = np.array([[b["x"], b["y"]] for b in blds])
+        _, m = edge(bxy, with_along=True)
+        towns = town(bxy[:, 0], bxy[:, 1]) if town is not None else np.full(len(blds), -1, np.int8)
+        for b, mm, town in zip(blds, m, towns):
             if not along[0] <= mm <= along[1]:
                 left["outside the stage"] += 1
                 continue
@@ -547,13 +582,15 @@ def place(
                 left["too close"] += 1
                 continue
             pieces = split_building(fb)
+            facade = pick_facade(fb, b["height"], int(town))
             for p in pieces:  # a game house only for a whole building
                 house = (
                     pick_house(style, p["length"], p["width"], b["height"], _rng(b["x"], b["y"]))
                     if len(pieces) == 1
                     else None
                 )
-                out_b.append({**p, "top": b["ground"] + b["height"], "house": house})
+                out_b.append({**p, "top": b["ground"] + b["height"], "house": house,
+                              "facade": facade if house is None else None})  # fmt: skip
     return {"trees": out_t, "buildings": out_b, "left_out": left}
 
 
@@ -694,7 +731,7 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
     edge = EdgeDistance(cl, hw)
     along = (s0 - cfg.max_distance_m, s1 + cfg.max_distance_m)
     by_ref = by_reference()
-    placed = place(stage, trees, blds, edge, along, by_ref)
+    placed = place(stage, trees, blds, edge, along, by_ref, town_lookup(stage))
     cover = place_cover(stage, cover_pts, edge, along, by_ref)
     placed["cover"] = {k: cover[k] for k in ("grass", "shrub", "stone")}
     for k, v in cover["left_out"].items():
@@ -730,11 +767,12 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
                               "transform": {"position": [round(b["x"] - ox, 3), round(base, 3), round(oy - b["y"], 3)],
                                             "rotation": _yaw_quat(yaw), "scale": [sx, h["sh"], sz], "matrix": None}})  # fmt: skip
             continue
-        used.add(BUILDING_TEMPLATE)
+        tpl = BUILDING_TEMPLATE if b.get("facade") is None else facade_template(b["facade"])
+        used.add(tpl)
         ring = _box_ring(np.array([b["x"], b["y"]]), b["length"] / 2, b["width"] / 2, b["angle"], 1.0)
         base = float(np.min(ground(ring[:, 0], ring[:, 1], b["ground"]))) - BLD_SINK
         tall = max(float(b["top"]) - base, 2.5)
-        instances.append({"id": f"building_{i}", "template": BUILDING_TEMPLATE, "kind": "basic", "tag": None,
+        instances.append({"id": f"building_{i}", "template": tpl, "kind": "basic", "tag": None,
                           "transform": {"position": [round(b["x"] - ox, 3), round(base, 3), round(oy - b["y"], 3)],
                                         "rotation": _yaw_quat(b["angle"]),
                                         "scale": [round(b["length"], 3), round(tall, 3), round(b["width"], 3)],
@@ -769,8 +807,9 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
         if tree_template(n) in used:
             _, h, hx, hy = TREE_MESHES[n]
             meshes[tree_template(n)] = (*_cylinder_cone(0.2, 0.3 * h, max(hx, hy) * 0.8, h), "tree_proxy")
-    if BUILDING_TEMPLATE in used:
-        meshes[BUILDING_TEMPLATE] = (*_unit_box(), "building")
+    for tpl in [BUILDING_TEMPLATE, *(facade_template(k) for k in range(FACADE_COLOURS))]:
+        if tpl in used:
+            meshes[tpl] = (*_unit_box(), "building")
     for n, (_, ex, ey, _z0, top, *_r) in HOUSES.items():
         if house_template(n) in used:  # the builder draws the game's; this box is for the previews
             pos, nrm, tri = _unit_box()
@@ -794,6 +833,7 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
             "trees": len(placed["trees"]),
             "buildings": len(placed["buildings"]),
             "game_houses": sum(b.get("house") is not None for b in placed["buildings"]),
+            "facades": sum(b.get("facade") is not None for b in placed["buildings"]),
             "grass": len(cover["grass"]),
             "shrubs": len(cover["shrub"]),
             "stones": len(cover["stone"]),
