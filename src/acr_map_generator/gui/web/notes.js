@@ -366,6 +366,10 @@ notes.draw = function () {
   // the line the build uses: a click on it adds a call there
   L.polyline(v.line.map(ll), { color: "#1d2228", weight: 9, opacity: 0.55, interactive: false }).addTo(notes.layer);
   const road = L.polyline(v.line.map(ll), { color: "#cfd8dc", weight: 5, opacity: 0.9 }).bindTooltip("click to add a call here", { sticky: true }).addTo(notes.layer);
+  // the road between the corners in its surface's colour (as Route), with the surfaces shown (S); clicks go through
+  if (view.noteSurfaces !== false)
+    for (const [a, b, surface] of notes.surfaceSpans(v))
+      L.polyline(v.line.slice(a, b + 1).map(ll), { color: surfaceColor(surface), weight: 5, opacity: 0.95, interactive: false }).addTo(notes.layer);
   road.on("click", (e) => {
     L.DomEvent.stop(e);
     if (measure.on) return measure.add(e.latlng); // measuring (D): a point, not a call
@@ -473,7 +477,7 @@ notes.draw = function () {
     el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · +/-: plus / minus · DC: don't cut · …: words after it · ?: may be an open hairpin · a removed call comes back with a click on the road there" }),
     ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => sw(SEV_COLORS[s], sevName(s))),
     el("div", { className: "legend-sep" }),
-    el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" })),
+    el("label", { className: "legend-toggle", title: "Show or hide the surfaces: where each starts, on the map and in the list, the road between the corners and the timeline's band in their colour (S)" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces (S)" })),
     edgesToggle("road edges drawn", EDGE_COLOURS[2]),
     el("label", { className: "legend-toggle", title: "The calls in words, as the co-driver says them. Off: the pacenote notation (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, > tightens, < opens, @ places, / over); the wiki's Pacenotes page explains it" }, styleBox, el("span", { textContent: "spell out (for newcomers)" }))
   );
@@ -842,6 +846,12 @@ notes.addPopup = async function (latlng) {
 
 // --- Drive: the stage in 3D with the calls (viewer3d.js), and Recce: the call there changed while driving ---
 notes.drive = false;
+// each surface's stretch of the line (4 m points): [first index, last index, surface]
+notes.surfaceSpans = function (v) {
+  const rs = v.surfaces || [],
+    last = v.line.length - 1;
+  return rs.map((r, k) => [Math.max(0, Math.round(r.from_m / 4)), k + 1 < rs.length ? Math.min(last, Math.round(rs[k + 1].from_m / 4)) : last, r.surface]);
+};
 // --- the timeline under the map and the drive: the stage's height from start to finish, its calls (in their grade's
 // colour), the surfaces, start and finish; the car's place while driving. Move over it: the place on the map; click:
 // go there (the drive jumps, the map pans) ---
@@ -899,6 +909,13 @@ notes.timeline = function () {
       r.append(t);
     }
   }
+  // the surfaces along the bottom: a thin band in each one's colour (with the surfaces shown: S)
+  if (view.noteSurfaces !== false)
+    for (const [a, b, surface] of notes.surfaceSpans(v)) {
+      const xa = x(Math.max(m0, a * 4)),
+        xb = x(Math.min(m1, b * 4));
+      if (xb > xa) add("rect", { x: xa, y: H - pad.b - 4, width: xb - xa, height: 4, fill: surfaceColor(surface), class: "t-surfband" });
+    }
   // the surfaces where each starts: a second row when the one before is too close to read
   let lastX = -Infinity,
     row = 0;

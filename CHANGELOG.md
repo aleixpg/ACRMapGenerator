@@ -97,6 +97,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sit under the layers button.
 - The elevation graph under the map shows in Terrain too, and can be hidden: G, or the map tools' graph button (Route,
   Terrain, Build; in Pacenotes it folds the timeline). The choice is kept between runs.
+- Pacenotes: with the surfaces shown (S, or the legend's tick), the road between the corners is in its surface's colour
+  (as in Route) and the timeline has a band of them along its bottom.
 - Pacenotes shows the start, finish and stop as Route does (its badges), and the stop on the timeline too.
 - Pacenotes' timeline names each surface short (TS, GF, GH, as the map's badges), the whole name on the mouse over:
   changes close together no longer overlap.
