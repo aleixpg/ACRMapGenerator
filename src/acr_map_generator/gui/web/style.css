@@ -661,11 +661,6 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 /* Fetch with something to fetch */
 button.todo { background: #ffb300; border-color: #ffb300; color: #1d1d1d; font-weight: 600; }
 button.todo:hover { background: #ffc233; border-color: #ffc233; }
-/* Terrain, adding beside the road: the stage's way (arrows) and its left and right */
-.side-guide { display: flex; align-items: center; justify-content: center; pointer-events: none; }
-.side-guide.arrow span { display: block; color: #fff; font-size: 14px; line-height: 1; text-shadow: 0 0 3px #000, 0 0 2px #000; }
-.side-guide.lr { font: 700 11px/18px system-ui, sans-serif; color: #111; background: #ffd400; border-radius: 50%;
-  box-shadow: 0 0 0 1.5px #111; text-align: center; }
 /* finding a place (Ctrl+F): over the map, top left, level with the view switch */
 .place-search { position: relative; width: 170px; transition: width .15s; }
 .place-search:focus-within { width: 230px; } /* wider while typing */
