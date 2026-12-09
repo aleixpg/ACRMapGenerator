@@ -106,6 +106,19 @@ def test_a_building_loses_the_strip_facing_the_road():
     assert ex.fit_building(edge, on_road, 0.35) is None
 
 
+def test_a_long_building_split_into_equal_pieces_that_tile_it():
+    a = 0.7
+    b = {"x": 10.0, "y": 20.0, "length": 141.0, "width": 33.0, "angle": a, "height": 19.0, "ground": 5.0}
+    assert ex.split_building({**b, "length": 30.0}) == [{**b, "length": 30.0}]
+    got = ex.split_building(b)
+    assert len(got) == 4 and all(p["length"] == pytest.approx(35.25) and p["width"] == 33.0 for p in got)
+    assert all(np.hypot(p["length"], p["width"]) < 80 for p in got)
+    u = np.array([np.cos(a), np.sin(a)])
+    along = sorted(float((np.array([p["x"], p["y"]]) - [10.0, 20.0]) @ u) for p in got)
+    assert along == pytest.approx([-52.875, -17.625, 17.625, 52.875])
+    assert all(p["height"] == 19.0 and p["angle"] == a for p in got)
+
+
 def _stage(**cfg):
     return SimpleNamespace(
         config=SimpleNamespace(scenery=SceneryConfig(enabled=True, **cfg), location=SimpleNamespace(country="ES"))

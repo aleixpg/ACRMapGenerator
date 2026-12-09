@@ -469,6 +469,13 @@ def export_stage_ir(
             proto = {**(proto if rs_plan is not None and proto else {}), **sc_proto}
             (out / "render").mkdir(exist_ok=True)
             write_glb_meshes(out / "render" / "objects.glb", proto)
+            if any("acr_facade" in t for t in sc_obj["templates"].values()):  # the façades' atlas (export/facades.py)
+                from .facades import write_atlas
+
+                kb = write_atlas(out) / 1024
+                print(
+                    f"  facades: {sc_obj['scenery']['facades']} building pieces, atlas render/facades.dds ({kb:.0f} KB)"
+                )
 
     # Ground colour from aerial imagery (optional: needs the imagery layer)
     ge, gn = frame.to_proj(c3[:, 0], c3[:, 1])

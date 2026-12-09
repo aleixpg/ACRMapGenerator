@@ -7,6 +7,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Façades on blocks of flats** (`[scenery]` buildings): a building box of two storeys or more that no game house
+  fits is drawn with windows and their roller shutters, balconies up whole columns and a ground floor of shops and
+  doorways, storey by storey, in ochre, off-white or salmon plaster (one per building, every piece of a split one
+  alike, picked by its place). Only where it looks like flats: in Catalonia where the land cover says a town (not
+  farms nor industrial estates), elsewhere 6-25 m deep, up to 19 m high and not a tower; sheds and towers stay grey
+  boxes. One procedural texture atlas (export/facades.py, no game pixels) adds about 1 MB to the installed stage.
+  Needs the builder's fork extension (`acr_facade`).
+
+### Fixed
+
+- A building longer than 40 m (a factory shed, a warehouse) is placed as equal boxes side by side: one box of 141 m
+  failed the builder's check of the largest object (80 m in plan), and the install with it.
+
 ## [0.7.0] - 2026-12-10
 
 ### Added

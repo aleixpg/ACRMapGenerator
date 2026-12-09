@@ -769,7 +769,7 @@ internal static class StageBuild
             var vopt = Visuals.Options.From(o.Named);
             var vcfg = vopt.LoadConfig(visualsCfg);
             // texture / MIC writer: DR2 textures, or (IR stages) the ground-bake tiles alone
-            var dr2 = vopt.Dr2 || vopt.GroundBake is not null ? new Dr2Materials(vcfg, ir.Dir, legacy, outRoot, packageRoot) : null;
+            var dr2 = vopt.Dr2 || vopt.GroundBake is not null || Visuals.HasFacades(ir, vopt) ? new Dr2Materials(vcfg, ir.Dir, legacy, outRoot, packageRoot) : null;   // fork extension: or the buildings' façades (Visuals.HasFacades)
             r["visuals"] = Visuals.Build(cell, ir, pl, vcfg, vopt, objectShapes, InPhysicsBounds, dr2, () => Program.Open(o), pad);   // fork extension: the game files for acr_render meshes
         }
         r["actors"] = actors;

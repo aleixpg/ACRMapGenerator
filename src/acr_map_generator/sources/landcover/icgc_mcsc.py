@@ -59,6 +59,9 @@ class IcgcMcsc:
     tree_kinds = TREE_KINDS
     grass_codes = (10, 11, 14)  # scrubland, open conifer forest, grassland ([scenery]: grass clumps)
     rock_codes = (18,)  # rock outcrops (Roquissars)
+    # casc urbà, eixample, zones urbanes laxes, àrees residencials aïllades: a town's blocks and houses (the building
+    # boxes there get façades: export/facades.py); not the farms and barns of 24 nor the industrial estates
+    town_codes = (21, 22, 23, 25)
 
     def covers(self, area: Area) -> bool:
         return self.info.covers(area)
