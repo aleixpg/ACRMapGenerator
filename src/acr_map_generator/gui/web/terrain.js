@@ -276,10 +276,14 @@ terrain.lookPick = function (surface, value) {
       ? `This stretch's look: which of the game's stages its road is drawn like (how it drives is its surface's). The ${kind.toLowerCase()}'s own: ${own || "the builder's"}`
       : `${surface} is not a road's surface: drawn like the road around it`,
   });
-  sel.append(el("option", { value: "", textContent: looks.length ? `${kind}'s own` : "—" }));
-  for (const k of looks) sel.append(el("option", { value: k, textContent: info.road_looks[k][kind][1] }));
+  // the option shows the look's name ("Alsace dark"), its title and the menu's the whole text
+  const text = (k) => info.road_looks[k][kind][1];
+  sel.append(el("option", { value: "", textContent: looks.length ? "Auto" : "—", title: own ? `${kind}'s own: ${own}` : "" }));
+  for (const k of looks) sel.append(el("option", { value: k, textContent: text(k).split(":")[0], title: text(k) }));
   sel.value = looks.includes(value) ? value : "";
   sel.disabled = !looks.length;
+  if (looks.length) sel.title = `${sel.value ? text(sel.value) : `Auto: the ${kind.toLowerCase()}'s own, ${own || "the builder's"}`}
+${sel.title}`;
   return sel;
 };
 terrain.stretchName = (s) => [s.surface, s.look].filter(Boolean).join(" ");
