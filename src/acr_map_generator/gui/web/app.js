@@ -198,17 +198,19 @@ const measure = {
     this.on ? this.finish() : this.start();
   },
   start() {
+    this.clear(); // each D a new measure
     this.on = true;
     map.getContainer().classList.add("measuring");
     updateTools();
-    setStatus("Measuring: click to add points (they snap to the selected route) · Backspace undo · Esc finish");
+    setStatus("Measuring: click to add points (they snap to the selected route) · right-click or Backspace: the last one away · Esc: finish");
   },
   finish() {
     this.on = false;
     map.getContainer().classList.remove("measuring");
     if (this.rubber) map.removeLayer(this.rubber), (this.rubber = null);
     updateTools();
-    setStatus("");
+    setStatus(this.points.length > 1 ? "Measured: Esc clears it, D measures again" : "");
+    if (this.points.length < 2) this.clear();
   },
   escape() {
     if (this.on) this.finish();
@@ -221,6 +223,7 @@ const measure = {
   undo() {
     this.points.pop();
     this.draw();
+    if (!this.points.length && this.rubber) map.removeLayer(this.rubber), (this.rubber = null);
   },
   snap(latlng) {
     // nearest point of the selected stage's route, if within 15 px
@@ -267,6 +270,12 @@ function fmtM(m) {
   return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
 }
 map.on("click", (e) => measure.on && !drawing.on && measure.add(e.latlng));
+// measuring: a right-click takes the last point away (the map's own right-click menus wait)
+map.on("contextmenu", (e) => {
+  if (!measure.on || drawing.on) return;
+  L.DomEvent.stop(e);
+  measure.undo();
+});
 map.on("mousemove", (e) => {
   if (!measure.on || !measure.points.length) return;
   const last = measure.points[measure.points.length - 1].latlng;
@@ -590,7 +599,7 @@ function updateModeBanner() {
     [isOn(() => edgeEdit.on), "Editing the road's edges", "drag a point to move it · drag a faint middle point to add one · right-click a point to delete it · Ctrl+Z undo · W: done"],
     [!step2 && state.lineEdit, "Editing the line", "drag a point · double-click one: round through it · drag a faint middle point to add one · right-click to delete · click the start or end, then Shift+click the map: extend · L: done"],
     [step2 && isOn(() => build.pinEdit), "Refining the line", "drag a point · double-click one: round through it · drag a faint middle point to add one · right-click to delete · L: done"],
-    [measure.on, "Measuring", "click to add points · Backspace: undo · Esc: finish"],
+    [measure.on, "Measuring", "click to add points · right-click or Backspace: the last one away · Esc: finish (Esc again clears it)"],
   ];
   const on = modes.find((m) => m[0]);
   box.hidden = !on;
