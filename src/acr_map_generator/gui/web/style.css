@@ -246,7 +246,6 @@ aside > section { flex: none; }
 .log-head button { font-size: 11px; padding: 1px 8px; margin-left: 4px; }
 #log { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0 12px 6px; font-size: 11px; color: var(--muted);
   white-space: pre-wrap; user-select: text; }
-#log-toggle { font-size: 11px; padding: 0 8px; flex: none; }
 #log-toggle.on { background: var(--sel); border-color: var(--accent); }
 #log-toggle.new::after { content: " ●"; color: var(--muted); }
 #log-toggle.new.warn::after { color: var(--warn); }
