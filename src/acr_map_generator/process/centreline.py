@@ -327,11 +327,15 @@ def edges(props: dict, n: int, default: float = 3.0) -> tuple[np.ndarray, np.nda
     return left, right
 
 
-def stage_edges(stage: Stage, feat: dict, default: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
+def stage_edges(stage: Stage, feat: dict) -> tuple[np.ndarray, np.ndarray]:
     """The road's edges the exports use: as measured (edges), with the sides drawn by hand in the stage's route file
-    in their place where they cross the line's cross-sections (core/road_edges.py). feat: the centreline feature."""
+    in their place where they cross the line's cross-sections (core/road_edges.py). feat: the centreline feature. A
+    centreline without them gives half the stage's [export.package] road_width to both sides (6 m without one), the
+    same for every caller (the build, the package, Terrain's Generate)."""
     from ..core.road_edges import drawn_offsets, read_edges
 
+    pkg = stage.config.export.package
+    default = (pkg.road_width if pkg else 6.0) / 2
     xy = np.array(feat["geometry"]["coordinates"], dtype=float)[:, :2]
     left, right = (a.copy() for a in edges(feat["properties"], len(xy), default))
     drawn = read_edges(stage.path)

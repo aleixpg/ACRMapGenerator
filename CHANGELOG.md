@@ -124,7 +124,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- 6 · Install's road look and 4 · Terrain's choices write the stage file one at a time: one made while the other was
+- Terrain, from the review of #87 (#100):
+  - Changing the painted lines (`[road_lines]`) makes the Stage IR out of date, and so does a change of
+    `export/road_lines.py`, `process/scenery.py` or `process/junctions.py`: Build did not rebuild it.
+  - A placed run's ends land on the centre line samples they were placed at: written with 7 decimals, an end came
+    back just short of its sample about half the time and left it out of the run.
+  - A stage file that does not read shows its error in Terrain; the other stages keep working (before, none showed).
+  - Generate places only the kinds ticked, and is off while none is: on a stage without `[roadside]` it placed every
+    kind while the app showed them off.
+  - Generate, the build and the package fall back to the same road width for a centre line without measured edges
+    (half the stage's `road_width`; Generate used 3 m).
+  - `docs/stage-format.md`: a concrete ditch drives as concrete; the caps on trees, grass, bushes and stones when the
+    builder places the game's meshes by reference.
+- 6 · Install's road look and 2 · Terrain's choices write the stage file one at a time: one made while the other was
   being written could be lost.
 - The terrain mesh takes the road's surface, verge profile and verge look from the nearest centre line vertex, not
   the next one: a change of surface came up to a vertex early.

@@ -31,7 +31,6 @@ def write_package(stage: Stage) -> Path:
     if cfg is None:
         raise ValueError(f"{stage.name}: no [export.package] section")
     pid = cfg.id
-    road_width = cfg.road_width
 
     cl_path = manifest.layer_path(area, "centreline")
     dtm_path = manifest.layer_path(area, "terrain")
@@ -63,7 +62,7 @@ def write_package(stage: Stage) -> Path:
     # measured half width per vertex (centreline step); the stage's road_width is the fallback
     from ..process.centreline import stage_edges
 
-    half_width = stage_edges(stage, cl_feat, road_width / 2)  # (left, right): as measured, or drawn by hand
+    half_width = stage_edges(stage, cl_feat)  # (left, right): as measured, or drawn by hand
     s_cl = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
     surface = stage.surface_at(s_cl, cl[:, :2], s_cl)  # per vertex: route.surface, then changes
     tiles = build_tiles(dtm, frame, spline[:, :2], half_width, surface, z_corr, road_z=cl[:, 2], crossfall=crossfall)

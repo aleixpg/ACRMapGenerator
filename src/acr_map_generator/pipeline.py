@@ -486,6 +486,7 @@ STEPS: list[Step] = [
             "stage_ir": st.config.export.stage_ir.model_dump(),
             "menu_images": _menu_fingerprint(st),
             "roadside": st.config.roadside.model_dump(),
+            "road_lines": st.config.road_lines.model_dump(),
             "scenery": st.config.scenery.model_dump(),
             # the builder places the game's meshes by reference: the scenery's caps (export/scenery.caps)
             "game_mesh_by_reference": _by_reference(),
@@ -497,7 +498,10 @@ STEPS: list[Step] = [
             "export/pacenotes.py",
             "process/surface.py",
             "export/roadside.py",
+            "export/road_lines.py",
             "export/scenery.py",
+            "process/scenery.py",
+            "process/junctions.py",
             "export/game_assets.py",
             "export/terrain_mesh.py",
             "export/gltf.py",

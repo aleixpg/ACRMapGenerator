@@ -646,3 +646,39 @@ def test_mesh_painted_lines(dtm):
     # without lines, the road as before: five columns across, no paint
     plain = _tiles(dtm)
     assert not _centroids(plain, "road_line").size
+
+
+def test_a_placed_run_s_ends_land_on_their_samples():
+    """Ends written as lon/lat with 7 decimals come back on the centreline sample they were placed at, so the run
+    covers it (one just short of it left the end sample out about half the time)."""
+    from types import SimpleNamespace
+
+    from pyproj import Transformer
+
+    from acr_map_generator.core.stage import RoadsideRun
+
+    cl = np.column_stack([700000 + np.arange(0.0, 400.1, 2.0), np.full(201, 6400000.0)])
+    cl[:, 1] += 30 * np.sin(cl[:, 0] / 60)  # a bending road
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl, axis=0).T))]
+    inv = Transformer.from_crs("EPSG:2154", "EPSG:4326", always_xy=True)
+    runs = []
+    for a, b in ((7, 40), (63, 120), (150, 199)):
+        ends = [[round(v, 7) for v in inv.transform(*cl[i])] for i in (a, b)]
+        runs.append(RoadsideRun(kind="guardrail", side="left", start=ends[0], end=ends[1]))
+    stage = SimpleNamespace(
+        config=SimpleNamespace(roadside=SimpleNamespace(runs=runs)), area=SimpleNamespace(crs="EPSG:2154")
+    )
+    got = rs._metres(stage, cl, s)
+    assert [(a, b) for a, b, _ in got] == [(s[7], s[40]), (s[63], s[120]), (s[150], s[199])]
+
+
+def test_generate_places_nothing_while_no_kind_is_turned_on():
+    """A stage without [roadside] (or with it off) shows every kind off in the app: Generate says so instead of
+    placing every kind (RoadsideConfig's own defaults)."""
+    from types import SimpleNamespace
+
+    for cfg in (RoadsideConfig(), RoadsideConfig(enabled=True, ditches=False, guardrails=False, parapets=False,
+                                                 walls=False, rockfaces=False)):  # fmt: skip
+        stage = SimpleNamespace(name="x_t", config=SimpleNamespace(roadside=cfg))
+        with pytest.raises(ValueError, match="no roadside kind"):
+            rs.generate_runs(stage)

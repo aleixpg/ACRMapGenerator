@@ -148,7 +148,6 @@ def export_stage_ir(
     irc = stage.config.export.stage_ir
     if irc is None:
         raise ValueError(f"{stage.name}: no [export.stage_ir] section")
-    pkg = stage.config.export.package
     surfaces = {**DEFAULT_SURFACES, **irc.surfaces}
 
     cl_path = manifest.layer_path(area, "centreline")
@@ -160,7 +159,7 @@ def export_stage_ir(
     n = len(cl)
     from ..process.centreline import stage_edges
 
-    hl, hr = stage_edges(stage, feat, (pkg.road_width if pkg else 6.0) / 2)  # as measured, or drawn by hand
+    hl, hr = stage_edges(stage, feat)  # as measured, or drawn by hand
     hw = (hl + hr) / 2  # the road's width / 2, for the start's checks
     cf = np.array(props.get("crossfall", np.zeros(n)))
     zcorr = np.array(props.get("z_correction_m", np.zeros(n)))
