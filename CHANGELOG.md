@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Terrain's map shows the stage's side roads too (read only: they are edited in Route), with a box in its legend to
+  show or hide them.
 - Route: a stage's Place has **Suggest**: the villages at its start and finish (OpenStreetMap Nominatim), offered as
   "Start – Finish" or either one, to pick from.
 - New project: the country is typed by its name (or its code) and picked from a list of the countries found, each

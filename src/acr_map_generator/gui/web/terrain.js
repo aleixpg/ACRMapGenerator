@@ -86,6 +86,7 @@ terrain.leave = function () {
   terrain.saved.forEach((g) => g.addTo(map));
   terrain.saved = [];
   terrain.clearShow();
+  $("legend").hidden = true; // its side roads' box: each step draws its own legend
   $("terrain-views").hidden = true;
   $("terrain-box").hidden = true;
   $("route-views").hidden = false;
@@ -156,6 +157,7 @@ terrain.none = function (keepView = true) {
   terrain.view = null;
   terrain.look = null;
   terrain.preview = null;
+  $("legend").hidden = true; // the side roads' box is a stage's
   terrain.scenery = null;
   terrain.sceneryView = null;
   terrain.layer.clearLayers();
@@ -679,10 +681,43 @@ terrain.at = function (latlng) {
 terrain.pointAt = (i) => [terrain.view.line.lon[i], terrain.view.line.lat[i]];
 
 // --- the map ---
+// the stage's side roads, to see where the roadside meets them (read only: they are edited in Route); the legend's
+// box shows or hides them (view.terrainSideRoads, kept)
+terrain.drawSideRoads = function () {
+  const sr = terrain.preview && terrain.preview.side_roads;
+  if (!sr || !sr.roads.length) return;
+  if (view.terrainSideRoads !== false)
+    for (const r of sr.roads) {
+      const pts = r.coords.map(ll);
+      L.polyline(pts, { color: SIDE_COLOR, weight: 7, opacity: 0.9, interactive: false }).addTo(terrain.layer);
+      L.polyline(pts, { color: r.surface ? surfaceColor(r.surface) : SIDE_COLOR, weight: 3.5, opacity: 1 })
+        .bindTooltip(`Side road: ${r.name || "(no name)"} · ${r.surface || "no surface given"}<br><span class="muted">edited in Route</span>`, { sticky: true })
+        .addTo(terrain.layer);
+    }
+  const box = el("input", { type: "checkbox", checked: view.terrainSideRoads !== false });
+  box.onchange = () => {
+    view.terrainSideRoads = box.checked;
+    saveView();
+    terrain.draw();
+  };
+  $("legend").replaceChildren(
+    el(
+      "label",
+      { className: "legend-toggle", title: "The stage's side roads (edited in Route): show or hide them on the map" },
+      box,
+      el("span", { className: "swatch", style: `background:${SIDE_COLOR}` }),
+      el("span", { textContent: `side roads: ${sr.roads.length}` })
+    )
+  );
+  $("legend").hidden = false;
+};
+
 terrain.draw = function () {
   terrain.layer.clearLayers();
+  $("legend").hidden = true;
   const o = state.stage;
   const v = terrain.view;
+  terrain.drawSideRoads(); // under the road's own lines
   terrain.drawSurfaces();
   if (!v || !v.built) {
     if (o && o.trace) L.polyline(o.trace.map(ll), { color: stageColor(o), weight: 3, opacity: 0.9, interactive: false }).addTo(terrain.layer);
