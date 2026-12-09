@@ -249,9 +249,9 @@ input.rename { font: inherit; font-weight: 600; width: 100%; min-width: 0; paddi
 /* the toolbar: file actions, then the stage ones */
 .toolbar { display: flex; align-items: center; gap: 6px; }
 .toolbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
-/* the project's name and its file centred on the buttons: boxes of one height, so their texts sit level too */
-#projectbar #project-name, #projectbar #file { line-height: 20px; }
-#projectbar #file:not(.muted) { position: relative; top: 1px; } /* JetBrains Mono sits its letters high in the line */
+/* the project's name, unsaved and its file: one group centred on the buttons, its texts on one baseline (their
+   fonts and sizes differ: centred one by one, the path's letters sat higher) */
+#project-title { display: flex; align-items: baseline; gap: 12px; flex: 1 1 auto; min-width: 0; }
 /* paths and codes in the monospace font */
 #projectbar #file:not(.muted), .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
 #projectbar #file { margin-left: 8px; font-size: 12px; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

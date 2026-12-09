@@ -16,9 +16,11 @@
     <button id="save" title="Save the edits (Ctrl+S) into the project (each stage's route file, &lt;stage&gt;.route.geojson); a route file opened from elsewhere stays as it was" disabled>Save</button>
     <button id="export-kml" title="All the location's stages as one KML (Google Earth, My Maps): their lines and placemarks as they are now (no side roads). New project from a route file makes a project of it again" disabled>Export KML…</button>
   </div>
-  <span id="project-name" title="The project open: its location and stages"></span>
-  <span id="unsaved" title="Edits not saved yet: Save (Ctrl+S) writes them" hidden>● unsaved</span>
-  <span id="file" class="muted">New project (empty, or from a route file: KML, GPX…), or Open one (.acrmg): a project is a location, its stages are its lines</span>
+  <span id="project-title">
+    <span id="project-name" title="The project open: its location and stages"></span>
+    <span id="unsaved" title="Edits not saved yet: Save (Ctrl+S) writes them" hidden>● unsaved</span>
+    <span id="file" class="muted">New project (empty, or from a route file: KML, GPX…), or Open one (.acrmg): a project is a location, its stages are its lines</span>
+  </span>
   <div class="app-id">
     <span id="app-name">ACR Map Generator</span>
     <a href="#" id="app-github" title="The project on GitHub">GitHub</a>
