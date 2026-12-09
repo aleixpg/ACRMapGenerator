@@ -124,6 +124,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Road edges drawn by hand (Route, W) in a tight hairpin: a cross-section of the line also crosses the edge drawn
+  along the hairpin's other leg, and that one was sometimes taken, so the road's width jumped from 2 m to 13 m and
+  back (the road mesh reached over to the other leg; guardrails and ditches zigzagged across). Each cross-section
+  now takes the nearest crossing.
 - Terrain, from the review of #87 (#100):
   - Changing the painted lines (`[road_lines]`) makes the Stage IR out of date, and so does a change of
     `export/road_lines.py`, `process/scenery.py` or `process/junctions.py`: Build did not rebuild it.

@@ -69,6 +69,19 @@ def test_an_edge_drawn_by_hand(tmp_path):
     assert len(drawn_offsets(xy, left, stretch, "right")[0]) == 0  # it lies left of the line
 
 
+def test_an_edge_drawn_by_hand_in_a_hairpin_is_the_nearest_crossing():
+    from acr_map_generator.core.road_edges import drawn_offsets
+
+    # a line east along y = 0; the same side's edge drawn 2 m off it and, further on, back west 10 m off (the other
+    # leg of a hairpin): every cross-section crosses both, and the edge is the near one
+    xy = np.column_stack([np.arange(0.0, 50.0, 2.0), np.zeros(25)])
+    left = np.tile([0.0, 1.0], (25, 1))
+    near = np.column_stack([np.arange(0.0, 50.0, 0.1), np.full(500, 2.0)])
+    far = np.column_stack([np.arange(50.0, 0.0, -0.1), np.full(500, 10.0)])
+    i, w = drawn_offsets(xy, left, np.vstack([near, far]), "left")
+    assert len(i) == 25 and np.allclose(w, 2.0, atol=0.05)
+
+
 def test_edges_kept_in_the_route_file(tmp_path):
     import json
 
