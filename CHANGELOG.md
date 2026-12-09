@@ -101,6 +101,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   D measures there too, and Space held hides the roadside, the line and the edges.
 - Pacenotes' map takes B (the background) and D (measure: a click on the road or a call then adds a point instead of
   opening its box), as Route's does.
+- Measuring (D): each D starts a new measure (it went on from the last one), a right-click takes the last point away
+  (as Backspace), and after Esc the status bar says that Esc again clears it.
 - **The log** is a panel over the status bar, shown with the Log button beside Settings (or Ctrl+`) and as tall as
   dragged from its top edge (both kept); a dot on the button says there are new lines, in orange for a warning or an
   error. It was at the foot of the side panel, which it shared with every step; 6 · Install has no side panel now.
