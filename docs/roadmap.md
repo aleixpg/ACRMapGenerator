@@ -4,7 +4,7 @@ ACR Map Generator turns open geodata (LiDAR, OpenStreetMap, aerial imagery) into
 plan is one desktop app that takes a stage from a route drawn on a map to the game, in six steps:
 
 ```
-(1) Route ── (2) Pacenotes ── (3) Menu ── (4) Terrain ── (5) Build ── (6) Install
+(1) Route ── (2) Terrain ── (3) Pacenotes ── (4) Menu ── (5) Build ── (6) Install
 ```
 
 Each step also has a command-line form, so stages can be made and rebuilt without the app.

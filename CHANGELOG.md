@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Terrain's view switch has Route's pictures too: Canopy (where the scenery's trees come from), Stage IR, Surface
+  and Point cloud (to check the surface stretches against), besides Map, Terrain and 3D.
 - **Painted lines** (`[road_lines]`, on by default; Terrain's Painted lines): white lines on the `TarmacSmooth`
   stretches, a continuous one along each edge (broken where a side road leaves) and, on a road 5 m wide or more, a
   centre line, dashed (3.5 m every 12.5 m), solid through bends tighter than 150 m radius and 30 m either side.
@@ -99,6 +101,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   default): then the edges are the terrain's (DTM) only. Imagery differs by region (on a French stage 40 % of the
   image's edges looked like shadows, against 7-10 % on Perafort). The measured edges are the guide drawn by hand
   from (Route, W) and the edges of a side not drawn.
+- The steps are Route, Terrain, Pacenotes, Menu, Build, Install (Ctrl+1 to Ctrl+6): Terrain comes right after Route,
+  so what is beside the road (trees, guardrails, ditches, walls) is settled before the calls are made (#100).
 - Roadside: a concrete-lined ditch drives as concrete (`DitchConcreteHard`, `PM_SurfaceTarmacSmooth`) instead of as
   the verge's gravel; `[roadside] ditch_concrete_hard = false` keeps the old one.
 

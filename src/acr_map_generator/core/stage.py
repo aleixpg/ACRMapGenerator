@@ -464,7 +464,7 @@ class InstallConfig(_Strict):
     """[install]: how the builder makes the stage's mod (the app's 6 · Install)."""
 
     # the road's look in the game per surface kind, { Tarmac = "alsace_dark", Gravel = "wales" } (ROAD_LOOKS; a kind
-    # left out: the builder's own); the same values in 4 · Terrain and 6 · Install. The build draws each stretch of the
+    # left out: the builder's own); the same values in 2 · Terrain and 6 · Install. The build draws each stretch of the
     # road with its surface kind's look (install.road_style, road_styles).
     road_look: dict[Category, RoadLook] = {}
 
@@ -1104,7 +1104,7 @@ def install_block(inst: dict) -> str:
         return ""
     head = (
         "# How 6 · Install builds the mod: the road's look in the game per surface kind, one of the game's own stages'\n"
-        "# (4 · Terrain's and 6 · Install's Road look; docs/stage-format.md)\n"
+        "# (2 · Terrain's and 6 · Install's Road look; docs/stage-format.md)\n"
     )
 
     def lit(v) -> str:
