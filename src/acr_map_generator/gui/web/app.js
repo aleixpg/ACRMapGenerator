@@ -692,11 +692,26 @@ document.addEventListener("keydown", (e) => {
   }
   if (state.stepNo === STEP.terrain) {
     // the line (L) and the road's edges (W) are edited here too, beside the roadside they decide
-    if (!e.repeat && k === "escape") {
+    if (k === " ") {
+      // held: the roadside, the line and the edges away, the ground under them shows
+      e.preventDefault();
+      if (!peek) {
+        peek = [terrain.layer, terrain.sceneryLayer, lineLayer, edgeLayer].filter((g) => map.hasLayer(g)).map((g) => [g, map]);
+        peek.forEach(([g, from]) => from.removeLayer(g));
+      }
+    } else if (k === "escape" && (measure.on || measure.points.length)) measure.escape();
+    else if (k === "backspace" && measure.on) {
+      e.preventDefault();
+      measure.undo();
+    } else if (!e.repeat && k === "escape") {
       terrain.cancelAdd();
       if (state.lineEdit) terrain.lineEdit(false);
       if (isOn(() => edgeEdit.on)) edgeEdit.toggle(false);
     } else if (!e.repeat && k === "b") nextBase();
+    else if (!e.repeat && k === "d") {
+      terrain.cancelAdd(true);
+      measure.toggle();
+    }
     else if (!e.repeat && k === "l") terrain.lineEdit();
     else if (!e.repeat && k === "w") {
       terrain.cancelAdd(true);

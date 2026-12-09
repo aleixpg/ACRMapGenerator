@@ -57,7 +57,7 @@ terrain.enter = function () {
   }
   $("route-views").hidden = true;
   state.routeStale = true;
-  const step1 = [layers.route, layers.overview, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, measure.layer];
+  const step1 = [layers.route, layers.overview, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight];
   terrain.saved = step1.filter((g) => map.hasLayer(g));
   terrain.saved.forEach((g) => map.removeLayer(g));
   terrain.layer.addTo(map);
@@ -73,6 +73,8 @@ terrain.leave = function () {
   terrain.cancelAdd(true);
   if (state.lineEdit) toggleLine(false);
   if (isOn(() => edgeEdit.on)) edgeEdit.toggle(false);
+  if (measure.on) measure.finish();
+  measure.clear(); // the distance measured here stays here
   for (const id of TERRAIN_HIDDEN_TOOLS) {
     const b = document.getElementById(id);
     if (b) b.style.display = "";
