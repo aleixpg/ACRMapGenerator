@@ -422,7 +422,7 @@ const SearchControl = L.Control.extend({
   options: { position: "topleft" },
   onAdd() {
     const box = el("div", { className: "place-search" });
-    const input = el("input", { type: "search", placeholder: "Find a place or lat, lon (Ctrl+F)", spellcheck: false });
+    const input = el("input", { type: "search", placeholder: "Find a place (Ctrl+F)", title: "A place name, or lat, lon (Ctrl+F)", spellcheck: false });
     const list = el("div", { className: "place-list" });
     list.hidden = true;
     input.onkeydown = (e) => {
