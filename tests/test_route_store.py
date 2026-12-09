@@ -99,8 +99,14 @@ def test_the_build_follows_the_line_and_fetches_around_it_while_it_stays_close(e
     assert st.line == tuple(line)
     fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
     xy = np.array([fwd.transform(*p) for p in line])
-    guide = json.loads(build_route(st).read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"]
-    assert np.allclose(guide, xy, atol=1e-3)  # the line as it is: not snapped, not smoothed
+    feat = json.loads(build_route(st).read_text(encoding="utf-8"))["features"][0]
+    guide = np.array(feat["geometry"]["coordinates"])
+    # the line as drawn, not snapped: a smooth curve through every vertex (core/curve.py), close to it in between
+    from acr_map_generator.core.curve import drop_reversals
+
+    kept = drop_reversals(xy)[0]
+    assert max(np.hypot(*(guide[:, :2] - p).T).min() for p in kept) < 1e-3
+    assert feat["properties"]["curve_off_line_m"]["max"] < 3.0
     build_reach(st)
 
     def moved(dx):  # the line moved dx m east, saved

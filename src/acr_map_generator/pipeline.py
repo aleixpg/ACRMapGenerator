@@ -341,7 +341,7 @@ STEPS: list[Step] = [
         lambda st: {"line": [[round(c, 7) for c in p] for p in st.line], "length_km": st.config.route.length_km},
         _route,
         _layer("route"),
-        code=("process/route.py",),
+        code=("process/route.py", "core/curve.py"),
         doc="the stage's line (its route file): the road's centre line",
     ),
     Step(
@@ -430,7 +430,7 @@ STEPS: list[Step] = [
     Step(
         "centreline",
         ("terrain", "route", "corridor", "canopy", "pointcloud", "imagery"),
-        lambda st: {},
+        lambda st: {"edges_from_imagery": st.config.route.edges_from_imagery},
         _centreline,
         _layer("centreline"),
         code=("process/centreline.py", "process/road_image.py", "core/raster.py"),
