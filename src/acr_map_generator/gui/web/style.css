@@ -251,6 +251,7 @@ input.rename { font: inherit; font-weight: 600; width: 100%; min-width: 0; paddi
 .toolbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 /* the project's name and its file on one baseline (their sizes differ: centred boxes put the path's text higher) */
 #projectbar #project-name, #projectbar #file { align-self: baseline; }
+#projectbar #file.muted { align-self: center; } /* no project open: the help alone, centred */
 /* paths and codes in the monospace font */
 #projectbar #file:not(.muted), .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
 #projectbar #file { margin-left: 8px; font-size: 12px; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
