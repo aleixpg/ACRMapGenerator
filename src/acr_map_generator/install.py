@@ -36,6 +36,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .core import paths
+from .core.files import console_text, run_text
 from .native_terrain_texturing import spec_matches, stage_value
 
 PREFIX = "zz_acrmg"  # the containers' file prefix: only <PREFIX>_* files in ~mods are written or removed
@@ -421,7 +422,7 @@ def spec_args(
 
 def _run(args: list[str]) -> subprocess.CompletedProcess | None:
     try:
-        return subprocess.run(args, capture_output=True, text=True, timeout=20, check=False, creationflags=NO_WINDOW)
+        return run_text(args, timeout=20, check=False, creationflags=NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -735,11 +736,7 @@ def lost_ir(work: Path, keep: set[str]) -> str | None:
 
 def _decode(raw: bytes) -> str:
     """A line of the builder's output: UTF-8, else the console's code page; without colour codes."""
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        text = raw.decode("cp850", errors="replace")
-    return ANSI.sub("", text)
+    return ANSI.sub("", console_text(raw))
 
 
 class Cancelled(Exception):

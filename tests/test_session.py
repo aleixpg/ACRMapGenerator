@@ -18,6 +18,14 @@ def _ll(x, y):
     return f"{lon:.7f},{lat:.7f}"
 
 
+def _saved(res) -> dict:
+    """The stage file after Save: the Terrain step's edits (its draft) put into it, then read."""
+    from acr_map_generator.core import stage as stage_mod
+
+    stage_mod.save_terrain(stage_mod.stage_id_of(res.stage_path))
+    return tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+
+
 def _files(tmp_path, surface_marks=()):
     """A 2 km road along y = 0: D 1 (secondary, tarmac) to x = 1000, then a track. One stage folder."""
     xs = np.arange(0, 2001, 50.0)
@@ -714,7 +722,7 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
     adv = s.set_look("SS1 Test", {"advanced": {"roadside": {"guardrail_sea": False}}})["advanced"]
     assert adv["roadside"] == stage_mod.ADVANCED_DEFAULTS["roadside"] | {"guardrail_sea": False}
     res = s.write("SS1 Test")
-    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    raw = _saved(res)
     assert raw["install"]["road_look"] == {"Tarmac": "alsace_dark", "Gravel": "elatia"}
     assert raw["roadside"] == {
         "enabled": True,
@@ -726,23 +734,23 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
         "guardrail_sea": False,
     }
     assert "road_lines" not in raw  # the default (on): not written
-    # with a stage file: written at once, and a rebuild of the file keeps it
+    # with a stage file: on Save, and a rebuild of the file keeps it
     look = s.set_look("SS1 Test", {"ditches": True, "guardrails": False})
     assert look["file"] and look["ditches"] and not look["guardrails"]
     assert look["road_look"] == {"Tarmac": "alsace_dark", "Gravel": "elatia"}
     assert look["surfaces"] == ["Tarmac", "Gravel"]  # D 1, then the track
     res = s.write("SS1 Test")
-    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    raw = _saved(res)
     assert raw["roadside"]["ditches"] and not raw["roadside"]["guardrails"]
     assert raw["install"]["road_look"] == {"Tarmac": "alsace_dark", "Gravel": "elatia"}
-    # no painted lines: [road_lines] enabled = false, into the file at once
+    # no painted lines: [road_lines] enabled = false, into the file on Save
     assert not s.set_look("SS1 Test", {"road_lines": False})["road_lines"]
-    assert tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["road_lines"] == {"enabled": False}
+    assert _saved(res)["road_lines"] == {"enabled": False}
     assert s.set_look("SS1 Test", {"road_lines": True})["road_lines"]
-    # advanced settings: into the file at once, None back to the default
+    # advanced settings: into the file on Save, None back to the default
     adv = s.set_look("SS1 Test", {"advanced": {"road_lines": {"solid_radius_m": 90}}})["advanced"]
     assert adv["road_lines"]["solid_radius_m"] == 90 and not adv["roadside"]["guardrail_sea"]
-    assert tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["road_lines"]["solid_radius_m"] == 90
+    assert _saved(res)["road_lines"]["solid_radius_m"] == 90
     adv = s.set_look(
         "SS1 Test", {"advanced": {"road_lines": {"solid_radius_m": None}, "roadside": {"guardrail_sea": None}}}
     )
@@ -778,10 +786,10 @@ def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
     s.set_roadside_runs("SS1 Test", [run])
     placed = {"ditch": 0, "guardrail": 0, "parapet": 0, "wall": 1, "rockface": 0}
     assert s.looks()["SS1 Test"]["placed"] == placed  # Build's panel says so
-    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    raw = _saved(res)
     assert raw["roadside"]["runs"] == [{"kind": "wall", "side": "left", "start": run["start"], "end": run["end"]}]
     s.write("SS1 Test")  # the stage file written again from the route: the runs stay
-    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    raw = _saved(res)
     assert len(raw["roadside"]["runs"]) == 1
     # a ditch's own depth and lining (the app's ditch panel) go into the stage file; unset ones are not written
     ditch = {
@@ -793,13 +801,32 @@ def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
         "finish": "gravel",
     }
     s.set_roadside_runs("SS1 Test", [run | {"depth_m": None, "finish": None}, ditch])
-    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    raw = _saved(res)
     assert raw["roadside"]["runs"] == [
         {"kind": "wall", "side": "left", "start": run["start"], "end": run["end"]},
         ditch,
     ]
     s.set_roadside_runs("SS1 Test", None)
-    assert "runs" not in tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["roadside"]
+    assert "runs" not in _saved(res)["roadside"]
+
+
+def test_auto_place_keeps_the_other_kinds_runs(tmp_path, monkeypatch):
+    """Auto-place (Generate) replaces the runs of the kinds ticked; a kind not ticked keeps its runs (put by hand)."""
+    from acr_map_generator.export import roadside as rs_mod
+
+    kml, roads = _files(tmp_path)
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    s = Session(kml, roads_file=roads)
+    res = s.write("SS1 Test")
+    wall = {"kind": "wall", "side": "left", "start": list(_lonlat(300)), "end": list(_lonlat(500))}
+    old = {"kind": "guardrail", "side": "right", "start": list(_lonlat(100)), "end": list(_lonlat(200))}
+    s.set_look("SS1 Test", {"guardrails": True, "walls": False})
+    s.set_roadside_runs("SS1 Test", [wall, old])
+    new = {"kind": "guardrail", "side": "left", "start": list(_lonlat(50)), "end": list(_lonlat(150))}
+    monkeypatch.setattr(rs_mod, "generate_runs", lambda st: [new])
+    monkeypatch.setattr(rs_mod, "roadside_view", lambda st: {})
+    s.roadside_generate("SS1 Test")
+    assert _saved(res)["roadside"]["runs"] == [wall, new]
 
 
 def _lonlat(x):
@@ -814,6 +841,44 @@ def test_a_surface_placemark_s_look_goes_into_the_stage_file(tmp_path, monkeypat
     monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
     s = Session(kml, roads_file=roads)
     res = s.write("SS1 Test")
-    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["route"]
+    raw = _saved(res)["route"]
     assert raw["surface"] == "GravelFine" and raw["look"] == "elatia"
     assert [(x["surface"], x.get("look")) for x in raw["surfaces"]] == [("GravelFine", "greece")]
+
+
+def test_terrain_edits_wait_for_save_in_a_draft(tmp_path, monkeypatch):
+    from acr_map_generator.core import stage as stage_mod
+    from acr_map_generator.gui.api import Api
+
+    kml, roads = _files(tmp_path)
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    s = Session(kml, roads_file=roads)
+    api = Api()  # no window: the session alone
+    api._session = s
+    s.save()
+    res = s.write("SS1 Test")
+    sid = s.stage("SS1 Test").stage_id
+    before = res.stage_path.read_text(encoding="utf-8")
+    run = {"kind": "wall", "side": "left", "start": list(_lonlat(300)), "end": list(_lonlat(500))}
+    s.set_look("SS1 Test", {"walls": True, "road_lines": False})
+    s.set_roadside_runs("SS1 Test", [run])
+    s.set_scenery("SS1 Test", {"enabled": True})
+
+    # the stage file as it was; the app shows the edits, and says they wait for Save
+    assert res.stage_path.read_text(encoding="utf-8") == before
+    assert stage_mod.terrain_draft_path(sid).is_file()
+    look = s.looks()[s.stage("SS1 Test").label]
+    assert look["walls"] and not look["road_lines"] and look["placed"]["wall"] == 1
+    assert s.scenery("SS1 Test")["config"]["enabled"] is True
+    assert api._file_info()["terrain_unsaved"] == [sid]
+
+    # the stage file written again meanwhile (a Fetch): its new text stays, the Terrain tables come from the draft
+    res = s.write("SS1 Test")
+    marked = res.stage_path.read_text(encoding="utf-8") + "\n# written again\n"
+    res.stage_path.write_text(marked, encoding="utf-8")
+    assert "error" not in api.save()
+    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    assert raw["roadside"]["walls"] is True and len(raw["roadside"]["runs"]) == 1
+    assert raw["road_lines"]["enabled"] is False and raw["scenery"]["enabled"] is True
+    assert "# written again" in res.stage_path.read_text(encoding="utf-8")
+    assert not stage_mod.terrain_draft_path(sid).exists() and api._file_info()["terrain_unsaved"] == []

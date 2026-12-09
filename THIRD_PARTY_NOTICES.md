@@ -57,7 +57,10 @@ into `data/tts/` (git-ignored), each under the licence in its model card.
 
 **Bundled:** [Inter](https://rsms.me/inter/) 4.1 (SIL Open Font License 1.1, © The Inter Project Authors), the type of
 the GUI page, is copied unchanged into `src/acr_map_generator/gui/web/vendor/inter/` (`InterVariable.woff2`) with its
-`LICENSE.txt`. [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause, © Volodymyr Agafonkin, CloudMade), the map
+`LICENSE.txt`. [JetBrains Mono](https://www.jetbrains.com/lp/mono/) 2.304 (SIL Open Font License 1.1, © The JetBrains
+Mono Project Authors), the GUI page's fixed-width type, is copied unchanged into
+`src/acr_map_generator/gui/web/vendor/jetbrains-mono/` (`JetBrainsMono-Regular.woff2`, `JetBrainsMono-Bold.woff2`) with
+its `OFL.txt` as `LICENSE.txt`. [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause, © Volodymyr Agafonkin, CloudMade), the map
 library of the GUI page, is copied unchanged into `src/acr_map_generator/gui/web/vendor/leaflet/` with its
 `LICENSE`. [three.js](https://threejs.org) 0.160.0 (MIT, © three.js authors), the 3D view of a Stage IR, is copied
 unchanged into `src/acr_map_generator/gui/web/vendor/three/` (`three.module.min.js` and, under `addons/`, the

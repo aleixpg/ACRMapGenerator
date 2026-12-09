@@ -9,6 +9,26 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="projectbar">
+  <div class="toolbar">
+    <button id="new-project" title="A new project (one location) in the projects folder: empty (then draw its stages: right-click the location, New stage) or from a route file (KML, KMZ, GPX or GeoJSON)">New project…</button>
+    <button id="open" class="primary" title="Open a project (its .acrmg file)">Open…</button>
+    <button id="save" title="Save the edits (Ctrl+S) into the project (each stage's route file, &lt;stage&gt;.route.geojson); a route file opened from elsewhere stays as it was" disabled>Save</button>
+    <button id="export-kml" title="All the location's stages as one KML (Google Earth, My Maps): their lines and placemarks as they are now (no side roads). New project from a route file makes a project of it again" disabled>Export KML…</button>
+  </div>
+  <span id="project-title">
+    <span id="project-name" title="The project open: its location and stages"></span>
+    <span id="unsaved" title="Edits not saved yet: Save (Ctrl+S) writes them" hidden>● unsaved</span>
+    <span id="file" class="muted">New project (empty, or from a route file: KML, GPX…), or Open one (.acrmg): a project is a location, its stages are its lines</span>
+  </span>
+  <div class="app-id">
+    <span id="app-name">ACR Map Generator</span>
+    <a href="#" id="app-github" title="The project on GitHub">GitHub</a>
+    <button id="log-toggle" type="button" title="The log, under the map: what the app and its builds did (Ctrl+`)">Log</button>
+    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder, the project's LiDAR download">Settings</button>
+    <button id="about" title="About this app">About</button>
+  </div>
+</div>
 <div id="topbar">
   <nav id="steps" aria-label="Steps">
     <button data-step="1" class="step on" title="Draw and mark the route of each stage (Ctrl+1)"><span class="n">1</span>Route</button>
@@ -23,48 +43,26 @@
     <span class="link"></span>
     <button data-step="6" class="step" title="Build the ACR mod and install it (Ctrl+6)"><span class="n">6</span>Install</button>
   </nav>
-  <div class="app-id">
-    <span id="app-name">ACR Map Generator</span>
-    <a href="#" id="app-github" title="The project on GitHub">GitHub</a>
-    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder">Settings</button>
-    <button id="about" title="About this app">About</button>
-  </div>
-</div>
-<header>
-  <div class="toolbar" data-step="1">
-    <button id="new-project" title="A new project (one location) in the projects folder: empty (then draw its stages: right-click the location, New stage) or from a route file (KML, KMZ, GPX or GeoJSON)">New project…</button>
-    <button id="open" class="primary" title="Open a project (its .acrmg file)">Open…</button>
-    <button id="save" title="Save the edits (Ctrl+S) into the project (each stage's route file, &lt;stage&gt;.route.geojson); a route file opened from elsewhere stays as it was" disabled>Save</button>
-    <span class="sep"></span>
+  <div class="toolbar step-tools" data-step="1 2"><!-- Route and Terrain: the line (L) and the edges (W) are edited in both -->
     <button id="fetch-stage" title="Fetch the selected stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and measure the line on it (width, heights, the LiDAR suggestion and the stretches to check): when there is none yet, or the line changed (edits are saved first)" disabled>Fetch</button>
     <button id="fetch-all" title="Fetch the data of every stage that needs it, one after the other" disabled>Fetch all</button>
     <button id="fetch-cancel" title="Stop after the step that is running" hidden>Cancel</button>
   </div>
-  <div class="toolbar" data-step="5" hidden>
+  <div class="toolbar step-tools" data-step="5" hidden>
     <button id="build-stage" class="primary" title="Build the selected stage from the project as saved (edits are saved first): LiDAR terrain, centre line, Stage IR" disabled>Build stage</button>
     <button id="build-all" title="Build every stage of the file, one after the other" disabled>Build all</button>
     <button id="build-cancel" title="Stop after the step that is running" hidden>Cancel</button>
-    <button id="pin-edit-top" title="Refine the stage's line (L): drag a vertex, drag a faint middle point to add one, right-click to delete. The line is the road: Save keeps it, Update builds the stage from it.">Draw the line</button>
     <label class="row tight" title="Run every step again, even those that are up to date"><input type="checkbox" id="build-force"> Rebuild all steps</label>
   </div>
-  <div class="toolbar" data-step="3" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls (the first time, it builds the Stage IR). Changes are kept in a temporary file until Save (Ctrl+S, with the rest of the project; over the version in use) or Save as… under a name (&lt;stage&gt;.pacenotes.&lt;name&gt;.json beside the stage file); Build puts the saved ones in the Stage IR. Ctrl+Z undoes.</span></div>
-  <div class="toolbar" data-step="4" hidden><span class="muted">Menu: coming later</span></div>
-  <div class="toolbar" data-step="2" hidden><span class="muted">Terrain: the road's surfaces and look, and the guardrails, ditches and walls beside it. Generate places them by the rules; then drag an end to move one, Add one, right-click to remove; Ctrl+Z undoes.</span></div>
-  <div class="toolbar" data-step="6" hidden>
-    <button id="install-stage" class="primary" title="Build the selected stage's ACR mod from its Stage IR with the bundled builder and install it in the game (with the other stages installed from this app). The game must be closed" disabled>Install stage</button>
-    <button id="install-all" title="Build and install every stage of the project that has a Stage IR and is not installed, or is out of date" disabled>Install all</button>
+  <div class="toolbar step-tools" data-step="6" hidden>
+    <button id="install-all" class="primary" title="Build and install every stage of the project that has a Stage IR and is not installed, or is out of date" disabled>Install all</button>
     <button id="install-cancel" title="Stop after the step that is running (the copy into the game's mods folder, once started, finishes)" hidden>Cancel</button>
     <span class="sep"></span>
-    <button id="uninstall-stage" title="Take the selected stage out of the game (the others stay)" disabled>Uninstall stage</button>
     <button id="uninstall-all" title="Take every stage of this project out of the game (other projects' stay)" disabled>Uninstall all</button>
     <button id="install-check" title="Whether the install is still current: the other stage mods it is stacked on unchanged since (after installing, updating or removing another stage mod, or a game update: install again)">Check</button>
   </div>
-  <span id="file" class="muted">New project (empty, or from a route file: KML, GPX…), or Open one (.acrmg): a project is a location, its stages are its lines</span>
-  <div class="toolbar" data-step="1">
-    <button id="export-kml" title="All the location's stages as one KML (Google Earth, My Maps): their lines and placemarks as they are now (no side roads). New project from a route file makes a project of it again" disabled>Export KML…</button>
-  </div>
-  <div id="file-warnings" hidden></div>
-</header>
+</div>
+<div id="file-warnings" hidden></div>
 <main>
   <aside id="aside">
     <section id="tree-box" hidden>
@@ -87,12 +85,12 @@
       <label class="field">Email (optional)<input id="author-email" type="email" placeholder="published with the files"></label>
       <label class="field">Website (optional)<input id="author-url" type="url" placeholder="https://…"></label>
       <div id="loc-meta" class="muted"></div>
-      <div class="actions"><button id="loc-apply" class="primary" title="Apply the name, description and author and save (a new name moves the location's folder: it asks first)">Apply</button></div>
+      <div class="actions"><button id="loc-apply" class="primary" title="Apply the name, description and author; Save (Ctrl+S) keeps them (a new name moves the location's folder then: it asks first)">Apply</button></div>
     </section>
 
     <section id="stage-box" hidden>
       <h3 id="stage-title"></h3>
-      <label class="field">Place (the stage's menu name)<input id="stage-place" placeholder="e.g. Maurines"></label>
+      <label class="field place-field">Place (the stage's menu name)<span class="place-row"><input id="stage-place" placeholder="e.g. Maurines" autocomplete="off"><button type="button" id="stage-place-suggest" title="Names from the places at the stage's start and finish (OpenStreetMap), to pick from">Suggest</button></span><ul id="stage-place-list" class="pick-list" hidden></ul></label>
       <div id="stage-meta" class="muted"></div>
       <div id="errors"></div>
 
@@ -119,14 +117,12 @@
       </div>
 
       <div class="actions">
-        <button id="show-toml">Stage file preview</button>
-        <button id="write" class="primary">Write stage file</button>
+        <button id="show-toml" title="Show or hide what the stage file will hold: Save keeps the edits, Build writes the route's part">Stage file preview</button>
       </div>
       <div class="actions">
         <button id="edit" title="Move, delete and add placemarks on the map (E)">Edit placemarks</button>
         <button id="revert" title="Back to the placemarks in the file" hidden>Revert</button>
       </div>
-      <div id="written" class="muted"></div>
     </section>
 
     <section id="terrain-box" hidden>
@@ -140,15 +136,16 @@
           <button id="terrain-surf-detect" title="Work out the stretches from OSM's surface tags along the route (paved / unpaved), as surface placemarks: a suggestion to check on the aerial imagery and change here">Detect</button>
           <button id="terrain-surf-add" title="Add a surface change: then click on the road where the new surface starts">Add a change</button>
         </div>
-        <p class="muted small">Drag a change along the road to move it, right-click it to remove it. Pick each stretch's surface (how it drives: grip, sound) and its look (which of the game's stages its road is drawn like) in the list. They are the route's surface placemarks (also in 1 · Route): Save keeps them, Build (5) writes them into the stage file.</p>
+        <p class="muted small hint" title="Drag a change along the road to move it, right-click it to remove it. Pick each stretch's surface (how it drives: grip, sound) and its look (which of the game's stages its road is drawn like) in the list. They are the route's surface placemarks (also in 1 · Route): Save keeps them, Build (5) writes them into the stage file.">Drag a change to move it, right-click to remove it.</p>
         <h4 class="terrain-sub">Road markings</h4>
         <div id="terrain-paint" class="row tight" title="White lines painted on the tarmac (TarmacSmooth) stretches: along both edges, and a centre line where the road is 5 m wide or more, dashed, solid through tight bends ([road_lines] in the stage file for the rest)">
           <label><input type="checkbox" data-kind="road_lines"> Painted lines</label>
         </div>
         <h4 class="terrain-sub">Ground look</h4>
         <div id="terrain-ground"></div>
-        <h4 class="terrain-sub">Beside the road</h4>
-        <div id="terrain-kinds" class="row tight" title="The kinds the build adds (Generate places only these; one turned off stays in the stage file, not built)">
+        <h4 class="terrain-sub">Roadside</h4>
+        <div class="muted small">Auto-place, by the terrain:</div>
+        <div id="terrain-kinds" class="row tight" title="The kinds Auto-place places (it replaces theirs; the others' stay). What is placed on the map is built, whatever is ticked">
           <label><input type="checkbox" data-kind="guardrails"> Guardrails</label>
           <label><input type="checkbox" data-kind="ditches"> Ditches</label>
           <label><input type="checkbox" data-kind="walls"> Walls</label>
@@ -156,26 +153,10 @@
           <label title="The game's boulders instead of a wall where the steep cut is bare rock"><input type="checkbox" data-kind="rockfaces"> Rockfaces</label>
         </div>
         <div class="row tight">
-          <button id="terrain-generate" class="primary" title="Place the kinds ticked by the rules on the LiDAR terrain (guardrails where the ground falls away, on the outside of tight bends and on bridges; parapets above the sea; ditches along cuts; walls at steep cuts, boulders where they are bare rock), into the stage file; they replace the ones placed">Generate</button>
+          <button id="terrain-generate" class="primary" title="Place the kinds ticked by the rules on the LiDAR terrain (guardrails where the ground falls away, on the outside of tight bends and on bridges; parapets above the sea; ditches along cuts; walls at steep cuts, boulders where they are bare rock), into the stage file on Save; they replace the ones of those kinds, the others stay">Auto-place</button>
           <button id="terrain-rules" title="Drop the placed ones: the build places them by the rules itself" hidden>Use the rules</button>
         </div>
-        <div id="terrain-add" class="row tight" title="Add one: then click where it starts, on its side of the road, and where it ends">
-          Add <button data-add="guardrail">Guardrail</button><button data-add="ditch">Ditch</button><button data-add="wall">Wall</button><button data-add="parapet">Parapet</button><button data-add="rockface">Rockface</button>
-        </div>
-        <p class="muted small">Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Every change goes into the stage file at once; Build (5) uses them.</p>
-        <div id="terrain-ditch" hidden>
-          <h4 class="terrain-sub" id="terrain-ditch-title">Ditch</h4>
-          <div class="row tight">
-            <label title="Sized by the terrain: deeper and wider where the cut beside it rises higher or the road is steeper"><input type="checkbox" id="terrain-ditch-auto"> Depth by the terrain</label>
-          </div>
-          <div class="row tight" title="Its depth below the road's edge (the deeper, the wider; it fades in and out at its ends)">
-            Depth <input type="range" id="terrain-ditch-depth" min="5" max="50" step="1"> <span id="terrain-ditch-depth-v"></span>
-          </div>
-          <div class="row tight" title="What it is lined with in the game (the car drives on it as on the verge)">
-            Lining <select id="terrain-ditch-finish"></select>
-          </div>
-        </div>
-        <ol id="terrain-list" class="list"></ol>
+        <p class="muted small hint" title="Add one by hand with the map's Roadside tools (click where it starts, on its side of the road, then where it ends). Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Save (Ctrl+S) keeps the changes, with the rest of the project.">Add one with the map's Roadside tools; drag an end to move it, right-click to remove it.</p>
         <details id="terrain-advanced">
           <summary>Advanced settings</summary>
           <div class="adv-group">
@@ -223,9 +204,25 @@
             </div>
           </div>
           <div class="row tight adv-foot">
-            <span class="muted small">Into the stage file at once. The guardrail and rockface rules apply when Generate places them.</span>
+            <span class="muted small">Save (Ctrl+S) keeps them. The guardrail and rockface rules apply when Auto-place places them.</span>
             <button id="terrain-advanced-defaults" title="Every advanced setting back to its default (taken out of the stage file)">Defaults</button>
           </div>
+        </details>
+        <div id="terrain-ditch" hidden>
+          <h4 class="terrain-sub" id="terrain-ditch-title">Ditch</h4>
+          <div class="row tight">
+            <label title="Sized by the terrain: deeper and wider where the cut beside it rises higher or the road is steeper"><input type="checkbox" id="terrain-ditch-auto"> Depth by the terrain</label>
+          </div>
+          <div class="row tight" title="Its depth below the road's edge (the deeper, the wider; it fades in and out at its ends)">
+            Depth <input type="range" id="terrain-ditch-depth" min="5" max="50" step="1"> <span id="terrain-ditch-depth-v"></span>
+          </div>
+          <div class="row tight" title="What it is lined with in the game (the car drives on it as on the verge)">
+            Lining <select id="terrain-ditch-finish"></select>
+          </div>
+        </div>
+        <details id="terrain-list-box">
+          <summary>Placed <span id="terrain-list-sum" class="muted"></span></summary>
+          <ol id="terrain-list" class="list"></ol>
         </details>
         <h4 class="terrain-sub">Trees and buildings (LiDAR)</h4>
         <div id="scenery-box">
@@ -254,15 +251,13 @@
             <select id="scenery-grass-density"></select>
           </label>
           <div id="scenery-data" class="small" hidden>
-            <div id="scenery-data-disk"></div>
             <div id="scenery-data-mod" class="muted"></div>
-            <button id="scenery-delete" type="button" title="Delete the LiDAR downloaded for this stage's project (one download, shared by its stages). What was found in it stays (trees, buildings, the road's surface), so the stages still build; it is downloaded again only when they must be found again (other choices for them, or a new line)">Delete the LiDAR download</button>
           </div>
           <div class="row tight" id="scenery-show-row" hidden>
             <label title="The trees and buildings the last build placed, on the map"><input type="checkbox" id="scenery-show"> Show on the map</label>
             <span id="scenery-stats" class="muted small"></span>
           </div>
-          <p class="muted small">Every change goes into the stage file at once; Build (5) places them.</p>
+          <p class="muted small">Save (Ctrl+S) keeps the changes; Build (5) places them.</p>
         </div>
       </div>
     </section>
@@ -270,11 +265,12 @@
     <section id="notes-box" hidden>
       <h3 id="notes-title">Pacenotes</h3>
       <div id="notes-meta"></div>
-      <div id="notes-versions" class="row tight" title="Named versions of these edits, kept beside the stage file">
+      <h4 class="terrain-sub" title="Named versions of these pacenotes, kept beside the stage file: copies to go back to. Saving the changes is the project's Save (Ctrl+S)">Versions</h4>
+      <div id="notes-versions" class="row tight">
         <select id="notes-version"><option value="">versions…</option></select>
-        <button id="notes-load" title="Use this version's edits (the ones shown are replaced; Ctrl+Z brings them back)">Load</button>
-        <button id="notes-save-as" title="Keep the pacenotes as they are under a name (a version to go back to)">Save as…</button>
-        <button id="notes-revert" title="Back to the named version">Revert</button>
+        <button id="notes-load" title="Use this version's pacenotes (the ones shown are replaced; Ctrl+Z brings them back)">Load</button>
+        <button id="notes-save-as" title="Keep as version: the pacenotes as they are under a name, a version to go back to (they are saved with it)">Keep…</button>
+        <button id="notes-revert" title="Back to version: the pacenotes as in the version they come from">Back</button>
       </div>
       <div id="notes-based" class="muted"></div>
       <ol id="notes-list" class="list notes"></ol>
@@ -298,10 +294,6 @@
       <div id="build-ir"></div>
     </section>
 
-    <section id="log-box">
-      <h4 class="log-head">Log <button id="log-copy" type="button" title="Copy the whole log, to paste in an issue or a message">Copy</button></h4>
-      <pre id="log"></pre>
-    </section>
   </aside>
   <div id="splitter" title="Drag to resize"></div>
   <div id="map-wrap">
@@ -323,17 +315,19 @@
         <div id="inst-no-file" class="muted">Open a project to install its stages.</div>
         <div id="inst-location" class="inst-location" hidden></div>
         <table id="inst-stages" class="inst-table" hidden>
-          <thead><tr><th>Stage</th><th>Length</th><th>Surface</th><th>Road look</th><th>In the game as</th><th>State</th><th>Sky</th><th>Installed</th></tr></thead>
+          <thead><tr><th>Stage</th><th>Length</th><th>Surface</th><th>Road look</th><th>In the game as</th><th>State</th><th>Sky</th><th>Installed</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
         <div id="inst-spec" class="inst-spec" hidden>
           <div class="toml-head"><span id="inst-spec-name"></span></div>
           <pre id="inst-spec-text"></pre>
         </div>
-        <h3>What the builder needs</h3>
+        <details id="inst-reqs-box" class="inst-reqs-box">
+        <summary><b>What the builder needs</b> <span id="inst-reqs-sum" class="muted"></span></summary>
         <ul id="inst-reqs" class="inst-reqs"></ul>
         <p class="muted small">The game's folder and the builder's work folder (on the game's drive): <a href="#" id="inst-settings">Settings</a>.
         The builder: <code>builder/</code> (ACR Extra Stages by cherrymcgerry, MIT OR Apache-2.0); by hand: README, "Building into ACR".</p>
+        </details>
       </div>
     </div>
     <div id="legend" hidden></div>
@@ -439,7 +433,8 @@
     <p class="muted small">One project is one location: the menu entry its stages are listed under. It is made in the projects folder (Settings).</p>
     <p class="small"><button type="button" id="np-file" title="A route file (KML, KMZ, GPX or GeoJSON): its lines become the stages. The file itself is left as it is: the project keeps its own copy">From a route file…</button> <span class="muted">or an empty one, to draw its stages</span></p>
     <label>Name <input id="np-name" required placeholder="e.g. Ardèche" autocomplete="off"></label>
-    <label>Country <input id="np-country" required maxlength="2" size="3" value="FR" title="ISO 3166-1 alpha-2, e.g. FR"></label>
+    <label>Country <span class="country-pick"><input id="np-country-q" autocomplete="off" spellcheck="false" placeholder="Type its name or code" title="Type the country's name (or its ISO code, e.g. FR) and pick it from the list"><span id="np-country-tag" class="country-tag"></span><ul id="np-country-list" class="pick-list" hidden></ul></span></label>
+    <input type="hidden" id="np-country" value="FR">
     <p id="np-folder" class="muted small"></p>
     <p id="np-error" class="error small" hidden></p>
     <div class="actions"><button value="cancel" formnovalidate>Cancel</button><button id="np-make" value="make" class="primary">Make</button></div>
@@ -448,6 +443,9 @@
 <dialog id="settings-dialog" class="small-dialog">
   <form method="dialog">
     <h2>Settings</h2>
+    <div class="st-cols">
+    <section>
+    <h3>The app</h3>
     <label>Work folder</label>
     <p><code id="st-work-dir"></code></p>
     <p class="muted small">Projects are kept in its <b>Projects</b> folder: new projects go there, and the projects in it are listed. Changing the work folder moves or copies the projects into the new one's Projects folder (you choose).</p>
@@ -463,6 +461,15 @@
     <p id="st-builder-warning" class="warning small" hidden></p>
     <p id="st-install-error" class="error small" hidden></p>
     <div class="actions"><button type="button" id="st-builder-change">Change…</button></div>
+    </section>
+    <section>
+    <h3>This project</h3>
+    <label>LiDAR download</label>
+    <p id="st-lidar" class="small"></p>
+    <p class="muted small">The classified point cloud, downloaded for the trees, buildings and the road's surface (shared by the project's stages; often hundreds of MB). What was found in it stays, so the stages still build without it; it is downloaded again only when they must be found again (other choices for them, or a new line).</p>
+    <div class="actions"><button type="button" id="st-lidar-delete">Delete it</button></div>
+    </section>
+    </div>
     <div class="actions"><button value="close" class="primary">Close</button></div>
   </form>
 </dialog>
@@ -482,11 +489,21 @@
     <div class="actions"><button value="leave">Leave them</button><button value="move" class="primary">Move</button></div>
   </form>
 </dialog>
+<section id="log-panel" hidden>
+  <div id="log-resize" title="Drag to resize the log"></div>
+  <div class="log-head">
+    <b>Log</b>
+    <span>
+      <button id="log-copy" type="button" title="Copy the whole log, to paste in an issue or a message">Copy</button>
+      <button id="log-close" type="button" title="Hide the log (Ctrl+`)">×</button>
+    </span>
+  </div>
+  <pre id="log"></pre>
+</section>
 <footer id="statusbar">
   <span id="spinner" title="working…" hidden></span>
   <span id="status"></span>
   <span id="status-detail"></span>
-  <span id="status-right"></span>
 </footer>
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="app.js"></script>

@@ -187,46 +187,42 @@ def test_edits_live_beside_the_stage_file_with_named_versions(example_location):
         builds.set_pacenote_edits("x_t", edits, name="no spaces")
 
 
-def test_changes_are_saved_as_made_and_save_as_keeps_a_version(example_location):
-
+def test_changes_wait_for_save_and_a_version_is_kept_as_it_was(example_location):
     from acr_map_generator import builds
     from acr_map_generator.core import stage as stage_mod
+
+    def in_use():
+        return [e.severity for e in stage_mod.load_stage("x_t").config.pacenotes.edits]
 
     example_location()
     one = [{"at": [3.09, 44.87], "severity": "3"}]
     four = [{"at": [3.09, 44.87], "severity": "4"}]
     builds.change_pacenote_edits("x_t", one)
-    assert [e.severity for e in stage_mod.load_stage("x_t").config.pacenotes.edits] == ["3"]  # the build sees it
-    assert builds.pacenote_draft("x_t") is None and builds.unsaved_pacenotes() == []
-    assert builds._changed_from_version("x_t", None, one)
+    assert in_use() == [] and builds.unsaved_pacenotes() == ["x_t"]  # the build does not see it before Save
+    assert builds.save_pacenote_drafts(["x_t"]) == ["x_t"]  # the app's Save
+    assert in_use() == ["3"] and builds.unsaved_pacenotes() == []
     with pytest.raises(ValueError, match="no named version"):
         builds.revert_pacenotes("x_t")  # nothing to go back to
-    builds.save_pacenotes("x_t", "fast")
+    builds.save_pacenotes("x_t", "fast")  # Keep as version
     assert builds.pacenote_based_on("x_t") == "fast" and not builds._changed_from_version("x_t", "fast", one)
     builds.change_pacenote_edits("x_t", four)
-    assert builds.pacenote_based_on("x_t") == "fast"  # still from it, changed since
+    builds.save_pacenote_drafts(["x_t"])
+    assert in_use() == ["4"] and builds.pacenote_based_on("x_t") == "fast"  # still from it, changed since
     assert builds._changed_from_version("x_t", "fast", four)
     assert [e["severity"] for e in stage_mod.read_pacenote_edits("x_t", "fast")] == ["3"]  # the version as kept
     builds.revert_pacenotes("x_t")
-    assert [e.severity for e in stage_mod.load_stage("x_t").config.pacenotes.edits] == ["3"]
+    assert in_use() == ["3"]
 
 
-def test_a_draft_left_by_an_earlier_app_is_taken_in_by_the_next_change(example_location):
+def test_a_change_back_to_the_edits_in_use_drops_the_draft(example_location):
     from acr_map_generator import builds
-    from acr_map_generator.core import stage as stage_mod
 
     example_location()
     one = [{"at": [3.09, 44.87], "severity": "3"}]
-    builds.set_pacenote_edits("x_t", one, draft=True)  # as the app wrote changes before
-    assert builds.unsaved_pacenotes() == ["x_t"]
-    assert builds.save_pacenote_drafts(["x_t", "x_none"]) == ["x_t"]  # the one Save still puts it in use
-    assert [e.severity for e in stage_mod.load_stage("x_t").config.pacenotes.edits] == ["3"]
-    builds.set_pacenote_edits("x_t", one, draft=True)
-    builds.change_pacenote_edits(
-        "x_t", [{"at": [3.09, 44.87], "severity": "4"}]
-    )  # the edits shown, the draft's in them
-    assert builds.pacenote_draft("x_t") is None
-    assert [e.severity for e in stage_mod.load_stage("x_t").config.pacenotes.edits] == ["4"]
+    builds.change_pacenote_edits("x_t", one)
+    assert builds.pacenote_draft("x_t") is not None
+    builds.change_pacenote_edits("x_t", [])  # Ctrl+Z: as saved
+    assert builds.pacenote_draft("x_t") is None and builds.unsaved_pacenotes() == []
 
 
 def test_edits_from_before_versions_find_their_version(example_location):

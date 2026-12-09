@@ -403,9 +403,10 @@ def test_placed_runs_put_them_where_they_say():
     assert not (plan.ditch_depth["left"] > 0).any() and not (plan.ditch_depth["right"] > 0).any()
     h = plan.wall_height["left"]
     assert (h[(plan.s >= 20) & (plan.s <= 60)] >= rs.WALL_HEIGHT[0]).all() and not (h[plan.s > 61] > 0).any()
-    # a kind turned off is not built, wherever it is placed
-    off = rs.plan_roadside(Terrain(), cl, hw, cf, RoadsideConfig(enabled=True, guardrails=False), runs=edited)
-    assert not off.guardrail["left"].any() and (off.wall_height["left"] > 0).any()
+    # placed runs are built whatever kind is ticked: the toggles choose what the rules (Auto-place) place
+    none = dict(ditches=False, guardrails=False, parapets=False, walls=False, rockfaces=False)
+    off = rs.plan_roadside(Terrain(), cl, hw, cf, RoadsideConfig(enabled=True, **none), runs=edited)
+    assert np.array_equal(off.guardrail["left"], plan.guardrail["left"]) and (off.wall_height["left"] > 0).any()
     # nothing placed: nothing built (not the rules)
     assert rs.plan_roadside(Terrain(), cl, hw, cf, cfg, runs=[]).runs == []
 

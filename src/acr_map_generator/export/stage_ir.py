@@ -304,7 +304,7 @@ def export_stage_ir(
     # Procedural roadside ([roadside]): ditches shape the verge in the mesh; guardrails, parapets, walls and rockfaces
     # become objects
     rs_plan = None
-    if stage.config.roadside.enabled:
+    if stage.config.roadside.built:  # turned on, or runs placed (built whatever kind is ticked)
         from ..process.junctions import side_road_lines
         from .roadside import plan_roadside, runs_in_metres
 
@@ -469,6 +469,13 @@ def export_stage_ir(
             proto = {**(proto if rs_plan is not None and proto else {}), **sc_proto}
             (out / "render").mkdir(exist_ok=True)
             write_glb_meshes(out / "render" / "objects.glb", proto)
+            if any("acr_facade" in t for t in sc_obj["templates"].values()):  # the façades' atlas (export/facades.py)
+                from .facades import write_atlas
+
+                kb = write_atlas(out) / 1024
+                print(
+                    f"  facades: {sc_obj['scenery']['facades']} building pieces, atlas render/facades.dds ({kb:.0f} KB)"
+                )
 
     # Ground colour from aerial imagery (optional: needs the imagery layer)
     ge, gn = frame.to_proj(c3[:, 0], c3[:, 1])
