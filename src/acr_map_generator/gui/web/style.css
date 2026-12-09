@@ -1,6 +1,9 @@
 /* Inter (OFL, vendor/inter/), the app's type: the Latin letters and figures; Korean falls back to Malgun Gothic */
 @font-face { font-family: "Inter"; src: url("vendor/inter/InterVariable.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
 /* the countries' flags as pictures: Windows' own emoji font has none (Twemoji Country Flags, vendor/twemoji-flags) */
+@font-face { font-family: "JetBrains Mono"; src: url("vendor/jetbrains-mono/JetBrainsMono-Regular.woff2") format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: "JetBrains Mono"; src: url("vendor/jetbrains-mono/JetBrainsMono-Bold.woff2") format("woff2"); font-weight: 700; font-display: block; }
+code, pre, kbd, samp { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
 @font-face { font-family: "Twemoji Country Flags"; src: url("vendor/twemoji-flags/TwemojiCountryFlags.woff2") format("woff2");
   unicode-range: U+1F1E6-1F1FF, U+1F3F4, U+E0062-E007F; font-display: block; }
 .flag { font-family: "Twemoji Country Flags", "Segoe UI Emoji", sans-serif; font-style: normal; }
@@ -84,7 +87,7 @@ aside { overflow-x: hidden; }
   background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column;
 }
 .toml-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-#toml { flex: 1; overflow: auto; margin: 0; padding: 10px 12px; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre; }
+#toml { flex: 1; overflow: auto; margin: 0; padding: 10px 12px; font: 12px/1.45 "JetBrains Mono", ui-monospace, Consolas, monospace; white-space: pre; }
 .mark-label {
   background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px;
   padding: 1px 5px; font-size: 12px; white-space: nowrap; box-shadow: none;
