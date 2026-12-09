@@ -62,7 +62,8 @@ internal static partial class Visuals
         return m;
     }
 
-    /// Places the gantries by reference; true if both were taken (the visuals mesh then draws no gate posts or banner).
+    /// Places the gantries by reference, both or neither: true if both were (the visuals mesh then draws no gate posts or
+    /// banner); one the placer refuses leaves both gates to the posts and banner, so no gate shows a gantry and posts.
     /// The feet go down to the ground under the lower leg (the other leg stands in its higher ground), at most
     /// gate_game_max_sink_m below the gate's lower edge. ground: the visuals sections the car drives over and beside
     /// (terrain, road, ground tiles, road looks). Reported in objects.by_reference.gates (created when no object was
@@ -73,7 +74,10 @@ internal static partial class Visuals
         var rep = new JsonObject();
         int placed = 0;
         double maxSink = MaxSinkCm(cfg);
-        foreach (var gate in GameGates(ir, pl, cfg))
+        var gates = GameGates(ir, pl, cfg);
+        // checked before either is placed: both or neither
+        var refused = gates.Select(g => (g.Id, why: byRef.Refusal(g.Mesh, g.Material, g.M))).Where(x => x.why.Length > 0).ToList();
+        foreach (var gate in gates)
         {
             // the ground under each leg: its lowest point among the corners and centre of the leg's footprint
             var sides = new[] { -1, 1 }.Select(s => LegFootprint(gate, s)).ToArray();
@@ -83,7 +87,9 @@ internal static partial class Visuals
             double low = under.Where(h => h is not null).Select(h => h!.Value).DefaultIfEmpty(gate.EdgeZ).Min();
             double foot = Math.Max(Math.Min(gate.EdgeZ, low), gate.EdgeZ - maxSink);
             var m = AtFoot(gate, foot);
-            bool ok = byRef.TryAdd(gate.Mesh, gate.Material, GatePrefix.TrimEnd(':'), gate.Id, m, out var why);
+            // (the matrix differs from the one checked only in its height)
+            string why = $"the {string.Join(" and ", refused.Select(x => $"{x.Id[GatePrefix.Length..]} gantry: {x.why}"))}; neither placed";
+            bool ok = refused.Count == 0 && byRef.TryAdd(gate.Mesh, gate.Material, GatePrefix.TrimEnd(':'), gate.Id, m, out why);
             if (ok) placed++;
             string Leg(double? h) => h is { } v ? (v >= foot ? $"{(v - foot) / 100:0.00} m into the ground" : $"{(foot - v) / 100:0.00} m above it") : "no ground found";
             rep[gate.Id] = new JsonObject

@@ -122,14 +122,16 @@ internal static class Verify
             if (s.Location.Surface is { } surface)
             {
                 var src = Newtonsoft.Json.Linq.JObject.Parse(Rows(van, DbTables[2])[MenuLocations.Surfaces[surface].variant]);
-                // fork extension: a mixed IR stage's SurfaceTypes is its own split (MenuSurfaces.cs)
+                // fork extension: a mixed IR stage's SurfaceTypes is its own split (MenuSurfaces.cs), or the template's when the
+                // registry left it (MenuSurfaces.SelfCheck: the encoding did not match the game's own rows)
                 var split = MenuSurfaces.ExpectedSurfaceTypes(s.StageJson(irRoot));
                 foreach (var v in s.Variants)
                 {
                     var j = Newtonsoft.Json.Linq.JObject.Parse(vr[v.Row]);
-                    C(MenuLocations.VariantSurfaceFields.All(f => Newtonsoft.Json.Linq.JToken.DeepEquals(j[f], split is not null && f == "SurfaceTypes" ? split : src[f])),
+                    bool asSplit = split is not null && Newtonsoft.Json.Linq.JToken.DeepEquals(j["SurfaceTypes"], split);
+                    C(MenuLocations.VariantSurfaceFields.All(f => Newtonsoft.Json.Linq.JToken.DeepEquals(j[f], asSplit && f == "SurfaceTypes" ? split : src[f])),
                       $"  {v.Row}: {surface} surfaces / tyres as {MenuLocations.Surfaces[surface].variant} ({j["TireCompounds"]?["Row"]})" +
-                      (split is not null ? $", split {j["SurfaceTypes"]?.ToString(Formatting.None)}" : ""));
+                      (asSplit ? $", split {j["SurfaceTypes"]?.ToString(Formatting.None)}" : split is not null ? ", split left out by the registry (the template's)" : ""));
                 }
             }
         }

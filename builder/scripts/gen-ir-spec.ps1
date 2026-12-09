@@ -36,7 +36,7 @@ param(
     [string]$SkySection,                        # config/sky.toml section (default: the sun of the IR's start, coordinates.start_geo)
     [Nullable[double]]$SkyTimeZone,             # that sun's UTC offset in force there on its date (default: the longitude's hour)
     [string]$VisualStyle,                       # config/visuals.toml [textured.<style>]: tarmac_montecarlo, tarmac_alsace, tarmac_alsace_dark, tarmac_greece, gravel_hard (Hafren), gravel_fine (Loutraki), gravel_elatia, snow_vargasen (default: gravel_fine for a mostly GravelFine gravel stage, else by surface)
-    [string]$VisualStyles,                      # fork extension: a look per surface kind for a mixed road, "Gravel=gravel_elatia,Tarmac=tarmac_alsace_dark" (the spec's VisualStyles; stage-build --visuals-road-styles): each kind's stretches drawn in its style, the rest in VisualStyle's
+    [string]$VisualStyles,                      # fork extension: a look per surface kind for a mixed road, "Gravel=gravel_elatia,Tarmac=tarmac_alsace_dark" (the spec's VisualStyles; stage-build --visuals-road-styles): each kind's stretches drawn in its style, the rest in VisualStyle's; a Stage IR whose surface_segments carry a style (a look per stretch) is drawn by those instead, these only for the stretches without one
     [double]$GroundOffset = 0,
     # fork extension: the service park beside the start of the road: a vanilla /Game/Levels/<Loc>ServicePark level (WalesServicePark,
     # AlsaceServicePark, GreeceServicePark, MonteCarloServicePark, SwedenServicePark), or 'none'

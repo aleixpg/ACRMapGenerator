@@ -24,6 +24,9 @@ internal static partial class VisualObjects
         public Matrix4x4 Place { get; init; } = Matrix4x4.Identity;
         public Vector3[] Raw { get; init; } = [];
         public uint[] Used { get; init; } = [];
+        // acr_render.lod above 0: LOD0's vertices and triangles in the template frame, which the game draws for an
+        // instance placed by reference (the corridor is checked on it before one is)
+        public (Vector3[] Pos, uint[] Idx, Vector3 Min, Vector3 Max)? Lod0 { get; init; }
     }
 
     /// A game mesh's own vertex data in the template frame (GameMesh.Data, placed by acr_render.transform).
@@ -87,9 +90,18 @@ internal static partial class VisualObjects
         }
         var mn = new Vector3(float.MaxValue); var mx = new Vector3(float.MinValue);
         foreach (var i in idx) { mn = Vector3.Min(mn, pos[i]); mx = Vector3.Max(mx, pos[i]); }
+        (Vector3[], uint[], Vector3, Vector3)? lod0 = null;
+        if (d.Lod != 0)
+        {
+            var d0 = gameMesh(path, 0);
+            var p0 = d0.Pos.Select(p => Vector3.Transform(p, place)).ToArray();
+            var mn0 = new Vector3(float.MaxValue); var mx0 = new Vector3(float.MinValue);
+            foreach (var i in d0.Idx) { mn0 = Vector3.Min(mn0, p0[i]); mx0 = Vector3.Max(mx0, p0[i]); }
+            lod0 = (p0, d0.Idx, mn0, mx0);
+        }
         meshes[tname] = new Mesh(pos, idx, mn, mx, d.Uv, triMat)
         {
-            Game = true, Own = own, GamePath = path, GameMaterial = mat, Place = place, Raw = d.Pos, Used = idx.Distinct().ToArray(),
+            Game = true, Own = own, GamePath = path, GameMaterial = mat, Place = place, Raw = d.Pos, Used = idx.Distinct().ToArray(), Lod0 = lod0,
         };
         foreach (var key in triMat.Distinct()) sec.TryAdd(key, new ProcMesh.Section());
         report[tname] = $"{path} ({idx.Length / 3} triangles, {mx.X - mn.X:0.00} x {mx.Y - mn.Y:0.00} x {mx.Z - mn.Z:0.00} m in the template frame) with {with}";
@@ -98,9 +110,12 @@ internal static partial class VisualObjects
     /// [objects] game_mesh_by_reference: a game mesh instance placed by reference (GameMeshInstances: a component naming
     /// the game's mesh in the gameplay cell) instead of copied; the copy it replaces is compared with the matrix on the
     /// mesh's own vertices (handedness, frames). Without placer (the switch off) nothing is placed and nothing reported.
-    sealed class ByReference(GameMeshInstances? placer, Func<Vector3, V3> ue)
+    /// lod0Clear: whether a mesh read at a LOD above 0 is clear of the road corridor at LOD0, which the game draws for an
+    /// instance by reference; one that is not is copied (at the LOD it passed at) instead.
+    sealed class ByReference(GameMeshInstances? placer, Func<Vector3, V3> ue, Func<Mesh, Matrix4x4, bool> lod0Clear)
     {
         readonly SortedDictionary<string, int> templates = new();
+        int lod0OnRoad;   // instances copied because their LOD0 reaches into the road corridor
         bool tried;   // a game mesh was offered (a stage without acr_render, e.g. DR2's, reports nothing)
 
         /// True if the instance is placed by reference (not to be copied): a game mesh the placer takes.
@@ -108,6 +123,7 @@ internal static partial class VisualObjects
         {
             if (placer is null || mesh.GamePath is null) return false;
             tried = true;
+            if (mesh.Lod0 is not null && !lod0Clear(mesh, m)) { lod0OnRoad++; return false; }
             var M = GameMeshInstances.UeMatrix(mesh.Place * m, ue);
             if (!placer.TryAdd(mesh.GamePath, mesh.GameMaterial, tname, id, M, out _)) return false;
             foreach (var i in mesh.Used)
@@ -129,6 +145,7 @@ internal static partial class VisualObjects
             {
                 ["placed"] = placer.Summary(),
                 ["templates"] = new JsonObject(templates.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
+                ["copied_lod0_on_road"] = lod0OnRoad,
             };
         }
     }

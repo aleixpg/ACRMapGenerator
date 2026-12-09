@@ -91,13 +91,15 @@ visible ground and in the physics collision alike, and drawn with `service_park_
 it: its terrain tile, trees and grass, and the props below its floor (`acr-ref service-park-survey <legacy root> <park>...`
 lists, per park, what is kept and what is hidden).
 The road is drawn with the material of the spec's `VisualStyle` when it names one (`--visuals-style`,
-`[textured.<style>]` in `config/visuals.toml`; ACRMapGenerator writes it from the stage's `[install] road_look`:
+`[textured.<style>]` in `config/visuals.toml`; ACRMapGenerator writes the style of most of the road of the menu's kind:
 tarmac `tarmac_montecarlo`, `tarmac_alsace`, `tarmac_alsace_dark`, `tarmac_greece`; gravel `gravel_hard`
 (Hafren's), `gravel_fine` (Loutraki's, also for a gravel stage that is mostly GravelFine), `gravel_elatia`; snow
 `snow_vargasen`), else of the spec's `Location.Surface` (`[textured.<surface>]`): Tarmac uses Monte Carlo's asphalt
 (`MI_SisteronAsphalt1`: cracks, tyre marks) with UVs in the layout of Sisteron's road meshes; a surface without such
 a section keeps
-Hafren's gravel road. When the IR has `render/ground_bake/manifest.json`, the ground (the collision mesh minus the road)
+Hafren's gravel road. A Stage IR whose `surface_segments` carry a `style` (ACRMapGenerator: the look chosen per surface
+stretch) has each stretch drawn in its own (`RoadLooks.cs`); `VisualStyle` and `VisualStyles` are then for the stretches
+without one. When the IR has `render/ground_bake/manifest.json`, the ground (the collision mesh minus the road)
 gets those colour tiles (`--visuals-ground-bake`), as new Texture2D / MIC packages in the stage container. Then the usual overlay, relocate, menu images and registry. `-Verify` re-reads everything with CUE4Parse (`work\acr\additive\check\verify.txt`).
 
 Output: `work\acr\additive\dist\<prefix>_s_<id>_P.*` per stage and `<prefix>_registry_P.*`.
