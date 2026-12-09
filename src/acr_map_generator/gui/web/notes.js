@@ -902,9 +902,13 @@ notes.timeline = function () {
     row = 0;
   for (const r of v.surfaces || []) {
     const px = x(r.from_m);
-    row = px - lastX < 90 ? 1 - row : 0;
+    row = px - lastX < 26 ? 1 - row : 0;
     lastX = px;
-    add("text", { x: px + 2, y: pad.t + 8 + row * 11, class: "t-surf" }, r.surface);
+    // short (TS, GF, GH: as the map's badges), the whole name on the mouse over
+    const s = add("text", { x: px + 2, y: pad.t + 8 + row * 11, class: "t-surf" }, abbrev(r.surface));
+    const tt = document.createElementNS(ns, "title");
+    tt.textContent = r.surface;
+    s.append(tt);
   }
   const cur = add("line", { y1: pad.t - 4, y2: H - pad.b, class: "t-cursor", visibility: "hidden" });
   const tip = add("text", { y: pad.t + 20, class: "t-tip", visibility: "hidden" }, "");
