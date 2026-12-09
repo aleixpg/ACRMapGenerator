@@ -65,7 +65,11 @@ def confirm_close(api) -> bool:
         notes = unsaved_pacenotes()
     except Exception:  # noqa: BLE001 - never stop the window closing over this
         notes = []
-    if not running and not edited and not notes:
+    try:
+        terrain = api._unsaved_terrain() if session else []
+    except Exception:  # noqa: BLE001 - never stop the window closing over this
+        terrain = []
+    if not running and not edited and not notes and not terrain:
         return True
     lines = []
     if running:
@@ -79,6 +83,11 @@ def confirm_close(api) -> bool:
         lines.append(
             f"Pacenotes not saved: {', '.join(notes)}. They are kept in a temporary file and show again next time;"
             " Save keeps them; Build puts the saved ones in the Stage IR."
+        )
+    if terrain:
+        lines.append(
+            f"Terrain changes not saved: {', '.join(terrain)}. They are kept in a temporary file and show again next"
+            " time; Save keeps them."
         )
     lines.append("Close anyway?")
     return ask("ACR Map Generator", "\n\n".join(lines))

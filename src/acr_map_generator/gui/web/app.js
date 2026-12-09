@@ -3315,9 +3315,19 @@ function closeOnBackdrop(d) {
 }
 
 // --- projects: New project, Import, Settings (the projects folder) ---
-// another project replaces the one open: its unsaved edits would be lost, asked first
+// another project replaces the one open: its unsaved edits would be lost, asked first (Terrain's and Pacenotes' are
+// kept in their drafts and show again when it opens)
 function leaveOk() {
-  return !state.file || !anyEdits() || confirm(`${state.file.location.name || state.file.location.id} has edits not saved yet: they are lost. Go on?`);
+  const f = state.file;
+  if (!f || !anyEdits()) return true;
+  const kept = (f.terrain_unsaved || []).length || (f.pacenotes_unsaved || []).length;
+  const lost = state.outlines.some((x) => x.edited) || f.location_edited || !f.saved;
+  if (!lost) return true; // only drafts: they wait for it
+  return confirm(
+    `${f.location.name || f.location.id} has Route edits not saved yet: they are lost.` +
+      (kept ? " (Terrain and Pacenotes changes not saved are kept and show again when it opens.)" : "") +
+      " Go on?"
+  );
 }
 function wireProjects() {
   const np = $("new-project-dialog");
