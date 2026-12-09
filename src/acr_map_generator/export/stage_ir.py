@@ -28,7 +28,7 @@ from ..core import manifest
 from ..core.placement import TimingPlan, place_timing
 from ..core.raster import load_terrain
 from ..core.stage import Stage, ir_dir
-from ..core.surfaces import SURFACES, code_materials, mesh_codes
+from ..core.surfaces import SURFACES, code_materials, look_style, mesh_codes
 from . import menu_images
 from .gltf import write_glb
 from .ground_bake import write_ground_bake
@@ -562,6 +562,10 @@ def export_stage_ir(
                 "from": round(r["from_m"] - s0, 1),
                 "to": round(r["to_m"] - s0, 1),
                 "surface": r["surface"],  # ACR physical material name (PM_Surface<surface>)
+                # how the stretch looks: its look (core/surfaces.py ROAD_LOOKS) and the builder's style for it
+                # ([textured.<style>] in its visuals.toml); None: its kind's own
+                "look": r.get("look"),
+                "style": look_style(r["surface"], r.get("look")),
                 "code": surfaces[SURFACES[r["surface"]].mesh_material],
                 "from_start_m": round(max(r["from_m"], start) - start, 1),
                 "to_start_m": round(min(r["to_m"], finish) - start, 1),

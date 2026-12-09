@@ -595,6 +595,7 @@ def ir_view(stage_id: str, variant: str | None = None) -> dict:
             "surfaces": [
                 {
                     **{k: s[k] for k in ("surface", "code")},
+                    "look": s.get("look"),  # the stretch's look (None: its kind's own, or an IR from before)
                     "from_km": round(s["from_start_m"] / 1000, 3),
                     "to_km": round(s["to_start_m"] / 1000, 3),
                     "coords": along(s["from"], s["to"]),
