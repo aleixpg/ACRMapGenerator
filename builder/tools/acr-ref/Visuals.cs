@@ -307,7 +307,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
         }
         // fork extension: the vista is made before the objects (added after them as before), so the room the visuals export
         // has left for the decor is known (ExportRoom: the cell's exports together under 2 GiB)
-        (ProcMesh.Section, JsonObject)? vistaBuilt = opt.Vista ? BuildVista(ir, pl, cfg, [terrain, road, .. bakeSections.Select(b => b.s)], colourMapUv: opt.Dr2On("vista")) : null;
+        (ProcMesh.Section, JsonObject)? vistaBuilt = opt.Vista ? BuildVista(ir, pl, cfg, [terrain, road, .. bakeSections.Select(b => b.s), .. styledRoads.Select(x => x.Section)], colourMapUv: opt.Dr2On("vista")) : null;
         if (objects is not null && cfg.Num("objects", "enabled") != 0)
         {
             var objJson = opt.Dr2On("objects")
@@ -401,7 +401,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
         }
         r["sections"] = sectionNames;
         r["triangles_total"] = sections.Sum(s => s.Idx.Count / 3);
-        CheckExportRoom(cell, e, sections, sectionNames);   // fork extension: the cell's exports under 2 GiB
+        if (ir.FromProducer) CheckExportRoom(cell, e, sections, sectionNames);   // fork extension: the cell's exports under 2 GiB (IR stages; DR2 builds as upstream)
         var data = ProcMesh.BuildComponent(comp, sections, mats);
         r["component"] = $"{cell.ExportName(e)} of {cell.ExportName(cell.ExportOuter(e) - 1)} (export {e})";
 

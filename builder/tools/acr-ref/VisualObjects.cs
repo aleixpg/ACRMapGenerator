@@ -88,8 +88,8 @@ internal static partial class VisualObjects
         var kept = objs.Kept.GroupBy(s => s.Instance).ToDictionary(g => g.Key, g => g.ToList());
         var stage = JsonNode.Parse(File.ReadAllText(Path.Combine(ir.Dir, "stage.json")))!["objects"]!;
         var templates = stage["templates"]!.AsObject();
-        var gameMeshes = new JsonObject();
-        foreach (var (tname, tpl) in templates)
+        var gameMeshes = new JsonObject();   // fork extension: the game meshes read (acr_render), for the report
+        foreach (var (tname, tpl) in templates)   // fork extension: each template's acr_render game mesh
         {
             if (decor.SkipTemplate(tname, tpl)) continue;   // fork extension: decor while decor is off, its game mesh not read
             if (gameMesh is not null && tpl?["acr_render"] is JsonObject ar) AddGameMesh(tname, ar, gameMesh, skipMats, meshes, sec, gameMeshes);   // fork extension
@@ -119,7 +119,9 @@ internal static partial class VisualObjects
         static string Dims(Vector3 a, Vector3 b) => $"{(b.X - a.X) / 100:0.0} x {(b.Y - a.Y) / 100:0.0} x {(b.Z - a.Z) / 100:0.0} m";
 
         V3 Ue(Vector3 dr2) => pl.ToUe([dr2.X, dr2.Y, dr2.Z]);
-        var byRefs = new ByReference(byRef, Ue);   // fork extension: game meshes placed by reference instead of copied
+        // fork extension: game meshes placed by reference instead of copied, if clear of the road at the LOD the game draws
+        var byRefs = new ByReference(byRef, Ue, (mesh, m) => mesh.Lod0 is not { } l0
+            || MeshDepth(new Mesh(l0.Pos, l0.Idx, l0.Min, l0.Max, [], []), m, Ue, objs.Probe, overhang) <= meshPenLimit);
 
         foreach (var inst in stage["instances"]!.AsArray())
         {
@@ -223,7 +225,7 @@ internal static partial class VisualObjects
                         misaligned++;
                 }
                 if (cls.Length > 0) counts[cls] = counts.GetValueOrDefault(cls) + 1;   // fork extension: cls can be an acr: section, "" by reference
-                perTemplate.TryAdd(tname, (tree ? "tree: game " : "") + $"render mesh ({mesh.Idx.Length / 3} triangles), {(mesh.Game ? string.Join(", ", mesh.TriMaterial.Distinct()) : cls)}");
+                perTemplate.TryAdd(tname, (tree ? "tree: game " : "") + $"render mesh ({mesh.Idx.Length / 3} triangles), {(mesh.Game ? string.Join(", ", mesh.TriMaterial.Distinct()) : cls)}");   // fork extension: "tree: game ", a game mesh's sections
             }
             else if (shapes.Count > 0)
             {
@@ -317,7 +319,7 @@ internal static partial class VisualObjects
             ["over_bounds_first"] = new JsonArray(overBounds.Take(8).Select(x => (JsonNode)$"{x.template} {x.id}: {x.ext:0.0} m vs bounds {x.bounds:0.0} m").ToArray()),
             ["collider_centres_checked_against_render_bounds"] = alignChecked,
             ["collider_centres_outside_render_bounds_plus_1m"] = misaligned,
-            ["solid_instances_drawn"] = treeInstances + meshInstances + proxyInstances,   // game-mesh trees are in meshInstances
+            ["solid_instances_drawn"] = treeInstances + meshInstances + proxyInstances,   // fork extension: game-mesh trees are in meshInstances
             ["solid_instances_total"] = objs.Kept.Select(s => s.Instance).Distinct().Count(),
             ["sections"] = new JsonObject(Classes.Where(c => sec[c].Idx.Count > 0).Select(c => KeyValuePair.Create(c,
                 (JsonNode?)$"{counts[c]} objects, {sec[c].Pos.Count} vertices, {sec[c].Idx.Count / 3} triangles"))),
@@ -328,6 +330,7 @@ internal static partial class VisualObjects
                 ["instances"] = dr2Instances, ["triangles"] = dr2Tris,
             },
             ["templates"] = new JsonObject(perTemplate.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
+            // fork extension: the game meshes read and the sections drawn with them
             ["game_meshes"] = gameMeshes.Count == 0 ? null : gameMeshes,
             ["game_mesh_sections"] = new JsonObject(sec.Where(kv => kv.Key.StartsWith(AcrPrefix) && kv.Value.Idx.Count > 0).Select(kv => KeyValuePair.Create(kv.Key,
                 (JsonNode?)$"{counts.GetValueOrDefault(kv.Key)} objects, {kv.Value.Pos.Count} vertices, {kv.Value.Idx.Count / 3} triangles"))),
@@ -519,7 +522,7 @@ internal static partial class VisualObjects
         var w = new Vector3[mesh.Pos.Length];
         var u = new Vector3[mesh.Pos.Length];
         for (int i = 0; i < mesh.Pos.Length; i++) { w[i] = Vector3.Transform(mesh.Pos[i], m); var q = ue(w[i]); u[i] = new((float)q.X, (float)q.Y, (float)q.Z); }
-        var own = mesh.Own;
+        var own = mesh.Own;   // fork extension: a game mesh's own normals, tangents, UVs and colours
         Vector3[]? nUe = null, tUe = null; bool mirror = false;
         if (own is not null)
         {
@@ -543,7 +546,7 @@ internal static partial class VisualObjects
             int V(uint i)
             {
                 if (map.TryGetValue(i, out var k)) return k;
-                s.Pos.Add(u[i]); s.Nrm.Add(nUe?[i] ?? Vector3.Zero); s.Uv.Add(mesh.Uv[i]);
+                s.Pos.Add(u[i]); s.Nrm.Add(nUe?[i] ?? Vector3.Zero); s.Uv.Add(mesh.Uv[i]);   // fork extension: nUe (own normals)
                 if (own is not null)   // fork extension
                     AddOwn(s, tUe![i], own.TanSign[i] * (mirror ? -1 : 1) < 0, own.UvExtra[0][i], own.UvExtra[1][i], own.UvExtra[2][i], own.Colour?[i] ?? s.Color);
                 else if (s.Colors.Count > 0) AddOwn(s, Vector3.Zero, false, Vector2.Zero, Vector2.Zero, Vector2.Zero, s.Color);

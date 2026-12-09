@@ -28,7 +28,9 @@ internal static partial class Visuals
             foreach (var ms in d.Sections) if (ms.Material is { } mp) acrMatClass[mp] = ms.MaterialClass;
             return d;
         } : null;
-        var byRef = gameMesh is not null && GameMeshInstances.Enabled(cfg) ? new GameMeshInstances(Game) : null;
+        // by reference only for IRs from other producers (Ir.FromProducer): a DR2 stage (mods/stage/build.ps1) keeps its
+        // copies and its posts and banner, whatever config/visuals.toml says
+        var byRef = gameMesh is not null && ir.FromProducer && GameMeshInstances.Enabled(cfg) ? new GameMeshInstances(Game) : null;
         try
         {
             long before = sections.Sum(ProcMesh.SectionBytes) + (vista is not null ? ProcMesh.SectionBytes(vista) : 0);
