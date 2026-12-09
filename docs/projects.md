@@ -118,8 +118,20 @@ What is yours and what the app makes again:
   right-click, Keep stage, takes it back. A folder larger than the recycle bin may be deleted outright by the
   system; a stage installed in the game stays there.
 - **Open**: a project's `.acrmg` file.
-- **Save** (Ctrl+S) writes the project: each stage's route file. Pacenotes are saved as they are changed (Save as
-  keeps a named version).
+- **Save** (Ctrl+S) writes the project: each stage's route file, and the pacenote changes (Pacenotes keeps them in
+  a draft until then; Save as keeps a named version). New, Open, Save and Export KML are in the project bar at the
+  top, over the steps, with the project's name, its stages and "● unsaved" while there are edits to save.
+- **What is saved when:**
+
+  | Step | Edits | Saved |
+  |---|---|---|
+  | Route | line, timing, surface placemarks, side roads, edges drawn by hand, location name and author | on Save |
+  | Terrain | surface stretches | at once, in the stage's route file (a new or renamed stage: on Save) |
+  | Terrain | roadside kinds and runs, painted lines, advanced settings, scenery | at once, in the stage file |
+  | Pacenotes | calls | on Save (a draft until then) |
+
+  Terrain's surface stretches are written on their own: the route's other edits not saved yet (its line, a moved
+  start) still wait for Save.
 
 The location's name (e.g. "La Fauge") is the project's, and the project folder's name is that name as an id
 (`la_fauge`). Write it without the country: the country is the project file's `country`, shown by its flag in
