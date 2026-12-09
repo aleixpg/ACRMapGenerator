@@ -1435,6 +1435,53 @@ function hideProfile() {
   build.cursor = null;
   map.invalidateSize();
 }
+// the mouse over the stage's road on the map: its place on the graph under the map (the line and the distance, as when
+// the mouse is on the graph). Route, Terrain, Build: the elevation graph; Pacenotes: its timeline
+const graphHover = { shown: false, raf: 0, at: null };
+function graphLine() {
+  if (document.body.classList.contains("no-profile")) return null;
+  if (state.stepNo === STEP.notes) {
+    const v = notes.view;
+    if (notes.drive || $("notes-timeline").hidden || !v || !v.line || !notes.timelineHover) return null;
+    return { n: v.line.length, at: (i) => [v.line[i][1], v.line[i][0]], show: (i) => notes.timelineHover(i == null ? null : i * 4) };
+  }
+  const pr = build.profile;
+  if ($("profile").hidden || !pr || !pr.v.built || !build.profileAt) return null;
+  const L_ = pr.v.line;
+  return { n: L_.m.length, at: (i) => [L_.lat[i], L_.lon[i]], show: (i) => build.profileAt(i) };
+}
+function graphHoverAt(pt) {
+  const g = graphLine();
+  if (!g) return;
+  let best = -1,
+    bd = 14 * 14; // px: near enough to the road
+  for (let i = 0; i < g.n; i++) {
+    const q = map.latLngToContainerPoint(g.at(i));
+    const d = (q.x - pt.x) ** 2 + (q.y - pt.y) ** 2;
+    if (d < bd) [bd, best] = [d, i];
+  }
+  if (best >= 0) {
+    g.show(best);
+    graphHover.shown = true;
+  } else if (graphHover.shown) {
+    g.show(null);
+    graphHover.shown = false;
+  }
+}
+map.on("mousemove", (e) => {
+  graphHover.at = e.containerPoint;
+  if (!graphHover.raf)
+    graphHover.raf = requestAnimationFrame(() => {
+      graphHover.raf = 0;
+      graphHoverAt(graphHover.at);
+    });
+});
+map.on("mouseout", () => {
+  if (!graphHover.shown) return;
+  const g = graphLine();
+  if (g) g.show(null);
+  graphHover.shown = false;
+});
 // the selected stage's elevation graph in Terrain, as in Route (once fetched); Pacenotes has its timeline
 async function stageProfile(o) {
   const here = () => state.stepNo === STEP.terrain;

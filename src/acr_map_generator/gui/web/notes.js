@@ -932,8 +932,14 @@ notes.timeline = function () {
     carTip.setAttribute("y", Math.max(pad.t + 10, y(z) - 8));
     for (const n of [car, carDot, carTip]) n.setAttribute("visibility", "visible");
   };
-  svg.onmousemove = (e) => {
-    const m = mAt(e);
+  // the place m on the timeline: its line, distance, height and grade (the mouse over it, or over the road on the map)
+  notes.timelineHover = (m) => {
+    if (m == null) {
+      cur.setAttribute("visibility", "hidden");
+      tip.setAttribute("visibility", "hidden");
+      return;
+    }
+    m = Math.max(m0, Math.min(m1, m));
     const i = Math.round(m / 4);
     const g = i > 0 && i < v.line_z.length - 1 ? ((v.line_z[i + 1] - v.line_z[i - 1]) / 8) * 100 : 0;
     cur.setAttribute("x1", x(m));
@@ -942,11 +948,14 @@ notes.timeline = function () {
     tip.textContent = `${((m - v.start_m) / 1000).toFixed(2)} km · ${v.line_z[i].toFixed(0)} m · ${g >= 0 ? "+" : ""}${g.toFixed(1)} %`;
     tip.setAttribute("x", Math.min(x(m) + 6, W - 200));
     tip.setAttribute("visibility", "visible");
-    notes.timelineMark(i);
+  };
+  svg.onmousemove = (e) => {
+    const m = mAt(e);
+    notes.timelineHover(m);
+    notes.timelineMark(Math.round(m / 4));
   };
   svg.onmouseleave = () => {
-    cur.setAttribute("visibility", "hidden");
-    tip.setAttribute("visibility", "hidden");
+    notes.timelineHover(null);
     notes.timelineMark(null);
   };
   svg.onclick = (e) => {
