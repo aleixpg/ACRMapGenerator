@@ -302,6 +302,9 @@ body.resizing-log { cursor: row-resize; user-select: none; }
 #unsaved { color: var(--warn); font-size: 12px; white-space: nowrap; }
 #save.unsaved { border-color: var(--warn); }
 
+/* measuring (D): only the distances' labels, not the map's other tips ("click to add a call here") */
+.measuring .leaflet-tooltip:not(.measure-label) { display: none; }
+
 /* Pacenotes' Versions: the list takes the room, the buttons keep to one line */
 #notes-versions { flex-wrap: nowrap; }
 #notes-versions select { flex: 1 1 0; min-width: 0; }
