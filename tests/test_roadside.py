@@ -15,6 +15,7 @@ from acr_map_generator.export.terrain_mesh import (
     VERGE_MID,
     ZONES_LIGHT,
     Frame,
+    RoadLines,
     VergeProfile,
     build_tiles,
     verge_height,
@@ -62,10 +63,14 @@ def test_cut_gets_a_ditch_fill_a_guardrail():
     assert plan.guardrail["right"].mean() > 0.95 and not plan.guardrail["left"].any()
     k = plan.ditch_depth["left"] > 0
     d = plan.ditch_depth["left"][k]
-    assert 0.2 * 0.69 <= d.min() and d.max() <= 0.2 * 1.31 and d.std() > 0.01  # about 0.2 m, wandering by <= 30 %
+    # the cut rises 3.5 m over 2-5 m out: a bigger ditch than the base 0.12 m (x 1.3), wandering by <= 12 %
+    big = 0.12 * 1.3
+    assert big * 0.87 <= d.min() and d.max() <= big * 1.13 and d.std() > 0.002
     om = plan.ditch_om["left"][k]
-    assert VERGE_MID - rs.OM_VARIATION - 1e-9 <= om.min() and om.max() <= VERGE_MID + rs.OM_VARIATION + 1e-9
-    assert om.std() > 0.01  # the bottom wanders too
+    reach = rs.DITCH_OM * np.sqrt(d / rs.DITCH_REF_DEPTH)  # deeper: the bottom further out (gentle sides)
+    assert (np.abs(om - reach) <= rs.OM_VARIATION + 1e-9).all() and om.std() > 0.005  # the bottom wanders too
+    assert (np.arctan(d / om) < np.radians(12)).all()  # a shallow trough: its mean side slope under 12 degrees
+    assert set(plan.ditch_finish["left"][k]) == {"concrete"} and set(plan.ditch_finish["right"]) == {None}
     w = plan.ditch_w["left"][k]  # faded in and out at the ends of the run, whole in between
     assert w[0] < 0.5 and w[-1] < 0.5 and np.allclose(w[10:-10], 1.0)
     left, right = plan.verge_mid()
@@ -76,6 +81,58 @@ def test_cut_gets_a_ditch_fill_a_guardrail():
     assert np.array_equal(again.ditch_depth["left"], plan.ditch_depth["left"])
 
 
+class LowCut(Terrain):
+    """The left cut rises only 0.7 m within 5 m of the edge (then levels off)."""
+
+    def sample(self, e, n):
+        e, n = np.asarray(e, float), np.asarray(n, float)
+        d = n - OY
+        return np.where(d >= 0, Z0 + np.minimum(np.maximum(0.0, d - HW), 0.7), super().sample(e, n))
+
+
+def test_ditch_size_follows_the_terrain():
+    cl, hw, cf = road()
+    cfg = RoadsideConfig(enabled=True)
+    low = rs.plan_roadside(LowCut(), cl, hw, cf, cfg, seed="t")
+    high = rs.plan_roadside(Terrain(), cl, hw, cf, cfg, seed="t")
+    k = (low.ditch_depth["left"] > 0) & (high.ditch_depth["left"] > 0)
+    assert k.sum() > 100
+    assert (low.ditch_depth["left"][k] < high.ditch_depth["left"][k]).all()  # a lower cut, a smaller ditch
+    assert (low.ditch_om["left"][k] <= high.ditch_om["left"][k] + 1e-9).mean() > 0.9  # ... and narrower
+    # a steep road: more water, a bigger ditch
+    steep = cl.copy()
+    steep[:, 2] += 0.08 * (steep[:, 0] - OX)
+
+    class Tilted(Terrain):
+        def sample(self, e, n):
+            return super().sample(e, n) + 0.08 * (np.asarray(e, float) - OX)
+
+    up = rs.plan_roadside(Tilted(), steep, hw, cf, cfg, seed="t")
+    k = (up.ditch_depth["left"] > 0) & (high.ditch_depth["left"] > 0)
+    assert (up.ditch_depth["left"][k] > high.ditch_depth["left"][k] * 1.05).mean() > 0.9
+
+
+def test_a_placed_ditch_keeps_its_own_depth_and_lining():
+    cl, hw, cf = road()
+    cfg = RoadsideConfig(enabled=True, ditch_finish="gravel")
+    runs = [
+        {"kind": "ditch", "side": "left", "from_m": 20.0, "to_m": 150.0, "depth_m": 0.3, "finish": "concrete"},
+        {"kind": "ditch", "side": "left", "from_m": 200.0, "to_m": 380.0},  # sized by the terrain, the stage's lining
+    ]
+    plan = rs.plan_roadside(Terrain(), cl, hw, cf, cfg, seed="t", runs=runs)
+    a, b = (plan.s >= 20) & (plan.s <= 150), (plan.s >= 200) & (plan.s <= 380)
+    assert np.allclose(plan.ditch_depth["left"][a], 0.3)
+    assert (plan.ditch_om["left"][a] > rs.DITCH_OM).all()  # deeper: wider
+    assert set(plan.ditch_finish["left"][a]) == {"concrete"} and set(plan.ditch_finish["left"][b]) == {"gravel"}
+    assert not np.isclose(plan.ditch_depth["left"][b], 0.3).any()
+    left, right = plan.verge_look()  # concrete drives as concrete (ditch_concrete_hard, the default), gravel as gravel
+    assert set(left[a]) == {"ditch_concrete_hard"} and set(left[b]) == {"ditch_gravel"}
+    assert set(left[~(a | b)]) == {None} and set(right) == {None}
+    assert {r.get("finish") for r in plan.runs if r["kind"] == "ditch"} == {"concrete", "gravel"}
+    soft = rs.plan_roadside(Terrain(), cl, hw, cf, cfg.model_copy(update={"ditch_concrete_hard": False}), runs=runs)
+    assert set(soft.verge_look()[0][a]) == {"ditch_concrete"}  # off: it drives as the verge
+
+
 def test_kinds_can_be_turned_off():
     cl, hw, cf = road()
     cfg = RoadsideConfig(enabled=True, ditches=False, guardrails=False, walls=False)
@@ -84,11 +141,17 @@ def test_kinds_can_be_turned_off():
 
 def test_steep_cut_gets_a_wall():
     cl, hw, cf = road()
-    plan = rs.plan_roadside(Terrain(cliff=True), cl, hw, cf, RoadsideConfig(enabled=True))
+    walls = RoadsideConfig(enabled=True, rockfaces=False)
+    plan = rs.plan_roadside(Terrain(cliff=True), cl, hw, cf, walls)
     h = plan.wall_height["left"]
     assert (h > 0).mean() > 0.95 and rs.WALL_HEIGHT[0] <= h[h > 0].min() and h.max() <= rs.WALL_HEIGHT[1]
+    assert not (plan.rockface["left"] > 0).any()
     gentle = rs.plan_roadside(Terrain(), cl, hw, cf, RoadsideConfig(enabled=True))
     assert not (gentle.wall_height["left"] > 0).any()  # a 45 degree cut is under the 50 degree default
+    # with rockfaces (the default) the 70 degree cut is steeper than rockface_min_slope_deg: boulders, no wall
+    rock = rs.plan_roadside(Terrain(cliff=True), cl, hw, cf, RoadsideConfig(enabled=True))
+    assert np.allclose(rock.rockface["left"], h) and not (rock.wall_height["left"] > 0).any()
+    assert {r["kind"] for r in rock.runs if r["side"] == "left"} == {"ditch", "rockface"}
 
 
 def test_side_road_leaves_a_gap():
@@ -140,7 +203,7 @@ def _qrot(q, v):
 @pytest.mark.parametrize("cliff", [False, True])
 def test_objects_face_the_road_and_stay_off_it(cliff):
     cl, hw, cf = road()
-    plan = rs.plan_roadside(Terrain(cliff), cl, hw, cf, RoadsideConfig(enabled=True))
+    plan = rs.plan_roadside(Terrain(cliff), cl, hw, cf, RoadsideConfig(enabled=True, rockfaces=False))
     obj, meshes, lines = rs.build_objects(plan, Terrain(cliff), cl, hw, cf, (OX, OY), 0.0, 400.0)
     assert set(obj["templates"]) == set(meshes) and obj["instances_total"] == len(obj["instances"])
     for inst in obj["instances"]:
@@ -263,8 +326,18 @@ def test_mesh_has_the_ditch_and_the_shoulder(dtm):
         verbose=False,
         zones=ZONES_LIGHT,
         verge_mid=(left, right),
+        verge_look=(np.full(n, "ditch_concrete", dtype=object), np.full(n, None, dtype=object)),
     )
     p = np.vstack([t.positions for t in tiles])
+
+    # the lined ditch's verge has its own material, on the left only; the right verge stays verge
+    def centroids(name):
+        c = np.vstack([t.positions[t.materials[name]].mean(axis=1) for t in tiles if name in t.materials])
+        return c[(c[:, 0] > 20) & (c[:, 0] < 180)]  # away from the line's ends
+
+    lined, verge = centroids("ditch_concrete"), centroids("verge")
+    assert len(lined) > 200 and (lined[:, 1] < -HW).all() and (lined[:, 1] > -HW - 1.5).all()
+    assert (verge[:, 1] > HW).all()
     mid = (p[:, 0] > 20) & (p[:, 0] < 180)
     ditch = p[mid & np.isclose(p[:, 1], -(HW + VERGE_MID), atol=0.05)]  # left = north = -Y
     shoulder = p[mid & np.isclose(p[:, 1], HW + VERGE_MID, atol=0.05)]
@@ -311,10 +384,12 @@ def test_placed_runs_put_them_where_they_say():
     rules = rs.plan_roadside(Terrain(cliff=True), cl, hw, cf, cfg, seed="t")
     # the rules' own runs given back: the same places, the same shapes
     again = rs.plan_roadside(Terrain(cliff=True), cl, hw, cf, cfg, seed="t", runs=rules.runs)
+    assert any(r["kind"] == "rockface" for r in rules.runs)
     for side in rs.SIDES:
         assert np.array_equal(again.guardrail[side], rules.guardrail[side])
         assert np.array_equal(again.ditch_depth[side] > 0, rules.ditch_depth[side] > 0)
         assert np.allclose(again.wall_height[side], rules.wall_height[side])
+        assert np.allclose(again.rockface[side], rules.rockface[side])
     # edited: a guardrail added on the cut side, the fill side's shortened, no ditch; a wall where the ground is gentle
     edited = [
         {"kind": "guardrail", "side": "left", "from_m": 300.0, "to_m": 100.0},  # either way round
@@ -389,3 +464,185 @@ def test_wall_top_is_even_and_above_the_road():
     # the right side's ground falls away from the road (a fill): the wall stands below it, its top 60 cm over it
     right = np.array([e[1] for t in _wall_tops(obj, "right") for e in t])
     assert np.allclose(right, Z0 + rs.WALL_TOP_MIN, atol=0.01)
+
+
+class Arc:
+    """A road bending left on a circle of radius R around (OX, OY + R), level at Z0; beyond either edge the ground
+    falls `fall` m within 1.5 m and stays there."""
+
+    def __init__(self, radius: float, fall: float):
+        self.r, self.fall = radius, fall
+
+    def sample(self, e, n):
+        d = np.abs(np.hypot(np.asarray(e, float) - OX, np.asarray(n, float) - (OY + self.r)) - self.r)
+        return Z0 - self.fall * np.clip((d - HW) / 1.5, 0.0, 1.0)
+
+
+def arc_road(radius: float):
+    a = np.arange(0.0, 300.0 / radius, 2.0 / radius)  # 300 m of it, a point every 2 m
+    cl = np.column_stack([OX + radius * np.sin(a), OY + radius * (1 - np.cos(a)), np.full(len(a), Z0)])
+    return cl, np.full(len(a), HW), np.zeros(len(a))
+
+
+def test_tight_bend_gets_a_guardrail_on_its_outside():
+    cfg = RoadsideConfig(enabled=True)
+    cl, hw, cf = arc_road(50.0)
+    plan = rs.plan_roadside(Arc(50.0, 1.5), cl, hw, cf, cfg)  # 1.5 m: under guardrail_drop_m, over the bend's
+    assert plan.guardrail["right"].mean() > 0.95 and not plan.guardrail["left"].any()  # the outside only
+    # a gentle bend, a smaller fall, or the rule off: none
+    cl2, hw2, cf2 = arc_road(200.0)
+    assert not rs.plan_roadside(Arc(200.0, 1.5), cl2, hw2, cf2, cfg).guardrail["right"].any()
+    assert not rs.plan_roadside(Arc(50.0, 0.6), cl, hw, cf, cfg).guardrail["right"].any()
+    off = cfg.model_copy(update={"guardrail_bend_radius_m": 0.0})
+    assert not rs.plan_roadside(Arc(50.0, 1.5), cl, hw, cf, off).guardrail["right"].any()
+
+
+class Coast(Terrain):
+    """The straight road at `z` m above sea level; on its right the ground falls 1:1 down to the sea (0 m)."""
+
+    def __init__(self, z: float):
+        super().__init__()
+        self.z = z
+
+    def sample(self, e, n):
+        d = np.asarray(n, float) - OY
+        return np.where(d >= 0, self.z, np.maximum(self.z - np.maximum(0.0, -d - HW), 0.0)) + 0 * np.asarray(e)
+
+
+def test_above_the_sea_a_parapet():
+    cl, hw, cf = road()
+    cl[:, 2] = 20.0
+    plan = rs.plan_roadside(Coast(20.0), cl, hw, cf, RoadsideConfig(enabled=True))
+    assert plan.parapet["right"].mean() > 0.95 and not plan.guardrail["right"].any()
+    assert {(r["kind"], r["side"]) for r in plan.runs} == {("parapet", "right")}
+    right = plan.verge_mid()[1]  # the parapet stands on the guardrail's level shoulder
+    assert np.allclose(right.dz, rs.SHOULDER_DZ) and np.allclose(right.w, 1.0)
+    # parapets off: a guardrail there instead; far above the sea (or the rule off) the fall alone gives a guardrail
+    no_par = rs.plan_roadside(Coast(20.0), cl, hw, cf, RoadsideConfig(enabled=True, parapets=False))
+    assert no_par.guardrail["right"].mean() > 0.95 and not no_par.parapet["right"].any()
+    high = cl.copy()
+    high[:, 2] = 150.0
+    inland = rs.plan_roadside(Coast(150.0), high, hw, cf, RoadsideConfig(enabled=True))
+    assert inland.guardrail["right"].mean() > 0.95 and not inland.parapet["right"].any()
+
+    obj, meshes, _ = rs.build_objects(plan, Coast(20.0), cl, hw, cf, (OX, OY), 0.0, 400.0)
+    assert set(obj["templates"]) == {rs.PARAPET_TEMPLATE} == set(meshes)
+    shape = obj["templates"][rs.PARAPET_TEMPLATE]["bodies"][0]["shapes"][0]
+    assert shape["acr_wall"] == "PM_WallRock" and shape["kind"] == "box"
+    for inst in obj["instances"]:
+        t = inst["transform"]
+        sx, sy, _ = t["scale"]
+        p = np.array(t["position"])
+        top = p + _qrot(t["rotation"], np.array([0.0, sy, 0.0]))
+        assert abs(top[1] - (20.0 + rs.PARAPET_HEIGHT)) < 0.01  # 80 cm over the road
+        assert p[1] < 20.0 + rs.SHOULDER_DZ - rs.PARAPET_SINK + 1e-3  # down into the ground below it
+        assert sy <= rs.PARAPET_TALL + 1e-3
+        assert abs(p[2] - (HW + rs.PARAPET_FOOT)) < 0.01  # its face 50 cm beyond the right (south) edge
+
+
+def test_bare_rock_gets_boulders():
+    cl, hw, cf = road()
+    cfg = RoadsideConfig(enabled=True, rockface_min_slope_deg=85.0)  # the 70 degree cliff alone is not enough
+
+    def rock_at(e, n):  # bare rock from 100 to 250 m
+        return (np.asarray(e) > OX + 100) & (np.asarray(e) < OX + 250)
+
+    plan = rs.plan_roadside(Terrain(cliff=True), cl, hw, cf, cfg, rock_at=rock_at)
+    rf, wall = plan.rockface["left"] > 0, plan.wall_height["left"] > 0
+    assert rf[(plan.s > 110) & (plan.s < 240)].all() and not rf[(plan.s < 90) | (plan.s > 260)].any()
+    assert wall[(plan.s > 20) & (plan.s < 80)].all() and not (rf & wall).any()  # a wall elsewhere
+    assert not (rs.plan_roadside(Terrain(cliff=True), cl, hw, cf, cfg).rockface["left"] > 0).any()
+
+    obj, meshes, _ = rs.build_objects(plan, Terrain(cliff=True), cl, hw, cf, (OX, OY), 0.0, 400.0)
+    rocks = [i for i in obj["instances"] if i["template"].startswith(rs.ROCK_TEMPLATE)]
+    assert len(rocks) > 20 and len({i["template"] for i in rocks}) > 3
+    assert set(meshes) == set(obj["templates"])
+    for inst in rocks:
+        tpl = obj["templates"][inst["template"]]
+        assert tpl["acr_render"]["mesh"].startswith("/Game/Props/Nature/ForestBoulder")
+        shape = tpl["bodies"][0]["shapes"][0]
+        assert shape["shape_class"] == "sStoneRough" and shape["acr_wall"] == "PM_WallRock"
+        t = inst["transform"]
+        sc = t["scale"][0]
+        assert rs.ROCK_SCALE[0] - 1e-3 <= sc <= rs.ROCK_SCALE[1] + 1e-3 and t["scale"] == [sc] * 3
+        assert _qrot(t["rotation"], np.array([0.0, 1.0, 0.0]))[1] > 0.999  # upright, turned about y only
+        x = t["position"][0] + OX
+        assert OX + 95 < x < OX + 255  # along the run
+        # its collider stays off the road and the verge: every corner north (IR -z) of the left side's foot
+        w, ln = shape["dimensions"]["width"] / 2, shape["dimensions"]["length"] / 2
+        for cx, cz in ((-w, -ln), (-w, ln), (w, -ln), (w, ln)):
+            corner = np.array(t["position"]) + _qrot(t["rotation"], np.array([cx, 0.0, cz]) * sc)
+            assert -corner[2] > HW + rs.WALL_FOOT
+    # the same stage gives the same boulders
+    again, _, _ = rs.build_objects(plan, Terrain(cliff=True), cl, hw, cf, (OX, OY), 0.0, 400.0)
+    assert again["instances"] == obj["instances"]
+
+
+N_MESH = 100  # centreline vertices of the meshes below: every 2 m over 200 m
+SHIFT = 10.0  # m: the frame's origin this far north of the road, so the road is off the tiles' edge (Y = 0)
+
+
+def _tiles(dtm, **kw):
+    x = np.arange(0.0, 200.0, 2.0)
+    n = len(x)
+    centre = np.column_stack([x, np.full(n, SHIFT)])  # stage frame: X east, Y south (left = north = -Y)
+    args = dict(road_z=np.full(n, Z0), crossfall=np.zeros(n), verbose=False, zones=ZONES_LIGHT)
+    tiles = build_tiles(dtm, Frame(OX, OY + SHIFT), centre, HW, "TarmacSmooth", **args, **kw)
+    for t in tiles:  # Y back from the road's line
+        t.positions[:, 1] -= SHIFT
+    return tiles
+
+
+def _centroids(tiles, name):
+    c = [t.positions[t.materials[name]].mean(axis=1) for t in tiles if name in t.materials]
+    c = np.vstack(c) if c else np.zeros((0, 3))
+    return c[(c[:, 0] > 20) & (c[:, 0] < 180)]  # away from the line's ends
+
+
+def test_mesh_edge_strip(dtm):
+    n = N_MESH
+    left, right = np.full(n, 0.4), np.full(n, 0.3)
+    # the plain verge (no roadside profile): a row along the strip's outer side, heights on the straight blend
+    tiles = _tiles(dtm, edge_strip=(left, right))
+    strip, verge = _centroids(tiles, "verge_edge"), _centroids(tiles, "verge")
+    out = np.abs(strip[:, 1]) - HW
+    assert len(strip) > 400 and (out > 0).all()
+    assert (out[strip[:, 1] < 0] < 0.4).all() and (out[strip[:, 1] > 0] < 0.3).all()  # left: north (-Y)
+    assert ((np.abs(verge[:, 1]) - HW)[verge[:, 1] < 0] > 0.4).all()
+    p = np.vstack([t.positions for t in tiles])
+    mid = (p[:, 0] > 20) & (p[:, 0] < 180)
+    row = p[mid & np.isclose(p[:, 1], -(HW + 0.4), atol=0.02)]
+    assert len(row) > 100 and np.allclose(row[:, 2], Z0 + 0.4, atol=0.02)  # the cut rises 1:1: on the blend
+    # with a lined ditch on the left: the lining wins there, the strip stays on the right
+    one, om = np.ones(n), np.full(n, VERGE_MID)
+    prof = (VergeProfile(np.full(n, -0.35), om, one), VergeProfile(np.full(n, np.nan), om, np.zeros(n)))
+    look = (np.full(n, "ditch_concrete", dtype=object), np.full(n, None, dtype=object))
+    lined = _tiles(dtm, verge_mid=prof, verge_look=look, edge_strip=(left, right))
+    strip = _centroids(lined, "verge_edge")
+    assert len(strip) > 200 and (strip[:, 1] > HW).all() and (strip[:, 1] < HW + 0.3).all()
+    assert len(_centroids(lined, "ditch_concrete")) > 200
+
+
+def test_mesh_painted_lines(dtm):
+    n = N_MESH
+    x = np.arange(0.0, 200.0, 2.0)
+    centre = np.where(x < 100, 1, 2)  # dashed, then solid
+    lines = RoadLines(np.ones(n, bool), np.ones(n, bool), centre, width=0.12, inset=0.15, dash=3.0, gap=9.0)
+    tiles = _tiles(dtm, road_lines=lines)
+    paint, road = _centroids(tiles, "road_line"), _centroids(tiles, "road_TarmacSmooth")
+    y = paint[:, 1]
+    edge = np.abs(np.abs(y) - (HW - 0.15 - 0.06)) < 0.06 + 1e-6
+    mid = np.abs(y) < 0.06 + 1e-6
+    assert len(paint) > 300 and (edge | mid).all()  # only on the lines
+    assert (edge & (y < 0)).sum() > 100 and (edge & (y > 0)).sum() > 100  # both edges, all along
+    xm = paint[mid, 0]
+    solid = xm[xm > 104]
+    assert len(np.unique(np.floor(solid))) >= 70  # solid: every metre of it
+    dashed = xm[xm < 96]
+    on = np.mod(dashed, 12.0)
+    assert (on < 3.0 + 0.5).all() and len(dashed) > 20  # dashed: 3 m of every 12
+    assert not (np.abs(np.abs(road[:, 1]) - (HW - 0.21)) < 0.05).any()  # the road around the lines, not on them
+    assert len(road) > 1000
+    # without lines, the road as before: five columns across, no paint
+    plain = _tiles(dtm)
+    assert not _centroids(plain, "road_line").size

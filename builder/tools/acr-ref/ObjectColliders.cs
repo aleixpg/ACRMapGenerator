@@ -215,7 +215,7 @@ internal static class ObjectColliders
     // ---- build ----
 
     public static Result Build(string stageJson, StageBuild.Placement pl, Toml cfg, RoadCorridor road,
-                               Func<V3, bool> inPhysicsBounds, SurfaceGrid surfaces, IReadOnlyList<V3> centreUe)
+                               Func<V3, bool> inPhysicsBounds, SurfaceGrid surfaces, IReadOnlyList<V3> centreUe, bool underLine = false)   // fork extension: underLine
     {
         var res = new Result();
         // which DR2 surfaces the road is made of, measured across the centreline (evidence for [road] surfaces)
@@ -242,7 +242,7 @@ internal static class ObjectColliders
         var templates = j["templates"]!.AsObject();
         var skipClasses = cfg.Arr("skip", "shape_classes").Cast<string>().ToHashSet();
         var skipBreaks = cfg.Arr("skip", "breaks_on_impulse").Cast<string>().ToHashSet();
-        var probe = res.Probe = new RoadProbe(road, surfaces, cfg, res.RoadCodes = RoadSurfaces.For(cfg.Arr("road", "surfaces"), surfaces, centreUe));
+        var probe = res.Probe = new RoadProbe(road, surfaces, cfg, res.RoadCodes = RoadSurfaces.For(cfg.Arr("road", "surfaces"), surfaces, centreUe, underLine: underLine));
         double maxPen = probe.MaxPen;
         int coneSeg = (int)cfg.Num("shapes", "cone_segments");
         var wallOverride = cfg["template_wall"];
@@ -422,12 +422,16 @@ internal static class ObjectColliders
 
 /// Which DR2 ground codes are the road. config [road] surfaces are New Zealand's (GD0+, CATG); a stage whose centreline mostly
 /// runs over other codes (tarmac, snow, other gravel classes) takes the codes found under the centreline instead.
+/// fork extension, IRs from other producers (underLine: Ir.FromProducer): the samples 2 m either side of the line count
+/// towards the shares, but a code is kept only if it is also under the line itself: on a narrow road the side samples
+/// land on the verge (ACRMapGenerator's DB0+), which is not road. Without it (DR2 stages), every sample counts as before.
 internal static class RoadSurfaces
 {
-    public static HashSet<string> For(IEnumerable<object> configured, SurfaceGrid surfaces, IReadOnlyList<V3> centreUe, double minShare = 0.05, string? note = null)
+    public static HashSet<string> For(IEnumerable<object> configured, SurfaceGrid surfaces, IReadOnlyList<V3> centreUe, double minShare = 0.05, string? note = null,
+                                      bool underLine = false)   // fork extension: underLine
     {
         var cfg = configured.Cast<string>().ToHashSet();
-        var count = new Dictionary<string, int>(); int n = 0;
+        var count = new Dictionary<string, int>(); var onLine = new Dictionary<string, int>(); int n = 0, nLine = 0;
         for (int i = 0; i + 1 < centreUe.Count; i++)
         {
             double hx = centreUe[i + 1].X - centreUe[i].X, hy = centreUe[i + 1].Y - centreUe[i].Y, hl = Math.Sqrt(hx * hx + hy * hy);
@@ -436,12 +440,15 @@ internal static class RoadSurfaces
             foreach (double off in new[] { -200.0, 0, 200 })
             {
                 n++;
+                if (off == 0) nLine++;
                 var s = surfaces.At((centreUe[i].X + rx * off) / 100, (centreUe[i].Y + ry * off) / 100);
-                if (s is not null) count[s] = count.GetValueOrDefault(s) + 1;
+                if (s is null) continue;
+                count[s] = count.GetValueOrDefault(s) + 1;
+                if (off == 0) onLine[s] = onLine.GetValueOrDefault(s) + 1;
             }
         }
         if (n == 0 || count.Where(kv => cfg.Contains(kv.Key)).Sum(kv => kv.Value) >= 0.5 * n) return cfg;
-        var found = count.Where(kv => kv.Value >= minShare * n).Select(kv => kv.Key).ToHashSet();
+        var found = count.Where(kv => kv.Value >= minShare * n && (!underLine || onLine.GetValueOrDefault(kv.Key) >= minShare * nLine)).Select(kv => kv.Key).ToHashSet();
         Console.WriteLine($"road surfaces: the configured {string.Join(", ", cfg)} cover under half of the centreline; using the codes found under it: " +
                           string.Join(", ", count.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"{kv.Key} {100.0 * kv.Value / n:0}%")) + $" (kept: {string.Join(", ", found)})");
         return found;

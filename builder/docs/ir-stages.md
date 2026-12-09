@@ -73,13 +73,15 @@ Stages of the same location share its row: give them the same location name (or 
 pwsh -File mods\additive\build.ps1 -Stages work\acr\specs-ir -Verify
 ```
 
-For each spec with `IrDir`, `stage-build` runs without the DR2-only options (no DR2 render ground, canopies or
-default sky) and adds what the IR carries: the vista ring when `render/vista.glb` exists, pace notes when
+For each spec with `IrDir`, `stage-build` runs with `--ir-producer 1` (fork extension: the rules for IRs from other
+producers only, e.g. the road's codes taken under the centreline itself) and without the DR2-only options (no DR2
+render ground, canopies or default sky), and adds what the IR carries: the vista ring when `render/vista.glb` exists, pace notes when
 `pacenotes.tokens` is non-empty, object collision when `objects` is set (drawn from the IR's object render meshes;
 with a ground bake, each wall class with an `object_<class>_texture` in `[textured]` of `config/visuals.toml` gets
 that game texture as a new MIC, box-mapped every `object_<class>_tile_m`; a template with `acr_render` {`mesh`,
 `material`, `transform`} is drawn with that game static mesh instead, read from the game at build time, with its own UVs
-and that game material, the transform placing it in the template's frame: see `acr-ref mesh-uv <mesh> --out f.obj`), and the spec's own `Sky` as a `[stage]` section added to a copy of `config/sky.toml` when it has no `SkySection`.
+and that game material, the transform placing it in the template's frame: see `acr-ref mesh-uv <mesh> --out f.obj`; with
+`material` null each mesh section in its own material, e.g. trees: [stage-ir.md](stage-ir.md#objectstemplatesacr_render-fork-extension)), and the spec's own `Sky` as a `[stage]` section added to a copy of `config/sky.toml` when it has no `SkySection`.
 With a spec `ServicePark` (fork extension), that vanilla park level is streamed in (an always-loaded streaming level of the stage's
 persistent level, relocated to `/Game/<ContentRoot>/Stages/<Id>/<Id>ServicePark`) at the first place within 1 km of the
 first gate whose pad keeps 50 m from the road, its target points (start, refuel, music) moved with it and the host's own

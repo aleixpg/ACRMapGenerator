@@ -10,7 +10,7 @@ from rasterio.transform import from_origin
 
 from acr_map_generator.core.raster import Raster
 from acr_map_generator.export.gltf import write_glb
-from acr_map_generator.export.terrain_mesh import TILE, ZONES_LIGHT, Frame, build_tiles
+from acr_map_generator.export.terrain_mesh import TILE, ZONES_LIGHT, Frame, build_tiles, nearest_vertex
 from acr_map_generator.process.centreline import _bridge_profile
 
 # Synthetic DTM in Lambert-93 around (1,000,000 E, 6,000,000 N): a tilted plane with gentle waves
@@ -134,3 +134,71 @@ def test_road_areas_beyond_the_band_are_road_and_finely_meshed(dtm):
     far = np.vstack([t.positions for t in ts])
     near_side = far[(np.abs(far[:, 0]) < 12) & (far[:, 1] > 60) & (far[:, 1] < 100)]
     assert np.diff(np.unique(np.round(near_side[:, 1]))).max() <= 1.0  # the 1 m grid around it, 60 m off the route
+
+
+def _hairpin(step: float = 1.0, bend_step: float = 3.0):
+    """A hairpin climbing 7 %: 60 m straight east, a half circle of radius 6 m (the centre line; 3 m half width, so the
+    inner edge runs on a 3 m radius) with points bend_step m apart round it, as a centre line has them, 60 m straight
+    back west; stage frame (X east, Y south)."""
+    a = np.arange(0.0, 60.0, step)
+    t = np.linspace(-np.pi / 2, np.pi / 2, int(np.pi * 6 / bend_step) + 1)
+    line = np.vstack(
+        [
+            np.column_stack([a, np.full(len(a), -6.0)]),
+            np.column_stack([60 + 6 * np.cos(t), 6 * np.sin(t)]),
+            np.column_stack([60 - a[1:], np.full(len(a) - 1, 6.0)]),
+        ]
+    )
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
+    return line, s, 500 + 0.07 * s
+
+
+def _road_slopes(ts):
+    """Slopes (degrees) of the road triangles away from the line's ends (X > 5 m: where the road stops, the ground
+    beyond it is the terrain's)."""
+    out = []
+    for t in ts:
+        q = np.column_stack([t.positions[:, 0], -t.positions[:, 1], t.positions[:, 2]])
+        for name, tri in t.materials.items():
+            tri = tri[t.positions[tri][:, :, 0].mean(axis=1) > 5] if name.startswith("road_") else tri[:0]
+            if len(tri):
+                n = np.cross(q[tri[:, 1]] - q[tri[:, 0]], q[tri[:, 2]] - q[tri[:, 0]])
+                out.append(np.degrees(np.arccos(np.abs(n[:, 2]) / np.linalg.norm(n, axis=1))))
+    return np.concatenate(out)
+
+
+def test_hairpin_inner_side_has_no_steps(dtm, monkeypatch):
+    """On the inside of a hairpin the nearest centre-line point jumps round the bend; heights from it alone made steps
+    (thin, steep triangles). The deck blends the samples about as near (DECK_BLEND): one smooth surface, while a straight
+    keeps the exact planar deck."""
+    from acr_map_generator.export import terrain_mesh as tm
+
+    line, s, road_z = _hairpin()
+    frame = Frame(OX, OY)
+
+    def build():
+        return build_tiles(dtm, frame, line, 3.0, "TarmacSmooth", road_z=road_z, crossfall=np.zeros(len(line)),
+                           verbose=False, zones=ZONES_LIGHT)  # fmt: skip
+
+    ts = build()
+    sl = _road_slopes(ts)
+    assert sl.max() < 12.0  # the inner edge's own climb (7 % at 6 m is 14 % at 3 m: 8 degrees), smoothly
+    # on the straights, away from the bend, the road is the planar deck: 500 + 0.07 s
+    for t in ts:
+        p = t.positions
+        on = np.zeros(len(p), bool)
+        for tri in (v for k, v in t.materials.items() if k.startswith("road_")):
+            on[tri.ravel()] = True
+        straight = on & (p[:, 0] > 5) & (p[:, 0] < 45)
+        back = np.argmax((line[:, 1] > 5.9) & (line[:, 0] < 59.5))  # the first point of the straight back
+        s_at = np.where(p[:, 1] < 0, p[:, 0], s[back] + line[back, 0] - p[:, 0])
+        assert np.allclose(p[straight, 2], 500 + 0.07 * s_at[straight], atol=0.002)
+    monkeypatch.setattr(tm, "DECK_BLEND", 1e-6)  # the nearest sample alone: the steps come back
+    assert _road_slopes(build()).max() > 15.0
+
+
+def test_a_value_per_vertex_changes_halfway_between_vertices():
+    s = np.array([0.0, 10.0, 20.0, 40.0])
+    t = np.array([0.0, 4.0, 5.0, 6.0, 10.0, 29.0, 31.0, 40.0, 45.0])
+    # before: the first vertex at or past t (a surface 10 m early on 10 m vertices)
+    assert nearest_vertex(s, t).tolist() == [0, 0, 0, 1, 1, 2, 3, 3, 3]

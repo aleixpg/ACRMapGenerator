@@ -934,8 +934,10 @@ def pacenote_view(stage_id: str) -> dict:
         "cuts": CUTS,
         "plus_minus": PLUS_MINUS,
         "surfaces": surfaces,
-        "based_on": pacenote_based_on(stage_id),  # the named version the saved edits are
-        "unsaved": draft is not None,
+        "based_on": (based := pacenote_based_on(stage_id)),  # the named version the edits in use come from
+        # the edits in use differ from that version (each change is saved as made; Save as keeps them under a name)
+        "changed": _changed_from_version(stage_id, based, in_use),
+        "unsaved": draft is not None,  # a draft left by an app before changes were saved as made
     }
 
 
@@ -999,16 +1001,36 @@ def pacenote_based_on(stage_id: str) -> str | None:
     return None
 
 
-def change_pacenote_edits(stage_id: str, edits: list[dict]) -> Path | None:
-    """An edit in the app: the edits go to the draft (<stage>.pacenotes.~draft.json), not to the ones the build
-    uses; Save does that. Back to what is saved, the draft goes."""
-    from .core.stage import load_stage, pacenotes_draft_path
+def _changed_from_version(stage_id: str, name: str | None, edits) -> bool:
+    """Whether these edits differ from the named version's (no version: whether there are any)."""
+    from .core.stage import read_pacenote_edits
 
-    draft = pacenotes_draft_path(stage_id)
-    if _norm_edits(edits) == _norm_edits([e.model_dump() for e in load_stage(stage_id).config.pacenotes.edits]):
-        draft.unlink(missing_ok=True)
-        return None
-    return set_pacenote_edits(stage_id, edits, draft=True)
+    mine = _norm_edits([e.model_dump() if hasattr(e, "model_dump") else e for e in edits])
+    if not name:
+        return bool(mine)
+    try:
+        theirs = read_pacenote_edits(stage_id, name)
+    except ValueError:
+        return True
+    return theirs is None or _norm_edits(theirs) != mine
+
+
+def change_pacenote_edits(stage_id: str, edits: list[dict]) -> Path:
+    """An edit in the app, saved as made: the edits in use (<stage>.pacenotes.json, the build reads them), still
+    from the named version they were (Save as writes a version). A draft an earlier app left goes: these edits are
+    the ones shown, the draft's included."""
+    out = set_pacenote_edits(stage_id, edits, based_on=pacenote_based_on(stage_id))
+    discard_pacenote_draft(stage_id)
+    return out
+
+
+def revert_pacenotes(stage_id: str) -> None:
+    """Back to the named version the edits in use come from; a draft goes too. Raises without one (there is
+    nothing to go back to: Ctrl+Z undoes a change)."""
+    name = pacenote_based_on(stage_id)
+    if not name:
+        raise ValueError("no named version to go back to: Save as keeps one")
+    load_pacenote_version(stage_id, name)
 
 
 def discard_pacenote_draft(stage_id: str) -> None:

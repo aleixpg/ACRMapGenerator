@@ -40,6 +40,8 @@ src/acr_map_generator/
     terrain/estonia_maaruum.py   Maa- ja Ruumiamet DTM (1 m, 5 km sheets by download link); canopy/estonia_maaruum.py: nDSM;
                                  pointcloud/estonia_maaruum.py: LAZ per 1 km sheet, downloaded whole (core/laz.py)
     terrain/icgc_met.py          ICGC LiDAR terrain model of Catalonia (50 cm, 1 m, 5 m: one COG each)
+    pointcloud/icgc_lidar.py     ICGC LiDAR Territorial 2021-2023 (25 pts/m², classified LAZ per 1 km sheet, downloaded whole)
+    landcover/icgc_mcsc.py       ICGC Cobertes del Sòl 2024 (1 m land cover COG): the kind of tree ([scenery])
     terrain/copernicus_dem.py    Copernicus DEM GLO-30 (30 m, surface model), anywhere: the fallback
     roads/overpass.py            OSM roads via Overpass
     imagery/ign_bdortho.py       IGN BD ORTHO aerial imagery (20 cm) via Géoplateforme WMS-R
@@ -189,8 +191,9 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 | vista | reach | 25 m DTM ~5 km around the route |
 | imagery | reach | aerial imagery around the route |
 | centreline | terrain, route, corridor, canopy, pointcloud | the line every 2 m with heights, width, crossfall, bridges from LiDAR; the LiDAR search as a suggestion |
+| scenery | centreline, pointcloud, junctions | trees and buildings within `[scenery] max_distance_m` of the road from a classified point cloud (only with `[scenery]` enabled and a point cloud provider): tree tops, heights, crowns and kinds (land cover), building footprints, grass, shrub and stone samples and bare-rock masks (`cover.json`, `rock_*.npz`); `build/scenery/` |
 | package | terrain, corridor, centreline | stage package |
-| stage_ir | terrain, corridor, vista, imagery, centreline, surface | Stage IR, one folder per variant |
+| stage_ir | terrain, corridor, vista, imagery, centreline, surface, junctions, scenery | Stage IR, one folder per variant |
 
 Each step's **fingerprint** hashes its parameters (stage-file sections and module constants), the fingerprints
 of its dependencies, and, for processing steps, the source of the modules that compute it. A step is skipped
@@ -220,3 +223,14 @@ A new processing step goes into `pipeline.STEPS` with its params, deps and code 
   [icq4ever/acr-extrastages](https://github.com/icq4ever/acr-extrastages). Merge PRs that touch `builder/` with a
   merge commit (no squash or rebase). Upstream changes:
   `git subtree pull --prefix=builder https://github.com/cherrymcgerry/acr-extrastages main`.
+- **Changing the builder (since 2026-12).** At first `builder/` was kept as close to upstream as possible, so that
+  upstream updates would come in cleanly. Upstream has had no commits since 2026-10-24, and the builder here is the one
+  that works with ACR 0.7.0 (#72, #83), so it is now changed here where the app needs it (pacenote words #88; each road
+  surface drawn with its own material, `RoadLooks.cs`). To keep upstream reachable:
+  - new work goes in new files where it can (as `GameMesh.cs`), with one or two calls from the existing ones;
+  - each change to upstream's code or config is marked `fork extension`, with what it is for;
+  - a new feature is switched on by the spec or the config: without it the builder does what upstream's does, so the
+    DR2 stages build as before;
+  - `builder/` commits stay on their own (above), so a fix can still go upstream.
+
+  Before an upstream pull, look for the `fork extension` marks in the files it changes.

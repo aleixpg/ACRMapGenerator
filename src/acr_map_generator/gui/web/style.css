@@ -315,6 +315,7 @@ aside > section { flex: none; }
 .inst-table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .inst-table th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 4px 8px; }
 .inst-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.inst-table .warn { color: var(--warn); }
 .inst-table tbody tr { cursor: pointer; }
 .inst-table tbody tr:hover { background: var(--sel); }
 .inst-table tbody tr.on { background: var(--sel); box-shadow: inset 3px 0 var(--accent); }
@@ -636,6 +637,17 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #terrain-box .field select { font: inherit; font-size: 13px; }
 #terrain-box .row.tight { flex-wrap: wrap; margin: 6px 0; }
 #terrain-add button.on { background: var(--accent); color: var(--accent-text); }
+#terrain-box h4.terrain-sub { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; opacity: .75; }
+#terrain-surf-list { margin: 4px 0 0; padding: 0; list-style: none; max-height: 22vh; overflow-y: auto; font-size: 12px; }
+#terrain-surf-list li { display: flex; gap: 6px; padding: 2px 4px; border-radius: 3px; align-items: center; cursor: pointer; }
+#terrain-surf-list li:hover { background: var(--sel); }
+#terrain-surf-list li .km { flex: none; white-space: nowrap; font-size: 11px; }
+#terrain-surf-list li select { flex: 1 1 auto; min-width: 7.5em; font: inherit; font-size: 12px; }
+#terrain-surf-list .swatch { width: 14px; height: 8px; border-radius: 2px; flex: none; }
+#terrain-surf-list button.icon { padding: 0 6px; line-height: 1.2; }
+#terrain-roads .field { margin: 2px 0; }
+#terrain-surf-add.on { background: var(--accent); color: var(--accent-text); }
+.surface-cut span { display: block; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 2px; cursor: grab; box-shadow: 0 0 0 1px #000; }
 #terrain-list { margin: 8px 0 0; padding: 0; list-style: none; max-height: 45vh; overflow-y: auto; font-size: 12px; }
 #terrain-list li { display: flex; gap: 8px; padding: 2px 4px; cursor: pointer; border-radius: 3px; align-items: center; }
 #terrain-list li:hover { background: var(--sel); }
@@ -643,4 +655,25 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #terrain-list li span:nth-child(3) { flex: 1; }
 #terrain-list .swatch { width: 14px; height: 6px; border: 2px solid; border-radius: 2px; flex: none; }
 #terrain-list button.icon { padding: 0 6px; line-height: 1.2; }
+#terrain-list li.sel { background: var(--sel); font-weight: 600; }
+#terrain-ditch input[type="range"] { flex: 1; min-width: 8em; }
+#terrain-ditch select { font: inherit; font-size: 12px; }
+/* Terrain: advanced settings ([roadside] and [road_lines] keys beyond the kinds) */
+#terrain-advanced { margin-top: 10px; font-size: 13px; }
+#terrain-advanced summary { cursor: pointer; font-weight: 600; }
+#terrain-advanced .adv-head { margin: 8px 0 0; font-size: 12px; opacity: .75; }
+#terrain-advanced .row.tight { flex-wrap: nowrap; margin: 4px 0; }
+#terrain-advanced .adv-label { flex: none; width: 9.5em; }
+#terrain-advanced input[type="range"] { flex: 1; min-width: 6em; }
+#terrain-advanced output { flex: none; width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
+#terrain-advanced select { flex: 1; font: inherit; font-size: 12px; }
+#terrain-advanced .adv-foot { justify-content: space-between; gap: 8px; margin-top: 8px; }
 .roadside-end span { display: block; width: 8px; height: 8px; border: 2px solid; border-radius: 50%; cursor: grab; }
+/* Terrain: trees and buildings from the LiDAR ([scenery]) */
+#scenery-support { margin: 2px 0 4px; font-size: 12px; }
+#scenery-support .ok { color: #2e9d47; }
+#scenery-support .warning { color: var(--warn); }
+#scenery-box .field input[type="number"] { width: 6em; }
+#scenery-box .field input:invalid { border-color: var(--error); }
+#scenery-data { margin: 4px 0; }
+#scenery-data button { margin-top: 3px; }

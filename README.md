@@ -77,8 +77,10 @@ stages in France, see [examples/](examples/README.md)):
    words alone. Saved under a name; Build puts them in the Stage IR. 3D and Drive build the stage's Stage IR first
    when it has none or its line changed (asked; about 30 s).
 3. **Menu** (coming later).
-4. **Terrain.** Per stage, the game material the road is drawn with (the asphalts, gravels and snow of the game's own
-   stages, among those of the stage's surface) and the guardrails, ditches and retaining walls beside the road:
+4. **Terrain.** Per stage, the road's surfaces along the route (Detect suggests the stretches from OSM's tags; then
+   each stretch's surface is picked and each change dragged along the road, added or removed: the route's surface
+   placemarks, as in Route), the road's look in the game per surface kind (the asphalts, gravels and snow of the
+   game's own stages) and the guardrails, ditches and retaining walls beside the road:
    Generate places them by rules on the LiDAR terrain (after Fetch), then on the map an end is dragged along the road
    to move one, Add puts a new one (two clicks, on its side of the road), right-click removes one, Ctrl+Z undoes.
    Saved into the stage file at once; Build uses them as they are. Under them: the map, the LiDAR terrain shaded

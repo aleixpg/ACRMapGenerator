@@ -182,15 +182,21 @@ def test_look_defaults_and_round_trip():
     from acr_map_generator.core.stage import LOOK_DEFAULTS, read_look, set_look
 
     assert read_look(VALID) == LOOK_DEFAULTS
-    text = set_look(VALID, {"road_look": "alsace", "guardrails": True})
+    text = set_look(VALID, {"road_look": {"Tarmac": "alsace"}, "guardrails": True})
     cfg = parse_stage(text)
-    assert cfg.install.road_look == "alsace" and cfg.export.stage_ir.id == "test_stage"
+    assert cfg.install.road_look == {"Tarmac": "alsace"} and cfg.export.stage_ir.id == "test_stage"
+    assert 'road_look = { Tarmac = "alsace" }' in text
     assert cfg.roadside.enabled and cfg.roadside.guardrails and not cfg.roadside.ditches
-    assert read_look(text) == {"road_look": "alsace", "guardrails": True, "ditches": False, "walls": False}
-    # again: one road_look line, one [roadside] table
-    text = set_look(text, {"road_look": "greece", "ditches": True})
+    assert read_look(text) == LOOK_DEFAULTS | {"road_look": {"Tarmac": "alsace"}, "guardrails": True}
+    # again, another kind: one road_look line (both kinds), one [roadside] table
+    text = set_look(text, {"road_look": {"Gravel": "greece"}, "ditches": True})
     assert text.count("road_look") == 1 and text.count("[roadside]") == 1
-    assert read_look(text) == {"road_look": "greece", "guardrails": True, "ditches": True, "walls": False}
+    want = {"Tarmac": "alsace", "Gravel": "greece"}
+    assert read_look(text) == LOOK_DEFAULTS | {"road_look": want, "guardrails": True, "ditches": True}
+    assert parse_stage(text).install.road_look == want
+    # auto takes one kind out, the other stays
+    text = set_look(text, {"road_look": {"Tarmac": "auto"}})
+    assert read_look(text)["road_look"] == {"Gravel": "greece"}
     # back to the defaults: road_look gone, roadside off
     text = set_look(text, {"road_look": "auto", "guardrails": False, "ditches": False})
     assert "road_look" not in text and read_look(text) == LOOK_DEFAULTS
@@ -198,13 +204,48 @@ def test_look_defaults_and_round_trip():
 
 
 def test_look_keeps_other_roadside_keys():
-    from acr_map_generator.core.stage import read_look, set_look
+    from acr_map_generator.core.stage import ADVANCED_DEFAULTS, read_look, set_look
 
     text = VALID + "\n[roadside]\nenabled = true\nwalls = false\nditch_depth_m = 0.3\n"
-    assert read_look(text) == {"road_look": "auto", "guardrails": True, "ditches": True, "walls": False}
+    want = {"road_look": {}, "guardrails": True, "parapets": True, "ditches": True, "walls": False, "rockfaces": True}
+    assert read_look(text) == want | {"road_lines": True, "advanced": ADVANCED_DEFAULTS}  # a kind not written: on
     text = set_look(text, {"ditches": False})
     rs = parse_stage(text).roadside
     assert rs.enabled and rs.guardrails and not rs.ditches and not rs.walls and rs.ditch_depth_m == 0.3
+
+
+def test_advanced_settings():
+    from acr_map_generator.core.stage import ADVANCED_DEFAULTS, read_advanced, set_look
+
+    assert read_advanced(VALID) == ADVANCED_DEFAULTS
+    assert ADVANCED_DEFAULTS["roadside"]["guardrail_bend_radius_m"] == 80.0
+    assert ADVANCED_DEFAULTS["road_lines"]["centre"] == "auto"
+    text = VALID + "\n[roadside]\nenabled = true\nwalls = false\n"
+    change = {"roadside": {"guardrail_bend_radius_m": 120, "edge_strip_m": 0}, "road_lines": {"centre": "dashed"}}
+    text = set_look(text, {"advanced": change})
+    cfg = parse_stage(text)
+    assert cfg.roadside.guardrail_bend_radius_m == 120 and cfg.roadside.edge_strip_m == 0
+    assert cfg.roadside.enabled and not cfg.roadside.walls  # the table's other keys stay
+    assert cfg.road_lines.centre == "dashed" and cfg.road_lines.enabled
+    assert "guardrail_bend_radius_m = 120.0" in text  # as the build reads it
+    adv = read_advanced(text)
+    assert adv["roadside"] == ADVANCED_DEFAULTS["roadside"] | {"guardrail_bend_radius_m": 120.0, "edge_strip_m": 0.0}
+    # None: back to the default, taken out of the file
+    text = set_look(text, {"advanced": {"roadside": {"guardrail_bend_radius_m": None}}})
+    assert "guardrail_bend_radius_m" not in text and "edge_strip_m = 0.0" in text
+    road_lines_default = set_look(text, {"advanced": {"road_lines": {"centre": None}}})
+    assert "[road_lines]" not in road_lines_default  # nothing left in it: the table goes
+    # a table the file lacks is written only when a key is set
+    assert "[road_lines]" not in set_look(VALID, {"advanced": {"road_lines": {"centre": None}}})
+    # checked as the build checks them
+    for bad in (
+        {"roadside": {"edge_strip_m": 2}},
+        {"road_lines": {"centre": "zigzag"}},
+        {"roadside": {"walls": False}},
+        {"sea": {"x": 1}},
+    ):
+        with pytest.raises(StageError):
+            set_look(text, {"advanced": bad})
 
 
 def test_look_rejects_an_unknown_asphalt():
@@ -212,6 +253,12 @@ def test_look_rejects_an_unknown_asphalt():
 
     with pytest.raises(StageError):
         set_look(VALID, {"road_look": "moon"})
+    with pytest.raises(StageError):  # a gravel look for tarmac
+        set_look(VALID, {"road_look": {"Tarmac": "wales"}})
+    with pytest.raises(StageError):  # not a surface kind
+        set_look(VALID, {"road_look": {"Ice": "vargasen"}})
+    with pytest.raises(StageError):  # read from the file: the same check
+        parse_stage(VALID + '\n[install]\nroad_look = { Snow = "alsace" }\n')
 
 
 def test_gravel_and_snow_looks():
@@ -221,11 +268,15 @@ def test_gravel_and_snow_looks():
 
     assert {s for by in ROAD_LOOKS.values() for s in by} == {"Tarmac", "Gravel", "Snow"} == set(ROAD_AUTO)
     assert set(get_args(RoadLook)) == {"auto", *ROAD_LOOKS}
-    text = set_look(VALID, {"road_look": "wales"})
-    assert read_look(text)["road_look"] == "wales" and text.count("[install]") == 1
-    assert parse_stage(text).install.road_look == "wales"
+    text = set_look(VALID, {"road_look": {"Gravel": "wales", "Snow": "vargasen"}})
+    assert read_look(text)["road_look"] == {"Gravel": "wales", "Snow": "vargasen"} and text.count("[install]") == 1
+    assert parse_stage(text).install.road_look == {"Gravel": "wales", "Snow": "vargasen"}
+    # one look, as written before the looks were per kind: that look for every kind it has
+    old = VALID + '\n[install]\nroad_look = "greece"\n'
+    assert parse_stage(old).install.road_look == {"Tarmac": "greece", "Gravel": "greece"}
+    assert read_look(old)["road_look"] == {"Tarmac": "greece", "Gravel": "greece"}
     # [install]'s other keys stay; auto drops road_look only
-    text = text.replace('road_look = "wales"', 'road_look = "wales"\nkeep = true')
+    text = text.replace("road_look = {", "keep = true\nroad_look = {")
     text = set_look(text, {"road_look": "auto"})
     assert "road_look" not in text and "[install]" in text and "keep = true" in text
 
@@ -249,10 +300,30 @@ def test_roadside_runs_in_the_stage_file():
     runs = [
         {"kind": "guardrail", "side": "left", "start": [1.25, 41.19], "end": [1.26, 41.18]},
         {"kind": "ditch", "side": "right", "start": [1.25, 41.19], "end": [1.251, 41.189]},
+        {
+            "kind": "ditch",
+            "side": "left",
+            "start": [1.25, 41.19],
+            "end": [1.251, 41.189],
+            "depth_m": 0.25,
+            "finish": "gravel",
+        },
     ]
     text = set_roadside_runs(VALID, runs)
     rs = parse_stage(text).roadside
-    assert rs.enabled and [r.kind for r in rs.runs] == ["guardrail", "ditch"] and rs.runs[0].end == (1.26, 41.18)
+    assert (
+        rs.enabled and [r.kind for r in rs.runs] == ["guardrail", "ditch", "ditch"] and rs.runs[0].end == (1.26, 41.18)
+    )
+    # a ditch's own depth and lining, written only when set; the stage's lining by default concrete
+    assert (rs.runs[1].depth_m, rs.runs[1].finish) == (None, None) and (rs.runs[2].depth_m, rs.runs[2].finish) == (
+        0.25,
+        "gravel",
+    )
+    assert 'depth_m = 0.25, finish = "gravel" }' in text and text.count("depth_m") == 1
+    assert rs.ditch_finish == "concrete" and rs.ditch_depth_m == 0.12
+    runs = runs[:2]
+    text = set_roadside_runs(VALID, runs)
+    rs = parse_stage(text).roadside
     # the kinds changed: the runs stay
     text = set_look(text, {"ditches": False})
     rs = parse_stage(text).roadside

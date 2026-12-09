@@ -8,13 +8,15 @@ side roads at junctions (junctions step) are read too, to measure them.
 
 Output: 0.5 m tiles of the mean intensity of ground, last-return points within BAND m of the route (NaN where
 there is none), <stage>/build/pointcloud/int_<ix>_<iy>.tif + index.json, in the corridor's tile grid. The raw
-responses are cached in <stage>/build/pointcloud/cache/ so a rebuild downloads nothing. What a tile held around an
+responses are cached in the project's <project>/_lidar/ (core.stage.pointcloud_cache), shared by its stages, so a
+rebuild, or a stage beside it, downloads nothing. What a tile held around an
 earlier line is kept in old_int_<ix>_<iy>.tif (index "kept", for the map only: the build reads "tiles").
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -23,7 +25,7 @@ from rasterio.transform import from_origin
 from scipy.spatial import cKDTree
 
 from ..core import manifest, registry
-from ..core.stage import Stage
+from ..core.stage import Stage, pointcloud_cache
 from .canopy import covered_along
 from .corridor import kept_tiles, route_tiles
 from .junctions import side_road_points
@@ -69,6 +71,13 @@ def cell_size(density: float) -> float:
     return SPARSE_RES if 0 < density < DENSE else RES
 
 
+def _copy_newer(src: Path, folder: Path) -> None:
+    """src into folder, unless the copy there is as new."""
+    dst = folder / src.name
+    if src.exists() and (not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime):
+        shutil.copy2(src, dst)
+
+
 def fetch_pointcloud(stage: Stage) -> Path:
     area = stage.area
     provider = registry.select("pointcloud", area)
@@ -79,7 +88,7 @@ def fetch_pointcloud(stage: Stage) -> Path:
     side = side_road_points(stage, STEP)
     near = np.vstack([pts, side]) if len(side) else pts
     out_dir = area.kind_dir("pointcloud")
-    cache = out_dir / "cache"
+    cache = pointcloud_cache(area)
     print(
         f"  point cloud: {len(pts) * STEP / 1000:.2f} km of road, {open_.sum() * STEP / 1000:.2f} km of it open,"
         f" and {len(side) * STEP / 1000:.2f} km of side roads"
@@ -95,6 +104,7 @@ def fetch_pointcloud(stage: Stage) -> Path:
                 cost[key] += c.get(key, 0)
             cost["tiles"] += 1
             if c.get("sheet"):  # a provider that downloads whole files: the whole file's intensity, for the map
+                _copy_newer(cache / c["sheet"]["file"], out_dir)  # beside the index (the map reads it from there)
                 sheets.append(c["sheet"])
             g = (p.classification == 2) & p.last_return
             if g.any():

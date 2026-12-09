@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
     from .copc import Points
 
-KINDS = ("terrain", "roads", "imagery", "canopy", "pointcloud")
+KINDS = ("terrain", "roads", "imagery", "canopy", "pointcloud", "landcover")
 
 USER_AGENT = "acr-map-generator/0.1"
 
@@ -91,6 +91,10 @@ class SourceInfo:
     # Point cloud: points per m² (all returns; e.g. 10 for IGN LiDAR HD). It sets the grid the point cloud is read
     # into (process/pointcloud.cell_size). 0: unknown, taken as dense.
     density: float = 0.0
+    # Point cloud: the ASPRS classes the provider's points carry, as its documentation states them (e.g. (2, 3, 4, 5,
+    # 6) for ground, vegetation and buildings). The scenery step needs 3-5 for trees and 6 for buildings
+    # (process/scenery.data_support); () = not stated: checked on the points at build.
+    classes: tuple[int, ...] = ()
     # Imagery: metres per pixel of the source's images (e.g. 0.2 for IGN BD ORTHO, 10 for Sentinel-2): it is not
     # fetched finer than that (process/imagery.tiers_for). 0: unknown, fetched as fine as the build asks.
     res: float = 0.0

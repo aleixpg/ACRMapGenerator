@@ -27,7 +27,7 @@ imagery serves. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerat
 | Sweden | SE | Lantmäteriet | check licence/coverage |
 | Poland | PL | Geoportal GUGiK | nationwide point cloud |
 | Latvia | LV | LĢIA | check |
-| Catalunya | ES | ICGC (3rd LiDAR coverage 2021-2023), CNIG (PNOA LiDAR) | ICGC: 8+ pts/m², classified, LAZ in 1 km sheets (not COPC); MET 50 cm / 1 m / 5 m as one COG each for Catalonia (EPSG:25831); CC BY 4.0. **ICGC MET implemented** (terrain). |
+| Catalunya | ES | ICGC (3rd LiDAR coverage 2021-2023), CNIG (PNOA LiDAR) | ICGC: 8+ pts/m², classified, LAZ in 1 km sheets (not COPC); MET 50 cm / 1 m / 5 m as one COG each for Catalonia (EPSG:25831); CC BY 4.0. **ICGC MET implemented** (terrain); **LiDAR Territorial implemented** (point cloud: 25 pts/m², classes 2-6, 8, 12, 75-77; trees and buildings) and **Cobertes del Sòl 2024** (land cover, 1 m COG: the kind of tree). |
 | Sardegna | IT | Sardinia regional geoportal | partial, check |
 | Central Europe | CZ/AT/DE | ČÚZK DMR 5G, Austrian states, some German states | ~1 m |
 | Wales | UK | DataMapWales, Environment Agency | up to 25 cm, OGL |
@@ -36,6 +36,14 @@ imagery serves. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerat
 
 Also: Switzerland swissSURFACE3D, Slovenia, Norway hoydedata.no, Denmark, USGS 3DEP, OpenTopography (global catalogue).
 Korea is restricted: NGII LiDAR needs an application or security review, and only a 5 m DEM is generally open.
+
+Trees and buildings (`[scenery]`) need classified points (vegetation 3/4/5, building 6) at 4 pts/m² or more,
+checked 2026-12: **France** IGN LiDAR HD (classes 3-6, COPC, ~10-65 pts/m²; IRC ortho and BD Forêt for kinds),
+**Catalonia** ICGC (above), **Estonia** Maa- ja Ruumiamet (5 = all vegetation, 6 = the topographic map's building
+outlines, ~4 pts/m²): supported. **Rest of Spain** CNIG PNOA-LiDAR 3rd coverage (2022-2026: classes 3/4/5 at 1 and
+3 m, 6, ~5 pts/m², 2 x 2 km LAZ; not yet a provider; the 2nd coverage, 0.5-2 pts/m², is too thin; Mapa Forestal de
+España for kinds). **Wales**: no point cloud open (DSM - DTM only: trees could come from the canopy height, buildings
+from OSM; not done). Copernicus elsewhere: not enough.
 
 Point density matters. About 0.5 pts/m² is enough for terrain shape but not road detail. At 10 pts/m² or more,
 road edges, ditches and berms are visible.

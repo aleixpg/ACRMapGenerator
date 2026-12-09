@@ -233,9 +233,8 @@ class Api:
         return {
             "acr_dir": str(game) if game else "",
             "acr_dir_chosen": bool(s.get("acr_dir")),
-            "builder_work": str(work),
-            "builder_work_chosen": bool(s.get("builder_work")),
-            "builder_work_ok": game is None or install.same_drive(work, game),
+            "builder_work": str(work) if work else "",
+            "builder_work_problem": install.work_problem(work, game) or "",
         }
 
     @_safe
@@ -274,15 +273,17 @@ class Api:
 
         from .. import install
 
-        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(install.work_dir().parent))
+        work, game = install.work_dir(), install.game_dir()
+        start = work.parent if work else Path(Path(game).resolve().anchor) if game else Path.home()
+        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(start))
         if not chosen:
             return None
         return self.set_builder_work(chosen if isinstance(chosen, str) else chosen[0])
 
     @_safe
     def set_builder_work(self, folder: str | None) -> dict:
-        """The builder's work folder (None: the default). It must be on the game's drive: the builder hard-links the
-        game's files. What is in the old one (tools, mappings, builds) stays there."""
+        """The builder's work folder (None: none chosen). It must be on the game's drive (the builder hard-links the
+        game's files) and outside the app's folder. What is in the old one (tools, mappings, builds) stays there."""
         from .. import install
         from ..core import paths
 
@@ -291,9 +292,9 @@ class Api:
         s = paths.load_settings()
         if folder:
             work = Path(folder).resolve()
-            game = install.game_dir()
-            if game is not None and not install.same_drive(work, game):
-                raise ValueError(f"{work} is not on the game's drive ({game}): the builder hard-links the game's files")
+            problem = install.work_problem(work, install.game_dir())
+            if problem:
+                raise ValueError(problem)
             s["builder_work"] = str(work)
         else:
             s.pop("builder_work", None)
@@ -522,24 +523,51 @@ class Api:
 
     @_safe
     def set_look(self, key: str, look: dict) -> dict:
-        """Set a stage's road material (road_look) or roadside kinds (guardrails, ditches, walls): into its stage file at once
+        """Set a stage's road look per surface kind (road_look: {kind: look or "auto"}), roadside kinds (guardrails,
+        parapets, ditches, walls, rockfaces), painted lines (road_lines) or advanced settings (advanced: {table: {key:
+        value or None}}, None: its default): into its stage file at once
         (the next build uses them), or with the file when the stage has none yet."""
         return {"stage": self._session.set_look(key, look)}
 
     @_safe
     def roadside_view(self, key: str) -> dict:
-        """The Terrain step's map: the stage's built centre line and its placed guardrails, ditches and walls."""
+        """The Terrain step's map: the stage's built centre line and its placed guardrails, parapets, ditches, walls
+        and rockfaces."""
         return self._session.roadside_view(key)
 
     @_safe
     def roadside_generate(self, key: str) -> dict:
-        """Place the stage's guardrails, ditches and walls by the rules (the kinds turned on), into its stage file."""
+        """Place the stage's roadside (guardrails, parapets, ditches, walls, rockfaces) by the rules (the kinds turned
+        on), into its stage file."""
         return self._session.roadside_generate(key)
 
     @_safe
     def set_roadside_runs(self, key: str, runs: list | None) -> dict:
-        """The stage's guardrails, ditches and walls as moved, added or removed on the map, into its stage file."""
+        """The stage's roadside runs as moved, added or removed on the map, into its stage file."""
         return self._session.set_roadside_runs(key, runs)
+
+    @_safe
+    def scenery(self, key: str) -> dict:
+        """The Terrain step's trees and buildings from the LiDAR: the stage's [scenery] choices and whether its data
+        can place them (Session.scenery)."""
+        return self._session.scenery(key)
+
+    @_safe
+    def set_scenery(self, key: str, change: dict) -> dict:
+        """Set some of the stage's [scenery] choices: into its stage file at once (the next build uses them), or with
+        the file when the stage has none yet."""
+        return self._session.set_scenery(key, change)
+
+    @_safe
+    def delete_scenery_data(self, key: str) -> dict:
+        """Delete the point cloud downloaded for the stage (Session.delete_scenery_data); its scenery() after."""
+        return self._session.delete_scenery_data(key)
+
+    @_safe
+    def scenery_view(self, key: str) -> dict:
+        """The trees and buildings the last build placed, for the Terrain step's map (process.scenery.scenery_view):
+        {trees: [[lon, lat, height_m, kind]], buildings: [[[lon, lat], ...]], stats}; none before a build."""
+        return self._session.scenery_view(key)
 
     @_safe
     def rename(self, key: str, name: str) -> dict:
@@ -886,16 +914,16 @@ class Api:
         return out
 
     @_safe
-    def set_road_look(self, key: str, look: str) -> dict:
-        """The stage's road look (auto or one of core.stage.ROAD_LOOKS), kept in its stage file's [install] (the same as
-        the Terrain step's Road); the install states again."""
+    def set_road_look(self, key: str, kind: str, look: str) -> dict:
+        """The stage's road look for a surface kind (Tarmac, Gravel, Snow: auto or one of core.stage.ROAD_LOOKS), kept
+        in its stage file's [install] (the same as the Terrain step's Road); the install states again."""
         from .. import install
 
         if self._session is None:
             raise RuntimeError("open a project first")
         if self._install and self._install.running:
             raise RuntimeError("an install is running: change it once it is done")
-        install.set_road_look(self._session.stage(key).stage_id, look)
+        install.set_road_look(self._session.stage(key).stage_id, kind, look)
         return self.install_states()
 
     @_safe
@@ -907,7 +935,10 @@ class Api:
         if self._session is None:
             raise RuntimeError("open a project first")
         acr = install.acr_id(self._session.location["id"], self._session.stage(key).stage_id)
-        f = install.specs_dir() / f"{acr.lower()}.json"
+        work = install.work_dir()
+        if work is None:
+            return {"path": "", "text": None}
+        f = install.specs_dir(work) / f"{acr.lower()}.json"
         return {"path": str(f), "text": f.read_text(encoding="utf-8-sig") if f.is_file() else None}
 
     @_safe
@@ -1035,12 +1066,12 @@ class Api:
         return pacenote_view(sid)
 
     @_safe
-    def discard_pacenote_draft(self, key: str) -> dict:
-        """The edits not saved dropped; returns the calls again (as saved)."""
-        from ..builds import discard_pacenote_draft, pacenote_view
+    def revert_pacenotes(self, key: str) -> dict:
+        """Back to the named version the edits in use come from; returns the calls again."""
+        from ..builds import pacenote_view, revert_pacenotes
 
         sid = self._session.stage(key).stage_id
-        discard_pacenote_draft(sid)
+        revert_pacenotes(sid)
         return pacenote_view(sid)
 
     @_safe
@@ -1061,8 +1092,8 @@ class Api:
 
     @_safe
     def set_pacenote_edits(self, key: str, edits: list) -> dict:
-        """The stage's pacenote edits, written to the draft beside its stage file (Save keeps them); returns the
-        calls again."""
+        """The stage's pacenote edits, saved as made beside its stage file (the build uses them); returns the calls
+        again."""
         from ..builds import change_pacenote_edits, pacenote_view
 
         st = self._session.stage(key)

@@ -14,7 +14,8 @@ with PowerShell 7, as README.md "Building into ACR" does by hand:
 
 Uninstall takes the stage's spec and container away and installs the rest again (none left: -Uninstall).
 
-The builder's work folder (ACRXS_WORK) must be on the game's drive: the builder hard-links the game's files. It holds
+The builder's work folder (Settings, else ACRXS_WORK) is the user's to choose, with no default: it must be on the game's
+drive (the builder hard-links the game's files) and outside the app's own folder, which is read only. It holds
 retoc and acr-mappings (work/bin/bin), the usmap of the game's build (work/mappings) and the host level extracted from
 the game (work/acr/legacy-vanilla); `requirements` checks them, and the app can make the last two (`fix_job`).
 """
@@ -57,9 +58,39 @@ def game_dir() -> Path | None:
     return find_game()
 
 
-def work_dir() -> Path:
-    """The builder's work folder: the one chosen in Settings, else ACRXS_WORK, else builder/work."""
-    return Path(paths.load_settings().get("builder_work") or os.environ.get("ACRXS_WORK") or BUILDER / "work")
+WORK_NOT_CHOSEN = "the builder's work folder is not chosen: choose one on the game's drive in Settings"
+
+
+def work_dir() -> Path | None:
+    """The builder's work folder: the one chosen in Settings, else ACRXS_WORK; None until one is chosen. There is no
+    default: it holds several GB and must be on the game's drive, and the app's own folder is read only (the next
+    version replaces it)."""
+    chosen = paths.load_settings().get("builder_work") or os.environ.get("ACRXS_WORK")
+    return Path(chosen) if chosen else None
+
+
+def in_app_folder(folder: Path) -> bool:
+    return Path(folder).resolve().is_relative_to(paths.INSTALL_DIR.resolve())
+
+
+def work_problem(work: Path | None, game: Path | None) -> str | None:
+    """Why the builder cannot work in this folder, None when it can."""
+    if work is None:
+        return WORK_NOT_CHOSEN
+    if in_app_folder(work):
+        return f"{work} is in the app's own folder, which is read only: choose another one on the game's drive"
+    if game is not None and not same_drive(work, game):
+        return f"{work} is not on the game's drive ({game}): the builder hard-links the game's files"
+    return None
+
+
+def require_work() -> Path:
+    """The chosen work folder, or what to do about it as an error."""
+    work = work_dir()
+    problem = work_problem(work, None)
+    if problem:
+        raise RuntimeError(problem)
+    return work
 
 
 def same_drive(a: Path, b: Path) -> bool:
@@ -67,20 +98,20 @@ def same_drive(a: Path, b: Path) -> bool:
 
 
 def specs_dir(work: Path | None = None) -> Path:
-    return (work or work_dir()) / "acr" / "specs-ir"
+    return (work or require_work()) / "acr" / "specs-ir"
 
 
 def dist_dir(work: Path | None = None) -> Path:
-    return (work or work_dir()) / "acr" / "additive" / "dist"
+    return (work or require_work()) / "acr" / "additive" / "dist"
 
 
 def pending_dir(work: Path | None = None) -> Path:
     """Where a stage's new spec is written and built from; it goes to specs_dir once its container is built."""
-    return (work or work_dir()) / "acr" / "install" / "pending"
+    return (work or require_work()) / "acr" / "install" / "pending"
 
 
 def state_path(work: Path | None = None) -> Path:
-    return (work or work_dir()) / "acr" / "install" / "state.json"
+    return (work or require_work()) / "acr" / "install" / "state.json"
 
 
 def container(acr: str, folder: Path) -> Path:
@@ -133,22 +164,39 @@ SKY_DAY = 15  # the builder's sky date: 15 July 2025, 15 January south of the eq
 def _ir_head(path: str, mtime: float) -> dict:
     """What install needs of a Stage IR's stage.json (read once per version of the file): its name, length, location,
     menu surface and start."""
+    from .core.stage import CATEGORY
+
     d = json.loads(Path(path).read_text(encoding="utf-8"))
     loc = d.get("location") or {}
     gravel: dict[str, float] = {}  # metres of each gravel surface: the longest one picks the road's look (auto)
+    kinds: dict[str, float] = {}  # metres of each surface kind (Tarmac, Gravel, Snow): one road look each
     for seg in d.get("surface_segments") or []:
         name = str(seg.get("surface") or "")
+        metres = float(seg.get("to", 0)) - float(seg.get("from", 0))
         if name.startswith("Gravel"):
-            gravel[name] = gravel.get(name, 0.0) + float(seg.get("to", 0)) - float(seg.get("from", 0))
+            gravel[name] = gravel.get(name, 0.0) + metres
+        if CATEGORY.get(name):
+            kinds[CATEGORY[name]] = kinds.get(CATEGORY[name], 0.0) + metres
     return {
         "gravel": max(gravel, key=gravel.get) if gravel else "",
+        "kinds": kinds,
         "name": d.get("name") or "",
         "length_m": d.get("length_m"),
         "location": loc.get("name") or "",
         "country": loc.get("country") or "",
         "surface": loc.get("surface") or "",
         "start_geo": (d.get("coordinates") or {}).get("start_geo"),
+        # the road's narrowest width 30 m either side of the start line (export/stage_ir.py start_check)
+        "start_width_m": ((d.get("validation") or {}).get("start_line") or {}).get("width_m"),
     }
+
+
+def start_min_width() -> float:
+    """The road's width the start needs (export/stage_ir.py START_MIN_WIDTH): Wales' stages average 4.5 m
+    (DT_TracksVariants AverageRoadWidness), and a start narrower than that did not start in the game (#90)."""
+    from .export.stage_ir import START_MIN_WIDTH  # numpy, scipy: only when asked
+
+    return START_MIN_WIDTH
 
 
 def ir_head(ir: Path) -> dict | None:
@@ -163,36 +211,68 @@ def ir_head(ir: Path) -> dict | None:
 # --- the road's look: config/visuals.toml [textured.<style>] (core.stage.ROAD_LOOKS) ---
 
 
-def road_look(stage_id: str) -> str:
-    """The stage file's [install] road_look: auto or one of core.stage.ROAD_LOOKS."""
+def road_look(stage_id: str) -> dict[str, str]:
+    """The stage file's [install] road_look: {surface kind: look} (core.stage.ROAD_LOOKS; a kind left out: auto)."""
     from .core.stage import load_stage
 
     return load_stage(stage_id).config.install.road_look
 
 
-def set_road_look(stage_id: str, look: str) -> None:
-    """Keep the road's look in the stage file's [install] (auto: the key goes), as 4 · Terrain writes it."""
-    from .core.stage import ROAD_LOOKS, set_look, stage_file_for
+def set_road_look(stage_id: str, kind: str, look: str) -> None:
+    """Keep the road's look for one surface kind (Tarmac, Gravel, Snow) in the stage file's [install] (auto: the kind
+    goes), as 4 · Terrain writes it; the other kinds' stay."""
+    from .core.stage import edit_stage_file, merge_looks, set_look, stage_file_for
 
-    if look != "auto" and look not in ROAD_LOOKS:
-        raise ValueError(f"road look: auto or one of {', '.join(ROAD_LOOKS)}, not {look!r}")
-    path = stage_file_for(stage_id)
-    text = set_look(path.read_text(encoding="utf-8"), {"road_look": look})
-    path.write_text(text.rstrip("\n") + "\n", encoding="utf-8", newline="\n")
+    try:
+        merge_looks({}, {kind: look})
+    except Exception as e:  # noqa: BLE001 - a StageError: said as a ValueError, as before
+        raise ValueError(f"road look: {e}") from None
+    # through the app's one stage-file lock: Terrain writes the same file (its road look, the roadside, the scenery)
+    edit_stage_file(stage_file_for(stage_id), lambda text: set_look(text, {"road_look": {kind: look}}))
 
 
-def road_style(ir: Path, look: str = "auto") -> str | None:
-    """The builder's road style for a stage (gen-ir-spec.ps1 -VisualStyle): the look chosen, for the IR's surface
-    (core.stage.ROAD_LOOKS), or by its surface (a gravel stage mostly GravelFine: gravel_fine); None: by the menu
-    surface (the builder's own: Monte Carlo's asphalt, Hafren's gravel)."""
-    from .core.stage import ROAD_LOOKS
+def road_style(ir: Path, look: dict[str, str] | str | None = None) -> str | None:
+    """The builder's road style for a stage (gen-ir-spec.ps1 -VisualStyle): the look chosen for the IR's surface (its
+    menu category, the longest; look: {kind: look}, core.stage.ROAD_LOOKS), or by its surface (a gravel stage mostly
+    GravelFine: gravel_fine); None: by the menu surface (the builder's own: Monte Carlo's asphalt, Hafren's gravel).
+    The road's stretches of another surface kind get theirs (road_styles)."""
+    from .core.stage import ROAD_LOOKS, road_looks_of
 
     head = ir_head(ir) or {}
     surface = head.get("surface")
-    style = ROAD_LOOKS.get(look, {}).get(surface)
+    looks = road_looks_of(look) if not isinstance(look, dict) else look
+    style = ROAD_LOOKS.get(looks.get(surface, "auto"), {}).get(surface)
     if style:
         return style[0]
     return "gravel_fine" if surface == "Gravel" and head.get("gravel") == "GravelFine" else None
+
+
+# a surface kind's road style when its look is auto and it is not the stage's main kind (the builder's own for a
+# stage of that kind; snow: Hafren's gravel, as a snow stage gets)
+AUTO_STYLE = {"Tarmac": "tarmac", "Gravel": "gravel_hard", "Snow": "gravel_hard"}
+
+
+def road_styles(ir: Path, look: dict[str, str] | str | None = None) -> str | None:
+    """The road's look per surface kind for a mixed road (gen-ir-spec.ps1 -VisualStyles, "Gravel=gravel_elatia"): each
+    kind the Stage IR has besides its main one (its menu surface: those stretches keep road_style's), in the look chosen
+    for it or the builder's own for that kind (Loutraki's gravel where the stretches are mostly GravelFine). None for a
+    road of one kind: the whole road in road_style's look, as before."""
+    from .core.stage import ROAD_LOOKS, road_looks_of
+
+    head = ir_head(ir) or {}
+    looks = road_looks_of(look) if not isinstance(look, dict) else look
+    out = []
+    for kind in sorted(head.get("kinds") or {}):
+        if kind == head.get("surface"):
+            continue
+        style = ROAD_LOOKS.get(looks.get(kind, "auto"), {}).get(kind)
+        if style:
+            out.append(f"{kind}={style[0]}")
+        elif kind == "Gravel" and head.get("gravel") == "GravelFine":
+            out.append("Gravel=gravel_fine")
+        else:
+            out.append(f"{kind}={AUTO_STYLE[kind]}")
+    return ",".join(out) or None
 
 
 def start_geo(ir: Path) -> tuple[float, float] | None:
@@ -275,9 +355,11 @@ def spec_args(
     time_zone: float | None = None,
     style: str | None = None,
     out_dir: Path | None = None,
+    styles: str | None = None,
 ) -> list[str]:
     """gen-ir-spec.ps1's arguments for a stage; time_zone: the legal time of its sky (sky_time_zone); style: its road
-    look (road_style); out_dir: where the spec is written (specs_dir)."""
+    look (road_style); out_dir: where the spec is written (specs_dir); styles: the other surface kinds' looks
+    (road_styles)."""
     args = ["-Ir", str(ir), "-Id", acr, "-ContentRoot", CONTENT_ROOT, "-OutDir", str(out_dir or specs_dir())]
     if options.get("location_row"):
         args += ["-LocationRow", options["location_row"]]
@@ -285,6 +367,8 @@ def spec_args(
         args.append(f"-SkyTimeZone:{time_zone:g}")  # one argument: a negative value is not read as a parameter
     if style:
         args += ["-VisualStyle", style]
+    if styles:
+        args += ["-VisualStyles", styles]
     return args
 
 
@@ -365,14 +449,17 @@ def requirements() -> list[dict]:
         sdk or "not found",
         command="winget install --id Microsoft.DotNet.SDK.10 --source winget",
     )
-    drive_ok = game is not None and same_drive(work, game)
+    problem = work_problem(work, game)
     add(
         "work",
-        drive_ok,
+        game is not None and problem is None,
         "Builder work folder on the game's drive",
-        str(work) + ("" if drive_ok or game is None else f": the game is on {Path(game).resolve().drive or '/'}"),
+        problem or str(work),
         settings=True,
     )
+    if work is None or in_app_folder(work):  # the rest is in the work folder
+        add("closed", not game_running(), "The game closed", "Assetto Corsa Rally is running" if game_running() else "")
+        return out
     bin_dir = work / "bin"
     add(
         "retoc",
@@ -415,6 +502,8 @@ def ready(reqs: list[dict]) -> str | None:
 
 
 def read_state(work: Path | None = None) -> dict:
+    if work is None and work_dir() is None:
+        return {}  # nothing installed by the app on this PC yet
     p = state_path(work)
     try:
         return json.loads(p.read_text(encoding="utf-8-sig")) if p.is_file() else {}
@@ -442,7 +531,7 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
       of its own place (installed before the sky followed the stage), or a new container was built and not installed
       (an install whose last step failed)."""
     work, game = work_dir(), game_dir()
-    state = read_state(work)
+    state = read_state(work) if work else {}
     ids = set(state.get("ids") or [])
     mods = mods_dir(game) if game else None
     out = {}
@@ -462,14 +551,19 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
             row["name"], row["surface"] = head["name"], head["surface"]
             if head["length_m"] is not None:
                 row["length_km"] = round(head["length_m"] / 1000, 2)
-        look = "auto"
+            w = head.get("start_width_m")
+            if w is not None and w < start_min_width():  # the game may not start it (#90)
+                row["start_narrow_m"] = w
+        look: dict[str, str] = {}
         if not error:
             try:
                 look = road_look(sid)
             except Exception:  # noqa: BLE001 - no stage file: the default
                 pass
         style = road_style(ir, look) if ir is not None else None
-        row["road_look"], row["road_style"] = look, style
+        styles = road_styles(ir, look) if ir is not None else None
+        # road_look: the look of the IR's surface (Install's column), road_looks: every kind's
+        row["road_look"], row["road_looks"], row["road_style"] = look.get(row.get("surface"), "auto"), look, style
         sky = stage_sky(ir, options.get("country")) if ir is not None else None
         if sky:
             row["sky"] = sky
@@ -491,7 +585,7 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                 loc = s.get("Location") or {}
                 if options.get("location_row") and loc.get("Row") != options["location_row"]:
                     why.append("the location row changed")
-                if (s.get("VisualStyle") or None) != style:
+                if (s.get("VisualStyle") or None) != style or (s.get("VisualStyles") or None) != styles:
                     why.append("the road's look changed")
                 if "Sky" not in s:  # a country's sky section or the host's: before the sky followed the stage
                     why.append("the sky now follows the stage's place")
@@ -742,6 +836,9 @@ def _setup() -> tuple[Path, Path, Path | None]:
     game, work = game_dir(), work_dir()
     if game is None:
         raise RuntimeError("Assetto Corsa Rally not found: choose its folder in Settings")
+    problem = work_problem(work, game)
+    if problem:
+        raise RuntimeError(problem)
     found, _ = usmap(game, work)
     return game, work, found
 
@@ -799,9 +896,10 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
     for i, (sid, ir, acr) in enumerate(stages):
         sky = stage_sky(ir, options.get("country"))
         tz = sky["utc_offset"] if sky else None
-        style = road_style(ir, road_look(sid))
+        looks = road_look(sid)
+        style = road_style(ir, looks)
         spec = pending_dir(work) / f"{acr.lower()}.json"
-        args = spec_args(ir, acr, options, tz, style, out_dir=pending_dir(work))
+        args = spec_args(ir, acr, options, tz, style, out_dir=pending_dir(work), styles=road_styles(ir, looks))
         steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *args)))
         build = ["-Stages", str(spec), "-Prefix", PREFIX, "-SkipRegistry"]
         if i:

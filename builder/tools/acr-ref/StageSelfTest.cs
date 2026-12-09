@@ -4,13 +4,14 @@ namespace AcrRef;
 
 /// `stage-selftest --legacy <root>`: proves the legacy-package, collider, stride-map and spline (de)serializers
 /// reproduce the host packages byte for byte, and that Splines.Build reproduces the host CenterSpline.
-internal static class StageSelfTest
+internal static partial class StageSelfTest   // fork extension: partial (StageSelfTest.Fork.cs)
 {
     public static int Run(Options o)
     {
         var root = o.Named.GetValueOrDefault("legacy") ?? throw new ArgumentException("--legacy <dir> is required");
         int failures = 0;
         void Check(bool ok, string what) { Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {what}"); if (!ok) failures++; }
+        SectionBytesTest(Check);   // fork extension (StageSelfTest.Fork.cs)
 
         foreach (var rel in HostPaths.All)
         {
@@ -20,6 +21,8 @@ internal static class StageSelfTest
             Check(h.AsSpan().SequenceEqual(File.ReadAllBytes(path)) && u.AsSpan().SequenceEqual(File.ReadAllBytes(Path.ChangeExtension(path, ".uexp"))),
                 $"LegacyPackage round trip {Path.GetFileName(path)} ({pkg.ExportCount} exports, {pkg.ImportCount} imports, {pkg.Names.Count} names)");
         }
+
+        AppendTest(root, Check);   // fork extension (GameMeshInstances; StageSelfTest.Fork.cs)
 
         var baked = File.ReadAllBytes(Path.ChangeExtension(HostPaths.Resolve(root, HostPaths.Baked), ".uexp"));
         var (colliders, _, simpleStart) = BakedEdit.ParseColliders(baked);

@@ -1,7 +1,8 @@
 // Pacenotes: the co-driver's calls on the map. Computed from the line the build uses (as the Stage IR export does), with
 // the edits beside the stage file: a click on a call changes its grade, direction, "don't cut" or words, or removes it;
-// a click on the road where a call is missing adds one. Changes wait in a temporary file until Save writes them under
-// a name (<stage>.pacenotes.<name>.json beside the stage file); Build puts the saved ones in the Stage IR. Drive runs the stage in
+// a click on the road where a call is missing adds one. Each change is saved as made (<stage>.pacenotes.json beside the
+// stage file, the edits the build uses); Save as keeps them under a name (<stage>.pacenotes.<name>.json), Revert goes back
+// to that version, and Build puts the edits in use in the Stage IR. Drive runs the stage in
 // 3D with the calls ahead (viewer3d.js), and C there changes the call where the car is (Recce).
 
 const notes = {
@@ -269,13 +270,16 @@ notes.versions = async function () {
   );
   notes.showSaved();
 };
-// the version in use and whether there are changes not saved (they sit in a temporary file)
+// the named version the edits come from and whether they changed since (each change is saved as made); a draft
+// left by an app before that still counts as not saved, until the next change takes it in
 notes.showSaved = function () {
   const v = notes.view || {};
   const b = v.based_on;
-  $("notes-based").textContent = `${b ? `version: ${b}` : "no named version"}${v.unsaved ? " · changes not saved" : " · saved"}`;
+  const since = v.changed ? (b ? ` · changed since "${b}"` : "") : "";
+  $("notes-based").textContent = v.unsaved ? `${b ? `version: ${b}` : "no named version"} · changes not saved` : `saved${b ? ` · version: ${b}` : ""}${since}`;
   $("notes-based").classList.toggle("warn", !!v.unsaved);
-  $("notes-revert").disabled = !v.unsaved;
+  $("notes-revert").disabled = !(b && (v.changed || v.unsaved));
+  $("notes-revert").title = b ? `Back to the version "${b}" (Ctrl+Z brings the changes back)` : "No named version to go back to: Save as keeps one";
   const o = state.stage; // the one Save (Ctrl+S) saves them: it knows which stages have changes
   if (o && state.file) {
     const ids = new Set(state.file.pacenotes_unsaved || []);
@@ -284,7 +288,7 @@ notes.showSaved = function () {
     updateSave();
   }
 };
-// Save / Save as: the edits shown become the named version, the one the build uses
+// Save as: the edits shown kept as a named version (they are in use already)
 notes.saveAs = async function (name) {
   const o = state.stage;
   if (!o || !notes.view || !name) return;
@@ -293,7 +297,7 @@ notes.saveAs = async function (name) {
     if (state.stage !== o) return;
     notes.view = v;
     notes.draw();
-    setStatus(`${shown(o)}: pacenotes saved as "${name}" (${(o.file || o.stage_id).replace(/\.toml$/, "")}.pacenotes.${name}.json) · Build puts them in the Stage IR`);
+    setStatus(`${shown(o)}: pacenotes saved as "${name}" (${(o.file || o.stage_id).replace(/\.toml$/, "")}.pacenotes.${name}.json) · Update puts them in the Stage IR`);
     notes.versions();
     refreshStates();
   } catch (e) {
@@ -309,14 +313,15 @@ window.addEventListener("pywebviewready", () => {
   };
   $("notes-revert").onclick = async () => {
     const o = state.stage;
-    if (!o || !notes.view || !notes.view.unsaved) return;
-    if (!confirm("Drop the changes not saved? (Ctrl+Z brings them back)")) return;
+    const b = notes.view && notes.view.based_on;
+    if (!o || !b) return;
+    if (!confirm(`Go back to the version "${b}"? (Ctrl+Z brings the changes back)`)) return;
     notes.undo.push(notes.plain(notes.view.edits));
     try {
-      notes.view = await api("discard_pacenote_draft", o.label);
+      notes.view = await api("revert_pacenotes", o.label);
       notes.draw();
       notes.showSaved();
-      setStatus(`${shown(o)}: pacenotes as saved`);
+      setStatus(`${shown(o)}: pacenotes as in "${b}"`);
     } catch (e) {
       notes.undo.pop();
       reportError(e.message);
@@ -326,7 +331,7 @@ window.addEventListener("pywebviewready", () => {
     const o = state.stage,
       name = $("notes-version").value;
     if (!o || !name || !notes.view) return;
-    if (notes.view.unsaved && !confirm(`Load "${name}"? The changes not saved are replaced (Ctrl+Z brings them back).`)) return;
+    if ((notes.view.changed || notes.view.unsaved) && !confirm(`Load "${name}"? The changes since are replaced (Ctrl+Z brings them back).`)) return;
     notes.undo.push(notes.plain(notes.view.edits));
     try {
       notes.view = await api("load_pacenote_version", o.label, name);
@@ -403,7 +408,7 @@ notes.draw = function () {
   for (const c of v.calls) byCall.set(c.call, [...(byCall.get(c.call) || []), c]);
   $("notes-meta").replaceChildren(
     el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
-    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one; Drive runs it in 3D. Save keeps the changes under a name; Build puts the saved ones in the Stage IR." })
+    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one; Drive runs it in 3D. Changes are saved as made; Save as keeps them under a name; Update puts them in the Stage IR." })
   );
   const surfRows = [...(v.surfaces || [])];
   const rows = [];
@@ -495,7 +500,7 @@ notes.setEdits = async function (edits) {
     notes.view = v;
     notes.draw();
     notes.showSaved();
-    if (state.stepNo === STEP.notes) setStatus(`${shown(o)}: pacenotes changed · not saved yet (Save keeps them)`);
+    if (state.stepNo === STEP.notes) setStatus(`${shown(o)}: pacenotes changed and saved · Update puts them in the Stage IR`);
     refreshStates();
   } catch (e) {
     notes.undo.pop();

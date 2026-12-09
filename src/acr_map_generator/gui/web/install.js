@@ -88,8 +88,9 @@ function renderInstallReqs(reqs) {
   );
 }
 
-// The road's look a stage is built with (install.road_style), chosen per stage among the game's own stages' for its
-// surface (core.stage.ROAD_LOOKS), kept in its stage file's [install]: the same value as 4 · Terrain's Road
+// The road's look a stage is built with (install.road_style): the look of its surface kind (its menu surface, the
+// longest), chosen among the game's own stages' for that kind (core.stage.ROAD_LOOKS), kept in its stage file's
+// [install] road_look per kind: the same values as 4 · Terrain's Road look (which has every kind the stage has)
 function roadLookPick(o, s) {
   const looks = (inst.states && inst.states.road_looks) || {};
   const ofSurface = Object.entries(looks).filter(([, by]) => by[s.surface]);
@@ -99,17 +100,15 @@ function roadLookPick(o, s) {
   const auto = s.road_look === "auto" && styled ? short(styled[1][s.surface][1]) : ((inst.states.road_auto || {})[s.surface] || "the builder's").split(",")[0];
   const pick = el(
     "select",
-    { title: `The road's look in the game: one of the game's own ${s.surface.toLowerCase()} stages' (also 4 · Terrain's Road). Auto: the builder's own (${(inst.states.road_auto || {})[s.surface] || ""})` },
+    { title: `The ${s.surface.toLowerCase()} road's look in the game: one of the game's own ${s.surface.toLowerCase()} stages' (also 4 · Terrain's Road look, with the stage's other surfaces). Auto: the builder's own (${(inst.states.road_auto || {})[s.surface] || ""})` },
     el("option", { value: "auto", textContent: `Auto (${auto})` }),
     ...ofSurface.map(([value, by]) => el("option", { value, textContent: short(by[s.surface][1]), title: by[s.surface][1] }))
   );
   pick.value = s.road_look || "auto";
-  if (pick.value !== (s.road_look || "auto")) pick.append(el("option", { value: s.road_look, textContent: `${s.road_look} (not ${s.surface.toLowerCase()})` }));
-  pick.value = s.road_look || "auto";
   pick.onclick = (e) => e.stopPropagation(); // not a row click
   pick.onchange = async () => {
     try {
-      const r = await api("set_road_look", o.label, pick.value);
+      const r = await api("set_road_look", o.label, s.surface, pick.value);
       inst.states = r;
       renderInstallStages(r);
       updateInstallButtons();
@@ -174,7 +173,12 @@ function renderInstallStages(r) {
         shown(o),
         s.name && s.name !== shown(o) ? el("span", { className: "muted", title: "Its name in the game's menu", textContent: ` · ${s.name}` }) : ""
       ),
-      el("td", { textContent: s.length_km != null ? `${s.length_km.toFixed(2)} km` : "" }),
+      el(
+        "td",
+        {},
+        s.length_km != null ? `${s.length_km.toFixed(2)} km` : "",
+        s.start_narrow_m != null ? el("span", { className: "warn", textContent: " ⚠ start", title: narrowText(s) }) : ""
+      ),
       el("td", { textContent: s.surface || "" }),
       el("td", {}, roadLookPick(o, s)),
       el("td", {}, el("code", { textContent: s.acr_id || "" })),
@@ -279,14 +283,25 @@ async function pollInstall() {
   await inst.refresh();
 }
 
+// a stage whose start is narrower than the build's rule (install.start_min_width): the game may not start it (#90)
+function narrowText(s) {
+  return `The road at the start is ${s.start_narrow_m.toFixed(2)} m wide: under 4.5 m the game may not start the stage. Widen it in Route (W) or move the start, then Update.`;
+}
+function startsOk(list) {
+  const narrow = list.filter((o) => (installRow(o) || {}).start_narrow_m != null);
+  if (!narrow.length) return true;
+  const lines = narrow.map((o) => `${shown(o)}: ${installRow(o).start_narrow_m.toFixed(2)} m`).join("\n");
+  return confirm(`The road at the start is narrower than 4.5 m:\n${lines}\n\nThe game may not start these stages. Install anyway?`);
+}
+
 window.addEventListener("pywebviewready", () => {
-  $("install-stage").onclick = () => state.stage && startInstallJob("install", [state.stage.label]);
+  $("install-stage").onclick = () => state.stage && startsOk([state.stage]) && startInstallJob("install", [state.stage.label]);
   $("install-all").onclick = () => {
     const todo = state.outlines.filter((o) => {
       const s = installRow(o);
       return s && (s.state === "none" || s.state === "outdated");
     });
-    if (todo.length) startInstallJob("install", todo.map((o) => o.label));
+    if (todo.length && startsOk(todo)) startInstallJob("install", todo.map((o) => o.label));
   };
   $("uninstall-stage").onclick = () => {
     const o = state.stage;

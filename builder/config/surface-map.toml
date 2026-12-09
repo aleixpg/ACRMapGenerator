@@ -81,13 +81,13 @@
 "RBK+" = "PM_SurfaceRock"
 
 # --- snow / ice ------------------------------------------------------------------------------------------------
-"SNO+" = "PM_SurfaceSnowSweden"       # SNOW
-"SWC+" = "PM_SurfaceSnowSweden"       # SNOW_COMPACTED
-"SSS+" = "PM_SurfaceSnowSweden"       # SNOW_SLUSHY
-"SWS+" = "PM_SurfaceSnowSweden"       # SNOW_SLUSHY
-"SWD+" = "PM_SurfaceDeepSnowSweden"   # SNOW_DEEP (depth 0.03)
-"SNB+" = "PM_SurfaceSnowBankSweden"   # SNOW_BANK: soft banks that catch the car
-"ICS+" = "PM_SurfaceIceLivigno"       # ICE_SMOOTH: no ACR ice material; snow is the closest low-grip surface
+"SNO+" = "PM_SurfaceSnow"       # SNOW
+"SWC+" = "PM_SurfaceSnow"       # SNOW_COMPACTED
+"SSS+" = "PM_SurfaceSnow"       # SNOW_SLUSHY
+"SWS+" = "PM_SurfaceSnow"       # SNOW_SLUSHY
+"SWD+" = "PM_SurfaceDeepSnow"   # SNOW_DEEP (depth 0.03)
+"SNB+" = "PM_SurfaceDeepSnow"   # SNOW_BANK: soft banks that catch the car
+"ICS+" = "PM_SurfaceSnow"       # ICE_SMOOTH: no ACR ice material; snow is the closest low-grip surface
 
 # --- sealed ----------------------------------------------------------------------------------------------------
 "TSD+" = "PM_SurfaceTarmacSmooth"   # TARMAC_SMOOTHDRY

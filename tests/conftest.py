@@ -8,10 +8,12 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "la_fauge"
 
 @pytest.fixture(autouse=True)
 def _own_projects(tmp_path, monkeypatch):
-    """Every test works in its own projects folder and app data (tmp_path), never in the user's."""
+    """Every test works in its own projects folder and app data (tmp_path), never in the user's, and with no builder
+    work folder chosen unless it sets one (not the ACRXS_WORK of the PC running the tests)."""
     from acr_map_generator.core import stage as stage_mod
 
     monkeypatch.setenv("ACRMG_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("ACRXS_WORK", raising=False)
     monkeypatch.setattr(stage_mod, "PROJECTS_DIR", tmp_path / "projects")
 
 

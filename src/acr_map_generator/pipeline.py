@@ -260,6 +260,31 @@ def _centreline(st: Stage):
     return extract_centreline(st)
 
 
+def _scenery(st: Stage):
+    from .process.scenery import build_scenery
+
+    return build_scenery(st)
+
+
+def _scenery_params(st: Stage) -> dict:
+    from .process import scenery as sc
+
+    consts = {k: getattr(sc, k) for k in dir(sc) if k.isupper() and isinstance(getattr(sc, k), (int, float, tuple))}
+    from .core.road_edges import read_edges
+
+    # the road's edges as drawn by hand narrow or widen the road the cover is sampled beside (export/roadside's
+    # centreline_inputs)
+    return {"max_distance_m": st.config.scenery.max_distance_m, "cover_band_m": st.config.scenery.cover_band_m,
+            "edges": read_edges(st.path), "res": sc._cell(st), **consts,
+            "provider": _provider(st, "pointcloud"), "landcover": _provider(st, "landcover")}  # fmt: skip
+
+
+def _by_reference() -> bool:
+    from .export.scenery import by_reference
+
+    return by_reference()
+
+
 def _package(st: Stage):
     from .export.package import write_package
 
@@ -412,6 +437,26 @@ STEPS: list[Step] = [
         doc="the road's centre line (the stage's line): width, profile, LiDAR suggestion",
     ),
     Step(
+        "scenery",
+        ("centreline", "junctions"),  # reads the point cloud itself ({pointcloud}), not the pointcloud step's output
+        _scenery_params,
+        _scenery,
+        lambda st: [
+            st.area.data_dir / "scenery" / f for f in ("index.json", "trees.json", "buildings.json", "cover.json")
+        ],
+        code=(
+            "process/scenery.py",
+            "{pointcloud}",
+            "{landcover}",
+            "process/corridor.py",
+            "export/roadside.py",
+            "core/road_edges.py",
+            "core/laz.py",
+        ),
+        doc="trees and buildings beside the road, found in a classified LiDAR point cloud ([scenery])",
+        optional=lambda st: st.config.scenery.enabled and _provider(st, "pointcloud") is not None,
+    ),
+    Step(
         "package",
         ("terrain", "corridor", "centreline"),
         lambda st: {
@@ -434,13 +479,16 @@ STEPS: list[Step] = [
     ),
     Step(
         "stage_ir",
-        ("terrain", "corridor", "vista", "imagery", "centreline", "surface", "junctions"),
+        ("terrain", "corridor", "vista", "imagery", "centreline", "surface", "junctions", "scenery"),
         lambda st: {
             **_stage_params(st),
             "links": [x.model_dump() for x in st.config.links],
             "stage_ir": st.config.export.stage_ir.model_dump(),
             "menu_images": _menu_fingerprint(st),
             "roadside": st.config.roadside.model_dump(),
+            "scenery": st.config.scenery.model_dump(),
+            # the builder places the game's meshes by reference: the scenery's caps (export/scenery.caps)
+            "game_mesh_by_reference": _by_reference(),
         },
         _stage_ir,
         _stage_ir_outputs,
@@ -449,6 +497,8 @@ STEPS: list[Step] = [
             "export/pacenotes.py",
             "process/surface.py",
             "export/roadside.py",
+            "export/scenery.py",
+            "export/game_assets.py",
             "export/terrain_mesh.py",
             "export/gltf.py",
             "export/vista.py",

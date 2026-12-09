@@ -3,8 +3,8 @@
 Each sheet has a file per flight (e.g. `451659_2023_tava.laz`: the regular flight of 2023, about 4 points/m²; `madal`:
 the low ones, denser, over parts of the country; `mets`: forest flights, left out). The newest is used, a low flight
 before a regular one of the same year. The files have no spatial index (not COPC), so a sheet the road comes near is
-downloaded whole (16-250 MB) into the stage's cache and read there (core/laz.py). Sheets and licence:
-sources/terrain/estonia_maaruum.py.
+downloaded whole (16-250 MB) into the project's shared cache (<project>/_lidar/) and read there (core/laz.py). Sheets
+and licence: sources/terrain/estonia_maaruum.py.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ import numpy as np
 import rasterio
 import requests
 from rasterio.transform import from_origin
-from scipy.spatial import cKDTree
 
 from ...core import laz
 from ...core.area import Area
@@ -62,6 +61,9 @@ class EstoniaPointCloud:
         envelope=ENVELOPE,
         crs=CRS,
         density=4.0,  # the regular flights (2023 on SS1); the low ones are denser
+        # 5: all vegetation above the ground (no 3/4 split); 6: points inside the topographic map's building outlines
+        # (Maa- ja Ruumiamet): trees and buildings ([scenery]), the density checked on the points
+        classes=(2, 5, 6),
     )
 
     def covers(self, area: Area) -> bool:
@@ -115,24 +117,16 @@ class EstoniaPointCloud:
         if f.exists():
             cost["cached"] = 1
         else:
-            cache.mkdir(parents=True, exist_ok=True)
-            tmp = f.with_suffix(".part")
-            with requests.get(tile_url, headers={"User-Agent": USER_AGENT}, timeout=600, stream=True) as r:
-                r.raise_for_status()
-                with tmp.open("wb") as out:
-                    for block in r.iter_content(1 << 20):
-                        out.write(block)
-            tmp.replace(f)
+            laz.download(tile_url, f, user_agent=USER_AGENT, timeout=600)
             cost["requests"], cost["bytes"] = 1, f.stat().st_size
         p = laz.read(f)
-        # the whole sheet was downloaded: its ground intensity too, for the map (beyond the band the build reads)
-        whole = cache.parent / f"sheet_{sheet}.tif"
+        # the whole sheet was downloaded: its ground intensity too, for the map (beyond the band the build reads), kept
+        # beside it (the caller copies it beside its own results)
+        whole = cache / f"sheet_{sheet}.tif"
         if not whole.exists() or whole.stat().st_mtime < f.stat().st_mtime:
             _ground_grid(p, x0, y0 + SHEET, whole)
         cost["sheet"] = {"file": whole.name, "x0": x0, "y1": y0 + SHEET, "res": SHEET_RES}
-        d, _ = cKDTree(pts).query(np.column_stack([p.x, p.y]), distance_upper_bound=band)
-        k = np.isfinite(d)
-        return Points(p.x[k], p.y[k], p.z[k], p.intensity[k], p.classification[k], p.last_return[k]), cost
+        return laz.near(p, pts, band), cost
 
 
 SHEET_RES = 1.0  # m: the whole sheet's ground intensity for the map

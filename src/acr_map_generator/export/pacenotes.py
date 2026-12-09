@@ -318,9 +318,10 @@ def into_max_m() -> float:
     """The builder's rule for corners linked in one call: a gap below this (m) is "Into", else "And"
     (builder/config/pacenote-map.toml, [layout] into_max_m)."""
     import tomllib
-    from pathlib import Path
 
-    path = Path(__file__).resolve().parents[3] / "builder" / "config" / "pacenote-map.toml"
+    from ..core.paths import INSTALL_DIR
+
+    path = INSTALL_DIR / "builder" / "config" / "pacenote-map.toml"
     try:
         return float(tomllib.loads(path.read_text(encoding="utf-8"))["layout"]["into_max_m"])
     except (OSError, KeyError, ValueError):

@@ -125,13 +125,14 @@ async function renderRoadside(o) {
   const names = on.map((d, i) => (i ? d.plural.toLowerCase() : d.plural));
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
   let text;
-  if (!on.length) text = "Nothing: no guardrails, ditches or walls.";
+  if (!on.length) text = "Nothing: no guardrails, parapets, ditches, walls or rockfaces.";
   else if (!r.placed) text = `${list}: placed by the rules when it builds.`;
   else text = `${on.map((d) => `${d.plural}: ${r.placed[kind(d)]}`).join(" · ")}, as placed in Terrain.`;
-  const by = res.road_looks[r.road_look] || {};
-  const mine = r.surfaces.map((x) => by[x]).find(Boolean) || Object.values(by)[0]; // the look for the stage's surface
-  const look = r.road_look === "auto" ? "the builder's default" : mine ? mine[1] : r.road_look;
-  const go = el("button", { textContent: "See or change them in Terrain", title: "Terrain (Ctrl+4): the road's material, and the guardrails, ditches and walls on the map" });
+  // the road's look per surface kind the stage has (each stretch drawn with its kind's)
+  const kinds = r.surfaces.length ? r.surfaces : Object.keys(r.road_look || {});
+  const lookOf = (k) => (r.road_look && r.road_look[k] ? (res.road_looks[r.road_look[k]] || {})[k] : null);
+  const look = kinds.length ? kinds.map((k) => `${kinds.length > 1 ? `${k}: ` : ""}${lookOf(k) ? lookOf(k)[1].split(":")[0] : "the builder's default"}`).join(" · ") : "the builder's default";
+  const go = el("button", { textContent: "See or change them in Terrain", title: "Terrain (Ctrl+4): the road's surfaces and look, and the guardrails, ditches and walls on the map" });
   go.onclick = () => setStep(STEP.terrain);
   box.replaceChildren(el("div", { textContent: text }), el("div", { className: "muted", textContent: `Road: ${look}` }), go);
 }
@@ -273,6 +274,16 @@ function renderStart(v) {
   }
   kids.push(where(req, `${s.requested_given ? "Start placemark" : "No start placemark: from"} at ${km(req.m / 1000)}:`));
   kids.push(el("ul", { className: "checks" }, ...checkText(s.check, r)));
+  // the start the build uses narrower than the rule: the game may not start the stage (#90; Wales' stages average 4.5 m)
+  const used = s.at_check || s.check;
+  if (used && !used.wide) {
+    kids.push(
+      el("div", {
+        className: "error",
+        textContent: `The road at the start is ${used.width_m.toFixed(2)} m wide: keep it at least ${r.min_width_m} m (Wales' stages average 4.5 m), or the stage may not start in the game. Move the start, or widen the road's edges there (Route, W).`,
+      })
+    );
+  }
   if (s.moved_m > 0) {
     kids.push(where(s.at, `The build starts at ${km(s.at.m / 1000)}, ${fmtM(s.moved_m)} further on.`));
     kids.push(startHere(s.at, "Put a start placemark here"));

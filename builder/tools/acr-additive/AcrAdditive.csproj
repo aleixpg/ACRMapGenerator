@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\acr-ref\LegacyPackage.cs" Link="Shared\LegacyPackage.cs" />
+    <Compile Include="..\acr-ref\LegacyPackageExports.cs" Link="Shared\LegacyPackageExports.cs" />   <!-- fork extension: partial of LegacyPackage -->
     <Compile Include="..\acr-ref\Unv.cs" Link="Shared\Unv.cs" />
     <Compile Include="..\acr-ref\Dds.cs" Link="Shared\Dds.cs" />
   </ItemGroup>

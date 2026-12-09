@@ -17,7 +17,7 @@
     <span class="link"></span>
     <button data-step="3" class="step" title="Menu images, descriptions and credits (Ctrl+3)"><span class="n">3</span>Menu</button>
     <span class="link"></span>
-    <button data-step="4" class="step" title="Per stage: the road's game material, and the guardrails, ditches and walls the build adds beside it (Ctrl+4)"><span class="n">4</span>Terrain</button>
+    <button data-step="4" class="step" title="Per stage: the road's surfaces and its look in the game, and the guardrails, ditches and walls the build adds beside it (Ctrl+4)"><span class="n">4</span>Terrain</button>
     <span class="link"></span>
     <button data-step="5" class="step" title="The Stage IR of each stage, with its calls and menu: what the builder makes the mod from (Ctrl+5)"><span class="n">5</span>Build</button>
     <span class="link"></span>
@@ -49,7 +49,7 @@
   </div>
   <div class="toolbar" data-step="2" hidden><span class="muted">Click a call to change it, the road to add one; Drive (over the map) runs the stage in 3D with the calls (the first time, it builds the Stage IR). Changes are kept in a temporary file until Save (Ctrl+S, with the rest of the project; over the version in use) or Save as… under a name (&lt;stage&gt;.pacenotes.&lt;name&gt;.json beside the stage file); Build puts the saved ones in the Stage IR. Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="3" hidden><span class="muted">Menu: coming later</span></div>
-  <div class="toolbar" data-step="4" hidden><span class="muted">Terrain: the road's material, and the guardrails, ditches and walls beside it. Generate places them by the rules; then drag an end to move one, Add one, right-click to remove; Ctrl+Z undoes.</span></div>
+  <div class="toolbar" data-step="4" hidden><span class="muted">Terrain: the road's surfaces and look, and the guardrails, ditches and walls beside it. Generate places them by the rules; then drag an end to move one, Add one, right-click to remove; Ctrl+Z undoes.</span></div>
   <div class="toolbar" data-step="6" hidden>
     <button id="install-stage" class="primary" title="Build the selected stage's ACR mod from its Stage IR with the bundled builder and install it in the game (with the other stages installed from this app). The game must be closed" disabled>Install stage</button>
     <button id="install-all" title="Build and install every stage of the project that has a Stage IR and is not installed, or is out of date" disabled>Install all</button>
@@ -133,21 +133,136 @@
       <h3 id="terrain-title">Terrain</h3>
       <div id="terrain-meta"></div>
       <div id="terrain-controls" hidden>
-        <label class="field">Road<select id="terrain-road"></select></label>
+        <h4 class="terrain-sub">Road surfaces</h4>
+        <div id="terrain-surf-source" class="muted small"></div>
+        <ol id="terrain-surf-list" class="list"></ol>
+        <div class="row tight">
+          <button id="terrain-surf-detect" title="Work out the stretches from OSM's surface tags along the route (paved / unpaved), as surface placemarks: a suggestion to check on the aerial imagery and change here">Detect</button>
+          <button id="terrain-surf-add" title="Add a surface change: then click on the road where the new surface starts">Add a change</button>
+        </div>
+        <p class="muted small">Drag a change along the road to move it, right-click it to remove it, pick each stretch's surface in the list. They are the route's surface placemarks (also in 1 · Route): Save keeps them, Build (5) writes them into the stage file.</p>
+        <h4 class="terrain-sub">Road look</h4>
+        <div id="terrain-roads"></div>
+        <div id="terrain-paint" class="row tight" title="White lines painted on the tarmac (TarmacSmooth) stretches: along both edges, and a centre line where the road is 5 m wide or more, dashed, solid through tight bends ([road_lines] in the stage file for the rest)">
+          <label><input type="checkbox" data-kind="road_lines"> Painted lines</label>
+        </div>
+        <h4 class="terrain-sub">Beside the road</h4>
         <div id="terrain-kinds" class="row tight" title="The kinds the build adds (Generate places only these; one turned off stays in the stage file, not built)">
           <label><input type="checkbox" data-kind="guardrails"> Guardrails</label>
           <label><input type="checkbox" data-kind="ditches"> Ditches</label>
           <label><input type="checkbox" data-kind="walls"> Walls</label>
+          <label title="Stone parapets (pretiles) instead of guardrails above the sea"><input type="checkbox" data-kind="parapets"> Parapets</label>
+          <label title="The game's boulders instead of a wall where the steep cut is bare rock"><input type="checkbox" data-kind="rockfaces"> Rockfaces</label>
         </div>
         <div class="row tight">
-          <button id="terrain-generate" class="primary" title="Place the kinds ticked by the rules on the LiDAR terrain (guardrails where the ground falls away and on bridges, ditches along cuts, walls at steep cuts), into the stage file; they replace the ones placed">Generate</button>
+          <button id="terrain-generate" class="primary" title="Place the kinds ticked by the rules on the LiDAR terrain (guardrails where the ground falls away, on the outside of tight bends and on bridges; parapets above the sea; ditches along cuts; walls at steep cuts, boulders where they are bare rock), into the stage file; they replace the ones placed">Generate</button>
           <button id="terrain-rules" title="Drop the placed ones: the build places them by the rules itself" hidden>Use the rules</button>
         </div>
         <div id="terrain-add" class="row tight" title="Add one: then click where it starts, on its side of the road, and where it ends">
-          Add <button data-add="guardrail">Guardrail</button><button data-add="ditch">Ditch</button><button data-add="wall">Wall</button>
+          Add <button data-add="guardrail">Guardrail</button><button data-add="ditch">Ditch</button><button data-add="wall">Wall</button><button data-add="parapet">Parapet</button><button data-add="rockface">Rockface</button>
         </div>
-        <p class="muted small">Drag an end along the road to move it, right-click one to remove it, Ctrl+Z undoes. Every change goes into the stage file at once; Build (5) uses them.</p>
+        <p class="muted small">Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Every change goes into the stage file at once; Build (5) uses them.</p>
+        <div id="terrain-ditch" hidden>
+          <h4 class="terrain-sub" id="terrain-ditch-title">Ditch</h4>
+          <div class="row tight">
+            <label title="Sized by the terrain: deeper and wider where the cut beside it rises higher or the road is steeper"><input type="checkbox" id="terrain-ditch-auto"> Depth by the terrain</label>
+          </div>
+          <div class="row tight" title="Its depth below the road's edge (the deeper, the wider; it fades in and out at its ends)">
+            Depth <input type="range" id="terrain-ditch-depth" min="5" max="50" step="1"> <span id="terrain-ditch-depth-v"></span>
+          </div>
+          <div class="row tight" title="What it is lined with in the game (the car drives on it as on the verge)">
+            Lining <select id="terrain-ditch-finish"></select>
+          </div>
+        </div>
         <ol id="terrain-list" class="list"></ol>
+        <details id="terrain-advanced">
+          <summary>Advanced settings</summary>
+          <div class="adv-group">
+            <div class="adv-head">Painted lines</div>
+            <div class="row tight" title="The centre line where the road is wide enough: Auto is dashed, solid through tight bends">
+              <span class="adv-label">Centre line</span><select data-table="road_lines" data-key="centre">
+                <option value="auto">Auto (solid in bends)</option><option value="dashed">Dashed</option><option value="solid">Solid</option><option value="none">None</option>
+              </select>
+            </div>
+            <div class="row tight" title="Auto: the centre line is solid through bends tighter than this radius, and 30 m either side">
+              <span class="adv-label">Solid below radius</span><input type="range" data-table="road_lines" data-key="solid_radius_m" min="50" max="400" step="10" data-unit=" m"><output></output>
+            </div>
+            <div class="row tight" title="A centre line only where the road is this wide or wider">
+              <span class="adv-label">Centre from width</span><input type="range" data-table="road_lines" data-key="centre_min_width_m" min="3" max="8" step="0.5" data-unit=" m"><output></output>
+            </div>
+            <div class="row tight" title="A continuous line along each edge, broken where a side road leaves">
+              <label><input type="checkbox" data-table="road_lines" data-key="edges"> Edge lines</label>
+            </div>
+          </div>
+          <div class="adv-group">
+            <div class="adv-head">Guardrails</div>
+            <div class="row tight" title="Guardrails also on the outside of bends tighter than this radius (Off: no such rule)">
+              <span class="adv-label">Bends tighter than</span><input type="range" data-table="roadside" data-key="guardrail_bend_radius_m" min="0" max="200" step="10" data-unit=" m" data-zero="Off"><output></output>
+            </div>
+            <div class="row tight" title="On such a bend's outside, where the ground falls at least this much">
+              <span class="adv-label">Where ground falls</span><input type="range" data-table="roadside" data-key="guardrail_bend_drop_m" min="0.5" max="5" step="0.5" data-unit=" m"><output></output>
+            </div>
+            <div class="row tight" title="Guardrails (or parapets, when ticked) where the road runs 3 m or more above the sea">
+              <label><input type="checkbox" data-table="roadside" data-key="guardrail_sea"> Above the sea</label>
+            </div>
+          </div>
+          <div class="adv-group">
+            <div class="adv-head">Rockfaces</div>
+            <div class="row tight" title="A steep cut gets boulders instead of a wall where it is bare rock (the LiDAR's) or steeper than this">
+              <span class="adv-label">Bare rock from slope</span><input type="range" data-table="roadside" data-key="rockface_min_slope_deg" min="50" max="90" step="5" data-unit="°"><output></output>
+            </div>
+          </div>
+          <div class="adv-group">
+            <div class="adv-head">Verge</div>
+            <div class="row tight" title="Gravel and dirt along the road's edge on the verge, about this wide (Off: none)">
+              <span class="adv-label">Gravel strip</span><input type="range" data-table="roadside" data-key="edge_strip_m" min="0" max="0.5" step="0.05" data-unit=" m" data-zero="Off"><output></output>
+            </div>
+            <div class="row tight" title="A concrete-lined ditch drives hard and smooth; off: as the verge's gravel">
+              <label><input type="checkbox" data-table="roadside" data-key="ditch_concrete_hard"> Concrete ditches drive as tarmac</label>
+            </div>
+          </div>
+          <div class="row tight adv-foot">
+            <span class="muted small">Into the stage file at once. The guardrail and rockface rules apply when Generate places them.</span>
+            <button id="terrain-advanced-defaults" title="Every advanced setting back to its default (taken out of the stage file)">Defaults</button>
+          </div>
+        </details>
+        <h4 class="terrain-sub">Trees and buildings (LiDAR)</h4>
+        <div id="scenery-box">
+          <div id="scenery-support" class="small"></div>
+          <div class="row tight">
+            <label title="Trees and buildings found in the stage's classified LiDAR point cloud, placed beside the road by the build (off unless ticked)"><input type="checkbox" id="scenery-enabled"> Place trees and buildings</label>
+          </div>
+          <div class="row tight" id="scenery-kinds">
+            <label title="Trees, as the game's own trees: one per crown found in the point cloud"><input type="checkbox" id="scenery-trees"> Trees</label>
+            <label title="Buildings found in the point cloud, drawn with the game's own houses (the nearest in size), else as boxes"><input type="checkbox" id="scenery-buildings"> Buildings</label>
+            <label title="Grass clumps and bushes beside the road (driven through) and stones and a rock texture on bare rock"><input type="checkbox" id="scenery-cover"> Ground cover</label>
+          </div>
+          <label class="field" title="How far from the road's edge they are placed: the nearer, the fewer for the game to draw">Max. distance from the road
+            <select id="scenery-distance"></select>
+          </label>
+          <label class="field" title="No tree or building nearer the road's edge than this (never under 0.30 m)">Clearance from the road (m)
+            <input type="number" id="scenery-clearance" min="0.30" max="5" step="0.05">
+          </label>
+          <label class="field" title="Which of the game's trees, grasses and houses they are drawn with: mediterranean (Monte Carlo, Greece, Spain), temperate (France, Wales, Livigno) or boreal (Sweden); Auto: by the location's country">Look
+            <select id="scenery-palette"></select>
+          </label>
+          <label class="field" title="How far from the road's edge grass is drawn (the open verge, 4 m, always): the nearer, the less for the game to draw">Grass out to
+            <select id="scenery-cover-band"></select>
+          </label>
+          <label class="field" title="How many grass clumps where grass was found (at most 9000 per stage, the nearest the road)">Grass density
+            <select id="scenery-grass-density"></select>
+          </label>
+          <div id="scenery-data" class="small" hidden>
+            <div id="scenery-data-disk"></div>
+            <div id="scenery-data-mod" class="muted"></div>
+            <button id="scenery-delete" type="button" title="Delete the LiDAR downloaded for this stage's project (one download, shared by its stages). What was found in it stays (trees, buildings, the road's surface), so the stages still build; it is downloaded again only when they must be found again (other choices for them, or a new line)">Delete the LiDAR download</button>
+          </div>
+          <div class="row tight" id="scenery-show-row" hidden>
+            <label title="The trees and buildings the last build placed, on the map"><input type="checkbox" id="scenery-show"> Show on the map</label>
+            <span id="scenery-stats" class="muted small"></span>
+          </div>
+          <p class="muted small">Every change goes into the stage file at once; Build (5) places them.</p>
+        </div>
       </div>
     </section>
 
@@ -157,8 +272,8 @@
       <div id="notes-versions" class="row tight" title="Named versions of these edits, kept beside the stage file">
         <select id="notes-version"><option value="">versions…</option></select>
         <button id="notes-load" title="Use this version's edits (the ones shown are replaced; Ctrl+Z brings them back)">Load</button>
-        <button id="notes-save-as" title="Save the changes under a new name (the build uses them)">Save as…</button>
-        <button id="notes-revert" title="Drop the changes not saved">Revert</button>
+        <button id="notes-save-as" title="Keep the pacenotes as they are under a name (a version to go back to)">Save as…</button>
+        <button id="notes-revert" title="Back to the named version">Revert</button>
       </div>
       <div id="notes-based" class="muted"></div>
       <ol id="notes-list" class="list notes"></ol>
@@ -339,10 +454,10 @@
     <div class="actions"><button type="button" id="st-acr-default" title="Find it in the Steam libraries again">Default</button><button type="button" id="st-acr-change">Change…</button></div>
     <label>Builder work folder</label>
     <p><code id="st-builder-work"></code></p>
-    <p class="muted small">Where the builder keeps its tools, the game's mappings and the stages it builds (several GB). It must be <b>on the game's drive</b>: the builder hard-links the game's files. Changing it leaves the old one as it is.</p>
+    <p class="muted small">Where the builder keeps its tools, the game's mappings and the stages it builds (several GB). 6 · Install needs one: choose it <b>on the game's drive</b> (the builder hard-links the game's files), outside the app's folder. Changing it leaves the old one as it is.</p>
     <p id="st-builder-warning" class="warning small" hidden></p>
     <p id="st-install-error" class="error small" hidden></p>
-    <div class="actions"><button type="button" id="st-builder-default">Default</button><button type="button" id="st-builder-change">Change…</button></div>
+    <div class="actions"><button type="button" id="st-builder-change">Change…</button></div>
     <div class="actions"><button value="close" class="primary">Close</button></div>
   </form>
 </dialog>

@@ -37,6 +37,8 @@ class IgnLidarHDPointCloud:
         envelope=ENVELOPE,
         crs=CRS,
         density=10.0,  # the programme's minimum (about 34 measured on La Fauge)
+        # ASPRS 3, 4, 5 vegetation (split at 0.5 and 1.5 m), 6 building (IGN LiDAR HD spec): trees and buildings ([scenery])
+        classes=(2, 3, 4, 5, 6),
     )
 
     def covers(self, area: Area) -> bool:
