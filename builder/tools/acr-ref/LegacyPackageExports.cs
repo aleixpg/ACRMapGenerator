@@ -75,6 +75,9 @@ internal sealed partial class LegacyPackage
         return _exports.Count;
     }
 
+    /// An export's 96-byte export map entry, as read or appended (ServicePark.Probe prints its fields).
+    public byte[] ExportEntry(int e) => _exports[e];
+
     /// The FPackageIndex of an import with these fields, or 0.
     public int FindImport(string classPackage, string className, int outerIndex, string objectName)
     {

@@ -143,6 +143,9 @@ function Build-PortedStage($s, [string]$legacy, [string]$vanillaGame, [string]$a
             '--visuals', (Join-Path $root 'config\visuals.toml'), '--visuals-host', 'start', '--visuals-retarget', '1',
             '--visuals-vegetation', 'none', '--visuals-textured', '1', '--visuals-terrain-uv', 'box')
         if (Test-Path (Join-Path $ir 'render\vista.glb')) { $sbArgs += @('--visuals-vista', '1') }
+        # fork extension: the spec's ServicePark (a vanilla /Game/Levels/<Loc>ServicePark level, gen-ir-spec.ps1): streamed in beside the
+        # start of the road on a flattened pad (docs/ir-stages.md)
+        if ($s.ServicePark) { $sbArgs += @('--service-park', $s.ServicePark, '--service-park-legacy', $legacy) }
         # road look: the spec's VisualStyle (gen-ir-spec.ps1: gravel_fine for a mostly GravelFine stage), else by the menu
         # surface: [textured.<style>] in config/visuals.toml (e.g. Tarmac -> Alsace asphalt, gravel_fine -> Loutraki gravel)
         if ($s.VisualStyle) { $sbArgs += @('--visuals-style', ([string]$s.VisualStyle).ToLowerInvariant()) }
@@ -192,6 +195,10 @@ function Build-PortedStage($s, [string]$legacy, [string]$vanillaGame, [string]$a
     $relArgs = @('relocate', '--legacy', $overlay, '--out', $outMod)
     foreach ($p in $s.Clone.Packages.PSObject.Properties) { $relArgs += @('--map', "$($p.Name)=$($p.Value)") }
     foreach ($p in $s.Clone.Objects.PSObject.Properties) { $relArgs += @('--object', "$($p.Name)=$($p.Value)") }
+    if ($irMode -and $s.ServicePark) {
+        # fork extension: the park level copy written by stage-build (terrain tile hidden) becomes the stage's own package
+        $relArgs += @('--map', "/Game/Levels/$($s.ServicePark)=$packageRoot/${id}ServicePark", '--object', "$($s.ServicePark)=${id}ServicePark")
+    }
     Run $additiveTool @relArgs
     # the overlay (full Hafren tree + stage-build output) is only relocate's input: drop it now, before the heavy retoc step
     if (-not $KeepTemp) { Remove-Item -Recurse -Force $overlay -ErrorAction SilentlyContinue }
@@ -244,6 +251,8 @@ if (@($specs | ? { $_.Location.Template -and ($_.Location.TileArt -or $_.Locatio
     $filters += @('Data/UITextures/Tracks/T_WalesRally', 'Data/UITextures/Tracks/T_RallyWales')
 }
 foreach ($s in $specs) {
+    # fork extension: the service park level of an IR spec, for stage-build's copy
+    if ($s.IrDir -and $s.ServicePark) { $filters += "Levels/$($s.ServicePark)" }
     if (-not $s.Clone -or -not $s.Clone.Packages) { continue }
     foreach ($p in $s.Clone.Packages.PSObject.Properties.Name) { $filters += $p.Substring('/Game/'.Length) }
 }

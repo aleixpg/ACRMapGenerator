@@ -181,9 +181,12 @@ internal static class StageBuild
         report["surface_registry"] = new JsonObject { ["registered"] = registry.Count, ["remapped"] = remap };
         if (remap.Count > 0) Console.WriteLine($"surfaces: remapped unregistered {string.Join(", ", remap.Select(kv => kv.Key))} -> {groundFallback}");
 
-        int hostColliders = BuildBaked(ir, pl, legacy, outRoot, report, objectsCfg is null ? null : Toml.Load(objectsCfg), road, registry, out var objectShapes);
+        // fork extension (spec ServicePark): the location's own park level streamed in beside the start of the road (ServicePark.cs); its pad is
+        // flattened in the cell's visuals, so the plan comes first
+        var park = o.Named.GetValueOrDefault("service-park") is { } parkLevel ? ServicePark.MakePlan(o, ir, pl, parkLevel) : null;
+        int hostColliders = BuildBaked(ir, pl, legacy, outRoot, report, objectsCfg is null ? null : Toml.Load(objectsCfg), road, registry, out var objectShapes, park?.Pad);
         report["host_collider_count"] = hostColliders;
-        var cellInfo = BuildCell(o, ir, pl, legacy, outRoot, report, respawnMode, road, objectShapes, packageRoot);
+        var cellInfo = BuildCell(o, ir, pl, legacy, outRoot, report, respawnMode, road, objectShapes, packageRoot, park?.Pad);
         BuildTables(o, ir, legacy, outRoot, keepPacenotes, additive, report, pacenoteMap is null ? null : Toml.Load(pacenoteMap), cellInfo);
         if (o.Named.GetValueOrDefault("scenery") is { } sceneryCfg)
         {
@@ -208,6 +211,11 @@ internal static class StageBuild
         }
         if (bounds)
             report["bounds"] = Bounds.Build(legacy, outRoot, pl.World!, o);
+        if (park is not null)
+        {
+            report["options"]!["service_park"] = park.Park;
+            report["service_park"] = ServicePark.Build(o, legacy, outRoot, park, Need(o, "service-park-legacy"));
+        }
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(reportPath))!);
         File.WriteAllText(reportPath, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
@@ -334,7 +342,7 @@ internal static class StageBuild
     }
 
     static int BuildBaked(Ir ir, Placement pl, string legacy, string outRoot, JsonObject report, Toml? objectsCfg, RoadCorridor road,
-                          HashSet<string> registry, out ObjectColliders.Result? objectShapes)
+                          HashSet<string> registry, out ObjectColliders.Result? objectShapes, ServicePark.Pad? pad = null)
     {
         var path = HostPaths.Resolve(legacy, HostPaths.Baked);
         var pkg = new LegacyPackage(path);
@@ -386,7 +394,8 @@ internal static class StageBuild
         // DR2 collision, chunked by material and XZ grid
         var glb = new Glb(Path.Combine(ir.Dir, "collision.glb"));
         var chunks = new Dictionary<(string, int, int), List<Chunk>>();
-        long kept = 0, cropped = 0;
+        long kept = 0, cropped = 0, padMoved = 0;
+        double padCut = 0, padFill = 0;
         foreach (var prim in glb.Primitives())
         {
             if (!ir.Materials.ContainsKey(prim.Material)) throw new InvalidDataException($"collision material {prim.Material} not in stage.json");
@@ -395,7 +404,14 @@ internal static class StageBuild
             for (int i = 0; i < nv; i++)
             {
                 var p = pl.ToPhysics(prim.Positions[i * 3], prim.Positions[i * 3 + 1], prim.Positions[i * 3 + 2]);
-                pv[i] = new Vector3((float)p.X, (float)p.Y, (float)p.Z);
+                double y = p.Y;
+                if (pad is not null)
+                {
+                    // fork extension: the service park's pad, as in the visible ground (UE metres: x = phys x, y = phys z, up = phys y)
+                    y = pad.Height(p.X, p.Z, p.Y);
+                    if (Math.Abs(y - p.Y) > 1e-4) { padMoved++; padCut = Math.Max(padCut, p.Y - y); padFill = Math.Max(padFill, y - p.Y); }
+                }
+                pv[i] = new Vector3((float)p.X, (float)y, (float)p.Z);
             }
             for (int t = 0; t + 2 < prim.Indices.Length; t += 3)
             {
@@ -418,6 +434,11 @@ internal static class StageBuild
         }
         var all = chunks.OrderBy(kv => kv.Key).SelectMany(kv => kv.Value).Where(c => c.I.Count > 0).ToList();
         Console.WriteLine($"DR2 collision: {kept} triangles kept, {cropped} cropped outside the physics bounds, {all.Count} chunks");
+        if (pad is not null)
+        {
+            r["service_park_pad"] = $"{padMoved} vertices moved to the pad (cut up to {F(padCut)} m, fill up to {F(padFill)} m)";
+            Console.WriteLine($"service park pad in the collision: {r["service_park_pad"]}");
+        }
         int groundChunks = all.Count;
 
         // DR2 objects: simple shapes -> new simple entries; cones -> small mesh colliders appended after the ground
@@ -605,7 +626,7 @@ internal static class StageBuild
     }
 
     static CellInfo BuildCell(Options o, Ir ir, Placement pl, string legacy, string outRoot, JsonObject report, string respawnMode, RoadCorridor road,
-                              ObjectColliders.Result? objectShapes, string? packageRoot = null)
+                              ObjectColliders.Result? objectShapes, string? packageRoot = null, ServicePark.Pad? pad = null)
     {
         var path = HostPaths.Resolve(legacy, HostPaths.Cell);
         var cell = new LegacyPackage(path);
@@ -749,7 +770,7 @@ internal static class StageBuild
             var vcfg = vopt.LoadConfig(visualsCfg);
             // texture / MIC writer: DR2 textures, or (IR stages) the ground-bake tiles alone
             var dr2 = vopt.Dr2 || vopt.GroundBake is not null ? new Dr2Materials(vcfg, ir.Dir, legacy, outRoot, packageRoot) : null;
-            r["visuals"] = Visuals.Build(cell, ir, pl, vcfg, vopt, objectShapes, InPhysicsBounds, dr2, () => Program.Open(o));   // fork extension: the game files for acr_render meshes
+            r["visuals"] = Visuals.Build(cell, ir, pl, vcfg, vopt, objectShapes, InPhysicsBounds, dr2, () => Program.Open(o), pad);   // fork extension: the game files for acr_render meshes
         }
         r["actors"] = actors;
         r["dr2_centre_length_m"] = newLine.Length / 100;

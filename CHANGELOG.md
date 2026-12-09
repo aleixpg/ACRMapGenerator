@@ -69,6 +69,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   built container (left from a build by hand) are left out of the install instead of failing it. A stage already
   installed whose Stage IR is gone (its project moved or deleted) stops Install and Uninstall before the builds, with
   what to do, instead of failing the install step at the end.
+- Installed stages have a service park at the start of the road: the game's own park of the location whose road the
+  stage is drawn with (Monte Carlo, Alsace, Greece, Wales or Sweden, by its road look; by its surface for Auto), on
+  a levelled gravel pad beside the first gate, so the car waits in a park before the session instead of on the bare
+  terrain. Stages installed before show as out of date.
 - The log has a Copy button: the whole log to the clipboard, to paste in an issue.
 - A Windows installer: a release (a pre-release too) gets `ACRMapGenerator-<version>-windows-x64-setup.exe`, built by
   CI (`.github/workflows/release.yml`, `packaging/acrmg.spec`, `packaging/acrmg.nsi`). No Python or uv needed. It needs

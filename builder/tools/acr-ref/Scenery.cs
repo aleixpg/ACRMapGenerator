@@ -234,33 +234,12 @@ internal static class Scenery
             actorsHidden++;
             actorNames.Add(pkg.ExportName(actor));
             byRule[rule] = byRule.GetValueOrDefault(rule) + 1;
-            if (!actorHidden) { }
-            else if (WithActorHidden(mappings, pkg.ExportClass(actor), pkg.GetExportData(actor)) is { } hiddenData)
-            {
-                pkg.SetExportData(actor, hiddenData);
-                actorFlag++;
-            }
-            else actorFlagSkipped[pkg.ExportClass(actor)] = actorFlagSkipped.GetValueOrDefault(pkg.ExportClass(actor)) + 1;
-            foreach (var c in comps)
-            {
-                var ccls = pkg.ExportClass(c);
-                if (VisibleSlot(mappings, ccls) is not { } slot) continue;   // not a scene component (or not in the mappings)
-                var d = pkg.GetExportData(c);
-                int p = 0;
-                var slots = Unv.ReadHeader(d, ref p);
-                if (slots.FirstOrDefault(s => s.Index == slot) is { Index: > 0 } existing)
-                {
-                    if (existing.Zero) already++; else skipped[ccls] = skipped.GetValueOrDefault(ccls) + 1;
-                    continue;
-                }
-                using var ms = new MemoryStream();
-                using var w = new BinaryWriter(ms);
-                Unv.WriteHeader(w, slots.Append(new Unv.Slot(slot, true)).OrderBy(s => s.Index).ToList());
-                w.Write(d, p, d.Length - p);
-                pkg.SetExportData(c, ms.ToArray());
-                compsHidden++;
-                compClasses[ccls] = compClasses.GetValueOrDefault(ccls) + 1;
-            }
+            var r = HideActor(pkg, actor, comps, mappings, actorHidden);
+            if (r.ActorFlag) actorFlag++;
+            else if (actorHidden) actorFlagSkipped[pkg.ExportClass(actor)] = actorFlagSkipped.GetValueOrDefault(pkg.ExportClass(actor)) + 1;
+            already += r.Already;
+            foreach (var c in r.Hidden) { compsHidden++; compClasses[c] = compClasses.GetValueOrDefault(c) + 1; }
+            foreach (var c in r.Skipped) skipped[c] = skipped.GetValueOrDefault(c) + 1;
         }
         report["persistent"] = new JsonObject
         {
@@ -282,6 +261,59 @@ internal static class Scenery
             if (File.Exists(Path.ChangeExtension(path, ext))) File.Copy(Path.ChangeExtension(path, ext), Path.ChangeExtension(dest, ext), true);
         Console.WriteLine($"scenery: {retagged} cells moved to reverse-only layers ({kept} kept), {actorsHidden} persistent actors / {compsHidden} components hidden");
         return report;
+    }
+
+    internal sealed record HideResult(bool ActorFlag, int Already, List<string> Hidden, List<string> Skipped);
+
+    /// (fork extension: split out of Build, so ServicePark.cs hides a park level's actors the same way; LevelActors,
+    /// FixedSize, SlotOf and HiddenActors internal for it too)
+    /// Hides one persistent actor: bVisible = false (a zero slot) on each of its scene components, and with actorHidden
+    /// also AActor.bHidden = true. Hidden / Skipped list the component classes changed / left (explicitly visible).
+    internal static HideResult HideActor(LegacyPackage pkg, int actor, List<int> comps, CUE4Parse.MappingsProvider.TypeMappings mappings, bool actorHidden)
+    {
+        bool flag = false;
+        if (actorHidden && WithActorHidden(mappings, pkg.ExportClass(actor), pkg.GetExportData(actor)) is { } hiddenData)
+        {
+            pkg.SetExportData(actor, hiddenData);
+            flag = true;
+        }
+        int already = 0;
+        var hidden = new List<string>();
+        var skipped = new List<string>();
+        foreach (var c in comps)
+        {
+            var ccls = pkg.ExportClass(c);
+            if (VisibleSlot(mappings, ccls) is not { } slot) continue;   // not a scene component (or not in the mappings)
+            var d = pkg.GetExportData(c);
+            int p = 0;
+            var slots = Unv.ReadHeader(d, ref p);
+            if (slots.FirstOrDefault(s => s.Index == slot) is { Index: > 0 } existing)
+            {
+                if (existing.Zero) already++; else skipped.Add(ccls);
+                continue;
+            }
+            using var ms = new MemoryStream();
+            using var w = new BinaryWriter(ms);
+            Unv.WriteHeader(w, slots.Append(new Unv.Slot(slot, true)).OrderBy(s => s.Index).ToList());
+            w.Write(d, p, d.Length - p);
+            pkg.SetExportData(c, ms.ToArray());
+            hidden.Add(ccls);
+        }
+        return new(flag, already, hidden, skipped);
+    }
+
+    /// The actors of a level package's PersistentLevel, each with all its components (nested included).
+    internal static IEnumerable<(int actor, List<int> comps)> LevelActors(LegacyPackage pkg)
+    {
+        int level = Enumerable.Range(0, pkg.ExportCount).Single(e => pkg.ExportName(e) == "PersistentLevel" && pkg.ExportClass(e) == "Level");
+        var children = Enumerable.Range(0, pkg.ExportCount).ToLookup(pkg.ExportOuter);
+        foreach (int a in children[level + 1])
+        {
+            var comps = new List<int>();
+            void Collect(int x) { foreach (var c in children[x + 1]) { comps.Add(c); Collect(c); } }
+            Collect(a);
+            yield return (a, comps);
+        }
     }
 
     /// The actor export with AActor.bHidden = true (a non-zero bool: one value byte at its slot's place among the
@@ -321,7 +353,7 @@ internal static class Scenery
         return d[p] == 1;
     }
 
-    static int? FixedSize(CUE4Parse.MappingsProvider.TypeMappings mappings, string cls, int slot)
+    internal static int? FixedSize(CUE4Parse.MappingsProvider.TypeMappings mappings, string cls, int slot)
     {
         if (!mappings.Types.TryGetValue(cls, out var s)) return null;
         for (var cur = s; cur is not null; cur = cur.Super?.Value)
@@ -346,7 +378,7 @@ internal static class Scenery
     }
 
     /// Unversioned slot of owner.property on class cls (the class's own properties first, then each super's).
-    static int? SlotOf(CUE4Parse.MappingsProvider.TypeMappings mappings, string cls, string owner, string property)
+    internal static int? SlotOf(CUE4Parse.MappingsProvider.TypeMappings mappings, string cls, string owner, string property)
     {
         if (!mappings.Types.TryGetValue(cls, out var s)) return null;
         int b = 0;
@@ -388,16 +420,11 @@ internal static class Scenery
     /// references), with all their components (nested included).
     /// A round trip of the mod container alone cannot name imports from other packages (Blueprint classes, meshes), so
     /// there the rules match fewer actors; byName (the build report's list) selects them by their own export names.
-    static IEnumerable<(int actor, string rule, List<int> comps)> HiddenActors(LegacyPackage pkg, Plan plan, ISet<string>? byName = null)
+    internal static IEnumerable<(int actor, string rule, List<int> comps)> HiddenActors(LegacyPackage pkg, Plan plan, ISet<string>? byName = null)
     {
-        int level = Enumerable.Range(0, pkg.ExportCount).Single(e => pkg.ExportName(e) == "PersistentLevel" && pkg.ExportClass(e) == "Level");
-        var children = Enumerable.Range(0, pkg.ExportCount).ToLookup(pkg.ExportOuter);
         string DepName(int i) => i > 0 ? pkg.ExportName(i - 1) : i < 0 ? pkg.ImportName(-i - 1) : "";
-        foreach (int a in children[level + 1])
+        foreach (var (a, comps) in LevelActors(pkg))
         {
-            var comps = new List<int>();
-            void Collect(int x) { foreach (var c in children[x + 1]) { comps.Add(c); Collect(c); } }
-            Collect(a);
             string cls = pkg.ExportClass(a);
             string? rule = plan.HideClasses.Contains(cls) ? cls
                 : comps.SelectMany(c => pkg.ExportDeps(c)).Select(dp => DepName(dp.index)).FirstOrDefault(n => plan.HideMeshes.Any(r => r.IsMatch(n))) is { } mesh

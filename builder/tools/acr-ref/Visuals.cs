@@ -107,7 +107,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
 
     public static JsonObject Build(LegacyPackage cell, StageBuild.Ir ir, StageBuild.Placement pl, Toml cfg, Options opt,
                                    ObjectColliders.Result? objects, Func<Splines.V3, bool> inPhysicsBounds, Dr2Materials? dr2 = null,
-                                   Func<CUE4Parse.FileProvider.DefaultFileProvider>? openGame = null)
+                                   Func<CUE4Parse.FileProvider.DefaultFileProvider>? openGame = null, ServicePark.Pad? pad = null)
     {
         var r = new JsonObject();
         if (opt.Dr2 && (dr2 is null || !opt.Textured)) throw new ArgumentException("--visuals-dr2 needs --visuals-textured and the DR2 material writer");
@@ -378,6 +378,26 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             dr2Rep["textures"] = dr2!.TextureCount; dr2Rep["mics"] = dr2.MicCount; dr2Rep["texture_bytes"] = dr2.TextureBytes;
             dr2Rep["packages"] = dr2.Log.DeepClone();
             r["dr2"] = dr2Rep;
+        }
+        if (pad is not null)
+        {
+            // fork extension (spec ServicePark): the park's pad levelled in the ground and vista
+            var padRep = ServicePark.FlattenGround(pad, sections, sectionNames);
+            // the pad's ground drawn with [textured] service_park_texture (a game texture, plan UVs every service_park_tile_m)
+            // through the MIC writer; a section of its own before the vista (which stays last)
+            if (dr2 is not null && opt.Textured && cfg["textured"].ContainsKey("service_park_texture"))
+            {
+                var gravel = ServicePark.CutPad(pad, sections, sectionNames, (float)(cfg.Num("textured", "service_park_tile_m") * 100));
+                if (gravel.Idx.Count > 0)
+                {
+                    int at = sectionNames.Count > 0 && sectionNames[^1]!.GetValue<string>() == "vista" ? sections.Count - 1 : sections.Count;
+                    sections.Insert(at, gravel);
+                    mats.Insert(at, MatPath(dr2.Mic("service_park", cfg.Str("textured", "service_park_texture"))));
+                    sectionNames.Insert(at, "ground:service_park");
+                    padRep["texture"] = $"{gravel.Idx.Count / 3} triangles on {cfg.Str("textured", "service_park_texture")}, every {cfg.Num("textured", "service_park_tile_m")} m";
+                }
+            }
+            r["service_park_pad"] = padRep;
         }
         r["sections"] = sectionNames;
         r["triangles_total"] = sections.Sum(s => s.Idx.Count / 3);
