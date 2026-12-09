@@ -430,13 +430,12 @@ internal static class ServicePark
 
     // ---------------- package edits ----------------
 
+    /// The package read and saved unchanged gives the same bytes (before any edit: LegacyPackage can write it).
     static void RoundTrip(LegacyPackage pkg, string path)
     {
-        pkg.ForceTailRebuild = true;
         var (h, u) = pkg.Save();
-        pkg.ForceTailRebuild = false;
         if (!h.AsSpan().SequenceEqual(File.ReadAllBytes(path)) || !u.AsSpan().SequenceEqual(File.ReadAllBytes(Path.ChangeExtension(path, ".uexp"))))
-            throw new InvalidDataException($"{path} does not round-trip byte-exactly with a rebuilt header tail");
+            throw new InvalidDataException($"{path} does not round-trip byte-exactly");
     }
 
     static void SaveWithSidecars(LegacyPackage pkg, string src, string dest)
@@ -490,9 +489,10 @@ internal static class ServicePark
         if (cdoIdx == 0) cdoIdx = pkg.AddImport("/Script/Engine", cls, -engine - 1, "Default__" + cls);
 
         // names referenced from the export data (and the export's own name) go into the export-data name range
+        // (AddExportName inserts at the end of that range, so the indices written below stay valid when AddExport adds
+        // the export's own name)
         int pkgName = pkg.AddExportName($"/Game/Levels/{park}");
         int assetName = pkg.AddExportName(park);
-        int objName = pkg.AddExportName(StreamingName);
 
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms);
@@ -504,12 +504,8 @@ internal static class ServicePark
         foreach (var v in new[] { 0, 0, Math.Sin(h), Math.Cos(h), xCm, yCm, zCm, 1, 1, 1 }) w.Write(v);
         w.Write((byte)1); w.Write((byte)1); w.Write((byte)1);
         w.Write(0);                                                                  // no object guid
-        var entry = new byte[96];
-        BinaryPrimitives.WriteInt32LittleEndian(entry.AsSpan(0), classIdx);
-        BinaryPrimitives.WriteInt32LittleEndian(entry.AsSpan(8), cdoIdx);
-        BinaryPrimitives.WriteInt32LittleEndian(entry.AsSpan(12), world + 1);
-        BinaryPrimitives.WriteInt32LittleEndian(entry.AsSpan(16), objName);
-        int e = pkg.AddExport(entry, ms.ToArray());
+        // LegacyPackageExports.cs: returns the package index (1-based); no object flags, not "not for server"
+        int e = pkg.AddExport(classIdx, cdoIdx, world + 1, StreamingName, 0, 0, false, ms.ToArray()) - 1;
         pkg.SetExportDeps(e, [], [], [classIdx, cdoIdx], [world + 1]);
 
         var worldDeps = pkg.ExportDeps(world);
@@ -534,7 +530,7 @@ internal static class ServicePark
         foreach (var f in pkg.HeaderFieldNames.OrderBy(f => pkg.HeaderField(f))) Console.WriteLine($"  {f,-36} {pkg.HeaderField(f)}");
         Console.WriteLine($"exports {pkg.ExportCount}, imports {pkg.ImportCount}, header tail starts at {pkg.HeaderTailStart}");
         RoundTrip(pkg, path);
-        Console.WriteLine("round trip with a rebuilt header tail: byte-exact");
+        Console.WriteLine("round trip: byte-exact");
         int world = Enumerable.Range(0, pkg.ExportCount).Single(e => pkg.ExportClass(e) == "World" && pkg.ExportOuter(e) == 0);
         int stream = Enumerable.Range(0, pkg.ExportCount).FirstOrDefault(e => pkg.ExportClass(e) is "WorldPartitionLevelStreamingDynamic" or "LevelStreamingAlwaysLoaded");
         string Ref(int i) => i > 0 ? $"export {i - 1} {pkg.ExportName(i - 1)} ({pkg.ExportClass(i - 1)})" : i < 0 ? $"import {-i - 1} {pkg.ImportName(-i - 1)}" : "null";
