@@ -50,10 +50,13 @@ mesh's `acr_asset_path` from the IR, so it needs no table of its own for these.
 
 Override per stage in `[export.stage_ir] surfaces`. The builder rejects materials that are not registered in ACR.
 
-Extensions (ignored by the builder, kept for the record and later use):
-- `structures`: bridged spans on the road.
+Extensions:
+- `structures`: bridged spans on the road (ignored by the builder, kept for the record).
 - `surface_segments`: road surface per stretch, on the gate-distance scale and from the start line. `surface` is the
-  ACR surface name (`TarmacSmooth`, `GravelHard`, `GravelFine`, ...).
+  ACR surface name (`TarmacSmooth`, `GravelHard`, `GravelFine`, ...). `look` is the stretch's road look
+  ([stage-format.md](stage-format.md#road-looks), e.g. `alsace_dark`) and `style` the builder's
+  `[textured.<style>]` for it (`tarmac_alsace_dark`); both null for a stretch on its kind's own look. The builder
+  takes the longest `surface` for the menu and draws each stretch's road in its `style` (`RoadLooks.cs`).
 - `surface_mix`: percent of the timed length per ACR menu category, e.g. `{"Tarmac": 76, "Gravel": 24}`.
 - `location.surface`: the menu category (`[location] surface`, or the longest one).
 - `validation`: max grade between gates, steep steps (> 20%), start-line grade and width, CCW ratio.
@@ -103,7 +106,7 @@ Summary for this producer:
 | `collision` + `collision.glb`, `surfaces[]` | physics ground; material names are surface codes mapped to `PM_*` | yes |
 | `location.name` | menu location: the text before the first comma ("Corsica, FR" → "Corsica") | `[location] name` as written (the country is `location.country`, shown by its flag); was `"<name>, <country>"` |
 | `location.country` | flag (ISO 3166 alpha-2) | yes |
-| `surface_segments[]` | the longest `surface` picks the menu surface and the vanilla location copied for it | yes (an ACRMG extension) |
+| `surface_segments[]` | the longest `surface` picks the menu surface and the vanilla location copied for it; each stretch's `style` is the road look it is drawn in | yes (an ACRMG extension; `style` from `[route] look` and `[[route.surfaces]] look`) |
 | `sources.attribution[]` | the location's info-box text ("Corsica. Built from …") | from the manifest |
 | `sources.credit` | appended to the info box ("… Made with ACR Map Generator.") | yes |
 | `render/vista.glb` | distant terrain ring | when the `vista` step ran |
