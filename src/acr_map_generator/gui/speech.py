@@ -17,6 +17,8 @@ import wave
 from collections.abc import Callable
 from xml.sax.saxutils import escape
 
+from ..core.files import run_text
+
 _ASSEMBLY = "System.Speech, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35"
 LEAD_MS = 350  # silence before a call when nothing is being read (the audio device wakes up on it)
 _synth = None  # SpeechSynthesizer, made on first use
@@ -225,7 +227,7 @@ class _Espeak(_Queued):
         if self._voices is not None:
             return self._voices
         try:
-            out = subprocess.run([self._exe, "--voices"], capture_output=True, text=True, timeout=10).stdout
+            out = run_text([self._exe, "--voices"], timeout=10).stdout
         except (OSError, subprocess.SubprocessError):
             out = ""
         found = []

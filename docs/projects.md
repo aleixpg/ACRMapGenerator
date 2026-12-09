@@ -103,7 +103,8 @@ What is yours and what the app makes again:
 
 ## In the app
 
-- **New project**: a name and a country (two-letter ISO code, e.g. `FR`). Empty: the stages are then drawn on the
+- **New project**: a name and a country (typed by its name, picked from a list with the flags and ISO codes).
+  Empty: the stages are then drawn on the
   map (right-click the location in the tree: New stage, or N). From a route file (KML, KMZ, GPX, GeoJSON) made
   elsewhere: one stage per folder of the file; the file itself is only read, the project keeps its own copy of each
   stage's route.
@@ -118,12 +119,26 @@ What is yours and what the app makes again:
   right-click, Keep stage, takes it back. A folder larger than the recycle bin may be deleted outright by the
   system; a stage installed in the game stays there.
 - **Open**: a project's `.acrmg` file.
-- **Save** (Ctrl+S) writes the project: each stage's route file. Pacenotes are saved as they are changed (Save as
-  keeps a named version).
+- **Save** (Ctrl+S) writes the project: each stage's route file, and the pacenote changes (Pacenotes keeps them in
+  a draft until then; Keep as version keeps a named copy to go back to). New, Open, Save and Export KML are in the project bar at the
+  top, over the steps, with the project's name, its stages and "● unsaved" while there are edits to save.
+- **What is saved when:**
+
+  | Step | Edits | Saved |
+  |---|---|---|
+  | Route | line, timing, surface placemarks, side roads, edges drawn by hand, location name and author | on Save |
+  | Terrain | surface stretches (the route's surface placemarks) | on Save |
+  | Terrain | roadside kinds and runs, painted lines, advanced settings, scenery | on Save (a draft until then) |
+  | Pacenotes | calls | on Save (a draft until then) |
+
+  One Save for every step: what waits for it is saved together, whichever step it was made in.
 
 The location's name (e.g. "La Fauge") is the project's, and the project folder's name is that name as an id
 (`la_fauge`). Write it without the country: the country is the project file's `country`, shown by its flag in
 the game's menu.
+
+A stage's place (Route) can be typed, or picked from **Suggest**: the villages at its start and finish, from
+OpenStreetMap, as "Start – Finish" or either one.
 
 **Renaming the location** (Route) renames the project folder on the next Save, after you confirm: the stage ids
 (`la_fauge_ss1` becomes `lozere_2026_ss1`), the Stage IR ids that were the stage ids and the stages' route files move
@@ -151,8 +166,8 @@ latitude), so any GIS tool reads it. It is a FeatureCollection whose `properties
 | `edge` | LineString | the road's left or right edge drawn by hand (`side`, of the driving direction), along the whole stage, with the `vertices` it was drawn through (W in Route; [stage-format.md](stage-format.md)) |
 
 The app writes these files; a route file (KML, KMZ, GPX, GeoJSON) is only read, by New project, which makes a project of
-it. The build reads each stage's route file: its line is the road the build follows; Write stage file and Build
-put the rest (timing, surfaces, side roads) in its stage file.
+it. The build reads each stage's route file: its line is the road the build follows; Build puts
+the rest (timing, surfaces, side roads) in its stage file.
 
 ## Moving a project to another computer
 

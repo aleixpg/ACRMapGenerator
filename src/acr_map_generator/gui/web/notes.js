@@ -1,7 +1,8 @@
 // Pacenotes: the co-driver's calls on the map. Computed from the line the build uses (as the Stage IR export does), with
 // the edits beside the stage file: a click on a call changes its grade, direction, "don't cut" or words, or removes it;
-// a click on the road where a call is missing adds one. Each change is saved as made (<stage>.pacenotes.json beside the
-// stage file, the edits the build uses); Save as keeps them under a name (<stage>.pacenotes.<name>.json), Revert goes back
+// a click on the road where a call is missing adds one. Each change goes into a draft (<stage>.pacenotes.~draft.json)
+// until the project's Save puts it in use (<stage>.pacenotes.json beside the stage file, the edits the build uses); Keep
+// as version keeps them under a name (<stage>.pacenotes.<name>.json), Back to version goes back
 // to that version, and Build puts the edits in use in the Stage IR. Drive runs the stage in
 // 3D with the calls ahead (viewer3d.js), and C there changes the call where the car is (Recce).
 
@@ -157,7 +158,7 @@ notes.enter = function () {
   $("route-views").hidden = true;
   state.routeStale = true;
   // the Route step's drawing, hidden here: the overview too (the route file's lines, in the location's colour)
-  const step1 = [layers.route, layers.overview, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, lineLayer, measure.layer];
+  const step1 = [layers.route, layers.overview, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, lineLayer];
   notes.saved = step1.filter((g) => map.hasLayer(g));
   notes.saved.forEach((g) => map.removeLayer(g));
   notes.layer.addTo(map);
@@ -173,6 +174,8 @@ notes.enter = function () {
 
 notes.leave = function () {
   notes.setDrive(false);
+  if (measure.on) measure.finish();
+  measure.clear(); // the distance measured here stays here
   $("notes-timeline").hidden = true;
   $("notes-mapplay").hidden = true;
   notes.playStop();
@@ -270,16 +273,16 @@ notes.versions = async function () {
   );
   notes.showSaved();
 };
-// the named version the edits come from and whether they changed since (each change is saved as made); a draft
-// left by an app before that still counts as not saved, until the next change takes it in
+// the named version the edits come from, whether they changed since, and whether there are changes not saved (a
+// draft: the project's Save puts it in use)
 notes.showSaved = function () {
   const v = notes.view || {};
   const b = v.based_on;
   const since = v.changed ? (b ? ` · changed since "${b}"` : "") : "";
-  $("notes-based").textContent = v.unsaved ? `${b ? `version: ${b}` : "no named version"} · changes not saved` : `saved${b ? ` · version: ${b}` : ""}${since}`;
+  $("notes-based").textContent = v.unsaved ? `${b ? `version: ${b}` : "no named version"} · changes not saved: Save (Ctrl+S)` : `saved${b ? ` · version: ${b}` : ""}${since}`;
   $("notes-based").classList.toggle("warn", !!v.unsaved);
   $("notes-revert").disabled = !(b && (v.changed || v.unsaved));
-  $("notes-revert").title = b ? `Back to the version "${b}" (Ctrl+Z brings the changes back)` : "No named version to go back to: Save as keeps one";
+  $("notes-revert").title = b ? `Back to the version "${b}" (Ctrl+Z brings the changes back)` : "No named version to go back to: Keep as version keeps one";
   const o = state.stage; // the one Save (Ctrl+S) saves them: it knows which stages have changes
   if (o && state.file) {
     const ids = new Set(state.file.pacenotes_unsaved || []);
@@ -288,7 +291,7 @@ notes.showSaved = function () {
     updateSave();
   }
 };
-// Save as: the edits shown kept as a named version (they are in use already)
+// Keep as version: the edits shown kept as a named version, and put in use (saved)
 notes.saveAs = async function (name) {
   const o = state.stage;
   if (!o || !notes.view || !name) return;
@@ -297,14 +300,14 @@ notes.saveAs = async function (name) {
     if (state.stage !== o) return;
     notes.view = v;
     notes.draw();
-    setStatus(`${shown(o)}: pacenotes saved as "${name}" (${(o.file || o.stage_id).replace(/\.toml$/, "")}.pacenotes.${name}.json) · Update puts them in the Stage IR`);
+    setStatus(`${shown(o)}: pacenotes kept as the version "${name}" (${(o.file || o.stage_id).replace(/\.toml$/, "")}.pacenotes.${name}.json), and saved · Update puts them in the Stage IR`);
     notes.versions();
     refreshStates();
   } catch (e) {
     reportError(e.message);
   }
 };
-const askVersionName = (dflt, text = "Save the pacenotes as (a name: letters, digits, _ and -; an existing one is overwritten):") =>
+const askVersionName = (dflt, text = "Keep the pacenotes as the version (a name: letters, digits, _ and -; an existing one is overwritten):") =>
   (prompt(text, dflt || "") || "").trim();
 window.addEventListener("pywebviewready", () => {
   $("notes-save-as").onclick = () => {
@@ -363,12 +366,18 @@ notes.draw = function () {
   // the line the build uses: a click on it adds a call there
   L.polyline(v.line.map(ll), { color: "#1d2228", weight: 9, opacity: 0.55, interactive: false }).addTo(notes.layer);
   const road = L.polyline(v.line.map(ll), { color: "#cfd8dc", weight: 5, opacity: 0.9 }).bindTooltip("click to add a call here", { sticky: true }).addTo(notes.layer);
+  // the road between the corners in its surface's colour (as Route), with the surfaces shown (S); clicks go through
+  if (view.noteSurfaces !== false)
+    for (const [a, b, surface] of notes.surfaceSpans(v))
+      L.polyline(v.line.slice(a, b + 1).map(ll), { color: surfaceColor(surface), weight: 5, opacity: 0.95, interactive: false }).addTo(notes.layer);
   road.on("click", (e) => {
     L.DomEvent.stop(e);
+    if (measure.on) return measure.add(e.latlng); // measuring (D): a point, not a call
     notes.addPopup(notes.snap(e.latlng));
   });
-  for (const [p, t] of [[v.start, "S"], [v.finish, "F"]]) {
-    L.marker(ll(p), { icon: L.divIcon({ className: "note-tf", html: t, iconSize: [18, 18] }), interactive: false }).addTo(notes.layer);
+  // start, finish and stop as Route shows them (its placemarks' badges)
+  for (const [p, timing] of [[v.start, "start"], [v.finish, "finish"], [v.stop, "stop"]]) {
+    if (p) mapBadge({ timing, lon: p[0], lat: p[1] }, null, { title: timing[0].toUpperCase() + timing.slice(1) }).addTo(notes.layer);
   }
   const corners = v.calls.filter((c) => c.kind === "corner");
   for (const c of v.calls.filter(isSpot)) {
@@ -392,6 +401,7 @@ notes.draw = function () {
       x.bindTooltip(`call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}: ${callText(c)}${c.kind === "note" ? " (words, no corner)" : ` · ${c.angle}°`}${c.edited ? " · changed by hand" : ""} · drag the label to move it`, { sticky: true });
       x.on("click", (e) => {
         L.DomEvent.stop(e);
+        if (measure.on) return measure.add(e.latlng);
         notes.editPopup(c);
       });
     }
@@ -408,7 +418,11 @@ notes.draw = function () {
   for (const c of v.calls) byCall.set(c.call, [...(byCall.get(c.call) || []), c]);
   $("notes-meta").replaceChildren(
     el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
-    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one; Drive runs it in 3D. Changes are saved as made; Save as keeps them under a name; Update puts them in the Stage IR." })
+    el("div", {
+      className: "muted hint",
+      textContent: "Click a call to change it, the road to add one.",
+      title: "Click a call to change it, the road to add one; Drive runs it in 3D. Changes wait for Save (Ctrl+S); Keep as version keeps a copy under a name; Update puts the saved ones in the Stage IR.",
+    })
   );
   const surfRows = [...(v.surfaces || [])];
   const rows = [];
@@ -463,7 +477,7 @@ notes.draw = function () {
     el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · +/-: plus / minus · DC: don't cut · …: words after it · ?: may be an open hairpin · a removed call comes back with a click on the road there" }),
     ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => sw(SEV_COLORS[s], sevName(s))),
     el("div", { className: "legend-sep" }),
-    el("label", { className: "legend-toggle", title: "Show or hide where each surface starts, on the map and in the list" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces" })),
+    el("label", { className: "legend-toggle", title: "Show or hide the surfaces: where each starts, on the map and in the list, the road between the corners and the timeline's band in their colour (S)" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces (S)" })),
     edgesToggle("road edges drawn", EDGE_COLOURS[2]),
     el("label", { className: "legend-toggle", title: "The calls in words, as the co-driver says them. Off: the pacenote notation (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, > tightens, < opens, @ places, / over); the wiki's Pacenotes page explains it" }, styleBox, el("span", { textContent: "spell out (for newcomers)" }))
   );
@@ -500,7 +514,7 @@ notes.setEdits = async function (edits) {
     notes.view = v;
     notes.draw();
     notes.showSaved();
-    if (state.stepNo === STEP.notes) setStatus(`${shown(o)}: pacenotes changed and saved · Update puts them in the Stage IR`);
+    if (state.stepNo === STEP.notes) setStatus(`${shown(o)}: pacenotes changed · Save (Ctrl+S) keeps them; Update puts the saved ones in the Stage IR`);
     refreshStates();
   } catch (e) {
     notes.undo.pop();
@@ -832,6 +846,12 @@ notes.addPopup = async function (latlng) {
 
 // --- Drive: the stage in 3D with the calls (viewer3d.js), and Recce: the call there changed while driving ---
 notes.drive = false;
+// each surface's stretch of the line (4 m points): [first index, last index, surface]
+notes.surfaceSpans = function (v) {
+  const rs = v.surfaces || [],
+    last = v.line.length - 1;
+  return rs.map((r, k) => [Math.max(0, Math.round(r.from_m / 4)), k + 1 < rs.length ? Math.min(last, Math.round(rs[k + 1].from_m / 4)) : last, r.surface]);
+};
 // --- the timeline under the map and the drive: the stage's height from start to finish, its calls (in their grade's
 // colour), the surfaces, start and finish; the car's place while driving. Move over it: the place on the map; click:
 // go there (the drive jumps, the map pans) ---
@@ -848,7 +868,7 @@ notes.timeline = function () {
     H = box.clientHeight || 118;
   const pad = { l: 44, r: 12, t: 22, b: 18 };
   const m0 = Math.max(0, v.start_m - 30),
-    m1 = Math.min(4 * (v.line_z.length - 1), v.finish_m + 30); // the stage, and a little either side
+    m1 = Math.min(4 * (v.line_z.length - 1), Math.max(v.finish_m, v.stop_m || 0) + 30); // the stage (to the stop), and a little either side
   const i0 = Math.floor(m0 / 4),
     i1 = Math.ceil(m1 / 4);
   const zs = v.line_z.slice(i0, i1 + 1);
@@ -875,7 +895,8 @@ notes.timeline = function () {
   add("path", { d, class: "t-line" });
   for (const z of [zmin, zmax]) add("text", { x: pad.l - 6, y: y(z) + 4, class: "t-axis", "text-anchor": "end" }, `${z.toFixed(0)} m`);
   for (let k = 0; k <= (v.finish_m - v.start_m) / 1000; k++) add("text", { x: x(v.start_m + k * 1000), y: H - 4, class: "t-axis", "text-anchor": "middle" }, `${k} km`);
-  for (const [m, cls, label, color] of [[v.start_m, "start", "S", "#2e9d47"], [v.finish_m, "finish", "F", "#d93025"]]) {
+  for (const [m, cls, label, color] of [[v.start_m, "start", "S", "#2e9d47"], [v.finish_m, "finish", "F", "#d93025"], [v.stop_m, "stop", "STOP", "#b71c1c"]]) {
+    if (m == null) continue;
     add("line", { x1: x(m), x2: x(m), y1: pad.t - 14, y2: H - pad.b, class: "t-sf", stroke: color });
     add("text", { x: x(m) + 3, y: H - pad.b - 3, class: "t-label", fill: color }, label);
   }
@@ -888,14 +909,25 @@ notes.timeline = function () {
       r.append(t);
     }
   }
+  // the surfaces along the bottom: a thin band in each one's colour (with the surfaces shown: S)
+  if (view.noteSurfaces !== false)
+    for (const [a, b, surface] of notes.surfaceSpans(v)) {
+      const xa = x(Math.max(m0, a * 4)),
+        xb = x(Math.min(m1, b * 4));
+      if (xb > xa) add("rect", { x: xa, y: H - pad.b - 4, width: xb - xa, height: 4, fill: surfaceColor(surface), class: "t-surfband" });
+    }
   // the surfaces where each starts: a second row when the one before is too close to read
   let lastX = -Infinity,
     row = 0;
   for (const r of v.surfaces || []) {
     const px = x(r.from_m);
-    row = px - lastX < 90 ? 1 - row : 0;
+    row = px - lastX < 26 ? 1 - row : 0;
     lastX = px;
-    add("text", { x: px + 2, y: pad.t + 8 + row * 11, class: "t-surf" }, r.surface);
+    // short (TS, GF, GH: as the map's badges), the whole name on the mouse over
+    const s = add("text", { x: px + 2, y: pad.t + 8 + row * 11, class: "t-surf" }, abbrev(r.surface));
+    const tt = document.createElementNS(ns, "title");
+    tt.textContent = r.surface;
+    s.append(tt);
   }
   const cur = add("line", { y1: pad.t - 4, y2: H - pad.b, class: "t-cursor", visibility: "hidden" });
   const tip = add("text", { y: pad.t + 20, class: "t-tip", visibility: "hidden" }, "");
@@ -927,8 +959,14 @@ notes.timeline = function () {
     carTip.setAttribute("y", Math.max(pad.t + 10, y(z) - 8));
     for (const n of [car, carDot, carTip]) n.setAttribute("visibility", "visible");
   };
-  svg.onmousemove = (e) => {
-    const m = mAt(e);
+  // the place m on the timeline: its line, distance, height and grade (the mouse over it, or over the road on the map)
+  notes.timelineHover = (m) => {
+    if (m == null) {
+      cur.setAttribute("visibility", "hidden");
+      tip.setAttribute("visibility", "hidden");
+      return;
+    }
+    m = Math.max(m0, Math.min(m1, m));
     const i = Math.round(m / 4);
     const g = i > 0 && i < v.line_z.length - 1 ? ((v.line_z[i + 1] - v.line_z[i - 1]) / 8) * 100 : 0;
     cur.setAttribute("x1", x(m));
@@ -937,11 +975,14 @@ notes.timeline = function () {
     tip.textContent = `${((m - v.start_m) / 1000).toFixed(2)} km · ${v.line_z[i].toFixed(0)} m · ${g >= 0 ? "+" : ""}${g.toFixed(1)} %`;
     tip.setAttribute("x", Math.min(x(m) + 6, W - 200));
     tip.setAttribute("visibility", "visible");
-    notes.timelineMark(i);
+  };
+  svg.onmousemove = (e) => {
+    const m = mAt(e);
+    notes.timelineHover(m);
+    notes.timelineMark(Math.round(m / 4));
   };
   svg.onmouseleave = () => {
-    cur.setAttribute("visibility", "hidden");
-    tip.setAttribute("visibility", "hidden");
+    notes.timelineHover(null);
     notes.timelineMark(null);
   };
   svg.onclick = (e) => {
@@ -1153,7 +1194,7 @@ notes.listAt = function (m) {
   const li = call && $("notes-list").querySelector(`li[data-call="${call}"]`);
   if (!li) return;
   li.classList.add("current");
-  const box = $("notes-list"),
+  const box = li.closest("aside") || $("notes-list"), // the panel scrolls, the list in it
     r = li.getBoundingClientRect(),
     b = box.getBoundingClientRect();
   if (r.top < b.top || r.bottom > b.bottom) li.scrollIntoView({ block: "center", behavior: "smooth" });

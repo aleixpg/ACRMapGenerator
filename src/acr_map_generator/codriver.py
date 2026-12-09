@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 from pathlib import Path
 
 from .core.paths import INSTALL_DIR, app_data_dir
@@ -52,7 +51,9 @@ def extract(game: Path, voices: str = ",".join(map(str, ENGLISH)), list_only: bo
     """Run the extractor (dotnet) on the game's bank: the voices into CODRIVER_DIR, or only list them. -> its output."""
     args = ["dotnet", "run", "--project", str(TOOL), "-c", "Release", "--", str(game / BANK)]
     args += ["--list"] if list_only else [str(CODRIVER_DIR), voices]
-    done = subprocess.run(args, capture_output=True, text=True, check=False)
+    from .core.files import run_text
+
+    done = run_text(args, check=False)
     if done.returncode != 0:
         raise RuntimeError(f"codriver-voice failed: {done.stderr.strip() or done.stdout.strip()}")
     return done.stdout

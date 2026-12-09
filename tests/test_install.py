@@ -364,7 +364,15 @@ def test_check_needs_something_installed(builder):
 
 def test_the_builder_output_is_read_without_colours():
     assert install._decode("\x1b[32;1mName\x1b[0m  Thiérache".encode()) == "Name  Thiérache"
-    assert install._decode("caf\xe9".encode("cp850")) == "café"
+    # not UTF-8: the console's code page (a Windows tool's output: cp437, cp850, cp949 by the Windows language)
+    import codecs
+
+    try:
+        oem = codecs.lookup("oem").name
+    except LookupError:
+        return  # Windows only
+    word = "café" if "é".encode(oem, errors="ignore") else "카페"
+    assert install._decode(word.encode(oem)) == word
 
 
 def test_install_asks_for_a_project_first():

@@ -342,7 +342,8 @@ def plan_roadside(
     """Where the ditches, guardrails, parapets, walls and rockfaces go along the road and how they are shaped. By the
     rules, or where `runs` puts them (placed once by the rules and edited since: core.stage.RoadsideRun); either way
     the ditches' size (unless a run sets its depth), the walls' and rockfaces' height and the shoulder under
-    guardrails and parapets come from the terrain there, and only the kinds turned on in cfg are placed."""
+    guardrails and parapets come from the terrain there. The kinds turned on in cfg are the ones the rules place;
+    placed runs are built whatever their kind (the toggles choose what Generate places, not what is built)."""
     n = len(cl)
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
     hws = _half_widths(hw)
@@ -406,14 +407,14 @@ def plan_roadside(
             sea = clean(sea, STEP, *CLEAN["parapet"])
 
         par = np.zeros(n, dtype=bool)
-        if cfg.parapets and runs is not None:
+        if runs is not None:
             par = given("parapet", side)
         elif cfg.parapets:
             par = _extend(sea, int(round(GUARD_END_EXTEND / STEP)), ex) & ~ex & ~bridge
         parapet[side] = par
 
         g = np.zeros(n, dtype=bool)
-        if cfg.guardrails and runs is not None:
+        if runs is not None:
             g = given("guardrail", side)
         elif cfg.guardrails:
             drop = drop_min <= -cfg.guardrail_drop_m
@@ -430,7 +431,7 @@ def plan_roadside(
         d, om, dw = np.zeros(n), np.full(n, VERGE_MID), np.zeros(n)
         fin = np.full(n, None, dtype=object)
         depth_var, om_var = _wander(rng, s), _wander(rng, s)  # drawn for every side, so turning ditches off on one
-        if cfg.ditches:  # side does not change the other's
+        if cfg.ditches or runs is not None:  # side does not change the other's
             cut_rise = np.median(rise[:, _band(*CUT_BAND)], axis=1)
             want, fin = np.full(n, None, dtype=object), np.full(n, None, dtype=object)
             if runs is not None:
@@ -451,14 +452,13 @@ def plan_roadside(
         ditch[side], ditch_om[side], ditch_w[side], ditch_fin[side] = d, om, dw, fin
 
         h, hr = np.zeros(n), np.zeros(n)
-        if cfg.walls or cfg.rockfaces:
+        if cfg.walls or cfg.rockfaces or runs is not None:
             foot = rise[:, _at(WALL_FOOT)]
             up = rise[:, _at(WALL_FOOT + WALL_SLOPE_RUN)] - foot
             steep = (up / WALL_SLOPE_RUN >= min_slope) & (up >= WALL_MIN_RISE)
             none = np.zeros(n, dtype=bool)
             if runs is not None:
-                kw = given("wall", side) if cfg.walls else none
-                kr = given("rockface", side) if cfg.rockfaces else none
+                kw, kr = given("wall", side), given("rockface", side)
             else:  # a steep cut: a rockface where it is bare rock (or steeper still), a wall elsewhere
                 k = clean(steep & ~stop & ~bridge & ~g & ~par, STEP, *CLEAN["wall"])
                 kr = none
