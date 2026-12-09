@@ -359,3 +359,14 @@ def test_a_look_per_surface_stretch():
     assert [cfg.route.look, *(x.look for x in cfg.route.surfaces)] == ["alsace", "elatia", None]
     cfg = parse_stage(old + '\n[install]\nroad_look = "greece"\n')  # one look, as before the kinds: the gravel's
     assert [cfg.route.look, *(x.look for x in cfg.route.surfaces)] == [None, "greece", None]
+
+
+def test_placed_runs_are_built_in_an_old_file_turned_off():
+    # a stage file from before 0.7.0: runs placed, then every kind ticked off (written as enabled = false)
+    from acr_map_generator.core.stage import set_roadside_runs
+
+    runs = [{"kind": "guardrail", "side": "left", "start": [1.25, 41.19], "end": [1.26, 41.18]}]
+    text = set_roadside_runs(VALID, runs).replace("enabled = true", "enabled = false", 1)
+    rs = parse_stage(text).roadside
+    assert not rs.enabled and rs.runs and rs.built
+    assert not parse_stage(VALID).roadside.built  # no [roadside]: nothing

@@ -199,6 +199,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A stage file from before this release with roadside runs placed and every kind ticked off (`enabled = false`):
+  Terrain showed the runs but the build left them out. Placed runs are built now, as Terrain shows them.
 - Road edges drawn by hand (Route, W) in a tight hairpin: a cross-section of the line also crosses the edge drawn
   along the hairpin's other leg, and that one was sometimes taken, so the road's width jumped from 2 m to 13 m and
   back (the road mesh reached over to the other leg; guardrails and ditches zigzagged across). Each cross-section

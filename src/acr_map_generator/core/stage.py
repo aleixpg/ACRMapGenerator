@@ -385,6 +385,12 @@ class RoadsideConfig(_Strict):
     edge_strip_m: float = Field(default=0.4, ge=0.0, le=0.5)
     runs: list[RoadsideRun] | None = None  # placed (Terrain: Generate, then edited); None: the rules at build
 
+    @property
+    def built(self) -> bool:
+        """The build makes the roadside: turned on, or runs placed (placed runs are always built; a stage file from
+        before 0.7.0 can have runs with every kind ticked off, written as enabled = false)."""
+        return self.enabled or bool(self.runs)
+
 
 class RoadLinesConfig(_Strict):
     """Painted lines on the road (export/road_lines.py), on its TarmacSmooth stretches only: a continuous white line
