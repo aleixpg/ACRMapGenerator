@@ -85,3 +85,20 @@ def test_edges_kept_in_the_route_file(tmp_path):
     route_file(tmp_path / "ss1").write_text(json.dumps(doc), encoding="utf-8")
     assert read_edges(tmp_path / "ss1" / "ss1.toml") == [line]  # the points it was drawn through come back
     assert read_edges(tmp_path / "ss2" / "ss2.toml") == []  # no route file: none
+
+
+def test_a_centreline_without_widths_takes_the_stage_s_road_width_everywhere(tmp_path):
+    """stage_edges' fallback is half [export.package] road_width (6 m without one) for every caller: Terrain's
+    Generate measured with 3 m while the build used road_width."""
+    from types import SimpleNamespace
+
+    from acr_map_generator.process.centreline import stage_edges
+
+    feat = {"geometry": {"coordinates": [[0, 0, 0], [2, 0, 0], [4, 0, 0]]}, "properties": {}}
+
+    def stage(pkg):
+        return SimpleNamespace(path=tmp_path / "ss1.toml", config=SimpleNamespace(export=SimpleNamespace(package=pkg)))
+
+    left, right = stage_edges(stage(SimpleNamespace(road_width=8.0)), feat)
+    assert list(left) == list(right) == [4.0, 4.0, 4.0]
+    assert list(stage_edges(stage(None), feat)[0]) == [3.0, 3.0, 3.0]
