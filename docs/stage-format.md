@@ -322,11 +322,12 @@ is there.
 | `add` | a call where none was found: a corner (`severity`, and `direction` when the grade has a side; it spans 10 m either side), or words alone with no `severity` (`extras` needed; it spans 4 m either side) |
 
 A call moved in the app is a `delete` where it was found and an `add` where it was dropped. **Named versions** sit next
-to it as `<stage>.pacenotes.<name>.json` (same format, plus `"name"`). In the app, each change is saved as made to
-`<stage>.pacenotes.json`, the edits the build uses, keeping `"based_on": "<name>"` of the version they come from.
-**Save as** writes them as a named version (new, or over it) and makes it the one they come from; **Load** puts a
-version in use, and **Revert** goes back to the version they come from. A temporary file an earlier app left,
-`<stage>.pacenotes.~draft.json` (the build does not read it), is put in use by Save or by the next change. Edits from the earlier place, `[[pacenotes.edits]]` in the stage file, still
+to it as `<stage>.pacenotes.<name>.json` (same format, plus `"name"`). In the app, each change goes into
+`<stage>.pacenotes.~draft.json` (the build does not read it) until the project's Save puts it in
+`<stage>.pacenotes.json`, the edits the build uses, keeping `"based_on": "<name>"` of the version they come from (the
+version itself stays as kept). **Keep as version** writes them as a named version (new, or over it), puts them in use
+and makes it the one they come from; **Load** puts a version in use, and **Back to version** goes back to the version
+they come from. Edits from the earlier place, `[[pacenotes.edits]]` in the stage file, still
 load and move to the JSON file the first time the app saves.
 
 ### `[junctions]` (optional, written by `import-route` and the app)

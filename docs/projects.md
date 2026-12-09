@@ -119,7 +119,7 @@ What is yours and what the app makes again:
   system; a stage installed in the game stays there.
 - **Open**: a project's `.acrmg` file.
 - **Save** (Ctrl+S) writes the project: each stage's route file, and the pacenote changes (Pacenotes keeps them in
-  a draft until then; Save as keeps a named version). New, Open, Save and Export KML are in the project bar at the
+  a draft until then; Keep as version keeps a named copy to go back to). New, Open, Save and Export KML are in the project bar at the
   top, over the steps, with the project's name, its stages and "● unsaved" while there are edits to save.
 - **What is saved when:**
 

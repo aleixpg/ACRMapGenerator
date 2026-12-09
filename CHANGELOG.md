@@ -130,9 +130,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A start narrower than 4.5 m (the road 30 m either side of the line; Wales' stages average 4.5 m) is an error in the
   Build step's Start panel and marked "⚠ start" in 6 · Install, which asks before installing it: the game may not
   start the stage (#90). It was a line in the build log only. Move the start, or widen the road's edges there.
-- Pacenotes: each change is saved as made, to the edits the build uses (`<stage>.pacenotes.json`); Save as keeps them
-  as a named version and Revert goes back to it. The step says "changed since <version>". A temporary file left by an
-  earlier version of the app is put in use by Save or by the next change.
+- Pacenotes: the changes wait for the project's Save, which puts them in use (`<stage>.pacenotes.json`) without
+  writing over the version they come from; Keep as version (was Save as) keeps them as a named version, Load puts one
+  in use and Back to version (was Revert) goes back to it, under a Versions heading in the panel. The step says
+  "changed since <version>".
 - Pacenote words reach the game (#88): the words said before a corner (Caution, Brake) and after it (OverCrest,
   KeepLeft, ...), and the calls without a corner, are in the game's pacenote table; the builder left them out.
 
