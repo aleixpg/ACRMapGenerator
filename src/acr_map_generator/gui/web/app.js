@@ -590,6 +590,15 @@ const Tools = L.Control.extend({
   },
 });
 new Tools().addTo(map);
+// the layers button and + / − start level with the left tools' first button (under the place search)
+function alignRightTools() {
+  const bar = [...document.querySelectorAll(".map-tools .leaflet-bar")].find((b) => b.offsetParent && b.closest(".tools-group").style.display !== "none");
+  const corner = map.getContainer().querySelector(".leaflet-top.leaflet-right");
+  if (!bar || !corner) return;
+  const top = bar.getBoundingClientRect().top - map.getContainer().getBoundingClientRect().top - 10; // 10: the control's own margin
+  corner.style.top = `${Math.max(0, Math.round(top))}px`;
+}
+new ResizeObserver(() => alignRightTools()).observe(document.querySelector(".map-tools"));
 function updateTools() {
   const set = (id, on) => {
     const b = document.getElementById(id);
@@ -615,6 +624,7 @@ function updateTools() {
   if (zb) zb.classList.toggle("active", isOn(() => zone.on));
   const wb = document.getElementById("tool-edges");
   if (wb) wb.classList.toggle("active", isOn(() => edgeEdit.on));
+  requestAnimationFrame(alignRightTools);
   const rg = document.getElementById("tools-roadside");
   if (rg) rg.style.display = state.stepNo === STEP.terrain ? "" : "none";
   const pb = document.getElementById("tool-profile");
