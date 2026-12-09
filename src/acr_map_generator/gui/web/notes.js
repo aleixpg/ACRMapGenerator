@@ -1167,7 +1167,7 @@ notes.listAt = function (m) {
   const li = call && $("notes-list").querySelector(`li[data-call="${call}"]`);
   if (!li) return;
   li.classList.add("current");
-  const box = $("notes-list"),
+  const box = li.closest("aside") || $("notes-list"), // the panel scrolls, the list in it
     r = li.getBoundingClientRect(),
     b = box.getBoundingClientRect();
   if (r.top < b.top || r.bottom > b.bottom) li.scrollIntoView({ block: "center", behavior: "smooth" });
