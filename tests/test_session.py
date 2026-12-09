@@ -767,8 +767,12 @@ def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
     res = s.write("SS1 Test")
     v = s.roadside_view("SS1 Test")
     assert v["built"] is False and v["runs"] is None  # no centre line before Fetch: nothing to place along
+    with pytest.raises(Exception, match="no roadside kind"):  # none ticked yet (the app shows every kind off)
+        s.roadside_generate("SS1 Test")
+    s.set_look("SS1 Test", {"walls": True})
     with pytest.raises(Exception, match="centre line"):
         s.roadside_generate("SS1 Test")
+    s.set_look("SS1 Test", {"walls": False})
     run = {"kind": "wall", "side": "left", "start": [_lonlat(300)[0], _lonlat(300)[1]], "end": list(_lonlat(500))}
     assert s.looks()["SS1 Test"]["placed"] is None  # the rules at build
     s.set_roadside_runs("SS1 Test", [run])

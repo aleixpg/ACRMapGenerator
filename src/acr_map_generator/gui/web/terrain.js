@@ -214,7 +214,8 @@ terrain.render = function (fit = false) {
   else if (!built) meta.push(el("div", { className: "muted", textContent: "Fetch the stage first (Route): they go along its centre line measured on the LiDAR terrain." }));
   else if (v.runs === null) meta.push(el("div", { className: "muted", textContent: "Not placed yet: Generate places them by the rules here, to see and change them. Without it the build places them by the same rules." }));
   $("terrain-meta").replaceChildren(...meta);
-  $("terrain-generate").disabled = !built;
+  // the rules place only the kinds ticked: none ticked, nothing to place
+  $("terrain-generate").disabled = !built || ![...document.querySelectorAll("#terrain-kinds input")].some((b) => b.checked);
   for (const b of document.querySelectorAll("#terrain-add button")) b.disabled = !built || terrain.show === "3d";
   $("terrain-rules").hidden = !(v && v.runs);
   terrain.renderList();

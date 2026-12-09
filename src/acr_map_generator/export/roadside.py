@@ -1051,14 +1051,18 @@ def generate_runs(stage) -> list[dict]:
     """The runs the rules place for the stage now (the kinds turned on in its [roadside]), as stage-file runs
     {kind, side, start: [lon, lat], end: [lon, lat]}: the ends on the centre line."""
     from ..core.raster import load_terrain
+    from ..core.stage import ROADSIDE_TOGGLES
     from ..process.junctions import side_road_lines
 
+    cfg = stage.config.roadside.model_copy(update={"runs": None})
+    # the kinds as the app shows them: none while [roadside] is missing or off (its kinds' own defaults are on)
+    if not cfg.enabled or not any(getattr(cfg, k) for k in ROADSIDE_TOGGLES):
+        raise ValueError(f"{stage.name}: no roadside kind is turned on: tick the kinds to place first (Terrain)")
     c = centreline_inputs(stage)
     if c is None:
         raise ValueError(f"{stage.name}: no centre line yet: Fetch the stage first (Route)")
     from .stage_ir import _rock_at
 
-    cfg = stage.config.roadside.model_copy(update={"runs": None})
     plan = plan_roadside(
         load_terrain(stage.area),
         c["cl"],

@@ -670,3 +670,15 @@ def test_a_placed_run_s_ends_land_on_their_samples():
     )
     got = rs._metres(stage, cl, s)
     assert [(a, b) for a, b, _ in got] == [(s[7], s[40]), (s[63], s[120]), (s[150], s[199])]
+
+
+def test_generate_places_nothing_while_no_kind_is_turned_on():
+    """A stage without [roadside] (or with it off) shows every kind off in the app: Generate says so instead of
+    placing every kind (RoadsideConfig's own defaults)."""
+    from types import SimpleNamespace
+
+    for cfg in (RoadsideConfig(), RoadsideConfig(enabled=True, ditches=False, guardrails=False, parapets=False,
+                                                 walls=False, rockfaces=False)):  # fmt: skip
+        stage = SimpleNamespace(name="x_t", config=SimpleNamespace(roadside=cfg))
+        with pytest.raises(ValueError, match="no roadside kind"):
+            rs.generate_runs(stage)
