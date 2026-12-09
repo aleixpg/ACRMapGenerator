@@ -141,6 +141,7 @@ async function show(keys) {
     placeCar(false); // the car at the start, the view as placed
   }
   const loader = new GLTFLoader();
+  const covered = new Set(); // the CELL m cells the corridors' terrain covers (cellKey), in groups[0]'s frame
   for (let i = 0; i < scs.length; i++) {
     const sc = scs[i];
     const what = scs.length > 1 ? ` (${i + 1}/${scs.length}: ${sc.name || sc.stage_id})` : "";
@@ -162,6 +163,7 @@ async function show(keys) {
         if (!o.isMesh) return;
         const g = o.geometry;
         g.computeVertexNormals();
+        markCovered(g, groups[i].position, covered);
         if (tex) drapeUV(g, sc.ground.bounds_xz);
         // the stencil marks where the corridor's terrain is drawn: the coarse distant terrain stays out of there
         o.material = new THREE.MeshLambertMaterial({
@@ -187,6 +189,7 @@ async function show(keys) {
       if (run !== v3.loading) return;
       gl.scene.traverse((o) => {
         if (!o.isMesh) return;
+        dropCovered(o.geometry, covered);
         o.geometry.computeVertexNormals();
         o.material = new THREE.MeshLambertMaterial({
           color: 0x7d8c66,
@@ -231,6 +234,48 @@ function hide() {
   v3.visible = false;
   if (v3.box) v3.box.hidden = true;
   if (v3.drive.playing) setPlaying(false);
+}
+
+// The distant terrain runs under the corridors too, coarser (16 m): where it passes above the corridor's terrain it
+// showed over a crest as a flat grey triangle. As the builder does in the game, its triangles over a corridor go:
+// the cells the corridor's triangles cover (their corners and centres), and a triangle of the distant terrain whose
+// centre is in one of them is dropped. The stencil still keeps it out where a cell was missed.
+const CELL = 8; // m
+const cellKey = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+function markCovered(g, offset, covered) {
+  const p = g.attributes.position,
+    idx = g.index;
+  const n = idx ? idx.count : p.count;
+  const at = (k) => (idx ? idx.getX(k) : k);
+  for (let t = 0; t + 2 < n; t += 3) {
+    let cx = 0,
+      cz = 0;
+    for (let j = 0; j < 3; j++) {
+      const x = p.getX(at(t + j)) + offset.x,
+        z = p.getZ(at(t + j)) + offset.z;
+      covered.add(cellKey(x, z));
+      cx += x / 3;
+      cz += z / 3;
+    }
+    covered.add(cellKey(cx, cz));
+  }
+}
+function dropCovered(g, covered) {
+  if (!covered.size) return;
+  const p = g.attributes.position,
+    idx = g.index;
+  const n = idx ? idx.count : p.count;
+  const at = (k) => (idx ? idx.getX(k) : k);
+  const keep = [];
+  for (let t = 0; t + 2 < n; t += 3) {
+    const a = at(t),
+      b = at(t + 1),
+      c = at(t + 2);
+    const cx = (p.getX(a) + p.getX(b) + p.getX(c)) / 3,
+      cz = (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3;
+    if (!covered.has(cellKey(cx, cz))) keep.push(a, b, c);
+  }
+  g.setIndex(keep);
 }
 
 // planar UVs: the aerial texture is north up over bounds (x0, z0, x1, z1)

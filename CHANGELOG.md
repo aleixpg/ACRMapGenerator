@@ -28,6 +28,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- 3D: a flat grey triangle over a crest ahead, now and then while driving: the distant terrain (16 m, under the
+  corridor too) showing where it passed above the corridor's terrain. Its triangles over the corridor are left out,
+  as the builder does in the game.
 - A building longer than 40 m (a factory shed, a warehouse) is placed as equal boxes side by side: one box of 141 m
   failed the builder's check of the largest object (80 m in plan), and the install with it.
 - Road UVs stretched at junction mouths and in tight bends (past 1.5x) are laid world-planar at the same scale, as
