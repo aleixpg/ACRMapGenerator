@@ -63,9 +63,10 @@ stages in France, see [examples/](examples/README.md)):
 1. **Route.** Make a new project, empty (then find the place on the map, Ctrl+F, right-click the location: New stage,
    and draw it on the map, clicks joined along the roads) or from a route file (KML, KMZ, GPX, GeoJSON), or open one. Set start, splits, finish, stop, surface changes and
    side roads over OpenStreetMap or aerial imagery (IGN in France, the country's own in some others, Sentinel-2
-   satellite elsewhere). Save (Ctrl+S) writes each stage's route into the project
-   (`<stage>/<stage>.route.geojson`) with the pacenotes changed in Pacenotes; a route file a project is made from is
-   only read. Fetch gets each stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
+   satellite elsewhere). A stage's place (its menu name) is typed or picked from Suggest (the villages at its start
+   and finish). Save (Ctrl+S), in the project bar over every step, writes each stage's route into the project
+   (`<stage>/<stage>.route.geojson`) with the changes made in Terrain and Pacenotes, which wait for it until then; a
+   route file a project is made from is only read. Fetch gets each stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
    and measures the line on it: the LiDAR suggestion and the stretches to check are listed, and the LiDAR views show
    on the map. The road's edges (its width) come from the aerial imagery where the road shows there, else from the
    terrain (`[route] edges_from_imagery = false`: the terrain's only); W shows them and lets each side be drawn by hand (points to drag, a smooth curve; Save keeps it). Data is downloaded only for a stage with none yet, or where its line moved more than 10 m (red dashes
@@ -79,10 +80,12 @@ stages in France, see [examples/](examples/README.md)):
    Auto-place puts the kinds ticked by rules on the LiDAR terrain (after Fetch), then on the map an end is dragged
    along the road to move one, the map's Roadside tools add one by hand (two clicks, on its side of the road),
    right-click removes one, Ctrl+Z undoes. Save keeps them, with the rest of the project; Build uses every one placed. Under them: the map, the LiDAR terrain shaded
-   (where the cuts, banks and drops are) or the last build in 3D.
+   (where the cuts, banks and drops are), the canopy, the point cloud or the last build (Stage IR, surface, 3D), with
+   the stage's side roads (edited in Route).
 3. **Pacenotes.** The co-driver's calls computed from the centre line (once fetched), on the map and a height
    timeline: change, add or remove calls, add words only a person knows (caution, jump, over crest), or a call of
-   words alone. Saved under a name; Build puts them in the Stage IR. 3D and Drive build the stage's Stage IR first
+   words alone. Save keeps them with the rest of the project, Keep as version under a name too; Build puts them in
+   the Stage IR. 3D and Drive build the stage's Stage IR first
    when it has none or its line changed (asked; about 30 s).
 4. **Menu** (coming later).
 5. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
