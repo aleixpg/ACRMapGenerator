@@ -254,12 +254,14 @@ terrain.kinds = function () {
     .sort((a, b) => b.km - a.km);
 };
 terrain.surfacePick = function (value) {
-  const sel = el("select", { title: "This stretch's surface (its grip and sound in the game)" });
-  for (const cat of ["Tarmac", "Gravel", "Snow"]) {
-    const group = el("optgroup", { label: cat });
-    for (const s of (state.info && state.info.surfaces) || []) if (s.category === cat) group.append(el("option", { value: s.name, textContent: s.name }));
-    sel.append(group);
-  }
+  const sel = el("select", { title: "Drives as: this stretch's surface, the physics (its grip, sound and co-driver call in the game)" });
+  // the road's surfaces first (the stock stages' roads, which take a look); the others apart: kerbs, rock, grass, deep
+  // snow, ice, for short stretches, untested or not for a road (docs/stage-format.md)
+  const all = (state.info && state.info.surfaces) || [];
+  const road = all.filter((s) => s.looks && s.looks.length);
+  const other = all.filter((s) => !(s.looks && s.looks.length));
+  const group = (label, list) => el("optgroup", { label }, ...list.map((s) => el("option", { value: s.name, textContent: s.name, title: s.category })));
+  sel.append(group("Road", road), group("Other: short stretches, not a road's", other));
   sel.value = value;
   return sel;
 };
@@ -304,7 +306,17 @@ terrain.renderSurfaces = function () {
   };
   $("terrain-surf-source").textContent = p.errors.length ? p.errors.map((e) => e.text).join(" · ") : from[p.surfaces.source] || p.surfaces.source;
   const st = terrain.stretches();
+  // the columns' heads: the surface is the physics (how the stretch drives), the look only how it is drawn
+  const head = el(
+    "li",
+    { className: "head" },
+    el("span", { className: "swatch" }),
+    el("span", { className: "km", textContent: "0.00–0.00 km", style: "visibility:hidden" }),
+    el("span", { className: "col", textContent: "Drives as (physics)", title: "The surface: grip, sound and the co-driver's call in the game" }),
+    el("span", { className: "col", textContent: "Looks like", title: "Which of the game's stages the road is drawn like; it does not change how it drives" }),
+  );
   list.replaceChildren(
+    head,
     ...st.map((s, i) => {
       const pick = terrain.surfacePick(s.surface);
       pick.onclick = (e) => e.stopPropagation();

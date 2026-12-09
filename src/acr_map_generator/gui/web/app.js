@@ -2915,6 +2915,8 @@ function markMenu(at, title, pick, { current = null, look = null, onDelete = nul
   stop.onclick = () => choose("stop");
   row1.append(stop);
   const row2 = el("div", { className: "add-row" });
+  // the surface is the physics; the look (below) only how the stretch is drawn
+  row2.append(el("span", { className: "muted", textContent: "drives:", title: "The surface from here on: grip, sound and the co-driver's call in the game" }));
   for (const s of QUICK_SURFACES) {
     const b = el("button", { className: "badge surface", textContent: abbrev(s), title: s });
     if (current === s) b.classList.add("current");
@@ -2922,10 +2924,11 @@ function markMenu(at, title, pick, { current = null, look = null, onDelete = nul
     row2.append(b);
   }
   const more = el("select", { title: "other surfaces" }, el("option", { value: "", textContent: "more…" }));
-  for (const s of state.info.surfaces) {
-    if (!QUICK_SURFACES.includes(s.name)) {
-      more.append(el("option", { value: s.name, textContent: s.name, selected: current === s.name }));
-    }
+  // as Terrain's menu: the road's surfaces first, the others (short stretches, not a road's) apart
+  const rest = state.info.surfaces.filter((s) => !QUICK_SURFACES.includes(s.name));
+  const isRoad = (s) => s.looks && s.looks.length;
+  for (const [label, list] of [["Road", rest.filter(isRoad)], ["Other: short stretches, not a road's", rest.filter((s) => !isRoad(s))]]) {
+    if (list.length) more.append(el("optgroup", { label }, ...list.map((s) => el("option", { value: s.name, textContent: s.name, selected: current === s.name }))));
   }
   more.onchange = () => more.value && choose(more.value);
   row2.append(more);
