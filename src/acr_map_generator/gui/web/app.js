@@ -326,6 +326,7 @@ function fillAllLidar() {
 const layersControl = L.control
   .layers(Object.fromEntries(shownBases().map((n) => [n, bases[n]])), { "Surfaces from OSM": layers.osm, ...Object.fromEntries(Object.entries(LIDAR).map(([k, d]) => [d.title, lidarLayers[k]])) })
   .addTo(map);
+map.zoomControl.setPosition("topright"); // + and − under the layers button; the top left is the search's and the tools'
 // the switch over the map (Route): one LiDAR picture at a time, or none; the layers menu stays in step with it
 // and 3D, over the map like Build's
 function setRouteView(kind) {
@@ -416,8 +417,9 @@ const placeSearch = {
     this.input.select();
   },
 };
+// top left, level with the view switch; the map's tools under it
 const SearchControl = L.Control.extend({
-  options: { position: "topright" },
+  options: { position: "topleft" },
   onAdd() {
     const box = el("div", { className: "place-search" });
     const input = el("input", { type: "search", placeholder: "Find a place or lat, lon (Ctrl+F)", spellcheck: false });
