@@ -857,6 +857,18 @@ class Api:
         except requests.RequestException as e:
             return {"error": f"The place search (OpenStreetMap Nominatim) did not answer: {type(e).__name__}"}
 
+    @_safe
+    def stage_names(self, key: str) -> dict:
+        """Names for a stage's place from its line: the villages at its start and finish (gui/places.py)."""
+        import requests
+
+        from . import places
+
+        try:
+            return {"names": places.stage_names(self._session.outline(key)["trace"])}
+        except requests.RequestException as e:
+            return {"error": f"The place names (OpenStreetMap Nominatim) did not answer: {type(e).__name__}"}
+
     def warm_satellite(self) -> int:
         """Make the map's satellite tiles around the project's stages in the background (gui/satellite.py, warm):
         where the user works, the map then shows them at once. Returns the number of stages warmed (0: nothing new)."""

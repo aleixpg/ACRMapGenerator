@@ -17,6 +17,7 @@ import requests
 from ..core.registry import USER_AGENT
 
 SEARCH_URL = "https://nominatim.openstreetmap.org/search"
+REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 AGENT = f"{USER_AGENT} (+https://github.com/icq4ever/ACRMapGenerator)"
 MIN_INTERVAL_S = 1.0  # the policy's limit
 LIMIT = 8
@@ -24,6 +25,9 @@ LIMIT = 8
 _lock = threading.Lock()
 _last = 0.0
 _cache: dict[str, list[dict]] = {}
+_names: dict[tuple[float, float], str] = {}
+# the settlement a point is in, smallest first (Nominatim's address parts)
+SETTLEMENT = ("hamlet", "village", "town", "city", "municipality", "suburb")
 
 _NUM = r"[-+]?\d+(?:\.\d+)?"
 _PAIR = re.compile(rf"^\s*({_NUM})\s*[,;\s]\s*({_NUM})\s*$")
@@ -56,23 +60,8 @@ def search(text: str) -> list[dict]:
     key = text.casefold()
     if key in _cache:
         return _cache[key]
-    global _last
-    with _lock:  # one request at a time, a second apart
-        wait = _last + MIN_INTERVAL_S - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        try:
-            r = requests.get(
-                SEARCH_URL,
-                params={"q": text, "format": "jsonv2", "limit": LIMIT},
-                headers={"User-Agent": AGENT},
-                timeout=20,
-            )
-        finally:
-            _last = time.monotonic()
-    r.raise_for_status()
     out = []
-    for p in r.json():
+    for p in _ask(SEARCH_URL, {"q": text, "format": "jsonv2", "limit": LIMIT}):
         bb = p.get("boundingbox")
         out.append(
             {
@@ -84,4 +73,41 @@ def search(text: str) -> list[dict]:
             }
         )
     _cache[key] = out
+    return out
+
+
+def _ask(url: str, params: dict):
+    """One Nominatim request, one at a time and a second apart (its usage policy): the answer's JSON."""
+    global _last
+    with _lock:
+        wait = _last + MIN_INTERVAL_S - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            r = requests.get(url, params=params, headers={"User-Agent": AGENT}, timeout=20)
+        finally:
+            _last = time.monotonic()
+    r.raise_for_status()
+    return r.json()
+
+
+def place_name(lat: float, lon: float) -> str:
+    """The village or town a point is in (Nominatim reverse, its local name), "" where there is none."""
+    key = (round(lat, 4), round(lon, 4))  # about 10 m
+    if key not in _names:
+        a = _ask(REVERSE_URL, {"lat": lat, "lon": lon, "format": "jsonv2", "zoom": 14, "addressdetails": 1})
+        addr = a.get("address") or {} if isinstance(a, dict) else {}
+        _names[key] = next((addr[k] for k in SETTLEMENT if addr.get(k)), "")
+    return _names[key]
+
+
+def stage_names(line: list) -> list[str]:
+    """Names for a stage from its line ([lon, lat], start first), as rally stages are named: the places at its start
+    and finish, "Start – Finish", then each of them alone."""
+    if len(line) < 2:
+        return []
+    a = place_name(line[0][1], line[0][0])
+    b = place_name(line[-1][1], line[-1][0])
+    out = [f"{a} – {b}"] if a and b and a != b else []
+    out += [n for n in dict.fromkeys((a, b)) if n]
     return out

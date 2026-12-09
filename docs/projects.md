@@ -137,6 +137,9 @@ The location's name (e.g. "La Fauge") is the project's, and the project folder's
 (`la_fauge`). Write it without the country: the country is the project file's `country`, shown by its flag in
 the game's menu.
 
+A stage's place (Route) can be typed, or picked from **Suggest**: the villages at its start and finish, from
+OpenStreetMap, as "Start – Finish" or either one.
+
 **Renaming the location** (Route) renames the project folder on the next Save, after you confirm: the stage ids
 (`la_fauge_ss1` becomes `lozere_2026_ss1`), the Stage IR ids that were the stage ids and the stages' route files move
 with it. **Renaming a stage** (its code, e.g. SS1 to SS4) works the same way: `ss1/ss1.toml` becomes `ss4/ss4.toml`,

@@ -3895,7 +3895,39 @@ window.addEventListener("pywebviewready", async () => {
   $("stage-place").onkeydown = (e) => {
     e.stopPropagation();
     if (e.key === "Enter") e.target.blur();
+    if (e.key === "Escape") $("stage-place-list").hidden = true;
   };
+  // Suggest: names from the places at the stage's ends (Start – Finish, as rally stages are named), to pick from
+  $("stage-place-suggest").onclick = async () => {
+    const o = state.stage,
+      list = $("stage-place-list");
+    if (!o) return;
+    setStatus(`${codeOf(o)}: asking OpenStreetMap for the places at its start and finish…`);
+    try {
+      const r = await api("stage_names", o.label);
+      if (r.error) return reportError(r.error);
+      if (!r.names.length) return setStatus(`${codeOf(o)}: no village or town found at its start or finish`);
+      setStatus("");
+      list.replaceChildren(
+        ...r.names.map((n) => {
+          const li = el("li", { textContent: n });
+          li.onmousedown = (e) => {
+            e.preventDefault();
+            list.hidden = true;
+            $("stage-place").value = n;
+            applyPlace();
+          };
+          return li;
+        }),
+      );
+      list.hidden = false;
+    } catch (e) {
+      reportError(e.message);
+    }
+  };
+  document.addEventListener("mousedown", (e) => {
+    if (!e.target.closest("#stage-place-list, #stage-place-suggest")) $("stage-place-list").hidden = true;
+  });
   $("stage-place").onchange = applyPlace;
   $("osm-to-marks").onclick = osmToMarks;
   $("edit").onclick = () => toggleEdit();

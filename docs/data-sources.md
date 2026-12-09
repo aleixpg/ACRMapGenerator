@@ -103,6 +103,9 @@ is not sent anywhere. As its [usage policy](https://operations.osmfoundation.org
 only (no search while typing), one request a second at most, the app's name in the User-Agent, answers cached
 (`gui/places.py`).
 
+A stage's **Suggest** (Route, beside its Place) asks Nominatim's reverse lookup for the village or town at the line's
+start and at its finish (two requests, on the click only, cached) and offers "Start – Finish" and each name alone.
+
 ## Prior art
 
 - Assetto Corsa (original): jcrr's Tour de Corse and Muracciole–Vezzani stages (method unknown).

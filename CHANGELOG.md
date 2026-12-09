@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Route: a stage's Place has **Suggest**: the villages at its start and finish (OpenStreetMap Nominatim), offered as
+  "Start – Finish" or either one, to pick from.
 - New project: the country is typed by its name (or its code) and picked from a list of the countries found, each
   with its flag and its ISO code; no need to know the code.
 - Terrain's view switch has Route's pictures too: Canopy (where the scenery's trees come from), Stage IR, Surface
