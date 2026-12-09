@@ -94,6 +94,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Paths and codes in the monospace font; the top bar's texts level with its buttons; dialogs' fields and the
+  scrollbars dark with the dark theme (the scrollbars thin).
 - **A project bar** over the steps: New project, Open, Save and Export KML, the project's name and stages, and
   "● unsaved" while there are edits to save. Save was only in Route's toolbar, though Terrain and Pacenotes make
   edits too ([projects](docs/projects.md#in-the-app)).
