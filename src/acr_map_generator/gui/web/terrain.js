@@ -83,12 +83,12 @@ terrain.leave = function () {
   $("route-views").hidden = false;
 };
 
-// --- the view under the roadside (the switch over the map): the map, the LiDAR terrain shaded, or the last build in
-// 3D; each once the stage has what it is made from (Fetch; the 3D: Build) ---
-const TERRAIN_VIEW_NEEDS = { terrain: "corridor", "3d": "stage_ir" };
+// --- the view under the roadside (the switch over the map): the map, one of Route's LiDAR pictures (the terrain
+// shaded, the canopy, the Stage IR, the road surface, the point cloud: LIDAR), or the last build in 3D; each once the
+// stage has what it is made from (VIEW_NEEDS: Fetch; the surface, the Stage IR and 3D: Build) ---
 terrain.canShow = function (k) {
   const f = state.stage && state.fetch[state.stage.label];
-  return !k || !!(f && (f.have || []).includes(TERRAIN_VIEW_NEEDS[k]));
+  return !k || !!(f && (f.have || []).includes(VIEW_NEEDS[k]));
 };
 terrain.setShow = function (k) {
   terrain.show = k;
@@ -101,14 +101,17 @@ terrain.applyShow = function () {
     const k = b.dataset.tview;
     const ok = terrain.canShow(k);
     b.disabled = !ok;
-    b.title = b.title.replace(/ \((?:Fetch|Build) first\)$/, "") + (ok ? "" : k === "3d" ? " (Build first)" : " (Fetch first)");
+    b.title = b.title.replace(/ \((?:Fetch|Build) first\)$/, "") + (ok ? "" : VIEW_BUILT.includes(k) ? " (Build first)" : " (Fetch first)");
   }
   const k = o && terrain.canShow(terrain.show) ? terrain.show : "";
   for (const b of document.querySelectorAll("#terrain-views button")) b.classList.toggle("on", b.dataset.tview === k);
-  if (k === "terrain") {
-    lidarLayers.terrain.addTo(map);
-    fillLidar("terrain");
-  } else map.removeLayer(lidarLayers.terrain);
+  for (const kind of Object.keys(LIDAR)) {
+    if (kind !== k) map.removeLayer(lidarLayers[kind]);
+    else {
+      lidarLayers[kind].addTo(map);
+      fillLidar(kind); // the selected stage's (another stage chosen: its own)
+    }
+  }
   if (k === "3d") terrain.cancelAdd(true); // adding is on the map
   if (k === "3d" || terrain.on3d) set3d(k === "3d");
   terrain.on3d = k === "3d";
@@ -117,7 +120,7 @@ terrain.applyShow = function () {
 };
 // back to the map alone (leaving the step, or no stage chosen); the choice stays for the next stage
 terrain.clearShow = function () {
-  map.removeLayer(lidarLayers.terrain);
+  for (const g of Object.values(lidarLayers)) map.removeLayer(g);
   if (terrain.on3d) set3d(false);
   terrain.on3d = false;
 };

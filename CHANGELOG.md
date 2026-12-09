@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Terrain's view switch has Route's pictures too: Canopy (where the scenery's trees come from), Stage IR, Surface
+  and Point cloud (to check the surface stretches against), besides Map, Terrain and 3D.
 - **Painted lines** (`[road_lines]`, on by default; Terrain's Painted lines): white lines on the `TarmacSmooth`
   stretches, a continuous one along each edge (broken where a side road leaves) and, on a road 5 m wide or more, a
   centre line, dashed (3.5 m every 12.5 m), solid through bends tighter than 150 m radius and 30 m either side.
