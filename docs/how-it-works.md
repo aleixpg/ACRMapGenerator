@@ -38,7 +38,12 @@ the other side. The width is filtered along the road with a **25th percentile ov
 because a road is only as wide as its narrow spots. A median filter spread narrow sections and was worse than a
 fixed width. The centreline then moves to the middle of the measured road.
 
-**Shadows in the imagery.** Where the imagery shows a clear edge the road takes it. A tree's shadow across the road shows
+**Edges from the imagery: an option.** The imagery's edges are taken only when the stage asks
+(`[route] edges_from_imagery = true`); by default the edges are the terrain's. Imagery differs by region: on La
+Fauge SS1 (IGN, France) 40 % of the image's edges looked like shadows, against 7-10 % on Perafort, and where the
+imagery is coarse or old there is nothing to take. Where the terrain's edge is wrong, it is drawn by hand (Route, W).
+
+**Shadows in the imagery.** Where the imagery shows a clear edge (and the stage takes the imagery's) the road takes it. A tree's shadow across the road shows
 as a sharper edge than the road's own: on Perafort SS1-SS4, with a shadow on the road side the image's edge was over
 0.75 m inside the terrain's on 41-79 % of the sections (10-28 % in the sun). Catalonia has no canopy model, so nothing
 told the road was under trees. A shadow keeps the colour of what it falls on and darkens it, grass and trees change it:

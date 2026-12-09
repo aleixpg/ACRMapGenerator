@@ -41,6 +41,7 @@ surface = "GravelHard"    # surface at the line start (ACR surfaces, docs/stage-
                           #   snow:   SnowSweden, DeepSnowSweden, SnowBankSweden, DeepSnowLivigno, IceLivigno
                           #   short stretches only: Concrete (a kerb in the game), Cobblestones (unfinished)
                           #   not for a road: Grass, GrassGreece, GrassWales, GrassFinland, Sand
+# edges_from_imagery = true # road edges from the aerial imagery where it shows (off: the terrain's; it differs by region)
 
 # Surface changes, "from here on" until the next one. Points within 30 m of the road.
 # [[route.surfaces]]

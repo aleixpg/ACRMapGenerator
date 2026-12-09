@@ -430,7 +430,7 @@ STEPS: list[Step] = [
     Step(
         "centreline",
         ("terrain", "route", "corridor", "canopy", "pointcloud", "imagery"),
-        lambda st: {},
+        lambda st: {"edges_from_imagery": st.config.route.edges_from_imagery},
         _centreline,
         _layer("centreline"),
         code=("process/centreline.py", "process/road_image.py", "core/raster.py"),

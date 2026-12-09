@@ -391,7 +391,8 @@ def extract_centreline(stage: Stage) -> Path:
     _, pre_structures = _bridge_profile(s0, dtm.sample(xy[:, 0], xy[:, 1]))
     left_m, right_m = _road_edges(dtm, xy, pre_structures, s0)  # each side as the DTM shows it
     img_l = img_r = np.zeros(len(xy), dtype=bool)
-    seen_img = image_edges(area, xy, _normals(xy))
+    # the imagery's edges only when the stage asks ([route] edges_from_imagery): its quality differs by region
+    seen_img = image_edges(area, xy, _normals(xy)) if stage.config.route.edges_from_imagery else None
     if seen_img is not None:
         hidden = covered.copy()  # under trees the image shows the trees
         for b in pre_structures:  # on a bridge it shows the deck and what is under it: the DTM's edge is kept
