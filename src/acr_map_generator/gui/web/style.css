@@ -304,6 +304,11 @@ body.resizing-log { cursor: row-resize; user-select: none; }
 .small-dialog h2 { margin: 0 0 6px; font-size: 16px; }
 .small-dialog label { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 13px; }
 .small-dialog input:not([size]) { flex: 1; }
+/* typed-in fields dark like the panel's (not the browser's white) */
+.small-dialog :is(input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="email"], input[type="url"], select, textarea) {
+  font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
+.small-dialog :is(input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="email"], input[type="url"], select, textarea):focus {
+  outline: none; border-color: var(--accent); }
 .small-dialog .small { font-size: 11px; }
 .small-dialog .error { color: var(--error); }
 .small-dialog .warning { color: var(--warn); }
