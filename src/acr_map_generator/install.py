@@ -261,6 +261,28 @@ def road_style(ir: Path, look: dict[str, str] | str | None = None) -> str | None
     return "gravel_fine" if surface == "Gravel" and head.get("gravel") == "GravelFine" else None
 
 
+def looks_used(ir: Path) -> list[dict]:
+    """The looks a Stage IR's road is drawn with, most of the road first: [{kind, style, text, km}] (style None: the
+    kind's own, text: what it looks like, core/surfaces.py ROAD_LOOKS); [] for an IR from before the looks per
+    stretch."""
+    from .core.surfaces import ROAD_AUTO, ROAD_LOOKS
+
+    styles = (ir_head(ir) or {}).get("styles")
+    if not styles:
+        return []
+    text = {by[k][0]: by[k][1] for by in ROAD_LOOKS.values() for k in by}
+    out = [
+        {
+            "kind": kind,
+            "style": st,
+            "text": text.get(st, st) if st else f"{kind}: its own ({ROAD_AUTO[kind]})",
+            "km": m / 1000,
+        }
+        for (kind, st), m in styles.items()
+    ]
+    return sorted(out, key=lambda x: -x["km"])
+
+
 # a surface kind's road style when its look is auto and it is not the stage's main kind (the builder's own for a
 # stage of that kind; snow: Hafren's gravel, as a snow stage gets)
 AUTO_STYLE = {"Tarmac": "tarmac", "Gravel": "gravel_hard", "Snow": "gravel_hard"}
@@ -580,8 +602,10 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                 pass
         style = road_style(ir, look) if ir is not None else None
         styles = road_styles(ir, look) if ir is not None else None
-        # road_look: the look of the IR's surface (Install's column), road_looks: every kind's
+        # road_look: the look of the IR's surface (an IR from before the looks per stretch), road_looks: every kind's;
+        # looks: the IR's stretches' (Install's column)
         row["road_look"], row["road_looks"], row["road_style"] = look.get(row.get("surface"), "auto"), look, style
+        row["looks"] = looks_used(ir) if ir is not None else []
         sky = stage_sky(ir, options.get("country")) if ir is not None else None
         if sky:
             row["sky"] = sky

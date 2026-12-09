@@ -187,7 +187,8 @@ class Session:
             "length_km": round(length / 1000, 2),
             "trace": [[round(lon, 7), round(lat, 7)] for lon, lat in coords],
             "marks": [
-                {"name": m.name, "timing": m.timing, "surface": m.surface, "lon": m.lon, "lat": m.lat} for m in marks
+                {"name": m.name, "timing": m.timing, "surface": m.surface, "look": m.look, "lon": m.lon, "lat": m.lat}
+                for m in marks
             ],
             "edited": st.label in self.edited,
             "name": self._names.get(st.label, st.label),
@@ -881,6 +882,7 @@ class Session:
                     "name": p.mark.name,
                     "timing": p.mark.timing,
                     "surface": p.mark.surface,
+                    "look": p.mark.look,
                     "km": round(p.s / 1000, 3),
                     "off_m": round(p.off, 1),
                     "lon": round(p.lon, 7),
@@ -1382,10 +1384,12 @@ def _surface_json(sp: SurfacePlan) -> dict:
     return {
         "source": sp.source,
         "start": sp.start,
+        "start_look": sp.start_look,
         "start_note": sp.start_note,
         "changes": [
             {
                 "surface": c["surface"],
+                "look": c.get("look"),
                 "km": round(float(np.round(c["s"], 1)) / 1000, 3),
                 "lon": round(c["lon"], 7),
                 "lat": round(c["lat"], 7),
