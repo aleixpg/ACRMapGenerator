@@ -34,7 +34,7 @@ const state = {
   stepNo: 1, // the app opens on Route (STEP.route)
 };
 // the steps, in their order: the number is the step's place (its button, Ctrl+1 to Ctrl+6)
-const STEP = { route: 1, notes: 2, menu: 3, terrain: 4, build: 5, install: 6 };
+const STEP = { route: 1, terrain: 2, notes: 3, menu: 4, build: 5, install: 6 };
 
 const TIMING_COLORS = { start: "#2e9d47", split: "#e08a00", finish: "#d93025", stop: "#8e44ad" };
 const RUN_COLOR = "#8a9099";
@@ -3221,7 +3221,7 @@ async function reloadStages(select) {
   matchAll();
 }
 
-// --- steps: 1 Route, 2 Pacenotes, 3 Menu, 4 Terrain, 5 Build, 6 Install (STEP); the stage tree stays, the toolbar and the main view
+// --- steps: 1 Route, 2 Terrain, 3 Pacenotes, 4 Menu, 5 Build, 6 Install (STEP); the stage tree stays, the toolbar and the main view
 // change ---
 function setStep(n) {
   if (n !== STEP.route) {

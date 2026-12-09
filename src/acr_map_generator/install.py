@@ -220,7 +220,7 @@ def road_look(stage_id: str) -> dict[str, str]:
 
 def set_road_look(stage_id: str, kind: str, look: str) -> None:
     """Keep the road's look for one surface kind (Tarmac, Gravel, Snow) in the stage file's [install] (auto: the kind
-    goes), as 4 · Terrain writes it; the other kinds' stay."""
+    goes), as 2 · Terrain writes it; the other kinds' stay."""
     from .core.stage import edit_stage_file, merge_looks, set_look, stage_file_for
 
     try:

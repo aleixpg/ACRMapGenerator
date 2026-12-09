@@ -99,6 +99,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   default): then the edges are the terrain's (DTM) only. Imagery differs by region (on a French stage 40 % of the
   image's edges looked like shadows, against 7-10 % on Perafort). The measured edges are the guide drawn by hand
   from (Route, W) and the edges of a side not drawn.
+- The steps are Route, Terrain, Pacenotes, Menu, Build, Install (Ctrl+1 to Ctrl+6): Terrain comes right after Route,
+  so what is beside the road (trees, guardrails, ditches, walls) is settled before the calls are made (#100).
 - Roadside: a concrete-lined ditch drives as concrete (`DitchConcreteHard`, `PM_SurfaceTarmacSmooth`) instead of as
   the verge's gravel; `[roadside] ditch_concrete_hard = false` keeps the old one.
 

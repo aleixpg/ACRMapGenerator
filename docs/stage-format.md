@@ -333,7 +333,7 @@ of each road that leaves the route; paths and bridleways found but off).
 Ditches, guardrails, stone parapets, retaining walls and rockfaces along the road, and a gravel strip at its edge,
 placed by rules from the terrain model: plausible, not a survey of what is really there. Only the stage IR uses it.
 
-The app's Terrain step (4) sets it per stage: one tick box each for guardrails, ditches, walls, parapets and
+The app's Terrain step (2) sets it per stage: one tick box each for guardrails, ditches, walls, parapets and
 rockfaces (`enabled` is on while any is on; the other keys stay; a kind the file does not name is on); its
 Advanced settings set `ditch_concrete_hard`, `guardrail_bend_radius_m`, `guardrail_bend_drop_m`, `guardrail_sea`,
 `rockface_min_slope_deg` and `edge_strip_m` (Defaults takes them out of the file). A choice made before the stage has
@@ -391,7 +391,7 @@ limits: in towns the rules can mistake a pavement edge for a wall and a street f
 White lines painted on the road's `TarmacSmooth` stretches (not on gravel, snow, concrete or cobbles), plausible, not
 surveyed: a continuous line along each edge, broken where a side road leaves, and, where the road is 5 m wide or
 more (evened out over 20 m), a centre line, dashed, solid through bends tighter than `solid_radius_m` and 30 m
-either side of them. Only the stage IR uses it. The app's Terrain step (4) turns it on and off (Painted lines)
+either side of them. Only the stage IR uses it. The app's Terrain step (2) turns it on and off (Painted lines)
 and sets `centre`, `solid_radius_m`, `centre_min_width_m` and `edges` (Advanced settings; a table left with no key
 goes); the other keys are set in the file.
 
@@ -423,7 +423,7 @@ points/m² or more (`process/scenery.py` `data_support`, and checked again on th
 Ruumiamet; its building class comes from the topographic map's outlines). Elsewhere the app says why not, and the
 build places nothing.
 
-The app's Terrain step (4) sets it per stage (the data's status, trees, buildings, ground cover, the distance, the
+The app's Terrain step (2) sets it per stage (the data's status, trees, buildings, ground cover, the distance, the
 clearance, the look, how far out and how dense the grass), each change written at once. It also shows what they
 cost: the LiDAR downloaded on this computer for the project (one download, shared by its stages; with a button that
 deletes it: what was found in it stays, so the stages still build; it is downloaded again only when it must be read
@@ -481,7 +481,7 @@ build).
 | `[[links]]` | `title`, `url`: reference pages about the real stage, carried into the exports, never fetched |
 | `[export.package]` | optional, off unless present: the stage package for the Blender viewer. `id`, `road_width` (fallback) |
 | `[export.stage_ir]` | `id`, `surfaces` (mesh material → surface code overrides), `[[variants]]` (`full`, sections, `fit_host`) |
-| `[install]` | optional, written by the app (4 · Terrain's Road look or 6 · Install's Road look, the same values): `road_look`, the road's look in the game per surface kind, one of the game's own stages' for that kind, e.g. `road_look = { Tarmac = "alsace_dark", Gravel = "wales" }`: `Tarmac` `montecarlo`, `alsace`, `alsace_dark`, `greece` (Elatia's asphalt); `Gravel` `wales` (Hafren's), `greece` (Loutraki's), `elatia`; `Snow` `vargasen`. A kind left out keeps the builder's: Monte Carlo's asphalt; Loutraki's gravel for a stage that is mostly `GravelFine`, else Hafren's. One look (`road_look = "greece"`, as written before) is that look for every kind it has. Each stretch of the road is drawn with its surface kind's look |
+| `[install]` | optional, written by the app (2 · Terrain's Road look or 6 · Install's Road look, the same values): `road_look`, the road's look in the game per surface kind, one of the game's own stages' for that kind, e.g. `road_look = { Tarmac = "alsace_dark", Gravel = "wales" }`: `Tarmac` `montecarlo`, `alsace`, `alsace_dark`, `greece` (Elatia's asphalt); `Gravel` `wales` (Hafren's), `greece` (Loutraki's), `elatia`; `Snow` `vargasen`. A kind left out keeps the builder's: Monte Carlo's asphalt; Loutraki's gravel for a stage that is mostly `GravelFine`, else Hafren's. One look (`road_look = "greece"`, as written before) is that look for every kind it has. Each stretch of the road is drawn with its surface kind's look |
 
 ## Placement and checks
 
