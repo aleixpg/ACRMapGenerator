@@ -97,6 +97,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sit under the layers button.
 - The elevation graph under the map shows in Terrain too, and can be hidden: G, or the map tools' graph button (Route,
   Terrain, Build; in Pacenotes it folds the timeline). The choice is kept between runs.
+- Terrain: the roadside placed on the map is built whatever kinds are ticked; the ticks choose what Generate places,
+  and Generate replaces only those kinds' runs (the others', e.g. added by hand, stay). Was: a kind not ticked was
+  kept but not built, drawn dashed.
 - Terrain: adding beside the road, after the first click the run shows dashed on the side clicked, from there to the
   mouse, before the second click puts it.
 - Route: the stage panel's Write stage file goes (Save keeps the edits, Build writes the stage file's route part);

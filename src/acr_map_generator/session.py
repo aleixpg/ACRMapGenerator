@@ -21,7 +21,7 @@ import numpy as np
 
 from .core import stage as stage_mod
 from .core.kml_edit import StageEdit, document_description, line_colors, read_author, save_kml
-from .core.stage import StageError, stage_exists, stage_file_for
+from .core.stage import ROADSIDE_KIND_TOGGLE, StageError, stage_exists, stage_file_for
 from .core.trace import (
     Mark,
     Trace,
@@ -1034,12 +1034,16 @@ class Session:
         return roadside_view(self._roadside_stage(key))
 
     def roadside_generate(self, key: str) -> dict:
-        """Place the roadside by the rules now (the kinds turned on) and write the runs into the stage file, replacing
-        the ones there; the view after."""
+        """Place the roadside by the rules now (the kinds turned on) and write the runs into the stage file (the Terrain
+        draft): they replace the runs of those kinds; the other kinds' runs stay (placed by hand, or before). The view
+        after."""
         from .export.roadside import generate_runs
 
         st = self._roadside_stage(key)
-        runs = generate_runs(st)
+        rs = st.config.roadside
+        ticked = {kind for kind, toggle in ROADSIDE_KIND_TOGGLE.items() if getattr(rs, toggle)}
+        kept = [r.model_dump(exclude_none=True) for r in rs.runs or () if r.kind not in ticked]
+        runs = kept + generate_runs(st)
         self._edit_stage_file(st.name, lambda text: stage_mod.set_roadside_runs(text, runs))
         return self.roadside_view(key)
 

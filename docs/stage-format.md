@@ -354,7 +354,8 @@ Ditches, guardrails, stone parapets, retaining walls and rockfaces along the roa
 placed by rules from the terrain model: plausible, not a survey of what is really there. Only the stage IR uses it.
 
 The app's Terrain step (2) sets it per stage: one tick box each for guardrails, ditches, walls, parapets and
-rockfaces (`enabled` is on while any is on; the other keys stay; a kind the file does not name is on); its
+rockfaces (`enabled` is on while any is on or runs are placed; the other keys stay; a kind the file does not name
+is on); its
 Advanced settings set `ditch_concrete_hard`, `guardrail_bend_radius_m`, `guardrail_bend_drop_m`, `guardrail_sea`,
 `rockface_min_slope_deg` and `edge_strip_m` (Defaults takes them out of the file). A choice made before the stage has
 a stage file is written with it. The Terrain step's changes wait for Save in `<stage>.terrain.~draft.toml` beside the
@@ -362,7 +363,8 @@ stage file (the build does not read it); Save puts its `[roadside]`, `[road_line
 file.
 There, Generate places them by the rules once (the kinds ticked) and writes where they go as `runs`; on the map
 they are then moved (an end dragged along the road), added or removed, each change kept until Save. With `runs` the
-build puts them exactly there (a kind turned off is kept but not built; `runs = []`: none); without it the build
+build puts them exactly there, every kind (the ticks choose what Generate places: it replaces those kinds' runs and
+keeps the others'; `runs = []`: none); without it the build
 places them by the rules itself. A run whose end is now more than 30 m from the road (the line moved a lot) is left
 out with a warning. A ditch clicked on the map or in the list shows its depth (by the terrain, or its own) and its
 lining (concrete or gravel, or the stage's), kept in its run.

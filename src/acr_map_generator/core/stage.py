@@ -358,9 +358,9 @@ class RoadsideConfig(_Strict):
     """Procedural roadside (export/roadside.py): ditches carved into the ground, guardrails, stone parapets, retaining
     walls and rockfaces (the game's boulders) as objects, a gravel strip along the road's edge. Placed by rules on the
     LiDAR terrain beside the road, so they are plausible, not surveyed. Off unless enabled; each kind can be turned off
-    on its own. `runs`: where they go, as placed by the rules once and edited
-    since (the app's Terrain step: Generate, then moved, added, removed on the map); the build uses them as they are,
-    for the kinds turned on. Without `runs` the build places them by the rules itself."""
+    on its own for the rules. `runs`: where they go, as placed by the rules once and edited since (the app's Terrain
+    step: Auto-place, then moved, added, removed on the map); the build uses them as they are, every kind (the kinds
+    choose what the rules place). Without `runs` the build places the kinds turned on by the rules itself."""
 
     enabled: bool = False
     ditches: bool = True  # on the cut side (the ground rises beside the road)
@@ -913,6 +913,14 @@ def write_location(folder: Path, location: dict, author: dict | None = None) -> 
 
 
 ROADSIDE_TOGGLES = ("guardrails", "parapets", "ditches", "walls", "rockfaces")  # [roadside] kinds the app turns on
+# a run's kind -> the [roadside] toggle that has the rules place it
+ROADSIDE_KIND_TOGGLE = {
+    "guardrail": "guardrails",
+    "parapet": "parapets",
+    "ditch": "ditches",
+    "wall": "walls",
+    "rockface": "rockfaces",
+}
 # the Terrain step's advanced settings: the keys of [roadside] and [road_lines] it shows, with their defaults
 ADVANCED_MODELS = {"roadside": RoadsideConfig, "road_lines": RoadLinesConfig}
 ADVANCED = {
@@ -1073,19 +1081,23 @@ def road_lines_block(rl: dict) -> str:
 def set_roadside_runs(text: str, runs: list[dict] | None) -> str:
     """Stage-file text with [roadside] runs set (each {kind, side, start: [lon, lat], end: [lon, lat]}), or dropped
     (None: the build places them by the rules). The other keys stay; a stage without [roadside] gets it, enabled with
-    every kind on."""
+    every kind on; with runs placed it is enabled (they are built whatever kind is ticked)."""
     from ..process.route_import import replace_blocks
 
     rs = dict(tomllib.loads(text).get("roadside") or {"enabled": True})
     rs.pop("runs", None)
     if runs is not None:
         rs["runs"] = [RoadsideRun(**r).model_dump() for r in runs]
+    if runs:
+        rs["enabled"] = True
+    else:
+        rs["enabled"] = any(bool(rs.get(k, True)) for k in ROADSIDE_TOGGLES) and bool(rs.get("enabled", True))
     return replace_blocks(text, {"roadside": roadside_block(rs)})
 
 
 def set_look(text: str, look: dict) -> str:
     """Stage-file text with the road and roadside choices set (keys of `look` as read_look gives them; the others
-    stay). [roadside] is written whole, enabled while any kind is on, keeping its other keys (ditch depth, ...);
+    stay). [roadside] is written whole, enabled while any kind is on or runs are placed, keeping its other keys;
     road_look ({kind: look}, merged: merge_looks) goes into [install] (the table goes when it has nothing else);
     advanced ({table: {key: value or None}}): set_advanced."""
     from ..process.route_import import replace_blocks
@@ -1101,7 +1113,7 @@ def set_look(text: str, look: dict) -> str:
     if any(k in look for k in ROADSIDE_TOGGLES) or "roadside" in data:
         rs = dict(data.get("roadside") or {})
         kinds = {k: bool(cur[k]) for k in ROADSIDE_TOGGLES}
-        rs.update(enabled=any(kinds.values()), **kinds)
+        rs.update(enabled=any(kinds.values()) or bool(rs.get("runs")), **kinds)
         blocks["roadside"] = roadside_block(rs)
     if "road_lines" in look:  # [road_lines] enabled, its other keys kept (written whole only when it changes)
         rl = dict(data.get("road_lines") or {})

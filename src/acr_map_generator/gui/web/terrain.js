@@ -565,7 +565,7 @@ terrain.renderList = function () {
     el("div", {
       className: "muted",
       textContent: Object.keys(ROADSIDE)
-        .map((k) => `${ROADSIDE[k].plural}: ${tot[k] ? `${tot[k].n} · ${Math.round(tot[k].m)} m` : "none"}${v.kinds[k] ? "" : " (off: not built)"}`)
+        .map((k) => `${ROADSIDE[k].plural}: ${tot[k] ? `${tot[k].n} · ${Math.round(tot[k].m)} m` : "none"}`)
         .join(" · "),
     })
   );
@@ -658,14 +658,13 @@ terrain.draw = function () {
   for (const r of v.runs || []) {
     if (r.from_m === null || r.off_road) continue;
     const kind = ROADSIDE[r.kind];
-    const on = v.kinds[r.kind];
     const pts = terrain.offsetLine(r.kind, r.side, r.from_m, r.to_m);
-    const style = { opacity: on ? 1 : 0.45, dashArray: on ? null : "4 6" };
+    const style = { opacity: 1 }; // every run placed is built (the ticks choose what Auto-place places)
     L.polyline(pts, { color: kind.casing, weight: 7, ...style, interactive: false }).addTo(terrain.layer);
     const picked = terrain.picked === r.i;
     const pl = L.polyline(pts, { color: terrain.colour(r), weight: picked ? 6 : 4, ...style })
       .bindTooltip(
-        `${kind.name}, ${r.side} · ${km(r.from_m / 1000)} – ${km(r.to_m / 1000)} (${Math.round(r.to_m - r.from_m)} m)${terrain.ditchText(r)}${on ? "" : " · off: not built"}<br><span class="muted">${r.kind === "ditch" ? "click to set its depth and lining · " : ""}drag an end to move it · right-click to remove it</span>`,
+        `${kind.name}, ${r.side} · ${km(r.from_m / 1000)} – ${km(r.to_m / 1000)} (${Math.round(r.to_m - r.from_m)} m)${terrain.ditchText(r)}<br><span class="muted">${r.kind === "ditch" ? "click to set its depth and lining · " : ""}drag an end to move it · right-click to remove it</span>`,
         { sticky: true }
       )
       .addTo(terrain.layer);
