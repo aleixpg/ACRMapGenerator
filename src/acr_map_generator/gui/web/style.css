@@ -414,7 +414,8 @@ body.step-install aside, body.step-install #splitter, body.step-install #toml-pa
 /* the elevation profile under the map */
 #profile { position: absolute; left: 0; right: 0; bottom: 0; height: 130px; z-index: 500; background: var(--panel);
   border-top: 1px solid var(--line); cursor: crosshair; }
-#map-wrap:has(#profile:not([hidden])) #map { bottom: 130px; }
+body:not(.no-profile) #map-wrap:has(#profile:not([hidden])) #map { bottom: 130px; }
+body.no-profile #profile { display: none; }
 #profile svg { display: block; }
 /* Pacenotes: the timeline under the map and the drive (height, calls, surfaces, where you are) */
 #notes-timeline { position: absolute; left: 0; right: 0; bottom: 0; height: 118px; z-index: 670; background: var(--panel);

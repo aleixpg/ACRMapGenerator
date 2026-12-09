@@ -93,6 +93,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A project bar** over the steps: New project, Open, Save and Export KML, the project's name and stages, and
   "● unsaved" while there are edits to save. Save was only in Route's toolbar, though Terrain and Pacenotes make
   edits too ([projects](docs/projects.md#in-the-app)).
+- The elevation graph under the map (Route, Build) can be hidden: G, or the map tools' graph button; the choice is
+  kept between runs.
 - Fixed-width text in the app (paths, the log, the stage file) is in JetBrains Mono (bundled, SIL OFL 1.1).
 - **6 · Install**: each stage's row has its own Install (Update when out of date) and Remove; the steps' line keeps
   Install all, Uninstall all and Check. What the builder needs is folded once everything is there.

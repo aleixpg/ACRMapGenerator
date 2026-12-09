@@ -487,6 +487,15 @@ function setRoute(on) {
   if (!on) map.removeLayer(layers.osm);
   updateTools();
 }
+// the elevation graph under the map (Route, Build): G shows or hides it, kept between runs
+function toggleProfile(on = document.body.classList.contains("no-profile")) {
+  document.body.classList.toggle("no-profile", !on);
+  localStorage.setItem("acrmg.profile.off", on ? "" : "1");
+  map.invalidateSize();
+  if (on && typeof redrawProfile === "function") redrawProfile();
+  updateTools();
+}
+if (localStorage.getItem("acrmg.profile.off")) document.body.classList.add("no-profile");
 function setMarks(on) {
   on ? layers.marks.addTo(map) : map.removeLayer(layers.marks);
   updateTools();
@@ -504,6 +513,7 @@ const ICONS = {
   edges: '<path d="M3 17C7 12 8 6 7 3" /><path d="M13 17c-1-5 1-10 4-14" /><path d="M10 15v-2M10 10V8M10 5V3" stroke-dasharray="1 0" />',
   measure: '<path d="M3 13l10-10 4 4-10 10z" /><path d="M6 10l1.5 1.5M8.5 7.5l1.5 1.5M11 5l1.5 1.5" />',
   base: '<path d="M10 3l8 4-8 4-8-4z" /><path d="M2 11l8 4 8-4" />',
+  profile: '<path d="M2 16l4-6 3 3 4-8 5 7" /><path d="M2 18h16" />',
 };
 const Tools = L.Control.extend({
   options: { position: "topleft" },
@@ -543,6 +553,7 @@ const Tools = L.Control.extend({
     });
     group("tools-tools", "Tools");
     mk("tool-measure", "measure", "D", "Measure distances: click to add points; near the route they snap to it", () => measure.toggle());
+    mk("tool-profile", "profile", "G", "Elevation graph under the map on/off", () => toggleProfile());
     mk("tool-base", "base", "B", "Background: the map, or the sharpest imagery here (the country's own aerial where there is one, e.g. IGN in France; else satellite)", nextBase);
     L.DomEvent.disableClickPropagation(d);
     return d;
@@ -574,6 +585,11 @@ function updateTools() {
   if (zb) zb.classList.toggle("active", isOn(() => zone.on));
   const wb = document.getElementById("tool-edges");
   if (wb) wb.classList.toggle("active", isOn(() => edgeEdit.on));
+  const pb = document.getElementById("tool-profile");
+  if (pb) {
+    pb.classList.toggle("off", document.body.classList.contains("no-profile"));
+    pb.style.display = state.stepNo === STEP.route || state.stepNo === STEP.build ? "" : "none"; // where there is one
+  }
   const b = document.getElementById("tool-base");
   if (b) b.title = `Background: ${baseName}; B: ${baseName === "OpenStreetMap" ? "the imagery" : "the map"}`;
   updateModeBanner();
@@ -756,6 +772,7 @@ document.addEventListener("keydown", (e) => {
       sideDraw.undo();
     } else if (!e.repeat && k === "a") sideDraw.toggle();
     else if (!e.repeat && k === "b") nextBase();
+    else if (!e.repeat && k === "g") toggleProfile();
     else if (!e.repeat && k === "l") togglePins();
     else if (!e.repeat && k === "escape" && build.pinEdit) togglePins(false);
     else if (!e.repeat && k === "escape" && sideSel) clearSideSelection();
@@ -780,6 +797,7 @@ document.addEventListener("keydown", (e) => {
   } else if (!e.repeat && k === "r") setRoute(!map.hasLayer(layers.route));
   else if (!e.repeat && k === "m") setMarks(!map.hasLayer(layers.marks));
   else if (!e.repeat && k === "b") nextBase();
+  else if (!e.repeat && k === "g") toggleProfile();
   else if (!e.repeat && k === "d") measure.toggle();
   else if (!e.repeat && k === "e") toggleEdit();
   else if (!e.repeat && k === "z") zone.toggle();

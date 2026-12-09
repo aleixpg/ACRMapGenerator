@@ -661,12 +661,13 @@ function profileCursor(i) {
   if (!build.cursor) build.cursor = L.circleMarker(p, { radius: 7, color: "#fff", weight: 3, fillColor: "#111", fillOpacity: 1, interactive: false }).addTo(layer);
   else build.cursor.setLatLng(p);
 }
-new ResizeObserver(() => {
+function redrawProfile() {
   const pr = build.profile;
-  if ($("profile").hidden || !pr || !pr.v.built) return;
+  if ($("profile").hidden || document.body.classList.contains("no-profile") || !pr || !pr.v.built) return;
   if (state.stepNo === STEP.build && build.view && build.view.built) drawProfile(build.view);
   else if (state.stepNo === STEP.route) drawProfile(pr.v, pr.layer);
-}).observe($("map-wrap"));
+}
+new ResizeObserver(redrawProfile).observe($("map-wrap"));
 
 // --- running a build ---
 // what the build button does for a stage: "build" (nothing built yet), "update" (built, something changed since),
