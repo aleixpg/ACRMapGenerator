@@ -690,6 +690,17 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
+  if (state.stepNo === STEP.notes) {
+    // the map's B (background) and D (measure), as in Route
+    if (!e.repeat && k === "b") nextBase();
+    else if (!e.repeat && k === "d") measure.toggle();
+    else if (k === "escape" && (measure.on || measure.points.length)) measure.escape();
+    else if (k === "backspace" && measure.on) {
+      e.preventDefault();
+      measure.undo();
+    }
+    return;
+  }
   if (state.stepNo === STEP.terrain) {
     // the line (L) and the road's edges (W) are edited here too, beside the roadside they decide
     if (k === " ") {

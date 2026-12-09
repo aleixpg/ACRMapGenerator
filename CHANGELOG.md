@@ -99,6 +99,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Terrain edits the line (L) and the road's edges (W) too, as Route does, beside the guardrails, ditches and walls
   that go along them; its map tools show those two. Done with the line, the stage's stretches are read again along it.
   D measures there too, and Space held hides the roadside, the line and the edges.
+- Pacenotes' map takes B (the background) and D (measure: a click on the road or a call then adds a point instead of
+  opening its box), as Route's does.
 - **The log** is a panel over the status bar, shown with the Log button beside Settings (or Ctrl+`) and as tall as
   dragged from its top edge (both kept); a dot on the button says there are new lines, in orange for a warning or an
   error. It was at the foot of the side panel, which it shared with every step; 6 · Install has no side panel now.

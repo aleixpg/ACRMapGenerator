@@ -158,7 +158,7 @@ notes.enter = function () {
   $("route-views").hidden = true;
   state.routeStale = true;
   // the Route step's drawing, hidden here: the overview too (the route file's lines, in the location's colour)
-  const step1 = [layers.route, layers.overview, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, lineLayer, measure.layer];
+  const step1 = [layers.route, layers.overview, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, lineLayer];
   notes.saved = step1.filter((g) => map.hasLayer(g));
   notes.saved.forEach((g) => map.removeLayer(g));
   notes.layer.addTo(map);
@@ -174,6 +174,8 @@ notes.enter = function () {
 
 notes.leave = function () {
   notes.setDrive(false);
+  if (measure.on) measure.finish();
+  measure.clear(); // the distance measured here stays here
   $("notes-timeline").hidden = true;
   $("notes-mapplay").hidden = true;
   notes.playStop();
@@ -366,6 +368,7 @@ notes.draw = function () {
   const road = L.polyline(v.line.map(ll), { color: "#cfd8dc", weight: 5, opacity: 0.9 }).bindTooltip("click to add a call here", { sticky: true }).addTo(notes.layer);
   road.on("click", (e) => {
     L.DomEvent.stop(e);
+    if (measure.on) return measure.add(e.latlng); // measuring (D): a point, not a call
     notes.addPopup(notes.snap(e.latlng));
   });
   for (const [p, t] of [[v.start, "S"], [v.finish, "F"]]) {
@@ -393,6 +396,7 @@ notes.draw = function () {
       x.bindTooltip(`call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}: ${callText(c)}${c.kind === "note" ? " (words, no corner)" : ` · ${c.angle}°`}${c.edited ? " · changed by hand" : ""} · drag the label to move it`, { sticky: true });
       x.on("click", (e) => {
         L.DomEvent.stop(e);
+        if (measure.on) return measure.add(e.latlng);
         notes.editPopup(c);
       });
     }
