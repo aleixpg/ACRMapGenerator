@@ -811,59 +811,6 @@ class Session:
         self._reload(out)
         return out
 
-    def save_surfaces(self, key: str) -> bool:
-        """The stage's surface placemarks as edited (Terrain step) written into its route file now; its other edits
-        (line, timing points, side roads...) stay unsaved, for Save. The file's timing points are kept where they
-        are: a surface on an edited "start GravelHard" goes onto the file's start. False when it cannot be written
-        on its own (a route file not saved as a project yet, a new or renamed stage, a renamed location): it waits
-        for Save."""
-        from .core.route_store import write_stage
-
-        st = self.stage(key)
-        label = st.label
-        if (
-            label not in self._edits
-            or label in self._new
-            or label in self._names
-            or label in self._deleted
-            or self.planned_moves()
-            or self.save_path.resolve() != self.trace_file.resolve()
-        ):
-            return False
-
-        def name(*words) -> str:
-            return " ".join(w for w in words if w)
-
-        with self._lock:
-            filed = pick_trace(self._parsed(), pick=label).marks
-            edited = self._edits[label]
-            marks = [Mark(name(m.timing), m.lon, m.lat, m.timing, None, None) for m in filed if m.timing]
-            for e in edited:
-                if not e.surface:
-                    continue
-                same = next(
-                    (i for i, m in enumerate(marks) if e.timing and m.timing == e.timing and not m.surface), None
-                )
-                if same is not None:  # "start GravelHard": the surface at the file's start
-                    m = marks[same]
-                    marks[same] = Mark(name(m.timing, e.surface, e.look), m.lon, m.lat, m.timing, e.surface, e.look)
-                else:
-                    marks.append(Mark(name(e.surface, e.look), e.lon, e.lat, None, e.surface, e.look))
-            write_stage(self.save_path.parent, self._parsed(), StageEdit(label, marks=marks), self.location["id"])
-            self._file = None
-            self.plan = plan_file(self.trace_file, **self._plan_args)
-
-            def key_of(ms):
-                return sorted(
-                    (m.timing or "", m.surface or "", m.look or "", round(m.lon, 6), round(m.lat, 6)) for m in ms
-                )
-
-            if key_of(pick_trace(self._parsed(), pick=label).marks) == key_of(edited):
-                del self._edits[label]  # nothing else changed in them: the stage's placemarks are as saved
-            for k in [k for k in self._analyses if k[0] == st.stage_id]:
-                del self._analyses[k]
-        return True
-
     def _trash_deleted(self, project: Path) -> None:
         """The deleted stages' folders (route file, stage file, pacenotes, build, Stage IRs) into the recycle bin,
         whole: restored from there, the stage is back when the project opens again."""

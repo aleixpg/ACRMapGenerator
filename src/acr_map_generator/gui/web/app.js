@@ -2711,9 +2711,10 @@ async function afterSave(r, what) {
   setStatus(`${what} ${r.path || state.file.project || ""}` + (r.from ? " (the file opened stays as it was; the app now works on the project)" : "") + notesSaved);
 }
 
+// true once saved (falsy: nothing to save, an error, or a move or overwrite not confirmed)
 async function saveFile() {
-  if (!state.file || !(await applyLocation())) return;
-  if (!anyEdits()) return;
+  if (!state.file || !(await applyLocation())) return false;
+  if (!anyEdits()) return false;
   try {
     let r = await api("save");
     if (r.error) return reportError(r.error);
@@ -2739,9 +2740,12 @@ Move and save?`)) return;
 Replace it with these edits? (Cancel: keep it; Save as… writes elsewhere)`)) return;
       r = await api("save", true, true);
     }
+    if (r.error) return reportError(r.error);
     await afterSave(r, "Saved");
+    return true;
   } catch (e) {
     reportError(e.message);
+    return false;
   }
 }
 

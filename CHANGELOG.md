@@ -93,9 +93,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A project bar** over the steps: New project, Open, Save and Export KML, the project's name and stages, and
   "● unsaved" while there are edits to save. Save was only in Route's toolbar, though Terrain and Pacenotes make
   edits too ([projects](docs/projects.md#in-the-app)).
-- **Terrain's surface stretches are saved at once**, in the stage's route file, like the rest of Terrain; the route's
-  other edits not saved yet (its line, a moved start) still wait for Save. A new or renamed stage still waits for
-  Save.
+- **Terrain's surface stretches are saved at once**, like the rest of Terrain: a change saves the project, as Save
+  does (Route's edits not saved yet with it).
 - **A road look per surface stretch** instead of one per stage: each stretch of `TarmacSmooth`, `GravelHard`,
   `GravelFine` or `SnowSweden` can look like one of the game's own stages' roads (`[route] look`,
   `[[route.surfaces]] look`; in the route file a word after the surface, `GravelHard wales`) while it drives as its
