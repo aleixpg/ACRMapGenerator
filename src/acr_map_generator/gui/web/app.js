@@ -3737,8 +3737,13 @@ window.addEventListener("pywebviewready", async () => {
   $("osm-to-marks").onclick = osmToMarks;
   $("edit").onclick = () => toggleEdit();
   $("revert").onclick = revertStage;
-  $("show-toml").onclick = showToml;
+  // the preview button opens and closes it; pressed while it is open (however it was closed)
+  $("show-toml").onclick = () => ($("toml-panel").hidden ? showToml() : ($("toml-panel").hidden = true));
   $("close-toml").onclick = () => ($("toml-panel").hidden = true);
+  new MutationObserver(() => $("show-toml").classList.toggle("on", !$("toml-panel").hidden)).observe($("toml-panel"), {
+    attributes: true,
+    attributeFilter: ["hidden"],
+  });
   await askOldProjects(); // before a project is opened: it may be one of them
   if (state.info.initial_file) {
     try {
