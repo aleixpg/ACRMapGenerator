@@ -65,8 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   afternoon at the game's 15:59 by the local clock (the legal time there, summer time included, from tzdata). A stage
   installed with another sky shows as out of date. A gravel stage that is mostly `GravelFine` (the Greek stages'
   gravel) is drawn with their gravel road (Loutraki's), one that is mostly `GravelHard` with Wales' as before; the
-  Road look column of 6 · Install chooses it per stage (Auto, or a look of the game's own stages for its surface, the
-  same values as 4 · Terrain's Road look), kept in the stage file's `[install]`. The page also shows the menu's location (name, flag, surface) and each stage's name, length, surface
+  Road look column of 6 · Install shows the looks the stage's stretches are drawn with. The page also shows the menu's location (name, flag, surface) and each stage's name, length, surface
   and sky, and the selected stage's spec (the file the builder reads); specs in the builder's work folder without a
   built container (left from a build by hand) are left out of the install instead of failing it. A stage already
   installed whose Stage IR is gone (its project moved or deleted) stops Install and Uninstall before the builds, with
@@ -91,6 +90,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **A road look per surface stretch** instead of one per stage: each stretch of `TarmacSmooth`, `GravelHard`,
+  `GravelFine` or `SnowSweden` can look like one of the game's own stages' roads (`[route] look`,
+  `[[route.surfaces]] look`; in the route file a word after the surface, `GravelHard wales`) while it drives as its
+  surface. Terrain's surface stretches and Route's surface placemarks have a look menu beside the surface's; the
+  stage-wide Road look is gone. The Stage IR's `surface_segments` carry each stretch's look and style, and the
+  builder draws each road triangle in its stretch's style. An older stage file's `[install] road_look` is moved into
+  the stretches when it is read (a single look such as `"greece"` meant gravel only)
+  ([stage-format](docs/stage-format.md#road-looks)).
 - **The road's shape**: the build follows a smooth curve through the line's vertices (centripetal Catmull-Rom, long
   straights held straight) instead of the polygon between them, and drops a vertex where the line turns back on itself
   (`core/curve.py`). The road's edges no longer take a tree's shadow in the imagery for the edge (the terrain's is kept
@@ -140,7 +147,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     (half the stage's `road_width`; Generate used 3 m).
   - `docs/stage-format.md`: a concrete ditch drives as concrete; the caps on trees, grass, bushes and stones when the
     builder places the game's meshes by reference.
-- 6 · Install's road look and 2 · Terrain's choices write the stage file one at a time: one made while the other was
+- Terrain's choices write the stage file one at a time: one made while the other was
   being written could be lost.
 - The terrain mesh takes the road's surface, verge profile and verge look from the nearest centre line vertex, not
   the next one: a change of surface came up to a vertex early.

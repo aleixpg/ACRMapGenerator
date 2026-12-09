@@ -805,3 +805,15 @@ def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
 def _lonlat(x):
     lon, lat = TO_LL.transform(X0 + x, Y0)
     return [round(lon, 7), round(lat, 7)]
+
+
+def test_a_surface_placemark_s_look_goes_into_the_stage_file(tmp_path, monkeypatch):
+    """A surface placemark named with a look ("GravelFine elatia") gives its stretch that look in the stage file; the
+    same surface with another look is a change of its own."""
+    kml, roads = _files(tmp_path, surface_marks=[("GravelFine elatia", 0), ("GravelFine greece", 1000)])
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    s = Session(kml, roads_file=roads)
+    res = s.write("SS1 Test")
+    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["route"]
+    assert raw["surface"] == "GravelFine" and raw["look"] == "elatia"
+    assert [(x["surface"], x.get("look")) for x in raw["surfaces"]] == [("GravelFine", "greece")]

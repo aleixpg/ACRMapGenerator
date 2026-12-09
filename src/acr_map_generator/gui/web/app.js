@@ -905,8 +905,19 @@ function badgeSpec(m, n) {
   const text = abbrev(m.surface);
   return { cls: "surface", text, bg: null, size: [Math.max(22, 10 + 8 * text.length), 18] };
 }
+// the looks a stretch of this surface can take (core/surfaces.py looks_for), [] for a surface that is not a road's
+function looksOf(surface) {
+  const s = state.info && state.info.surfaces.find((x) => x.name === surface);
+  return (s && s.looks) || [];
+}
+// a look's name for a surface ("Wales (Hafren): dark, wet gravel"), the look itself if unknown
+function lookText(surface, look) {
+  const s = state.info && state.info.surfaces.find((x) => x.name === surface);
+  const by = state.info && state.info.road_looks && state.info.road_looks[look];
+  return (s && by && by[s.category] && by[s.category][1]) || look;
+}
 function markTitle(m, k) {
-  const what = [m.timing, m.surface].filter(Boolean).join(" + ");
+  const what = [m.timing, m.surface, m.look].filter(Boolean).join(" + ");
   return `${m.name}${what && what !== m.name ? ` (${what})` : ""}${k != null ? ` · ${km(k)}` : ""}`;
 }
 function mapBadge(m, n, { osm = false, title = null, opacity = 1, draggable = false } = {}) {
@@ -1179,7 +1190,7 @@ function stageNode(o) {
   if (o.side_roads) kids.append(sideRoadsNode(o));
   const nums = splitNumbers(o.marks);
   o.marks.forEach((m, i) => {
-    const what = [m.timing, m.surface].filter(Boolean).join(" + ");
+    const what = [m.timing, m.surface, m.look].filter(Boolean).join(" + ");
     const node = el(
       "div",
       { className: "node", title: what },
@@ -2432,8 +2443,11 @@ function drawStageMarks() {
       });
       mk.on("click", () => {
         const current = m.timing && !m.surface ? m.timing : !m.timing && m.surface ? m.surface : null;
-        markMenu(mk.getLatLng(), `${m.name}: change to`, (word) => editMarks((ms) => (ms[i].name = markName(word))), {
+        // a surface change keeps its look while the new surface takes it
+        const withLook = (word) => (m.look && !m.timing && looksOf(word).includes(m.look) ? `${word} ${m.look}` : word);
+        markMenu(mk.getLatLng(), `${m.name}: change to`, (word) => editMarks((ms) => (ms[i].name = markName(withLook(word)))), {
           current,
+          look: !m.timing && m.surface ? { surface: m.surface, value: m.look, pick: (name) => editMarks((ms) => (ms[i].name = markName(name))) } : null,
           onDelete: () => editMarks((ms) => ms.splice(i, 1)),
         });
       });
@@ -2883,7 +2897,7 @@ const QUICK_SURFACES = ["TarmacSmooth", "GravelHard", "GravelFine", "Concrete"];
 
 // the placemark menu: timing badges, the main surfaces, the others in a list; for an existing placemark also
 // "delete". Used to add a placemark (a click on the map) and to change one (a click on it).
-function markMenu(at, title, pick, { current = null, onDelete = null } = {}) {
+function markMenu(at, title, pick, { current = null, look = null, onDelete = null } = {}) {
   const box = el("div", { className: "add-menu" });
   const choose = (word) => {
     map.closePopup();
@@ -2901,6 +2915,8 @@ function markMenu(at, title, pick, { current = null, onDelete = null } = {}) {
   stop.onclick = () => choose("stop");
   row1.append(stop);
   const row2 = el("div", { className: "add-row" });
+  // the surface is the physics; the look (below) only how the stretch is drawn
+  row2.append(el("span", { className: "muted", textContent: "drives:", title: "The surface from here on: grip, sound and the co-driver's call in the game" }));
   for (const s of QUICK_SURFACES) {
     const b = el("button", { className: "badge surface", textContent: abbrev(s), title: s });
     if (current === s) b.classList.add("current");
@@ -2908,14 +2924,29 @@ function markMenu(at, title, pick, { current = null, onDelete = null } = {}) {
     row2.append(b);
   }
   const more = el("select", { title: "other surfaces" }, el("option", { value: "", textContent: "more…" }));
-  for (const s of state.info.surfaces) {
-    if (!QUICK_SURFACES.includes(s.name)) {
-      more.append(el("option", { value: s.name, textContent: s.name, selected: current === s.name }));
-    }
+  // as Terrain's menu: the road's surfaces first, the others (short stretches, not a road's) apart
+  const rest = state.info.surfaces.filter((s) => !QUICK_SURFACES.includes(s.name));
+  const isRoad = (s) => s.looks && s.looks.length;
+  for (const [label, list] of [["Road", rest.filter(isRoad)], ["Other: short stretches, not a road's", rest.filter((s) => !isRoad(s))]]) {
+    if (list.length) more.append(el("optgroup", { label }, ...list.map((s) => el("option", { value: s.name, textContent: s.name, selected: current === s.name }))));
   }
   more.onchange = () => more.value && choose(more.value);
   row2.append(more);
   box.append(el("div", { className: "muted", textContent: title }), row1, row2);
+  // a surface change's look: which of the game's stages its stretch is drawn like (how it drives is its surface's)
+  if (look && looksOf(look.surface).length) {
+    const kind = (state.info.surfaces.find((x) => x.name === look.surface) || {}).category || "";
+    const sel = el("select", { title: "This stretch's look: which of the game's stages its road is drawn like" });
+    sel.append(el("option", { value: "", textContent: "look: Auto", title: `${kind}'s own: ${(state.info.road_auto || {})[kind] || "the builder's"}` }));
+    for (const k of looksOf(look.surface))
+      sel.append(el("option", { value: k, textContent: `look: ${lookText(look.surface, k).split(":")[0]}`, title: lookText(look.surface, k) }));
+    sel.value = look.value || "";
+    sel.onchange = () => {
+      map.closePopup();
+      look.pick([look.surface, sel.value].filter(Boolean).join(" "));
+    };
+    box.append(el("div", { className: "add-row" }, sel));
+  }
   if (onDelete) {
     const del = el("button", { className: "danger", textContent: "Delete" });
     del.onclick = () => {

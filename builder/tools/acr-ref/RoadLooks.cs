@@ -9,6 +9,9 @@ namespace AcrRef;
 /// style other than the stage's (--visuals-style) go to a section of their own, "road:<style>", with that style's
 /// [textured.<style>] road material, UV scales and vertex colour. Without the option, or with one kind, the road is one
 /// section as before.
+/// A Stage IR with a look per stretch (ACRMapGenerator: each surface_segments entry's "style", null for its kind's own)
+/// is drawn by stretch instead: each road triangle takes the style of the stretch it lies along (its centroid projected
+/// on the centreline), a stretch without one its kind's (--visuals-road-styles, or the stage's for the main kind).
 /// Where the surface changes along the road, the two looks are mixed over [textured] road_look_blend_m (default 30 m)
 /// centred on the change, in round patches: the new surface starts as scattered circles (about road_look_patch_m apart,
 /// default 2.5 m) that grow along the zone and merge into it, its last gaps round too, instead of a straight cut. The
@@ -54,7 +57,7 @@ internal static class RoadLooks
                                      IReadOnlyList<string> triCodes)
     {
         var styles = Parse(opt.RoadStyles);
-        if (styles.Count == 0 || !opt.Textured || opt.Dr2On("road") || opt.ConfigPath is null) return [];
+        if (!opt.Textured || opt.Dr2On("road") || opt.ConfigPath is null) return [];
         if (triCodes.Count * 3 != road.Idx.Count)
         {
             Console.WriteLine($"visuals: road looks by surface skipped: {triCodes.Count} surface codes for {road.Idx.Count / 3} road triangles");
@@ -67,7 +70,11 @@ internal static class RoadLooks
             if (s?["code"]?.GetValue<string>() is { } code && s["acr_physical_material"]?.GetValue<string>() is { } mat) pm[code] = mat;
         // the road's stretches along it (gates[].distance scale): where the look changes
         var segs = (stage?["surface_segments"] as JsonArray ?? []).Where(x => x is not null)
-            .Select(x => (from: x!["from"]!.GetValue<double>(), to: x["to"]!.GetValue<double>(), surface: x["surface"]?.GetValue<string>() ?? "")).ToList();
+            .Select(x => (from: x!["from"]!.GetValue<double>(), to: x["to"]!.GetValue<double>(), surface: x["surface"]?.GetValue<string>() ?? "",
+                          style: x["style"]?.GetValue<string>()?.ToLowerInvariant(), hasStyle: x is JsonObject o && o.ContainsKey("style"))).ToList();
+        // a look per stretch: the IR says each stretch's style (fork extension, ACRMapGenerator)
+        bool perStretch = segs.Count > 0 && segs.Any(x => x.hasStyle);
+        if (styles.Count == 0 && !perStretch) return [];
 
         var cfgs = new Dictionary<string, Toml?>();
         Toml? CfgOf(string style)
@@ -82,21 +89,31 @@ internal static class RoadLooks
             return cfgs[style] = c;
         }
 
-        // a kind's style: its own, unless that is the stage's (or has no config): null = the stage's look
-        string? StyleOfKind(string? kind) =>
-            kind is null || !styles.TryGetValue(kind, out var st) || st == opt.Style || CfgOf(st) is null ? null : st;
+        // a style as drawn: null = the stage's look (the stage's own style, or one with no config)
+        string? Drawn(string? st) => st is null || st == opt.Style || CfgOf(st) is null ? null : st;
+        // a kind's style: its own (--visuals-road-styles), unless that is the stage's
+        string? StyleOfKind(string? kind) => kind is null || !styles.TryGetValue(kind, out var st) ? null : Drawn(st);
+        // a stretch's style: its own when the IR gives one, else its kind's
+        string? StyleOfSeg(int i) => perStretch && segs[i].style is { } own ? Drawn(own) : StyleOfKind(KindOf(segs[i].surface));
 
-        // each triangle's style: its kind's
+        // each triangle's style: its stretch's (the stretch it lies along), or its kind's
+        var along = perStretch ? AlongCentre(ir, pl, road, triCodes.Count) : null;
+        int SegAt(double a)
+        {
+            for (int i = 0; i < segs.Count; i++) if (a < segs[i].to) return i;
+            return segs.Count - 1;
+        }
         var styleOf = new string?[triCodes.Count];
         var codesOf = new Dictionary<string, SortedSet<string>>();
         for (int t = 0; t < triCodes.Count; t++)
         {
-            if (StyleOfKind(KindOf(pm.GetValueOrDefault(triCodes[t]))) is not { } st) continue;
+            var st = along is not null && !double.IsNaN(along[t]) ? StyleOfSeg(SegAt(along[t])) : StyleOfKind(KindOf(pm.GetValueOrDefault(triCodes[t])));
+            if (st is null) continue;
             styleOf[t] = st;
             (codesOf.TryGetValue(st, out var set) ? set : codesOf[st] = new SortedSet<string>()).Add(triCodes[t]);
         }
         if (codesOf.Count == 0) return [];
-        var mix = Zones(ir, pl, cfg, road, segs.Select(x => (x.from, x.to, StyleOfKind(KindOf(x.surface)))).ToList(), styleOf.Length);
+        var mix = Zones(ir, pl, cfg, road, segs.Select((x, i) => (x.from, x.to, StyleOfSeg(i))).ToList(), styleOf.Length);
         var segOf = mix.SegOf;
 
         var src = road;
@@ -180,13 +197,39 @@ internal static class RoadLooks
         }
         road = main;
         var outList = parts.Select(kv => new Styled(kv.Key, cfgs[kv.Key]!, kv.Value, string.Join(", ", codesOf[kv.Key]))).ToList();
-        Console.WriteLine($"visuals: road looks by surface: {opt.Style ?? "[textured]"} {main.Idx.Count / 3} triangles; " +
+        Console.WriteLine($"visuals: road looks by {(perStretch ? "stretch" : "surface")}: {opt.Style ?? "[textured]"} {main.Idx.Count / 3} triangles; " +
                           string.Join("; ", outList.Select(x => $"{x.Style} {x.Section.Idx.Count / 3} triangles (codes {x.Codes})")) +
                           $"; where the surface changes {segOf.Count(x => x >= 0)} triangles cut into {pieces} pieces ({cut} cut along a round patch's edge), {other} of them in the other look");
         return outList;
     }
 
     static ProcMesh.Section New(ProcMesh.Section like) => new() { Color = like.Color, Collision = like.Collision };
+
+    /// Per road triangle: how far along the road it lies (m, the gates[].distance scale), its centroid projected on
+    /// the nearest centreline segment; NaN when the IR has no centreline to project on.
+    static double[] AlongCentre(StageBuild.Ir ir, StageBuild.Placement pl, ProcMesh.Section road, int triangles)
+    {
+        var outp = Enumerable.Repeat(double.NaN, triangles).ToArray();
+        if (ir.Gates.Count != ir.Centre.Count || ir.Centre.Count < 2) return outp;
+        var cl = ir.Centre.Select(pl.ToUe).Select(q => new Vector2((float)q.X, (float)q.Y)).ToArray();
+        var gd = ir.Gates.Select(g => g.distance).ToArray();
+        for (int t = 0; t < triangles; t++)
+        {
+            var g = (road.Pos[(int)road.Idx[t * 3]] + road.Pos[(int)road.Idx[t * 3 + 1]] + road.Pos[(int)road.Idx[t * 3 + 2]]) / 3;
+            var v = new Vector2(g.X, g.Y);
+            double best = double.MaxValue;
+            for (int k = 0; k < cl.Length - 1; k++)
+            {
+                var seg = cl[k + 1] - cl[k]; float len = seg.Length();
+                if (len < 1e-3f) continue;
+                var dir = seg / len;
+                double f = Math.Clamp(Vector2.Dot(v - cl[k], dir), 0, len);
+                double d = (v - (cl[k] + dir * (float)f)).LengthSquared();
+                if (d < best) { best = d; outp[t] = gd[k] + (gd[k + 1] - gd[k]) * f / len; }
+            }
+        }
+        return outp;
+    }
 
     /// A vertex of a piece: position, normal, UV0, tangent (normal and tangent normalised when written).
     readonly record struct V(Vector3 P, Vector3 N, Vector2 Uv, Vector3 T)

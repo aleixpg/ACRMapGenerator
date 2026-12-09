@@ -204,7 +204,6 @@ terrain.render = function (fit = false) {
   const look = terrain.look;
   $("terrain-controls").hidden = false;
   terrain.renderSurfaces();
-  terrain.renderRoad(look);
   for (const b of document.querySelectorAll("#terrain-kinds input, #terrain-paint input")) b.checked = !!look[b.dataset.kind];
   terrain.renderAdvanced(look);
   const built = v && v.built;
@@ -228,30 +227,6 @@ terrain.render = function (fit = false) {
   }
 };
 
-// --- the road's look: one per surface kind the stage's stretches have (longest first), each one of the game's own
-// stages' for that kind ([install] road_look, the same values as 6 · Install's Road look) ---
-terrain.renderRoad = function (look) {
-  const kinds = terrain.kinds();
-  const shownKinds = kinds.length ? kinds.map((k) => k.kind) : look.surfaces && look.surfaces.length ? look.surfaces : ["Tarmac", "Gravel", "Snow"];
-  const mine = look.road_look || {};
-  const rows = shownKinds.map((kind) => {
-    const sel = el("select", {
-      title: `The ${kind.toLowerCase()} road's look in the game, one of the game's own ${kind.toLowerCase()} stages' (also 6 · Install's Road look). The builder's default: ${terrain.roadAuto[kind] || "its own"}`,
-    });
-    sel.append(el("option", { value: "auto", textContent: "the builder's default" }));
-    for (const [value, by] of Object.entries(terrain.roadLooks)) if (by[kind]) sel.append(el("option", { value, textContent: by[kind][1] }));
-    sel.value = mine[kind] || "auto";
-    sel.onchange = () => terrainSetLook({ road_look: { [kind]: sel.value } });
-    const k = kinds.find((x) => x.kind === kind);
-    const share = k && kinds.length > 1 ? ` (${Math.round((100 * k.km) / kinds.reduce((a, x) => a + x.km, 0))} %)` : "";
-    return el("label", { className: "field" }, `${kind}${share}`, sel);
-  });
-  const note = [];
-  if (kinds.length > 1)
-    note.push(el("p", { className: "muted small", textContent: "Each stretch is drawn with its surface's look, and drives on its own surface." }));
-  $("terrain-roads").replaceChildren(...rows, ...note);
-};
-
 // --- the road's surfaces: the stretches of the route's surface placemarks (preview().surfaces) ---
 terrain.categoryOf = (name) => {
   const s = state.info && state.info.surfaces.find((x) => x.name === name);
@@ -261,7 +236,10 @@ terrain.categoryOf = (name) => {
 terrain.stretches = function () {
   const p = terrain.preview;
   if (!p) return [];
-  const cuts = [{ km: 0, surface: p.surfaces.start }, ...p.surfaces.changes.map((c) => ({ km: c.km, surface: c.surface }))];
+  const cuts = [
+    { km: 0, surface: p.surfaces.start, look: p.surfaces.start_look || null },
+    ...p.surfaces.changes.map((c) => ({ km: c.km, surface: c.surface, look: c.look || null })),
+  ];
   return cuts.map((c, i) => ({ ...c, to_km: i + 1 < cuts.length ? cuts[i + 1].km : p.route_km }));
 };
 // the surface kinds of the stretches, longest first: [{kind, km}]
@@ -276,15 +254,41 @@ terrain.kinds = function () {
     .sort((a, b) => b.km - a.km);
 };
 terrain.surfacePick = function (value) {
-  const sel = el("select", { title: "This stretch's surface (its grip and sound in the game)" });
-  for (const cat of ["Tarmac", "Gravel", "Snow"]) {
-    const group = el("optgroup", { label: cat });
-    for (const s of (state.info && state.info.surfaces) || []) if (s.category === cat) group.append(el("option", { value: s.name, textContent: s.name }));
-    sel.append(group);
-  }
+  const sel = el("select", { title: "Drives as: this stretch's surface, the physics (its grip, sound and co-driver call in the game)" });
+  // the road's surfaces first (the stock stages' roads, which take a look); the others apart: kerbs, rock, grass, deep
+  // snow, ice, for short stretches, untested or not for a road (docs/stage-format.md)
+  const all = (state.info && state.info.surfaces) || [];
+  const road = all.filter((s) => s.looks && s.looks.length);
+  const other = all.filter((s) => !(s.looks && s.looks.length));
+  const group = (label, list) => el("optgroup", { label }, ...list.map((s) => el("option", { value: s.name, textContent: s.name, title: s.category })));
+  sel.append(group("Road", road), group("Other: short stretches, not a road's", other));
   sel.value = value;
   return sel;
 };
+// a stretch's look: one of the game's stages of its surface's kind (core/surfaces.py looks_for), or its kind's own;
+// none for a surface that is not a road's (Concrete, Rock, ...)
+terrain.lookPick = function (surface, value) {
+  const info = state.info || {};
+  const s = (info.surfaces || []).find((x) => x.name === surface);
+  const looks = (s && s.looks) || [];
+  const kind = s ? s.category : "";
+  const own = (info.road_auto || {})[kind];
+  const sel = el("select", {
+    title: looks.length
+      ? `This stretch's look: which of the game's stages its road is drawn like (how it drives is its surface's). The ${kind.toLowerCase()}'s own: ${own || "the builder's"}`
+      : `${surface} is not a road's surface: drawn like the road around it`,
+  });
+  // the option shows the look's name ("Alsace dark"), its title and the menu's the whole text
+  const text = (k) => info.road_looks[k][kind][1];
+  sel.append(el("option", { value: "", textContent: looks.length ? "Auto" : "—", title: own ? `${kind}'s own: ${own}` : "" }));
+  for (const k of looks) sel.append(el("option", { value: k, textContent: text(k).split(":")[0], title: text(k) }));
+  sel.value = looks.includes(value) ? value : "";
+  sel.disabled = !looks.length;
+  if (looks.length) sel.title = `${sel.value ? text(sel.value) : `Auto: the ${kind.toLowerCase()}'s own, ${own || "the builder's"}`}
+${sel.title}`;
+  return sel;
+};
+terrain.stretchName = (s) => [s.surface, s.look].filter(Boolean).join(" ");
 terrain.renderSurfaces = function () {
   const p = terrain.preview;
   const list = $("terrain-surf-list");
@@ -302,15 +306,35 @@ terrain.renderSurfaces = function () {
   };
   $("terrain-surf-source").textContent = p.errors.length ? p.errors.map((e) => e.text).join(" · ") : from[p.surfaces.source] || p.surfaces.source;
   const st = terrain.stretches();
+  // the columns' heads: the surface is the physics (how the stretch drives), the look only how it is drawn
+  // the × column's place, kept where there is no ×, so every row's menus are as wide
+  const gap = () => el("button", { className: "icon", textContent: "×", disabled: true, style: "visibility:hidden" });
+  const head = el(
+    "li",
+    { className: "head" },
+    el("span", { className: "swatch", style: "visibility:hidden" }),
+    el("span", { className: "km", textContent: "0.00–0.00 km", style: "visibility:hidden" }),
+    el("span", { className: "col", textContent: "Drives as (physics)", title: "The surface: grip, sound and the co-driver's call in the game" }),
+    el("span", { className: "col", textContent: "Looks like", title: "Which of the game's stages the road is drawn like; it does not change how it drives" }),
+    gap(),
+  );
   list.replaceChildren(
+    head,
     ...st.map((s, i) => {
       const pick = terrain.surfacePick(s.surface);
       pick.onclick = (e) => e.stopPropagation();
-      pick.onchange = () => terrain.setStretches(st.map((x, j) => (j === i ? { ...x, surface: pick.value } : x)), `${km(s.km)}: ${pick.value}`);
+      const lookOf = (surface) => (terrain.lookPick(surface, s.look).value || null); // kept when the new surface takes it
+      pick.onchange = () =>
+        terrain.setStretches(st.map((x, j) => (j === i ? { ...x, surface: pick.value, look: lookOf(pick.value) } : x)), `${km(s.km)}: ${pick.value}`);
+      const lookSel = terrain.lookPick(s.surface, s.look);
+      lookSel.onclick = (e) => e.stopPropagation();
+      lookSel.onchange = () =>
+        terrain.setStretches(st.map((x, j) => (j === i ? { ...x, look: lookSel.value || null } : x)), `${km(s.km)}: ${lookSel.value || "its kind's own look"}`);
       const items = [
         el("span", { className: "swatch", style: `background:${surfaceColor(s.surface)}` }),
         el("span", { className: "km", textContent: `${s.km.toFixed(2)}–${s.to_km.toFixed(2)} km` }),
         pick,
+        lookSel,
       ];
       if (i) {
         const del = el("button", { className: "icon", textContent: "×", title: "Remove this change: the stretch before goes on" });
@@ -319,8 +343,15 @@ terrain.renderSurfaces = function () {
           terrain.setStretches(st.filter((_, j) => j !== i), `the change at ${km(s.km)} removed`);
         };
         items.push(del);
+      } else {
+        // the first stretch is the surface at the line start ([route] surface, look), not a change: it cannot go, only
+        // change (a disabled button shows no title, so the span carries it)
+        const first = gap();
+        first.style.visibility = "";
+        const why = "The road's first stretch: its surface and look at the line start, not a change. It cannot be removed; pick another surface or look instead";
+        items.push(el("span", { title: why, onclick: (e) => e.stopPropagation() }, first));
       }
-      const li = el("li", { title: `${s.surface}, ${Math.round((s.to_km - s.km) * 1000)} m: click to see it on the map` }, ...items);
+      const li = el("li", { title: `${terrain.stretchName(s)}, ${Math.round((s.to_km - s.km) * 1000)} m: click to see it on the map` }, ...items);
       li.onclick = () => {
         const pts = terrain.routeBetween(s.km, s.to_km);
         if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.15));
@@ -392,7 +423,10 @@ terrain.setStretches = async function (stretches, what) {
   const o = state.stage;
   const p = terrain.preview;
   if (!o || !p) return;
-  const st = [...stretches].sort((a, b) => a.km - b.km).filter((s, i, a) => !i || s.surface !== a[i - 1].surface); // no change to the same surface
+  // no change to the same surface and look
+  const st = [...stretches]
+    .sort((a, b) => a.km - b.km)
+    .filter((s, i, a) => !i || terrain.stretchName(s) !== terrain.stretchName(a[i - 1]));
   const before = o.marks.map((m) => ({ name: m.name, lat: m.lat, lon: m.lon }));
   const ms = [];
   for (const m of o.marks) {
@@ -401,7 +435,7 @@ terrain.setStretches = async function (stretches, what) {
   }
   st.forEach((s, i) => {
     const [lon, lat] = i ? terrain.pointAtKm(s.km) : p.route[0];
-    ms.push({ name: markName(s.surface), lon: +lon.toFixed(7), lat: +lat.toFixed(7) });
+    ms.push({ name: markName(terrain.stretchName(s)), lon: +lon.toFixed(7), lat: +lat.toFixed(7) });
   });
   await terrain.commitMarks(o, ms, before, what);
 };
@@ -466,7 +500,7 @@ terrain.drawSurfaces = function () {
   const st = terrain.stretches();
   for (const s of st) {
     L.polyline(terrain.routeBetween(s.km, s.to_km), { color: surfaceColor(s.surface), weight: 9, opacity: 0.55 })
-      .bindTooltip(`${s.surface} · ${km(s.km)} – ${km(s.to_km)} (${Math.round((s.to_km - s.km) * 1000)} m)`, { sticky: true })
+      .bindTooltip(`${terrain.stretchName(s)} · ${km(s.km)} – ${km(s.to_km)} (${Math.round((s.to_km - s.km) * 1000)} m)`, { sticky: true })
       .addTo(terrain.layer);
   }
   st.forEach((s, i) => {
@@ -474,7 +508,7 @@ terrain.drawSurfaces = function () {
     const mk = L.marker(ll(terrain.pointAtKm(s.km)), {
       draggable: true,
       icon: L.divIcon({ className: "surface-cut", html: `<span style="background:${surfaceColor(s.surface)}"></span>`, iconSize: [14, 14] }),
-      title: `${st[i - 1].surface} → ${s.surface} at ${km(s.km)}: drag along the road to move it, right-click to remove it`,
+      title: `${terrain.stretchName(st[i - 1])} → ${terrain.stretchName(s)} at ${km(s.km)}: drag along the road to move it, right-click to remove it`,
       zIndexOffset: 500,
     }).addTo(terrain.layer);
     mk.on("dragend", () => {

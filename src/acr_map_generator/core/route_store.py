@@ -290,7 +290,7 @@ def project_stages(tf: TraceFile, edits: list, location_id: str) -> list[tuple[s
             words = m.name.split()
             if len(words) > 1 and words[0].casefold() in (entry.code.casefold(), code.casefold()):
                 words = words[1:]  # the stage code is the folder's
-            plain.append(Mark(" ".join(words), m.lon, m.lat, m.timing, m.surface))
+            plain.append(Mark(" ".join(words), m.lon, m.lat, m.timing, m.surface, m.look))
         side = ed.side_roads if ed and ed.side_roads is not None else None
         zones = ed.side_zones if ed and ed.side_roads is not None else None
         if side is None and tr.side_roads is not None:

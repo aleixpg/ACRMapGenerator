@@ -102,6 +102,7 @@ surface = "TarmacSmooth"           # import: 'TarmacSmooth' at the line start
 
 [[route.surfaces]]                 # import: 'GravelHard', 'TarmacSmooth' along the line
 surface = "GravelHard"
+# look = "wales"                   # import: 'GravelHard wales'; none: the kind's own road look
 lat = 44.8690471
 lon = 3.1034585
 
@@ -209,7 +210,8 @@ They are published with the stage file: leave the email out if it should not be.
 | `roads` | OSM `ref`s the line follows (for reference: the line is the road) |
 | `length_km` | optional published timed length (start to finish); the route step prints the difference |
 | `surface` | surface at the line start, one of the surfaces below, e.g. `TarmacSmooth`, `GravelHard`, `GravelFine` |
-| `[[route.surfaces]]` | `surface`, `lat`, `lon`, `note`: the surface **from this point on**, until the next change |
+| `look` | optional: the road's look in the game at the line start (see Road looks below); none: its kind's own |
+| `[[route.surfaces]]` | `surface`, `look` (optional), `lat`, `lon`, `note`: the surface and look **from this point on**, until the next change |
 
 The line (in the route file) runs from the **line start**, where the road begins in the game, to the **line end**.
 The road before the start line is the run-up, and the road after the stop is what is left of the road. The build
@@ -233,10 +235,27 @@ wiki page [Surfaces](https://github.com/icq4ever/ACRMapGenerator/wiki/Surfaces).
 | `Grass`, `GrassGreece`, `GrassWales`, `GrassFinland`, `Sand` | Gravel | `OnGravel` | off the road (verges, fields); `Sand` nowhere | no: marked "not a valid track" in the game |
 
 For a gravel road choose by the stock stage it is like: Welsh forest roads → `GravelHard`, Greek roads → `GravelFine`.
-`GravelHard` has a little more grip (0.77 dry against 0.74) and is firmer; `GravelFine` rolls heavier. The look follows:
-a gravel stage that is mostly `GravelFine` is drawn with the Greek stages' gravel road (Loutraki), else with Hafren's. The settings
+`GravelHard` has a little more grip (0.77 dry against 0.74) and is firmer; `GravelFine` rolls heavier. The settings
 of every surface, as read from the game: wiki page
 [Surfaces](https://github.com/icq4ever/ACRMapGenerator/wiki/Surfaces#material-settings).
+
+#### Road looks
+
+How a stretch is drawn is separate from how it drives: each stretch of `TarmacSmooth`, `GravelHard`, `GravelFine` or
+`SnowSweden` can take a `look`, the road of one of the game's own stages for its surface's kind (the table is
+`ROAD_LOOKS` in `core/surfaces.py`). In the route file it is a word after the surface (`GravelHard wales`); in the app,
+Terrain's surface stretches and Route's surface placemarks have a look menu beside the surface's.
+
+| Kind | `look` |
+|---|---|
+| Tarmac | `montecarlo`, `alsace`, `alsace_dark`, `greece` (Elatia's asphalt) |
+| Gravel | `wales` (Hafren's), `greece` (Loutraki's), `elatia` |
+| Snow | `vargasen` |
+
+A stretch without a look takes its kind's own (the builder's): Monte Carlo's asphalt; Loutraki's gravel for a stage
+that is mostly `GravelFine`, else Hafren's. Other surfaces (concrete, cobblestones, rock, grass, deep snow, ice) take
+no look. The Stage IR carries each stretch's look and the builder's style for it (`surface_segments`), and the builder
+draws each road triangle in its stretch's style.
 
 ### `[timing]`
 
@@ -482,7 +501,7 @@ build).
 | `[[links]]` | `title`, `url`: reference pages about the real stage, carried into the exports, never fetched |
 | `[export.package]` | optional, off unless present: the stage package for the Blender viewer. `id`, `road_width` (fallback) |
 | `[export.stage_ir]` | `id`, `surfaces` (mesh material → surface code overrides), `[[variants]]` (`full`, sections, `fit_host`) |
-| `[install]` | optional, written by the app (2 · Terrain's Road look or 6 · Install's Road look, the same values): `road_look`, the road's look in the game per surface kind, one of the game's own stages' for that kind, e.g. `road_look = { Tarmac = "alsace_dark", Gravel = "wales" }`: `Tarmac` `montecarlo`, `alsace`, `alsace_dark`, `greece` (Elatia's asphalt); `Gravel` `wales` (Hafren's), `greece` (Loutraki's), `elatia`; `Snow` `vargasen`. A kind left out keeps the builder's: Monte Carlo's asphalt; Loutraki's gravel for a stage that is mostly `GravelFine`, else Hafren's. One look (`road_look = "greece"`, as written before) is that look for every kind it has. Each stretch of the road is drawn with its surface kind's look |
+| `[install]` | no longer written. An older file's `road_look` (one look per surface kind, `{ Tarmac = "alsace_dark", Gravel = "wales" }`, or one look `"greece"`, which meant gravel only) is moved into the stretches' `look` on load ([Road looks](#road-looks)): each stretch without one takes its kind's |
 
 ## Placement and checks
 

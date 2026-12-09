@@ -80,6 +80,14 @@ styles are ignored. Files over 64 MB are refused.
   Surface placemarks are optional: without any, the surfaces come from OSM (tarmac and gravel, see step 6 below).
   Mark them where OSM is wrong or where you want the other gravel.
 
+  A surface word can be followed by a **look**: the road's look in the game from here on, one of the game's own
+  stages' for that surface's kind (`GravelHard wales`, `TarmacSmooth alsace_dark`, `GravelFine elatia`). Tarmac:
+  `montecarlo`, `alsace`, `alsace_dark`, `greece`; gravel: `wales`, `greece`, `elatia`; snow: `vargasen`. The look
+  is only how the road is drawn: it drives as its surface. Without a look the stretch takes its kind's own (the
+  builder's: Monte Carlo's asphalt; Hafren's gravel, or Loutraki's for a stage that is mostly `GravelFine`). Only
+  `TarmacSmooth`, `GravelHard`, `GravelFine` and `SnowSweden` take a look. A placemark that repeats both the
+  surface and the look before it is left out.
+
   A timing word and a surface word can share a name (`SS1 start GravelHard`). Other placemarks are listed as
   "not used" and ignored, so notes on the map are fine.
 - **Sub-folders of a stage folder (KML):** `route` holds the stage's line and placemarks, as if they were in the

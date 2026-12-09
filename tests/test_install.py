@@ -428,7 +428,9 @@ def test_the_road_look_by_surface_or_chosen(tmp_path):
     assert install.road_style(hard) is None  # by the menu surface: Hafren's
     assert install.road_style(fine, "wales") == "gravel_hard"
     assert install.road_style(hard, "greece") == "gravel_fine"
-    assert install.road_style(tarmac, "greece") == "tarmac_greece"  # Elatia's asphalt: the look of its surface
+    # one look as written before the looks per kind meant the gravel's: "greece" is Loutraki's gravel only (#100)
+    assert install.road_style(tarmac, "greece") is None
+    assert install.road_style(tarmac, {"Tarmac": "greece"}) == "tarmac_greece"  # Elatia's asphalt, asked by kind
     assert install.road_style(tarmac, "wales") is None  # no Welsh asphalt: the builder's own
     assert install.road_style(hard, "montecarlo") is None
     # a look per kind: the one of the stage's surface (the longest) is built
@@ -530,3 +532,21 @@ def test_the_work_folder_is_not_in_the_apps_folder(tmp_path, monkeypatch):
         reqs = {r["key"]: r for r in install.requirements()}
         assert not reqs["work"]["ok"] and "retoc" not in reqs  # nothing else is looked for in it
     assert install.work_problem(tmp_path / "work", None) is None
+
+
+def test_the_road_look_from_the_stretches(tmp_path):
+    """A Stage IR with a look per stretch (its segments' style): the main style is the one most of its surface is drawn
+    with; the stage file's road_look is not read; the other kinds' own looks only for stretches without one."""
+    ir = tmp_path / "mixed"
+    ir.mkdir()
+    segs = [
+        {"surface": "GravelHard", "from": 0, "to": 3000, "look": "elatia", "style": "gravel_elatia"},
+        {"surface": "GravelHard", "from": 3000, "to": 4000, "look": None, "style": None},
+        {"surface": "TarmacSmooth", "from": 4000, "to": 5000, "look": "alsace", "style": "tarmac_alsace"},
+    ]
+    (ir / "stage.json").write_text(
+        json.dumps({"name": "SS1", "location": {"surface": "Gravel"}, "surface_segments": segs}), encoding="utf-8"
+    )
+    assert install.road_style(ir) == "gravel_elatia"
+    assert install.road_style(ir, {"Gravel": "wales"}) == "gravel_elatia"  # the stretches decide
+    assert install.road_styles(ir, {"Tarmac": "montecarlo"}) == "Tarmac=tarmac"  # the kind's own, for none set

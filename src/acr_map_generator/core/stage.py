@@ -41,7 +41,15 @@ from pyproj import Transformer
 
 from . import paths
 from .area import Area
-from .surfaces import SURFACE_NAMES, SURFACES
+from .surfaces import (  # noqa: F401  ROAD_AUTO: re-exported (the app reads it from here)
+    CATEGORIES,
+    LOOK_SURFACES,
+    ROAD_AUTO,
+    ROAD_LOOKS,
+    SURFACE_NAMES,
+    SURFACES,
+    looks_for,
+)
 
 PROJECTS_DIR = paths.projects_dir()  # where projects are made (core/paths.py); remembered ones may be elsewhere
 TEMPLATE = paths.INSTALL_DIR / "locations" / "_template.toml"
@@ -72,10 +80,26 @@ class Point(_Strict):
     note: str = ""
 
 
+def _check_look(surface: str, look: str | None) -> None:
+    """A stretch's look must be one its surface takes (core/surfaces.py looks_for)."""
+    if look is not None and look not in looks_for(surface):
+        mine = looks_for(surface)
+        raise ValueError(
+            f"look {look!r} for {surface}: "
+            + (f"one of {', '.join(mine)}" if mine else "it takes none (not a road surface)")
+        )
+
+
 class SurfaceChange(Point):
-    """The road surface from this point on, until the next change."""
+    """The road surface from this point on, until the next change, and how it looks (None: its kind's own)."""
 
     surface: Surface
+    look: str | None = None  # core/surfaces.py ROAD_LOOKS, one of its surface's kind
+
+    @model_validator(mode="after")
+    def _look_fits(self) -> SurfaceChange:
+        _check_look(self.surface, self.look)
+        return self
 
 
 class Link(_Strict):
@@ -126,9 +150,15 @@ class RouteConfig(_Strict):
     roads: list[str] = []  # road refs the route follows (OSM `ref`), preferred by the router
     length_km: float | None = Field(default=None, gt=0)  # published timed length (start to finish), checked
     surface: Surface  # surface at the line start
+    look: str | None = None  # its look (core/surfaces.py ROAD_LOOKS), None: its kind's own
     surfaces: list[SurfaceChange] = []  # surface changes along the route, "from here on"
     # road edges from the aerial imagery where it shows (off: the terrain's only, where the imagery does not help)
     edges_from_imagery: bool = True
+
+    @model_validator(mode="after")
+    def _look_fits(self) -> RouteConfig:
+        _check_look(self.surface, self.look)
+        return self
 
 
 class Timing(_Strict):
@@ -410,41 +440,23 @@ class ExportConfig(_Strict):
     stage_ir: StageIrConfig | None = None
 
 
-# The road's looks: the game stage whose road a stage is drawn with, per surface kind (the ACR menu category: Tarmac,
-# Gravel, Snow): the builder's style ([textured.<style>] in builder/config/visuals.toml, the spec's VisualStyle) and what
-# it looks like. A stage keeps one look per kind its road has ([install] road_look); "auto" keeps the builder's own
-# (ROAD_AUTO).
-ROAD_LOOKS: dict[str, dict[str, tuple[str, str]]] = {
-    "montecarlo": {"Tarmac": ("tarmac_montecarlo", "Monte Carlo: grey, worn, cracks and tyre marks")},
-    "alsace": {"Tarmac": ("tarmac_alsace", "Alsace: light grey, smooth")},
-    "alsace_dark": {"Tarmac": ("tarmac_alsace_dark", "Alsace dark: newer, cracks and tyre marks")},
-    "greece": {
-        "Tarmac": ("tarmac_greece", "Greece (Elatia): warm grey, rough, patches"),
-        "Gravel": ("gravel_fine", "Greece (Loutraki): light, loose gravel"),
-    },
-    "wales": {"Gravel": ("gravel_hard", "Wales (Hafren): dark, wet gravel")},
-    "elatia": {"Gravel": ("gravel_elatia", "Elatia: light, dry gravel")},
-    "vargasen": {"Snow": ("snow_vargasen", "Sweden (Vargåsen): packed snow and ice")},
-}
-ROAD_AUTO = {  # the builder's own road per surface ("auto")
-    "Tarmac": "Monte Carlo",
-    "Gravel": "Wales, or Greece (Loutraki) for a stage that is mostly GravelFine",
-    "Snow": "Wales' gravel",
-}
+# The road's looks (core/surfaces.py ROAD_LOOKS): each surface stretch picks one ([route] look, [[route.surfaces]]
+# look); [install] road_look (one per kind, for the whole stage) is only read, as the default of stretches without one.
 RoadLook = Literal["auto", "montecarlo", "alsace", "alsace_dark", "greece", "wales", "elatia", "vargasen"]
-CATEGORIES: tuple[str, ...] = ("Tarmac", "Gravel", "Snow")
 
 
 def road_looks_of(value) -> dict[str, str]:
     """[install] road_look as {kind: look}, kinds in CATEGORIES order, "auto" left out. A table {Tarmac = "alsace",
-    ...} as it is; one look (a string, as written before) for every kind it has ("greece": Tarmac and Gravel). A look
-    that is not one of that kind's (ROAD_LOOKS) is an error."""
+    ...} as it is; one look (a string, as written before the looks per kind, when one meant the gravel's) for its
+    gravel only when it has one ("greece": Loutraki's gravel, not Elatia's asphalt too), else for every kind it has. A
+    look that is not one of that kind's (ROAD_LOOKS) is an error."""
     if value is None or value == "auto":
         return {}
     if isinstance(value, str):
         if value not in ROAD_LOOKS:
             raise ValueError(f"road_look {value!r}: auto or one of {', '.join(ROAD_LOOKS)}")
-        return {c: value for c in CATEGORIES if c in ROAD_LOOKS[value]}
+        kinds = ["Gravel"] if "Gravel" in ROAD_LOOKS[value] else list(ROAD_LOOKS[value])
+        return {c: value for c in CATEGORIES if c in kinds}
     if not isinstance(value, dict):
         raise ValueError(f'road_look: a look per surface kind, e.g. {{ Tarmac = "alsace" }}, not {value!r}')
     out = {}
@@ -495,6 +507,18 @@ class StageConfig(_Strict):
     install: InstallConfig = InstallConfig()  # how 6 · Install builds the mod (the road's look)
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @model_validator(mode="after")
+    def _looks_from_road_look(self) -> StageConfig:
+        """A stage file from before the looks per stretch: [install] road_look (one per kind) gives each stretch of
+        that kind without a look of its own its look; the build then reads the stretches only."""
+        looks = self.install.road_look
+        if not looks:
+            return self
+        for x in [self.route, *self.route.surfaces]:
+            if x.look is None and x.surface in LOOK_SURFACES:
+                x.look = looks.get(CATEGORY[x.surface])
+        return self
 
     @model_validator(mode="after")
     def _ids_unique(self) -> StageConfig:
@@ -564,17 +588,39 @@ class Stage:
             out[s_m >= a] = m.surface
         return out
 
+    def look_at(self, s_m, cl_xy, s_cl):
+        """The look (core/surfaces.py ROAD_LOOKS, None: its kind's own) per distance s_m along a centreline, as
+        surface_at: route.look, then each route.surfaces change's."""
+        import numpy as np
+
+        from .placement import place_points
+
+        s_m = np.asarray(s_m, dtype=np.float64)
+        out = np.full(s_m.shape, self.config.route.look, dtype=object)
+        marks = self.config.route.surfaces
+        at = place_points(self, [(m.lon, m.lat) for m in marks], cl_xy, s_cl, what="route.surfaces")
+        for a, m in sorted(zip(at, marks), key=lambda x: x[0]):
+            out[s_m >= a] = m.look
+        return out
+
     def surface_runs(self, s0: float, s1: float, cl_xy, s_cl, step: float = 1.0) -> list[dict]:
-        """Contiguous runs [{from_m, to_m, surface}] between s0 and s1 (m along the centreline)."""
+        """Contiguous runs [{from_m, to_m, surface, look}] between s0 and s1 (m along the centreline): a change of
+        surface or of look starts a run."""
         import numpy as np
 
         t = np.arange(s0, s1, step)
         lab = self.surface_at(t, cl_xy, s_cl)
+        look = self.look_at(t, cl_xy, s_cl)
         runs, a = [], 0
         for i in range(1, len(t) + 1):
-            if i == len(t) or lab[i] != lab[a]:
+            if i == len(t) or lab[i] != lab[a] or look[i] != look[a]:
                 runs.append(
-                    {"from_m": float(t[a]), "to_m": float(t[i]) if i < len(t) else float(s1), "surface": str(lab[a])}
+                    {
+                        "from_m": float(t[a]),
+                        "to_m": float(t[i]) if i < len(t) else float(s1),
+                        "surface": str(lab[a]),
+                        "look": look[a],
+                    }
                 )
                 a = i
         return runs

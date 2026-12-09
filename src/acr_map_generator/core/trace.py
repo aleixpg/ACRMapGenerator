@@ -21,7 +21,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .surfaces import SURFACE_NAMES
+from .surfaces import ROAD_LOOKS, SURFACE_NAMES, looks_for
 
 FORMATS = {".gpx": "gpx", ".kml": "kml", ".kmz": "kmz", ".geojson": "geojson", ".json": "geojson", ".acrmg": "acrmg"}
 MAX_BYTES = 64 * 1024 * 1024  # larger files (or KMZ members) are refused
@@ -544,6 +544,7 @@ TIMING_WORDS = {
 }
 # surfaces: exactly the stage file's names (ACR's physical materials), case aside; no aliases
 SURFACE_WORDS = {s.casefold(): s for s in SURFACE_NAMES}
+LOOK_WORDS = {k.casefold(): k for k in ROAD_LOOKS}  # a surface stretch's look: "GravelHard wales"
 # names that are not accepted but clearly mean a surface (e.g. from the earlier rules): the import says what to use
 SURFACE_HINTS = {
     "tarmac": "TarmacSmooth",
@@ -577,23 +578,29 @@ class Mark:
     lat: float
     timing: str | None  # start, split, finish, stop
     surface: str | None  # a surface name (core/surfaces.py), e.g. TarmacSmooth, GravelHard, GravelFine
+    look: str | None = None  # a surface change's look (core/surfaces.py ROAD_LOOKS), e.g. wales; None: its kind's own
 
 
-def classify(name: str) -> tuple[str | None, str | None] | None:
-    """(timing, surface) for a placemark name without its stage code, or None if it is not one of ours.
-    Every word must be known: "start", "start GravelHard", "stop control", "TarmacSmooth"."""
+def classify(name: str) -> tuple[str | None, str | None, str | None] | None:
+    """(timing, surface, look) for a placemark name without its stage code, or None if it is not one of ours.
+    Every word must be known: "start", "start GravelHard", "stop control", "TarmacSmooth", "GravelHard wales" (a look
+    only with a surface that takes it: core/surfaces.py looks_for)."""
     words = name.casefold().replace("stop control", "stop").split()
     if not words:
         return None
-    timing = surface = None
+    timing = surface = look = None
     for w in words:
         if w in TIMING_WORDS and timing is None:
             timing = TIMING_WORDS[w]
         elif w in SURFACE_WORDS and surface is None:
             surface = SURFACE_WORDS[w]
+        elif w in LOOK_WORDS and look is None:
+            look = LOOK_WORDS[w]
         else:
             return None
-    return timing, surface
+    if look is not None and (surface is None or look not in looks_for(surface)):
+        return None
+    return timing, surface, look
 
 
 def marks_for(
