@@ -343,7 +343,14 @@ terrain.renderSurfaces = function () {
           terrain.setStretches(st.filter((_, j) => j !== i), `the change at ${km(s.km)} removed`);
         };
         items.push(del);
-      } else items.push(gap());
+      } else {
+        // the first stretch is the surface at the line start ([route] surface, look), not a change: it cannot go, only
+        // change (a disabled button shows no title, so the span carries it)
+        const first = gap();
+        first.style.visibility = "";
+        const why = "The road's first stretch: its surface and look at the line start, not a change. It cannot be removed; pick another surface or look instead";
+        items.push(el("span", { title: why, onclick: (e) => e.stopPropagation() }, first));
+      }
       const li = el("li", { title: `${terrain.stretchName(s)}, ${Math.round((s.to_km - s.km) * 1000)} m: click to see it on the map` }, ...items);
       li.onclick = () => {
         const pts = terrain.routeBetween(s.km, s.to_km);
