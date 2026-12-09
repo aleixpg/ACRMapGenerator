@@ -524,11 +524,14 @@ const Tools = L.Control.extend({
     group("tools-edit", "Edit");
     mk("tool-edit", "editMarks", "E", "Edit the placemarks: drag to move, click the map to add, right-click to delete", () => toggleEdit());
     mk("tool-line", "line", "L", "Edit the line: drag a point to move it, double-click one to round the line through it, drag a faint middle point to add one, right-click to delete", () =>
-      state.stepNo === STEP.build ? togglePins() : toggleLine()
+      state.stepNo === STEP.build ? togglePins() : state.stepNo === STEP.terrain ? terrain.lineEdit() : toggleLine()
     );
     mk("tool-sideadd", "sideAdd", "A", "Add a side road: start on the route or on a side road, then click its points; the last one again (or Enter) finishes", () => sideDraw.toggle());
     mk("tool-zone", "zone", "Z", "Side-road zone: draw a polygon and give the side roads' length in it", () => zone.toggle());
-    mk("tool-edges", "edges", "W", "The road's edges (width): as measured, and drawn by hand where they are wrong", () => edgeEdit.toggle());
+    mk("tool-edges", "edges", "W", "The road's edges (width): as measured, and drawn by hand where they are wrong", () => {
+      if (state.stepNo === STEP.terrain) terrain.cancelAdd(true);
+      edgeEdit.toggle();
+    });
     group("tools-tools", "Tools");
     mk("tool-measure", "measure", "D", "Measure distances: click to add points; near the route they snap to it", () => measure.toggle());
     mk("tool-base", "base", "B", "Background: the map, or the sharpest imagery here (the country's own aerial where there is one, e.g. IGN in France; else satellite)", nextBase);
@@ -639,7 +642,7 @@ document.addEventListener("keydown", (e) => {
     }
     if (state.stepNo === STEP.notes) return notes.undoLast();
     if (isOn(() => edgeEdit.on)) return edgeEdit.undo();
-    if (state.stepNo === STEP.terrain) return terrain.undoLast();
+    if (state.stepNo === STEP.terrain && !state.lineEdit) return terrain.undoLast();
     undoEdit();
     return;
   }
@@ -688,8 +691,17 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (state.stepNo === STEP.terrain) {
-    if (!e.repeat && k === "escape") terrain.cancelAdd();
-    else if (!e.repeat && k === "b") nextBase();
+    // the line (L) and the road's edges (W) are edited here too, beside the roadside they decide
+    if (!e.repeat && k === "escape") {
+      terrain.cancelAdd();
+      if (state.lineEdit) terrain.lineEdit(false);
+      if (isOn(() => edgeEdit.on)) edgeEdit.toggle(false);
+    } else if (!e.repeat && k === "b") nextBase();
+    else if (!e.repeat && k === "l") terrain.lineEdit();
+    else if (!e.repeat && k === "w") {
+      terrain.cancelAdd(true);
+      edgeEdit.toggle();
+    }
     return;
   }
   if (state.stepNo === STEP.build && build.show === "3d") {
@@ -2837,7 +2849,7 @@ function toggleLine(on) {
   map.getContainer().classList.toggle("line-editing", want);
   // the stage's line as it was drawn (by surface) is hidden while it is edited, as in Build: only the line edited shows
   if (want) map.removeLayer(layers.route);
-  else if (routeOn.value) layers.route.addTo(map);
+  else if (routeOn.value && state.stepNo === STEP.route) layers.route.addTo(map); // Terrain draws its own road
   drawOverview(); // and its overview line (drawn until it is matched to the roads)
   updateTools();
   drawLineHandles();
@@ -2944,7 +2956,8 @@ async function commitLine(o, coords) {
     drawLineHandles();
     delete state.matched[o.label];
     drawOverview();
-    await loadPreview(); // matched to the roads again
+    if (state.stepNo === STEP.terrain) state.preview = null; // Terrain reads it again when the editing is done
+    else await loadPreview(); // matched to the roads again
   } catch (e) {
     reportError(e.message);
   }

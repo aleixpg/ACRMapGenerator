@@ -48,14 +48,16 @@ const terrain = {
   sceneryOn: false, // Show on the map ticked (kept from stage to stage)
 };
 
+// of the map's tools, Terrain keeps the line (L) and the road's edges (W): the roadside goes along them
+const TERRAIN_HIDDEN_TOOLS = ["tools-view", "tool-edit", "tool-sideadd", "tool-zone"];
 terrain.enter = function () {
-  for (const id of ["tools-view", "tools-edit"]) {
+  for (const id of TERRAIN_HIDDEN_TOOLS) {
     const b = document.getElementById(id);
     if (b) b.style.display = "none";
   }
   $("route-views").hidden = true;
   state.routeStale = true;
-  const step1 = [layers.route, layers.overview, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, lineLayer, measure.layer];
+  const step1 = [layers.route, layers.overview, layers.marks, layers.osm, layers.drawn, layers.side, ...Object.values(lidarLayers), highlight, measure.layer];
   terrain.saved = step1.filter((g) => map.hasLayer(g));
   terrain.saved.forEach((g) => map.removeLayer(g));
   terrain.layer.addTo(map);
@@ -69,7 +71,9 @@ terrain.enter = function () {
 
 terrain.leave = function () {
   terrain.cancelAdd(true);
-  for (const id of ["tools-view", "tools-edit"]) {
+  if (state.lineEdit) toggleLine(false);
+  if (isOn(() => edgeEdit.on)) edgeEdit.toggle(false);
+  for (const id of TERRAIN_HIDDEN_TOOLS) {
     const b = document.getElementById(id);
     if (b) b.style.display = "";
   }
@@ -82,6 +86,18 @@ terrain.leave = function () {
   $("terrain-views").hidden = true;
   $("terrain-box").hidden = true;
   $("route-views").hidden = false;
+};
+
+// the line edited here (L), as in Route; done, the stage's stretches and roadside are read again along the new line
+terrain.lineEdit = function (on) {
+  terrain.cancelAdd(true);
+  const was = state.lineEdit;
+  toggleLine(on);
+  if (was && !state.lineEdit && state.stage) {
+    state.preview = null; // read again along the line as edited
+    state.routeStale = true;
+    terrain.select(state.stage, true);
+  }
 };
 
 // --- the view under the roadside (the switch over the map): the map, one of Route's LiDAR pictures (the terrain

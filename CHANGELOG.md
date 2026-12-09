@@ -96,6 +96,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Each step's buttons (Fetch, Build, Install) sit at the right of the steps' line instead of a line of their own,
   so the map is taller; the hints that filled that line for Terrain and Pacenotes are in their panels already. Build's
   Draw the line button there goes (the panel's and the map's L do the same).
+- Terrain edits the line (L) and the road's edges (W) too, as Route does, beside the guardrails, ditches and walls
+  that go along them; its map tools show those two. Done with the line, the stage's stretches are read again along it.
 - **The log** is a panel over the status bar, shown with the Log button beside Settings (or Ctrl+`) and as tall as
   dragged from its top edge (both kept); a dot on the button says there are new lines, in orange for a warning or an
   error. It was at the foot of the side panel, which it shared with every step; 6 · Install has no side panel now.
