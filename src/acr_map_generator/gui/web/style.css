@@ -329,7 +329,10 @@ body.resizing-log { cursor: row-resize; user-select: none; }
 .step-card { max-width: 640px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 26px; }
 .step-card h2 { margin-top: 0; }
 .step-card code { font-size: 12px; }
-.step-card.wide { max-width: 860px; width: 100%; }
+/* Install fills the pane: the table gets the width, the prose keeps a readable line */
+.step-card.wide { max-width: none; width: 100%; }
+.step-card.wide p, .step-card.wide .inst-reqs { max-width: 90ch; }
+body.step-install #step-pane { padding: 16px 20px; }
 
 /* Install */
 #inst-error { color: var(--error); margin: 8px 0; white-space: pre-wrap; }
