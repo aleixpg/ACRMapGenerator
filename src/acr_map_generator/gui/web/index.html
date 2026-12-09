@@ -157,13 +157,13 @@
           <label title="The game's boulders instead of a wall where the steep cut is bare rock"><input type="checkbox" data-kind="rockfaces"> Rockfaces</label>
         </div>
         <div class="row tight">
-          <button id="terrain-generate" class="primary" title="Place the kinds ticked by the rules on the LiDAR terrain (guardrails where the ground falls away, on the outside of tight bends and on bridges; parapets above the sea; ditches along cuts; walls at steep cuts, boulders where they are bare rock), into the stage file; they replace the ones placed">Generate</button>
+          <button id="terrain-generate" class="primary" title="Place the kinds ticked by the rules on the LiDAR terrain (guardrails where the ground falls away, on the outside of tight bends and on bridges; parapets above the sea; ditches along cuts; walls at steep cuts, boulders where they are bare rock), into the stage file on Save; they replace the ones placed">Generate</button>
           <button id="terrain-rules" title="Drop the placed ones: the build places them by the rules itself" hidden>Use the rules</button>
         </div>
         <div id="terrain-add" class="row tight" title="Add one: then click where it starts, on its side of the road, and where it ends">
           Add <button data-add="guardrail">Guardrail</button><button data-add="ditch">Ditch</button><button data-add="wall">Wall</button><button data-add="parapet">Parapet</button><button data-add="rockface">Rockface</button>
         </div>
-        <p class="muted small">Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Every change goes into the stage file at once; Build (5) uses them.</p>
+        <p class="muted small">Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Save (Ctrl+S) keeps the changes, with the rest of the project.</p>
         <div id="terrain-ditch" hidden>
           <h4 class="terrain-sub" id="terrain-ditch-title">Ditch</h4>
           <div class="row tight">
@@ -224,7 +224,7 @@
             </div>
           </div>
           <div class="row tight adv-foot">
-            <span class="muted small">Into the stage file at once. The guardrail and rockface rules apply when Generate places them.</span>
+            <span class="muted small">Save (Ctrl+S) keeps them. The guardrail and rockface rules apply when Generate places them.</span>
             <button id="terrain-advanced-defaults" title="Every advanced setting back to its default (taken out of the stage file)">Defaults</button>
           </div>
         </details>
@@ -263,7 +263,7 @@
             <label title="The trees and buildings the last build placed, on the map"><input type="checkbox" id="scenery-show"> Show on the map</label>
             <span id="scenery-stats" class="muted small"></span>
           </div>
-          <p class="muted small">Every change goes into the stage file at once; Build (5) places them.</p>
+          <p class="muted small">Save (Ctrl+S) keeps the changes; Build (5) places them.</p>
         </div>
       </div>
     </section>

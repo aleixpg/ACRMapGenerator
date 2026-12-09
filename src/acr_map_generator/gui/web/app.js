@@ -1468,9 +1468,13 @@ function drawOverview() {
 
 // edits waiting to be saved: a stage's, or the location's
 function anyEdits() {
-  // edits, a route file opened that is not the project yet (Save writes it into the project), pacenotes not saved
+  // edits, a route file opened that is not the project yet (Save writes it into the project), pacenotes and Terrain
+  // choices not saved
   const f = state.file;
-  return state.outlines.some((x) => x.edited) || !!(f && (f.location_edited || !f.saved || (f.pacenotes_unsaved || []).length));
+  return (
+    state.outlines.some((x) => x.edited) ||
+    !!(f && (f.location_edited || !f.saved || (f.pacenotes_unsaved || []).length || (f.terrain_unsaved || []).length))
+  );
 }
 
 // the location panel: the KML document's name and description

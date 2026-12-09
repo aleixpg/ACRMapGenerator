@@ -3,17 +3,18 @@
 // - Surfaces: the stretches of the route's surface placemarks (the same as 1 · Route's): Detect suggests them from OSM,
 //   then each stretch's surface is picked in the list and each change dragged along the road, added or removed on the
 //   map. They are route edits (set_marks): Save keeps them, Build writes them into the stage file.
-// - Road look: one per surface kind the stage has ([install] road_look), the same values as 6 · Install's.
+// - Road look: one per surface stretch, picked with its surface (a word on its placemark: "GravelHard wales").
 // - Beside the road: Generate places them by the rules on the LiDAR terrain (export/roadside.py) and writes where they
-//   go into the stage file ([roadside] runs); on the map they are then moved (drag an end along the road), added (a
-//   kind's Add, then two clicks along the road, on its side) or removed (right-click), each change into the stage file
-//   at once. The build uses them as they are. A ditch clicked (list or map) shows its depth (by the terrain, or its
-//   own) and lining (concrete or gravel), each change into the stage file at once too.
-// - Trees and buildings (LiDAR): [scenery], found in the stage's classified point cloud and placed by the build; the
-//   choices go into the stage file at once (set_scenery), turned on only where the data can place them
-//   (scenery().support); what the last build placed shows on the map when asked (scenery_view).
-// - Advanced settings: the rest of [roadside] and [road_lines] the app shows (core.stage.ADVANCED), into the stage
-//   file at once; Defaults takes them out of it.
+//   go ([roadside] runs); on the map they are then moved (drag an end along the road), added (a kind's Add, then two
+//   clicks along the road, on its side) or removed (right-click). The build uses them as they are. A ditch clicked
+//   (list or map) shows its depth (by the terrain, or its own) and lining (concrete or gravel).
+// - Trees and buildings (LiDAR): [scenery], found in the stage's classified point cloud and placed by the build;
+//   turned on only where the data can place them (scenery().support); what the last build placed shows on the map
+//   when asked (scenery_view).
+// - Advanced settings: the rest of [roadside] and [road_lines] the app shows (core.stage.ADVANCED); Defaults takes
+//   them out.
+// Every change but the surfaces goes into the stage's Terrain draft (<stage>.terrain.~draft.toml, core.stage
+// edit_terrain); the one Save (Ctrl+S), with the rest of the project, puts it into the stage file.
 // Ctrl+Z undoes a surface or roadside edit. Uses app.js's globals (map, state, api, el, ...).
 "use strict";
 
@@ -677,7 +678,16 @@ terrain.draw = function () {
   }
 };
 
-// --- edits: each one written into the stage file at once (set_roadside_runs), the runs before kept for Ctrl+Z ---
+// the stage has Terrain edits not saved yet (its Terrain draft): the one Save (Ctrl+S) puts them into its stage file
+terrain.markUnsaved = function (o) {
+  if (!o || !state.file) return;
+  const ids = new Set(state.file.terrain_unsaved || []);
+  ids.add(o.stage_id);
+  state.file.terrain_unsaved = [...ids];
+  updateSave();
+};
+
+// --- edits: each one into the stage's Terrain draft (set_roadside_runs), the runs before kept for Ctrl+Z ---
 terrain.runs = () =>
   (terrain.view.runs || []).map((r) => ({
     kind: r.kind,
@@ -691,11 +701,12 @@ terrain.save = async function (runs, what, before = terrain.view && terrain.view
   const o = state.stage;
   try {
     const v = await api("set_roadside_runs", o.label, runs);
+    terrain.markUnsaved(o);
     (terrain.undo[o.label] = terrain.undo[o.label] || []).push({ runs: before });
     if (state.stage !== o) return;
     terrain.view = v;
     terrain.render();
-    setStatus(`${shown(o)}: ${what} · saved in its stage file (Ctrl+Z undoes); Build (5) uses it`);
+    setStatus(`${shown(o)}: ${what} · Save (Ctrl+S) keeps it (Ctrl+Z undoes)`);
   } catch (e) {
     reportError(e.message);
     terrain.draw(); // a dragged end back where it was
@@ -720,8 +731,9 @@ terrain.undoLast = async function () {
   if (last.marks) return terrain.commitMarks(o, last.marks, null, "surfaces undone");
   try {
     terrain.view = await api("set_roadside_runs", o.label, last.runs);
+    terrain.markUnsaved(o);
     terrain.render();
-    setStatus(`${shown(o)}: undone · saved in its stage file`);
+    setStatus(`${shown(o)}: undone · Save (Ctrl+S) keeps it`);
   } catch (e) {
     stack.push(last);
     reportError(e.message);
@@ -735,12 +747,13 @@ terrain.generate = async function () {
   const before = v && v.runs ? terrain.runs() : null;
   try {
     const nv = await api("roadside_generate", o.label);
+    terrain.markUnsaved(o);
     (terrain.undo[o.label] = terrain.undo[o.label] || []).push({ runs: before });
     if (state.stage !== o) return;
     terrain.view = nv;
     terrain.picked = null;
     terrain.render();
-    setStatus(`${shown(o)}: ${nv.runs.length} placed by the rules · saved in its stage file; Build (5) uses them`);
+    setStatus(`${shown(o)}: ${nv.runs.length} placed by the rules · Save (Ctrl+S) keeps them`);
   } catch (e) {
     reportError(e.message);
   }
@@ -791,7 +804,7 @@ terrain.cancelAdd = function (quiet = false) {
   if (!quiet) setStatus(`${ROADSIDE[a.kind].name}: not added`);
 };
 
-// --- the panel's controls: the road material and the kinds into the stage file at once (set_look) ---
+// --- the panel's controls: the kinds, painted lines and advanced settings into the Terrain draft (set_look) ---
 // one change at a time, in the order made: two quick ticks each get the other's answer
 let terrainLookQueue = Promise.resolve();
 function terrainSetLook(change) {
@@ -803,10 +816,11 @@ async function terrainSendLook(change) {
   if (!o) return;
   try {
     const res = await api("set_look", o.label, change);
+    if (res.stage.file) terrain.markUnsaved(o);
     terrain.look = res.stage;
     if (terrain.view && terrain.view.built) terrain.view = await api("roadside_view", o.label);
     terrain.render();
-    setStatus(res.stage.file ? `${shown(o)}: saved in its stage file; Build (5) uses it` : `${shown(o)}: kept until the stage is fetched`);
+    setStatus(res.stage.file ? `${shown(o)}: Save (Ctrl+S) keeps it` : `${shown(o)}: kept until the stage is fetched`);
   } catch (e) {
     reportError(e.message);
     terrain.render(); // the controls back as they are
@@ -1033,10 +1047,11 @@ terrain.sendScenery = async function (change, what) {
   if (!o) return;
   try {
     const s = await api("set_scenery", o.label, change);
+    if (s.file) terrain.markUnsaved(o);
     if (state.stage !== o) return;
     terrain.scenery = s;
     terrain.renderScenery();
-    setStatus(s.file ? `${shown(o)}: ${what} · saved in its stage file; Build (5) uses it` : `${shown(o)}: ${what} · kept until the stage is fetched`);
+    setStatus(s.file ? `${shown(o)}: ${what} · Save (Ctrl+S) keeps it` : `${shown(o)}: ${what} · kept until the stage is fetched`);
   } catch (e) {
     reportError(e.message);
     terrain.renderScenery(); // the controls back as they are

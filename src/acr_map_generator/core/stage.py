@@ -1396,6 +1396,78 @@ def edit_stage_file(path: Path, change) -> None:
         path.write_text(text, encoding="utf-8", newline="\n")
 
 
+# --- the Terrain step's choices not saved yet: a draft beside the stage file, into it on Save ---
+TERRAIN_TABLES = ("roadside", "road_lines", "scenery")  # the stage file's tables the Terrain step edits
+
+
+def terrain_draft_path(stage_id: str) -> Path:
+    """The Terrain step's edits not saved yet (roadside, painted lines, advanced settings, scenery):
+    <stage>.terrain.~draft.toml, the stage file as edited. Save puts its TERRAIN_TABLES into the stage file; the build
+    does not read it."""
+    return _beside(stage_id, ".terrain.~draft.toml")
+
+
+def _tables(text: str, names) -> dict[str, str]:
+    """The text of each table family in `names` that `text` has ("roadside": [roadside] and [[roadside.runs]])."""
+    from ..process.route_import import _blocks
+
+    out: dict[str, str] = {}
+    for name, lines in _blocks(text):
+        fam = next((n for n in names if name == n or (name or "").startswith(n + ".")), None)
+        if fam is not None:
+            out[fam] = out.get(fam, "") + "".join(lines)
+    return {k: v.strip("\n") + "\n\n" for k, v in out.items()}
+
+
+def with_terrain(text: str, draft: str) -> str:
+    """Stage-file text with the draft's TERRAIN_TABLES (one the draft has not: taken out)."""
+    from ..process.route_import import replace_blocks
+
+    new = _tables(draft, TERRAIN_TABLES)
+    gone = {k: "" for k in _tables(text, TERRAIN_TABLES) if k not in new}
+    return replace_blocks(text, new | gone) if new or gone else text
+
+
+def terrain_text(stage_id: str) -> str:
+    """The stage file as the Terrain step shows it: with its draft's tables, when it has one."""
+    text = stage_file_for(stage_id).read_text(encoding="utf-8")
+    draft = terrain_draft_path(stage_id)
+    return with_terrain(text, draft.read_text(encoding="utf-8")) if draft.is_file() else text
+
+
+def edit_terrain(stage_id: str, change) -> None:
+    """A Terrain step's edit, change(text) -> text, into the stage's draft (checked: it must load as a stage file);
+    the stage file stays as it is until Save (save_terrain)."""
+    path = stage_file_for(stage_id)
+    with _EDIT:
+        text = change(terrain_text(stage_id))
+        parse_stage_file(text, path)
+        terrain_draft_path(stage_id).write_text(text, encoding="utf-8", newline="\n")
+
+
+def save_terrain(stage_id: str) -> bool:
+    """The stage's Terrain draft into its stage file (its TERRAIN_TABLES only: the rest of the file is as it is now),
+    the draft gone. False without a draft."""
+    draft = terrain_draft_path(stage_id)
+    if not draft.is_file():
+        return False
+    edit_stage_file(stage_file_for(stage_id), lambda text: with_terrain(text, draft.read_text(encoding="utf-8")))
+    draft.unlink()
+    return True
+
+
+def load_stage_terrain(stage_id: str) -> Stage:
+    """load_stage with the Terrain step's choices not saved yet (its draft's tables), for the step's own views."""
+    from dataclasses import replace as _replace
+
+    st = load_stage(stage_id)
+    if not terrain_draft_path(stage_id).is_file():
+        return st
+    cfg = parse_stage_file(terrain_text(stage_id), st.path)
+    update = {k: getattr(cfg, k) for k in TERRAIN_TABLES}
+    return _replace(st, config=st.config.model_copy(update=update))
+
+
 def parse_stage_file(text: str, path: Path) -> StageConfig:
     """parse_stage for the text of the stage file at `path`, with its project file's [location]."""
     return parse_stage(text, str(path), read_location(project_of(path)))
