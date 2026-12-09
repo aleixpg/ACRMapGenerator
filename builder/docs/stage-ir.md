@@ -386,7 +386,7 @@ ACRMapGenerator): which keys the build reads, which it ignores, and what it expe
 |---|---|---|
 | `location.name` | menu location: the text before the first comma ("Corsica, FR" -> "Corsica"); also the location row (PascalCase) | the stage `name` |
 | `location.country` | flag and "Nation": an ISO 3166 alpha-2 code (`FR`) or an English country name, matched to a vanilla `DT_Countries` row | the template location's flag |
-| `surface_segments[]` | `{from, to, surface}`: the longest `surface` picks the menu surface (asphalt / tarmac / concrete / paved -> Tarmac, snow / ice -> Snow, else Gravel) and the vanilla location copied for it (Alsace / Livigno / Wales) | Gravel |
+| `surface_segments[]` | `{from, to, surface}`: the longest `surface` picks the menu surface (asphalt / tarmac / concrete / paved -> Tarmac, snow / ice -> Snow, else Gravel) and the vanilla location copied for it (Alsace / Livigno / Wales). **Fork extension:** `style`, a `[textured.<style>]` of `config/visuals.toml`: that stretch's road is drawn in it (`RoadLooks.cs`); null or absent: its kind's (`--visuals-road-styles`), else the stage's (`--visuals-style`) | Gravel; one road look |
 | `sources.attribution[]` | the location's info-box text ("<location.name>. Built from <attribution>.") | `location.name` |
 | `sources.credit` | appended to the info-box text ("... <credit>."), e.g. the producer tool's credit line | nothing appended |
 | the file `render/vista.glb` (listed in `render[]` as `kind: "vista"`) | distant terrain ring (`--visuals-vista 1`) | no vista |
@@ -394,7 +394,7 @@ ACRMapGenerator): which keys the build reads, which it ignores, and what it expe
 | `pacenotes.tokens[]` | co-driver calls, see below | the host pace note table is emptied (no calls) |
 | `objects` | object collision (`config/object-collision.toml`); drawn from `render/objects.glb`, or from a game mesh named in a template's `acr_render` (**fork extension**, below) | none |
 
-Ignored by the build (kept for the producer's own use): `structures`, `surface_segments` beyond the menu surface,
+Ignored by the build (kept for the producer's own use): `structures`, `surface_segments` beyond the menu surface and `style` (its `look`, `code`, ...),
 `validation`, `sources` beyond `attribution` and `credit`, `location.id` / `archive` / `route_index`, `triggers`.
 
 ### objects.templates.*.acr_render (fork extension)
