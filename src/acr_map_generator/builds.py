@@ -612,6 +612,62 @@ def ir_view(stage_id: str, variant: str | None = None) -> dict:
 
 GROUND_PX = 8192  # the 3D view's ground texture, longer side
 
+TREE_TEMPLATE = "acrmg_tree"  # the IR's scenery templates: trees, and the buildings (game houses, boxes, façades)
+BUILDING_TEMPLATES = ("acrmg_house", "acrmg_building")
+
+
+def ir_scenery(ir: dict, scenery_dir: Path) -> dict:
+    """The trees and buildings a Stage IR places, as simple shapes for the 3D view, in IR coordinates: trees
+    [[x, y, z, height, crown_r, conifer]] (y the ground under it), buildings [[x, y, z, length, width, angle, height]]
+    (centre on the ground, angle about y: the length along (cos, 0, -sin)). Only those the IR has: a tree of the
+    build's scenery/trees.json at an IR tree's place, a building of buildings.json with an IR building piece in it (a
+    long one is several pieces, drawn as the one box it is). Empty without the build's scenery."""
+    try:
+        trees = json.loads((scenery_dir / "trees.json").read_text(encoding="utf-8"))["trees"]
+        blds = json.loads((scenery_dir / "buildings.json").read_text(encoding="utf-8"))["buildings"]
+    except (OSError, ValueError, KeyError):
+        return {"trees": [], "buildings": []}
+    o = ir["coordinates"]["origin"]
+    e0, n0 = o["easting"], o["northing"]
+    inst = ir.get("objects", {}).get("instances", [])
+    placed = {
+        (round(i["transform"]["position"][0], 1), round(i["transform"]["position"][2], 1)): i["transform"]["position"][
+            1
+        ]
+        for i in inst
+        if i["template"].startswith(TREE_TEMPLATE)
+    }
+    out_t = []
+    for t in trees:
+        x, z = round(t["x"] - e0, 1), round(n0 - t["y"], 1)
+        if (x, z) in placed:
+            out_t.append([x, round(placed[x, z], 2), z, t["height"], t["crown_r"], t["kind"] == "conifer"])
+    pieces = np.array(
+        [
+            [i["transform"]["position"][0] + e0, n0 - i["transform"]["position"][2]]
+            for i in inst
+            if i["template"].startswith(BUILDING_TEMPLATES)
+        ]
+    ).reshape(-1, 2)
+    out_b = []
+    for b in blds:
+        c, s_ = np.cos(b["angle"]), np.sin(b["angle"])
+        d = pieces - (b["x"], b["y"])
+        u, v = d[:, 0] * c + d[:, 1] * s_, -d[:, 0] * s_ + d[:, 1] * c
+        if np.any((np.abs(u) <= b["length"] / 2 + 0.5) & (np.abs(v) <= b["width"] / 2 + 0.5)):
+            out_b.append(
+                [
+                    round(b["x"] - e0, 2),
+                    round(b["ground"], 2),
+                    round(n0 - b["y"], 2),
+                    b["length"],
+                    b["width"],
+                    round(b["angle"], 5),
+                    b["height"],
+                ]
+            )
+    return {"trees": out_t, "buildings": out_b}
+
 
 def ir_scene(stage_id: str, variant: str | None = None) -> dict:
     """What the 3D view loads for a Stage IR: its folder and files (collision.glb, render/vista.glb), one aerial
@@ -655,6 +711,7 @@ def ir_scene(stage_id: str, variant: str | None = None) -> dict:
         "steep": [x["distance"] for x in j.get("validation", {}).get("steep_gate_steps", [])],
         "length_m": j.get("length_m"),
         "name": j.get("name"),
+        "scenery": ir_scenery(j, st.area.data_dir / "scenery"),
     }
 
 

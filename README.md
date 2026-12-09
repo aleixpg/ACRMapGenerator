@@ -114,7 +114,8 @@ stays within 10 m of where the data was fetched, nothing is downloaded again.
 Editing a road-surface stretch reruns the road surface and the exports.
 
 To look at the result, the app's 3D view (Build) and Drive (Pacenotes) show the Stage IR as the game gets it:
-the ground, the distant scenery, the aerial imagery on it, the centre line and gates. To look at the meshes themselves,
+the ground, the distant scenery, the aerial imagery on it, the centre line and gates, and the trees and buildings
+as simple shapes at their measured height (a cone, a round crown, a box). To look at the meshes themselves,
 the build can also make a stage package (optional: add `[export.package]` with an `id` to the stage file) that opens
 in [Blender](https://www.blender.org/), with a drive-through camera (Space to play):
 

@@ -117,6 +117,7 @@ async function show(keys) {
     g.position.set(sc.origin.easting - o0.easting, 0, -(sc.origin.northing - o0.northing));
     v3.root.add(g);
     addLines(sc, g, scs.length === 1);
+    addScenery(sc, g);
     return g;
   });
   placeCamera(scs, groups);
@@ -293,6 +294,58 @@ function addLines(sc, parent, single) {
   }
   if (sp.length) parent.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sp), new THREE.LineBasicMaterial({ color: 0xff2fb4 })));
   if (single) document.getElementById("v3-pos").max = Math.round(s[s.length - 1]);
+}
+
+// the trees and buildings the Stage IR places, as simple shapes at their measured size (builds.ir_scenery): a conifer
+// a cone, a broadleaf a round crown, each on a trunk; a building a box. One instanced mesh per shape: thousands of trees
+// draw at once. Shown or hidden with the scenery toggle.
+const SCENERY_COLOURS = { conifer: 0x2f5a35, broadleaf: 0x5d8a3a, trunk: 0x6b4a2b, building: 0xd9d0c1 };
+function addScenery(sc, parent) {
+  const trees = sc.scenery?.trees || [],
+    blds = sc.scenery?.buildings || [];
+  if (!trees.length && !blds.length) return;
+  const group = new THREE.Group();
+  group.name = "scenery";
+  group.visible = sceneryShown();
+  parent.add(group);
+  const m = new THREE.Matrix4(),
+    q = new THREE.Quaternion(),
+    p = new THREE.Vector3(),
+    k = new THREE.Vector3();
+  const up = (geo) => geo.translate(0, 0.5, 0); // unit shapes standing on y = 0
+  const many = (geo, colour, n) => {
+    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: colour }), n);
+    group.add(mesh);
+    return mesh;
+  };
+  const conifers = trees.filter((t) => t[5]),
+    broadleaves = trees.filter((t) => !t[5]);
+  const trunks = many(up(new THREE.CylinderGeometry(0.5, 0.5, 1, 6)), SCENERY_COLOURS.trunk, trees.length);
+  const cones = many(up(new THREE.ConeGeometry(1, 1, 8)), SCENERY_COLOURS.conifer, conifers.length);
+  const crowns = many(new THREE.IcosahedronGeometry(1, 1), SCENERY_COLOURS.broadleaf, broadleaves.length);
+  trees.forEach(([x, y, z, h, r], i) => {
+    // the trunk up to where the crown starts: a fifth of the height under a cone, under a round crown what it leaves
+    const crownH = Math.min(2 * r, 0.8 * h);
+    m.compose(p.set(x, y, z), q.identity(), k.set(Math.max(0.2, h / 40), h - crownH * 0.9, Math.max(0.2, h / 40)));
+    trunks.setMatrixAt(i, m);
+  });
+  conifers.forEach(([x, y, z, h, r], i) => {
+    m.compose(p.set(x, y + 0.2 * h, z), q.identity(), k.set(r, 0.8 * h, r));
+    cones.setMatrixAt(i, m);
+  });
+  broadleaves.forEach(([x, y, z, h, r], i) => {
+    const ry = Math.min(r, 0.4 * h); // the crown's half height
+    m.compose(p.set(x, y + h - ry, z), q.identity(), k.set(r, ry, r));
+    crowns.setMatrixAt(i, m);
+  });
+  if (blds.length) {
+    const boxes = many(up(new THREE.BoxGeometry(1, 1, 1)), SCENERY_COLOURS.building, blds.length);
+    const Y = new THREE.Vector3(0, 1, 0);
+    blds.forEach(([x, y, z, len, wid, angle, h], i) => {
+      m.compose(p.set(x, y, z), q.setFromAxisAngle(Y, angle), k.set(len, h, wid));
+      boxes.setMatrixAt(i, m);
+    });
+  }
 }
 
 function placeCamera(scs, groups) {
@@ -1283,7 +1336,22 @@ function applyEdges() {
 }
 window.applyEdges = applyEdges; // the map legends' toggle (build.js) sets it here too
 
+// the trees and buildings toggle (kept between sessions)
+function sceneryShown() {
+  return localStorage.getItem("acrmg.v3.scenery") !== "0";
+}
+function applyScenery() {
+  const box = document.querySelector("#v3-scenery input");
+  if (box) box.checked = sceneryShown();
+  if (v3.root) v3.root.traverse((o) => o.name === "scenery" && (o.visible = sceneryShown()));
+}
+
 function wireHud() {
+  document.querySelector("#v3-scenery input").onchange = (e) => {
+    localStorage.setItem("acrmg.v3.scenery", e.target.checked ? "1" : "0");
+    applyScenery();
+  };
+  applyScenery();
   document.querySelector("#v3-edges input").onchange = (e) => {
     view.roadEdges = e.target.checked;
     saveView();
