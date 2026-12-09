@@ -126,12 +126,11 @@ What is yours and what the app makes again:
   | Step | Edits | Saved |
   |---|---|---|
   | Route | line, timing, surface placemarks, side roads, edges drawn by hand, location name and author | on Save |
-  | Terrain | surface stretches | at once: a Save of the whole project (Route's edits not saved yet too) |
+  | Terrain | surface stretches (the route's surface placemarks) | on Save |
   | Terrain | roadside kinds and runs, painted lines, advanced settings, scenery | at once, in the stage file |
   | Pacenotes | calls | on Save (a draft until then) |
 
-  A change to Terrain's surface stretches saves the project, as Save does: Route's edits not saved yet (its line, a
-  moved start) are saved with it, and a renamed location or stage asks first, as Save does.
+  One Save for every step: what waits for it is saved together, whichever step it was made in.
 
 The location's name (e.g. "La Fauge") is the project's, and the project folder's name is that name as an id
 (`la_fauge`). Write it without the country: the country is the project file's `country`, shown by its flag in
