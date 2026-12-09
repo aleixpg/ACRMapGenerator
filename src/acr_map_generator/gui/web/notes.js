@@ -1,7 +1,8 @@
 // Pacenotes: the co-driver's calls on the map. Computed from the line the build uses (as the Stage IR export does), with
 // the edits beside the stage file: a click on a call changes its grade, direction, "don't cut" or words, or removes it;
-// a click on the road where a call is missing adds one. Each change is saved as made (<stage>.pacenotes.json beside the
-// stage file, the edits the build uses); Save as keeps them under a name (<stage>.pacenotes.<name>.json), Revert goes back
+// a click on the road where a call is missing adds one. Each change goes into a draft (<stage>.pacenotes.~draft.json)
+// until the project's Save puts it in use (<stage>.pacenotes.json beside the stage file, the edits the build uses); Keep
+// as version keeps them under a name (<stage>.pacenotes.<name>.json), Back to version goes back
 // to that version, and Build puts the edits in use in the Stage IR. Drive runs the stage in
 // 3D with the calls ahead (viewer3d.js), and C there changes the call where the car is (Recce).
 
@@ -270,16 +271,16 @@ notes.versions = async function () {
   );
   notes.showSaved();
 };
-// the named version the edits come from and whether they changed since (each change is saved as made); a draft
-// left by an app before that still counts as not saved, until the next change takes it in
+// the named version the edits come from, whether they changed since, and whether there are changes not saved (a
+// draft: the project's Save puts it in use)
 notes.showSaved = function () {
   const v = notes.view || {};
   const b = v.based_on;
   const since = v.changed ? (b ? ` · changed since "${b}"` : "") : "";
-  $("notes-based").textContent = v.unsaved ? `${b ? `version: ${b}` : "no named version"} · changes not saved` : `saved${b ? ` · version: ${b}` : ""}${since}`;
+  $("notes-based").textContent = v.unsaved ? `${b ? `version: ${b}` : "no named version"} · changes not saved: Save (Ctrl+S)` : `saved${b ? ` · version: ${b}` : ""}${since}`;
   $("notes-based").classList.toggle("warn", !!v.unsaved);
   $("notes-revert").disabled = !(b && (v.changed || v.unsaved));
-  $("notes-revert").title = b ? `Back to the version "${b}" (Ctrl+Z brings the changes back)` : "No named version to go back to: Save as keeps one";
+  $("notes-revert").title = b ? `Back to the version "${b}" (Ctrl+Z brings the changes back)` : "No named version to go back to: Keep as version keeps one";
   const o = state.stage; // the one Save (Ctrl+S) saves them: it knows which stages have changes
   if (o && state.file) {
     const ids = new Set(state.file.pacenotes_unsaved || []);
@@ -288,7 +289,7 @@ notes.showSaved = function () {
     updateSave();
   }
 };
-// Save as: the edits shown kept as a named version (they are in use already)
+// Keep as version: the edits shown kept as a named version, and put in use (saved)
 notes.saveAs = async function (name) {
   const o = state.stage;
   if (!o || !notes.view || !name) return;
@@ -297,14 +298,14 @@ notes.saveAs = async function (name) {
     if (state.stage !== o) return;
     notes.view = v;
     notes.draw();
-    setStatus(`${shown(o)}: pacenotes saved as "${name}" (${(o.file || o.stage_id).replace(/\.toml$/, "")}.pacenotes.${name}.json) · Update puts them in the Stage IR`);
+    setStatus(`${shown(o)}: pacenotes kept as the version "${name}" (${(o.file || o.stage_id).replace(/\.toml$/, "")}.pacenotes.${name}.json), and saved · Update puts them in the Stage IR`);
     notes.versions();
     refreshStates();
   } catch (e) {
     reportError(e.message);
   }
 };
-const askVersionName = (dflt, text = "Save the pacenotes as (a name: letters, digits, _ and -; an existing one is overwritten):") =>
+const askVersionName = (dflt, text = "Keep the pacenotes as the version (a name: letters, digits, _ and -; an existing one is overwritten):") =>
   (prompt(text, dflt || "") || "").trim();
 window.addEventListener("pywebviewready", () => {
   $("notes-save-as").onclick = () => {
@@ -408,7 +409,7 @@ notes.draw = function () {
   for (const c of v.calls) byCall.set(c.call, [...(byCall.get(c.call) || []), c]);
   $("notes-meta").replaceChildren(
     el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
-    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one; Drive runs it in 3D. Changes are saved as made; Save as keeps them under a name; Update puts them in the Stage IR." })
+    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one; Drive runs it in 3D. Changes wait for Save (Ctrl+S); Keep as version keeps a copy under a name; Update puts the saved ones in the Stage IR." })
   );
   const surfRows = [...(v.surfaces || [])];
   const rows = [];
@@ -500,7 +501,7 @@ notes.setEdits = async function (edits) {
     notes.view = v;
     notes.draw();
     notes.showSaved();
-    if (state.stepNo === STEP.notes) setStatus(`${shown(o)}: pacenotes changed and saved · Update puts them in the Stage IR`);
+    if (state.stepNo === STEP.notes) setStatus(`${shown(o)}: pacenotes changed · Save (Ctrl+S) keeps them; Update puts the saved ones in the Stage IR`);
     refreshStates();
   } catch (e) {
     notes.undo.pop();

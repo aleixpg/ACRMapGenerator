@@ -1078,8 +1078,8 @@ class Api:
 
     @_safe
     def save_pacenote_version(self, key: str, name: str) -> dict:
-        """Save: the edits shown written as a named version (<stage>.pacenotes.<name>.json beside the stage file) and put in use (the
-        build reads them); returns the calls again."""
+        """Keep as version: the edits shown written as a named version (<stage>.pacenotes.<name>.json beside the stage
+        file) and put in use (the build reads them); returns the calls again."""
         from ..builds import pacenote_view, save_pacenotes
 
         sid = self._session.stage(key).stage_id
@@ -1113,7 +1113,7 @@ class Api:
 
     @_safe
     def set_pacenote_edits(self, key: str, edits: list) -> dict:
-        """The stage's pacenote edits, saved as made beside its stage file (the build uses them); returns the calls
+        """The stage's pacenote edits, into its draft until Save (builds.change_pacenote_edits); returns the calls
         again."""
         from ..builds import change_pacenote_edits, pacenote_view
 

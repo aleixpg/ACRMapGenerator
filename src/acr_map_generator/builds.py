@@ -936,9 +936,9 @@ def pacenote_view(stage_id: str) -> dict:
         "plus_minus": PLUS_MINUS,
         "surfaces": surfaces,
         "based_on": (based := pacenote_based_on(stage_id)),  # the named version the edits in use come from
-        # the edits in use differ from that version (each change is saved as made; Save as keeps them under a name)
+        # the edits shown differ from that version (Keep as version keeps them under a name)
         "changed": _changed_from_version(stage_id, based, in_use),
-        "unsaved": draft is not None,  # a draft left by an app before changes were saved as made
+        "unsaved": draft is not None,  # changes not saved yet (the draft): Save puts them in use
     }
 
 
@@ -1016,13 +1016,15 @@ def _changed_from_version(stage_id: str, name: str | None, edits) -> bool:
     return theirs is None or _norm_edits(theirs) != mine
 
 
-def change_pacenote_edits(stage_id: str, edits: list[dict]) -> Path:
-    """An edit in the app, saved as made: the edits in use (<stage>.pacenotes.json, the build reads them), still
-    from the named version they were (Save as writes a version). A draft an earlier app left goes: these edits are
-    the ones shown, the draft's included."""
-    out = set_pacenote_edits(stage_id, edits, based_on=pacenote_based_on(stage_id))
-    discard_pacenote_draft(stage_id)
-    return out
+def change_pacenote_edits(stage_id: str, edits: list[dict]) -> Path | None:
+    """An edit in the app: into the edits not saved yet (the draft, <stage>.pacenotes.~draft.json), for the app's one
+    Save (save_pacenote_drafts) to put in use. Back to the edits in use (Ctrl+Z): the draft goes, None."""
+    from .core.stage import load_stage
+
+    if _norm_edits(edits) == _norm_edits(load_stage(stage_id).config.pacenotes.edits):
+        discard_pacenote_draft(stage_id)
+        return None
+    return set_pacenote_edits(stage_id, edits, draft=True)
 
 
 def revert_pacenotes(stage_id: str) -> None:
@@ -1135,20 +1137,17 @@ def load_pacenote_version(stage_id: str, name: str) -> Path:
 
 
 def save_pacenote_drafts(stage_ids: list[str]) -> list[str]:
-    """The app's Save, for the pacenotes: each of these stages' edits not saved yet (a draft) put in use, over the
-    named version in use when there is one (as Save as with its name), else in use only. Returns the stage ids."""
+    """The app's Save, for the pacenotes: each of these stages' edits not saved yet (a draft) put in use, still from
+    the named version they come from (that version stays as kept: Keep as version writes one). Returns the stage
+    ids."""
     from .core.stage import pacenotes_draft_path, stage_exists
 
     done = []
     for sid in stage_ids:
         if not stage_exists(sid) or not pacenotes_draft_path(sid).exists():
             continue
-        name = pacenote_based_on(sid)
-        if name:
-            save_pacenotes(sid, name)
-        else:
-            set_pacenote_edits(sid, pacenote_draft(sid) or [])
-            discard_pacenote_draft(sid)
+        set_pacenote_edits(sid, pacenote_draft(sid) or [], based_on=pacenote_based_on(sid))
+        discard_pacenote_draft(sid)
         done.append(sid)
     return done
 
