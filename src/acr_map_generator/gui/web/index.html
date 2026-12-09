@@ -9,6 +9,23 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="projectbar">
+  <div class="toolbar">
+    <button id="new-project" title="A new project (one location) in the projects folder: empty (then draw its stages: right-click the location, New stage) or from a route file (KML, KMZ, GPX or GeoJSON)">New project…</button>
+    <button id="open" class="primary" title="Open a project (its .acrmg file)">Open…</button>
+    <button id="save" title="Save the edits (Ctrl+S) into the project (each stage's route file, &lt;stage&gt;.route.geojson); a route file opened from elsewhere stays as it was" disabled>Save</button>
+    <button id="export-kml" title="All the location's stages as one KML (Google Earth, My Maps): their lines and placemarks as they are now (no side roads). New project from a route file makes a project of it again" disabled>Export KML…</button>
+  </div>
+  <span id="project-name" title="The project open: its location and stages"></span>
+  <span id="unsaved" title="Edits not saved yet: Save (Ctrl+S) writes them" hidden>● unsaved</span>
+  <span id="file" class="muted">New project (empty, or from a route file: KML, GPX…), or Open one (.acrmg): a project is a location, its stages are its lines</span>
+  <div class="app-id">
+    <span id="app-name">ACR Map Generator</span>
+    <a href="#" id="app-github" title="The project on GitHub">GitHub</a>
+    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder">Settings</button>
+    <button id="about" title="About this app">About</button>
+  </div>
+</div>
 <div id="topbar">
   <nav id="steps" aria-label="Steps">
     <button data-step="1" class="step on" title="Draw and mark the route of each stage (Ctrl+1)"><span class="n">1</span>Route</button>
@@ -23,19 +40,9 @@
     <span class="link"></span>
     <button data-step="6" class="step" title="Build the ACR mod and install it (Ctrl+6)"><span class="n">6</span>Install</button>
   </nav>
-  <div class="app-id">
-    <span id="app-name">ACR Map Generator</span>
-    <a href="#" id="app-github" title="The project on GitHub">GitHub</a>
-    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder">Settings</button>
-    <button id="about" title="About this app">About</button>
-  </div>
 </div>
 <header>
   <div class="toolbar" data-step="1">
-    <button id="new-project" title="A new project (one location) in the projects folder: empty (then draw its stages: right-click the location, New stage) or from a route file (KML, KMZ, GPX or GeoJSON)">New project…</button>
-    <button id="open" class="primary" title="Open a project (its .acrmg file)">Open…</button>
-    <button id="save" title="Save the edits (Ctrl+S) into the project (each stage's route file, &lt;stage&gt;.route.geojson); a route file opened from elsewhere stays as it was" disabled>Save</button>
-    <span class="sep"></span>
     <button id="fetch-stage" title="Fetch the selected stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and measure the line on it (width, heights, the LiDAR suggestion and the stretches to check): when there is none yet, or the line changed (edits are saved first)" disabled>Fetch</button>
     <button id="fetch-all" title="Fetch the data of every stage that needs it, one after the other" disabled>Fetch all</button>
     <button id="fetch-cancel" title="Stop after the step that is running" hidden>Cancel</button>
@@ -58,10 +65,6 @@
     <button id="uninstall-stage" title="Take the selected stage out of the game (the others stay)" disabled>Uninstall stage</button>
     <button id="uninstall-all" title="Take every stage of this project out of the game (other projects' stay)" disabled>Uninstall all</button>
     <button id="install-check" title="Whether the install is still current: the other stage mods it is stacked on unchanged since (after installing, updating or removing another stage mod, or a game update: install again)">Check</button>
-  </div>
-  <span id="file" class="muted">New project (empty, or from a route file: KML, GPX…), or Open one (.acrmg): a project is a location, its stages are its lines</span>
-  <div class="toolbar" data-step="1">
-    <button id="export-kml" title="All the location's stages as one KML (Google Earth, My Maps): their lines and placemarks as they are now (no side roads). New project from a route file makes a project of it again" disabled>Export KML…</button>
   </div>
   <div id="file-warnings" hidden></div>
 </header>
@@ -484,7 +487,6 @@
   <span id="spinner" title="working…" hidden></span>
   <span id="status"></span>
   <span id="status-detail"></span>
-  <span id="status-right"></span>
 </footer>
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="app.js"></script>

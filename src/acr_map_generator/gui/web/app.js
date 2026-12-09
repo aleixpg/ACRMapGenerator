@@ -981,17 +981,19 @@ async function api(name, ...args) {
     if (!quiet) setBusy(-1);
   }
 }
-// the right of the status bar: the location, its stages, unsaved edits
-function statusRight() {
+// the project bar: the location, its stages, unsaved edits (Save is there in every step)
+function projectBar() {
   const f = state.file;
-  $("status-right").textContent = f
-    ? `${f.location.name || f.location.id} · ${state.outlines.length} stage${state.outlines.length === 1 ? "" : "s"}` +
-      (anyEdits() ? " · unsaved edits" : "")
+  const dirty = !!f && anyEdits();
+  $("project-name").textContent = f
+    ? `${f.location.name || f.location.id} · ${state.outlines.length} stage${state.outlines.length === 1 ? "" : "s"}`
     : "";
+  $("unsaved").hidden = !dirty;
+  $("save").classList.toggle("unsaved", dirty);
 }
 function updateSave() {
   $("save").disabled = !anyEdits();
-  statusRight();
+  projectBar();
 }
 function setStatus(text) {
   $("status").textContent = text || "";

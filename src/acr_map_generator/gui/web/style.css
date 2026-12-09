@@ -236,7 +236,7 @@ input.rename { font: inherit; font-weight: 600; width: 100%; min-width: 0; paddi
 /* the toolbar: file actions, then the stage ones */
 .toolbar { display: flex; align-items: center; gap: 6px; }
 .toolbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
-header #file { margin-left: 8px; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#projectbar #file { margin-left: 8px; font-size: 12px; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 /* the log stays at the bottom of the side panel, however little is above it */
 aside { display: flex; flex-direction: column; }
@@ -252,7 +252,6 @@ aside > section { flex: none; }
   border-top: 1px solid var(--line); background: var(--panel); color: var(--text); }
 #statusbar #status { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #statusbar #status-detail { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#statusbar #status-right { flex: none; color: var(--muted); margin-left: auto; }
 #spinner { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
   animation: spin .8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -290,7 +289,16 @@ aside > section { flex: none; }
 .small-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 #file-warnings { color: var(--warn); font-size: 12px; margin: 4px 0; }
 
-/* the top line: the steps, and the app at the right */
+/* the project line, over the steps: New, Open, Save, the project open and whether it has unsaved edits; the app at
+   the right */
+#projectbar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--panel);
+  border-bottom: 1px solid var(--line); }
+#project-name { font-weight: 600; white-space: nowrap; }
+#project-name:empty { display: none; }
+#unsaved { color: var(--warn); font-size: 12px; white-space: nowrap; }
+#save.unsaved { border-color: var(--warn); }
+
+/* the steps, under the project */
 #topbar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--bg);
   border-bottom: 1px solid var(--line); }
 #steps { display: flex; align-items: center; gap: 4px; }
