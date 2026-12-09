@@ -417,7 +417,16 @@ def spec_args(
 
 def _run(args: list[str]) -> subprocess.CompletedProcess | None:
     try:
-        return subprocess.run(args, capture_output=True, text=True, timeout=20, check=False, creationflags=NO_WINDOW)
+        return subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+            check=False,
+            creationflags=NO_WINDOW,
+        )
     except (OSError, subprocess.SubprocessError):
         return None
 

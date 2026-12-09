@@ -225,7 +225,9 @@ class _Espeak(_Queued):
         if self._voices is not None:
             return self._voices
         try:
-            out = subprocess.run([self._exe, "--voices"], capture_output=True, text=True, timeout=10).stdout
+            out = subprocess.run(
+                [self._exe, "--voices"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10
+            ).stdout
         except (OSError, subprocess.SubprocessError):
             out = ""
         found = []

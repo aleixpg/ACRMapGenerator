@@ -199,8 +199,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- The command line stopped on a name with a letter its Windows code page has not (e.g. `sources` on Czechia's
-  ČÚZK) when its output went to a file or a pipe: that output is UTF-8 now, and on a console such a letter shows as "?".
+- Windows: the command line stopped on a name with a letter the code page has not (e.g. `sources` on Czechia's
+  ČÚZK) when its output went to a file or a pipe. Text is UTF-8 now: the output, what the app reads from the
+  programs it runs, and the packaged programs (Python's UTF-8 mode) (#118).
 - A stage file from before this release with roadside runs placed and every kind ticked off (`enabled = false`):
   Terrain showed the runs but the build left them out. Placed runs are built now, as Terrain shows them.
 - Road edges drawn by hand (Route, W) in a tight hairpin: a cross-section of the line also crosses the edge drawn

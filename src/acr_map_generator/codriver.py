@@ -52,7 +52,7 @@ def extract(game: Path, voices: str = ",".join(map(str, ENGLISH)), list_only: bo
     """Run the extractor (dotnet) on the game's bank: the voices into CODRIVER_DIR, or only list them. -> its output."""
     args = ["dotnet", "run", "--project", str(TOOL), "-c", "Release", "--", str(game / BANK)]
     args += ["--list"] if list_only else [str(CODRIVER_DIR), voices]
-    done = subprocess.run(args, capture_output=True, text=True, check=False)
+    done = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if done.returncode != 0:
         raise RuntimeError(f"codriver-voice failed: {done.stderr.strip() or done.stdout.strip()}")
     return done.stdout

@@ -2,17 +2,13 @@
 
 
 def _text_out() -> None:
-    """Names like "ČÚZK" or "Maa- ja Ruumiamet" printed whatever the console's code page: redirected to a file or a
-    pipe (where Windows would write cp1252 and stop on such a letter) the output is UTF-8; on a console a letter it
-    cannot show becomes "?" instead of an error."""
+    """The output in UTF-8, wherever it goes: names like "ČÚZK" printed whatever the Windows code page (redirected to a
+    file or a pipe, Windows would write cp1252 and stop on such a letter). Python writes a Windows console in Unicode
+    already; a byte it cannot write becomes "?" instead of an error."""
     import sys
 
     for stream in (sys.stdout, sys.stderr):
-        if stream is None or not hasattr(stream, "reconfigure"):
-            continue
-        if stream.isatty():
-            stream.reconfigure(errors="replace")
-        else:
+        if stream is not None and hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
 
 

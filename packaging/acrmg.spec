@@ -52,9 +52,12 @@ a = Analysis(  # noqa: F821
 pyz = PYZ(a.pure)  # noqa: F821
 
 ICON = str(ROOT / "src" / "acr_map_generator" / "gui" / "icon.ico")
+# Python's UTF-8 mode in both programs: files, pipes and the console in UTF-8, whatever the Windows code page
+UTF8 = [("X utf8_mode=1", None, "OPTION")]
 gui = EXE(  # noqa: F821
     pyz,
     [s for s in a.scripts if s[0] != "cli"],  # the runtime hooks and gui.py
+    UTF8,
     exclude_binaries=True,
     name="ACRMapGenerator",
     icon=ICON,
@@ -63,6 +66,7 @@ gui = EXE(  # noqa: F821
 cli = EXE(  # noqa: F821
     pyz,
     [s for s in a.scripts if s[0] != "gui"],
+    UTF8,
     exclude_binaries=True,
     name="acr-map-generator",
     icon=ICON,
