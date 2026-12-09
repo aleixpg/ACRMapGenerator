@@ -736,6 +736,7 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #scenery-data button { margin-top: 3px; }
 /* Settings: the app's on the left, the open project's on the right */
 #settings-dialog { width: min(880px, 94vw); max-width: none; }
+#settings-dialog h2 { font-size: 22px; margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); } /* a header */
 .st-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
 .st-cols > section { min-width: 0; }
 .st-cols > section + section { border-left: 1px solid var(--line); padding-left: 28px; }
