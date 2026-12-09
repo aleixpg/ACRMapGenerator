@@ -172,6 +172,7 @@ terrain.none = function (keepView = true) {
 };
 
 terrain.select = async function (o, keepView = false) {
+  stageProfile(o); // the elevation graph under the map, as in Route
   terrain.cancelAdd(true);
   terrain.picked = null;
   state.stage = o;

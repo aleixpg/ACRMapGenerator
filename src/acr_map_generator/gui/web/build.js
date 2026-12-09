@@ -665,7 +665,7 @@ function redrawProfile() {
   const pr = build.profile;
   if ($("profile").hidden || document.body.classList.contains("no-profile") || !pr || !pr.v.built) return;
   if (state.stepNo === STEP.build && build.view && build.view.built) drawProfile(build.view);
-  else if (state.stepNo === STEP.route) drawProfile(pr.v, pr.layer);
+  else if ([STEP.route, STEP.terrain].includes(state.stepNo)) drawProfile(pr.v, pr.layer);
 }
 new ResizeObserver(redrawProfile).observe($("map-wrap"));
 

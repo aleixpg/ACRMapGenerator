@@ -420,7 +420,10 @@ body.no-profile #profile { display: none; }
 /* Pacenotes: the timeline under the map and the drive (height, calls, surfaces, where you are) */
 #notes-timeline { position: absolute; left: 0; right: 0; bottom: 0; height: 118px; z-index: 670; background: var(--panel);
   border-top: 1px solid var(--line); cursor: crosshair; }
-#map-wrap:has(#notes-timeline:not([hidden])) #map, #map-wrap:has(#notes-timeline:not([hidden])) #view3d { bottom: 118px; }
+body:not(.no-profile) #map-wrap:has(#notes-timeline:not([hidden])) #map,
+body:not(.no-profile) #map-wrap:has(#notes-timeline:not([hidden])) #view3d { bottom: 118px; }
+body.no-profile #notes-timeline { display: none; }
+body.no-profile #notes-mapplay { bottom: 12px; }
 #notes-timeline svg { display: block; }
 /* Pacenotes, Map: playing the calls along the road */
 #notes-mapplay { position: absolute; right: 12px; bottom: 130px; z-index: 660; display: flex; align-items: center; gap: 4px;

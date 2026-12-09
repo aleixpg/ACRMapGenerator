@@ -95,8 +95,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   edits too ([projects](docs/projects.md#in-the-app)).
 - On the map, finding a place sits at the top left, level with the view switch, the map's tools under it; + and −
   sit under the layers button.
-- The elevation graph under the map (Route, Build) can be hidden: G, or the map tools' graph button; the choice is
-  kept between runs.
+- The elevation graph under the map shows in Terrain too, and can be hidden: G, or the map tools' graph button (Route,
+  Terrain, Build; in Pacenotes it folds the timeline). The choice is kept between runs.
 - Fixed-width text in the app (paths, the log, the stage file) is in JetBrains Mono (bundled, SIL OFL 1.1).
 - **6 · Install**: each stage's row has its own Install (Update when out of date) and Remove; the steps' line keeps
   Install all, Uninstall all and Check. What the builder needs is folded once everything is there.

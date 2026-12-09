@@ -489,12 +489,13 @@ function setRoute(on) {
   if (!on) map.removeLayer(layers.osm);
   updateTools();
 }
-// the elevation graph under the map (Route, Build): G shows or hides it, kept between runs
+// the elevation graph under the map (Route, Terrain, Build; in Pacenotes its timeline): G shows or hides it, kept between runs
 function toggleProfile(on = document.body.classList.contains("no-profile")) {
   document.body.classList.toggle("no-profile", !on);
   localStorage.setItem("acrmg.profile.off", on ? "" : "1");
   map.invalidateSize();
   if (on && typeof redrawProfile === "function") redrawProfile();
+  if (on && state.stepNo === STEP.notes) notes.timeline();
   updateTools();
 }
 if (localStorage.getItem("acrmg.profile.off")) document.body.classList.add("no-profile");
@@ -590,7 +591,7 @@ function updateTools() {
   const pb = document.getElementById("tool-profile");
   if (pb) {
     pb.classList.toggle("off", document.body.classList.contains("no-profile"));
-    pb.style.display = state.stepNo === STEP.route || state.stepNo === STEP.build ? "" : "none"; // where there is one
+    pb.style.display = [STEP.route, STEP.terrain, STEP.notes, STEP.build].includes(state.stepNo) ? "" : "none"; // where there is one
   }
   const b = document.getElementById("tool-base");
   if (b) b.title = `Background: ${baseName}; B: ${baseName === "OpenStreetMap" ? "the imagery" : "the map"}`;
@@ -720,6 +721,7 @@ document.addEventListener("keydown", (e) => {
   if (state.stepNo === STEP.notes) {
     // the map's B (background) and D (measure), as in Route
     if (!e.repeat && k === "b") nextBase();
+    else if (!e.repeat && k === "g") toggleProfile();
     else if (!e.repeat && k === "d") measure.toggle();
     else if (k === "escape" && (measure.on || measure.points.length)) measure.escape();
     else if (k === "backspace" && measure.on) {
@@ -746,6 +748,7 @@ document.addEventListener("keydown", (e) => {
       if (state.lineEdit) terrain.lineEdit(false);
       if (isOn(() => edgeEdit.on)) edgeEdit.toggle(false);
     } else if (!e.repeat && k === "b") nextBase();
+    else if (!e.repeat && k === "g") toggleProfile();
     else if (!e.repeat && k === "d") {
       terrain.cancelAdd(true);
       measure.toggle();
@@ -1431,6 +1434,21 @@ function hideProfile() {
   fetchCursor.clearLayers();
   build.cursor = null;
   map.invalidateSize();
+}
+// the selected stage's elevation graph in Terrain, as in Route (once fetched); Pacenotes has its timeline
+async function stageProfile(o) {
+  const here = () => state.stepNo === STEP.terrain;
+  if (!o) return hideProfile();
+  try {
+    const v = await api("built_view", o.label, state.opts);
+    if (state.stage !== o || !here()) return;
+    if (!v.built) return hideProfile();
+    fetchCursor.clearLayers();
+    build.cursor = null;
+    drawProfile(v, fetchCursor);
+  } catch (e) {
+    hideProfile();
+  }
 }
 async function loadFetchChecks() {
   const o = state.stage;
@@ -3397,7 +3415,7 @@ function setStep(n) {
   const before = state.stepNo;
   if (before === n) return;
   if (before === STEP.route && state.route3d) set3d(false); // Route's 3D view stays chosen for when it comes back
-  if (before === STEP.route) hideProfile(); // Build draws its own
+  if (before === STEP.route || before === STEP.terrain) hideProfile(); // Build draws its own
   if (before === STEP.build) build.leave();
   if (before === STEP.notes) notes.leave();
   if (before === STEP.terrain) terrain.leave();
