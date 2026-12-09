@@ -413,7 +413,11 @@ notes.draw = function () {
   for (const c of v.calls) byCall.set(c.call, [...(byCall.get(c.call) || []), c]);
   $("notes-meta").replaceChildren(
     el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
-    el("div", { className: "muted", textContent: "Click a call to change it, the road to add one; Drive runs it in 3D. Changes wait for Save (Ctrl+S); Keep as version keeps a copy under a name; Update puts the saved ones in the Stage IR." })
+    el("div", {
+      className: "muted hint",
+      textContent: "Click a call to change it, the road to add one.",
+      title: "Click a call to change it, the road to add one; Drive runs it in 3D. Changes wait for Save (Ctrl+S); Keep as version keeps a copy under a name; Update puts the saved ones in the Stage IR.",
+    })
   );
   const surfRows = [...(v.surfaces || [])];
   const rows = [];

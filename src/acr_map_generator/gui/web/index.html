@@ -134,7 +134,7 @@
           <button id="terrain-surf-detect" title="Work out the stretches from OSM's surface tags along the route (paved / unpaved), as surface placemarks: a suggestion to check on the aerial imagery and change here">Detect</button>
           <button id="terrain-surf-add" title="Add a surface change: then click on the road where the new surface starts">Add a change</button>
         </div>
-        <p class="muted small">Drag a change along the road to move it, right-click it to remove it. Pick each stretch's surface (how it drives: grip, sound) and its look (which of the game's stages its road is drawn like) in the list. They are the route's surface placemarks (also in 1 · Route): Save keeps them, Build (5) writes them into the stage file.</p>
+        <p class="muted small hint" title="Drag a change along the road to move it, right-click it to remove it. Pick each stretch's surface (how it drives: grip, sound) and its look (which of the game's stages its road is drawn like) in the list. They are the route's surface placemarks (also in 1 · Route): Save keeps them, Build (5) writes them into the stage file.">Drag a change to move it, right-click to remove it.</p>
         <h4 class="terrain-sub">Road markings</h4>
         <div id="terrain-paint" class="row tight" title="White lines painted on the tarmac (TarmacSmooth) stretches: along both edges, and a centre line where the road is 5 m wide or more, dashed, solid through tight bends ([road_lines] in the stage file for the rest)">
           <label><input type="checkbox" data-kind="road_lines"> Painted lines</label>
@@ -152,7 +152,7 @@
           <button id="terrain-generate" class="primary" title="Place the kinds ticked by the rules on the LiDAR terrain (guardrails where the ground falls away, on the outside of tight bends and on bridges; parapets above the sea; ditches along cuts; walls at steep cuts, boulders where they are bare rock), into the stage file on Save; they replace the ones of those kinds, the others stay">Auto-place</button>
           <button id="terrain-rules" title="Drop the placed ones: the build places them by the rules itself" hidden>Use the rules</button>
         </div>
-        <p class="muted small">Add one by hand with the map's Roadside tools (click where it starts, on its side of the road, then where it ends). Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Save (Ctrl+S) keeps the changes, with the rest of the project.</p>
+        <p class="muted small hint" title="Add one by hand with the map's Roadside tools (click where it starts, on its side of the road, then where it ends). Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Save (Ctrl+S) keeps the changes, with the rest of the project.">Add one with the map's Roadside tools; drag an end to move it, right-click to remove it.</p>
         <details id="terrain-advanced">
           <summary>Advanced settings</summary>
           <div class="adv-group">

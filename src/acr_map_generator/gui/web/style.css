@@ -741,3 +741,6 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 .st-cols > section + section { border-left: 1px solid var(--line); padding-left: 28px; }
 .st-cols h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .st-cols code { word-break: break-all; }
+/* a short help line; the whole of it on the mouse over */
+.hint { cursor: help; }
+.hint::after { content: " ⓘ"; opacity: .7; }
