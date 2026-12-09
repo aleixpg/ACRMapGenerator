@@ -2,8 +2,9 @@
 // puts beside the road (guardrails, stone parapets, ditches, retaining walls, rockfaces of the game's boulders).
 // - Surfaces: the stretches of the route's surface placemarks (the same as 1 · Route's): Detect suggests them from OSM,
 //   then each stretch's surface is picked in the list and each change dragged along the road, added or removed on the
-//   map. They are route edits (set_marks): Save keeps them, Build writes them into the stage file.
-// - Road look: one per surface kind the stage has ([install] road_look), the same values as 6 · Install's.
+//   map. They are route edits (set_marks), saved in the stage's route file at once (save_surfaces; a new or renamed
+//   stage waits for Save); Build writes them into the stage file.
+// - Road look: one per surface stretch, picked with its surface (a word on its placemark: "GravelHard wales").
 // - Beside the road: Generate places them by the rules on the LiDAR terrain (export/roadside.py) and writes where they
 //   go into the stage file ([roadside] runs); on the map they are then moved (drag an end along the road), added (a
 //   kind's Add, then two clicks along the road, on its side) or removed (right-click), each change into the stage file
@@ -443,6 +444,9 @@ terrain.commitMarks = async function (o, ms, before, what) {
   try {
     await api("set_marks", o.label, ms);
     if (before) (terrain.undo[o.label] = terrain.undo[o.label] || []).push({ marks: before });
+    // into the stage's route file at once, as the rest of Terrain; the route's other edits still wait for Save
+    const r = await api("save_surfaces", o.label);
+    state.file = r.file;
     await refreshOutline(o);
     state.routeStale = true; // 1 · Route reads them again
     const p = await api("preview", o.label, state.opts);
@@ -450,7 +454,13 @@ terrain.commitMarks = async function (o, ms, before, what) {
     if (state.stage !== o) return;
     state.preview = terrain.preview = p;
     terrain.render();
-    setStatus(`${shown(o)}: ${what} · a route edit: Save keeps it, Build (5) writes it into the stage file (Ctrl+Z undoes)`);
+    setStatus(
+      `${shown(o)}: ${what} · ` +
+        (r.saved
+          ? `saved in its route file${o.edited ? " (the route's other edits still wait for Save)" : ""}`
+          : "waits for Save (a new or renamed stage, or a project not saved yet)") +
+        "; Build (5) writes it into the stage file (Ctrl+Z undoes)"
+    );
   } catch (e) {
     reportError(e.message);
     terrain.render(); // a dragged change back where it was

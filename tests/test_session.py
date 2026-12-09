@@ -817,3 +817,36 @@ def test_a_surface_placemark_s_look_goes_into_the_stage_file(tmp_path, monkeypat
     raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["route"]
     assert raw["surface"] == "GravelFine" and raw["look"] == "elatia"
     assert [(x["surface"], x.get("look")) for x in raw["surfaces"]] == [("GravelFine", "greece")]
+
+
+def test_surfaces_saved_on_their_own_and_the_other_edits_wait_for_save(tmp_path):
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    o = s.outline("SS1 Test")
+    plain = [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"]]
+    at = {x: [float(v) for v in _ll(x, 0).split(",")] for x in (300, 600)}
+    s.set_marks("SS1 Test", plain + [{"name": "GravelFine", "lon": at[600][0], "lat": at[600][1]}])
+    assert s.save_surfaces("SS1 Test") is False  # a route file opened, not a project yet: waits for Save
+    s.save()
+    copy = s.trace_file
+
+    # a surface change alone: written at once, nothing left to save
+    s.set_marks("SS1 Test", plain + [{"name": "GravelHard wales", "lon": at[600][0], "lat": at[600][1]}])
+    assert s.save_surfaces("SS1 Test") is True and s.edited == []
+    marks = pick_trace(read_trace(copy), pick="SS1 Test").marks
+    assert sorted((m.timing, m.surface, m.look) for m in marks if m.surface) == [(None, "GravelHard", "wales")]
+
+    # the start moved (not saved) with a surface on it: the surface goes onto the file's start, the move waits
+    moved = [dict(m) for m in plain]
+    moved[0].update(lon=at[300][0], lat=at[300][1], name="start TarmacSmooth")
+    s.set_marks("SS1 Test", moved)
+    assert s.save_surfaces("SS1 Test") is True and len(s.edited) == 1
+    marks = pick_trace(read_trace(copy), pick="SS1 Test").marks
+    start = next(m for m in marks if m.timing == "start")
+    assert start.surface == "TarmacSmooth" and (start.lon, start.lat) == (plain[0]["lon"], plain[0]["lat"])
+    assert not any(m.surface == "GravelHard" for m in marks)
+    s.save()
+    start = next(m for m in pick_trace(read_trace(copy), pick="SS1 Test").marks if m.timing == "start")
+    assert abs(start.lon - at[300][0]) < 1e-6 and s.edited == []

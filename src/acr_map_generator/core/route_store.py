@@ -316,6 +316,23 @@ def project_stages(tf: TraceFile, edits: list, location_id: str) -> list[tuple[s
     return out
 
 
+def write_stage(project: Path, tf: TraceFile, edit, location_id: str) -> Path:
+    """One stage of `tf` with its edit (core.kml_edit.StageEdit, not a new stage) written as its route file; the
+    other stages' files are left as they are."""
+    from .files import write_atomic
+
+    for sid, st in project_stages(tf, [edit], location_id):
+        if st.label != edit.label:
+            continue
+        doc = stage_document(
+            st.name, st.place, st.color, st.coords, st.marks, st.side_roads, st.side_zones, st.road_edges
+        )
+        path = route_file(project / sid[len(location_id) + 1 :])
+        write_atomic(path, _dumps(doc))
+        return path
+    raise TraceError(f"no stage {edit.label!r} in the project")
+
+
 def write_project(project: Path, tf: TraceFile, edits: list, location_id: str) -> list[Path]:
     """Every stage of `tf` with the edits (core.kml_edit.StageEdit; new stages too) written as the project's stage
     route files; route files of stages that are no longer there (renamed, removed) are removed. Returns the files."""

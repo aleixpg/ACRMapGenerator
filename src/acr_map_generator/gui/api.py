@@ -466,6 +466,13 @@ class Api:
         return {"edited": self._session.edited}
 
     @_safe
+    def save_surfaces(self, key: str) -> dict:
+        """The stage's surface placemarks (Terrain step) into its route file now, its other edits left for Save:
+        {saved: False} when they must wait for Save (Session.save_surfaces)."""
+        saved = self._session.save_surfaces(key)
+        return {"saved": saved, "edited": self._session.edited, "file": self._file_info()}
+
+    @_safe
     def set_line(self, key: str, coords: list) -> dict:
         """The stage's line as edited on the map: [[lon, lat], ...]."""
         self._session.set_line(key, coords)
