@@ -423,6 +423,16 @@ class Api:
             if stage_exists(st.stage_id) and pacenotes_draft_path(st.stage_id).exists()
         ]
 
+    def _unsaved_terrain(self) -> list[str]:
+        """The open project's stages with Terrain edits not saved yet (a draft)."""
+        from ..core.stage import terrain_draft_path
+
+        return [
+            st.stage_id
+            for st in self._session.stages
+            if stage_exists(st.stage_id) and terrain_draft_path(st.stage_id).exists()
+        ]
+
     def _file_info(self) -> dict:
         from ..core import stage as stage_mod
 
@@ -435,6 +445,7 @@ class Api:
             "name": s.trace_file.name,
             "saved": s.trace_file.resolve() == s.save_path.resolve(),  # the project itself, not a route file
             "pacenotes_unsaved": self._unsaved_notes(),
+            "terrain_unsaved": self._unsaved_terrain(),
             "location": s.location,
             "location_edited": s.location_edited,
             "description": s.location_description,
@@ -530,7 +541,7 @@ class Api:
     def set_look(self, key: str, look: dict) -> dict:
         """Set a stage's road look per surface kind (road_look: {kind: look or "auto"}), roadside kinds (guardrails,
         parapets, ditches, walls, rockfaces), painted lines (road_lines) or advanced settings (advanced: {table: {key:
-        value or None}}, None: its default): into its stage file at once
+        value or None}}, None: its default): into its Terrain draft, the stage file on Save
         (the next build uses them), or with the file when the stage has none yet."""
         return {"stage": self._session.set_look(key, look)}
 
@@ -543,12 +554,12 @@ class Api:
     @_safe
     def roadside_generate(self, key: str) -> dict:
         """Place the stage's roadside (guardrails, parapets, ditches, walls, rockfaces) by the rules (the kinds turned
-        on), into its stage file."""
+        on), into its Terrain draft (the stage file on Save)."""
         return self._session.roadside_generate(key)
 
     @_safe
     def set_roadside_runs(self, key: str, runs: list | None) -> dict:
-        """The stage's roadside runs as moved, added or removed on the map, into its stage file."""
+        """The stage's roadside runs as moved, added or removed on the map, into its Terrain draft (the stage file on Save)."""
         return self._session.set_roadside_runs(key, runs)
 
     @_safe
@@ -559,7 +570,7 @@ class Api:
 
     @_safe
     def set_scenery(self, key: str, change: dict) -> dict:
-        """Set some of the stage's [scenery] choices: into its stage file at once (the next build uses them), or with
+        """Set some of the stage's [scenery] choices: into its Terrain draft (the stage file on Save), or with
         the file when the stage has none yet."""
         return self._session.set_scenery(key, change)
 
@@ -633,8 +644,9 @@ class Api:
     @_safe
     def save(self, overwrite: bool = False, move: bool = False) -> dict:
         """The edits into the project, <location>/<location>.acrmg and its stages' route files (a route file
-        opened is only read; once saved, the app works on the project), and the pacenote edits not saved yet
-        (Pacenotes: over the named version in use, builds.save_pacenote_drafts). A renamed location or stage moves first:
+        opened is only read; once saved, the app works on the project), the pacenote edits not saved yet
+        (Pacenotes: over the named version in use, builds.save_pacenote_drafts) and the Terrain edits not saved yet
+        (each stage's Terrain draft into its stage file: core.stage.save_terrain). A renamed location or stage moves first:
         its folder or files, stage ids, data, results and Stage IR ids; without `move`, that is reported (confirm_move)
         and nothing changes.
         overwrite: replace a file saved there from before; without it, such a file is reported (confirm_overwrite)."""
@@ -657,10 +669,14 @@ class Api:
         if first or s.edited or s.location_edited:
             path = str(s.save())
         notes = save_pacenote_drafts([st.stage_id for st in s.stages])
+        from ..core.stage import save_terrain
+
+        terrain = [st.stage_id for st in s.stages if stage_exists(st.stage_id) and save_terrain(st.stage_id)]
         return {
             "path": path,
             "from": str(s.trace_file) if first else None,
             "pacenotes": notes,
+            "terrain": terrain,
             "file": self._file_info(),
         }
 
@@ -840,6 +856,18 @@ class Api:
             return {"places": places.search(text)}
         except requests.RequestException as e:
             return {"error": f"The place search (OpenStreetMap Nominatim) did not answer: {type(e).__name__}"}
+
+    @_safe
+    def stage_names(self, key: str) -> dict:
+        """Names for a stage's place from its line: the villages at its start and finish (gui/places.py)."""
+        import requests
+
+        from . import places
+
+        try:
+            return {"names": places.stage_names(self._session.outline(key)["trace"])}
+        except requests.RequestException as e:
+            return {"error": f"The place names (OpenStreetMap Nominatim) did not answer: {type(e).__name__}"}
 
     def warm_satellite(self) -> int:
         """Make the map's satellite tiles around the project's stages in the background (gui/satellite.py, warm):
@@ -1062,8 +1090,8 @@ class Api:
 
     @_safe
     def save_pacenote_version(self, key: str, name: str) -> dict:
-        """Save: the edits shown written as a named version (<stage>.pacenotes.<name>.json beside the stage file) and put in use (the
-        build reads them); returns the calls again."""
+        """Keep as version: the edits shown written as a named version (<stage>.pacenotes.<name>.json beside the stage
+        file) and put in use (the build reads them); returns the calls again."""
         from ..builds import pacenote_view, save_pacenotes
 
         sid = self._session.stage(key).stage_id
@@ -1097,7 +1125,7 @@ class Api:
 
     @_safe
     def set_pacenote_edits(self, key: str, edits: list) -> dict:
-        """The stage's pacenote edits, saved as made beside its stage file (the build uses them); returns the calls
+        """The stage's pacenote edits, into its draft until Save (builds.change_pacenote_edits); returns the calls
         again."""
         from ..builds import change_pacenote_edits, pacenote_view
 

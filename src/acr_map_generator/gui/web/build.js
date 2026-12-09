@@ -661,12 +661,13 @@ function profileCursor(i) {
   if (!build.cursor) build.cursor = L.circleMarker(p, { radius: 7, color: "#fff", weight: 3, fillColor: "#111", fillOpacity: 1, interactive: false }).addTo(layer);
   else build.cursor.setLatLng(p);
 }
-new ResizeObserver(() => {
+function redrawProfile() {
   const pr = build.profile;
-  if ($("profile").hidden || !pr || !pr.v.built) return;
+  if ($("profile").hidden || document.body.classList.contains("no-profile") || !pr || !pr.v.built) return;
   if (state.stepNo === STEP.build && build.view && build.view.built) drawProfile(build.view);
-  else if (state.stepNo === STEP.route) drawProfile(pr.v, pr.layer);
-}).observe($("map-wrap"));
+  else if ([STEP.route, STEP.terrain].includes(state.stepNo)) drawProfile(pr.v, pr.layer);
+}
+new ResizeObserver(redrawProfile).observe($("map-wrap"));
 
 // --- running a build ---
 // what the build button does for a stage: "build" (nothing built yet), "update" (built, something changed since),
@@ -783,6 +784,7 @@ async function pollBuild() {
       fillAllLidar();
       loadFetchChecks();
     }
+    if (state.stepNo === STEP.terrain && state.stage) terrain.select(state.stage, true); // the line measured again
     build.sf = build.pc = build.hs = build.cv = null;
     if (state.stepNo === STEP.build && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
     const then = build.whenDone; // e.g. Pacenotes' 3D, waiting for its Stage IR
@@ -828,7 +830,6 @@ window.addEventListener("pywebviewready", () => {
     };
   }
   $("build-stage").onclick = () => state.stage && startBuild([state.stage.label]);
-  $("pin-edit-top").onclick = () => togglePins();
   // Build all / Update all: the stages with something to do (all of them with Rebuild all steps)
   $("build-all").onclick = () =>
     startBuild(state.outlines.filter((o) => $("build-force").checked || buildNeed(o.label) !== "current").map((o) => o.label));
@@ -1395,8 +1396,6 @@ function togglePins(on) {
     drawPins(build.view);
   }
   updateTools();
-  $("pin-edit-top").classList.toggle("on", build.pinEdit);
-  $("pin-edit-top").textContent = build.pinEdit ? "Done drawing" : "Draw the line";
 }
 
 // only the vertices in view are shown: redraw them when the map moves

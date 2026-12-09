@@ -1,9 +1,7 @@
 """The Terrain step's trees and buildings from the LiDAR ([scenery]): Session.scenery / set_scenery and the app's API."""
 
-import tomllib
-
 import pytest
-from test_session import _files
+from test_session import _files, _saved
 
 from acr_map_generator.core.stage import SCENERY_CLEARANCE_M, SCENERY_DISTANCES, StageError
 from acr_map_generator.gui.api import Api
@@ -41,12 +39,12 @@ def test_scenery_choices_before_and_after_the_stage_file(tmp_path, monkeypatch):
         s.set_scenery("SS1 Test", {"clearance_m": 0.2})  # the rule: never under 0.30 m
     assert s.scenery("SS1 Test")["config"]["clearance_m"] == SCENERY_CLEARANCE_M  # the refused one not kept
     res = s.write("SS1 Test")
-    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    raw = _saved(res)
     assert raw["scenery"]["enabled"] is True and raw["scenery"]["max_distance_m"] == 30.0
-    # with a stage file: written at once, the others kept
+    # with a stage file: in its Terrain draft, the stage file on Save, the others kept
     sc = s.set_scenery("SS1 Test", {"clearance_m": 0.5, "trees": False})
     assert sc["file"] is True
-    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))
+    raw = _saved(res)
     assert raw["scenery"] == {
         "enabled": True,
         "trees": False,
@@ -63,10 +61,10 @@ def test_scenery_choices_before_and_after_the_stage_file(tmp_path, monkeypatch):
         s.set_scenery("SS1 Test", {"clearance_m": 0.29})
     with pytest.raises(StageError, match="unknown"):
         s.set_scenery("SS1 Test", {"forest": True})
-    assert tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["scenery"]["clearance_m"] == 0.5
+    assert _saved(res)["scenery"]["clearance_m"] == 0.5
     # the stage file written again from the route: the choices stay
     s.write("SS1 Test")
-    assert tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["scenery"]["clearance_m"] == 0.5
+    assert _saved(res)["scenery"]["clearance_m"] == 0.5
 
 
 def test_scenery_through_the_api(tmp_path, monkeypatch):
@@ -94,7 +92,7 @@ def test_scenery_look_and_grass_choices(tmp_path, monkeypatch):
         25.0,
         "dense",
     )
-    raw = tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["scenery"]
+    raw = _saved(res)["scenery"]
     assert raw["palette"] == "boreal" and raw["grass_density"] == "dense"
     with pytest.raises(StageError):
         s.set_scenery("SS1 Test", {"palette": "tropical"})

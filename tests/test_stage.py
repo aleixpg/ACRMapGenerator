@@ -329,6 +329,11 @@ def test_roadside_runs_in_the_stage_file():
     text = set_look(text, {"ditches": False})
     rs = parse_stage(text).roadside
     assert len(rs.runs) == 2 and not rs.ditches and read_look(text)["guardrails"]
+    # every kind unticked: the runs placed are still built ([roadside] stays enabled); none left, it goes off
+    none = {k: False for k in ("guardrails", "parapets", "ditches", "walls", "rockfaces")}
+    text_off = set_look(text, none)
+    assert parse_stage(text_off).roadside.enabled
+    assert not parse_stage(set_roadside_runs(text_off, [])).roadside.enabled
     # none placed (all removed) is not the same as not placed (the rules)
     assert parse_stage(set_roadside_runs(text, [])).roadside.runs == []
     assert parse_stage(set_roadside_runs(text, None)).roadside.runs is None
