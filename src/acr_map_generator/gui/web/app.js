@@ -1696,16 +1696,9 @@ function locationTyped() {
   );
 }
 
-// applied when a field is left (or Enter), by Apply, and before saving; false when it could not be
-// the location panel's Apply: the name, description and author into the app, then saved at once (Save; a renamed
-// location asks first, as it moves its folder). The other edits not saved yet go with them, after a question.
-async function applyAndSave() {
-  if (!state.file || !(await applyLocation())) return;
-  const others = state.outlines.filter((x) => x.edited).map((x) => shown(x));
-  if (others.length && !confirm(`These stages have edits not saved yet: ${others.join(", ")}.\n\nThey are saved too. Save now?`)) return;
-  await saveFile();
-}
-
+// the location panel's name, description and author into the app: when a field is left (or Enter), by Apply, and
+// before saving; they wait for Save like every edit (a renamed location's folder moves then, after a question).
+// false when it could not be
 async function applyLocation() {
   if (!locationTyped()) return true;
   try {
@@ -1720,7 +1713,7 @@ async function applyLocation() {
       buildTree();
       updateSave();
     }
-    setStatus(state.file.location_edited ? "Location changed: Save to write it into the file" : "");
+    setStatus(state.file.location_edited ? "Location changed · Save (Ctrl+S) keeps it" : "");
     return true;
   } catch (e) {
     reportError(e.message);
@@ -3735,7 +3728,7 @@ window.addEventListener("pywebviewready", async () => {
     recolour();
   };
   $("save").onclick = saveFile;
-  $("loc-apply").onclick = applyAndSave;
+  $("loc-apply").onclick = () => state.file && applyLocation();
   for (const id of ["loc-name", "loc-desc", "author-name", "author-email", "author-url"]) {
     $(id).onchange = applyLocation; // when the field is left
     $(id).oninput = () => ($("save").disabled = false); // Save applies what is typed

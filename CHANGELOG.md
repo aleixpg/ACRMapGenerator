@@ -97,6 +97,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sit under the layers button.
 - The elevation graph under the map shows in Terrain too, and can be hidden: G, or the map tools' graph button (Route,
   Terrain, Build; in Pacenotes it folds the timeline). The choice is kept between runs.
+- Route, the location panel's Apply no longer saves: the name, description and author wait for Save like every
+  other edit (a new name still asks before it moves the location's folder, on Save).
 - The mouse over the stage's road on the map shows its place on the graph under the map (a line, the distance, the
   height and grade), as the mouse on the graph shows it on the map: Route, Terrain, Pacenotes (the timeline), Build.
 - Fixed-width text in the app (paths, the log, the stage file) is in JetBrains Mono (bundled, SIL OFL 1.1).
