@@ -307,13 +307,16 @@ terrain.renderSurfaces = function () {
   $("terrain-surf-source").textContent = p.errors.length ? p.errors.map((e) => e.text).join(" · ") : from[p.surfaces.source] || p.surfaces.source;
   const st = terrain.stretches();
   // the columns' heads: the surface is the physics (how the stretch drives), the look only how it is drawn
+  // the × column's place, kept where there is no ×, so every row's menus are as wide
+  const gap = () => el("button", { className: "icon", textContent: "×", disabled: true, style: "visibility:hidden" });
   const head = el(
     "li",
     { className: "head" },
-    el("span", { className: "swatch" }),
+    el("span", { className: "swatch", style: "visibility:hidden" }),
     el("span", { className: "km", textContent: "0.00–0.00 km", style: "visibility:hidden" }),
     el("span", { className: "col", textContent: "Drives as (physics)", title: "The surface: grip, sound and the co-driver's call in the game" }),
     el("span", { className: "col", textContent: "Looks like", title: "Which of the game's stages the road is drawn like; it does not change how it drives" }),
+    gap(),
   );
   list.replaceChildren(
     head,
@@ -340,7 +343,7 @@ terrain.renderSurfaces = function () {
           terrain.setStretches(st.filter((_, j) => j !== i), `the change at ${km(s.km)} removed`);
         };
         items.push(del);
-      }
+      } else items.push(gap());
       const li = el("li", { title: `${terrain.stretchName(s)}, ${Math.round((s.to_km - s.km) * 1000)} m: click to see it on the map` }, ...items);
       li.onclick = () => {
         const pts = terrain.routeBetween(s.km, s.to_km);
