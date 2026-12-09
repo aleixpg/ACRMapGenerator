@@ -1161,6 +1161,14 @@ function findCountries(q, n = 8) {
     .slice(0, n)
     .map(([, c]) => c);
 }
+// a pick list just under its field, on the screen itself: a dialog or a panel around it does not cut it off
+function placeUnder(list, field) {
+  const r = field.getBoundingClientRect();
+  const below = innerHeight - r.bottom - 8;
+  Object.assign(list.style, { position: "fixed", left: `${r.left}px`, minWidth: `${Math.max(240, r.width)}px` });
+  if (below >= 160 || below >= r.top) Object.assign(list.style, { top: `${r.bottom + 2}px`, bottom: "", maxHeight: `${Math.min(260, below)}px` });
+  else Object.assign(list.style, { top: "", bottom: `${innerHeight - r.top + 2}px`, maxHeight: `${Math.min(260, r.top - 8)}px` }); // no room below: above it
+}
 function countryTag(code) {
   if (!code) return "";
   return el("span", { title: countryName(code) }, el("span", { className: "flag", textContent: flagOf(code) }), ` ${code}`);
@@ -3596,6 +3604,7 @@ function wireProjects() {
       }),
     );
     clist.hidden = !cfound.length;
+    if (!clist.hidden) placeUnder(clist, cq);
   };
   cq.oninput = () => {
     const q = cq.value.trim().toLowerCase();
@@ -3921,6 +3930,7 @@ window.addEventListener("pywebviewready", async () => {
         }),
       );
       list.hidden = false;
+      placeUnder(list, $("stage-place"));
     } catch (e) {
       reportError(e.message);
     }
@@ -3928,6 +3938,8 @@ window.addEventListener("pywebviewready", async () => {
   document.addEventListener("mousedown", (e) => {
     if (!e.target.closest("#stage-place-list, #stage-place-suggest")) $("stage-place-list").hidden = true;
   });
+  // the list stays put on the screen: a scroll of the panel under it closes it
+  document.addEventListener("scroll", (e) => e.target.closest && !e.target.closest("#stage-place-list") && ($("stage-place-list").hidden = true), true);
   $("stage-place").onchange = applyPlace;
   $("osm-to-marks").onclick = osmToMarks;
   $("edit").onclick = () => toggleEdit();

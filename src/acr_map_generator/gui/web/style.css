@@ -749,7 +749,7 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 .country-pick { position: relative; display: inline-flex; align-items: center; gap: 6px; }
 .country-pick input { width: 170px; }
 .country-tag { white-space: nowrap; }
-.pick-list { position: absolute; top: 100%; left: 0; z-index: 10; margin: 2px 0 0; padding: 2px 0; list-style: none; min-width: 240px; max-height: 260px; overflow-y: auto;
+.pick-list { position: fixed; z-index: 1000; margin: 0; padding: 2px 0; list-style: none; min-width: 240px; max-height: 260px; overflow-y: auto;
   background: var(--panel); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 4px 12px #0004; }
 .pick-list li { display: flex; gap: 8px; align-items: center; padding: 3px 8px; cursor: pointer; }
 .pick-list li.on, .pick-list li:hover { background: #8883; }
