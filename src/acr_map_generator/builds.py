@@ -612,6 +612,57 @@ def ir_view(stage_id: str, variant: str | None = None) -> dict:
 
 GROUND_PX = 8192  # the 3D view's ground texture, longer side
 
+TREE_TEMPLATE = "acrmg_tree"  # the IR's scenery templates: trees, and the buildings (game houses, boxes, façades)
+BUILDING_TEMPLATES = ("acrmg_house", "acrmg_building")
+
+
+def ir_scenery(ir: dict, scenery_dir: Path) -> dict:
+    """The trees and buildings a Stage IR places, as simple shapes for the 3D view, in IR coordinates: trees
+    [[x, y, z, height, crown_r, conifer]] (y the ground under it), buildings [[x, y, z, length, width, angle, height]]
+    (y its base, angle about y: the length along (cos, 0, -sin)). Both as the IR has them: a tree of the build's
+    scenery/trees.json at an IR tree's place (the IR has the game's mesh, not the tree's measured height); a building
+    piece from its IR instance (cut back from the road, split when long): a box's size is its scale, a game house's its
+    mesh's extents (game_assets.HOUSES) times its scale. Trees only with the build's scenery."""
+    from .export.game_assets import HOUSES
+    from .export.scenery import house_template
+
+    o = ir["coordinates"]["origin"]
+    e0, n0 = o["easting"], o["northing"]
+    inst = ir.get("objects", {}).get("instances", [])
+    out_t = []
+    try:
+        trees = json.loads((scenery_dir / "trees.json").read_text(encoding="utf-8"))["trees"]
+    except (OSError, ValueError, KeyError):
+        trees = []
+    if trees:
+        placed = {
+            (round(i["transform"]["position"][0], 1), round(i["transform"]["position"][2], 1)): (
+                i["transform"]["position"][1]
+            )
+            for i in inst
+            if i["template"].startswith(TREE_TEMPLATE)
+        }
+        for t in trees:
+            x, z = round(t["x"] - e0, 1), round(n0 - t["y"], 1)
+            if (x, z) in placed:
+                out_t.append([x, round(placed[x, z], 2), z, t["height"], t["crown_r"], t["kind"] == "conifer"])
+    houses = {house_template(n): v for n, v in HOUSES.items()}
+    out_b = []
+    for i in inst:
+        tpl = i["template"]
+        if not tpl.startswith(BUILDING_TEMPLATES):
+            continue
+        tr = i["transform"]
+        (x, y, z), (sx, sy, sz), q = tr["position"], tr["scale"], tr["rotation"]
+        if tpl in houses:  # the game's house: its extents, as the IR's preview box of it
+            _, ex, ey, _z0, top, *_ = houses[tpl]
+            length, width, height = ex * sx, ey * sz, top * sy
+        else:  # a box (or one with façades): the unit box scaled
+            length, width, height = sx, sz, sy
+        angle = 2 * float(np.arctan2(q[1], q[3]))  # a turn about y (export.scenery._yaw_quat)
+        out_b.append([x, y, z, round(length, 2), round(width, 2), round(angle, 5), round(height, 2)])
+    return {"trees": out_t, "buildings": out_b}
+
 
 def ir_scene(stage_id: str, variant: str | None = None) -> dict:
     """What the 3D view loads for a Stage IR: its folder and files (collision.glb, render/vista.glb), one aerial
@@ -655,6 +706,7 @@ def ir_scene(stage_id: str, variant: str | None = None) -> dict:
         "steep": [x["distance"] for x in j.get("validation", {}).get("steep_gate_steps", [])],
         "length_m": j.get("length_m"),
         "name": j.get("name"),
+        "scenery": ir_scenery(j, st.area.data_dir / "scenery"),
     }
 
 

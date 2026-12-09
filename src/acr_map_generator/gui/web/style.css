@@ -535,6 +535,7 @@ body.no-profile #notes-mapplay { bottom: 30px; } /* above the map's attribution 
 #v3-hud .sep { width: 1px; height: 20px; background: var(--line); }
 #v3-hud .v3-check { background: var(--panel); color: var(--text); border-radius: 4px; padding: 3px 8px; font-size: 12px; display: flex; align-items: center; gap: 4px; cursor: pointer; }
 #v3-hud .v3-check::after { content: ""; width: 14px; height: 3px; border-radius: 2px; background: #3ddc84; }
+#v3-hud #v3-scenery::after { height: 8px; width: 8px; border-radius: 50%; background: #3f7a3a; }
 #v3-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
   background: rgba(20,24,28,.84); color: #fff; border-radius: 12px; padding: 5px 10px; box-shadow: 0 2px 12px rgba(0,0,0,.35); }
 #v3-bar[hidden] { display: none; }
