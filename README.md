@@ -89,7 +89,7 @@ stages in France, see [examples/](examples/README.md)):
    The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
    elevation profile. The line can be refined there too, and the surface tags moved along it.
 6. **Install.** Builds each stage's ACR mod from its Stage IR with the bundled builder and installs it in the game,
-   next to the other stage mods (Install stage, Install all, Uninstall; a few minutes a stage, with the game closed).
+   next to the other stage mods (Install or Remove on a stage's row, Install all, Uninstall all; a few minutes a stage, with the game closed).
    It lists what the builder needs (the game's folder, PowerShell 7, the .NET 10 SDK, retoc and acr-mappings, the
    mappings of your game build, the host level extracted from the game) and makes the last two itself; the game's
    folder and the builder's work folder, which must be on the game's drive, are chosen in Settings. Per stage: not

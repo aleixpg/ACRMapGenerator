@@ -59,6 +59,11 @@ function installRow(o) {
 }
 
 function renderInstallReqs(reqs) {
+  // folded once everything is there; open while something is missing
+  const missing = reqs.filter((q) => !q.ok).length;
+  $("inst-reqs-sum").textContent = missing ? `· ${missing} missing` : "· all there";
+  $("inst-reqs-sum").classList.toggle("warn", !!missing);
+  if (missing) $("inst-reqs-box").open = true;
   $("inst-reqs").replaceChildren(
     ...reqs.map((q) => {
       const li = el(
@@ -192,7 +197,8 @@ function renderInstallStages(r) {
       el("td", {}, el("code", { textContent: s.acr_id || "" })),
       el("td", { className: cls, textContent: s.error ? "! stage file" : text, title: s.error || why }),
       el("td", { className: "muted", textContent: skyText(s.sky), title: skyTitle(s.sky) }),
-      el("td", { className: "muted", textContent: s.installed_at ? new Date(s.installed_at * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "" })
+      el("td", { className: "muted", textContent: s.installed_at ? new Date(s.installed_at * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "" }),
+      el("td", { className: "inst-acts" }, ...rowActions(o, s))
     );
     tr.dataset.label = o.label;
     tr.onclick = () => selectStage(o);
@@ -200,6 +206,36 @@ function renderInstallStages(r) {
   });
   $("inst-stages").tBodies[0].replaceChildren(...rows);
   markInstallRows();
+}
+
+// a stage's own buttons, on its row: Install (Update when out of date) and Remove
+function rowActions(o, s) {
+  if (s.error) return [];
+  if (s.state === "no_ir") return [el("span", { className: "muted small", textContent: "Build first (5)" })];
+  const out = [];
+  if (s.state === "none" || s.state === "outdated") {
+    const b = el("button", {
+      className: "primary",
+      textContent: s.state === "outdated" ? "Update" : "Install",
+      title: `Build ${shown(o)}'s ACR mod from its Stage IR with the bundled builder and install it in the game (the game must be closed)`,
+    });
+    b.dataset.act = "install";
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (startsOk([o])) startInstallJob("install", [o.label]);
+    };
+    out.push(b);
+  }
+  if (s.state === "installed" || s.state === "outdated") {
+    const b = el("button", { textContent: "Remove", title: `Take ${shown(o)} out of the game (the others stay)` });
+    b.dataset.act = "remove";
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (confirm(`Take ${shown(o)} out of the game? The other stages stay installed.`)) startInstallJob("uninstall", [o.label]);
+    };
+    out.push(b);
+  }
+  return out;
 }
 
 // The sky the builder gives a stage (install.stage_sky): the sun of its start on a summer day at the game's 15:59
@@ -231,12 +267,9 @@ function updateInstallButtons() {
   const busy = !!(inst.job && inst.job.running);
   const ready = installReady();
   const rows = state.file && inst.states && inst.states.stages ? state.outlines.map(installRow).filter(Boolean) : [];
-  const sel = state.stage ? installRow(state.stage) : null;
   const isIn = (s) => s && (s.state === "installed" || s.state === "outdated");
-  $("install-stage").disabled = busy || !ready || !sel || sel.state === "no_ir" || !!sel.error;
-  $("install-stage").textContent = sel && sel.state === "outdated" ? "Update stage" : "Install stage";
+  for (const b of $("inst-stages").querySelectorAll("button[data-act]")) b.disabled = busy || (b.dataset.act === "install" && !ready);
   $("install-all").disabled = busy || !ready || !rows.some((s) => s.state === "none" || s.state === "outdated");
-  $("uninstall-stage").disabled = busy || !isIn(sel);
   $("uninstall-all").disabled = busy || !rows.some(isIn);
   $("install-check").disabled = busy || !inst.states || !inst.states.requirements.find((q) => q.key === "game").ok;
   $("install-cancel").hidden = !busy;
@@ -303,17 +336,12 @@ function startsOk(list) {
 }
 
 window.addEventListener("pywebviewready", () => {
-  $("install-stage").onclick = () => state.stage && startsOk([state.stage]) && startInstallJob("install", [state.stage.label]);
   $("install-all").onclick = () => {
     const todo = state.outlines.filter((o) => {
       const s = installRow(o);
       return s && (s.state === "none" || s.state === "outdated");
     });
     if (todo.length && startsOk(todo)) startInstallJob("install", todo.map((o) => o.label));
-  };
-  $("uninstall-stage").onclick = () => {
-    const o = state.stage;
-    if (o && confirm(`Take ${shown(o)} out of the game? The other stages stay installed.`)) startInstallJob("uninstall", [o.label]);
   };
   $("uninstall-all").onclick = () => {
     const todo = state.outlines.filter((o) => {

@@ -350,6 +350,10 @@ body.resizing-log { cursor: row-resize; user-select: none; }
 .inst-spec pre { margin: 0; padding: 6px 8px; max-height: 260px; overflow: auto; font-size: 12px; user-select: text; }
 /* 6 · Install lists the stages itself: no side panel */
 body.step-install aside, body.step-install #splitter, body.step-install #toml-panel { display: none !important; }
+.inst-acts { white-space: nowrap; text-align: right; }
+.inst-acts button { font-size: 12px; padding: 2px 10px; margin-left: 4px; }
+.inst-reqs-box { margin-top: 14px; }
+.inst-reqs-box summary { cursor: pointer; padding: 4px 0; }
 .inst-reqs { list-style: none; padding: 0; margin: 0; font-size: 13px; }
 .inst-reqs li { padding: 3px 0; }
 .inst-reqs .mark { display: inline-block; width: 18px; font-weight: 700; }

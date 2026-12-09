@@ -53,11 +53,9 @@
     <label class="row tight" title="Run every step again, even those that are up to date"><input type="checkbox" id="build-force"> Rebuild all steps</label>
   </div>
   <div class="toolbar step-tools" data-step="6" hidden>
-    <button id="install-stage" class="primary" title="Build the selected stage's ACR mod from its Stage IR with the bundled builder and install it in the game (with the other stages installed from this app). The game must be closed" disabled>Install stage</button>
-    <button id="install-all" title="Build and install every stage of the project that has a Stage IR and is not installed, or is out of date" disabled>Install all</button>
+    <button id="install-all" class="primary" title="Build and install every stage of the project that has a Stage IR and is not installed, or is out of date" disabled>Install all</button>
     <button id="install-cancel" title="Stop after the step that is running (the copy into the game's mods folder, once started, finishes)" hidden>Cancel</button>
     <span class="sep"></span>
-    <button id="uninstall-stage" title="Take the selected stage out of the game (the others stay)" disabled>Uninstall stage</button>
     <button id="uninstall-all" title="Take every stage of this project out of the game (other projects' stay)" disabled>Uninstall all</button>
     <button id="install-check" title="Whether the install is still current: the other stage mods it is stacked on unchanged since (after installing, updating or removing another stage mod, or a game update: install again)">Check</button>
   </div>
@@ -316,17 +314,19 @@
         <div id="inst-no-file" class="muted">Open a project to install its stages.</div>
         <div id="inst-location" class="inst-location" hidden></div>
         <table id="inst-stages" class="inst-table" hidden>
-          <thead><tr><th>Stage</th><th>Length</th><th>Surface</th><th>Road look</th><th>In the game as</th><th>State</th><th>Sky</th><th>Installed</th></tr></thead>
+          <thead><tr><th>Stage</th><th>Length</th><th>Surface</th><th>Road look</th><th>In the game as</th><th>State</th><th>Sky</th><th>Installed</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
         <div id="inst-spec" class="inst-spec" hidden>
           <div class="toml-head"><span id="inst-spec-name"></span></div>
           <pre id="inst-spec-text"></pre>
         </div>
-        <h3>What the builder needs</h3>
+        <details id="inst-reqs-box" class="inst-reqs-box">
+        <summary><b>What the builder needs</b> <span id="inst-reqs-sum" class="muted"></span></summary>
         <ul id="inst-reqs" class="inst-reqs"></ul>
         <p class="muted small">The game's folder and the builder's work folder (on the game's drive): <a href="#" id="inst-settings">Settings</a>.
         The builder: <code>builder/</code> (ACR Extra Stages by cherrymcgerry, MIT OR Apache-2.0); by hand: README, "Building into ACR".</p>
+        </details>
       </div>
     </div>
     <div id="legend" hidden></div>
