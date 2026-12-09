@@ -103,7 +103,8 @@ What is yours and what the app makes again:
 
 ## In the app
 
-- **New project**: a name and a country (two-letter ISO code, e.g. `FR`). Empty: the stages are then drawn on the
+- **New project**: a name and a country (typed by its name, picked from a list with the flags and ISO codes).
+  Empty: the stages are then drawn on the
   map (right-click the location in the tree: New stage, or N). From a route file (KML, KMZ, GPX, GeoJSON) made
   elsewhere: one stage per folder of the file; the file itself is only read, the project keeps its own copy of each
   stage's route.

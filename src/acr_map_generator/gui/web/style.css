@@ -746,3 +746,14 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 /* a short help line; the whole of it on the mouse over */
 .hint { cursor: help; }
 .hint::after { content: " ⓘ"; opacity: .7; }
+
+/* New project: the country, typed by name and picked from a list with the flags */
+.country-pick { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.country-pick input { width: 170px; }
+.country-tag { white-space: nowrap; }
+.country-list { position: absolute; top: 100%; left: 0; z-index: 10; margin: 2px 0 0; padding: 2px 0; list-style: none; min-width: 240px; max-height: 260px; overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 4px 12px #0004; }
+.country-list li { display: flex; gap: 8px; align-items: center; padding: 3px 8px; cursor: pointer; }
+.country-list li.on, .country-list li:hover { background: #8883; }
+.country-list .cname { flex: 1; }
+.country-list .ccode { opacity: 0.6; font-family: monospace; }

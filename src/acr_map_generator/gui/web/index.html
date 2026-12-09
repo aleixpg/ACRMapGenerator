@@ -429,7 +429,8 @@
     <p class="muted small">One project is one location: the menu entry its stages are listed under. It is made in the projects folder (Settings).</p>
     <p class="small"><button type="button" id="np-file" title="A route file (KML, KMZ, GPX or GeoJSON): its lines become the stages. The file itself is left as it is: the project keeps its own copy">From a route file…</button> <span class="muted">or an empty one, to draw its stages</span></p>
     <label>Name <input id="np-name" required placeholder="e.g. Ardèche" autocomplete="off"></label>
-    <label>Country <input id="np-country" required maxlength="2" size="3" value="FR" title="ISO 3166-1 alpha-2, e.g. FR"></label>
+    <label>Country <span class="country-pick"><input id="np-country-q" autocomplete="off" spellcheck="false" placeholder="Type its name or code" title="Type the country's name (or its ISO code, e.g. FR) and pick it from the list"><span id="np-country-tag" class="country-tag"></span><ul id="np-country-list" class="country-list" hidden></ul></span></label>
+    <input type="hidden" id="np-country" value="FR">
     <p id="np-folder" class="muted small"></p>
     <p id="np-error" class="error small" hidden></p>
     <div class="actions"><button value="cancel" formnovalidate>Cancel</button><button id="np-make" value="make" class="primary">Make</button></div>

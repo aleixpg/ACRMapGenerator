@@ -1132,6 +1132,35 @@ function countryName(code) {
     return code; // not a code Intl knows
   }
 }
+// every country Intl can name (its region codes; the groupings and private-use codes left out), by name
+let COUNTRIES = null;
+function countries() {
+  if (COUNTRIES) return COUNTRIES;
+  const skip = new Set(["EU", "EZ", "UN", "QO", "XA", "XB", "ZZ"]);
+  const out = [];
+  for (let a = 65; a <= 90; a++)
+    for (let b = 65; b <= 90; b++) {
+      const code = String.fromCharCode(a, b);
+      if (skip.has(code)) continue;
+      const name = countryName(code);
+      if (name && name !== code) out.push({ code, name });
+    }
+  return (COUNTRIES = out.sort((x, y) => x.name.localeCompare(y.name)));
+}
+// the countries a typed text finds: its code first, then names starting with it, then names holding it
+function findCountries(q, n = 8) {
+  q = q.trim().toLowerCase();
+  if (!q) return [];
+  const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const fq = fold(q);
+  const rank = (c) => (c.code.toLowerCase() === q ? 0 : fold(c.name).startsWith(fq) ? 1 : fold(c.name).includes(fq) ? 2 : 3);
+  return countries()
+    .map((c) => [rank(c), c])
+    .filter(([r]) => r < 3)
+    .sort((x, y) => x[0] - y[0])
+    .slice(0, n)
+    .map(([, c]) => c);
+}
 function countryTag(code) {
   if (!code) return "";
   return el("span", { title: countryName(code) }, el("span", { className: "flag", textContent: flagOf(code) }), ` ${code}`);
@@ -3542,6 +3571,60 @@ function wireProjects() {
     const s = await api("settings");
     $("np-folder").textContent = `In ${s.projects_dir}`;
   };
+  // the country: typed by name (or code), picked from a list with the flags; #np-country keeps its code
+  const cq = $("np-country-q"),
+    clist = $("np-country-list");
+  let cfound = [],
+    cat = 0;
+  const showTag = (code) => $("np-country-tag").replaceChildren(...(code ? [el("span", { className: "flag", textContent: flagOf(code) }), ` ${code}`] : []));
+  const pickCountry = (code) => {
+    code = (code || "").toUpperCase();
+    $("np-country").value = code;
+    showTag(code);
+    if (code) cq.value = countryName(code);
+    clist.hidden = true;
+  };
+  const showCountries = () => {
+    clist.replaceChildren(
+      ...cfound.map((c, i) => {
+        const li = el("li", { className: i === cat ? "on" : "" }, el("span", { className: "flag", textContent: flagOf(c.code) }), el("span", { className: "cname", textContent: c.name }), el("span", { className: "ccode", textContent: c.code }));
+        li.onmousedown = (e) => {
+          e.preventDefault(); // the input keeps the focus
+          pickCountry(c.code);
+        };
+        return li;
+      }),
+    );
+    clist.hidden = !cfound.length;
+  };
+  cq.oninput = () => {
+    const q = cq.value.trim().toLowerCase();
+    cfound = findCountries(q);
+    cat = 0;
+    const exact = cfound.find((c) => c.code.toLowerCase() === q || c.name.toLowerCase() === q);
+    $("np-country").value = exact ? exact.code : "";
+    showTag(exact && exact.code);
+    showCountries();
+  };
+  cq.onkeydown = (e) => {
+    if (clist.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      cat = (cat + (e.key === "ArrowDown" ? 1 : cfound.length - 1)) % cfound.length;
+      showCountries();
+    } else if (e.key === "Enter" || e.key === "Tab") {
+      if (e.key === "Enter") e.preventDefault(); // not the dialog's first button
+      pickCountry(cfound[cat].code);
+    } else if (e.key === "Escape") {
+      e.preventDefault(); // the dialog stays open
+      e.stopPropagation();
+      clist.hidden = true;
+    }
+  };
+  cq.onblur = () => {
+    clist.hidden = true;
+  };
+  pickCountry($("np-country").value);
   let importing = null; // the route file being imported (the dialog then names its project)
   const showDialog = async (imp) => {
     importing = imp;
@@ -3549,7 +3632,7 @@ function wireProjects() {
     $("np-from").textContent = imp ? `From ${imp.file}: ${imp.stages} stage line${imp.stages === 1 ? "" : "s"}. The file is left as it is.` : "";
     $("np-from").hidden = !imp;
     $("np-name").value = imp ? imp.name : "";
-    if (imp && imp.country) $("np-country").value = imp.country;
+    if (imp && imp.country) pickCountry(imp.country);
     $("np-error").textContent = imp && imp.exists ? "A project of this name is there already: give it another name" : "";
     $("np-error").hidden = !(imp && imp.exists);
     await showFolder();
@@ -3570,7 +3653,13 @@ function wireProjects() {
   };
   $("np-make").onclick = async (e) => {
     e.preventDefault(); // the dialog stays open on an error
-    if (!$("np-name").reportValidity() || !$("np-country").reportValidity()) return;
+    if (!$("np-name").reportValidity()) return;
+    if (!/^[A-Z]{2}$/.test($("np-country").value)) {
+      cq.setCustomValidity("Pick the country from the list");
+      cq.reportValidity();
+      cq.setCustomValidity("");
+      return;
+    }
     try {
       const name = $("np-name").value;
       const r = importing ? await api("import_route", importing.path, name, $("np-country").value) : await api("new_project", name, $("np-country").value);

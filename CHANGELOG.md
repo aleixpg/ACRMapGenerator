@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- New project: the country is typed by its name (or its code) and picked from a list of the countries found, each
+  with its flag and its ISO code; no need to know the code.
 - Terrain's view switch has Route's pictures too: Canopy (where the scenery's trees come from), Stage IR, Surface
   and Point cloud (to check the surface stretches against), besides Map, Terrain and 3D.
 - **Painted lines** (`[road_lines]`, on by default; Terrain's Painted lines): white lines on the `TarmacSmooth`
