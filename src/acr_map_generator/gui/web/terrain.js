@@ -641,6 +641,35 @@ terrain.at = function (latlng) {
     py = latlng.lat - L_.lat[i];
   return { i, side: dx * py - dy * px > 0 ? "left" : "right" };
 };
+// while adding: the way the stage runs (arrows on the line) and its left and right (L, R beside it), every few
+// hundred metres, so the side clicked is the one meant
+terrain.sideGuide = L.layerGroup();
+terrain.showSides = function () {
+  const g = terrain.sideGuide;
+  g.clearLayers();
+  const v = terrain.view;
+  if (!v || !v.built) return;
+  const L_ = v.line,
+    n = L_.m.length,
+    len = L_.m[n - 1];
+  const step = Math.max(150, len / 30);
+  for (let m = step / 2; m < len; m += step) {
+    const i = terrain.index(m);
+    const j0 = Math.max(i - 2, 0),
+      j1 = Math.min(i + 2, n - 1);
+    const c = Math.cos((L_.lat[i] * Math.PI) / 180);
+    const dx = (L_.lon[j1] - L_.lon[j0]) * c,
+      dy = L_.lat[j1] - L_.lat[j0];
+    const k = Math.hypot(dx, dy) || 1;
+    const deg = (-Math.atan2(dy, dx) * 180) / Math.PI; // on screen, from east, clockwise
+    const at = (sg, d) => [L_.lat[i] + ((dx / k) * sg * d) / 111320, L_.lon[i] - ((dy / k) * sg * d) / 111320 / c];
+    const icon = (html, cls) => L.divIcon({ className: `side-guide ${cls}`, html, iconSize: [18, 18] });
+    L.marker([L_.lat[i], L_.lon[i]], { icon: icon(`<span style="transform:rotate(${deg}deg)">➤</span>`, "arrow"), interactive: false }).addTo(g);
+    L.marker(at(1, L_.left_m[i] + 9), { icon: icon("L", "lr"), interactive: false }).addTo(g);
+    L.marker(at(-1, L_.right_m[i] + 9), { icon: icon("R", "lr"), interactive: false }).addTo(g);
+  }
+  g.addTo(map);
+};
 terrain.pointAt = (i) => [terrain.view.line.lon[i], terrain.view.line.lat[i]];
 
 // --- the map ---
@@ -792,7 +821,8 @@ terrain.startAdd = function (kind) {
   for (const b of document.querySelectorAll("#terrain-add button")) b.classList.toggle("on", b.dataset.add === kind);
   map.getContainer().style.cursor = "crosshair";
   map.on("click", terrain.addClick);
-  setStatus(`${ROADSIDE[kind].name}: click where it starts, on its side of the road, then where it ends · Esc cancels`);
+  terrain.showSides();
+  setStatus(`${ROADSIDE[kind].name}: click where it starts, on its side of the road (L or R, along the arrows), then where it ends · Esc cancels`);
 };
 terrain.addClick = function (e) {
   const a = terrain.adding;
@@ -816,6 +846,8 @@ terrain.cancelAdd = function (quiet = false) {
   const a = terrain.adding;
   if (!a) return;
   if (a.marker) terrain.layer.removeLayer(a.marker);
+  terrain.sideGuide.clearLayers();
+  map.removeLayer(terrain.sideGuide);
   terrain.adding = null;
   map.off("click", terrain.addClick);
   map.getContainer().style.cursor = "";

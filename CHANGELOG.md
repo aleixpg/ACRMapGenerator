@@ -97,6 +97,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sit under the layers button.
 - The elevation graph under the map shows in Terrain too, and can be hidden: G, or the map tools' graph button (Route,
   Terrain, Build; in Pacenotes it folds the timeline). The choice is kept between runs.
+- Terrain: while adding beside the road (a kind's Add), arrows along the line show the way the stage runs, with L and
+  R beside it, so the side clicked is the one meant.
 - Route: the stage panel's Write stage file goes (Save keeps the edits, Build writes the stage file's route part);
   Stage file preview stays, and opens and closes the preview. With the preview open, the view switch sits over the map's part, not under the preview.
 - Route, the location panel's Apply no longer saves: the name, description and author wait for Save like every
