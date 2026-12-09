@@ -302,6 +302,11 @@ body.resizing-log { cursor: row-resize; user-select: none; }
 #unsaved { color: var(--warn); font-size: 12px; white-space: nowrap; }
 #save.unsaved { border-color: var(--warn); }
 
+/* Pacenotes' Versions: the list takes the room, the buttons keep to one line */
+#notes-versions { flex-wrap: nowrap; }
+#notes-versions select { flex: 1 1 0; min-width: 0; }
+#notes-versions button { flex: none; white-space: nowrap; }
+
 /* the steps, under the project, and the step's own buttons at the right (Fetch, Build, Install) */
 #topbar { flex-wrap: wrap; row-gap: 6px; }
 #topbar .step-tools { margin-left: auto; flex-wrap: wrap; }

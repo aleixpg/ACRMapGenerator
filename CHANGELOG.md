@@ -137,8 +137,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Build step's Start panel and marked "⚠ start" in 6 · Install, which asks before installing it: the game may not
   start the stage (#90). It was a line in the build log only. Move the start, or widen the road's edges there.
 - Pacenotes: the changes wait for the project's Save, which puts them in use (`<stage>.pacenotes.json`) without
-  writing over the version they come from; Keep as version (was Save as) keeps them as a named version, Load puts one
-  in use and Back to version (was Revert) goes back to it, under a Versions heading in the panel. The step says
+  writing over the version they come from; Keep… (Keep as version, was Save as) keeps them as a named version, Load puts one
+  in use and Back (to version, was Revert) goes back to it, under a Versions heading in the panel. The step says
   "changed since <version>".
 - Pacenote words reach the game (#88): the words said before a corner (Caution, Brake) and after it (OverCrest,
   KeepLeft, ...), and the calls without a corner, are in the game's pacenote table; the builder left them out.
