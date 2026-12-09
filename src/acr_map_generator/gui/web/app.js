@@ -1885,7 +1885,6 @@ function render(p) {
   $("stage-box").hidden = false;
   $("revert").hidden = !(state.stage && state.stage.edited);
   $("revert").textContent = state.stage && state.stage.new ? "Remove stage" : "Revert";
-  $("written").textContent = "";
   $("stage-title").textContent = shown(state.stage);
   $("stage-place").value = placeOf(state.stage);
   const timedKm = (() => {
@@ -1898,7 +1897,6 @@ function render(p) {
     ["roads", p.roads.join(", ") || "no numbered roads"],
   ]);
   $("errors").replaceChildren(...p.errors.map((n) => noteItem("div", n)));
-  $("write").disabled = p.errors.length > 0;
 
   const sp = p.surfaces;
   const from = {
@@ -2590,22 +2588,6 @@ async function showToml() {
     $("toml").textContent = (await api("stage_text", state.stage.label, state.opts)).text;
   } catch (e) {
     $("toml").textContent = e.message;
-  }
-}
-
-async function write() {
-  const o = state.stage;
-  if (o.exists && !confirm(`${o.file} exists. Replace its route, timing and source?`)) return;
-  setStatus("Writing…");
-  try {
-    const r = await api("write", o.label, state.opts);
-    $("written").textContent = `${r.created ? "Created" : "Updated"} ${r.path}`;
-    o.exists = true;
-  } catch (e) {
-    $("written").textContent = e.message;
-  } finally {
-    setStatus("");
-    pollLog(false);
   }
 }
 
@@ -3757,7 +3739,6 @@ window.addEventListener("pywebviewready", async () => {
   $("revert").onclick = revertStage;
   $("show-toml").onclick = showToml;
   $("close-toml").onclick = () => ($("toml-panel").hidden = true);
-  $("write").onclick = write;
   await askOldProjects(); // before a project is opened: it may be one of them
   if (state.info.initial_file) {
     try {

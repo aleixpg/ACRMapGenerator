@@ -162,8 +162,8 @@ latitude), so any GIS tool reads it. It is a FeatureCollection whose `properties
 | `edge` | LineString | the road's left or right edge drawn by hand (`side`, of the driving direction), along the whole stage, with the `vertices` it was drawn through (W in Route; [stage-format.md](stage-format.md)) |
 
 The app writes these files; a route file (KML, KMZ, GPX, GeoJSON) is only read, by New project, which makes a project of
-it. The build reads each stage's route file: its line is the road the build follows; Write stage file and Build
-put the rest (timing, surfaces, side roads) in its stage file.
+it. The build reads each stage's route file: its line is the road the build follows; Build puts
+the rest (timing, surfaces, side roads) in its stage file.
 
 ## Moving a project to another computer
 

@@ -230,6 +230,10 @@ input.rename { font: inherit; font-weight: 600; width: 100%; min-width: 0; paddi
 
 /* the stage file preview takes its own room: the map (and its controls) end where it starts */
 #map-wrap:has(#toml-panel:not([hidden])) #map { right: min(560px, 60%); }
+/* over the map's part only, beside the stage file */
+#map-wrap:has(#toml-panel:not([hidden])) :is(#view-switch, #route-views, #terrain-views, #view-note, #mode-banner) {
+  left: calc((100% - min(560px, 60%)) / 2); }
+#map-wrap:has(#toml-panel:not([hidden])) #profile { right: min(560px, 60%); }
 
 /* the toolbar: file actions, then the stage ones */
 .toolbar { display: flex; align-items: center; gap: 6px; }
