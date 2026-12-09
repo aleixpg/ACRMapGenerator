@@ -16,11 +16,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   farms nor industrial estates), elsewhere 6-25 m deep, up to 19 m high and not a tower; sheds and towers stay grey
   boxes. One procedural texture atlas (export/facades.py, no game pixels) adds about 1 MB to the installed stage.
   Needs the builder's fork extension (`acr_facade`).
+- **Ground look** (`[native_ground]`, off by default; Terrain's Ground look): the ground in the game drawn with the
+  game's own tiling textures instead of the aerial imagery stretched over it: grass, dirt on banks, rock on the
+  steepest faces, gravel on the verge, each a choice of the game's textures, with their size, the slopes, the patches
+  that mix a class's textures and their seed. Box-projected UVs, so nothing stretches on banks and cuttings. Only the
+  look: heights and surfaces stay, the stage needs installing again, not building (Install says it is out of date).
+  The builder's native ground (`builder/config/native-ground.toml`), `native_terrain_texturing.py`.
 
 ### Fixed
 
 - A building longer than 40 m (a factory shed, a warehouse) is placed as equal boxes side by side: one box of 141 m
   failed the builder's check of the largest object (80 m in plan), and the install with it.
+- Road UVs stretched at junction mouths and in tight bends (past 1.5x) are laid world-planar at the same scale, as
+  the side roads further out are: they could fail Install's road-UV check (95 % within 1.5x).
 
 ## [0.7.0] - 2026-12-10
 

@@ -94,10 +94,12 @@ internal static class RoadUv
                 road.Uv3.Add(new Vector2(0.5f, (float)(q.Y / tl)));
             }
         }
+        int stretched = RoadUvStretch.Planar(ir, cfg, road, a0, l0, l1, tl);   // fork extension: stretched triangles world-planar (RoadUvStretch)
         road.Color = Bgra(cfg, "road_color");
         var (inside, mu, mv) = Stretch(road, a0 / 100, l0 / 100);
         var r = new JsonObject
         {
+            ["stretched_planar_triangles"] = stretched,   // fork extension
             ["road_vertices"] = nv,
             ["planar_triangles"] = planar,
             ["max_offset_from_centreline_m"] = Math.Round(far / 100, 1),

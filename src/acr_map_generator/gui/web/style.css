@@ -739,6 +739,14 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #terrain-advanced output { flex: none; width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
 #terrain-advanced select { flex: 1; font: inherit; font-size: 12px; }
 #terrain-advanced .adv-foot { justify-content: space-between; gap: 8px; margin-top: 8px; }
+/* Terrain: Ground look (native_ground.js) */
+#terrain-ground .field { margin: 2px 0; }
+#terrain-ground .field select { font: inherit; font-size: 13px; }
+#terrain-ground .row.tight { flex-wrap: nowrap; margin: 4px 0; }
+#terrain-ground .adv-label { flex: none; width: 7.5em; font-size: 12px; color: var(--muted); }
+#terrain-ground input[type="range"] { flex: 1; min-width: 6em; }
+#terrain-ground output { flex: none; width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
+#terrain-ground input[type="number"] { width: 7em; }
 .roadside-end span { display: block; width: 8px; height: 8px; border: 2px solid; border-radius: 50%; cursor: grab; }
 /* Terrain: trees and buildings from the LiDAR ([scenery]) */
 #scenery-support { margin: 2px 0 4px; font-size: 12px; }

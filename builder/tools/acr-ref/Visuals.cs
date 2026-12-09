@@ -40,10 +40,13 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
     ///        overrides [textured] (road material, road UV scales, road colour); no such section = [textured] as is
     ///   roadStyles: (fork extension) "<kind>=<style>,..." (e.g. "Gravel=gravel_elatia"): the road's stretches of each
     ///        surface kind drawn with that style's road (RoadLooks); null = the whole road in the stage's style
+    ///   nativeGround: (fork extension, IR stages) a native-ground config (config/native-ground.toml): the ground in the
+    ///        game's own tiling textures instead of the ground bake (NativeGround, Visuals.NativeGround.cs); null = as before
     internal sealed record Options(string Host, bool Retarget, string? Owner, string Vegetation = "none", string? Canopies = null,
                                    bool Vista = false, bool Textured = false, bool Dr2 = false, string Dr2Revert = "",
                                    string TerrainUv = "planar", string Ground = "collision", bool GroundLod = false, string? GroundBake = null,
-                                   string? Style = null, string? RoadStyles = null)   // fork extension: RoadStyles
+                                   string? Style = null, string? RoadStyles = null,   // fork extension: RoadStyles
+                                   string? NativeGround = null)   // fork extension: NativeGround
     {
         /// fork extension: the visuals config's path (LoadConfig), for the other road styles' configs (RoadLooks)
         public string? ConfigPath { get; private set; }
@@ -63,7 +66,8 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             named.GetValueOrDefault("visuals-ground-lod", "0") != "0",
             named.GetValueOrDefault("visuals-ground-bake") is { Length: > 0 } gb ? gb : null,
             named.GetValueOrDefault("visuals-style") is { Length: > 0 } st ? st.ToLowerInvariant() : null,
-            named.GetValueOrDefault("visuals-road-styles") is { Length: > 0 } rs ? rs : null);   // fork extension
+            named.GetValueOrDefault("visuals-road-styles") is { Length: > 0 } rs ? rs : null,   // fork extension
+            named.GetValueOrDefault("visuals-native-ground") is { Length: > 0 } ng ? ng : null);   // fork extension
 
         public static readonly string[] Dr2Sections = ["terrain", "road", "vista", "objects"];
 
@@ -125,6 +129,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
         var terrain = new ProcMesh.Section(); var road = new ProcMesh.Section();
         var roadTriCodes = new List<string>();   // fork extension: each road triangle's surface code (RoadLooks)
         var linings = GroundLooks.For(cfg, opt);   // fork extension: codes drawn with a texture of their own (GroundLooks)
+        NativeGround.AddCodeLooks(linings, opt, roadCodes);   // fork extension: the native ground's classes by code (NativeGround)
         var glb = new Glb(Path.Combine(ir.Dir, "collision.glb"));
         foreach (var prim in glb.Primitives())
         {
@@ -229,7 +234,9 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
         }
         int terrainMat = Mat(ground, "terrain"), roadMat = Mat(ground, "road");
         var bakeSections = new List<(string name, ProcMesh.Section s, int mat)>();
-        if (opt.GroundBake is { } manifest)
+        if (opt.NativeGround is not null)   // fork extension: the game's own tiling textures, no aerial imagery (Visuals.NativeGround.cs)
+            (terrain, terrainMat) = NativeGroundSections(opt, cfg, terrain, linings, dr2, MatPath, bakeSections, r);
+        else if (opt.GroundBake is { } manifest)
         {
             // section 1 = the first tile, further tiles after the gates; triangles over no tile keep the grass slice below
             // IR stages (fork extension): the textured collision ground takes the tiles; triangles over no tile keep [textured] terrain
@@ -460,6 +467,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
                             string? packageRootOverride = null)
     {
         int f0 = CheckBody(cell, ir, pl, cfg, opt, w, visualsReport, probe);
+        f0 += CheckNativeGround(cell, w, visualsReport);   // fork extension: only with a native ground in the report
         if (opt.Dr2 && legacyRoot is not null) f0 += CheckDr2(cell, cfg, opt, w, legacyRoot, visualsReport, packageRootOverride);
         return f0;
     }

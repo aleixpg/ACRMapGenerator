@@ -9,6 +9,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- IR stages (fork extension): the ground in the game's own tiling textures instead of the aerial imagery, when the
+  spec has `NativeGround` (`gen-ir-spec.ps1 -NativeGround`; `stage-build --visuals-native-ground`,
+  `config/native-ground.toml`, `NativeGround.cs`, `Visuals.NativeGround.cs`): terrain triangles classed by surface code
+  (the verge `DB0+`: Wales' gravel on soil), slope (dirt from 35°, rock from 55°) or the default (grass: Wales' tall
+  grass, Monte Carlo's uncut grass), variants in seeded patches, box-projected UVs (no stretching on banks). Only the
+  look changes: physics and geometry are byte-identical. `stage-check` checks the sections, that no imagery tile is
+  drawn and that no triangle's UVs are stretched. Without `NativeGround` the ground bake is used as before.
+
 - IR stages (fork extension): buildings with façades. A template with `acr_facade` {`texture`, `bay_m`, `floor_m`,
   `ground`, `window`, `balcony`, `balcony_share`} is drawn as its box with each wall cut into cells a bay wide and a
   storey high (storeys down from the roof, so a building split on a slope keeps its floors level), each cell a piece
@@ -33,6 +41,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   stretch's road drawn in it (`RoadLooks.cs`: each road triangle takes the stretch its centroid projects to on the
   centre line), mixed in round patches where it changes as between kinds. `--visuals-road-styles` (`VisualStyles`)
   is then for the stretches without one; an IR without styles is drawn by kind as before.
+- IR stages (fork extension): road triangles within `road_follow_max_m` of the centreline whose road-following UV0 is
+  stretched past `[textured] road_planar_over_stretch` (1.5x; the mouths of side roads at junctions, the inside of
+  tight bends) get world-planar UVs at the same scale, as the side roads further out do (`RoadUvStretch.cs`, one call
+  in `RoadUv.cs`; reported as `stretched_planar_triangles`). A stage with many junctions failed `stage-check`'s road
+  UV check (92 % of triangles within 1.5x, 95 % needed). DR2 stages are not affected.
 - Visuals (fork extension): a ground code with a lining (`ground_look_<code>`) is drawn with it also when it is one
   of the road's codes (a painted centre line lies under the route's centre line, which makes it one); before, the
   road came first. Which section a collision code goes to is now `GroundLooks.Target`, one call in `Visuals.cs`.

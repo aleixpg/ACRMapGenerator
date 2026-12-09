@@ -71,6 +71,8 @@ src/acr_map_generator/
     package.py       stage package; images.py menu images; gltf.py minimal glb writer
     kml.py           the built stages out to a clean KML (refined centre lines, start, finish, stop) to share
   pipeline.py      ordered build steps with fingerprints (the API for the CLI and a future web UI)
+  native_terrain_texturing.py  [native_ground]: the ground in the game's own textures instead of the aerial imagery
+                   (the choices of game textures, the stage file's table, Install's -NativeGround for the builder)
   builds.py        the GUI's builds: BuildJob (pipeline.build in a background thread, progress, cancel) and
                    built_view (LiDAR centre line, width, grade, timing, where the start goes)
   session.py       a project (or a route file being imported) turned into stage files (stages, outlines, per-stage preview data, write),

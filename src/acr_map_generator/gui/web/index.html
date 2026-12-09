@@ -141,6 +141,8 @@
         <div id="terrain-paint" class="row tight" title="White lines painted on the tarmac (TarmacSmooth) stretches: along both edges, and a centre line where the road is 5 m wide or more, dashed, solid through tight bends ([road_lines] in the stage file for the rest)">
           <label><input type="checkbox" data-kind="road_lines"> Painted lines</label>
         </div>
+        <h4 class="terrain-sub">Ground look</h4>
+        <div id="terrain-ground"></div>
         <h4 class="terrain-sub">Roadside</h4>
         <div class="muted small">Auto-place, by the terrain:</div>
         <div id="terrain-kinds" class="row tight" title="The kinds Auto-place places (it replaces theirs; the others' stay). What is placed on the map is built, whatever is ticked">
@@ -510,6 +512,7 @@
 <script src="install.js"></script>
 <script src="notes.js"></script>
 <script src="terrain.js"></script>
+<script src="native_ground.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module" src="viewer3d.js"></script>
 </body>

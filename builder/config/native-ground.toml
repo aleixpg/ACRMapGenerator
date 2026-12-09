@@ -1,0 +1,46 @@
+# fork extension (IR stages, ACRMapGenerator): the ground drawn with the game's own tiling textures instead of the
+# aerial imagery (the ground bake). Used only with stage-build --visuals-native-ground <this file> (mods/additive/build.ps1
+# passes it when the stage's spec has NativeGround, with the stage's own values as a [stage] section over [native_ground]).
+# Only the look changes: heights, triangles and each triangle's surface code (what the car drives on) stay the IR's.
+# Code: tools/acr-ref/NativeGround.cs (classes) and Visuals.NativeGround.cs (sections, check).
+#
+# A class: class_<name> = [game textures] (variants, mixed in patches) or material_<name> = "<game material instance>"
+# (drawn with that material's own shader; its UV0 is the same box projection), and tile_<name>_m (one texture repeat
+# every so many metres, times tile_scale). Each terrain triangle takes:
+#   codes_<name> = ["<IR surface code>", ...]   that class for those codes (wins over [textured] ground_look_<code> in
+#                                               visuals.toml; road codes stay road)
+#   slope_<name>_deg = N                         else the steepest class whose threshold its slope reaches
+#   default = "<name>"                           else this class
+# Textures: Texture2D packages that are not virtual textures (acr-ref tex-scan: "VT False"), sRGB colour maps; they are
+# drawn through the MIC writer's M_Simple (colour only, flat normal and roughness, as the ground looks and the steep
+# texture). A virtual texture or a missing package draws white or the default checker.
+
+[native_ground]
+default = "grass"
+tile_scale = 1          # all classes' repeats times this (the app's texture size)
+seed = 1                # which variant goes where (patches)
+patch_m = 20            # variant patches about this wide
+
+# grass: Wales' tall grass and Monte Carlo's uncut grass (2048 DXT1, mean colour both ~(92, 92, 46))
+class_grass = ["/Game/Environments/WalesShared/TerrainTextures/T_TallGrass_00_BC", "/Game/Environments/MonteCarloShared/TerrainTextures/T_Uncut_Grass_B"]
+tile_grass_m = 4
+
+# bare soil on banks: Greece's trampled soil and Monte Carlo's stones on soil (2048 DXT1)
+class_dirt = ["/Game/Environments/GreeceShared/TerrainTextures/T_TrampledSoil_BC", "/Game/Environments/MonteCarloShared/TerrainTextures/T_Stones_On_Soil_B"]
+tile_dirt_m = 4
+slope_dirt_deg = 35
+
+# rock on the steepest faces: the steep texture of visuals.toml. High on purpose: LiDAR triangles of a forested 35-degree
+# hillside exceed 40 degrees locally, and a lower threshold turns whole slopes into rock walls (visuals.toml, steep)
+class_rock = ["/Game/Props/MonteCarloProps/MonBolRockfaces/T_Rock_Surface_rmshykp0_2K_D"]
+tile_rock_m = 4
+slope_rock_deg = 55
+
+# the verge (ACRMapGenerator's DB0+, drives as hard gravel): Wales' gravel on soil, as the ditches' gravel
+class_verge = ["/Game/Environments/WalesShared/TerrainTextures/T_GravelOnSoil_00_BC"]
+tile_verge_m = 2
+codes_verge = ["DB0+"]
+
+# forest floor: no rule takes it yet (a class for the stage's own mask later); Alsace's forest mulch (1024 DXT1)
+class_forest = ["/Game/Environments/AlsaceShared/TerrainTextures/T_ForestMulchVlzneern_B"]
+tile_forest_m = 3
