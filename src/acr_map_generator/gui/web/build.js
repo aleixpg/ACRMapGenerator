@@ -828,7 +828,6 @@ window.addEventListener("pywebviewready", () => {
     };
   }
   $("build-stage").onclick = () => state.stage && startBuild([state.stage.label]);
-  $("pin-edit-top").onclick = () => togglePins();
   // Build all / Update all: the stages with something to do (all of them with Rebuild all steps)
   $("build-all").onclick = () =>
     startBuild(state.outlines.filter((o) => $("build-force").checked || buildNeed(o.label) !== "current").map((o) => o.label));
@@ -1395,8 +1394,6 @@ function togglePins(on) {
     drawPins(build.view);
   }
   updateTools();
-  $("pin-edit-top").classList.toggle("on", build.pinEdit);
-  $("pin-edit-top").textContent = build.pinEdit ? "Done drawing" : "Draw the line";
 }
 
 // only the vertices in view are shown: redraw them when the map moves

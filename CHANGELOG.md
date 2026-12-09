@@ -93,6 +93,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A project bar** over the steps: New project, Open, Save and Export KML, the project's name and stages, and
   "● unsaved" while there are edits to save. Save was only in Route's toolbar, though Terrain and Pacenotes make
   edits too ([projects](docs/projects.md#in-the-app)).
+- Each step's buttons (Fetch, Build, Install) sit at the right of the steps' line instead of a line of their own,
+  so the map is taller; the hints that filled that line for Terrain and Pacenotes are in their panels already. Build's
+  Draw the line button there goes (the panel's and the map's L do the same).
 - **Terrain's changes wait for Save** (the roadside kinds and runs, painted lines, advanced settings, scenery), as
   Route's and Pacenotes' do: they are kept in a draft beside the stage file (`<stage>.terrain.~draft.toml`), counted
   in the unsaved mark, and Save puts them into the stage file. They went into it at once, so nothing showed them

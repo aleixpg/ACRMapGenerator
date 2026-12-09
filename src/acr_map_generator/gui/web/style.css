@@ -40,10 +40,6 @@ body {
   display: flex;
   flex-direction: column;
 }
-header {
-  display: flex; align-items: center; gap: 12px;
-  padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel);
-}
 main { flex: 1; display: flex; min-height: 0; }
 aside {
   width: 340px; flex: none; overflow-y: auto;
@@ -287,7 +283,7 @@ aside > section { flex: none; }
 .small-dialog .warning { color: var(--warn); }
 .small-dialog code { word-break: break-all; }
 .small-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-#file-warnings { color: var(--warn); font-size: 12px; margin: 4px 0; }
+#file-warnings { color: var(--warn); font-size: 12px; padding: 4px 12px; border-bottom: 1px solid var(--line); }
 
 /* the project line, over the steps: New, Open, Save, the project open and whether it has unsaved edits; the app at
    the right */
@@ -298,7 +294,9 @@ aside > section { flex: none; }
 #unsaved { color: var(--warn); font-size: 12px; white-space: nowrap; }
 #save.unsaved { border-color: var(--warn); }
 
-/* the steps, under the project */
+/* the steps, under the project, and the step's own buttons at the right (Fetch, Build, Install) */
+#topbar { flex-wrap: wrap; row-gap: 6px; }
+#topbar .step-tools { margin-left: auto; flex-wrap: wrap; }
 #topbar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--bg);
   border-bottom: 1px solid var(--line); }
 #steps { display: flex; align-items: center; gap: 4px; }
