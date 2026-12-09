@@ -46,6 +46,22 @@ const MAX_ZOOM = 22; // closer than the tiles go (19): to place points on a hair
 // one: the OSM map up to zoom 10 under it) would otherwise pull the map out as they are added one by one;
 // no zoom on double-click: double-click edits (rounds a vertex, ends a line) and zooming in by mistake loses the place
 const map = L.map("map", { zoomControl: true, minZoom: 0, maxZoom: MAX_ZOOM, doubleClickZoom: false }).setView([46.5, 2.5], 6);
+// a tile that failed (the server busy a moment, the connection dropped) is asked for again, up to 3 times, 1, 2 and
+// 3 s later: Leaflet leaves it grey otherwise until the map moves
+L.TileLayer.addInitHook(function () {
+  this.on("tileerror", (e) => {
+    const tile = e.tile,
+      n = (tile._retries || 0) + 1;
+    if (n > 3) return;
+    tile._retries = n;
+    setTimeout(() => {
+      if (!tile.isConnected) return; // gone from the map meanwhile
+      const url = this.getTileUrl(e.coords);
+      tile.src = "";
+      tile.src = url;
+    }, 1000 * n);
+  });
+});
 const bases = {
   OpenStreetMap: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxNativeZoom: 19, // the last level the server has; past it the tiles are enlarged
