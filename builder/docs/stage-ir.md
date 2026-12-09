@@ -524,6 +524,34 @@ section as one hidden triangle. Render only, as the posts were. `stage-check` ch
 gates instead of `stage.json` (the feet at the report's `foot_z_cm`, within the sink limit), without the road corridor test (they span the road by design). Without `gate_game_mesh`,
 for DR2 stages, or for an IR without objects, the posts and banner are drawn as before.
 
+#### objects.templates.*.acr_facade (fork extension)
+
+A template with `acr_facade` (ACRMapGenerator's building boxes of two storeys or more) is drawn as its render mesh's
+box with façades, from one texture atlas in the Stage IR folder (`VisualObjects.Facades.cs`):
+
+```json
+"acrmg_building_facade_0": {
+  "acr_facade": { "texture": "render/facades.dds", "bay_m": 3.4, "floor_m": 3.0, "balcony_share": 0.35,
+                  "ground": [[0.0015, 0.0015, 0.2485, 0.2485], ...], "window": [[...], ...], "balcony": [[...]] },
+  ...
+}
+```
+
+| field | meaning |
+|---|---|
+| `texture` | a BC1 DDS with mips, its path in the Stage IR folder; the same file for every template that names it (one section, one MIC) |
+| `bay_m`, `floor_m` | a cell's size: each wall is cut into as many columns of about `bay_m` as fit (stretched to fill it) and storeys `floor_m` high down from the roof, the ground floor what is left (half to one and a half storeys), so the pieces of a building on a slope, which share their roof, keep their floors level |
+| `ground`, `window`, `balcony` | cells of the atlas, `[u0, v0, u1, v1]` (v down the image): the ground floor one of `ground`, the storeys above one of `window`, or of `balcony` up a whole column |
+| `balcony_share` | optional, default 0: the share of a wall's columns that are balconies |
+
+Which cell, which column: from the instance id, the wall, the column and the storey (the same every build). The cells
+go into a section `objects:facade:<texture>` with their own UVs (not box-projected) and the texture through a generated
+MIC; the roof goes into the concrete class section (`object_concrete_texture`). A façade texture makes the MIC writer
+even without a ground bake (`Visuals.HasFacades`), so the stage's other textured objects get their MICs too. Without
+the MIC writer, or with the texture missing, the section is drawn in the flat concrete colour; the report's
+`objects."facade:<texture>"` says which, with the cells and vertices. Collision is the template's shapes as for any
+template.
+
 ### pacenotes for non-DR2 IRs
 
 `stage-build --pacenote-map` reads only `pacenotes.tokens`, one object per call, in driving order:

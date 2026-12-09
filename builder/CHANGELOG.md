@@ -9,6 +9,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- IR stages (fork extension): buildings with façades. A template with `acr_facade` {`texture`, `bay_m`, `floor_m`,
+  `ground`, `window`, `balcony`, `balcony_share`} is drawn as its box with each wall cut into cells a bay wide and a
+  storey high (storeys down from the roof, so a building split on a slope keeps its floors level), each cell a piece
+  of the IR's own atlas (`render/facades.dds` for ACRMapGenerator) through a generated MIC: the ground floor, windows,
+  or balconies up a whole column, picked from the instance id. The roof goes with the concrete objects. The texture
+  makes the MIC writer without a ground bake (`Visuals.HasFacades`). `VisualObjects.Facades.cs` and `Visuals.Facades.cs`
+  (new); one-line hooks in `VisualObjects.cs`, `Visuals.cs`, `StageBuild.cs`. Without `acr_facade` nothing changes.
+
 - IR stages (fork extension): the start and finish gates are the game's own rally gantry (`SM_RallyGantry6m` .. `9m`
   by the gate's width, `MI_RallyGantryAcr`) placed by reference, instead of the 2 posts and banner, when objects are
   placed by reference (`[markers] gate_game_mesh`, `gate_game_widths_m`, `gate_game_margin_m`, `gate_game_material`;

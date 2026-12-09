@@ -333,6 +333,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
                 sections.Add(objSecs[cls]); mats.Add(IrObjectMaterial(cfg, opt, cls, objSecs[cls], objRep, dr2, MatPath, flat: Mat("object_materials", cls))); sectionNames.Add($"objects:{cls}");   // fork extension: IrObjectMaterial
             }
             AddGameMeshSections(objSecs, acrMatClass, sections, mats, sectionNames, MatPath);   // fork extension
+            AddFacadeSections(ir, objSecs, sections, mats, sectionNames, dr2, MatPath, Mat("object_materials", "concrete"), objRep);   // fork extension: façades (Visuals.Facades.cs)
             var drawn = new HashSet<string>();
             foreach (var (key, s) in objSecs.Where(kv => kv.Key.StartsWith(VisualObjects.Dr2Prefix) && kv.Value.Idx.Count > 0).OrderBy(kv => kv.Key))
             {

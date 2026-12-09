@@ -23,7 +23,10 @@ namespace AcrRef;
 ///   - (fork extension, IR stages, [objects] game_mesh_by_reference) game meshes that pass the checks above are placed by
 ///     reference (GameMeshInstances: components naming the game's mesh in the gameplay cell) instead of being copied
 ///     here; a mirrored instance (or one a StaticMeshComponent cannot place) is still copied
-/// (fork extension: the game meshes and by reference in VisualObjects.GameMeshes.cs, decor in VisualObjects.Decor.cs)
+///   - (fork extension, IR stages) buildings whose template has `acr_facade`: drawn as their box with façades, each wall
+///     in cells of the IR's atlas, the roof with the concrete class
+/// (fork extension: the game meshes and by reference in VisualObjects.GameMeshes.cs, decor in VisualObjects.Decor.cs,
+/// façades in VisualObjects.Facades.cs)
 internal static partial class VisualObjects
 {
     public static readonly string[] Classes = ["trunks", "wood", "metal", "concrete", "rock", "plastic", "other", "soft"];
@@ -89,6 +92,7 @@ internal static partial class VisualObjects
         var stage = JsonNode.Parse(File.ReadAllText(Path.Combine(ir.Dir, "stage.json")))!["objects"]!;
         var templates = stage["templates"]!.AsObject();
         var gameMeshes = new JsonObject();
+        var facades = new Facades(templates, sec);   // fork extension: buildings drawn with façades (VisualObjects.Facades.cs)
         foreach (var (tname, tpl) in templates)
         {
             if (decor.SkipTemplate(tname, tpl)) continue;   // fork extension: decor while decor is off, its game mesh not read
@@ -208,6 +212,7 @@ internal static partial class VisualObjects
                     }
                     else cls = "";
                 }
+                else if (facades.Draw(tname, inst["id"]!.GetValue<string>(), mesh, m, sec, Ue)) { }   // fork extension: façades (VisualObjects.Facades.cs)
                 else if (dr2Materials is null) AddMesh(sec[cls], mesh, m, pl, Ue);
                 else
                 {
