@@ -734,3 +734,10 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #scenery-box .field input:invalid { border-color: var(--error); }
 #scenery-data { margin: 4px 0; }
 #scenery-data button { margin-top: 3px; }
+/* Settings: the app's on the left, the open project's on the right */
+#settings-dialog { width: min(880px, 94vw); max-width: none; }
+.st-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.st-cols > section { min-width: 0; }
+.st-cols > section + section { border-left: 1px solid var(--line); padding-left: 28px; }
+.st-cols h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.st-cols code { word-break: break-all; }

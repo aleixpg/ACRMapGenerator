@@ -23,7 +23,7 @@
     <span id="app-name">ACR Map Generator</span>
     <a href="#" id="app-github" title="The project on GitHub">GitHub</a>
     <button id="log-toggle" type="button" title="The log, under the map: what the app and its builds did (Ctrl+`)">Log</button>
-    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder">Settings</button>
+    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder, the project's LiDAR download">Settings</button>
     <button id="about" title="About this app">About</button>
   </div>
 </div>
@@ -247,9 +247,7 @@
             <select id="scenery-grass-density"></select>
           </label>
           <div id="scenery-data" class="small" hidden>
-            <div id="scenery-data-disk"></div>
             <div id="scenery-data-mod" class="muted"></div>
-            <button id="scenery-delete" type="button" title="Delete the LiDAR downloaded for this stage's project (one download, shared by its stages). What was found in it stays (trees, buildings, the road's surface), so the stages still build; it is downloaded again only when they must be found again (other choices for them, or a new line)">Delete the LiDAR download</button>
           </div>
           <div class="row tight" id="scenery-show-row" hidden>
             <label title="The trees and buildings the last build placed, on the map"><input type="checkbox" id="scenery-show"> Show on the map</label>
@@ -440,6 +438,9 @@
 <dialog id="settings-dialog" class="small-dialog">
   <form method="dialog">
     <h2>Settings</h2>
+    <div class="st-cols">
+    <section>
+    <h3>The app</h3>
     <label>Work folder</label>
     <p><code id="st-work-dir"></code></p>
     <p class="muted small">Projects are kept in its <b>Projects</b> folder: new projects go there, and the projects in it are listed. Changing the work folder moves or copies the projects into the new one's Projects folder (you choose).</p>
@@ -455,6 +456,15 @@
     <p id="st-builder-warning" class="warning small" hidden></p>
     <p id="st-install-error" class="error small" hidden></p>
     <div class="actions"><button type="button" id="st-builder-change">Change…</button></div>
+    </section>
+    <section>
+    <h3>This project</h3>
+    <label>LiDAR download</label>
+    <p id="st-lidar" class="small"></p>
+    <p class="muted small">The classified point cloud, downloaded for the trees, buildings and the road's surface (shared by the project's stages; often hundreds of MB). What was found in it stays, so the stages still build without it; it is downloaded again only when they must be found again (other choices for them, or a new line).</p>
+    <div class="actions"><button type="button" id="st-lidar-delete">Delete it</button></div>
+    </section>
+    </div>
     <div class="actions"><button value="close" class="primary">Close</button></div>
   </form>
 </dialog>

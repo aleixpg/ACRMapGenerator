@@ -3584,9 +3584,42 @@ function wireProjects() {
     $("st-builder-warning").textContent = s.builder_work_problem ? `⚠ ${s.builder_work_problem}` : "";
     $("st-builder-warning").hidden = !s.builder_work_problem;
   };
+  // the open project's LiDAR download (shared by its stages: read through the first one with a stage file)
+  let lidarOf = null; // {label, bytes}
+  const showLidar = async () => {
+    lidarOf = null;
+    $("st-lidar-delete").disabled = true;
+    if (!state.file) return ($("st-lidar").textContent = "No project open.");
+    $("st-lidar").textContent = "…";
+    for (const o of state.outlines) {
+      const s = await api("scenery", o.label).catch(() => null);
+      if (s && s.data) {
+        lidarOf = { label: o.label, bytes: s.data.lidar };
+        break;
+      }
+    }
+    $("st-lidar").textContent = !lidarOf || !lidarOf.bytes ? "Nothing downloaded." : `${fmtBytes(lidarOf.bytes)} on this computer`;
+    $("st-lidar-delete").disabled = !lidarOf || !lidarOf.bytes;
+  };
+  $("st-lidar-delete").onclick = async () => {
+    if (!lidarOf || !lidarOf.bytes) return;
+    const freed = fmtBytes(lidarOf.bytes);
+    if (!confirm(`Delete this project's LiDAR download (${freed}), shared by all its stages?
+
+What was found in it stays, so its stages still build. It is downloaded again only when a stage's trees, buildings or road surface must be found again.`)) return;
+    try {
+      await api("delete_scenery_data", lidarOf.label);
+      setStatus(`The project's LiDAR download deleted (${freed} freed)`);
+      if (state.stepNo === STEP.terrain && state.stage) terrain.select(state.stage, true);
+    } catch (e) {
+      reportError(e.message);
+    }
+    showLidar();
+  };
   state.showSettings = async () => {
     showSettings(await api("settings"));
     if (!sd.open) sd.showModal();
+    showLidar();
   };
   $("settings").onclick = () => state.showSettings();
   // the log, whole, to the clipboard (to paste in an issue); the old way when the page may not use the clipboard API
