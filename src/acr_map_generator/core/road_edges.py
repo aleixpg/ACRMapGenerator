@@ -74,7 +74,9 @@ def drawn_offsets(xy: np.ndarray, left: np.ndarray, stretch: np.ndarray, side: s
         t, n = d @ tan[i], sign * (d @ left[i])
         ok = (np.abs(t) <= REACH) & (n > 0)
         if ok.any():
-            k = np.where(ok)[0][np.abs(t[ok]).argmin()]
+            # the nearest crossing: in a hairpin the cross-section also crosses the edge drawn along the other leg,
+            # further out (taking the one closest to the cross-section made the width jump, 2 m -> 13 m -> 2 m)
+            k = np.where(ok)[0][n[ok].argmin()]
             out_i.append(i)
             out_w.append(n[k])
     return np.array(out_i, dtype=int), np.array(out_w, dtype=float)
