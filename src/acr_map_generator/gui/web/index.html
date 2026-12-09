@@ -294,10 +294,6 @@
       <div id="build-ir"></div>
     </section>
 
-    <section id="log-box">
-      <h4 class="log-head">Log <button id="log-copy" type="button" title="Copy the whole log, to paste in an issue or a message">Copy</button></h4>
-      <pre id="log"></pre>
-    </section>
   </aside>
   <div id="splitter" title="Drag to resize"></div>
   <div id="map-wrap">
@@ -478,7 +474,19 @@
     <div class="actions"><button value="leave">Leave them</button><button value="move" class="primary">Move</button></div>
   </form>
 </dialog>
+<section id="log-panel" hidden>
+  <div id="log-resize" title="Drag to resize the log"></div>
+  <div class="log-head">
+    <b>Log</b>
+    <span>
+      <button id="log-copy" type="button" title="Copy the whole log, to paste in an issue or a message">Copy</button>
+      <button id="log-close" type="button" title="Hide the log (Ctrl+`)">×</button>
+    </span>
+  </div>
+  <pre id="log"></pre>
+</section>
 <footer id="statusbar">
+  <button id="log-toggle" type="button" title="The log: what the app and its builds did (Ctrl+`)">Log</button>
   <span id="spinner" title="working…" hidden></span>
   <span id="status"></span>
   <span id="status-detail"></span>

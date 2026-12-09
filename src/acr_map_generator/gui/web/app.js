@@ -653,6 +653,11 @@ document.addEventListener("keydown", (e) => {
     setStep(+e.key);
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && e.key === "`") {
+    e.preventDefault();
+    showLog();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
     saveFile();
@@ -966,6 +971,7 @@ async function pullLog() {
     if (r && r.lines && r.lines.length) {
       $("log").textContent += r.lines.join("\n") + "\n";
       $("log").scrollTop = $("log").scrollHeight;
+      logNews(r.lines);
       if (busyCount > 0) $("status-detail").textContent = r.lines[r.lines.length - 1].trim();
     }
   } catch (_) {}
@@ -1032,6 +1038,58 @@ function roadAt(runs, k) {
   const r = runs.find((x) => k >= x.from_km && k <= x.to_km);
   return r ? r.road : "";
 }
+
+// --- the log: a panel over the status bar, shown and hidden with its button (Ctrl+`); its height dragged ---
+const LOG_KEY = "acrmg.log";
+function showLog(on) {
+  const want = on === undefined ? $("log-panel").hidden : on;
+  $("log-panel").hidden = !want;
+  $("log-toggle").classList.toggle("on", want);
+  if (want) {
+    $("log-toggle").classList.remove("new", "warn");
+    $("log").scrollTop = $("log").scrollHeight;
+  }
+  try {
+    localStorage.setItem(LOG_KEY + ".open", want ? "1" : "0");
+  } catch (_) {}
+}
+// new lines while the log is hidden: a dot on its button, in the warning colour for a warning or an error
+function logNews(lines) {
+  if (!$("log-panel").hidden) return;
+  $("log-toggle").classList.add("new");
+  if (lines.some((x) => /warning|error|failed|⚠/i.test(x))) $("log-toggle").classList.add("warn");
+}
+(function logPanel() {
+  try {
+    const h = localStorage.getItem(LOG_KEY + ".h");
+    if (h) document.documentElement.style.setProperty("--log-h", h);
+    if (localStorage.getItem(LOG_KEY + ".open") === "1") showLog(true);
+  } catch (_) {}
+  $("log-toggle").onclick = () => showLog();
+  $("log-close").onclick = () => showLog(false);
+  const bar = $("log-resize");
+  bar.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    bar.classList.add("drag");
+    document.body.classList.add("resizing-log");
+    const bottom = $("statusbar").getBoundingClientRect().top;
+    const move = (ev) => {
+      const h = Math.max(60, Math.min(bottom - ev.clientY, window.innerHeight * 0.7));
+      document.documentElement.style.setProperty("--log-h", `${h}px`);
+    };
+    const up = () => {
+      bar.classList.remove("drag");
+      document.body.classList.remove("resizing-log");
+      removeEventListener("mousemove", move);
+      removeEventListener("mouseup", up);
+      try {
+        localStorage.setItem(LOG_KEY + ".h", getComputedStyle(document.documentElement).getPropertyValue("--log-h"));
+      } catch (_) {}
+    };
+    addEventListener("mousemove", move);
+    addEventListener("mouseup", up);
+  });
+})();
 
 // --- resizable side panel ---
 (function splitter() {

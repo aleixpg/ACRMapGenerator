@@ -96,6 +96,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Each step's buttons (Fetch, Build, Install) sit at the right of the steps' line instead of a line of their own,
   so the map is taller; the hints that filled that line for Terrain and Pacenotes are in their panels already. Build's
   Draw the line button there goes (the panel's and the map's L do the same).
+- **The log** is a panel over the status bar, shown with the status bar's Log button (or Ctrl+`) and as tall as
+  dragged from its top edge (both kept); a dot on the button says there are new lines, in orange for a warning or an
+  error. It was at the foot of the side panel, which it shared with every step; 6 · Install has no side panel now.
 - **Terrain's changes wait for Save** (the roadside kinds and runs, painted lines, advanced settings, scenery), as
   Route's and Pacenotes' do: they are kept in a draft beside the stage file (`<stage>.terrain.~draft.toml`), counted
   in the unsaved mark, and Save puts them into the stage file. They went into it at once, so nothing showed them
