@@ -370,7 +370,7 @@ Sampled every 2 m on both sides, 0.5 to 8 m beyond the edge:
 
 | Kind | Where | Built as |
 |---|---|---|
-| ditch | the ground rises beside the road (a cut) | a shallow rounded trough carved into the verge of the terrain mesh (sides of about 15 degrees): it leaves the edge on a gentle curve. Its size follows the terrain: about `ditch_depth_m` deep, up to 1.3 times that where the cut beside it rises 3.5 m or more, down to 0.8 where it rises 0.5 m, up to 1.15 times along a road steeper than 10 %, evened out over 20 m and wandering ±12 %; the deeper, the further out its bottom (0.75 m at 12 cm, 0.5-1 m). It fades in and out over 6 m at the ends. Lined with concrete or gravel: its verge is drawn with that texture (the car drives on it as on the verge) |
+| ditch | the ground rises beside the road (a cut) | a shallow rounded trough carved into the verge of the terrain mesh (sides of about 15 degrees): it leaves the edge on a gentle curve. Its size follows the terrain: about `ditch_depth_m` deep, up to 1.3 times that where the cut beside it rises 3.5 m or more, down to 0.8 where it rises 0.5 m, up to 1.15 times along a road steeper than 10 %, evened out over 20 m and wandering ±12 %; the deeper, the further out its bottom (0.75 m at 12 cm, 0.5-1 m). It fades in and out over 6 m at the ends. Lined with concrete or gravel: its verge is drawn with that texture; a concrete one drives as concrete (hard, smooth: `PM_SurfaceTarmacSmooth`; as the verge with `ditch_concrete_hard = false`), a gravel one as the verge |
 | guardrail | the ground falls away (a fill or a drop: `guardrail_drop_m` within 6 m), the outside of a bend tighter than `guardrail_bend_radius_m` where it falls `guardrail_bend_drop_m`, above the sea (the ground 8-40 m out at sea level or lower, the road 3 m or more above it, falling 1 m beside it), and on bridges | steel W-beam pieces (posts every 2 m) 0.6 m beyond the edge, on a level shoulder that fades out over 6 m beyond them; the last 8 m at each end slope down into the ground; box colliders. In game: the game's own guardrail mesh and material |
 | parapet | above the sea, instead of a guardrail (`parapets`) | a stone parapet (pretil) in 2 m pieces, its face 0.5 m beyond the edge on the same level shoulder, 80 cm above the road, 45 cm thick, down to 30 cm below the lowest ground under it (4 m tall at most); box colliders (`PM_WallRock`), drawn with the builder's rock wall texture |
 | wall | a steep cut | stone wall pieces 1.5 m beyond the edge, at the foot of the slope, their top one even line (evened out over 12 m), at least 60 cm above the road; box colliders |
@@ -451,7 +451,8 @@ enabled = true
   palette (mediterranean: Aleppo pine, olive, fig, cypress, smoke tree, boxthorn; temperate: the French, Welsh and
   Italian stages' broadleaves and conifers; boreal: the Swedish stages' spruces, pines and birches), the one of its
   kind nearest in height, scaled to it, turned at random; a trunk collider. At most 800 per stage, the nearest the
-  road (each adds 0.1-1.4 MB to the visuals export).
+  road (each adds 0.1-1.4 MB to the visuals export), or 10,000 when the builder places the game's meshes by
+  reference (its default, `[objects] game_mesh_by_reference`: about 200 bytes each).
 - **Buildings**: footprints of points of the building class (or flat-topped surfaces with few vegetation points)
   at least 2.5 m high and 20 m², as oriented boxes as high as found (an L-shaped one is split). Each is drawn as
   the game's own house of the palette's style (the houses of Monte Carlo, Greece, France, Wales, Livigno, Sweden:
@@ -461,8 +462,8 @@ enabled = true
   0.6 m, or the land cover's grassland) are grass, those 0.6-3 m shrubs, and bare, steep, rough ground rock. Grass
   is drawn within `cover_band_m` of the road, as dense as `grass_density`, and on the open verge (4 m, not across
   side roads) with the game's grass tufts (dry in the mediterranean palette, green elsewhere), shrubs within
-  `max_distance_m` with the game's boxthorn, both without a collider (decor) and at most 9 000 and 120; loose stones
-  on rock. The terrain's triangles on rock become surface code `GroundRock` (`PM_SurfaceRock`, drawn with a rock
+  `max_distance_m` with the game's boxthorn, both without a collider (decor) and at most 9,000 and 120; loose stones
+  on rock, at most 1,500 (by reference: 30,000 grass clumps, 3,000 bushes, 5,000 stones). The terrain's triangles on rock become surface code `GroundRock` (`PM_SurfaceRock`, drawn with a rock
   texture).
 - **Clearance**: no tree's, building's, tuft's or stone's plan footprint comes within `clearance_m` (never under
   0.30 m) of the road's edge (the built centre line and its edges, as the roadside's). A tree too close is turned,
