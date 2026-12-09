@@ -283,7 +283,7 @@ body.resizing-log { cursor: row-resize; user-select: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* the app's name and the About box */
-.app-id { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); flex: none; }
+.app-id { margin-left: auto; display: flex; align-items: baseline; /* the name, its link and the buttons' text on one line */ gap: 10px; font-size: 12px; color: var(--muted); flex: none; }
 .app-id a, .about a { color: var(--accent); text-decoration: none; }
 .app-id a:hover, .about a:hover { text-decoration: underline; }
 .step-card a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
