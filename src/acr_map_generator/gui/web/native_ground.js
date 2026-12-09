@@ -42,8 +42,9 @@ nativeGround.set = async function (change) {
   if (!o) return;
   try {
     const d = await api("set_native_ground", o.label, change);
+    terrain.markUnsaved(o);
     if (nativeGround.label === o.label) nativeGround.data = d;
-    setStatus(`${shown(o)}: ground look saved in its stage file; Install (6) uses it (no new build needed)`);
+    setStatus(`${shown(o)}: ground look · Save (Ctrl+S) keeps it; Install (6) uses it (no new build needed)`);
   } catch (e) {
     reportError(e.message);
   }

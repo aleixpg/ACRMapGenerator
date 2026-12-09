@@ -359,9 +359,9 @@ class RoadsideConfig(_Strict):
     """Procedural roadside (export/roadside.py): ditches carved into the ground, guardrails, stone parapets, retaining
     walls and rockfaces (the game's boulders) as objects, a gravel strip along the road's edge. Placed by rules on the
     LiDAR terrain beside the road, so they are plausible, not surveyed. Off unless enabled; each kind can be turned off
-    on its own. `runs`: where they go, as placed by the rules once and edited
-    since (the app's Terrain step: Generate, then moved, added, removed on the map); the build uses them as they are,
-    for the kinds turned on. Without `runs` the build places them by the rules itself."""
+    on its own for the rules. `runs`: where they go, as placed by the rules once and edited since (the app's Terrain
+    step: Auto-place, then moved, added, removed on the map); the build uses them as they are, every kind (the kinds
+    choose what the rules place). Without `runs` the build places the kinds turned on by the rules itself."""
 
     enabled: bool = False
     ditches: bool = True  # on the cut side (the ground rises beside the road)
@@ -385,6 +385,12 @@ class RoadsideConfig(_Strict):
     # m of gravel and dirt along the road's edge on the verge (wandering a little; a lined ditch keeps its lining); 0: none
     edge_strip_m: float = Field(default=0.4, ge=0.0, le=0.5)
     runs: list[RoadsideRun] | None = None  # placed (Terrain: Generate, then edited); None: the rules at build
+
+    @property
+    def built(self) -> bool:
+        """The build makes the roadside: turned on, or runs placed (placed runs are always built; a stage file from
+        before 0.7.0 can have runs with every kind ticked off, written as enabled = false)."""
+        return self.enabled or bool(self.runs)
 
 
 class RoadLinesConfig(_Strict):
@@ -916,6 +922,14 @@ def write_location(folder: Path, location: dict, author: dict | None = None) -> 
 
 
 ROADSIDE_TOGGLES = ("guardrails", "parapets", "ditches", "walls", "rockfaces")  # [roadside] kinds the app turns on
+# a run's kind -> the [roadside] toggle that has the rules place it
+ROADSIDE_KIND_TOGGLE = {
+    "guardrail": "guardrails",
+    "parapet": "parapets",
+    "ditch": "ditches",
+    "wall": "walls",
+    "rockface": "rockfaces",
+}
 # the Terrain step's advanced settings: the keys of [roadside] and [road_lines] it shows, with their defaults
 ADVANCED_MODELS = {"roadside": RoadsideConfig, "road_lines": RoadLinesConfig}
 ADVANCED = {
@@ -1076,19 +1090,23 @@ def road_lines_block(rl: dict) -> str:
 def set_roadside_runs(text: str, runs: list[dict] | None) -> str:
     """Stage-file text with [roadside] runs set (each {kind, side, start: [lon, lat], end: [lon, lat]}), or dropped
     (None: the build places them by the rules). The other keys stay; a stage without [roadside] gets it, enabled with
-    every kind on."""
+    every kind on; with runs placed it is enabled (they are built whatever kind is ticked)."""
     from ..process.route_import import replace_blocks
 
     rs = dict(tomllib.loads(text).get("roadside") or {"enabled": True})
     rs.pop("runs", None)
     if runs is not None:
         rs["runs"] = [RoadsideRun(**r).model_dump() for r in runs]
+    if runs:
+        rs["enabled"] = True
+    else:
+        rs["enabled"] = any(bool(rs.get(k, True)) for k in ROADSIDE_TOGGLES) and bool(rs.get("enabled", True))
     return replace_blocks(text, {"roadside": roadside_block(rs)})
 
 
 def set_look(text: str, look: dict) -> str:
     """Stage-file text with the road and roadside choices set (keys of `look` as read_look gives them; the others
-    stay). [roadside] is written whole, enabled while any kind is on, keeping its other keys (ditch depth, ...);
+    stay). [roadside] is written whole, enabled while any kind is on or runs are placed, keeping its other keys;
     road_look ({kind: look}, merged: merge_looks) goes into [install] (the table goes when it has nothing else);
     advanced ({table: {key: value or None}}): set_advanced."""
     from ..process.route_import import replace_blocks
@@ -1104,7 +1122,7 @@ def set_look(text: str, look: dict) -> str:
     if any(k in look for k in ROADSIDE_TOGGLES) or "roadside" in data:
         rs = dict(data.get("roadside") or {})
         kinds = {k: bool(cur[k]) for k in ROADSIDE_TOGGLES}
-        rs.update(enabled=any(kinds.values()), **kinds)
+        rs.update(enabled=any(kinds.values()) or bool(rs.get("runs")), **kinds)
         blocks["roadside"] = roadside_block(rs)
     if "road_lines" in look:  # [road_lines] enabled, its other keys kept (written whole only when it changes)
         rl = dict(data.get("road_lines") or {})
@@ -1397,6 +1415,83 @@ def edit_stage_file(path: Path, change) -> None:
         text = change(path.read_text(encoding="utf-8"))
         parse_stage_file(text, path)  # never leave a stage file that does not load
         path.write_text(text, encoding="utf-8", newline="\n")
+
+
+# --- the Terrain step's choices not saved yet: a draft beside the stage file, into it on Save ---
+TERRAIN_TABLES = (
+    "roadside",
+    "road_lines",
+    "scenery",
+    "native_ground",
+)  # the stage file's tables the Terrain step edits
+
+
+def terrain_draft_path(stage_id: str) -> Path:
+    """The Terrain step's edits not saved yet (roadside, painted lines, advanced settings, scenery):
+    <stage>.terrain.~draft.toml, the stage file as edited. Save puts its TERRAIN_TABLES into the stage file; the build
+    does not read it."""
+    return _beside(stage_id, ".terrain.~draft.toml")
+
+
+def _tables(text: str, names) -> dict[str, str]:
+    """The text of each table family in `names` that `text` has ("roadside": [roadside] and [[roadside.runs]])."""
+    from ..process.route_import import _blocks
+
+    out: dict[str, str] = {}
+    for name, lines in _blocks(text):
+        fam = next((n for n in names if name == n or (name or "").startswith(n + ".")), None)
+        if fam is not None:
+            out[fam] = out.get(fam, "") + "".join(lines)
+    return {k: v.strip("\n") + "\n\n" for k, v in out.items()}
+
+
+def with_terrain(text: str, draft: str) -> str:
+    """Stage-file text with the draft's TERRAIN_TABLES (one the draft has not: taken out)."""
+    from ..process.route_import import replace_blocks
+
+    new = _tables(draft, TERRAIN_TABLES)
+    gone = {k: "" for k in _tables(text, TERRAIN_TABLES) if k not in new}
+    return replace_blocks(text, new | gone) if new or gone else text
+
+
+def terrain_text(stage_id: str) -> str:
+    """The stage file as the Terrain step shows it: with its draft's tables, when it has one."""
+    text = stage_file_for(stage_id).read_text(encoding="utf-8")
+    draft = terrain_draft_path(stage_id)
+    return with_terrain(text, draft.read_text(encoding="utf-8")) if draft.is_file() else text
+
+
+def edit_terrain(stage_id: str, change) -> None:
+    """A Terrain step's edit, change(text) -> text, into the stage's draft (checked: it must load as a stage file);
+    the stage file stays as it is until Save (save_terrain)."""
+    path = stage_file_for(stage_id)
+    with _EDIT:
+        text = change(terrain_text(stage_id))
+        parse_stage_file(text, path)
+        terrain_draft_path(stage_id).write_text(text, encoding="utf-8", newline="\n")
+
+
+def save_terrain(stage_id: str) -> bool:
+    """The stage's Terrain draft into its stage file (its TERRAIN_TABLES only: the rest of the file is as it is now),
+    the draft gone. False without a draft."""
+    draft = terrain_draft_path(stage_id)
+    if not draft.is_file():
+        return False
+    edit_stage_file(stage_file_for(stage_id), lambda text: with_terrain(text, draft.read_text(encoding="utf-8")))
+    draft.unlink()
+    return True
+
+
+def load_stage_terrain(stage_id: str) -> Stage:
+    """load_stage with the Terrain step's choices not saved yet (its draft's tables), for the step's own views."""
+    from dataclasses import replace as _replace
+
+    st = load_stage(stage_id)
+    if not terrain_draft_path(stage_id).is_file():
+        return st
+    cfg = parse_stage_file(terrain_text(stage_id), st.path)
+    update = {k: getattr(cfg, k) for k in TERRAIN_TABLES}
+    return _replace(st, config=st.config.model_copy(update=update))
 
 
 def parse_stage_file(text: str, path: Path) -> StageConfig:

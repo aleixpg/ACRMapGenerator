@@ -150,10 +150,10 @@ def settings(stage_id: str) -> dict:
     """The Terrain step's Ground look: the stage's [native_ground] (`config`, every key), the choices per class
     (`choices`: {class: {choice: text}}), the texture sizes (`tile_scales`); `file`: it has a stage file (without one
     nothing can be set yet)."""
-    from .core.stage import stage_exists, stage_file_for
+    from .core.stage import stage_exists, terrain_text
 
     has = stage_exists(stage_id)
-    config = read(stage_file_for(stage_id).read_text(encoding="utf-8")) if has else dict(DEFAULTS)
+    config = read(terrain_text(stage_id)) if has else dict(DEFAULTS)
     return {
         "config": config,
         "defaults": dict(DEFAULTS),
@@ -164,13 +164,13 @@ def settings(stage_id: str) -> dict:
 
 
 def set_settings(stage_id: str, change: dict) -> dict:
-    """Set some of a stage's [native_ground] keys in its stage file (through the app's one stage-file lock); its
-    settings() after. A stage without a stage file is refused: Fetch writes it first."""
-    from .core.stage import StageError, edit_stage_file, stage_exists, stage_file_for
+    """Set some of a stage's [native_ground] keys into its Terrain draft (the stage file on Save, like the step's
+    other choices); its settings() after. A stage without a stage file is refused: Fetch writes it first."""
+    from .core.stage import StageError, edit_terrain, stage_exists
 
     if not stage_exists(stage_id):
         raise StageError("no stage file yet: fetch the stage first (1 · Route), then choose its ground")
-    edit_stage_file(stage_file_for(stage_id), lambda text: set_text(text, change))
+    edit_terrain(stage_id, lambda text: set_text(text, change))
     return settings(stage_id)
 
 

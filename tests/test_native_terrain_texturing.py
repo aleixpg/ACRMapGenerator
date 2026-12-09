@@ -27,6 +27,7 @@ def stage_file(tmp_path, monkeypatch):
     f.write_text(STAGE, encoding="utf-8")
     monkeypatch.setattr(stage_mod, "stage_file_for", lambda stage_id, location_id=None: f)
     monkeypatch.setattr(stage_mod, "stage_exists", lambda stage_id: True)
+    monkeypatch.setattr(stage_mod, "terrain_draft_path", lambda stage_id: tmp_path / "ss1.terrain.~draft.toml")
     return f
 
 
@@ -37,11 +38,15 @@ def test_off_by_default_and_without_a_table():
     assert ng.stage_value.__module__ == ng.__name__  # what 6 · Install reads
 
 
-def test_the_choices_are_kept_in_the_stage_file(stage_file):
+def test_the_choices_wait_for_save_like_the_steps_others(stage_file):
     got = ng.set_settings("ss1", {"enabled": True})
     assert got["config"]["enabled"] is True and got["file"] is True
+    assert stage_file.read_text(encoding="utf-8") == STAGE  # in the Terrain draft until Save
+    assert stage_mod.save_terrain("ss1")
     assert tomllib.loads(stage_file.read_text(encoding="utf-8"))["native_ground"] == {"enabled": True}
     ng.set_settings("ss1", {"grass": "dry", "tile_scale": 1.5, "seed": 7})
+    assert ng.settings("ss1")["config"]["grass"] == "dry"  # shown as the draft has it
+    stage_mod.save_terrain("ss1")
     table = tomllib.loads(stage_file.read_text(encoding="utf-8"))["native_ground"]
     assert table == {"enabled": True, "grass": "dry", "tile_scale": 1.5, "seed": 7}  # only what is not the default
     assert (
@@ -52,6 +57,7 @@ def test_the_choices_are_kept_in_the_stage_file(stage_file):
     )
     ng.set_settings("ss1", {"grass": None, "tile_scale": None, "seed": None})  # None: back to the default
     ng.set_settings("ss1", {"enabled": False})
+    stage_mod.save_terrain("ss1")
     assert stage_file.read_text(encoding="utf-8") == STAGE  # off with every default: the table goes
 
 

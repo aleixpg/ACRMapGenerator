@@ -359,8 +359,8 @@ is on); its
 Advanced settings set `ditch_concrete_hard`, `guardrail_bend_radius_m`, `guardrail_bend_drop_m`, `guardrail_sea`,
 `rockface_min_slope_deg` and `edge_strip_m` (Defaults takes them out of the file). A choice made before the stage has
 a stage file is written with it. The Terrain step's changes wait for Save in `<stage>.terrain.~draft.toml` beside the
-stage file (the build does not read it); Save puts its `[roadside]`, `[road_lines]` and `[scenery]` into the stage
-file.
+stage file (the build does not read it); Save puts its `[roadside]`, `[road_lines]`, `[scenery]` and `[native_ground]`
+into the stage file.
 There, Auto-place places them by the rules once (the kinds ticked) and writes where they go as `runs`; on the map
 they are then moved (an end dragged along the road), added or removed, each change kept until Save. With `runs` the
 build puts them exactly there, every kind (the ticks choose what Auto-place places: it replaces those kinds' runs and
