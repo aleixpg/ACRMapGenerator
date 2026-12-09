@@ -35,16 +35,38 @@ def test_only_the_trees_the_ir_places(tmp_path):
     assert got["trees"] == [[10.3, 871.5, -20.0, 12.0, 3.0, True]]
 
 
-def test_a_building_with_a_piece_in_it_is_one_box(tmp_path):
+def _yaw(a):
+    return [0.0, math.sin(a / 2), 0.0, math.cos(a / 2)]  # export.scenery._yaw_quat: a turn about y
+
+
+def test_buildings_as_the_ir_places_them(tmp_path):
+    from acr_map_generator.export.game_assets import HOUSES
+    from acr_map_generator.export.scenery import house_template
+
     a = math.radians(30)
-    long_one = {"x": E0, "y": N0, "length": 60.0, "width": 10.0, "angle": a, "height": 8.0, "ground": 900.0}
-    gone = {"x": E0 + 500, "y": N0, "length": 10.0, "width": 10.0, "angle": 0.0, "height": 5.0, "ground": 910.0}
-    d = _scenery(tmp_path, [], [long_one, gone])
-    # the long one placed as two pieces, 15 m either side of its centre along its length
-    pieces = [(s * 15 * math.cos(a), 900.0, -s * 15 * math.sin(a)) for s in (-1, 1)]
-    got = ir_scenery(_ir(*[("acrmg_house_x", p) for p in pieces], ("acrmg_tree_x", (500.0, 0, 0))), d)
-    assert got["buildings"] == [[0.0, 900.0, 0.0, 60.0, 10.0, round(a, 5), 8.0]]
+    name, (_, ex, ey, _z0, top, *_r) = next(iter(HOUSES.items()))
+    ir = _ir()
+    ir["objects"]["instances"] = [
+        # a box cut back from the road: its size is its scale (length, height, width)
+        {
+            "template": "acrmg_building",
+            "transform": {"position": [5.0, 900.0, -3.0], "rotation": _yaw(a), "scale": [12.0, 7.5, 6.0]},
+        },  # fmt: skip
+        # a game house: its mesh's extents times its scale
+        {
+            "template": house_template(name),
+            "transform": {"position": [40.0, 901.0, 2.0], "rotation": _yaw(0.0), "scale": [1.1, 1.0, 0.9]},
+        },  # fmt: skip
+        {
+            "template": "acrmg_tree_x",
+            "transform": {"position": [0.0, 0.0, 0.0], "rotation": _yaw(0), "scale": [1, 1, 1]},
+        },
+    ]
+    got = ir_scenery(ir, tmp_path)  # no scenery files: the buildings come from the IR alone
+    assert got["trees"] == []
+    assert got["buildings"][0] == [5.0, 900.0, -3.0, 12.0, 6.0, round(a, 5), 7.5]
+    assert got["buildings"][1] == [40.0, 901.0, 2.0, round(ex * 1.1, 2), round(ey * 0.9, 2), 0.0, round(top, 2)]
 
 
 def test_nothing_without_the_builds_scenery(tmp_path):
-    assert ir_scenery(_ir(), tmp_path) == {"trees": [], "buildings": []}
+    assert ir_scenery(_ir(("acrmg_tree_x", (1.0, 2.0, 3.0))), tmp_path) == {"trees": [], "buildings": []}

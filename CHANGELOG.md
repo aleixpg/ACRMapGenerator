@@ -10,8 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **3D: trees and buildings** as simple shapes at their measured size: a conifer a cone, a broadleaf a round crown,
-  each on a trunk, a building a box as long, wide and high as found. Only those the Stage IR places, so the view
-  shows what the game gets; a box beside road edges shows or hides them.
+  each on a trunk; a building a box as the Stage IR places it (cut back from the road where it came too close, a
+  game house at its own size). Only those the Stage IR places, so the view shows what the game gets; a box beside
+  road edges shows or hides them.
 - **Façades on blocks of flats** (`[scenery]` buildings): a building box of two storeys or more that no game house
   fits is drawn with windows and their roller shutters, balconies up whole columns and a ground floor of shops and
   doorways, storey by storey, in ochre, off-white or salmon plaster (one per building, every piece of a split one

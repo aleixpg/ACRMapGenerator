@@ -341,8 +341,8 @@ function addLines(sc, parent, single) {
   if (single) document.getElementById("v3-pos").max = Math.round(s[s.length - 1]);
 }
 
-// the trees and buildings the Stage IR places, as simple shapes at their measured size (builds.ir_scenery): a conifer
-// a cone, a broadleaf a round crown, each on a trunk; a building a box. One instanced mesh per shape: thousands of trees
+// the trees and buildings the Stage IR places, as simple shapes (builds.ir_scenery): a conifer a cone, a broadleaf a
+// round crown, each on a trunk, at the tree's measured size; a building a box as the IR places it. One instanced mesh per shape: thousands of trees
 // draw at once. Shown or hidden with the scenery toggle.
 const SCENERY_COLOURS = { conifer: 0x2f5a35, broadleaf: 0x5d8a3a, trunk: 0x6b4a2b, building: 0xd9d0c1 };
 function addScenery(sc, parent) {
