@@ -97,6 +97,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sit under the layers button.
 - The elevation graph under the map shows in Terrain too, and can be hidden: G, or the map tools' graph button (Route,
   Terrain, Build; in Pacenotes it folds the timeline). The choice is kept between runs.
+- Terrain: a roadside run picked in the Placed list (or a ditch on the map) glows on the map, whatever its kind.
 - Terrain has Route's Fetch buttons too: after editing the line (L) or the edges (W) there, Fetch measures it again
   without going back to Route; the stage's roadside and views are read again after.
 - Terrain's view switch (Terrain, Canopy, Stage IR...) no longer stays greyed out after a Save or an Open.

@@ -42,6 +42,7 @@ const terrain = {
   show: "", // under the roadside: "" the map, "terrain" the LiDAR terrain shaded, "3d" the last build in 3D
   on3d: false, // the 3D view is up (this step's)
   picked: null, // the ditch whose depth and lining show (its index in the stage file's runs)
+  hl: null, // the run picked in the list or on the map: drawn with a glow (its index in the stage file's runs)
   scenery: null, // scenery() of the selected stage: its [scenery] choices and whether its data can place them
   sceneryView: null, // scenery_view() of the selected stage: the trees and buildings its last build placed
   sceneryLayer: L.layerGroup(), // those on the map (Show on the map)
@@ -178,7 +179,7 @@ terrain.none = function (keepView = true) {
 terrain.select = async function (o, keepView = false) {
   stageProfile(o); // the elevation graph under the map, as in Route
   terrain.cancelAdd(true);
-  terrain.picked = null;
+  terrain.picked = terrain.hl = null;
   state.stage = o;
   markSelected();
   $("terrain-title").textContent = shown(o);
@@ -607,7 +608,7 @@ terrain.renderList = function () {
       "li",
       {
         title: r.kind === "ditch" ? "Show it on the map, and its depth and lining" : "Show it on the map",
-        className: terrain.picked === r.i ? "sel" : "",
+        className: terrain.picked === r.i || terrain.hl === r.i ? "sel" : "",
       },
       el("span", { className: "swatch", style: `background:${terrain.colour(r)};border-color:${kind.casing}` }),
       el("span", { className: "km", textContent: km(r.from_m / 1000) }),
@@ -617,7 +618,14 @@ terrain.renderList = function () {
     li.onclick = () => {
       const pts = terrain.offsetLine(r.kind, r.side, r.from_m, r.to_m);
       if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 18 });
+      terrain.hl = r.i;
       if (r.kind === "ditch") terrain.pick(r.i);
+      else {
+        terrain.picked = null;
+        terrain.renderDitch();
+        terrain.renderList();
+        terrain.draw();
+      }
     };
     list.append(li);
   }
@@ -687,6 +695,7 @@ terrain.draw = function () {
     const kind = ROADSIDE[r.kind];
     const pts = terrain.offsetLine(r.kind, r.side, r.from_m, r.to_m);
     const style = { opacity: 1 }; // every run placed is built (the ticks choose what Auto-place places)
+    if (terrain.hl === r.i) L.polyline(pts, { color: "#ffd400", weight: 16, opacity: 0.6, interactive: false }).addTo(terrain.layer); // picked
     L.polyline(pts, { color: kind.casing, weight: 7, ...style, interactive: false }).addTo(terrain.layer);
     const picked = terrain.picked === r.i;
     const pl = L.polyline(pts, { color: terrain.colour(r), weight: picked ? 6 : 4, ...style })
@@ -765,7 +774,7 @@ terrain.change = function (fn, what) {
 terrain.remove = function (i) {
   const r = terrain.view.runs[i];
   if (!confirm(`Remove this ${ROADSIDE[r.kind].name.toLowerCase()} (${r.side}, ${Math.round(r.to_m - r.from_m)} m)?`)) return;
-  terrain.picked = null; // the indices after it move
+  terrain.picked = terrain.hl = null; // the indices after it move
   terrain.change((runs) => runs.splice(i, 1), `${ROADSIDE[r.kind].name} removed`);
 };
 terrain.undoLast = async function () {
@@ -933,6 +942,7 @@ terrain.ditchText = function (r) {
 };
 terrain.pick = function (i) {
   terrain.picked = i;
+  terrain.hl = i;
   terrain.renderList();
   terrain.renderDitch();
   terrain.draw();
