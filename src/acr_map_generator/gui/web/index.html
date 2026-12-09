@@ -139,8 +139,9 @@
         <div id="terrain-paint" class="row tight" title="White lines painted on the tarmac (TarmacSmooth) stretches: along both edges, and a centre line where the road is 5 m wide or more, dashed, solid through tight bends ([road_lines] in the stage file for the rest)">
           <label><input type="checkbox" data-kind="road_lines"> Painted lines</label>
         </div>
-        <h4 class="terrain-sub">Beside the road</h4>
-        <div id="terrain-kinds" class="row tight" title="The kinds Generate places (it replaces theirs; the others' stay). What is placed on the map is built, whatever is ticked">
+        <h4 class="terrain-sub">Roadside</h4>
+        <div class="muted small">Auto-place, by the terrain:</div>
+        <div id="terrain-kinds" class="row tight" title="The kinds Auto-place places (it replaces theirs; the others' stay). What is placed on the map is built, whatever is ticked">
           <label><input type="checkbox" data-kind="guardrails"> Guardrails</label>
           <label><input type="checkbox" data-kind="ditches"> Ditches</label>
           <label><input type="checkbox" data-kind="walls"> Walls</label>
@@ -148,13 +149,10 @@
           <label title="The game's boulders instead of a wall where the steep cut is bare rock"><input type="checkbox" data-kind="rockfaces"> Rockfaces</label>
         </div>
         <div class="row tight">
-          <button id="terrain-generate" class="primary" title="Place the kinds ticked by the rules on the LiDAR terrain (guardrails where the ground falls away, on the outside of tight bends and on bridges; parapets above the sea; ditches along cuts; walls at steep cuts, boulders where they are bare rock), into the stage file on Save; they replace the ones placed">Generate</button>
+          <button id="terrain-generate" class="primary" title="Place the kinds ticked by the rules on the LiDAR terrain (guardrails where the ground falls away, on the outside of tight bends and on bridges; parapets above the sea; ditches along cuts; walls at steep cuts, boulders where they are bare rock), into the stage file on Save; they replace the ones of those kinds, the others stay">Auto-place</button>
           <button id="terrain-rules" title="Drop the placed ones: the build places them by the rules itself" hidden>Use the rules</button>
         </div>
-        <div id="terrain-add" class="row tight" title="Add one: then click where it starts, on its side of the road, and where it ends">
-          Add <button data-add="guardrail">Guardrail</button><button data-add="ditch">Ditch</button><button data-add="wall">Wall</button><button data-add="parapet">Parapet</button><button data-add="rockface">Rockface</button>
-        </div>
-        <p class="muted small">Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Save (Ctrl+S) keeps the changes, with the rest of the project.</p>
+        <p class="muted small">Add one by hand with the map's Roadside tools (click where it starts, on its side of the road, then where it ends). Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Save (Ctrl+S) keeps the changes, with the rest of the project.</p>
         <div id="terrain-ditch" hidden>
           <h4 class="terrain-sub" id="terrain-ditch-title">Ditch</h4>
           <div class="row tight">
@@ -167,7 +165,10 @@
             Lining <select id="terrain-ditch-finish"></select>
           </div>
         </div>
-        <ol id="terrain-list" class="list"></ol>
+        <details id="terrain-list-box">
+          <summary>Placed <span id="terrain-list-sum" class="muted"></span></summary>
+          <ol id="terrain-list" class="list"></ol>
+        </details>
         <details id="terrain-advanced">
           <summary>Advanced settings</summary>
           <div class="adv-group">

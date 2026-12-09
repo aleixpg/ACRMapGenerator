@@ -4,7 +4,7 @@
 //   then each stretch's surface is picked in the list and each change dragged along the road, added or removed on the
 //   map. They are route edits (set_marks): Save keeps them, Build writes them into the stage file.
 // - Road look: one per surface stretch, picked with its surface (a word on its placemark: "GravelHard wales").
-// - Beside the road: Generate places them by the rules on the LiDAR terrain (export/roadside.py) and writes where they
+// - Beside the road: Auto-place puts them by the rules on the LiDAR terrain (export/roadside.py) and writes where they
 //   go ([roadside] runs); on the map they are then moved (drag an end along the road), added (a kind's Add, then two
 //   clicks along the road, on its side) or removed (right-click). The build uses them as they are. A ditch clicked
 //   (list or map) shows its depth (by the terrain, or its own) and lining (concrete or gravel).
@@ -135,7 +135,7 @@ terrain.applyShow = function () {
   if (k === "3d" || terrain.on3d) set3d(k === "3d");
   terrain.on3d = k === "3d";
   const built = terrain.view && terrain.view.built;
-  for (const b of document.querySelectorAll("#terrain-add button")) b.disabled = !built || k === "3d";
+  terrain.addButtons().forEach((b) => b.classList.toggle("disabled", !built || k === "3d"));
 };
 // back to the map alone (leaving the step, or no stage chosen); the choice stays for the next stage
 terrain.clearShow = function () {
@@ -229,13 +229,13 @@ terrain.render = function (fit = false) {
   const built = v && v.built;
   const meta = [];
   if (look.error) meta.push(el("div", { className: "warning small", textContent: `The stage file does not read: ${look.error}` }));
-  else if (!look.file) meta.push(el("div", { className: "muted", textContent: "No stage file yet: the road and the kinds are kept until Fetch writes it; then Generate places them." }));
+  else if (!look.file) meta.push(el("div", { className: "muted", textContent: "No stage file yet: the road and the kinds are kept until Fetch writes it; then Auto-place places them." }));
   else if (!built) meta.push(el("div", { className: "muted", textContent: "Fetch the stage first (Route): they go along its centre line measured on the LiDAR terrain." }));
-  else if (v.runs === null) meta.push(el("div", { className: "muted", textContent: "Not placed yet: Generate places them by the rules here, to see and change them. Without it the build places them by the same rules." }));
+  else if (v.runs === null) meta.push(el("div", { className: "muted", textContent: "Not placed yet: Auto-place puts them by the rules here, to see and change them. Without it the build places them by the same rules." }));
   $("terrain-meta").replaceChildren(...meta);
   // the rules place only the kinds ticked: none ticked, nothing to place
   $("terrain-generate").disabled = !built || ![...document.querySelectorAll("#terrain-kinds input")].some((b) => b.checked);
-  for (const b of document.querySelectorAll("#terrain-add button")) b.disabled = !built || terrain.show === "3d";
+  terrain.addButtons().forEach((b) => b.classList.toggle("disabled", !built || terrain.show === "3d"));
   $("terrain-rules").hidden = !(v && v.runs);
   terrain.renderList();
   terrain.renderDitch();
@@ -548,6 +548,28 @@ terrain.drawSurfaces = function () {
   });
 };
 
+// the map's Roadside tools (app.js), one per kind, with a picture of it on the mouse over
+terrain.addButtons = () => [...document.querySelectorAll(".map-tools a[data-add]")];
+const ROADSIDE_PICTURE = {
+  guardrail: ["A steel guardrail on posts, beyond the edge where the ground falls away (and on tight bends, bridges)",
+    '<path class="g" d="M0 62h70l60 26h30v2H0z"/><path class="r" d="M0 58h70v4H0z"/><path class="k" d="M78 40v24M92 40v28"/><path class="m" d="M74 40h24v6H74z"/>'],
+  ditch: ["A ditch along the edge where the ground rises beside the road (a cut), concrete or gravel lined",
+    '<path class="g" d="M0 62h72l8 12h6l8-12 20-4 50-30v62H0z"/><path class="r" d="M0 58h72v4H0z"/><path class="w" d="M76 68l4 6h6l4-6z"/>'],
+  wall: ["A retaining wall at the foot of a steep cut",
+    '<path class="g" d="M0 62h160v28H0zM96 20l64-14v56H96z"/><path class="r" d="M0 58h76v4H0z"/><path class="s" d="M80 18h16v44H80z"/><path class="k" d="M80 29h16M80 40h16M80 51h16M88 18v11M84 29v11M92 40v11M88 51v11"/>'],
+  parapet: ["A low stone parapet instead of a guardrail where the road runs above the sea",
+    '<path class="g" d="M0 62h86l14 26H0z"/><path class="r" d="M0 58h74v4H0z"/><path class="s" d="M74 46h14v16H74z"/><path class="k" d="M74 54h14M81 46v8"/><path class="sea" d="M100 80c10-4 20 4 30 0s20 4 30 0v10h-60z"/>'],
+  rockface: ["The game's boulders at the foot of a steep cut of bare rock",
+    '<path class="g" d="M0 62h160v28H0z"/><path class="rock" d="M100 62l10-40 20-14 30-4v58z"/><path class="r" d="M0 58h76v4H0z"/><path class="b" d="M78 62l4-12 10-4 8 6 2 10zM94 62l6-16 10 2 6 14z"/>'],
+};
+for (const b of terrain.addButtons()) {
+  const kind = b.dataset.add;
+  const [text, art] = ROADSIDE_PICTURE[kind];
+  const card = el("span", { className: "tool-card" });
+  card.innerHTML = `<b>${ROADSIDE[kind].name}</b><svg viewBox="0 0 160 90">${art}</svg><span>${text}. Click where it starts, on its side of the road, then where it ends.</span>`;
+  b.append(card);
+}
+
 // the runs listed by kind: count and length; a click shows the run, × removes it
 terrain.renderList = function () {
   const list = $("terrain-list");
@@ -555,6 +577,7 @@ terrain.renderList = function () {
   const v = terrain.view;
   if (!v || !v.runs) return;
   const runs = v.runs.filter((r) => r.from_m !== null);
+  $("terrain-list-sum").textContent = `· ${runs.length}`;
   const tot = {};
   for (const r of runs) {
     const t = (tot[r.kind] = tot[r.kind] || { n: 0, m: 0 });
@@ -580,7 +603,7 @@ terrain.renderList = function () {
       "li",
       {
         title: r.kind === "ditch" ? "Show it on the map, and its depth and lining" : "Show it on the map",
-        className: (v.kinds[r.kind] ? "" : "off") + (terrain.picked === r.i ? " sel" : ""),
+        className: terrain.picked === r.i ? "sel" : "",
       },
       el("span", { className: "swatch", style: `background:${terrain.colour(r)};border-color:${kind.casing}` }),
       el("span", { className: "km", textContent: km(r.from_m / 1000) }),
@@ -785,10 +808,12 @@ terrain.useRules = function () {
 
 // adding: the kind's button, then two clicks along the road (the first one's side of the road is the run's side)
 terrain.startAdd = function (kind) {
+  const btn = document.getElementById(`tool-add-${kind}`);
+  if (btn && btn.classList.contains("disabled")) return setStatus("Fetch the stage first (Route): the roadside goes along its measured line");
   if (terrain.adding && terrain.adding.kind === kind) return terrain.cancelAdd();
   terrain.cancelAdd(true);
   terrain.adding = { kind, first: null, marker: null };
-  for (const b of document.querySelectorAll("#terrain-add button")) b.classList.toggle("on", b.dataset.add === kind);
+  terrain.addButtons().forEach((b) => b.classList.toggle("active", b.dataset.add === kind));
   map.getContainer().style.cursor = "crosshair";
   map.on("click", terrain.addClick);
   map.on("mousemove", terrain.addMove);
@@ -833,7 +858,7 @@ terrain.cancelAdd = function (quiet = false) {
   map.off("click", terrain.addClick);
   map.off("mousemove", terrain.addMove);
   map.getContainer().style.cursor = "";
-  for (const b of document.querySelectorAll("#terrain-add button")) b.classList.remove("on");
+  terrain.addButtons().forEach((b) => b.classList.remove("active"));
   if (!quiet) setStatus(`${ROADSIDE[a.kind].name}: not added`);
 };
 
@@ -893,7 +918,6 @@ $("terrain-advanced-defaults").onclick = () => {
 };
 $("terrain-generate").onclick = () => terrain.generate();
 $("terrain-rules").onclick = () => terrain.useRules();
-for (const b of document.querySelectorAll("#terrain-add button")) b.onclick = () => terrain.startAdd(b.dataset.add);
 
 // --- a ditch's depth and lining (the run clicked) ---
 terrain.finishOf = (r) => r.finish || (terrain.view && terrain.view.ditch ? terrain.view.ditch.finish : "concrete");

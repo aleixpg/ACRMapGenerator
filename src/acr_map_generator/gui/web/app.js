@@ -516,6 +516,11 @@ const ICONS = {
   edges: '<path d="M3 17C7 12 8 6 7 3" /><path d="M13 17c-1-5 1-10 4-14" /><path d="M10 15v-2M10 10V8M10 5V3" stroke-dasharray="1 0" />',
   measure: '<path d="M3 13l10-10 4 4-10 10z" /><path d="M6 10l1.5 1.5M8.5 7.5l1.5 1.5M11 5l1.5 1.5" />',
   base: '<path d="M10 3l8 4-8 4-8-4z" /><path d="M2 11l8 4 8-4" />',
+  guardrail: '<path d="M2 7.5h16M2 11h16" /><path d="M5 7.5V17M10 7.5V17M15 7.5V17" />',
+  ditch: '<path d="M1 8h6l2.5 5.5h1L13 8h6" /><path d="M8.5 11.5h3" stroke-dasharray="1 1.5" />',
+  wall: '<path d="M3 3.5h14v14H3z" /><path d="M3 8h14M3 12.5h14M8 3.5V8M12 8v4.5M8 12.5v5" />',
+  parapet: '<path d="M2 5.5h16v5.5H2z" /><path d="M7 5.5V11M12 5.5V11" /><path d="M2 16c2-1.5 4 1.5 6 0s4 1.5 6 0 3 1 4 0" />',
+  rockface: '<path d="M2 17l2.5-5 3.5 1 2-5.5 4 3 4 6.5z" /><path d="M8 13l2 4" />',
   profile: '<path d="M2 16l4-6 3 3 4-8 5 7" /><path d="M2 18h16" />',
 };
 const Tools = L.Control.extend({
@@ -533,12 +538,14 @@ const Tools = L.Control.extend({
       const b = L.DomUtil.create("a", "", bar);
       b.id = id;
       b.href = "#";
-      b.title = `${title} (${key})`;
-      b.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon]}</svg><span class="key">${key}</span>`;
+      if (title) b.title = key ? `${title} (${key})` : title;
+      b.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon]}</svg>${key ? `<span class="key">${key}</span>` : ""}`;
       L.DomEvent.on(b, "click", (e) => {
         L.DomEvent.preventDefault(e);
+        if (e.target.closest(".tool-card")) return; // the picture beside it is not the button
         fn();
       });
+      return b;
     };
     group("tools-view", "View");
     mk("tool-route", "route", "R", "Route by surface on/off", () => setRoute(!map.hasLayer(layers.route)));
@@ -558,6 +565,10 @@ const Tools = L.Control.extend({
     mk("tool-measure", "measure", "D", "Measure distances: click to add points; near the route they snap to it", () => measure.toggle());
     mk("tool-profile", "profile", "G", "Elevation graph under the map on/off", () => toggleProfile());
     mk("tool-base", "base", "B", "Background: the map, or the sharpest imagery here (the country's own aerial where there is one, e.g. IGN in France; else satellite)", nextBase);
+    // Terrain: one of each kind put beside the road by hand (its picture shows on the mouse over; terrain.js)
+    group("tools-roadside", "Roadside");
+    for (const kind of ["guardrail", "ditch", "wall", "parapet", "rockface"])
+      mk(`tool-add-${kind}`, kind, "", "", () => terrain.startAdd(kind)).dataset.add = kind;
     L.DomEvent.disableClickPropagation(d);
     return d;
   },
@@ -588,6 +599,8 @@ function updateTools() {
   if (zb) zb.classList.toggle("active", isOn(() => zone.on));
   const wb = document.getElementById("tool-edges");
   if (wb) wb.classList.toggle("active", isOn(() => edgeEdit.on));
+  const rg = document.getElementById("tools-roadside");
+  if (rg) rg.style.display = state.stepNo === STEP.terrain ? "" : "none";
   const pb = document.getElementById("tool-profile");
   if (pb) {
     pb.classList.toggle("off", document.body.classList.contains("no-profile"));

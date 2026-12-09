@@ -97,6 +97,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sit under the layers button.
 - The elevation graph under the map shows in Terrain too, and can be hidden: G, or the map tools' graph button (Route,
   Terrain, Build; in Pacenotes it folds the timeline). The choice is kept between runs.
+- Terrain: adding a guardrail, ditch, wall, parapet or rockface by hand is in the map's tools (Roadside), each with a
+  picture of it on the mouse over; the panel's part is Roadside, its Generate is Auto-place, and the list of what is
+  placed folds.
 - Terrain: the roadside placed on the map is built whatever kinds are ticked; the ticks choose what Generate places,
   and Generate replaces only those kinds' runs (the others', e.g. added by hand, stay). Was: a kind not ticked was
   kept but not built, drawn dashed.

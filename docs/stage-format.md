@@ -361,9 +361,9 @@ Advanced settings set `ditch_concrete_hard`, `guardrail_bend_radius_m`, `guardra
 a stage file is written with it. The Terrain step's changes wait for Save in `<stage>.terrain.~draft.toml` beside the
 stage file (the build does not read it); Save puts its `[roadside]`, `[road_lines]` and `[scenery]` into the stage
 file.
-There, Generate places them by the rules once (the kinds ticked) and writes where they go as `runs`; on the map
+There, Auto-place places them by the rules once (the kinds ticked) and writes where they go as `runs`; on the map
 they are then moved (an end dragged along the road), added or removed, each change kept until Save. With `runs` the
-build puts them exactly there, every kind (the ticks choose what Generate places: it replaces those kinds' runs and
+build puts them exactly there, every kind (the ticks choose what Auto-place places: it replaces those kinds' runs and
 keeps the others'; `runs = []`: none); without it the build
 places them by the rules itself. A run whose end is now more than 30 m from the road (the line moved a lot) is left
 out with a warning. A ditch clicked on the map or in the list shows its depth (by the terrain, or its own) and its
@@ -383,7 +383,7 @@ enabled = true
 # wall_min_slope_deg = 50     # a cut at least this steep (and 1.2 m high) gets a wall
 # rockface_min_slope_deg = 60 # ... boulders instead where it is bare rock or at least this steep
 # edge_strip_m = 0.4          # gravel and dirt along the road's edge on the verge, wandering +-20 % (0-0.5; 0: none)
-runs = [  # where they go (Terrain: Generate, then edited): side of the line's direction, ends (lon, lat) on the road
+runs = [  # where they go (Terrain: Auto-place, then edited): side of the line's direction, ends (lon, lat) on the road
   { kind = "guardrail", side = "right", start = [1.2609341, 41.1861322], end = [1.2608171, 41.1858451] },
   # a ditch can set its own depth (m below the road edge, 0.05-1) and lining; without them, by the terrain and the stage's
   { kind = "ditch", side = "left", start = [1.2610311, 41.1871776], end = [1.2609854, 41.1863058], depth_m = 0.2, finish = "gravel" },
