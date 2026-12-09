@@ -127,7 +127,7 @@ What is yours and what the app makes again:
   |---|---|---|
   | Route | line, timing, surface placemarks, side roads, edges drawn by hand, location name and author | on Save |
   | Terrain | surface stretches (the route's surface placemarks) | on Save |
-  | Terrain | roadside kinds and runs, painted lines, advanced settings, scenery | at once, in the stage file |
+  | Terrain | roadside kinds and runs, painted lines, advanced settings, scenery | on Save (a draft until then) |
   | Pacenotes | calls | on Save (a draft until then) |
 
   One Save for every step: what waits for it is saved together, whichever step it was made in.

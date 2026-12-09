@@ -26,7 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Terrain: Advanced settings** (folded under the roadside list): the painted centre line (auto, dashed, solid,
   none), its solid radius and least road width, the edge lines; guardrails on tight bends (radius, fall) and above the
   sea; the bare-rock slope for rockfaces; the gravel strip's width; whether concrete ditches drive as tarmac. Each
-  into the stage file at once (`[road_lines]`, `[roadside]`); Defaults takes them out of it.
+  into the stage file on Save (`[road_lines]`, `[roadside]`); Defaults takes them out of it.
 
 - **Trees and buildings from LiDAR** (`[scenery]`, off unless enabled; the app's Terrain step): the real trees and
   buildings beside the road, found in a classified point cloud (tree tops, heights, crowns, kinds from the land
@@ -93,6 +93,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A project bar** over the steps: New project, Open, Save and Export KML, the project's name and stages, and
   "● unsaved" while there are edits to save. Save was only in Route's toolbar, though Terrain and Pacenotes make
   edits too ([projects](docs/projects.md#in-the-app)).
+- **Terrain's changes wait for Save** (the roadside kinds and runs, painted lines, advanced settings, scenery), as
+  Route's and Pacenotes' do: they are kept in a draft beside the stage file (`<stage>.terrain.~draft.toml`), counted
+  in the unsaved mark, and Save puts them into the stage file. They went into it at once, so nothing showed them
+  unsaved. Fetch and Build save first, as before ([stage-format](docs/stage-format.md#roadside-optional-off-unless-enabled-prototype)).
 - **A road look per surface stretch** instead of one per stage: each stretch of `TarmacSmooth`, `GravelHard`,
   `GravelFine` or `SnowSweden` can look like one of the game's own stages' roads (`[route] look`,
   `[[route.surfaces]] look`; in the route file a word after the surface, `GravelHard wales`) while it drives as its

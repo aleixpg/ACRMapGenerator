@@ -356,13 +356,15 @@ The app's Terrain step (2) sets it per stage: one tick box each for guardrails, 
 rockfaces (`enabled` is on while any is on; the other keys stay; a kind the file does not name is on); its
 Advanced settings set `ditch_concrete_hard`, `guardrail_bend_radius_m`, `guardrail_bend_drop_m`, `guardrail_sea`,
 `rockface_min_slope_deg` and `edge_strip_m` (Defaults takes them out of the file). A choice made before the stage has
-a stage file is written with it.
+a stage file is written with it. The Terrain step's changes wait for Save in `<stage>.terrain.~draft.toml` beside the
+stage file (the build does not read it); Save puts its `[roadside]`, `[road_lines]` and `[scenery]` into the stage
+file.
 There, Generate places them by the rules once (the kinds ticked) and writes where they go as `runs`; on the map
-they are then moved (an end dragged along the road), added or removed, each change written at once. With `runs` the
+they are then moved (an end dragged along the road), added or removed, each change kept until Save. With `runs` the
 build puts them exactly there (a kind turned off is kept but not built; `runs = []`: none); without it the build
 places them by the rules itself. A run whose end is now more than 30 m from the road (the line moved a lot) is left
 out with a warning. A ditch clicked on the map or in the list shows its depth (by the terrain, or its own) and its
-lining (concrete or gravel, or the stage's), written into its run at once.
+lining (concrete or gravel, or the stage's), kept in its run.
 
 ```toml
 [roadside]
@@ -443,7 +445,7 @@ Ruumiamet; its building class comes from the topographic map's outlines). Elsewh
 build places nothing.
 
 The app's Terrain step (2) sets it per stage (the data's status, trees, buildings, ground cover, the distance, the
-clearance, the look, how far out and how dense the grass), each change written at once. It also shows what they
+clearance, the look, how far out and how dense the grass), each change kept until Save. It also shows what they
 cost: the LiDAR downloaded on this computer for the project (one download, shared by its stages; with a button that
 deletes it: what was found in it stays, so the stages still build; it is downloaded again only when it must be read
 again) and about how much the last Stage IR's trees,

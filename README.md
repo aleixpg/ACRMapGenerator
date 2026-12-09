@@ -78,7 +78,7 @@ stages in France, see [examples/](examples/README.md)):
    game's own stages) and the guardrails, ditches and retaining walls beside the road:
    Generate places them by rules on the LiDAR terrain (after Fetch), then on the map an end is dragged along the road
    to move one, Add puts a new one (two clicks, on its side of the road), right-click removes one, Ctrl+Z undoes.
-   Saved into the stage file at once; Build uses them as they are. Under them: the map, the LiDAR terrain shaded
+   Save keeps them, with the rest of the project; Build uses them as they are. Under them: the map, the LiDAR terrain shaded
    (where the cuts, banks and drops are) or the last build in 3D.
 3. **Pacenotes.** The co-driver's calls computed from the centre line (once fetched), on the map and a height
    timeline: change, add or remove calls, add words only a person knows (caution, jump, over crest), or a call of
