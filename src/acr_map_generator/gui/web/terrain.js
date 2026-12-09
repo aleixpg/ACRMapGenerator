@@ -113,15 +113,19 @@ terrain.setShow = function (k) {
   terrain.show = k;
   terrain.applyShow();
 };
-// the chosen view for the selected stage (the map when it has no such view yet)
-terrain.applyShow = function () {
-  const o = state.stage;
+// the switch's buttons: each on once the selected stage has what it is made from (again when the fetch states come in)
+terrain.markViews = function () {
   for (const b of document.querySelectorAll("#terrain-views button")) {
     const k = b.dataset.tview;
     const ok = terrain.canShow(k);
     b.disabled = !ok;
     b.title = b.title.replace(/ \((?:Fetch|Build) first\)$/, "") + (ok ? "" : VIEW_BUILT.includes(k) ? " (Build first)" : " (Fetch first)");
   }
+};
+// the chosen view for the selected stage (the map when it has no such view yet)
+terrain.applyShow = function () {
+  const o = state.stage;
+  terrain.markViews();
   const k = o && terrain.canShow(terrain.show) ? terrain.show : "";
   for (const b of document.querySelectorAll("#terrain-views button")) b.classList.toggle("on", b.dataset.tview === k);
   for (const kind of Object.keys(LIDAR)) {

@@ -1428,6 +1428,7 @@ async function refreshFetch(tries = 3) {
   drawFetch();
   markFetch();
   renderFetchSteps();
+  if (state.stepNo === STEP.terrain) terrain.markViews(); // its view switch waited for them (after a Save, an Open)
 }
 // the selected stage's data steps (Route), live while a fetch runs
 // Route's views: each once the stage has what it is made from (Fetch; the road surface and the Stage IR: Build)
