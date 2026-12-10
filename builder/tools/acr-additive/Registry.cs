@@ -14,6 +14,7 @@ internal sealed class StageSpec
     public TrackSpec Track = new();
     public List<VariantSpec> Variants = new();
     public MenuSpec? Menu;                 // generated menu images (docs/menu-images.md); null = the template's
+    public string? Weather = null;         // fork extension: the game region whose weather the stage draws from (Weather.cs); null = the template's
 
     public sealed class MenuSpec
     {
@@ -172,6 +173,7 @@ internal static class Registry
         foreach (var s in specs) Add(s, t, schema, vanillaKeys);
         foreach (var s in specs.Where(s => s.Menu is not null)) AddMenu(s, t, schema, vanillaKeys, irRoot);
         MenuSurfaces.Apply(specs, t, schema, irRoot);   // fork extension: a mixed IR stage's surface split (MenuSurfaces.cs)
+        Weather.Apply(specs, t, schema);                // fork extension: the weather of the stage's region (Weather.cs)
 
         foreach (var (table, file, _) in tables)
         {
