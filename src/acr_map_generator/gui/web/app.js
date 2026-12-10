@@ -3211,9 +3211,11 @@ function markMenu(at, title, pick, { current = null, look = null, onDelete = nul
   if (look && looksOf(look.surface).length) {
     const kind = (state.info.surfaces.find((x) => x.name === look.surface) || {}).category || "";
     const sel = el("select", { title: "This stretch's look: which of the game's stages its road is drawn like" });
-    sel.append(el("option", { value: "", textContent: "look: Auto", title: `${kind}'s own: ${(state.info.road_auto || {})[kind] || "the builder's"}` }));
+    const own = (state.info.road_auto || {})[kind];
+    // as the Terrain step's menu (terrain.lookPick): what each look is like, Auto the kind's own by name
+    sel.append(el("option", { value: "", textContent: own ? `look: Auto (${own.split(",")[0]})` : "look: Auto", title: `${kind}'s own: ${own || "the builder's"}` }));
     for (const k of looksOf(look.surface))
-      sel.append(el("option", { value: k, textContent: `look: ${lookText(look.surface, k).split(":")[0]}`, title: lookText(look.surface, k) }));
+      sel.append(el("option", { value: k, textContent: `look: ${lookText(look.surface, k).replace(": ", " · ")}`, title: lookText(look.surface, k) }));
     sel.value = look.value || "";
     sel.onchange = () => {
       map.closePopup();
