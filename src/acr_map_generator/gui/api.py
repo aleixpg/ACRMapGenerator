@@ -8,6 +8,7 @@ import time
 import traceback
 from pathlib import Path
 
+from .. import weather
 from ..core.stage import load_stage, stage_exists, stage_path
 from ..core.surfaces import ROAD_AUTO, ROAD_LOOKS, SURFACES, looks_for
 from ..session import Session
@@ -450,6 +451,7 @@ class Api:
             "location_edited": s.location_edited,
             "description": s.location_description,
             "author": s.author,
+            "weather": weather.info(self._weather_location()),
             "stages": [
                 {
                     "label": st.label,
@@ -650,6 +652,30 @@ class Api:
     def edit_author(self, name: str = "", email: str = "", url: str = "") -> dict:
         """The route file's author (email and url optional), saved into the KML and the stage files."""
         self._session.edit_author(name, email, url)
+        return {"file": self._file_info()}
+
+    def _weather_location(self) -> dict:
+        """The open project's location with its [location] weather (weather.py), as its project file has it."""
+        from ..core import stage as stage_mod
+
+        loc = self._session.location
+        return {**loc, "weather": weather.read(stage_mod.project_dir(loc["id"]))}
+
+    @_safe
+    def set_weather(self, choice: str) -> dict:
+        """The game region the project's stages draw their weather from ("auto": by the place's climate), written
+        into its project file at once, as Install's road look is into the stage files; installed stages are out of
+        date until installed again."""
+        from ..core import stage as stage_mod
+
+        if self._session is None:
+            raise RuntimeError("open a project first")
+        if self._install and self._install.running:
+            raise RuntimeError("an install is running: change it once it is done")
+        project = stage_mod.project_dir(self._session.location["id"])
+        if not stage_mod.is_project(project):
+            raise RuntimeError("save the project first (Ctrl+S): the weather is kept in its project file")
+        weather.write(project, choice)
         return {"file": self._file_info()}
 
     @_safe
@@ -951,7 +977,7 @@ class Api:
             "job": self._install.snapshot() if self._install else None,
         }
         if self._session:
-            loc = self._session.location
+            loc = self._weather_location()
             options = install.spec_options(loc)
             out["stages"] = install.stage_states(
                 [(st.label, st.stage_id) for st in self._session.stages], loc["id"], options
@@ -1000,7 +1026,7 @@ class Api:
         if self._session is None:
             raise RuntimeError("open a project first")
         s = self._session
-        loc = s.location
+        loc = self._weather_location()
         todo = []
         for k in keys:
             st = s.stage(k)

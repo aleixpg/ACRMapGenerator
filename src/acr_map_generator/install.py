@@ -3,7 +3,8 @@ Extra Stages) and install it into the game, next to the other stage mods. The bu
 with PowerShell 7, as README.md "Building into ACR" does by hand:
 
 1. scripts/gen-ir-spec.ps1: the stage's spec from its Stage IR's stage.json, with the location row from the
-   project's name (the template: by the stage's surface; the sky: the sun of the stage's own place, from its start).
+   project's name (the template: by the stage's surface; the sky: the sun of the stage's own place, from its start;
+   the weather: the game region of the project's [location] weather, else of its climate, weather.py).
    It is written to <work>/acr/install/pending/<id>.json first.
 2. mods/additive/build.ps1 -SkipRegistry: the stage's container (<work>/acr/additive/dist/zz_acrmg_s_<id>_P.*) from
    that spec, which then goes to <work>/acr/specs-ir/<id>.json. So a spec in specs-ir is always the one its container
@@ -35,6 +36,7 @@ import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
+from . import weather
 from .core import paths
 from .core.files import console_text, run_text
 from .native_terrain_texturing import spec_matches, stage_value
@@ -149,11 +151,13 @@ def menu_name(location: dict) -> str:
 
 
 def spec_options(location: dict) -> dict:
-    """The spec options for a project, from its location: the menu row from its name, and its country (the legal time
-    of the sky's sun, sky_time_zone)."""
+    """The spec options for a project, from its location: the menu row from its name, its country (the legal time
+    of the sky's sun, sky_time_zone) and the game region whose weather its stages draw from (weather.region: its
+    [location] weather, else by its climate)."""
     return {
         "location_row": _pascal(menu_name(location)),
         "country": (location.get("country") or "").upper(),
+        "weather": weather.region(location),
     }
 
 
@@ -414,6 +418,8 @@ def spec_args(
         args += ["-VisualStyles", styles]
     if native:
         args += ["-NativeGround", native]
+    if options.get("weather"):
+        args += ["-Weather", options["weather"]]
     return args
 
 
@@ -564,6 +570,7 @@ def menu_location(location: dict, options: dict, rows: dict) -> dict:
         "row": options.get("location_row") or "",
         "country": options.get("country") or "",
         "surfaces": sorted({r["surface"] for r in rows.values() if r.get("surface")}),
+        "weather": options.get("weather") or "",
     }
 
 
@@ -620,6 +627,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
         sky = stage_sky(ir, options.get("country")) if ir is not None else None
         if sky:
             row["sky"] = sky
+        if options.get("weather"):
+            row["weather"] = options["weather"]
         installed = mods is not None and acr in ids and container(acr, mods).is_file()
         if installed:
             at = container(acr, mods).stat().st_mtime
@@ -642,6 +651,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                     why.append("the road's look changed")
                 if not error and not spec_matches(s, native):
                     why.append("the ground's look changed")
+                if options.get("weather") and (s.get("Weather") or weather.TEMPLATE) != options["weather"]:
+                    why.append("the weather changed")
                 if "Sky" not in s:  # a country's sky section or the host's: before the sky followed the stage
                     why.append("the sky now follows the stage's place")
                 if "ServicePark" not in s:  # built before the service park stood at the start of the road

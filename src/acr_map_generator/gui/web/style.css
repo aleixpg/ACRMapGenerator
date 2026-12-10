@@ -783,3 +783,27 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 .place-row { display: flex; gap: 4px; }
 .place-row input { flex: 1; min-width: 0; }
 .place-row button { font-size: 12px; }
+
+/* the weather in the game (weather.js): the Location panel's regions and Install's Weather column */
+#loc-weather { display: flex; flex-direction: column; gap: 1px; margin: 4px 0 10px; }
+#loc-weather .error { color: var(--error); margin-bottom: 4px; }
+.wx-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); margin: 2px 0 4px; }
+.wx-legend i, .wx-line i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.wx-legend-t { margin-left: auto; }
+.wx-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 82px; align-items: center; gap: 8px; padding: 4px 6px; font: inherit; font-size: 12px;
+  color: var(--text); background: none; border: 1px solid transparent; border-radius: 4px; text-align: left; cursor: pointer; }
+.wx-row:hover { background: var(--sel); }
+.wx-row.on { border-color: var(--accent); background: var(--sel); }
+.wx-row .wx-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wx-row .wx-t { text-align: right; white-space: nowrap; }
+.wx-bar { display: inline-flex; gap: 1px; height: 10px; width: 100%; border-radius: 2px; overflow: hidden; vertical-align: -1px; }
+.wx-bar span { display: block; height: 100%; }
+.wx-cell { position: relative; white-space: nowrap; }
+.wx-cell .wx-bar { width: 48px; }
+.wx-card { display: none; position: absolute; z-index: 20; left: 0; top: calc(100% + 4px); width: 230px; padding: 8px 10px; font-size: 12px; white-space: normal;
+  color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.18); cursor: default; }
+.wx-cell:hover .wx-card { display: flex; flex-direction: column; gap: 3px; }
+.wx-line { display: grid; grid-template-columns: 14px 52px 1fr 34px; align-items: center; }
+.wx-track { height: 6px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.wx-track span { display: block; height: 100%; }
+.wx-pct { text-align: right; font-variant-numeric: tabular-nums; }

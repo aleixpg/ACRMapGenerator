@@ -73,6 +73,8 @@ src/acr_map_generator/
   pipeline.py      ordered build steps with fingerprints (the API for the CLI and a future web UI)
   native_terrain_texturing.py  [native_ground]: the ground in the game's own textures instead of the aerial imagery
                    (the choices of game textures, the stage file's table, Install's -NativeGround for the builder)
+  weather.py       the weather in the game: the region whose weather the stages draw from ([location] weather in the
+                   project file, auto by the climate; Install's -Weather for the builder)
   builds.py        the GUI's builds: BuildJob (pipeline.build in a background thread, progress, cancel) and
                    built_view (LiDAR centre line, width, grade, timing, where the start goes)
   session.py       a project (or a route file being imported) turned into stage files (stages, outlines, per-stage preview data, write),
