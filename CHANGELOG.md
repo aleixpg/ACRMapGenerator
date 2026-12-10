@@ -70,6 +70,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The road look menu (Terrain) says what each asphalt looks like, not only its name. Lightest to darkest: Alsace,
+  Greece (Elatia: weathered, with patches of soil and gravel), Monte Carlo, Alsace dark. Auto names the one it uses
+  (Monte Carlo for tarmac).
 - Exporting a stage with ground cover is faster: the grass, bushes and stones are placed and set on the ground all at
   once instead of one by one (Perafort SS4: 195 s before, 121 s now with four and a half times the grass). Which mesh,
   turn and size each clump gets is drawn anew, so a rebuilt stage's grass is not where it was. The trees are cleared

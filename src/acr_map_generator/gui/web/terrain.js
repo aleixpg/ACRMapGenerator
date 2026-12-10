@@ -306,10 +306,12 @@ terrain.lookPick = function (surface, value) {
       ? `This stretch's look: which of the game's stages its road is drawn like (how it drives is its surface's). The ${kind.toLowerCase()}'s own: ${own || "the builder's"}`
       : `${surface} is not a road's surface: drawn like the road around it`,
   });
-  // the option shows the look's name ("Alsace dark"), its title and the menu's the whole text
+  // the option shows what the look is like, not only its name ("Alsace dark · the darkest, newer, ..."); Auto the
+  // kind's own by name ("Auto (Monte Carlo)")
   const text = (k) => info.road_looks[k][kind][1];
-  sel.append(el("option", { value: "", textContent: looks.length ? "Auto" : "—", title: own ? `${kind}'s own: ${own}` : "" }));
-  for (const k of looks) sel.append(el("option", { value: k, textContent: text(k).split(":")[0], title: text(k) }));
+  const auto = looks.length ? (own ? `Auto (${own.split(",")[0]})` : "Auto") : "—";
+  sel.append(el("option", { value: "", textContent: auto, title: own ? `${kind}'s own: ${own}` : "" }));
+  for (const k of looks) sel.append(el("option", { value: k, textContent: text(k).replace(": ", " · "), title: text(k) }));
   sel.value = looks.includes(value) ? value : "";
   sel.disabled = !looks.length;
   if (looks.length) sel.title = `${sel.value ? text(sel.value) : `Auto: the ${kind.toLowerCase()}'s own, ${own || "the builder's"}`}
