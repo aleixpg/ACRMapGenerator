@@ -94,6 +94,22 @@ def test_a_tree_never_closer_than_the_clearance(y):
     assert s >= ex.MIN_SHRINK
 
 
+def test_trees_fitted_together_as_one_by_one():
+    cl, hw = _road()
+    edge = ex.EdgeDistance(cl, hw)
+    ys = np.array([3.4, 4.0, 5.0, 6.0, 9.0, 20.0, -5.0, -4.2])  # left out, made smaller, turned, as drawn
+    n = len(ys)
+    c = np.column_stack([np.linspace(60, 200, n), ys])
+    hx, hy, scale, yaw = np.full(n, 3.5), np.linspace(1.0, 4.1, n), np.linspace(0.8, 1.2, n), np.linspace(0, 3, n)
+    s, y, ok = ex.fit_trees(edge, c, hx, hy, scale, yaw, np.full(n, 0.35))
+    for i in range(n):
+        one = ex.fit_tree(edge, c[i], hx[i], hy[i], scale[i], yaw[i], 0.35)
+        assert (one is None) == (not ok[i])
+        if one is not None:
+            assert one == pytest.approx((s[i], y[i]), abs=1e-12)
+    assert 0 < ok.sum() < n
+
+
 def test_a_building_loses_the_strip_facing_the_road():
     cl, hw = _road()
     edge = ex.EdgeDistance(cl, hw)
@@ -148,6 +164,56 @@ def test_place_keeps_max_distance_and_clearance():
     assert len(wide["trees"]) > len(out["trees"]) and len(wide["buildings"]) == 2
     none = ex.place(_stage(max_distance_m=30, trees=False, buildings=False), trees, blds, edge, (0, 400))
     assert not none["trees"] and not none["buildings"]
+    # placed by reference: the tree 80 m out is a far tree (far_trees_m), at its height; the building still too far
+    far = ex.place(_stage(max_distance_m=30), trees, blds, edge, (0, 400), by_ref=True)
+    assert [t["y"] for t in far["trees"] if t.get("far")] == [80.0] and far["left_out"]["too far"] == 1
+    assert len(far["trees"]) == len(out["trees"]) + 1 and not any(t.get("far") for t in out["trees"])
+    _, mh, _, _ = ex.MESHES[next(t for t in far["trees"] if t.get("far"))["mesh"]]
+    assert next(t for t in far["trees"] if t.get("far"))["scale"] == pytest.approx(
+        min(max(9.0 / mh, 0.5), 1.8), abs=1e-3
+    )
+    near_only = ex.place(_stage(max_distance_m=30, far_trees_m=0), trees, blds, edge, (0, 400), by_ref=True)
+    assert near_only["left_out"]["too far"] == 2 and not any(t.get("far") for t in near_only["trees"])
+    assert (
+        ex.place(_stage(max_distance_m=30, far_trees_m=60), trees, blds, edge, (0, 400), by_ref=True)["left_out"][
+            "too far"
+        ]
+        == 2
+    )  # 80 m: past far_trees_m too
+
+
+def test_mixes_leave_out_the_plants_coloured_by_the_ground():
+    used = {m for mix in (ex.GRASS_MIX, ex.LOW_MIX) for zones in mix.values() for z in zones.values() for m, _ in z}
+    used |= {m for m, *_ in ex.FAR_GRASS.values()}
+    assert used <= ex.GROUND_COVER.keys()
+    assert not used & ex.RVT_COLOUR
+    for mix in (ex.GRASS_MIX, ex.LOW_MIX):
+        for zones in mix.values():
+            for z in zones.values():
+                assert abs(sum(w for _, w in z) - 1) < 1e-9
+
+
+def test_no_tree_within_a_metre_of_a_building():
+    cl, hw = _road()
+    edge = ex.EdgeDistance(cl, hw)
+    bld = {"x": 200.0, "y": 25.0, "length": 12.0, "width": 8.0, "angle": 0.3, "height": 6.0, "ground": 0.0}
+    trees = [
+        {"x": 200.0 + dx, "y": 25.0 + dy, "ground": 0.0, "height": h, "crown_r": 3.0, "kind": "broadleaf"}
+        for dx, dy, h in [(0, 0, 9), (9, 0, 6), (14, 4, 6), (0, 8, 5), (40, 0, 9), (-30, 5, 12)]
+    ]
+    out = ex.place(_stage(max_distance_m=60), trees, [bld], edge, (0, 400))
+    assert len(out["buildings"]) == 1 and out["left_out"]["near a building"] >= 1
+    b = out["buildings"][0]
+    c, s = np.cos(b["angle"]), np.sin(b["angle"])
+    for t in out["trees"]:
+        _, _, hx, hy = ex.MESHES[t["mesh"]]
+        ring = ex._box_ring(np.array([t["x"], t["y"]]), hx * t["scale"], hy * t["scale"], t["yaw"], 0.05)
+        rel = ring - [b["x"], b["y"]]
+        u, v = rel @ [c, s], rel @ [-s, c]
+        d = np.hypot(np.maximum(np.abs(u) - b["length"] / 2, 0), np.maximum(np.abs(v) - b["width"] / 2, 0))
+        assert d.min() >= ex.HOUSE_GAP - 0.05
+    assert {t["x"] for t in out["trees"]} >= {240.0, 170.0}  # those well clear stay
+    assert len(out["trees"]) + out["left_out"]["near a building"] == len(trees)
 
 
 def test_clearance_under_30_cm_is_refused():
@@ -216,8 +282,18 @@ def test_ground_cover_placed_clear_of_the_road():
         _, hx, hy, _, _ = ex.GROUND_COVER[g["mesh"]]
         ring = ex._box_ring(np.array([g["x"], g["y"]]), hx * g["scale"], hy * g["scale"], g["yaw"], 0.05)
         assert edge(ring).min() >= 0.30 - 0.03  # sampled at 0.5 m for the check, 0.05 here
-        assert edge(np.array([[g["x"], g["y"]]]))[0] <= 12.0
-    assert all(g["mesh"] in dict(ex.GRASS_MIX["mediterranean"]) for g in out["grass"])
+        assert edge(np.array([[g["x"], g["y"]]]))[0] <= 30.0
+    med = ex.LOW_MIX["mediterranean"]
+    clumps = _grass_meshes("mediterranean")
+    assert all(g["mesh"] in clumps | set(dict(med["open"])) for g in out["grass"])
+    assert {"Starwort_01", "Flowerplant01"} <= {g["mesh"] for g in out["grass"]}  # low plants among them
+    # under the trees' crowns (canopy height 2 m or more): the forest floor's
+    floor = ex.place_cover(_stage(max_distance_m=30), {"grass": [[*p[:3], 12.0] for p in pts]}, edge, (0, 400))
+    assert {g["mesh"] for g in floor["grass"]} - clumps <= set(dict(med["floor"]))
+    assert all(n in ex.GROUND_COVER for mix in ex.LOW_MIX.values() for part in mix.values() for n, _ in part)
+    assert all(n in ex.GROUND_COVER for p in ex.GRASS_MIX for n in _grass_meshes(p)) and set(ex.COVER_SCALE) <= set(
+        ex.GROUND_COVER
+    )
     off = ex.place_cover(_stage(max_distance_m=30, ground_cover=False), {"grass": pts}, edge, (0, 400))
     assert not off["grass"]
     # grass_density: fewer of the same samples, the dense all that fit
@@ -225,6 +301,108 @@ def test_ground_cover_placed_clear_of_the_road():
          for d in ("sparse", "normal", "dense")}  # fmt: skip
     assert n["sparse"] < n["normal"] < n["dense"] and n["normal"] == len(out["grass"])
     assert 0.3 < n["normal"] / n["dense"] < 0.6
+
+
+def _grass_meshes(palette):
+    return {n for part in ex.GRASS_MIX[palette].values() for n, _ in part} | {ex.FAR_GRASS[palette][0]}
+
+
+def test_grass_zones_and_scales():
+    cl, hw = _road()
+    edge = ex.EdgeDistance(cl, hw)
+    rng = np.random.default_rng(4)
+    pts = [[float(x), float(y), 0.0, 0.2] for x, y in zip(rng.uniform(10, 390, 20000), rng.uniform(-33, 33, 20000))]
+    st = _stage(max_distance_m=30, cover_band_m=12)
+    out = ex.place_cover(st, {"grass": pts}, edge, (0, 400), by_ref=True)
+    assert all(out["zones"][z] > 0 for z in ("edge", "near", "mid", "far"))
+    zones = ex.GRASS_MIX["mediterranean"]
+    low = set(dict(ex.LOW_MIX["mediterranean"]["open"]))
+    far, lo, hi = ex.FAR_GRASS["mediterranean"]
+    shrunk = 0
+    for g in out["grass"]:
+        d = edge(np.array([[g["x"], g["y"]]]))[0]
+        if d > 12:  # past the band: the far grass alone, scaled up
+            assert g["mesh"] == far and lo <= g["scale"] <= hi
+            continue
+        z = "edge" if d <= ex.EDGE_M else "near" if d <= ex.NEAR_M else "mid"
+        assert g["mesh"] in set(dict(zones[z])) | low
+        a, b = ex.COVER_SCALE.get(g["mesh"], ex.GRASS_SCALE)
+        assert ex.MIN_FIT * a - 1e-3 <= g["scale"] <= b + 1e-3
+        shrunk += g["scale"] < a - 1e-3
+    assert shrunk > 0  # near the road, made smaller to clear it rather than left out
+    # the game's: much of it scaled up (the near field grass 3.5-5.9 times)
+    assert max(g["scale"] for g in out["grass"] if g["mesh"] == "FieldGrass_02") > 4
+    # the edge band, denser than beyond
+    per_m2 = {z: out["zones"][z] / (2 * w * 380) for z, w in (("edge", ex.EDGE_M), ("mid", 12 - ex.NEAR_M))}
+    assert per_m2["edge"] > per_m2["mid"]
+    # a ditch on the left: nothing on its verge (VERGE m and DITCH_KEEP more), the right as before
+    plan = SimpleNamespace(s=np.linspace(0, 400, 401), ditch_depth={"left": np.full(401, 0.15), "right": np.zeros(401)})
+    keep_out = ex._ditch_keep_out(plan)
+    assert keep_out(np.array([100.0, 100.0]), np.array([1, -1])) == pytest.approx([1.7, 0.0])
+    assert (
+        ex._ditch_keep_out(SimpleNamespace(s=plan.s, ditch_depth={"left": np.zeros(401), "right": np.zeros(401)}))
+        is None
+    )
+    dug = ex.place_cover(st, {"grass": pts}, edge, (0, 400), by_ref=True, keep_out=keep_out)
+    for g in dug["grass"]:
+        _, hx, hy, _, _ = ex.GROUND_COVER[g["mesh"]]
+        ring = ex._box_ring(np.array([g["x"], g["y"]]), hx * g["scale"], hy * g["scale"], g["yaw"], 0.05)
+        if g["y"] > 0:
+            assert edge(ring).min() >= 1.7 - 0.03
+    near_right = lambda o: sum(1 for g in o["grass"] if -3 - ex.EDGE_M < g["y"] < 0)  # noqa: E731
+    assert near_right(dug) == near_right(out)
+    # a side road 4 m wide crossing at x = 200 (road found as an area): nothing on it or within the clearance of it
+    on_road = lambda p: np.abs(p[:, 0] - 200) <= 2.0  # noqa: E731
+    side = ex.place_cover(st, {"grass": pts, "shrub": pts[::50]}, edge, (0, 400), by_ref=True, on_road=on_road)
+    assert side["left_out"]["on a side road"] > 0
+    for g in side["grass"] + side["shrub"]:
+        hx, hy = ex.GROUND_COVER[g["mesh"]][1:3] if g["mesh"] in ex.GROUND_COVER else ex.TREE_MESHES[g["mesh"]][2:4]
+        ring = ex._box_ring(np.array([g["x"], g["y"]]), hx * g["scale"], hy * g["scale"], g["yaw"], 0.05)
+        assert np.abs(ring[:, 0] - 200).min() > 2.0 + 0.3 - 0.03
+    assert sum(1 for g in side["grass"] if abs(g["x"] - 200) > 12) == sum(
+        1 for g in out["grass"] if abs(g["x"] - 200) > 12
+    )
+
+
+def test_edge_band_filled_between_the_samples():
+    cl, hw = _road()
+    edge = ex.EdgeDistance(cl, hw)
+    gx, gy = np.meshgrid(np.arange(10.0, 390.0), np.arange(-12.0, 13.0))  # the 1 m lattice, from the centre line
+    grass = np.column_stack([gx.ravel(), gy.ravel(), np.zeros(gx.size), np.full(gx.size, 0.2)])
+    out = ex._edge_fill(grass, edge)
+    assert np.array_equal(out[: len(grass)], grass)
+    d0, d1 = edge(grass[:, :2]), edge(out[:, :2])
+    band = lambda d: ((d >= 0) & (d <= ex.EDGE_M)).sum()  # noqa: E731
+    assert band(d1) == pytest.approx(2 * band(d0), rel=0.15)  # twice the samples within the edge band
+    assert (d1 > ex.EDGE_M).sum() == (d0 > ex.EDGE_M).sum()  # none added beyond it
+    added = out[len(grass) :, :2]
+    assert edge(added).max() <= ex.EDGE_M and np.min(np.hypot(*(added[:, None] - grass[None, :, :2]).T)) > 0.25 - 1e-9
+
+
+def test_far_samples_hash():
+    xy = np.random.default_rng(5).uniform(-1e6, 1e6, (20000, 2))
+    h = sc._hash01(xy)
+    assert ((h >= 0) & (h < 1)).all() and np.array_equal(h, sc._hash01(xy))
+    assert abs((h < sc.FAR_SAMPLE).mean() - sc.FAR_SAMPLE) < 0.02
+
+
+def test_flat_plants_tilted_to_the_slope():
+    def turn(q, v):  # v turned by q (x, y, z, w)
+        u, w = np.asarray(q[:3]), q[3]
+        return v + 2 * w * np.cross(u, v) + 2 * np.cross(u, np.cross(u, v))
+
+    yaw = ex._yaw_quats(np.array([0.7, 0.7, 2.0]))
+    q = ex._tilt(np.array([0.0, 0.2, 0.0]), np.array([0.0, 0.0, -0.3]), yaw)
+    assert np.allclose(q[0], yaw[0])  # level: the turn alone
+    up = np.array([0.0, 1.0, 0.0])
+    n = np.array([-0.2, 1.0, 0.0])  # rising 0.2 m per m east: leaning west
+    assert np.allclose(turn(q[1], up), n / np.linalg.norm(n), atol=1e-5)
+    n = np.array([0.0, 1.0, -0.3])  # falling 0.3 m per m north: leaning north (IR -z)
+    assert np.allclose(turn(q[2], up), n / np.linalg.norm(n), atol=1e-5)
+    # the turn about its own up kept: its x across the slope where it was
+    assert np.allclose(turn(q[1], np.array([0.0, 0.0, 1.0])) @ turn(yaw[1], np.array([0.0, 0.0, 1.0])), 1, atol=1e-2)
+    steep = ex._tilt(np.array([5.0]), np.array([0.0]), yaw[:1])  # a wall: 35 degrees at most
+    assert np.isclose(turn(steep[0], up)[1], np.cos(np.radians(35)), atol=1e-5)
 
 
 def test_mod_bytes_estimate():
@@ -319,3 +497,20 @@ def test_key_points_are_ground_and_overlap_is_not_off_the_ground():
     assert (every, ground, trees) == (6, 3, 2)  # 2, 8, 8, 5, 5, 1
     assert acc.gsum[0, 0] / ground == pytest.approx((100 + 101 + 101) / 3)
     assert acc.top[0, 0] == 112  # the surface: every return
+
+
+def test_cover_vectorised_helpers_match_one_by_one():
+    rng = np.random.default_rng(1)
+    t = np.linspace(0, 4 * np.pi, 800)
+    edge = sc.EdgeDistance(np.column_stack([t * 30, np.sin(t) * 40]), 3.5)
+    n = 300
+    c = np.column_stack([rng.uniform(0, 380, n), rng.uniform(-60, 60, n)])
+    hx, hy, yaw = rng.uniform(0.05, 5, n), rng.uniform(0.05, 5, n), rng.uniform(-7, 14, n)
+    for step in (0.25, 0.5):
+        one = [edge(ex._box_ring(c[i], hx[i], hy[i], yaw[i], step)).min() for i in range(n)]
+        assert np.array_equal(ex._ring_clearance(edge, c, hx, hy, yaw, step), one)
+    yaws = np.r_[yaw, 0, np.pi, -np.pi, np.pi / 2, 2 * np.pi / 3]
+    assert np.array_equal(ex._yaw_quats(yaws), [ex._yaw_quat(float(v)) for v in yaws])
+    u = ex._unit(c[:, 0], c[:, 1], 5)
+    assert ((u >= 0) & (u < 1)).all() and np.array_equal(u[::-1], ex._unit(c[::-1, 0], c[::-1, 1], 5))
+    assert not np.array_equal(u, ex._unit(c[:, 0], c[:, 1], 6))

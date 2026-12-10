@@ -26,6 +26,56 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   that mix a class's textures and their seed. Box-projected UVs, so nothing stretches on banks and cuttings. Only the
   look: heights and surfaces stay, the stage needs installing again, not building (Install says it is out of date).
   The builder's native ground (`builder/config/native-ground.toml`), `native_terrain_texturing.py`.
+- **Ground look: relief.** Each of the game's ground textures now comes with its own normal map and roughness, as on
+  the game's own stages, so grass, stones and rock catch the light instead of looking painted flat.
+- **Denser grass along the road.** When the builder places the game's meshes by reference, up to 200,000 grass
+  clumps (was 30,000): a long stage now keeps every clump its grass density gives (Perafort SS4: 137,000 instead of
+  the nearest 30,000). The game fades them out 100-150 m from the camera, as it does its own small ground cover, so
+  only the clumps near the car are drawn.
+- **Grass on the open ground under the trees.** Short grass is mostly classed as bare ground in the LiDAR, so open
+  ground was grass only in the 4 m beside the road. Where the land cover map says forest, orchard, olive grove,
+  vineyard, scrub, grassland or a green zone, open ground is now grass out to the whole ground cover band (`cover_band_m`),
+  under the trees' crowns too (the forest floor, which the LiDAR does not see); fields, towns and roads keep the 4 m
+  verge, side roads stay clear (Perafort SS1: 31,600 clumps instead of 5,000; in its pine wood 0.4 a square metre
+  instead of 0.02).
+  For now only with the Catalan land cover (ICGC); elsewhere as before.
+- **Low plants among the grass.** On open ground, low herbs, flowers, sorrel, short dry grass and creeping broom
+  now grow beside the grass clumps; under the trees, dead leaves, plant debris and twigs. All are the game's own
+  plants, under half a metre, picked to suit the stage's palette. `grass_density` sets how many (a quarter of the
+  grass samples at normal). The flat ones lie on the ground's slope. They fade out at the same distance as the grass
+  (Perafort SS1: 17,600 low plants beside its 31,600 clumps).
+- **No trees against houses.** A tree whose crown (its mesh's plan box, as placed) comes within 1 m of a building is
+  left out, as it went through the game's house drawn there.
+- **Trees out to the horizon** (`[scenery] far_trees_m`, 240 m by default, 0: none). Past `max_distance_m`, the
+  LiDAR's trees are found on a coarser grid (1 m) out to 240 m from the road and placed as the game's own trees,
+  without a trunk collider. Before, the trees stopped at 60 m and the land beyond looked bare. They stay within the
+  ground the game draws in detail (250 m from the centre line) and only go in when the builder places meshes by
+  reference. Perafort SS1: 5,200 more trees, about 100 per 100 m of road at 100-200 m out (Loutraki 87, Bollène 65).
+  The first build downloads the LiDAR files that reach that far.
+- **The grass laid out as the game's own stages lay theirs out** (measured on five of them):
+  - **Sizes.** Each plant has the game's size range, so much of the grass is now 2–6 times bigger and covers far
+    more ground.
+  - **Edge band.** A denser band of short, flattened grass and litter runs along the first 2.5 m beside the asphalt,
+    with twice the samples of the ground beyond.
+  - **Zones.** Clumps and debris grow near the road and the taller grasses beyond.
+  - **Far grass.** Past the cover band, one big, sparse grass goes out to `max_distance_m`.
+  - **Too close to the road.** A plant there is made smaller to fit rather than left out.
+  - **No black grass.** Four of the game's grasses (`GrassClump_01`, `FieldGrass_01`, `WildGrass01`, `Ribwort_01`)
+    take their colour from the ground of the game's own stage, which ours do not have, so they showed near black.
+    They are no longer used; others of the same height take their place.
+  - **Ditches and side roads.** Ground cover keeps out of the ditches and off the asphalt of side roads, junction
+    corners and widenings.
+  - **Perafort SS1:** almost 1 plant a m² from 1 m to 2.5 m beside the asphalt (half that before), and grass out to
+    60 m instead of 25.
+
+### Changed
+
+- Exporting a stage with ground cover is faster: the grass, bushes and stones are placed and set on the ground all at
+  once instead of one by one (Perafort SS4: 195 s before, 121 s now with four and a half times the grass). Which mesh,
+  turn and size each clump gets is drawn anew, so a rebuilt stage's grass is not where it was. The trees are cleared
+  of the road and set on the ground all at once as well, and the scenery step sorts the point cloud into tiles and
+  writes its samples without a Python loop per point (Perafort SS1: the scenery step 55 s to 42 s, the export's trees
+  and ground cover 6.3 s to 2.9 s, the same trees and grass).
 
 ### Fixed
 

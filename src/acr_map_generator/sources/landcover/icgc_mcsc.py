@@ -59,6 +59,10 @@ class IcgcMcsc:
     tree_kinds = TREE_KINDS
     grass_codes = (10, 11, 14)  # scrubland, open conifer forest, grassland ([scenery]: grass clumps)
     rock_codes = (18,)  # rock outcrops (Roquissars)
+    # where open ground (LiDAR ground, no vegetation points: short grass is mostly classed as ground) is grass out to
+    # [scenery] cover_band_m, not only the verge: vineyards, olive groves, orchards, every forest, scrubland, grassland,
+    # riverside woods, a town's green zones; not dryland fields (ploughed or stubble), towns, roads, water
+    open_grass_codes = (3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 26)
     # casc urbà, eixample, zones urbanes laxes, àrees residencials aïllades: a town's blocks and houses (the building
     # boxes there get façades: export/facades.py); not the farms and barns of 24 nor the industrial estates
     town_codes = (21, 22, 23, 25)

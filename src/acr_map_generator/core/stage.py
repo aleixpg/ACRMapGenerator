@@ -430,6 +430,10 @@ class SceneryConfig(_Strict):
     buildings: bool = True
     # m beyond the road's edge out to which objects are placed: fewer objects, less for the game to draw
     max_distance_m: float = Field(default=60.0, ge=5.0, le=250.0)
+    # m beyond the road's edge out to which trees are placed past max_distance_m (the horizon; the game's own meshes
+    # by reference, without a collider, after the near ones under the cap); 0: none. 240: within the Stage IR's
+    # terrain corridor (250 m from the centre line), so they stand on the ground the game draws
+    far_trees_m: float = Field(default=240.0, ge=0.0, le=240.0)
     # m: no tree (its crown) or building (its walls) nearer the road's edge than this; never under 0.30 m
     clearance_m: float = Field(default=SCENERY_CLEARANCE_M, ge=SCENERY_CLEARANCE_M, le=5.0)
     # the game's trees, grasses and houses to draw them with (export/scenery.PALETTES, HOUSE_STYLES, GRASS_MIX); auto:
