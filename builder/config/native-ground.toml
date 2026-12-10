@@ -20,6 +20,9 @@ default = "grass"
 tile_scale = 1          # all classes' repeats times this (the app's texture size)
 seed = 1                # which variant goes where (patches)
 patch_m = 20            # variant patches about this wide
+# relief (NativeGround.Relief.cs): each texture drawn with its own ORM (_L) and normal map (_N) from the game, as the
+# game's own ground; false: flat (one roughness, no normal map), as before
+relief = true
 
 # grass: Wales' tall grass and Monte Carlo's uncut grass (2048 DXT1, mean colour both ~(92, 92, 46))
 class_grass = ["/Game/Environments/WalesShared/TerrainTextures/T_TallGrass_00_BC", "/Game/Environments/MonteCarloShared/TerrainTextures/T_Uncut_Grass_B"]

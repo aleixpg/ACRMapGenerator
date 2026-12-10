@@ -166,10 +166,12 @@ internal sealed class Dr2Materials
     string Normal() => _normal ??= Texture("flat_normal", Dds.Fmt.BC5, true, 4, 4, [Dds.SolidBc5(128, 128)]);
 
     /// A MaterialInstanceConstant (path returned) with the given base colour texture, the flat ORM and normal.
-    public string Mic(string name, string baseColor)
+    /// fork extension: or the game's own ORM and normal textures (orm, normal) on the relief_mic_* template (Simple_Metallic 0)
+    public string Mic(string name, string baseColor, string? orm = null, string? normal = null)
     {
         if (_mics.TryGetValue(name, out var known)) return known;
-        var tpl = _cfg.Str("dr2_textures", "mic_template");
+        var pre = orm is null && normal is null ? "mic" : "relief_mic";   // fork extension: the template and its texture names
+        var tpl = _cfg.Str("dr2_textures", pre + "_template");
         var pkg = new LegacyPackage(LegacyFile(tpl));
         var path = $"{_root}/Mat/MI_{Clean(name)}";
         void Rename(string from, string to)
@@ -179,7 +181,7 @@ internal sealed class Dr2Materials
             pkg.RenameName(i, to);
         }
         string Obj(string p) => p[(p.LastIndexOf('/') + 1)..];
-        foreach (var (key, tex) in new[] { ("mic_base_texture", baseColor), ("mic_orm_texture", Orm()), ("mic_normal_texture", Normal()) })
+        foreach (var (key, tex) in new[] { (pre + "_base_texture", baseColor), (pre + "_orm_texture", orm ?? Orm()), (pre + "_normal_texture", normal ?? Normal()) })   // fork extension: pre, orm, normal
         {
             var old = _cfg.Str("dr2_textures", key);
             int imp = Enumerable.Range(0, pkg.ImportCount).Single(i => pkg.ImportName(i) == Obj(old) && pkg.ImportClassName(i) == "Texture2D");

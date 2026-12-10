@@ -15,7 +15,8 @@ internal static partial class Visuals
     /// terrain:native_<class>_<variant> or terrain:lining_<name> (the [textured] ground looks, as with the ground bake).
     static (ProcMesh.Section terrain, int mat) NativeGroundSections(Options opt, Toml cfg, ProcMesh.Section terrain,
         Dictionary<string, GroundLooks.Lining> looks, Dr2Materials? dr2, Func<string, string, int> matPath,
-        List<(string name, ProcMesh.Section s, int mat)> extra, JsonObject r)
+        List<(string name, ProcMesh.Section s, int mat)> extra, JsonObject r,
+        Func<CUE4Parse.FileProvider.DefaultFileProvider>? openGame = null)   // openGame: the relief's maps
     {
         if (!opt.Textured || opt.Dr2) throw new ArgumentException("--visuals-native-ground needs --visuals-textured 1 without --visuals-dr2 (IR stages)");
         if (opt.Ground != "collision") throw new ArgumentException("--visuals-native-ground draws the collision ground (--visuals-ground collision)");
@@ -31,6 +32,7 @@ internal static partial class Visuals
             }
         var secs = new List<(string name, ProcMesh.Section s, int mat)>();
         var rep = new JsonObject { ["config"] = ng.Path, ["default"] = ng.Default, ["tile_scale"] = ng.TileScale, ["seed"] = ng.Seed, ["patch_m"] = ng.PatchM };
+        var relief = NativeRelief.Find(ng, parts.Keys.Select(k => k.cls), used.Where(l => !l.Name.StartsWith(NativeGround.LiningPrefix)), dr2, openGame, rep);   // Visuals.NativeGroundRelief.cs
         var list = new JsonArray();
         foreach (var ((cls, v), s) in parts)
         {
@@ -38,17 +40,19 @@ internal static partial class Visuals
             double tile = ng.Repeat(c);
             var uv = BoxUv(s, (float)(tile * 100));
             string look = c.Look(v);
-            int mat = c.Material is not null ? matPath(c.Material, "MaterialInstanceConstant") : matPath(dr2.Mic($"native_{cls}_{v}", look), "MaterialInstanceConstant");
+            int mat = c.Material is not null ? matPath(c.Material, "MaterialInstanceConstant") : matPath(relief.Mic($"native_{cls}_{v}", look, s), "MaterialInstanceConstant");
             string name = $"{NativeGround.SectionPrefix}{cls}_{v}";
             secs.Add((name, s, mat));
-            list.Add(new JsonObject { ["name"] = name, ["class"] = cls, ["look"] = look, ["tile_m"] = tile, ["triangles"] = s.Idx.Count / 3, ["uv"] = uv });
+            list.Add(new JsonObject { ["name"] = name, ["class"] = cls, ["look"] = look, ["tile_m"] = tile, ["triangles"] = s.Idx.Count / 3, ["uv"] = uv,
+                                      ["relief"] = c.Material is null && relief.On(look) });
         }
         foreach (var l in used.Where(l => !l.Name.StartsWith(NativeGround.LiningPrefix)))   // [textured] ground looks, as with the bake
         {
             string name = GroundLooks.SectionPrefix + l.Name;
             var uv = BoxUv(l.Section, (float)(l.TileM * 100));
-            secs.Add((name, l.Section, matPath(dr2.Mic("lining_" + l.Name, l.Texture), "MaterialInstanceConstant")));
-            list.Add(new JsonObject { ["name"] = name, ["class"] = "lining_" + l.Name, ["look"] = l.Texture, ["tile_m"] = l.TileM, ["triangles"] = l.Section.Idx.Count / 3, ["uv"] = uv });
+            secs.Add((name, l.Section, matPath(relief.Mic("lining_" + l.Name, l.Texture, l.Section), "MaterialInstanceConstant")));
+            list.Add(new JsonObject { ["name"] = name, ["class"] = "lining_" + l.Name, ["look"] = l.Texture, ["tile_m"] = l.TileM, ["triangles"] = l.Section.Idx.Count / 3, ["uv"] = uv,
+                                      ["relief"] = relief.On(l.Texture) });
         }
         if (secs.Count == 0) throw new InvalidDataException("--visuals-native-ground: no terrain triangles to draw");
         rep["terrain"] = secs[0].name;   // drawn as section 1 ("terrain")
@@ -58,7 +62,7 @@ internal static partial class Visuals
         rep["triangles_by_class"] = counts;
         r["native_ground"] = rep;
         Console.WriteLine($"visuals: native ground: {string.Join(", ", counts.Select(x => $"{x.Key} {x.Value}"))} triangles in {secs.Count} sections " +
-                          $"(tile scale {ng.TileScale}, seed {ng.Seed}); no aerial imagery");
+                          $"(tile scale {ng.TileScale}, seed {ng.Seed}); no aerial imagery; relief: {rep["relief"]!["summary"]}");
         extra.AddRange(secs.Skip(1));
         return (secs[0].s, secs[0].mat);
     }
@@ -88,12 +92,14 @@ internal static partial class Visuals
         string first = ng["terrain"]!.GetValue<string>();
         var listed = (ng["sections"] as JsonArray ?? []).OfType<JsonObject>().ToList();
         int missing = 0, nTri = 0, stretched = 0; double minRatio = double.MaxValue;
+        var relief = new ReliefTally();   // Visuals.NativeGroundRelief.cs
         foreach (var s in listed)
         {
             string name = s["name"]!.GetValue<string>();
             int idx = name == first ? 1 : names.IndexOf(name);
             if (idx < 1 || idx >= secs.Count) { missing++; continue; }
             var tr = secs[idx];
+            relief.Add(s, tr);
             double rep = s["tile_m"]!.GetValue<double>() * 100;
             for (int t = 0; t + 2 < tr.Idx.Count; t += 3)
             {
@@ -111,6 +117,7 @@ internal static partial class Visuals
           "visuals: native ground: no aerial imagery tile sections");
         C(stretched == 0 && nTri > 0, $"visuals: native ground box UVs: UV / true area at least {(nTri > 0 ? minRatio : 0):0.000} on all {nTri} triangles " +
                                       $"(1/sqrt 3 = 0.577; {stretched} stretched)");
+        relief.Check(C);
         return failures;
     }
 }

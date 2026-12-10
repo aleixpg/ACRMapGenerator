@@ -372,6 +372,7 @@ internal sealed class Pipeline
             (@"acr\Content\Materials\PhotoMode\Textures\T_Dirt", null),
             (@"acr\Content\Effects\Vehicles\Skid\T_SkidDebug_N", null),
             (@"acr\Content\Environments\MonteCarloS2Sisteron\TileableMaterials\MI_SisteronConcrete01", null),
+            (@"acr\Content\Environments\AlsaceS2Munster\TileableMaterials\MI_DampMoldyConcreteUgfldhalw", null),   // fork extension: relief_mic_template
         };
         foreach (var (rel, filter) in host)
         {

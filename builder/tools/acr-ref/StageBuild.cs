@@ -185,6 +185,7 @@ internal static class StageBuild
         // fork extension (spec ServicePark): the location's own park level streamed in beside the start of the road (ServicePark.cs); its pad is
         // flattened in the cell's visuals, so the plan comes first
         var park = o.Named.GetValueOrDefault("service-park") is { } parkLevel ? ServicePark.MakePlan(o, ir, pl, parkLevel) : null;
+        ServiceParkObjects.Pad = park?.Pad;   // fork extension: the IR's objects settled on the park's ground (ServiceParkObjects.cs)
         int hostColliders = BuildBaked(ir, pl, legacy, outRoot, report, objectsCfg is null ? null : Toml.Load(objectsCfg), road, registry, out var objectShapes, park?.Pad);
         report["host_collider_count"] = hostColliders;
         var cellInfo = BuildCell(o, ir, pl, legacy, outRoot, report, respawnMode, road, objectShapes, packageRoot, park?.Pad);
