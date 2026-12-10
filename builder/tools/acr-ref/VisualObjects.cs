@@ -132,6 +132,7 @@ internal static partial class VisualObjects
             instances++;
             var tname = inst!["template"]!.GetValue<string>();
             var m = ObjectColliders.Trs(inst["transform"]);
+            if (!ServiceParkObjects.Settle(ServiceParkObjects.Pad, ref m, Ue, count: true)) continue;   // fork extension: ServiceParkObjects.cs
             var origin = Vector3.Transform(Vector3.Zero, m);
             if (!inPhysicsBounds(pl.ToPhysics(origin.X, origin.Y, origin.Z))) { outside++; continue; }
             meshes.TryGetValue(tname, out var mesh);
