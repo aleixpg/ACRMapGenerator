@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **Earth ditches**: a ditch can be dug in the soil, unlined (`finish = "earth"`, or `[roadside] ditch_finish`;
-  Lining: Earth on a ditch clicked in Terrain), drawn in the game as bare soil and driving as the ground beside it
+  Terrain's Advanced settings, Ditches: Lining sets the stage's, a ditch clicked its own), drawn in the game as bare soil and driving as the ground beside it
   (grass), where a concrete lining looks out of place in the country.
 - **3D: what stands beside the road** (#125): guardrails, parapets, retaining walls, rockfaces, fences and crowd
   barriers where the Stage IR places them, as its preview shapes: the fences and barriers in simple round bars (a

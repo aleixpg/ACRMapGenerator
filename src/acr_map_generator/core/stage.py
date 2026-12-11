@@ -935,6 +935,7 @@ ROADSIDE_KIND_TOGGLE = {
 ADVANCED_MODELS = {"roadside": RoadsideConfig, "road_lines": RoadLinesConfig}
 ADVANCED = {
     "roadside": (
+        "ditch_finish",
         "ditch_concrete_hard",
         "guardrail_bend_radius_m",
         "guardrail_bend_drop_m",

@@ -719,8 +719,13 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
         "Tarmac": "alsace_dark",
         "Gravel": "elatia",
     }
-    adv = s.set_look("SS1 Test", {"advanced": {"roadside": {"guardrail_sea": False}}})["advanced"]
-    assert adv["roadside"] == stage_mod.ADVANCED_DEFAULTS["roadside"] | {"guardrail_sea": False}
+    adv = s.set_look("SS1 Test", {"advanced": {"roadside": {"guardrail_sea": False, "ditch_finish": "earth"}}})[
+        "advanced"
+    ]
+    assert adv["roadside"] == stage_mod.ADVANCED_DEFAULTS["roadside"] | {
+        "guardrail_sea": False,
+        "ditch_finish": "earth",
+    }
     res = s.write("SS1 Test")
     raw = _saved(res)
     assert raw["install"]["road_look"] == {"Tarmac": "alsace_dark", "Gravel": "elatia"}
@@ -732,6 +737,7 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
         "walls": False,
         "rockfaces": False,
         "guardrail_sea": False,
+        "ditch_finish": "earth",
     }
     assert "road_lines" not in raw  # the default (on): not written
     # with a stage file: on Save, and a rebuild of the file keeps it

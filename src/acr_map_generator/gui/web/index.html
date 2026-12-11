@@ -156,6 +156,15 @@
         <details id="terrain-advanced">
           <summary>Advanced settings</summary>
           <div class="adv-group" data-part="terrain">
+            <div class="adv-head">Ditches</div>
+            <div class="row tight" title="What the ditches are lined with in the game, unless one has its own (click a ditch): concrete, gravel, or dug in the earth (bare soil, driving as the ground beside it)">
+              <span class="adv-label">Lining</span><select data-table="roadside" data-key="ditch_finish"><option value="concrete">Concrete</option><option value="gravel">Gravel</option><option value="earth">Earth</option></select>
+            </div>
+            <div class="row tight" title="A concrete-lined ditch drives hard and smooth; off: as the verge's gravel">
+              <label><input type="checkbox" data-table="roadside" data-key="ditch_concrete_hard"> Concrete ditches drive as tarmac</label>
+            </div>
+          </div>
+          <div class="adv-group" data-part="terrain">
             <div class="adv-head">Painted lines</div>
             <div class="row tight" title="The centre line where the road is wide enough: Auto is dashed, solid through tight bends">
               <span class="adv-label">Centre line</span><select data-table="road_lines" data-key="centre">
@@ -194,9 +203,6 @@
             <div class="adv-head">Verge</div>
             <div class="row tight" title="Gravel and dirt along the road's edge on the verge, about this wide (Off: none)">
               <span class="adv-label">Gravel strip</span><input type="range" data-table="roadside" data-key="edge_strip_m" min="0" max="0.5" step="0.05" data-unit=" m" data-zero="Off"><output></output>
-            </div>
-            <div class="row tight" title="A concrete-lined ditch drives hard and smooth; off: as the verge's gravel">
-              <label><input type="checkbox" data-table="roadside" data-key="ditch_concrete_hard"> Concrete ditches drive as tarmac</label>
             </div>
           </div>
           <div class="row tight adv-foot">
