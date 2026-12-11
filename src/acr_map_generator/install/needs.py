@@ -134,6 +134,11 @@ def requirements() -> list[dict]:
         str(work / "acr" / "legacy-vanilla"),
         fix="extract",
     )
+    from .status import state_problem  # here: status reads the stage files, needs is read at start
+
+    problem = state_problem(work) if work else None
+    if problem:  # only when it cannot be read: the install script would stop on it
+        add("state", False, "The install record", problem)
     add("closed", not game_running(), "The game closed", "Assetto Corsa Rally is running" if game_running() else "")
     return out
 

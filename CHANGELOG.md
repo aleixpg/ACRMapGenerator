@@ -134,6 +134,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Install: an install record (`work/acr/install/state.json`) that cannot be read is listed under "What the builder
+  needs" with its path and what to do (delete it, then install again). Before, every stage just showed as not
+  installed, and the install script stopped on the file with PowerShell's JSON error.
 - The fine terrain corridor and the canopy reuse a tile fetched before only when it is at the cell size and size
   asked for; a tile from before a change of either, or one cut short by a stopped fetch, is fetched again. They
   were taken by their file name alone. The tiles already fetched all pass (437 corridor and 235 canopy tiles
