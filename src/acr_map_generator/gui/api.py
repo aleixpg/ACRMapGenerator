@@ -1295,6 +1295,8 @@ class Api:
         base = self._files.url(sc.pop("dir"))
         sc["collision"] = base + sc["collision"]
         sc["vista"] = base + sc["vista"] if sc["vista"] else None
+        if sc.get("roadside"):
+            sc["roadside"]["file"] = base + sc["roadside"]["file"]
         if sc["ground"]:
             sc["ground"]["url"] = self._files.file_url(sc["ground"].pop("path"))
         return sc

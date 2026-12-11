@@ -409,6 +409,9 @@ function set3d(on) {
     if (window.viewer3d) window.viewer3d.show(state.stage ? state.stage.label : state.outlines.map((o) => o.label));
   } else if (window.viewer3d) window.viewer3d.hide();
   if (!on) map.invalidateSize();
+  // back to Terrain's or Props' map: the elevation graph the 3D view hid, again (stageProfile drops it when the step
+  // was being left; Build draws its own; Pacenotes has its timeline)
+  if (!on && onTerrainStep()) stageProfile(state.stage);
 }
 
 function drawBuilt(v) {
@@ -669,7 +672,7 @@ function redrawProfile() {
   const pr = build.profile;
   if ($("profile").hidden || document.body.classList.contains("no-profile") || !pr || !pr.v.built) return;
   if (state.stepNo === STEP.build && build.view && build.view.built) drawProfile(build.view);
-  else if ([STEP.route, STEP.terrain].includes(state.stepNo)) drawProfile(pr.v, pr.layer);
+  else if (state.stepNo === STEP.route || onTerrainStep()) drawProfile(pr.v, pr.layer); // Terrain and Props
 }
 new ResizeObserver(redrawProfile).observe($("map-wrap"));
 

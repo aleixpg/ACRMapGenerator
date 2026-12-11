@@ -338,21 +338,22 @@ class StageIrConfig(_Strict):
         return v.id or (self.id if v.name == "full" else f"{self.id}_{v.name}")
 
 
-ROADSIDE_KINDS = ("ditch", "guardrail", "parapet", "wall", "rockface")
+ROADSIDE_KINDS = ("ditch", "guardrail", "parapet", "wall", "rockface", "wire_fence", "wooden_fence", "crowd_barrier")
 
 
 class RoadsideRun(_Strict):
     """One placed stretch of a roadside kind on one side of the road (left / right of the line's direction), from one
     point of the line to another (lon, lat; projected onto the centre line at build)."""
 
-    kind: Literal["ditch", "guardrail", "parapet", "wall", "rockface"]
+    # wire_fence, wooden_fence, crowd_barrier: the game's pieces in a line, placed by hand only (export/roadside.py LINE_PROPS)
+    kind: Literal["ditch", "guardrail", "parapet", "wall", "rockface", "wire_fence", "wooden_fence", "crowd_barrier"]
     side: Literal["left", "right"]
     start: tuple[float, float]
     end: tuple[float, float]
     # ditches only (set in the app's Terrain step): m below the road edge (None: sized by the terrain there, about
     # [roadside] ditch_depth_m) and lining (None: [roadside] ditch_finish)
     depth_m: float | None = Field(default=None, ge=0.05, le=1.0)
-    finish: Literal["concrete", "gravel"] | None = None
+    finish: Literal["concrete", "gravel", "earth"] | None = None
 
 
 class RoadsideConfig(_Strict):
@@ -371,7 +372,7 @@ class RoadsideConfig(_Strict):
     rockfaces: bool = True  # the game's boulders instead of a wall where the steep cut is bare rock
     # below the road edge, about: bigger where the cut beside the road is higher or the road steeper, wandering a little
     ditch_depth_m: float = Field(default=0.12, ge=0.05, le=1.0)
-    ditch_finish: Literal["concrete", "gravel"] = "concrete"  # the ditches' lining (a run can choose its own)
+    ditch_finish: Literal["concrete", "gravel", "earth"] = "concrete"  # the ditches' lining (a run can choose its own)
     # a concrete-lined ditch drives hard and smooth, as concrete (PM_SurfaceTarmacSmooth); off: as the verge (gravel)
     ditch_concrete_hard: bool = True
     guardrail_drop_m: float = Field(default=2.0, gt=0)  # how far the ground must fall within 6 m of the edge
@@ -934,6 +935,7 @@ ROADSIDE_KIND_TOGGLE = {
 ADVANCED_MODELS = {"roadside": RoadsideConfig, "road_lines": RoadLinesConfig}
 ADVANCED = {
     "roadside": (
+        "ditch_finish",
         "ditch_concrete_hard",
         "guardrail_bend_radius_m",
         "guardrail_bend_drop_m",

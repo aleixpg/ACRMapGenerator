@@ -181,6 +181,12 @@ async function show(keys) {
       if (scs.length === 1) return;
     }
   }
+  for (let i = 0; i < scs.length; i++) {
+    if (!scs[i].roadside) continue;
+    status("Loading what stands beside the road…");
+    await addRoadside(scs[i].roadside, groups[i], loader);
+    if (run !== v3.loading) return;
+  }
   const vista = scs[0].vista; // one distant terrain: the stages' ones overlap
   if (vista) {
     status("Loading the distant terrain…");
@@ -232,6 +238,7 @@ function clear() {
 
 function hide() {
   v3.visible = false;
+  if (v3.box && v3.box.contains(document.activeElement)) document.activeElement.blur(); // the map's keys work again
   if (v3.box) v3.box.hidden = true;
   if (v3.drive.playing) setPlaying(false);
 }
@@ -353,6 +360,46 @@ function addLines(sc, parent, single) {
   }
   if (sp.length) parent.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sp), new THREE.LineBasicMaterial({ color: 0xff2fb4 })));
   if (single) document.getElementById("v3-pos").max = Math.round(s[s.length - 1]);
+}
+
+// what stands beside the road (builds.ir_roadside): the Stage IR's preview meshes (render/objects.glb, a node per
+// template, roadside.py: guardrails, walls, the line props' stand-ins in bars; the builder draws the game's meshes) at
+// each of its pieces, one instanced mesh per template. Shown or hidden with the roadside toggle.
+const ROADSIDE_COLOURS = {
+  guardrail_metal: 0xb4b9be,
+  retaining_wall_stone: 0x9e9384,
+  parapet_stone: 0xcbb68f,
+  rockface_rock: 0x6f6658,
+  fence_wire: 0x24432f,
+  fence_wood: 0x7a5a3c,
+  barrier_metal: 0xc9ccd0,
+};
+async function addRoadside(rs, parent, loader) {
+  let gl;
+  try {
+    gl = await loader.loadAsync(rs.file);
+  } catch (_) {
+    return;
+  }
+  const group = new THREE.Group();
+  group.name = "roadside";
+  group.visible = roadsideShown();
+  parent.add(group);
+  const m = new THREE.Matrix4(),
+    q = new THREE.Quaternion(),
+    p = new THREE.Vector3(),
+    k = new THREE.Vector3();
+  for (const [tpl, pieces] of Object.entries(rs.pieces)) {
+    const node = gl.scene.getObjectByName(tpl);
+    if (!node || !node.isMesh) continue;
+    const colour = ROADSIDE_COLOURS[node.material?.name] ?? 0x9a9a9a;
+    const mesh = new THREE.InstancedMesh(node.geometry, new THREE.MeshLambertMaterial({ color: colour, side: THREE.DoubleSide }), pieces.length);
+    pieces.forEach(([x, y, z, qx, qy, qz, qw, sx, sy, sz], i) => {
+      m.compose(p.set(x, y, z), q.set(qx, qy, qz, qw), k.set(sx, sy, sz));
+      mesh.setMatrixAt(i, m);
+    });
+    group.add(mesh);
+  }
 }
 
 // the trees and buildings the Stage IR places, as simple shapes (builds.ir_scenery): a conifer a cone, a broadleaf a
@@ -1395,6 +1442,16 @@ function applyEdges() {
 }
 window.applyEdges = applyEdges; // the map legends' toggle (build.js) sets it here too
 
+// the roadside toggle (kept between sessions)
+function roadsideShown() {
+  return localStorage.getItem("acrmg.v3.roadside") !== "0";
+}
+function applyRoadside() {
+  const box = document.querySelector("#v3-roadside input");
+  if (box) box.checked = roadsideShown();
+  if (v3.root) v3.root.traverse((o) => o.name === "roadside" && (o.visible = roadsideShown()));
+}
+
 // the trees and buildings toggle (kept between sessions)
 function sceneryShown() {
   return localStorage.getItem("acrmg.v3.scenery") !== "0";
@@ -1406,6 +1463,11 @@ function applyScenery() {
 }
 
 function wireHud() {
+  document.querySelector("#v3-roadside input").onchange = (e) => {
+    localStorage.setItem("acrmg.v3.roadside", e.target.checked ? "1" : "0");
+    applyRoadside();
+  };
+  applyRoadside();
   document.querySelector("#v3-scenery input").onchange = (e) => {
     localStorage.setItem("acrmg.v3.scenery", e.target.checked ? "1" : "0");
     applyScenery();

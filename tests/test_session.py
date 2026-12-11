@@ -719,8 +719,13 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
         "Tarmac": "alsace_dark",
         "Gravel": "elatia",
     }
-    adv = s.set_look("SS1 Test", {"advanced": {"roadside": {"guardrail_sea": False}}})["advanced"]
-    assert adv["roadside"] == stage_mod.ADVANCED_DEFAULTS["roadside"] | {"guardrail_sea": False}
+    adv = s.set_look("SS1 Test", {"advanced": {"roadside": {"guardrail_sea": False, "ditch_finish": "earth"}}})[
+        "advanced"
+    ]
+    assert adv["roadside"] == stage_mod.ADVANCED_DEFAULTS["roadside"] | {
+        "guardrail_sea": False,
+        "ditch_finish": "earth",
+    }
     res = s.write("SS1 Test")
     raw = _saved(res)
     assert raw["install"]["road_look"] == {"Tarmac": "alsace_dark", "Gravel": "elatia"}
@@ -732,6 +737,7 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
         "walls": False,
         "rockfaces": False,
         "guardrail_sea": False,
+        "ditch_finish": "earth",
     }
     assert "road_lines" not in raw  # the default (on): not written
     # with a stage file: on Save, and a rebuild of the file keeps it
@@ -752,7 +758,13 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
     assert adv["road_lines"]["solid_radius_m"] == 90 and not adv["roadside"]["guardrail_sea"]
     assert _saved(res)["road_lines"]["solid_radius_m"] == 90
     adv = s.set_look(
-        "SS1 Test", {"advanced": {"road_lines": {"solid_radius_m": None}, "roadside": {"guardrail_sea": None}}}
+        "SS1 Test",
+        {
+            "advanced": {
+                "road_lines": {"solid_radius_m": None},
+                "roadside": {"guardrail_sea": None, "ditch_finish": None},
+            }
+        },
     )
     adv = adv["advanced"]
     assert adv == stage_mod.ADVANCED_DEFAULTS
@@ -784,7 +796,16 @@ def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
     run = {"kind": "wall", "side": "left", "start": [_lonlat(300)[0], _lonlat(300)[1]], "end": list(_lonlat(500))}
     assert s.looks()["SS1 Test"]["placed"] is None  # the rules at build
     s.set_roadside_runs("SS1 Test", [run])
-    placed = {"ditch": 0, "guardrail": 0, "parapet": 0, "wall": 1, "rockface": 0}
+    placed = {
+        "ditch": 0,
+        "guardrail": 0,
+        "parapet": 0,
+        "wall": 1,
+        "rockface": 0,
+        "wire_fence": 0,
+        "wooden_fence": 0,
+        "crowd_barrier": 0,
+    }
     assert s.looks()["SS1 Test"]["placed"] == placed  # Build's panel says so
     raw = _saved(res)
     assert raw["roadside"]["runs"] == [{"kind": "wall", "side": "left", "start": run["start"], "end": run["end"]}]

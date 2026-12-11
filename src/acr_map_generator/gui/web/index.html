@@ -152,9 +152,18 @@
         <div class="row tight">
           <button id="terrain-generate">Place all by terrain</button>
         </div>
-        <p class="muted small hint" title="What is on the map is what the build makes. The map's Roadside tools put one by hand (click where it starts, on its side of the road, then where it ends). Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Save (Ctrl+S) keeps the changes, with the rest of the project.">What is on the map is built. Add one with the map's Roadside tools; drag an end to move it, right-click to remove it.</p>
+        <p class="muted small hint" title="What is on the map is what the build makes. The map's tools put one by hand (Terrain's Roadside, Props' sets; click where it starts, on its side of the road, then where it ends). Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Save (Ctrl+S) keeps the changes, with the rest of the project.">What is on the map is built. Add one with the map's tools; drag an end to move it, right-click to remove it.</p>
         <details id="terrain-advanced">
           <summary>Advanced settings</summary>
+          <div class="adv-group" data-part="terrain">
+            <div class="adv-head">Ditches</div>
+            <div class="row tight" title="What the ditches are lined with in the game, unless one has its own (click a ditch): concrete, gravel, or dug in the earth (bare soil, driving as the ground beside it)">
+              <span class="adv-label">Lining</span><select data-table="roadside" data-key="ditch_finish"><option value="concrete">Concrete</option><option value="gravel">Gravel</option><option value="earth">Earth</option></select>
+            </div>
+            <div class="row tight" title="A concrete-lined ditch drives hard and smooth; off: as the verge's gravel">
+              <label><input type="checkbox" data-table="roadside" data-key="ditch_concrete_hard"> Concrete ditches drive as tarmac</label>
+            </div>
+          </div>
           <div class="adv-group" data-part="terrain">
             <div class="adv-head">Painted lines</div>
             <div class="row tight" title="The centre line where the road is wide enough: Auto is dashed, solid through tight bends">
@@ -194,9 +203,6 @@
             <div class="adv-head">Verge</div>
             <div class="row tight" title="Gravel and dirt along the road's edge on the verge, about this wide (Off: none)">
               <span class="adv-label">Gravel strip</span><input type="range" data-table="roadside" data-key="edge_strip_m" min="0" max="0.5" step="0.05" data-unit=" m" data-zero="Off"><output></output>
-            </div>
-            <div class="row tight" title="A concrete-lined ditch drives hard and smooth; off: as the verge's gravel">
-              <label><input type="checkbox" data-table="roadside" data-key="ditch_concrete_hard"> Concrete ditches drive as tarmac</label>
             </div>
           </div>
           <div class="row tight adv-foot">
@@ -251,7 +257,6 @@
             <div id="scenery-data-mod" class="muted"></div>
           </div>
           <div class="row tight" id="scenery-show-row" hidden>
-            <label title="The trees and buildings the last build placed, on the map"><input type="checkbox" id="scenery-show"> Show on the map</label>
             <span id="scenery-stats" class="muted small"></span>
           </div>
           <p class="muted small">Save (Ctrl+S) keeps the changes; Build (6) places them.</p>
@@ -375,6 +380,7 @@
         <button id="v3-mode-orbit" class="on" title="Mouse: left drag turns, right drag moves, wheel zooms; double-click centres on a spot">Orbit</button>
         <button id="v3-mode-drive" title="Ride along the centre line at eye height (Space: play / pause)">Drive</button>
         <label id="v3-edges" class="v3-check" title="The road's edges as the Stage IR has them (those drawn by hand, W in Route, once built)"><input type="checkbox" checked> road edges</label>
+        <label id="v3-roadside" class="v3-check" title="What stands beside the road as the Stage IR places it: guardrails, parapets, walls, rockfaces, fences and barriers (simple stand-ins: the game draws its own meshes)"><input type="checkbox" checked> roadside</label>
         <label id="v3-scenery" class="v3-check" title="The trees and buildings the Stage IR places, as simple shapes at their measured height: a conifer a cone, a broadleaf a round crown, a building a box"><input type="checkbox" checked> trees, buildings</label>
         <span id="v3-status"></span>
       </div>

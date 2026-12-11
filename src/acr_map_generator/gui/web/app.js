@@ -355,6 +355,7 @@ function setRouteView(kind) {
   const was = state.route3d;
   state.route3d = kind === "3d";
   if (state.route3d || was) set3d(state.route3d);
+  if (was && !state.route3d) loadFetchChecks(); // the elevation graph the 3D view hid, drawn again
   syncRouteViews();
 }
 function syncRouteViews() {
@@ -521,6 +522,14 @@ function setMarks(on) {
   on ? layers.marks.addTo(map) : map.removeLayer(layers.marks);
   updateTools();
 }
+// Props' kinds, by way of placing (a line: two clicks along the road; a point: one) and by section (Along the road,
+// Rally day): a button each on the map, its picker listing the kinds (issue #125). Sets with no kinds yet show no button.
+const PROP_SETS = [
+  { id: "road-lines", name: "Road lines", how: "line", kinds: ["guardrail", "parapet", "wire_fence", "wooden_fence"] },
+  { id: "rally-lines", name: "Rally lines", how: "line", kinds: ["crowd_barrier"] },
+  { id: "road-objects", name: "Road objects", how: "point", kinds: [] },
+  { id: "rally-day", name: "Rally day", how: "point", kinds: [] },
+];
 // the map's tools in three groups: what shows (view), what is edited (one mode at a time), and tools. Icons with
 // their key in the corner; the title says what each does.
 const ICONS = {
@@ -539,6 +548,9 @@ const ICONS = {
   wall: '<path d="M3 3.5h14v14H3z" /><path d="M3 8h14M3 12.5h14M8 3.5V8M12 8v4.5M8 12.5v5" />',
   parapet: '<path d="M2 5.5h16v5.5H2z" /><path d="M7 5.5V11M12 5.5V11" /><path d="M2 16c2-1.5 4 1.5 6 0s4 1.5 6 0 3 1 4 0" />',
   rockface: '<path d="M2 17l2.5-5 3.5 1 2-5.5 4 3 4 6.5z" /><path d="M8 13l2 4" />',
+  wire_fence: '<path d="M4 4v13M16 4v13M4 5h12" /><path d="M4 8l12 8M16 8L4 16M4 12l8 5M16 12l-8 5" stroke-width="1" />',
+  wooden_fence: '<path d="M4 3v15M15 3v15" /><path d="M2 7l16-1M2 12.5l16-1" stroke-width="2.2" />',
+  crowd_barrier: '<path d="M3 6h14v9H3z" /><path d="M6 6v9M9 6v9M12 6v9M15 6v9" stroke-width="1" /><path d="M2 18l2-3M18 18l-2-3" />',
   profile: '<path d="M2 16l4-6 3 3 4-8 5 7" /><path d="M2 18h16" />',
 };
 const Tools = L.Control.extend({
@@ -561,7 +573,7 @@ const Tools = L.Control.extend({
       L.DomEvent.on(b, "click", (e) => {
         L.DomEvent.preventDefault(e);
         if (e.target.closest(".tool-card")) return; // the picture beside it is not the button
-        fn();
+        fn(e);
       });
       return b;
     };
@@ -585,8 +597,14 @@ const Tools = L.Control.extend({
     mk("tool-base", "base", "B", "Background: the map, or the sharpest imagery here (the country's own aerial where there is one, e.g. IGN in France; else satellite)", nextBase);
     // Terrain: one of each kind put beside the road by hand (its picture shows on the mouse over; terrain.js)
     group("tools-roadside", "Roadside");
-    for (const kind of ["guardrail", "ditch", "wall", "parapet", "rockface"])
-      mk(`tool-add-${kind}`, kind, "", "", () => terrain.startAdd(kind)).dataset.add = kind;
+    for (const kind of ["ditch", "wall", "rockface"]) mk(`tool-add-${kind}`, kind, "", "", () => terrain.startAdd(kind)).dataset.add = kind;
+    // Props: a split button per set (PROP_SETS): the kind used last, ▾ the others (terrain.js)
+    group("tools-props", "Props");
+    for (const set of PROP_SETS.filter((s) => s.kinds.length)) {
+      const b = mk(`tool-set-${set.id}`, set.kinds[0], "", "", (e) => (e.target.closest(".caret") ? terrain.openPicker(set, b) : terrain.startAdd(b.dataset.add)));
+      b.dataset.set = set.id;
+      b.classList.add("split");
+    }
     L.DomEvent.disableClickPropagation(d);
     return d;
   },
@@ -628,9 +646,9 @@ function updateTools() {
   if (wb) wb.classList.toggle("active", isOn(() => edgeEdit.on));
   requestAnimationFrame(alignRightTools);
   const rg = document.getElementById("tools-roadside");
-  if (rg) rg.style.display = onTerrainStep() ? "" : "none";
-  // Terrain's kinds in Terrain, the guardrails and parapets in Props
-  if (rg && onTerrainStep()) for (const a of rg.querySelectorAll("a[data-add]")) a.style.display = terrain.here(a.dataset.add) ? "" : "none";
+  if (rg) rg.style.display = state.stepNo === STEP.terrain ? "" : "none";
+  const pg = document.getElementById("tools-props");
+  if (pg) pg.style.display = state.stepNo === STEP.props ? "" : "none";
   const pb = document.getElementById("tool-profile");
   if (pb) {
     pb.classList.toggle("off", document.body.classList.contains("no-profile"));
@@ -690,7 +708,8 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   const f = document.activeElement; // the focus now (let go of above when the mouse is over the map)
-  const inField = f instanceof Element && f.closest("input, select, textarea");
+  // typing in a field: not one hidden since (e.g. the 3D view's boxes, kept focused once the map is back)
+  const inField = f instanceof Element && f.closest("input, select, textarea") && f.getClientRects().length > 0;
   const redoKey = (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"));
   if (!inField && redoKey) {
     e.preventDefault();
@@ -788,6 +807,7 @@ document.addEventListener("keydown", (e) => {
       e.preventDefault();
       measure.undo();
     } else if (!e.repeat && k === "escape") {
+      if (!terrain.picker.hidden) return terrain.closePicker();
       terrain.cancelAdd();
       if (state.lineEdit) terrain.lineEdit(false);
       if (isOn(() => edgeEdit.on)) edgeEdit.toggle(false);
@@ -3539,6 +3559,7 @@ function setStep(n) {
   if (n === STEP.install) inst.enter();
   if (across) terrain.switchPart();
   else if (onTerrainStep(n)) terrain.enter();
+  terrain.applyScenery(); // the trees and buildings stay on the map in Terrain, Props and Pacenotes
   updateTools(); // L edits the line in Route, refines it in Build
   if (n === STEP.route) {
     if (state.route3d) set3d(true);

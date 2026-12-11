@@ -69,6 +69,9 @@ OTHER_MESH_MATERIALS = {
     "terrain": ("GRS+", "PM_SurfaceGrass"),
     "ditch_concrete": ("DitchConcrete", "PM_SurfaceGravelHard"),
     "ditch_gravel": ("DitchGravel", "PM_SurfaceGravelHard"),
+    # an unlined ditch dug in the soil: drawn as bare soil (the builder's ground_look_DitchEarth), drives as the ground
+    # beside it (grass: soft)
+    "ditch_earth": ("DitchEarth", "PM_SurfaceGrass"),
     # a concrete-lined ditch that drives as what it is: hard and smooth ([roadside] ditch_concrete_hard), drawn as the
     # concrete lining (the builder's ground_look_DitchConcreteHard)
     "ditch_concrete_hard": ("DitchConcreteHard", "PM_SurfaceTarmacSmooth"),

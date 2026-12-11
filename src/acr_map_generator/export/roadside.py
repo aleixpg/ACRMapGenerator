@@ -9,7 +9,7 @@ terrain model across the road at every centreline sample (2 m), on each side, fr
   the terrain stays). Its size follows the real terrain: about ditch_depth_m deep, more where the cut beside it rises
   higher or the road is steeper (more water to carry: DITCH_SIZE_*), wandering a little, its bottom further out the
   deeper it is (DITCH_OM). A placed run can set its own depth. The ditch is lined (ditch_finish, or the run's own
-  finish: concrete or gravel): its verge triangles get their own ground material (verge_look), which the builder
+  finish: concrete, gravel or earth, unlined): its verge triangles get their own ground material (verge_look), which the builder
   draws with that texture. A concrete lining drives as concrete (hard and smooth: ditch_concrete_hard), a gravel
   one as the verge.
 - **guardrail** where the ground falls guardrail_drop_m or more within DROP_REACH m of the edge; on the outside of a
@@ -84,7 +84,11 @@ DITCH_OM_RANGE = (0.5, 1.0)  # m ... within this, leaving the outer side at leas
 DITCH_SIZE_CUT = ((0.5, 1.5, 3.5), (0.8, 1.0, 1.3))
 DITCH_SIZE_GRADE = ((0.02, 0.10), (1.0, 1.15))  # (road grade, factor): water runs faster down a steep road
 DITCH_SIZE_SMOOTH = 20.0  # m along the road over which the size is evened out
-DITCH_FINISHES = ("concrete", "gravel")  # linings; the terrain mesh material of a lined ditch is ditch_<finish>
+DITCH_FINISHES = (
+    "concrete",
+    "gravel",
+    "earth",
+)  # linings; the terrain mesh material of a lined ditch is ditch_<finish>
 NOISE_KNOTS = ((20.0, 0.6), (7.0, 0.4))  # (m between random knots, weight): the wandering
 DITCH_TAPER = 6.0  # m over which a ditch fades in and out at the ends of its run
 SHOULDER_TAPER = 6.0  # m beyond a guardrail run over which its level shoulder fades out
@@ -157,6 +161,44 @@ GUARD_GAME = {
     "transform": {"position": [4.0, 0.0, -0.25], "rotation": [0.0, 1.0, 0.0, 0.0], "scale": None, "matrix": None},
 }
 GUARD_WALL, WALL_WALL = "PM_WallMetalGuardrail", "PM_WallRock"  # ACR wall materials (registered)
+
+
+@dataclass(frozen=True)
+class LineProp:
+    """A line of the game's own pieces along the road, placed by hand only (no rule places it): the mesh repeated
+    every `seg` m, standing on the ground `offset` m beyond the edge, a box collider `height` x `thick` (template
+    frame: x along the line from 0 to seg, y up, z across)."""
+
+    mesh: str  # the game's StaticMesh package (acr-ref mesh-uv: its bounds)
+    shift: float  # m added along its x so the piece runs from 0 to seg (the mesh's own x0, negated)
+    seg: float  # m per piece
+    offset: float  # m beyond the edge: the line it stands on
+    height: float  # m: the collider's
+    thick: float  # m: the collider's, across
+    sink: float  # m into the ground (its foot below the ground there)
+    shape_class: str
+    wall: str = GUARD_WALL  # the collider's ACR wall material
+
+
+# Measured with acr-ref mesh-uv: the Alsace wire fence module is 2.0 m (x 0..2, a dark green post at x 0, hexagonal
+# wire netting, 1.7 m high); Livigno's wooden fence a piece every 3.0 m (a post at x 0, two rough log rails to x 3.23
+# that run into the next post, 1.2 m high, the post 0.25 m into the ground; pieces are cut FINE apart); the service park's crowd barrier 2.1 m (x -1.1..1.0,
+# feet +-0.3 m, 1.1 m high), a piece every 2.0 m so they meet. Beyond the verge: they stand on the ground, not on the
+# shoulder.
+LINE_PROPS = {
+    "wire_fence": LineProp(
+        "/Game/Props/AlsaceProps/FenceModularA/SM_FenceModularPole2Module2m1", 0.0, 2.0, VERGE + 0.3, 1.7, 0.1, 0.05,
+        "sArmco",
+    ),
+    "wooden_fence": LineProp(
+        "/Game/Props/LivignoProps/ItaLivModualarFencingD/SM_ItaLivModualarFencingD1", 0.0, 3.0, VERGE + 0.3, 1.2, 0.3,
+        0.0, "sLogWood", "PM_WallWoodTreeTrunks",
+    ),
+    "crowd_barrier": LineProp(
+        "/Game/Props/ServicePark/CrowdBarrier1/SM_CrowdBarrier", 1.05, 2.0, VERGE, 1.1, 0.6, 0.0, "sArmco"
+    ),
+}  # fmt: skip
+LINE_TEMPLATE = "acrmg_line_"  # + the kind
 
 
 @dataclass
@@ -517,6 +559,10 @@ def plan_roadside(
                 if kind == "ditch":
                     r["finish"] = ditch_fin[side][a]
                 plan.runs.append(r)
+    for r in runs or ():  # lines of the game's pieces: as placed (no rule places them)
+        if r["kind"] in LINE_PROPS:
+            a, b = sorted((r["from_m"], r["to_m"]))
+            plan.runs.append({"kind": r["kind"], "side": r["side"], "from_m": float(a), "to_m": float(b)})
     plan.runs.sort(key=lambda r: (r["from_m"], r["side"], r["kind"]))
     return plan
 
@@ -587,6 +633,85 @@ def guardrail_mesh(length: float = GUARD_SEG) -> tuple[np.ndarray, np.ndarray, n
         parts.append(_box(x - w, x + w, yb, yt, -w, w))
         parts.append(_box(x - w, x + w, 0.50, 0.69, -0.12, -w))  # spacer
     return _merge(*parts)
+
+
+def _tube(a, b, r: float, sides: int = 8, r1: float | None = None, caps: bool = True):
+    """A round bar from a to b (radius r at a, r1 at b), smooth normals; its ends closed unless caps is off."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    r1 = r if r1 is None else r1
+    d = b - a
+    d /= np.linalg.norm(d)
+    u = np.cross(d, [0.0, 1.0, 0.0] if abs(d[1]) < 0.9 else [1.0, 0.0, 0.0])
+    u /= np.linalg.norm(u)
+    v = np.cross(d, u)
+    ang = np.linspace(0, 2 * np.pi, sides, endpoint=False)
+    ring = np.cos(ang)[:, None] * u + np.sin(ang)[:, None] * v  # (sides, 3) outward
+    pos = np.vstack([a + r * ring, b + r1 * ring])
+    nrm = np.vstack([ring, ring])
+    k = np.arange(sides)
+    k1 = (k + 1) % sides
+    tri = np.vstack([np.c_[k, k1, k1 + sides], np.c_[k, k1 + sides, k + sides]])
+    tri = (
+        tri[:, [0, 2, 1]]
+        if np.dot(np.cross(pos[tri[0, 1]] - pos[tri[0, 0]], pos[tri[0, 2]] - pos[tri[0, 0]]), nrm[0]) < 0
+        else tri
+    )
+    parts = [(pos, nrm, tri)]
+    if caps:
+        for c, rr, n in ((a, r, -d), (b, r1, d)):
+            cp = np.vstack([c, c + rr * ring])
+            ct = np.c_[np.zeros(sides, int), k + 1, k1 + 1]
+            if np.dot(np.cross(cp[ct[0, 1]] - cp[0], cp[ct[0, 2]] - cp[0]), n) < 0:
+                ct = ct[:, [0, 2, 1]]
+            parts.append((cp, np.tile(n, (sides + 1, 1)), ct))
+    return _merge(*parts)
+
+
+def _bent(points, r: float, sides: int = 6):
+    """A tube along a polyline (its corners joined by short pieces)."""
+    return _merge(*(_tube(p, q, r, sides) for p, q in zip(points, points[1:])))
+
+
+def line_prop_mesh(kind: str, seg: float) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray], str]:
+    """A line prop's stand-in for the previews (the builder draws the game's mesh): one piece in template space, x
+    along the line 0..seg, y up from the ground, its own look in simple round bars, and its preview material."""
+    bars = []
+    if kind == "wire_fence":  # a round dark green post with a cap, the netting as a coarse grid of wires
+        bars.append(_tube((0, -0.1, 0), (0, 1.67, 0), 0.025, 8))
+        for y in np.arange(0.05, 1.66, 0.16):
+            bars.append(_box(0.0, seg, y - 0.006, y + 0.006, -0.006, 0.006))
+        for x in np.arange(0.16, seg - 0.01, 0.16):
+            bars.append(_box(x - 0.006, x + 0.006, 0.05, 1.65, -0.006, 0.006))
+        return _merge(*bars), "fence_wire"
+    if kind == "wooden_fence":  # a round post leaning a little, two rough logs from it to the next, thinner at the end
+        rng = np.random.default_rng(7)
+        bars.append(_tube((0, -0.25, 0), (0.02, 1.2, 0.01), 0.075, 9, 0.065))
+        for y, dy in ((0.5, -0.05), (1.0, -0.08)):
+            z = -0.15
+            pts = [(0.0, y, z)]
+            for x in (seg / 3, 2 * seg / 3):  # a log is not straight
+                pts.append((x, y + dy * x / seg + rng.uniform(-0.02, 0.02), z + rng.uniform(-0.02, 0.02)))
+            pts.append((seg + 0.1, y + dy, z))
+            for (p, q), (r0, r1) in zip(zip(pts, pts[1:]), ((0.07, 0.065), (0.065, 0.06), (0.06, 0.055))):
+                bars.append(_tube(p, q, r0, 9, r1))
+        return _merge(*bars), "fence_wood"
+    if kind == "crowd_barrier":  # a tube frame with rounded top corners, uprights, two splayed feet, hooks
+        x0, x1, top, low, rc = 0.05, seg - 0.05, 1.05, 0.15, 0.12
+        arc = np.linspace(0, np.pi / 2, 4)
+        left = [(x0 + rc - rc * np.cos(t), top - rc + rc * np.sin(t), 0.0) for t in arc]
+        right = [(x1 - rc + rc * np.sin(t), top - rc + rc * np.cos(t), 0.0) for t in arc]
+        frame = [(x0, 0.02, 0.0), *left, *right, (x1, 0.02, 0.0)]
+        bars.append(_bent(frame, 0.02, 8))
+        bars.append(_tube((x0, low, 0), (x1, low, 0), 0.016, 6, caps=False))
+        n = int((x1 - x0) / 0.12)
+        for x in np.linspace(x0, x1, n + 1)[1:-1]:
+            bars.append(_tube((x, low, 0), (x, top, 0), 0.009, 5, caps=False))
+        for x in (x0, x1):  # feet: a flat bar across, splayed
+            bars.append(_bent([(x, 0.02, -0.3), (x, 0.06, 0.0), (x, 0.02, 0.3)], 0.015, 6))
+        for y in (0.3, 0.8):  # the hooks that join it to the next
+            bars.append(_bent([(x1, y, 0), (x1 + 0.06, y, 0), (x1 + 0.06, y - 0.05, 0)], 0.008, 5))
+        return _merge(*bars), "barrier_metal"
+    return _box(0, seg, 0, 1.0, -0.05, 0.05), "guardrail_metal"
 
 
 def wall_mesh(length: float = WALL_SEG, thick: float = WALL_THICK) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -660,6 +785,28 @@ def templates() -> dict:
             "sStone",
             WALL_WALL,
         ),
+        # a line of the game's pieces: its mesh moved to run from 0 to seg, a box over the whole piece
+        **{
+            LINE_TEMPLATE + k: tpl(
+                LINE_TEMPLATE + k,
+                (lp.seg, lp.height, lp.thick),
+                (lp.seg / 2, lp.height / 2, 0.0),
+                lp.shape_class,
+                lp.wall,
+                {
+                    "mesh": lp.mesh,
+                    "material": None,
+                    "lod": 0,
+                    "transform": {
+                        "position": [lp.shift, 0.0, 0.0],
+                        "rotation": [0.0, 0.0, 0.0, 1.0],
+                        "scale": None,
+                        "matrix": None,
+                    },
+                },
+            )
+            for k, lp in LINE_PROPS.items()
+        },
         # a boulder: the game's mesh, its plan centred on the origin; a box a little inside its bounds
         **{
             ROCK_TEMPLATE + n: tpl(
@@ -863,6 +1010,27 @@ def build_objects(
                 run_line.append(en[0].tolist())
             lines.append({**r, "from_m": a, "to_m": b, "line": run_line})
             continue
+        if r["kind"] in LINE_PROPS:  # the game's pieces end to end, each standing on the ground under its ends
+            lp = LINE_PROPS[r["kind"]]
+            tpl = LINE_TEMPLATE + r["kind"]
+            used.add(tpl)
+            t = np.linspace(a, b, max(2, int(np.ceil((b - a) / FINE)) + 1))
+            en, z_edge, away = point(t, sg, lp.offset)
+            ground = dtm.sample(en[:, 0], en[:, 1])
+            p = ir(en, np.where(np.isnan(ground), z_edge, ground) - lp.sink)
+            away3 = np.column_stack([away[:, 0], np.zeros(len(away)), -away[:, 1]])
+            for i, (ia, ib) in enumerate(pieces(en, lp.seg)):
+                instances.append(
+                    {
+                        "id": f"{r['kind']}_{r['side']}_{int(a)}_{i}",
+                        "template": tpl,
+                        "kind": "basic",
+                        "tag": None,
+                        "transform": piece_transform(p[ia], p[ib], away3[ia : ib + 1].mean(axis=0), lp.seg),
+                    }
+                )
+            lines.append({**r, "from_m": a, "to_m": b, "line": en.tolist()})
+            continue
         guard = r["kind"] == "guardrail"
         seg, tpl, sink = {
             "guardrail": (GUARD_SEG, GUARD_TEMPLATE, 0.0),
@@ -929,6 +1097,10 @@ def build_objects(
         meshes[WALL_TEMPLATE] = (*wall_mesh(), "retaining_wall_stone")
     if PARAPET_TEMPLATE in used:
         meshes[PARAPET_TEMPLATE] = (*wall_mesh(PARAPET_SEG, PARAPET_THICK), "parapet_stone")
+    for k, lp in LINE_PROPS.items():  # previews only: the builder draws the game's
+        if LINE_TEMPLATE + k in used:
+            mesh, mat = line_prop_mesh(k, lp.seg)
+            meshes[LINE_TEMPLATE + k] = (*mesh, mat)
     for n in ROCKS:
         if ROCK_TEMPLATE + n in used:  # previews only: the builder draws the game's
             meshes[ROCK_TEMPLATE + n] = (*rock_mesh(n), "rockface_rock")
@@ -1140,6 +1312,7 @@ def roadside_view(stage) -> dict:
             "parapet": PARAPET_FOOT,
             "wall": WALL_FOOT,
             "rockface": WALL_FOOT,
+            **{k: lp.offset for k, lp in LINE_PROPS.items()},
         },
         "ditch": {
             "depth_m": rs.ditch_depth_m,
