@@ -93,6 +93,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   gates and timing, the roadside and the held ground, the terrain mesh, the collision, the vista, the objects; what
   is left assembles `stage.json` (210 lines). `render/objects.glb` is written once, not once for the roadside and
   again with the scenery. The Stage IR is the same to the bit.
+- Internal: the scenery step (`build_scenery`, 270 lines) and the centre line step (`extract_centreline`, 150) are
+  cut into their steps the same way (the data check, the land cover, the near and far tiles, what is within reach;
+  the LiDAR suggestion, the edges, the height profile). Their files are the same to the bit.
 
 ### Fixed
 
