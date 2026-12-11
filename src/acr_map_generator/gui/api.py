@@ -347,6 +347,8 @@ class Api:
             }
         if inside and self._job and self._job.running:
             return {"error": "A build is running: change the work folder once it is done"}
+        if inside and self._install and self._install.running:
+            return {"error": "An install is running: change the work folder once it is done"}
         open_project = stage_mod.project_dir(self._session.location["id"]) if self._session else None
         moved = relocate.transfer(inside, new, mode, log=print) if inside else relocate.Transfer()
         s = paths.load_settings()
@@ -592,7 +594,10 @@ class Api:
 
     @_safe
     def delete_scenery_data(self, key: str) -> dict:
-        """Delete the point cloud downloaded for the stage (Session.delete_scenery_data); its scenery() after."""
+        """Delete the point cloud downloaded for the stage (Session.delete_scenery_data); its scenery() after. Not
+        while a build, a fetch or an install runs: the project's stages share it, and one may be reading it."""
+        if (self._job and self._job.running) or (self._install and self._install.running):
+            return {"error": "A build or an install is running: delete the point cloud once it is done"}
         return self._session.delete_scenery_data(key)
 
     @_safe
