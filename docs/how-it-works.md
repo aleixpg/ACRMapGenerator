@@ -110,6 +110,10 @@ The base DTM (1 m) covers the stage area. The corridor step fetches 0.5 m DTM ti
 60 m of the route; `load_terrain()` layers them over the base. Centreline, width and mesh heights all sample
 through it. SS8: 105 tiles, 28 M cells, ~6 min to fetch, cached afterwards.
 
+The grid is 0.5 m whatever the provider. Where its own model is coarser (Wales and Estonia 1 m, Copernicus DEM
+30 m: each terrain provider states it, `SourceInfo.res`) the corridor is that model interpolated, with no finer
+detail, and the step's log says so (`warning: ... is a 30 m model: the corridor at 0.5 m interpolates it`).
+
 ## Terrain mesh
 
 Vertices:

@@ -56,6 +56,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The fine terrain corridor says when the terrain provider's own model is coarser than its 0.5 m grid (Copernicus
+  DEM 30 m, Wales and Estonia 1 m): its log warns that the corridor interpolates that model and adds no detail.
+  Each terrain provider now states its model's cell size (`SourceInfo.res`). What is fetched does not change.
 - Scenery: where the stage's country has no palette of its own yet, the Terrain step's palette menu says that "Auto"
   draws it with Mediterranean as a guess ("Auto (Mediterranean: no palette for this country yet)"); it fell back to
   Mediterranean without a word before. The fallback is one constant (`export.scenery.DEFAULT_PALETTE`) and one

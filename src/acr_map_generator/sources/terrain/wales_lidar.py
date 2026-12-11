@@ -28,6 +28,7 @@ class WalesLidar:
         id="wales_lidar_dtm",
         kind="terrain",
         title="Welsh Government LiDAR DTM (1 m, 2020-2023)",
+        res=1.0,
         coverage="Wales",
         licence=LICENCE,
         attribution=ATTRIBUTION,
