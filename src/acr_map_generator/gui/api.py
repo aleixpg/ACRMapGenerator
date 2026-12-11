@@ -1,4 +1,4 @@
-"""What the GUI page calls (window.pywebview.api.<name> in web/app.js). Every call returns plain data; errors
+"""What the GUI page calls (window.pywebview.api.<name> in web/*.js). Every call returns plain data; errors
 come back as {"error": message} so the page can show them."""
 
 from __future__ import annotations

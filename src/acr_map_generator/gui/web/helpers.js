@@ -1,0 +1,208 @@
+"use strict";
+// --- helpers ---
+// every call to Python shows in the status bar: a spinner while any is running, and the latest log line
+const QUIET_CALLS = new Set(["log", "page_error"]);
+let busyCount = 0,
+  busyTimer = null;
+function setBusy(delta) {
+  busyCount = Math.max(0, busyCount + delta);
+  $("spinner").hidden = busyCount === 0;
+  if (busyCount > 0 && !busyTimer) busyTimer = setInterval(pullLog, 400);
+  if (busyCount === 0 && busyTimer) {
+    clearInterval(busyTimer);
+    busyTimer = null;
+    pullLog().then(() => ($("status-detail").textContent = ""));
+  }
+}
+async function pullLog() {
+  try {
+    const r = await window.pywebview.api.log();
+    if (r && r.lines && r.lines.length) {
+      $("log").textContent += r.lines.join("\n") + "\n";
+      $("log").scrollTop = $("log").scrollHeight;
+      logNews(r.lines);
+      if (busyCount > 0) $("status-detail").textContent = r.lines[r.lines.length - 1].trim();
+    }
+  } catch (_) {}
+}
+async function api(name, ...args) {
+  const quiet = QUIET_CALLS.has(name);
+  if (!quiet) setBusy(+1);
+  try {
+    const r = await window.pywebview.api[name](...args);
+    if (r && r.error) throw new Error(r.error);
+    return r;
+  } finally {
+    if (!quiet) setBusy(-1);
+  }
+}
+// the project bar: the location, its stages, unsaved edits (Save is there in every step)
+function projectBar() {
+  const f = state.file;
+  const dirty = !!f && anyEdits();
+  $("project-name").textContent = f
+    ? `${f.location.name || f.location.id} · ${state.outlines.length} stage${state.outlines.length === 1 ? "" : "s"}`
+    : "";
+  $("unsaved").hidden = !dirty;
+  $("save").classList.toggle("unsaved", dirty);
+}
+function updateSave() {
+  $("save").disabled = !anyEdits();
+  projectBar();
+}
+function setStatus(text) {
+  $("status").textContent = text || "";
+}
+function el(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const c of children) if (c != null) e.append(c);
+  return e;
+}
+const km = (v) => `${v.toFixed(2)} km`;
+// a country (ISO 3166-1 alpha-2): its flag (two regional indicator letters, drawn by the .flag font) and its English name
+function flagOf(code) {
+  if (!/^[A-Za-z]{2}$/.test(code || "")) return "";
+  return String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+}
+function countryName(code) {
+  try {
+    return new Intl.DisplayNames("en", { type: "region" }).of(code.toUpperCase()) || code;
+  } catch {
+    return code; // not a code Intl knows
+  }
+}
+// every country Intl can name (its region codes; the groupings and private-use codes left out), by name
+let COUNTRIES = null;
+function countries() {
+  if (COUNTRIES) return COUNTRIES;
+  const skip = new Set(["EU", "EZ", "UN", "QO", "XA", "XB", "ZZ"]);
+  const out = [];
+  for (let a = 65; a <= 90; a++)
+    for (let b = 65; b <= 90; b++) {
+      const code = String.fromCharCode(a, b);
+      if (skip.has(code)) continue;
+      const name = countryName(code);
+      if (name && name !== code) out.push({ code, name });
+    }
+  return (COUNTRIES = out.sort((x, y) => x.name.localeCompare(y.name)));
+}
+// the countries a typed text finds: its code first, then names starting with it, then names holding it
+function findCountries(q, n = 8) {
+  q = q.trim().toLowerCase();
+  if (!q) return [];
+  const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const fq = fold(q);
+  const rank = (c) => (c.code.toLowerCase() === q ? 0 : fold(c.name).startsWith(fq) ? 1 : fold(c.name).includes(fq) ? 2 : 3);
+  return countries()
+    .map((c) => [rank(c), c])
+    .filter(([r]) => r < 3)
+    .sort((x, y) => x[0] - y[0])
+    .slice(0, n)
+    .map(([, c]) => c);
+}
+// a pick list just under its field, on the screen itself: a dialog or a panel around it does not cut it off
+function placeUnder(list, field) {
+  const r = field.getBoundingClientRect();
+  const below = innerHeight - r.bottom - 8;
+  Object.assign(list.style, { position: "fixed", left: `${r.left}px`, minWidth: `${Math.max(240, r.width)}px` });
+  if (below >= 160 || below >= r.top) Object.assign(list.style, { top: `${r.bottom + 2}px`, bottom: "", maxHeight: `${Math.min(260, below)}px` });
+  else Object.assign(list.style, { top: "", bottom: `${innerHeight - r.top + 2}px`, maxHeight: `${Math.min(260, r.top - 8)}px` }); // no room below: above it
+}
+function countryTag(code) {
+  if (!code) return "";
+  return el("span", { title: countryName(code) }, el("span", { className: "flag", textContent: flagOf(code) }), ` ${code}`);
+}
+function pollLog(on) {
+  if (!on) pullLog(); // while a call runs, the status bar polls the log (setBusy)
+}
+function cumulativeKm(coords) {
+  const out = [0];
+  for (let i = 1; i < coords.length; i++) out.push(out[i - 1] + map.distance(ll(coords[i - 1]), ll(coords[i])) / 1000);
+  return out;
+}
+function roadAt(runs, k) {
+  const r = runs.find((x) => k >= x.from_km && k <= x.to_km);
+  return r ? r.road : "";
+}
+
+// --- the log: a panel over the status bar, shown and hidden with its button (Ctrl+`); its height dragged ---
+const LOG_KEY = "acrmg.log";
+function showLog(on) {
+  const want = on === undefined ? $("log-panel").hidden : on;
+  $("log-panel").hidden = !want;
+  $("log-toggle").classList.toggle("on", want);
+  if (want) {
+    $("log-toggle").classList.remove("new", "warn");
+    $("log").scrollTop = $("log").scrollHeight;
+  }
+  try {
+    localStorage.setItem(LOG_KEY + ".open", want ? "1" : "0");
+  } catch (_) {}
+}
+// new lines while the log is hidden: a dot on its button, in the warning colour for a warning or an error
+function logNews(lines) {
+  if (!$("log-panel").hidden) return;
+  $("log-toggle").classList.add("new");
+  if (lines.some((x) => /warning|error|failed|⚠/i.test(x))) $("log-toggle").classList.add("warn");
+}
+(function logPanel() {
+  try {
+    const h = localStorage.getItem(LOG_KEY + ".h");
+    if (h) document.documentElement.style.setProperty("--log-h", h);
+    if (localStorage.getItem(LOG_KEY + ".open") === "1") showLog(true);
+  } catch (_) {}
+  $("log-toggle").onclick = () => showLog();
+  $("log-close").onclick = () => showLog(false);
+  const bar = $("log-resize");
+  bar.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    bar.classList.add("drag");
+    document.body.classList.add("resizing-log");
+    const bottom = $("statusbar").getBoundingClientRect().top;
+    const move = (ev) => {
+      const h = Math.max(60, Math.min(bottom - ev.clientY, window.innerHeight * 0.7));
+      document.documentElement.style.setProperty("--log-h", `${h}px`);
+    };
+    const up = () => {
+      bar.classList.remove("drag");
+      document.body.classList.remove("resizing-log");
+      removeEventListener("mousemove", move);
+      removeEventListener("mouseup", up);
+      try {
+        localStorage.setItem(LOG_KEY + ".h", getComputedStyle(document.documentElement).getPropertyValue("--log-h"));
+      } catch (_) {}
+    };
+    addEventListener("mousemove", move);
+    addEventListener("mouseup", up);
+  });
+})();
+
+// --- resizable side panel ---
+(function splitter() {
+  const KEY = "acrmg.aside";
+  try {
+    const w = localStorage.getItem(KEY);
+    if (w) document.documentElement.style.setProperty("--aside-w", w);
+  } catch (_) {}
+  const bar = $("splitter");
+  bar.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    bar.classList.add("drag");
+    document.body.classList.add("resizing");
+    const move = (ev) => {
+      const w = Math.max(240, Math.min(ev.clientX, window.innerWidth * 0.7));
+      document.documentElement.style.setProperty("--aside-w", `${w}px`);
+    };
+    const up = () => {
+      bar.classList.remove("drag");
+      document.body.classList.remove("resizing");
+      removeEventListener("mousemove", move);
+      removeEventListener("mouseup", up);
+      try {
+        localStorage.setItem(KEY, getComputedStyle(document.documentElement).getPropertyValue("--aside-w"));
+      } catch (_) {}
+    };
+    addEventListener("mousemove", move);
+    addEventListener("mouseup", up);
+  });
+})();

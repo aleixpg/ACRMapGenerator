@@ -2,7 +2,7 @@
 // own tiling textures instead of the aerial imagery: grass by default, dirt on banks, rock on the steepest faces, gravel
 // on the verge, each a choice of the game's textures; their size, the slopes, how big the patches mixing a class's
 // textures are and the seed that places them. Each change goes into the stage file at once; Install (7) uses it (the
-// stage needs no new build). terrain.render calls nativeGround.render. Uses app.js's globals (api, el, $, state, ...).
+// stage needs no new build). terrain.render calls nativeGround.render. Uses the globals of app.js and the files loaded after it (api, el, $, state, ...).
 "use strict";
 
 const nativeGround = { label: null, data: null };

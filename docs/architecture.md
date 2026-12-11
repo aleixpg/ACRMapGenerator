@@ -91,6 +91,7 @@ src/acr_map_generator/
   gui/             desktop GUI (optional extra `gui`): app.py opens a pywebview window on web/index.html,
                    api.py is what the page calls (plain data in and out, errors as {"error": ...});
                    web/ is plain HTML/CSS/JS with Leaflet and three.js vendored in web/vendor/ (no build step);
+                   its scripts share one global scope, loaded in index.html's order (app.js lists them);
                    files.py serves a Stage IR's files to the page's 3D view (127.0.0.1, registered folders only)
   preview.py       hillshade preview PNG
   codriver.py      the game's co-driver voice for the app's 3D drive: found in the user's own install, extracted by

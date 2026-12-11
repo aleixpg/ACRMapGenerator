@@ -1,6 +1,6 @@
 // Build: run the build of a stage (or all) in the background, and show what it measured: the road (the
 // stage's line coloured by surface, and its edges at the LiDAR width), the timing points on it, where the start really goes (the game
-// needs a straight, level, wide enough stretch there), and the elevation profile. Uses app.js's globals (map, state,
+// needs a straight, level, wide enough stretch there), and the elevation profile. Uses the globals of app.js and the files loaded after it (map, state,
 // api, el, ...).
 "use strict";
 

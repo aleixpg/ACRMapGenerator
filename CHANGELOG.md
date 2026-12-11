@@ -107,11 +107,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: the GUI's builds and views (`builds.py`, 1,511 lines) are a package the same way: `build_job`,
   `view_cache` (the images' cache and map overlays every view shares), `map_views`, `scene3d` and `pacenotes`.
   Every view of La Fauge SS2 is the same as before.
+- Internal: the page's script (`gui/web/app.js`, 3,989 lines) is cut by its sections into 12 files loaded in turn
+  (app, helpers, map_tools, view, project, fetch, stage, sideroads, marks, line, steps, wiring), the code as it was.
+  A new test loads the page in a headless Chrome or Edge and fails on any script error, such as a file calling at
+  load a function of a file loaded after it.
 
 ### Fixed
 
-- The road's edges show on the map again (2 · Terrain): since the left-normals change above, the view asked for a
-  function that had gone, and showed nothing. A test now checks every import inside the package's functions.
+- The road's edges work again in 1 · Route: since the left-normals change above, selecting a stage said an error
+  and W (editing the road's edges) did not open, as the edges asked for a function that had gone. A test now checks
+  every import inside the package's functions.
 - Placing the drawn side roads no longer fails when two of them not yet placed have the same name (Perafort
   SS7), and is faster: Perafort SS7, 119 lines, 393 ms to 30 ms, with the same result.
 - Moving the far trees' slider out now makes the build read the point cloud that far again. Before, it kept the
