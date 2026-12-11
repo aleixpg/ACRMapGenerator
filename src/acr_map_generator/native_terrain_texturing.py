@@ -146,10 +146,19 @@ def set_text(text: str, change: dict) -> str:
     return replace_blocks(text, {"native_ground": block(cfg)})
 
 
+SLIDERS = ("dirt_slope_deg", "rock_slope_deg", "patch_m")  # the app's sliders: their range is the model's
+
+
+def _bounds(key: str) -> list[float]:
+    """[least, most] a [native_ground] key takes (its Field's ge/le)."""
+    meta = NativeGroundConfig.model_fields[key].metadata
+    return [next(m.ge for m in meta if hasattr(m, "ge")), next(m.le for m in meta if hasattr(m, "le"))]
+
+
 def settings(stage_id: str) -> dict:
     """The Terrain step's Ground look: the stage's [native_ground] (`config`, every key), the choices per class
-    (`choices`: {class: {choice: text}}), the texture sizes (`tile_scales`); `file`: it has a stage file (without one
-    nothing can be set yet)."""
+    (`choices`: {class: {choice: text}}), the texture sizes (`tile_scales`), the sliders' ranges (`ranges`: {key:
+    [least, most]}, the stage file's own); `file`: it has a stage file (without one nothing can be set yet)."""
     from .core.stage import stage_exists, terrain_text
 
     has = stage_exists(stage_id)
@@ -159,6 +168,7 @@ def settings(stage_id: str) -> dict:
         "defaults": dict(DEFAULTS),
         "choices": {c: {k: text for k, (_, text) in by.items()} for c, by in CHOICES.items()},
         "tile_scales": list(TILE_SCALES),
+        "ranges": {k: _bounds(k) for k in SLIDERS},
         "file": has,
     }
 
