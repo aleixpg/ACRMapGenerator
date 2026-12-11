@@ -64,12 +64,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The road look menu (Terrain) says what each asphalt looks like, not only its name. Lightest to darkest: Alsace,
   Greece (Elatia: weathered, with patches of soil and gravel), Monte Carlo, Alsace dark. Auto names the one it uses
   (Monte Carlo for tarmac).
-- **A ditch's outer side no longer climbs the cut beside it.** Its outer lip (the verge's outer edge, 1.5 m beyond
-  the road) is now at most 10 cm above the road edge, and the cut's slope begins behind it; before, the ditch rose
-  from its bottom straight up to the ground there (on Perafort SS4 more than 1.4 m above the road at one ditch point
-  in 20, up to 6 m). Walls and boulders at the lip reach down to it, and a fence or crowd barrier placed beside
-  the ditch there stands on the lip instead of floating over it. Lower ground and ditches that stay low are as
-  before (`DITCH_RISE` in export/terrain_mesh.py). The stage needs building again.
+- **A ditch beside a low bank no longer climbs it.** The terrain model draws a field's edge or a gentle bank
+  spilling towards the road, so a ditch's outer side rose up it (on La Fauge SS2, 4.6 km of its 10.8 km of ditches).
+  Where the ground 1.5 m beyond the edge is up to 1 m above the road, the ditch's outer lip there is now held 10 cm
+  above the road and the ground behind graded 1:1.5 up to the terrain, within 4 m; the hold fades out by 1.5 m, so a
+  cut into a hill keeps its ditch as before. In front of a wall or rockface the lip is held at any height (the wall or
+  boulders reach down to it). The trees, grass, fences and barriers beside it stand on that ground, as the mesh draws
+  it (`HeldGround` in export/terrain_mesh.py). SS2: verge and terrain triangles steeper than 45° 12,487 → 7,571. The
+  stage needs building again.
 
 ### Fixed
 

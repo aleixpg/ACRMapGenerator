@@ -5,8 +5,7 @@ terrain model across the road at every centreline sample (2 m), on each side, fr
 
 - **ditch** (cuneta) on the cut side: the ground 2-5 m beyond the edge stands CUT_RISE m or more above the edge. The
   verge becomes a shallow rounded trough (export/terrain_mesh.py VergeProfile: cosine curves from the edge down to the
-  bottom and up to its outer lip, held DITCH_RISE m at most above the road where the cut behind is higher, the cut's
-  slope beginning there), faded in and out over DITCH_TAPER m at the ends of a run (a deeper ditch already in
+  bottom and up to the terrain), faded in and out over DITCH_TAPER m at the ends of a run (a deeper ditch already in
   the terrain stays). Its size follows the real terrain: about ditch_depth_m deep, more where the cut beside it rises
   higher or the road is steeper (more water to carry: DITCH_SIZE_*), wandering a little, its bottom further out the
   deeper it is (DITCH_OM). A placed run can set its own depth. The ditch is lined (ditch_finish, or the run's own
@@ -47,7 +46,7 @@ import numpy as np
 from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
 from scipy.spatial import cKDTree
 
-from .terrain_mesh import DITCH_BELOW, DITCH_RISE, VERGE, VERGE_MID, VergeProfile
+from .terrain_mesh import DITCH_RISE, GRADE_REACH, GRADE_SLOPE, LIP_FULL, LIP_NONE, VERGE, VERGE_MID, VergeProfile
 
 STEP = 2.0  # m between the samples the rules read (the centreline's spacing)
 OFFSETS = np.arange(0.5, 8.01, 0.5)  # m beyond the road edge where the terrain is read
@@ -167,9 +166,8 @@ GUARD_WALL, WALL_WALL = "PM_WallMetalGuardrail", "PM_WallRock"  # ACR wall mater
 @dataclass(frozen=True)
 class LineProp:
     """A line of the game's own pieces along the road, placed by hand only (no rule places it): the mesh repeated
-    every `seg` m, standing on the ground `offset` m beyond the edge (on a ditch's lip where the mesh holds it down:
-    LINE_LIP_RAMP), a box collider `height` x `thick` (template frame: x along the line from 0 to seg, y up, z
-    across)."""
+    every `seg` m, standing on the ground `offset` m beyond the edge, a box collider `height` x `thick` (template
+    frame: x along the line from 0 to seg, y up, z across)."""
 
     mesh: str  # the game's StaticMesh package (acr-ref mesh-uv: its bounds)
     shift: float  # m added along its x so the piece runs from 0 to seg (the mesh's own x0, negated)
@@ -201,9 +199,9 @@ LINE_PROPS = {
     ),
 }  # fmt: skip
 LINE_TEMPLATE = "acrmg_line_"  # + the kind
-# m: a line beside a ditch whose lip the terrain mesh holds down (terrain_mesh.ditch_lip, in a cut) moves to stand on
-# the lip (WALL_FOOT), as the mesh has it, once the lip is held this much below the ground there; less: part way
-LINE_LIP_RAMP = 0.1
+# m: a ditch's lip held down (Plan.lip_hold) fades out as the terrain GRADE_REACH m behind it comes within this much of
+# the graded slope's top there, so the slope always meets the terrain before its reach ends
+LIP_MEET = 0.5
 
 
 @dataclass
@@ -223,6 +221,30 @@ class Plan:
     rockface: dict[str, np.ndarray] = field(default_factory=dict)  # m above the foot, 0 = none
     concrete_hard: bool = False  # a concrete-lined ditch drives as concrete ([roadside] ditch_concrete_hard)
     edge_strip: dict[str, np.ndarray] = field(default_factory=dict)  # m of gravel strip along the edge (empty: none)
+    # m: the terrain above the edge VERGE m out, and VERGE + GRADE_REACH m out (NaN: none), per side and sample
+    lip_rise: dict[str, np.ndarray] = field(default_factory=dict)
+    lip_far: dict[str, np.ndarray] = field(default_factory=dict)
+
+    def lip_hold(self) -> tuple[tuple[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]:
+        """((left, right) hold, (left, right) grade) per sample for terrain_mesh.HeldGround: along a ditch, how much of
+        the way its outer lip is held down (its taper; full where the terrain there is LIP_FULL m or less above the
+        edge, none from LIP_NONE m: a cut into a hill as it is; none either where the graded slope would not meet the
+        terrain GRADE_REACH m behind the lip, a steep bank behind a low one; full at any height where a wall or
+        rockface stands in front of the cut) and whether the ground behind is graded (1) or left as it is (0, behind
+        a wall or rockface). Not at side road mouths."""
+        n = len(self.s)
+        hold, grade = [], []
+        for side in ("left", "right"):
+            ditch = (self.ditch_depth[side] > 0) & ~self.excluded[side]
+            cover = (self.wall_height[side] > 0) | (self.rockface.get(side, np.zeros(n)) > 0)
+            rise = self.lip_rise.get(side, np.full(n, np.nan))
+            low = np.clip((LIP_NONE - np.nan_to_num(rise, nan=LIP_NONE)) / (LIP_NONE - LIP_FULL), 0.0, 1.0)
+            far = self.lip_far.get(side, np.full(n, np.nan))
+            top = DITCH_RISE + GRADE_REACH * GRADE_SLOPE  # the graded slope's height at its reach
+            low *= np.clip((top - np.nan_to_num(far, nan=np.inf)) / LIP_MEET, 0.0, 1.0)
+            hold.append(np.where(ditch, np.clip(self.ditch_w[side], 0.0, 1.0) * np.where(cover, 1.0, low), 0.0))
+            grade.append(np.where(cover, 0.0, 1.0))
+        return (hold[0], hold[1]), (grade[0], grade[1])
 
     def edge_strip_widths(self) -> tuple[np.ndarray, np.ndarray] | None:
         """(left, right) the edge strip's width per sample for terrain_mesh, or None (no strip)."""
@@ -434,7 +456,7 @@ def plan_roadside(
     min_slope = np.tan(np.radians(cfg.wall_min_slope_deg))
     rock_slope = np.tan(np.radians(cfg.rockface_min_slope_deg))
     ditch, ditch_om, ditch_w, ditch_fin, guard, wall, excluded = {}, {}, {}, {}, {}, {}, {}
-    parapet, rockface = {}, {}
+    parapet, rockface, lip_rise, lip_far = {}, {}, {}, {}
     for side, sg in SIDES.items():
         h = hws[side]
         edge = cl[:, :2] + left * (sg * h)[:, None]
@@ -442,6 +464,8 @@ def plan_roadside(
         p = edge[:, None, :] + (sg * left)[:, None, :] * OFFSETS[None, :, None]
         zs = dtm.sample(p[..., 0].ravel(), p[..., 1].ravel()).reshape(n, len(OFFSETS))
         rise = zs - z_edge[:, None]  # (n, offsets): terrain above the road edge
+        lip_rise[side] = rise[:, int(np.argmin(np.abs(OFFSETS - VERGE)))].copy()
+        lip_far[side] = rise[:, int(np.argmin(np.abs(OFFSETS - VERGE - GRADE_REACH)))].copy()
         valid = ~np.isnan(rise).any(axis=1)
         near = np.where(np.isnan(rise), np.inf, rise)[:, _band(*DROP_BAND)].min(axis=1)  # lowest with data
         rise = np.where(np.isnan(rise), 0.0, rise)
@@ -549,7 +573,8 @@ def plan_roadside(
             strip[side] = np.clip(cfg.edge_strip_m * (1.0 + STRIP_VARIATION * _wander(srng, s)), 0.05, STRIP_MAX)
     plan = Plan(
         s, ditch, ditch_om, ditch_w, guard, wall, excluded, ditch_finish=ditch_fin, parapet=parapet,
-        rockface=rockface, concrete_hard=cfg.ditch_concrete_hard, edge_strip=strip,
+        rockface=rockface, concrete_hard=cfg.ditch_concrete_hard, edge_strip=strip, lip_rise=lip_rise,
+        lip_far=lip_far,
     )  # fmt: skip
     for side in SIDES:
         for kind, mask in (
@@ -949,10 +974,13 @@ def build_objects(
     origin: tuple[float, float],  # IR origin (easting, northing)
     s0: float,
     s1: float,
+    ground=None,  # the ground as the terrain mesh has it (terrain_mesh.HeldGround), or None: dtm
 ) -> tuple[dict | None, dict, list[dict]]:
     """The IR `objects` block for the exported part s0..s1 (None when nothing is placed there): guardrails, walls and
     parapets in pieces, rockfaces as boulders. The render prototypes
-    (template -> (positions, normals, triangles, material)) and the runs as lines (E, N) for a preview file."""
+    (template -> (positions, normals, triangles, material)) and the runs as lines (E, N) for a preview file. Each
+    stands on `ground` (a ditch's lip held down there), its size from the terrain model (dtm)."""
+    ground = dtm if ground is None else ground
     s = plan.s
     left = _left(cl[:, :2])
     hws = _half_widths(hw)
@@ -974,12 +1002,14 @@ def build_objects(
         z_edge = at(t, cl[:, 2]) + at(t, crossfall) * sg * h
         return np.column_stack([e, n]), z_edge, np.column_stack([sg * lx, sg * ly])
 
-    def lip_foot(t: np.ndarray, sg: float, side: str, z_edge: np.ndarray, foot: np.ndarray) -> np.ndarray:
-        """The ground at the verge's outer row (WALL_FOOT) as the terrain mesh has it: along a ditch its lip, held
-        DITCH_RISE above the edge (terrain_mesh.ditch_lip), so a wall or boulder there stands on it, not above it."""
-        d, w = at(t, plan.ditch_depth[side]), at(t, plan.ditch_w[side])
-        k = np.where(-d <= DITCH_BELOW, np.clip(w, 0.0, 1.0), 0.0)  # a ditch as the mesh draws one
-        return foot - k * np.maximum(foot - (z_edge + DITCH_RISE), 0.0)
+    def sample(g, en: np.ndarray, z_edge: np.ndarray) -> np.ndarray:
+        z = g.sample(en[:, 0], en[:, 1])
+        return np.where(np.isnan(z), z_edge, z)
+
+    def drop(u: float, sg: float) -> float:
+        """m the ground at a wall's foot is held down at u (a ditch's lip in front of a rockface)."""
+        en, z_edge, _ = point(np.array([u]), sg, WALL_FOOT)
+        return float((sample(dtm, en, z_edge) - sample(ground, en, z_edge))[0])
 
     def ir(en: np.ndarray, z: np.ndarray) -> np.ndarray:
         return np.column_stack([en[:, 0] - ox, z, oy - en[:, 1]])
@@ -995,10 +1025,11 @@ def build_objects(
             rng = np.random.default_rng(_seed(f"rockface {r['side']} {r['from_m']:.0f}"))
             height = plan.rockface[r["side"]]
             run_line = []
-            for i, (t, name, yaw, sc, half_d) in enumerate(_boulders(a, b, rng, lambda u, h=height: at(u, h))):
+            # as high above a held-down lip as above the cut's foot, plus the cut between the two
+            tall = lambda u, h=height, sg=sg: at(u, h) + drop(u, sg)  # noqa: E731
+            for i, (t, name, yaw, sc, half_d) in enumerate(_boulders(a, b, rng, tall)):
                 en, z_edge, away = point(np.array([t]), sg, WALL_FOOT)
-                foot = dtm.sample(en[:, 0], en[:, 1])
-                foot = float(lip_foot(np.array([t]), sg, r["side"], z_edge, np.where(np.isnan(foot), z_edge, foot))[0])
+                foot = float(sample(ground, en, z_edge)[0])
                 c = en[0] + away[0] * half_d  # its front at the foot
                 _, _, _, z0, top, *_ = ROCKS[name]
                 y = foot - ROCK_SINK * (top - z0) * sc - z0 * sc
@@ -1027,16 +1058,8 @@ def build_objects(
             tpl = LINE_TEMPLATE + r["kind"]
             used.add(tpl)
             t = np.linspace(a, b, max(2, int(np.ceil((b - a) / FINE)) + 1))
-            en, z_edge, away = point(t, sg, WALL_FOOT)
-            lip = dtm.sample(en[:, 0], en[:, 1])
-            lip = np.where(np.isnan(lip), z_edge, lip)
-            held = lip_foot(t, sg, r["side"], z_edge, lip)
-            # along a ditch whose lip the mesh holds down (a cut), on the lip: the cut's slope rises beyond it
-            m = np.clip((lip - held) / LINE_LIP_RAMP, 0.0, 1.0)
-            en, z_edge, away = point(t, sg, lp.offset + m * (WALL_FOOT - lp.offset))
-            ground = dtm.sample(en[:, 0], en[:, 1])
-            ground = np.where(np.isnan(ground), z_edge, ground)
-            p = ir(en, (1 - m) * ground + m * held - lp.sink)
+            en, z_edge, away = point(t, sg, lp.offset)
+            p = ir(en, sample(ground, en, z_edge) - lp.sink)
             away3 = np.column_stack([away[:, 0], np.zeros(len(away)), -away[:, 1]])
             for i, (ia, ib) in enumerate(pieces(en, lp.seg)):
                 instances.append(
@@ -1069,17 +1092,17 @@ def build_objects(
                 hh = np.full(len(t), 1.0)
             elif r["kind"] == "wall":
                 en, z_edge, away = point(t, sg, WALL_FOOT)
-                foot = dtm.sample(en[:, 0], en[:, 1])
-                foot = _running_median(np.where(np.isnan(foot), z_edge, foot), WALL_FOOT_SMOOTH)
+                foot = _running_median(sample(dtm, en, z_edge), WALL_FOOT_SMOOTH)
                 z = z_edge + wall_top(foot - z_edge, at(t, plan.wall_height[r["side"]]), FINE)  # the even top
-                foot = lip_foot(t, sg, r["side"], z_edge, foot)  # reaching down to a ditch's lip in front
+                # reaching down to the ground in front, a ditch's lip held down there
+                foot = np.minimum(foot, _running_median(sample(ground, en, z_edge), WALL_FOOT_SMOOTH))
             else:  # parapet: its top following the road, down to the lowest ground under and just behind it
                 en, z_edge, away = point(t, sg, PARAPET_FOOT)
                 z = z_edge + PARAPET_HEIGHT
                 foot = z_edge + SHOULDER_DZ
                 for o in (PARAPET_FOOT + PARAPET_THICK, VERGE):
                     q = point(t, sg, o)[0]
-                    zq = dtm.sample(q[:, 0], q[:, 1])
+                    zq = ground.sample(q[:, 0], q[:, 1])
                     foot = np.minimum(foot, np.where(np.isnan(zq), foot, zq))
                 foot = np.maximum(foot, z - PARAPET_TALL + sink)
             p = ir(en, z)
