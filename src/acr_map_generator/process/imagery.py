@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from ..core import manifest, registry
+from ..core.files import read_line
 from ..core.stage import Stage
 
 FETCH_SLACK = 30.0  # m added to each band here: the route guide (the stage's line) is used, not the LiDAR centreline
@@ -132,7 +133,7 @@ def fetch_imagery(stage: Stage) -> Path:
     route = manifest.layer_path(area, "reach")
     if route is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
-    xy = np.array(json.loads(route.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
+    xy = read_line(route)[:, :2]
     provider = registry.select("imagery", area)
     try:
         return _fetch_from(area, xy, provider)

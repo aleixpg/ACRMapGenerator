@@ -16,6 +16,7 @@ import numpy as np
 from pyproj import Transformer
 
 from ..core import manifest
+from ..core.curve import arc_length
 from ..core.stage import Stage
 
 OFF_ROUTE_PENALTY = 8.0
@@ -161,7 +162,7 @@ def build_route(stage: Stage) -> Path:
     if tm.start and tm.finish:
         from ..core.placement import place_points
 
-        s_xy = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+        s_xy = arc_length(xy)
         a, b = place_points(stage, [(tm.start.lon, tm.start.lat), (tm.finish.lon, tm.finish.lat)], xy, s_xy, "timing")
         timed, what = b - a, "start to finish"
         stats["timed_length_m"] = round(timed, 1)

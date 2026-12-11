@@ -21,6 +21,8 @@ import numpy as np
 from pyproj import Transformer
 
 from ..core import manifest
+from ..core.curve import arc_length
+from ..core.files import read_feature, read_line
 from ..core.raster import Raster, load_terrain, load_tiles
 from ..core.stage import Stage
 from .canopy import covered_along
@@ -109,7 +111,7 @@ def _bridge_profile(s: np.ndarray, z: np.ndarray) -> tuple[np.ndarray, list[dict
 
 
 def _resample(xy: np.ndarray, step: float) -> np.ndarray:
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+    s = arc_length(xy)
     t = np.linspace(0, s[-1], max(2, int(round(s[-1] / step)) + 1))
     return np.column_stack([np.interp(t, s, xy[:, 0]), np.interp(t, s, xy[:, 1])])
 
@@ -355,7 +357,7 @@ def extract_centreline(stage: Stage) -> Path:
     dtm_path = manifest.layer_path(area, "terrain")
     if guide_path is None or dtm_path is None:
         raise FileNotFoundError(f"needs terrain + route; run: build {stage.name}")
-    line = np.array(json.loads(guide_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])
+    line = read_line(guide_path)
     dtm = load_terrain(area)  # base DTM + fine corridor tiles when fetched
 
     base = _resample(line[:, :2], STEP)
@@ -391,7 +393,7 @@ def extract_centreline(stage: Stage) -> Path:
 
     xy = base
     # Road width: both edges measured from the line (the line is not moved)
-    s0 = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+    s0 = arc_length(xy)
     _, pre_structures = _bridge_profile(s0, dtm.sample(xy[:, 0], xy[:, 1]))
     left_m, right_m = _road_edges(dtm, xy, pre_structures, s0)  # each side as the DTM shows it
     img_l = img_r = np.zeros(len(xy), dtype=bool)
@@ -508,7 +510,7 @@ def centreline_inputs(stage) -> dict | None:
     path = manifest.layer_path(stage.area, "centreline")
     if path is None or not path.exists():
         return None
-    feat = json.loads(path.read_text(encoding="utf-8"))["features"][0]
+    feat = read_feature(path)
     props = feat["properties"]
     cl = np.array(feat["geometry"]["coordinates"], dtype=float)
     n = len(cl)
@@ -516,6 +518,6 @@ def centreline_inputs(stage) -> dict | None:
         "cl": cl,
         "hw": stage_edges(stage, feat),
         "cf": np.array(props.get("crossfall", np.zeros(n)), dtype=float),
-        "s": np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))],
+        "s": arc_length(cl),
         "structures": props.get("structures", []),
     }

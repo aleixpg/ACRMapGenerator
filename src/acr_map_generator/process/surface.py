@@ -32,6 +32,8 @@ from rasterio.transform import from_origin
 from scipy import ndimage
 
 from ..core import manifest
+from ..core.curve import arc_length
+from ..core.files import read_line
 from ..core.stage import Stage
 
 SEED_M = 1.0  # m either side of a line: surely road
@@ -53,8 +55,8 @@ def _lines(stage: Stage) -> tuple[list[np.ndarray], list[np.ndarray], list[tuple
     guide = manifest.layer_path(area, "route")
     if guide is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
-    main = np.array(json.loads(guide.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(main, axis=0).T))]
+    main = read_line(guide)[:, :2]
+    s = arc_length(main)
     surf = stage.surface_at(s, main, s)
     labelled: list[tuple[np.ndarray, str]] = []
     a = 0

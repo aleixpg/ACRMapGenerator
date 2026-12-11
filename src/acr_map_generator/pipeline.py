@@ -423,7 +423,7 @@ STEPS: list[Step] = [
         _surface_params,
         _surface,
         _surface_out,
-        code=("process/surface.py",),
+        code=("process/surface.py", "core/curve.py"),
         doc="road surface as an area, grown from the line and the side roads over the point cloud (first cut)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
     ),

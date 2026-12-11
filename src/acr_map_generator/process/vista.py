@@ -7,12 +7,12 @@ mesh samples the base DTM where it exists and this layer beyond it.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import numpy as np
 
 from ..core import manifest, registry
+from ..core.files import read_line
 from ..core.stage import Stage
 
 MARGIN = 5000.0  # m around the centreline bbox
@@ -24,7 +24,7 @@ def fetch_vista(stage: Stage, margin: float = MARGIN, res: float = RES) -> Path:
     cl_path = manifest.layer_path(area, "reach")  # the OSM route guide is close enough for a 5 km margin
     if cl_path is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
-    cl = np.array(json.loads(cl_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
+    cl = read_line(cl_path)[:, :2]
     provider = registry.select("terrain", area)
     if not hasattr(provider, "fetch_bbox"):
         raise NotImplementedError(f"terrain provider {provider.info.id!r} cannot fetch a bbox")

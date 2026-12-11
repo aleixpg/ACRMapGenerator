@@ -25,6 +25,8 @@ from pyproj import Transformer
 from scipy.spatial import cKDTree
 
 from ..core import manifest
+from ..core.curve import arc_length
+from ..core.files import read_feature
 from ..core.placement import TimingPlan, place_timing
 from ..core.raster import load_terrain
 from ..core.stage import Stage, ir_dir
@@ -142,7 +144,7 @@ def export_stage_ir(
     cl_path = manifest.layer_path(area, "centreline")
     if cl_path is None:
         raise FileNotFoundError(f"needs a centreline; run: build {stage.name}")
-    feat = json.loads(cl_path.read_text(encoding="utf-8"))["features"][0]
+    feat = read_feature(cl_path)
     props = feat["properties"]
     cl = np.array(feat["geometry"]["coordinates"])  # projected E, N, Z (road deck height)
     n = len(cl)
@@ -152,7 +154,7 @@ def export_stage_ir(
     hw = (hl + hr) / 2  # the road's width / 2, for the start's checks
     cf = np.array(props.get("crossfall", np.zeros(n)))
     zcorr = np.array(props.get("z_correction_m", np.zeros(n)))
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+    s = arc_length(cl)
 
     full = from_m is None and to_m is None
     # [timing] applies to the whole stage; sections (from_m / to_m, fit_host) use the defaults
@@ -710,12 +712,12 @@ def longest_fitting_section(
     stage: Stage, box: tuple[float, float] = HOST_FIT, step: float = 50.0
 ) -> tuple[float, float]:
     """Longest start..finish (m) whose gates incl. run-up/run-out fit box (w, h) at some rotation."""
-    feat = json.loads(manifest.layer_path(stage.area, "centreline").read_text(encoding="utf-8"))["features"][0]
+    feat = read_feature(manifest.layer_path(stage.area, "centreline"))
     cl = np.array(feat["geometry"]["coordinates"])[:, :2]
     from ..process.centreline import stage_edges
 
     pad = float(np.max(np.maximum(*stage_edges(stage, feat))))
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl, axis=0).T))]
+    s = arc_length(cl)
     W, H = box[0] - 2 * pad, box[1] - 2 * pad
     rots = [np.array([[np.cos(r), -np.sin(r)], [np.sin(r), np.cos(r)]]) for r in np.radians(np.arange(180))]
 

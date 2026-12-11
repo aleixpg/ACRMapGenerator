@@ -25,6 +25,11 @@ STEP = 1.0  # m between the points of the curve
 ANCHOR = 10.0  # m: a segment longer than 2.5 times this is held straight but for this much at each end
 
 
+def arc_length(xy) -> np.ndarray:
+    """Distance (m) along a line from its first vertex to each vertex, in plan (only x, y are read)."""
+    return np.r_[0, np.cumsum(np.hypot(*np.diff(np.asarray(xy)[:, :2], axis=0).T))]
+
+
 def _dedupe(xy: np.ndarray) -> np.ndarray:
     return xy[np.r_[True, np.hypot(*np.diff(xy, axis=0).T) > MIN_SEG]]
 

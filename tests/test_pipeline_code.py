@@ -22,7 +22,7 @@ UNTRACKED = {
     "core/stage.py": "the stage file's model (its values are in the steps' parameters)",
     "core/area.py": "the stage's area and folders",
     "core/paths.py": "folders",
-    "core/files.py": "file writing",
+    "core/files.py": "reading and writing files",
     "core/manifest.py": "the record of what was made",
     "core/fetched.py": "download cache",
     "core/route_store.py": "the route file",

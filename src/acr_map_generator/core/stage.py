@@ -42,6 +42,8 @@ from pyproj import Transformer
 from ..native_terrain_texturing import NativeGroundConfig
 from . import paths
 from .area import Area
+from .curve import arc_length
+from .files import read_line
 from .surfaces import (  # noqa: F401  ROAD_AUTO: re-exported (the app reads it from here)
     CATEGORIES,
     LOOK_SURFACES,
@@ -1567,13 +1569,12 @@ REACH_FILE = ("reach", "reach.geojson")  # in the build folder: that line (the r
 def fetch_line(build: Path, xy: list[tuple[float, float]]) -> list[tuple[float, float]]:
     """The line to fetch around (working CRS): the one fetched around before (build/reach/reach.geojson) while the
     line `xy` stays within REACH_M of it, else `xy`."""
-    import json
 
     import numpy as np
 
     f = build.joinpath(*REACH_FILE)
     try:
-        old = np.array(json.loads(f.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
+        old = read_line(f)[:, :2]
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         return list(xy)
     if len(old) < 2 or _off(np.asarray(xy, dtype=float), old) > REACH_M:
@@ -1588,7 +1589,7 @@ def _off(line, ref) -> float:
     from scipy.spatial import cKDTree
 
     def dense(a, step):
-        s = np.r_[0, np.cumsum(np.hypot(*np.diff(a, axis=0).T))]
+        s = arc_length(a)
         t = np.union1d(s, np.arange(0, s[-1], step))
         return np.column_stack([np.interp(t, s, a[:, 0]), np.interp(t, s, a[:, 1])])
 
