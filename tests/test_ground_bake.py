@@ -81,6 +81,7 @@ def test_ground_texture_scales_only_the_part_of_a_big_tile(tmp_path, monkeypatch
     from PIL import Image
 
     from acr_map_generator import builds
+    from acr_map_generator.core import manifest
 
     tile = np.zeros((2048, 2048, 3), np.uint8)
     tile[:1024, :, 0] = 200  # the north half red, the south half black
@@ -96,8 +97,8 @@ def test_ground_texture_scales_only_the_part_of_a_big_tile(tmp_path, monkeypatch
         current = staticmethod(lambda *a: False)
         made = save = staticmethod(lambda *a: None)
 
-    monkeypatch.setattr(builds.manifest, "layer_path", lambda area, kind: index)
-    monkeypatch.setattr(builds, "_Viewer", Viewer)
+    monkeypatch.setattr(manifest, "layer_path", lambda area, kind: index)
+    monkeypatch.setattr(builds.view_cache, "Viewer", Viewer)
     sizes = []  # what the tiles are scaled to: never past the texture (checked before anything that big is made)
     resize = Image.Image.resize
 

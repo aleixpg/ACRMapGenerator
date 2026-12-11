@@ -4,7 +4,7 @@ import time
 
 import numpy as np
 
-from acr_map_generator import builds
+from acr_map_generator import builds, pipeline
 from acr_map_generator.export.stage_ir import start_check
 
 
@@ -28,7 +28,7 @@ def fake_build(steps, *, fail=None, delay=0.0, prints=()):
 
 
 def test_job_builds_every_stage_and_captures_progress(monkeypatch):
-    monkeypatch.setattr(builds.pipeline, "build", fake_build(["terrain", "centreline"], prints=["  tile 3/8"]))
+    monkeypatch.setattr(pipeline, "build", fake_build(["terrain", "centreline"], prints=["  tile 3/8"]))
     prepared, lines = [], []
     job = builds.BuildJob(["a", "b"], prepare=prepared.append, log=lines.append).start()
     job.wait(5)
@@ -58,7 +58,7 @@ def test_a_failed_stage_does_not_stop_the_next(monkeypatch):
             stage_id, force=force, on_event=on_event
         )
 
-    monkeypatch.setattr(builds.pipeline, "build", build)
+    monkeypatch.setattr(pipeline, "build", build)
     job = builds.BuildJob(["a", "b"]).start()
     job.wait(5)
     snap = job.snapshot()
@@ -69,7 +69,7 @@ def test_a_failed_stage_does_not_stop_the_next(monkeypatch):
 
 
 def test_cancel_stops_before_the_next_step(monkeypatch):
-    monkeypatch.setattr(builds.pipeline, "build", fake_build(["terrain", "roads", "route"], delay=0.3))
+    monkeypatch.setattr(pipeline, "build", fake_build(["terrain", "roads", "route"], delay=0.3))
     job = builds.BuildJob(["a", "b"]).start()
     time.sleep(0.1)
     job.cancel()
@@ -81,7 +81,7 @@ def test_cancel_stops_before_the_next_step(monkeypatch):
 
 
 def test_prints_of_other_threads_are_left_alone(monkeypatch, capsys):
-    monkeypatch.setattr(builds.pipeline, "build", fake_build(["terrain"], delay=0.2, prints=["inside"]))
+    monkeypatch.setattr(pipeline, "build", fake_build(["terrain"], delay=0.2, prints=["inside"]))
     lines = []
     job = builds.BuildJob(["a"], log=lines.append).start()
     print("outside")
