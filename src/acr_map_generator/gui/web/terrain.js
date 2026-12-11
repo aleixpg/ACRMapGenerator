@@ -4,10 +4,12 @@
 //   then each stretch's surface is picked in the list and each change dragged along the road, added or removed on the
 //   map. They are route edits (set_marks): Save keeps them, Build writes them into the stage file.
 // - Road look: one per surface stretch, picked with its surface (a word on its placemark: "GravelHard wales").
-// - Beside the road: Auto-place puts them by the rules on the LiDAR terrain (export/roadside.py) and writes where they
-//   go ([roadside] runs); on the map they are then moved (drag an end along the road), added (a kind's Add, then two
-//   clicks along the road, on its side) or removed (right-click). The build uses them as they are. A ditch clicked
-//   (list or map) shows its depth (by the terrain, or its own) and lining (concrete or gravel).
+// - Beside the road: a row per kind. Place by terrain puts that kind by the rules on the LiDAR terrain
+//   (export/roadside.py), keeping clear of the other kinds on the map, and writes where they go ([roadside] runs);
+//   on the map they are then moved (drag an end along the road), added (the map's Roadside tool of the kind, then two
+//   clicks along the road, on its side) or removed (right-click; Clear: the whole kind). What is on the map is what the build makes.
+//   An older stage file with kinds turned on and none placed is built by the rules: the panel says so and offers to
+//   place them. A ditch clicked (list or map) shows its depth (by the terrain, or its own) and lining.
 // - Trees and buildings (LiDAR): [scenery], found in the stage's classified point cloud and placed by the build;
 //   turned on only where the data can place them (scenery().support); what the last build placed shows on the map
 //   when asked (scenery_view).
@@ -25,6 +27,8 @@ const ROADSIDE = {
   parapet: { name: "Parapet", plural: "Parapets", color: "#ffe0b2", casing: "#e65100", key: "parapets" },
   rockface: { name: "Rockface", plural: "Rockfaces", color: "#8d6e63", casing: "#212121", key: "rockfaces" },
 };
+// the panel's rows: the ground's kinds, then what stands beside the road
+const ROADSIDE_ORDER = ["ditch", "wall", "rockface", "guardrail", "parapet"];
 // a ditch's lining: its colour on the map (the ditch's blue casing kept)
 const DITCH_FINISH = { concrete: { name: "Concrete", color: "#b0bec5" }, gravel: { name: "Gravel", color: "#a1887f" } };
 
@@ -231,19 +235,24 @@ terrain.render = function (fit = false) {
   const look = terrain.look;
   $("terrain-controls").hidden = false;
   terrain.renderSurfaces();
-  for (const b of document.querySelectorAll("#terrain-kinds input, #terrain-paint input")) b.checked = !!look[b.dataset.kind];
+  for (const b of document.querySelectorAll("#terrain-paint input")) b.checked = !!look[b.dataset.kind];
   terrain.renderAdvanced(look);
   const built = v && v.built;
   const meta = [];
   if (look.error) meta.push(el("div", { className: "warning small", textContent: `The stage file does not read: ${look.error}` }));
-  else if (!look.file) meta.push(el("div", { className: "muted", textContent: "No stage file yet: the road and the kinds are kept until Fetch writes it; then Auto-place places them." }));
+  else if (!look.file) meta.push(el("div", { className: "muted", textContent: "No stage file yet: the road is kept until Fetch writes it; then Place by terrain places what goes beside it." }));
   else if (!built) meta.push(el("div", { className: "muted", textContent: "Fetch the stage first (Route): they go along its centre line measured on the LiDAR terrain." }));
-  else if (v.runs === null) meta.push(el("div", { className: "muted", textContent: "Not placed yet: Auto-place puts them by the rules here, to see and change them. Without it the build places them by the same rules." }));
+  else if (v.runs === null && terrain.byRules().length) {
+    // an older stage file: kinds turned on, none placed: the build places them by the rules, not shown on the map
+    const now = el("button", { textContent: "Place them now", title: "Put them on the map as the build would place them, to see and change them" });
+    now.onclick = () => terrain.generate(terrain.byRules());
+    const names = terrain.byRules().map((k) => ROADSIDE[k].plural.toLowerCase()).join(", ");
+    meta.push(el("div", { className: "warning small" }, `Not on the map: the build places ${names} by the rules. `, now));
+  }
   $("terrain-meta").replaceChildren(...meta);
-  // the rules place only the kinds ticked: none ticked, nothing to place
-  $("terrain-generate").disabled = !built || ![...document.querySelectorAll("#terrain-kinds input")].some((b) => b.checked);
+  $("terrain-generate").disabled = !built;
+  terrain.renderRows();
   terrain.addButtons().forEach((b) => b.classList.toggle("disabled", !built || terrain.show === "3d"));
-  $("terrain-rules").hidden = !(v && v.runs);
   terrain.renderList();
   terrain.renderDitch();
   terrain.renderScenery();
@@ -578,6 +587,58 @@ for (const b of terrain.addButtons()) {
   b.append(card);
 }
 
+// the same picture beside a row's icon in the panel, on the mouse over: fixed, as the panel clips what leaves it
+terrain.rowCard = el("div", { className: "tool-card roadside-card", hidden: true });
+document.body.append(terrain.rowCard);
+terrain.showRowCard = function (kind, at) {
+  const [text, art] = ROADSIDE_PICTURE[kind];
+  const card = terrain.rowCard;
+  card.innerHTML = `<b>${ROADSIDE[kind].plural}</b><svg viewBox="0 0 160 90">${art}</svg><span>${text}.</span>`;
+  card.hidden = false;
+  const r = at.getBoundingClientRect();
+  card.style.left = `${r.right + 10}px`;
+  card.style.top = `${Math.max(6, Math.min(r.top - 6, innerHeight - card.offsetHeight - 6))}px`;
+};
+
+// the kinds an older stage file has the build place by the rules (turned on, none placed)
+terrain.byRules = () => {
+  const v = terrain.view;
+  const look = terrain.look || {};
+  return v && v.runs === null ? ROADSIDE_ORDER.filter((k) => look[ROADSIDE[k].key]) : [];
+};
+
+// one row per kind: its icon (its picture on the mouse over), how many are on the map and how long, Place by terrain, Clear (adding one by hand:
+// the map's Roadside tools)
+terrain.renderRows = function () {
+  const box = $("roadside-rows");
+  terrain.rowCard.hidden = true;
+  const v = terrain.view;
+  const built = v && v.built;
+  const runs = v && v.runs ? v.runs.filter((r) => r.from_m !== null) : [];
+  box.replaceChildren(
+    ...ROADSIDE_ORDER.map((kind) => {
+      const d = ROADSIDE[kind];
+      const mine = runs.filter((r) => r.kind === kind);
+      const m = mine.reduce((a, r) => a + (r.to_m - r.from_m), 0);
+      const pic = el("span", { className: "roadside-icon" });
+      pic.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[kind]}</svg>`;
+      pic.onmouseenter = () => terrain.showRowCard(kind, pic);
+      pic.onmouseleave = () => (terrain.rowCard.hidden = true);
+      const place = el("button", { textContent: "Place by terrain", disabled: !built, title: `${d.plural} placed by the rules on the LiDAR terrain, replacing the ones on the map (the other kinds stay, and the new ones keep clear of them)` });
+      place.onclick = () => terrain.generate([kind]);
+      const clear = el("button", { textContent: "Clear", title: `Every ${d.name.toLowerCase()} off the map, and so out of the build`, hidden: !mine.length });
+      clear.onclick = () => terrain.clear(kind);
+      return el(
+        "div",
+        { className: "roadside-row" },
+        pic,
+        el("span", { className: "roadside-name" }, el("b", { textContent: d.plural }), el("span", { className: "muted small", textContent: mine.length ? `${mine.length} · ${Math.round(m)} m` : "none" })),
+        el("span", { className: "roadside-acts" }, place, clear)
+      );
+    })
+  );
+};
+
 // the runs listed by kind: count and length; a click shows the run, × removes it
 terrain.renderList = function () {
   const list = $("terrain-list");
@@ -586,20 +647,6 @@ terrain.renderList = function () {
   if (!v || !v.runs) return;
   const runs = v.runs.filter((r) => r.from_m !== null);
   $("terrain-list-sum").textContent = `· ${runs.length}`;
-  const tot = {};
-  for (const r of runs) {
-    const t = (tot[r.kind] = tot[r.kind] || { n: 0, m: 0 });
-    t.n += 1;
-    t.m += r.to_m - r.from_m;
-  }
-  $("terrain-meta").replaceChildren(
-    el("div", {
-      className: "muted",
-      textContent: Object.keys(ROADSIDE)
-        .map((k) => `${ROADSIDE[k].plural}: ${tot[k] ? `${tot[k].n} · ${Math.round(tot[k].m)} m` : "none"}`)
-        .join(" · "),
-    })
-  );
   for (const r of [...runs].sort((a, b) => a.from_m - b.from_m)) {
     const kind = ROADSIDE[r.kind];
     const del = el("button", { className: "icon", textContent: "×", title: "Remove it" });
@@ -730,7 +777,7 @@ terrain.draw = function () {
     if (r.from_m === null || r.off_road) continue;
     const kind = ROADSIDE[r.kind];
     const pts = terrain.offsetLine(r.kind, r.side, r.from_m, r.to_m);
-    const style = { opacity: 1 }; // every run placed is built (the ticks choose what Auto-place places)
+    const style = { opacity: 1 }; // every run on the map is built
     if (terrain.hl === r.i) L.polyline(pts, { color: "#ffd400", weight: 16, opacity: 0.6, interactive: false }).addTo(terrain.layer); // picked
     L.polyline(pts, { color: kind.casing, weight: 7, ...style, interactive: false }).addTo(terrain.layer);
     const picked = terrain.picked === r.i;
@@ -830,29 +877,38 @@ terrain.undoLast = async function () {
   }
 };
 
-terrain.generate = async function () {
+// Place by terrain: the kinds given by the rules, replacing theirs on the map; the others stay. In an older stage
+// file whose build places kinds by the rules (none on the map), those come onto the map too: left out, the build
+// would drop them once anything is placed.
+terrain.generate = async function (kinds = ROADSIDE_ORDER) {
   const o = state.stage;
   const v = terrain.view;
-  if (v && v.runs && v.runs.length && !confirm(`Replace the ${v.runs.length} placed here (with your changes) by what the rules place now? Ctrl+Z brings them back.`)) return;
+  kinds = [...new Set([...kinds, ...terrain.byRules()])];
+  const mine = v && v.runs ? v.runs.filter((r) => kinds.includes(r.kind)) : [];
+  const names = kinds.map((k) => ROADSIDE[k].plural.toLowerCase()).join(", ");
+  if (mine.length && !confirm(`Replace the ${mine.length} ${names} on the map (with your changes) by what the rules place now? Ctrl+Z brings them back.`)) return;
   const before = v && v.runs ? terrain.runs() : null;
   try {
-    const nv = await api("roadside_generate", o.label);
+    const nv = await api("roadside_generate", o.label, kinds);
     terrain.markUnsaved(o);
     (terrain.undo[o.label] = terrain.undo[o.label] || []).push({ runs: before });
     if (state.stage !== o) return;
     terrain.view = nv;
     terrain.picked = null;
     terrain.render();
-    setStatus(`${shown(o)}: ${nv.runs.length} placed by the rules · Save (Ctrl+S) keeps them`);
+    const n = nv.runs.filter((r) => kinds.includes(r.kind)).length;
+    setStatus(`${shown(o)}: ${names}: ${n} placed by the rules · Save (Ctrl+S) keeps them`);
   } catch (e) {
     reportError(e.message);
   }
 };
 
-// back to the rules: the placed runs dropped, the build places them itself
-terrain.useRules = function () {
-  if (!confirm("Drop the placed ones (and your changes)? The build then places them by the rules. Ctrl+Z brings them back.")) return;
-  terrain.save(null, "back to the rules");
+// Clear: every run of a kind off the map, and so out of the build
+terrain.clear = function (kind) {
+  const n = terrain.view.runs.filter((r) => r.kind === kind).length;
+  if (!confirm(`Remove the ${n} ${ROADSIDE[kind].plural.toLowerCase()} from the map? They are not built then. Ctrl+Z brings them back.`)) return;
+  terrain.picked = terrain.hl = null; // the indices move
+  terrain.change((runs) => runs.splice(0, runs.length, ...runs.filter((r) => r.kind !== kind)), `${ROADSIDE[kind].plural} cleared`);
 };
 
 // adding: the kind's button, then two clicks along the road (the first one's side of the road is the run's side)
@@ -935,7 +991,7 @@ async function terrainSendLook(change) {
 }
 $("terrain-surf-detect").onclick = () => terrain.detect();
 $("terrain-surf-add").onclick = () => terrain.startCut();
-for (const b of document.querySelectorAll("#terrain-kinds input, #terrain-paint input")) b.onchange = () => terrainSetLook({ [b.dataset.kind]: b.checked });
+for (const b of document.querySelectorAll("#terrain-paint input")) b.onchange = () => terrainSetLook({ [b.dataset.kind]: b.checked });
 
 // --- advanced settings: [roadside] and [road_lines] keys beyond the kinds (core.stage.ADVANCED), each into the stage
 // file at once (set_look advanced: {table: {key: value}}; Defaults: every one null, taken out of the file) ---
@@ -965,8 +1021,7 @@ $("terrain-advanced-defaults").onclick = () => {
   for (const i of ADVANCED_INPUTS()) (change[i.dataset.table] ||= {})[i.dataset.key] = null;
   terrainSetLook({ advanced: change });
 };
-$("terrain-generate").onclick = () => terrain.generate();
-$("terrain-rules").onclick = () => terrain.useRules();
+$("terrain-generate").onclick = () => terrain.generate(ROADSIDE_ORDER);
 
 // --- a ditch's depth and lining (the run clicked) ---
 terrain.finishOf = (r) => r.finish || (terrain.view && terrain.view.ditch ? terrain.view.ditch.finish : "concrete");

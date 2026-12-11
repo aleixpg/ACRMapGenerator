@@ -124,10 +124,12 @@ async function renderRoadside(o) {
   const kind = (d) => Object.keys(ROADSIDE).find((k) => ROADSIDE[k] === d);
   const names = on.map((d, i) => (i ? d.plural.toLowerCase() : d.plural));
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+  // what is on the map is built; an older stage file with kinds turned on and none placed: the rules at build
+  const placed = r.placed ? Object.values(ROADSIDE).filter((d) => r.placed[kind(d)]) : [];
   let text;
-  if (!on.length) text = "Nothing: no guardrails, parapets, ditches, walls or rockfaces.";
-  else if (!r.placed) text = `${list}: placed by the rules when it builds.`;
-  else text = `${on.map((d) => `${d.plural}: ${r.placed[kind(d)]}`).join(" · ")}, as placed in Terrain.`;
+  if (r.placed) text = placed.length ? `${placed.map((d) => `${d.plural}: ${r.placed[kind(d)]}`).join(" · ")}, as placed in Terrain.` : "Nothing on the map: no guardrails, parapets, ditches, walls or rockfaces.";
+  else if (!on.length) text = "Nothing: no guardrails, parapets, ditches, walls or rockfaces.";
+  else text = `${list}: placed by the rules when it builds (not on the map: Terrain can place them).`;
   // the road's look per surface kind the stage has (each stretch drawn with its kind's)
   const kinds = r.surfaces.length ? r.surfaces : Object.keys(r.road_look || {});
   const lookOf = (k) => (r.road_look && r.road_look[k] ? (res.road_looks[r.road_look[k]] || {})[k] : null);

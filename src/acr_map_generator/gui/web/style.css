@@ -194,6 +194,20 @@ body.resizing { cursor: col-resize; user-select: none; }
   box-shadow: 0 2px 10px rgba(0,0,0,.4); font: 12px/1.4 Inter, system-ui, sans-serif; text-align: left; cursor: default; }
 .map-tools a:hover .tool-card { display: block; }
 .map-tools a .tool-card svg { display: block; width: 100%; height: auto; margin: 6px 0; border-radius: 4px; background: #9ec5e8; }
+/* Terrain's roadside rows: a kind's picture, how much is on the map, Place by terrain / Clear */
+.roadside-rows { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+.roadside-row { display: flex; align-items: center; gap: 8px; }
+.roadside-icon { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid var(--line);
+  border-radius: 4px; cursor: help; }
+.roadside-icon svg { width: 18px; height: 18px; }
+.roadside-card { position: fixed; width: 210px; z-index: 2000; pointer-events: none; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; box-shadow: 0 2px 10px rgba(0,0,0,.4);
+  font: 12px/1.4 Inter, system-ui, sans-serif; }
+.roadside-card[hidden] { display: none; }
+.roadside-card svg { display: block; width: 100%; height: auto; margin: 6px 0; border-radius: 4px; background: #9ec5e8; }
+.roadside-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; font-size: 13px; }
+.roadside-acts { display: flex; gap: 4px; flex: none; }
+.roadside-acts button { padding: 2px 6px; font-size: 12px; }
 .tool-card .g { fill: #7a8f5a; } .tool-card .r { fill: #4a4d52; } .tool-card .k { fill: none; stroke: #2b2b2b; stroke-width: 1.5; }
 .tool-card .m { fill: #c9d1d6; stroke: #555; } .tool-card .w { fill: #b0bec5; } .tool-card .s { fill: #b9a58c; }
 .tool-card .sea { fill: #2d6fa3; } .tool-card .rock { fill: #8a8178; } .tool-card .b { fill: #9b948c; stroke: #5d5750; }

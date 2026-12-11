@@ -76,10 +76,10 @@ stages in France, see [examples/](examples/README.md)):
 2. **Terrain.** Per stage, the road's surfaces along the route (Detect suggests the stretches from OSM's tags; then
    each stretch's surface is picked and each change dragged along the road, added or removed: the route's surface
    placemarks, as in Route), the road's look in the game per surface kind (the asphalts, gravels and snow of the
-   game's own stages) and the guardrails, ditches and retaining walls beside the road:
-   Auto-place puts the kinds ticked by rules on the LiDAR terrain (after Fetch), then on the map an end is dragged
-   along the road to move one, the map's Roadside tools add one by hand (two clicks, on its side of the road),
-   right-click removes one, Ctrl+Z undoes. Save keeps them, with the rest of the project; Build uses every one placed. Under them: the map, the LiDAR terrain shaded
+   game's own stages) and the ditches, walls, rockfaces, guardrails and parapets beside the road, a row each:
+   Place by terrain puts that kind by rules on the LiDAR terrain (after Fetch), the map's Roadside tools add one by hand (two clicks, on its
+   side of the road), Clear takes the kind off; on the map an end is dragged along the road to move one, right-click
+   removes one, Ctrl+Z undoes. What is on the map is what is built. Save keeps them, with the rest of the project. Under them: the map, the LiDAR terrain shaded
    (where the cuts, banks and drops are), the canopy, the point cloud or the last build (Stage IR, surface, 3D), with
    the stage's side roads (edited in Route).
 3. **Pacenotes.** The co-driver's calls computed from the centre line (once fetched), on the map and a height

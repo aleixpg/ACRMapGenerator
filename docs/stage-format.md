@@ -361,11 +361,13 @@ Advanced settings set `ditch_concrete_hard`, `guardrail_bend_radius_m`, `guardra
 a stage file is written with it. The Terrain step's changes wait for Save in `<stage>.terrain.~draft.toml` beside the
 stage file (the build does not read it); Save puts its `[roadside]`, `[road_lines]`, `[scenery]` and `[native_ground]`
 into the stage file.
-There, Auto-place places them by the rules once (the kinds ticked) and writes where they go as `runs`; on the map
-they are then moved (an end dragged along the road), added or removed, each change kept until Save. With `runs` the
-build puts them exactly there, every kind (the ticks choose what Auto-place places: it replaces those kinds' runs and
-keeps the others'; `runs = []`: none); without it the build
-places them by the rules itself. A run whose end is now more than 30 m from the road (the line moved a lot) is left
+There, each kind's Place by terrain places that kind by the rules (keeping clear of the other kinds as placed: a ditch
+leaves a guardrail's shoulder alone, a parapet a guardrail's place) and writes where they go as `runs`, replacing that
+kind's runs and keeping the others'; on the map they are then moved (an end dragged along the road), added (the map's Roadside tools) or
+removed (right-click; Clear: a whole kind), each change kept until Save. With `runs` the build puts them exactly
+there, every kind, whatever is turned on (`runs = []`: none): what is on the map is what is built. Without `runs` the
+build places the kinds turned on by the rules itself (a stage file written by hand, or by an older app); the app shows
+such a stage as not on the map and offers to place them. A run whose end is now more than 30 m from the road (the line moved a lot) is left
 out with a warning. A ditch clicked on the map or in the list shows its depth (by the terrain, or its own) and its
 lining (concrete or gravel, or the stage's), kept in its run.
 
