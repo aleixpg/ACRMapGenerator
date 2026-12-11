@@ -551,6 +551,16 @@ def test_above_the_sea_a_parapet():
     high[:, 2] = 150.0
     inland = rs.plan_roadside(Coast(150.0), high, hw, cf, RoadsideConfig(enabled=True))
     assert inland.guardrail["right"].mean() > 0.95 and not inland.parapet["right"].any()
+    # Place by terrain one kind of the pair: a guardrail as placed keeps its place from the parapets, and the
+    # guardrails by the rules leave the parapets as placed alone and fill the rest above the sea
+    guard = [{"kind": "guardrail", "side": "right", "from_m": 0.0, "to_m": 100.0}]
+    par = rs.plan_roadside(Coast(20.0), cl, hw, cf, RoadsideConfig(enabled=True), runs=guard, rule_kinds={"parapet"})
+    on = par.guardrail["right"]
+    assert on[par.s <= 100].all() and not par.parapet["right"][on].any() and par.parapet["right"][par.s > 130].all()
+    para = [{"kind": "parapet", "side": "right", "from_m": 0.0, "to_m": 100.0}]
+    cfg = RoadsideConfig(enabled=True, parapets=False)  # as Place by terrain asks for guardrails alone
+    gr = rs.plan_roadside(Coast(20.0), cl, hw, cf, cfg, runs=para, rule_kinds={"guardrail"})
+    assert not gr.guardrail["right"][gr.parapet["right"]].any() and gr.guardrail["right"][gr.s > 130].all()
 
     obj, meshes, _ = rs.build_objects(plan, Coast(20.0), cl, hw, cf, (OX, OY), 0.0, 400.0)
     assert set(obj["templates"]) == {rs.PARAPET_TEMPLATE} == set(meshes)

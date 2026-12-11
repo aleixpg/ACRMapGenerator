@@ -416,8 +416,10 @@ def plan_roadside(
         par = np.zeros(n, dtype=bool)
         if placed("parapet"):
             par = given("parapet", side)
-        elif cfg.parapets:
+        elif cfg.parapets:  # (a guardrail as placed keeps its place: one or the other)
             par = _extend(sea, int(round(GUARD_END_EXTEND / STEP)), ex) & ~ex & ~bridge
+            if placed("guardrail"):
+                par = clean(par & ~given("guardrail", side), STEP, *CLEAN["parapet"])
         parapet[side] = par
 
         g = np.zeros(n, dtype=bool)
