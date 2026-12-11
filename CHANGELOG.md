@@ -114,6 +114,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A long stage's Stage IR no longer fails on the distant terrain's triangle cap (Perafort SS7, 34.8 km: 602,893 of
+  600,000). Under the drawn corridor, where the builder leaves the distant terrain out, its grid is the coarsest
+  (64 m): 516,471 triangles, the part seen unchanged. A stage longer still takes a coarser grid step by step, the
+  fine band first, and says which.
 - The road's edges work again in 1 · Route: since the left-normals change above, selecting a stage said an error
   and W (editing the road's edges) did not open, as the edges asked for a function that had gone. A test now checks
   every import inside the package's functions.
