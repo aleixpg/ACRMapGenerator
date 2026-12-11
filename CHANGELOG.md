@@ -134,6 +134,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The fine terrain corridor and the canopy reuse a tile fetched before only when it is at the cell size and size
+  asked for; a tile from before a change of either, or one cut short by a stopped fetch, is fetched again. They
+  were taken by their file name alone. The tiles already fetched all pass (437 corridor and 235 canopy tiles
+  checked here), so nothing is fetched again after updating.
 - Point cloud: the road's intensity now takes the ground points of class 8 too (LAS 1.2's model key points, as the
   ICGC's Catalan point clouds class part of the ground), as the scenery already did; it took class 2 only. Both
   read one list (`core.laz.GROUND_CLASSES`). Only Catalan stages change: IGN's and Estonia's point clouds have no
