@@ -10,8 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **3D: what stands beside the road** (#125): guardrails, parapets, retaining walls, rockfaces, fences and crowd
-  barriers where the Stage IR places them, as its preview shapes: the fences and barriers in bars (a post and wire
-  netting, log rails, a tube frame), each in its colour; the game draws its own meshes. A box beside the view
+  barriers where the Stage IR places them, as its preview shapes: the fences and barriers in simple round bars (a
+  post and wire netting, two rough logs, a tube frame with rounded corners on splayed feet), each in its colour; the game draws its own meshes. A box beside the view
   (roadside) shows or hides them.
 - **3D: trees and buildings** as simple shapes at their measured size: a conifer a cone, a broadleaf a round crown,
   each on a trunk; a building a box as the Stage IR places it (cut back from the road where it came too close, a

@@ -787,6 +787,6 @@ def test_the_3d_view_gets_what_stands_beside_the_road():
     )
     for k in ("wire_fence", "wooden_fence", "crowd_barrier"):
         (pos, _n, _t), mat = rs.line_prop_mesh(k, rs.LINE_PROPS[k].seg)
-        assert mat != "guardrail_metal" and pos[:, 0].min() >= -0.1 and pos[:, 0].max() <= rs.LINE_PROPS[k].seg + 0.01
+        assert mat != "guardrail_metal" and pos[:, 0].min() >= -0.1 and pos[:, 0].max() <= rs.LINE_PROPS[k].seg + 0.2
     assert meshes["acrmg_line_wire_fence"][3] == "fence_wire"
     assert ir_roadside({"objects": None}) is None

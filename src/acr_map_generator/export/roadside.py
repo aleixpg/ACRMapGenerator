@@ -631,31 +631,81 @@ def guardrail_mesh(length: float = GUARD_SEG) -> tuple[np.ndarray, np.ndarray, n
     return _merge(*parts)
 
 
+def _tube(a, b, r: float, sides: int = 8, r1: float | None = None, caps: bool = True):
+    """A round bar from a to b (radius r at a, r1 at b), smooth normals; its ends closed unless caps is off."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    r1 = r if r1 is None else r1
+    d = b - a
+    d /= np.linalg.norm(d)
+    u = np.cross(d, [0.0, 1.0, 0.0] if abs(d[1]) < 0.9 else [1.0, 0.0, 0.0])
+    u /= np.linalg.norm(u)
+    v = np.cross(d, u)
+    ang = np.linspace(0, 2 * np.pi, sides, endpoint=False)
+    ring = np.cos(ang)[:, None] * u + np.sin(ang)[:, None] * v  # (sides, 3) outward
+    pos = np.vstack([a + r * ring, b + r1 * ring])
+    nrm = np.vstack([ring, ring])
+    k = np.arange(sides)
+    k1 = (k + 1) % sides
+    tri = np.vstack([np.c_[k, k1, k1 + sides], np.c_[k, k1 + sides, k + sides]])
+    tri = (
+        tri[:, [0, 2, 1]]
+        if np.dot(np.cross(pos[tri[0, 1]] - pos[tri[0, 0]], pos[tri[0, 2]] - pos[tri[0, 0]]), nrm[0]) < 0
+        else tri
+    )
+    parts = [(pos, nrm, tri)]
+    if caps:
+        for c, rr, n in ((a, r, -d), (b, r1, d)):
+            cp = np.vstack([c, c + rr * ring])
+            ct = np.c_[np.zeros(sides, int), k + 1, k1 + 1]
+            if np.dot(np.cross(cp[ct[0, 1]] - cp[0], cp[ct[0, 2]] - cp[0]), n) < 0:
+                ct = ct[:, [0, 2, 1]]
+            parts.append((cp, np.tile(n, (sides + 1, 1)), ct))
+    return _merge(*parts)
+
+
+def _bent(points, r: float, sides: int = 6):
+    """A tube along a polyline (its corners joined by short pieces)."""
+    return _merge(*(_tube(p, q, r, sides) for p, q in zip(points, points[1:])))
+
+
 def line_prop_mesh(kind: str, seg: float) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray], str]:
     """A line prop's stand-in for the previews (the builder draws the game's mesh): one piece in template space, x
-    along the line 0..seg, y up from the ground, its own look in simple bars, and its preview material."""
+    along the line 0..seg, y up from the ground, its own look in simple round bars, and its preview material."""
     bars = []
-    if kind == "wire_fence":  # a dark green post and the netting as a coarse grid of wires
-        bars.append(_box(-0.03, 0.03, -0.1, 1.67, -0.03, 0.03))
+    if kind == "wire_fence":  # a round dark green post with a cap, the netting as a coarse grid of wires
+        bars.append(_tube((0, -0.1, 0), (0, 1.67, 0), 0.025, 8))
         for y in np.arange(0.05, 1.66, 0.16):
-            bars.append(_box(0.0, seg, y - 0.008, y + 0.008, -0.008, 0.008))
+            bars.append(_box(0.0, seg, y - 0.006, y + 0.006, -0.006, 0.006))
         for x in np.arange(0.16, seg - 0.01, 0.16):
-            bars.append(_box(x - 0.008, x + 0.008, 0.05, 1.65, -0.008, 0.008))
+            bars.append(_box(x - 0.006, x + 0.006, 0.05, 1.65, -0.006, 0.006))
         return _merge(*bars), "fence_wire"
-    if kind == "wooden_fence":  # a post and two log rails resting on the next one
-        bars.append(_box(-0.07, 0.07, -0.25, 1.2, -0.07, 0.07))
-        for y in (0.45, 0.95):
-            bars.append(_box(0.0, seg, y, y + 0.13, -0.17, -0.07))
+    if kind == "wooden_fence":  # a round post leaning a little, two rough logs from it to the next, thinner at the end
+        rng = np.random.default_rng(7)
+        bars.append(_tube((0, -0.25, 0), (0.02, 1.2, 0.01), 0.075, 9, 0.065))
+        for y, dy in ((0.5, -0.05), (1.0, -0.08)):
+            z = -0.15
+            pts = [(0.0, y, z)]
+            for x in (seg / 3, 2 * seg / 3):  # a log is not straight
+                pts.append((x, y + dy * x / seg + rng.uniform(-0.02, 0.02), z + rng.uniform(-0.02, 0.02)))
+            pts.append((seg + 0.1, y + dy, z))
+            for (p, q), (r0, r1) in zip(zip(pts, pts[1:]), ((0.07, 0.065), (0.065, 0.06), (0.06, 0.055))):
+                bars.append(_tube(p, q, r0, 9, r1))
         return _merge(*bars), "fence_wood"
-    if kind == "crowd_barrier":  # a frame of tubes with uprights, on two feet
-        x0, x1 = 0.05, seg - 0.05
-        for y in (0.15, 1.05):
-            bars.append(_box(x0, x1, y - 0.02, y + 0.02, -0.02, 0.02))
-        for x in (x0, x1):
-            bars.append(_box(x - 0.02, x + 0.02, 0.0, 1.07, -0.02, 0.02))
-            bars.append(_box(x - 0.03, x + 0.03, 0.0, 0.04, -0.3, 0.3))
-        for x in np.arange(x0 + 0.13, x1 - 0.05, 0.13):
-            bars.append(_box(x - 0.01, x + 0.01, 0.15, 1.05, -0.01, 0.01))
+    if kind == "crowd_barrier":  # a tube frame with rounded top corners, uprights, two splayed feet, hooks
+        x0, x1, top, low, rc = 0.05, seg - 0.05, 1.05, 0.15, 0.12
+        arc = np.linspace(0, np.pi / 2, 4)
+        left = [(x0 + rc - rc * np.cos(t), top - rc + rc * np.sin(t), 0.0) for t in arc]
+        right = [(x1 - rc + rc * np.sin(t), top - rc + rc * np.cos(t), 0.0) for t in arc]
+        frame = [(x0, 0.02, 0.0), *left, *right, (x1, 0.02, 0.0)]
+        bars.append(_bent(frame, 0.02, 8))
+        bars.append(_tube((x0, low, 0), (x1, low, 0), 0.016, 6, caps=False))
+        n = int((x1 - x0) / 0.12)
+        for x in np.linspace(x0, x1, n + 1)[1:-1]:
+            bars.append(_tube((x, low, 0), (x, top, 0), 0.009, 5, caps=False))
+        for x in (x0, x1):  # feet: a flat bar across, splayed
+            bars.append(_bent([(x, 0.02, -0.3), (x, 0.06, 0.0), (x, 0.02, 0.3)], 0.015, 6))
+        for y in (0.3, 0.8):  # the hooks that join it to the next
+            bars.append(_bent([(x1, y, 0), (x1 + 0.06, y, 0), (x1 + 0.06, y - 0.05, 0)], 0.008, 5))
         return _merge(*bars), "barrier_metal"
     return _box(0, seg, 0, 1.0, -0.05, 0.05), "guardrail_metal"
 
