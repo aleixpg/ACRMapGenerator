@@ -1,4 +1,4 @@
-"""7 · Install (install.py): names, spec options, what is installed, and the job that runs the builder. No PowerShell,
+"""7 · Install (install/): names, spec options, what is installed, and the job that runs the builder. No PowerShell,
 builder or game: the commands run here are Python."""
 
 import json
@@ -55,7 +55,7 @@ def test_the_stage_start_from_its_stage_ir(tmp_path):
 
 
 def test_spec_arguments(tmp_path, monkeypatch):
-    monkeypatch.setattr(install, "work_dir", lambda: tmp_path / "work")
+    monkeypatch.setattr(install.folders, "work_dir", lambda: tmp_path / "work")
     args = install.spec_args(Path("ir"), "PerafortSS1", {"location_row": "Perafort", "country": "ES"})
     assert args[args.index("-Id") + 1] == "PerafortSS1"
     assert args[args.index("-ContentRoot") + 1] == install.CONTENT_ROOT
@@ -98,14 +98,14 @@ def builder(tmp_path, monkeypatch):
     install.mods_dir(game).mkdir(parents=True)
     install.dist_dir(work).mkdir(parents=True)
     install.specs_dir(work).mkdir(parents=True)
-    monkeypatch.setattr(install, "game_dir", lambda: game)
-    monkeypatch.setattr(install, "work_dir", lambda: work)
+    monkeypatch.setattr(install.folders, "game_dir", lambda: game)
+    monkeypatch.setattr(install.folders, "work_dir", lambda: work)
 
     def ir_folder(stage_id):
         f = tmp_path / "ir" / stage_id
         return f if (f / "stage.json").is_file() else None
 
-    monkeypatch.setattr(install, "ir_folder", ir_folder)
+    monkeypatch.setattr(install.stage_spec, "ir_folder", ir_folder)
     return tmp_path
 
 
@@ -195,9 +195,9 @@ def test_stages_whose_acr_ids_differ_only_in_case_are_refused(builder):
 
 
 def test_an_installed_stage_whose_ir_is_gone_stops_the_install_before_the_builds(builder, monkeypatch):
-    monkeypatch.setattr(install, "requirements", lambda: [])
-    monkeypatch.setattr(install, "usmap", lambda game, work: (None, None))
-    monkeypatch.setattr(install, "game_running", lambda: False)
+    monkeypatch.setattr(install.needs, "requirements", lambda: [])
+    monkeypatch.setattr(install.needs, "usmap", lambda game, work: (None, None))
+    monkeypatch.setattr(install.needs, "game_running", lambda: False)
     work, now = builder / "work", time.time()
     ss1, ss2 = _ir(builder, "perafort_ss1", now), _ir(builder, "perafort_ss2", now)
     _installed(builder, "PerafortSS1", ss1, now)
@@ -218,7 +218,7 @@ def test_a_stage_file_that_does_not_load_is_shown(builder, monkeypatch):
     def broken(stage_id):
         raise ValueError("roadside: Extra inputs are not permitted")
 
-    monkeypatch.setattr(install, "ir_folder", broken)
+    monkeypatch.setattr(install.stage_spec, "ir_folder", broken)
     row = install.stage_states([("SS1", "perafort_ss1")], "perafort", {})["SS1"]
     assert row["state"] == "no_ir"
     assert "roadside" in row["error"]
@@ -285,8 +285,8 @@ def test_cancel_stops_the_running_step(tmp_path):
 
 
 def test_uninstall_takes_the_stage_out_and_installs_the_rest(builder, monkeypatch):
-    monkeypatch.setattr(install, "game_running", lambda: False)
-    monkeypatch.setattr(install, "usmap", lambda game, work: (None, False))
+    monkeypatch.setattr(install.needs, "game_running", lambda: False)
+    monkeypatch.setattr(install.needs, "usmap", lambda game, work: (None, False))
     now = time.time()
     _installed(builder, "PerafortSS1", _ir(builder, "perafort_ss1", now), now)
     _installed(builder, "PerafortSS2", _ir(builder, "perafort_ss2", now), now)
@@ -308,9 +308,9 @@ def test_uninstall_takes_the_stage_out_and_installs_the_rest(builder, monkeypatc
 
 def _install_job(builder, monkeypatch, stage_ids: list[str]) -> install.InstallJob:
     """install_job for these stages (ACR id: the stage id in PascalCase), with nothing missing."""
-    monkeypatch.setattr(install, "requirements", lambda: [])
-    monkeypatch.setattr(install, "usmap", lambda game, work: (None, False))
-    monkeypatch.setattr(install, "road_look", lambda stage_id: "auto")
+    monkeypatch.setattr(install.needs, "requirements", lambda: [])
+    monkeypatch.setattr(install.needs, "usmap", lambda game, work: (None, False))
+    monkeypatch.setattr(install.stage_spec, "road_look", lambda stage_id: "auto")
     stages = [(s, _ir(builder, s, time.time()), s.title().replace("_", "")) for s in stage_ids]
     return install.install_job(stages, {}, log=lambda line: None)
 
@@ -531,11 +531,11 @@ def test_a_stage_installed_with_another_road_look_is_out_of_date(builder):
 def test_the_work_folder_is_not_in_the_apps_folder(tmp_path, monkeypatch):
     from acr_map_generator.core import paths
 
-    monkeypatch.setattr(install, "game_dir", lambda: None)
-    monkeypatch.setattr(install, "game_running", lambda: False)
-    monkeypatch.setattr(install, "dotnet_sdk", lambda: None)
+    monkeypatch.setattr(install.folders, "game_dir", lambda: None)
+    monkeypatch.setattr(install.needs, "game_running", lambda: False)
+    monkeypatch.setattr(install.needs, "dotnet_sdk", lambda: None)
     for work in (None, paths.INSTALL_DIR / "builder" / "work"):
-        monkeypatch.setattr(install, "work_dir", lambda w=work: w)
+        monkeypatch.setattr(install.folders, "work_dir", lambda w=work: w)
         assert install.work_problem(work, None)
         reqs = {r["key"]: r for r in install.requirements()}
         assert not reqs["work"]["ok"] and "retoc" not in reqs  # nothing else is looked for in it
