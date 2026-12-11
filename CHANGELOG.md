@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `[objects] cover_cull_m`), so only the clumps near the car are drawn. Trees, grass and objects on the service
   park's pad are left out, and those where the pad blends into the land follow the levelled ground.
 
+### Changed
+
+- The road look menu (Terrain) says what each asphalt looks like, not only its name. Lightest to darkest: Alsace,
+  Greece (Elatia: weathered, with patches of soil and gravel), Monte Carlo, Alsace dark. Auto names the one it uses
+  (Monte Carlo for tarmac).
+
 ## [0.7.1] - 2026-12-11
 
 ### Added

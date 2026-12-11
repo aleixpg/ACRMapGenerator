@@ -106,13 +106,14 @@ def code_materials() -> dict[str, str]:
 # Gravel, Snow): the builder's style ([textured.<style>] in builder/config/visuals.toml) and what it looks like. Each
 # surface stretch of a road surface (LOOK_SURFACES) picks one, as a word of its placemark's name ("GravelHard wales")
 # and in the stage file ([route] look, [[route.surfaces]] look); none: its kind's own (ROAD_AUTO). The physics stays the
-# surface's: a stretch can look like one stage and drive like another.
+# surface's: a stretch can look like one stage and drive like another. The asphalts from light to dark (mean texel of
+# each base texture): Alsace 137, 121, 105; Greece 98, 92, 82; Monte Carlo 86, 84, 78; Alsace dark 62, 61, 62.
 ROAD_LOOKS: dict[str, dict[str, tuple[str, str]]] = {
-    "montecarlo": {"Tarmac": ("tarmac_montecarlo", "Monte Carlo: grey, worn, cracks and tyre marks")},
-    "alsace": {"Tarmac": ("tarmac_alsace", "Alsace: light grey, smooth")},
-    "alsace_dark": {"Tarmac": ("tarmac_alsace_dark", "Alsace dark: newer, cracks and tyre marks")},
+    "montecarlo": {"Tarmac": ("tarmac_montecarlo", "Monte Carlo: mid grey, worn, cracks and tyre marks")},
+    "alsace": {"Tarmac": ("tarmac_alsace", "Alsace: the lightest, brownish grey, smooth, no cracks")},
+    "alsace_dark": {"Tarmac": ("tarmac_alsace_dark", "Alsace dark: the darkest, newer, cracks and tyre marks")},
     "greece": {
-        "Tarmac": ("tarmac_greece", "Greece (Elatia): warm grey, rough, patches"),
+        "Tarmac": ("tarmac_greece", "Greece (Elatia): light warm grey, weathered, patches of soil and gravel"),
         "Gravel": ("gravel_fine", "Greece (Loutraki): light, loose gravel"),
     },
     "wales": {"Gravel": ("gravel_hard", "Wales (Hafren): dark, wet gravel")},
