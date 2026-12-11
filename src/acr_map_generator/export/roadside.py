@@ -338,15 +338,22 @@ def plan_roadside(
     runs: list[dict] | None = None,  # placed runs {kind, side, from_m, to_m}: where they go instead of the rules
     # (a ditch's depth_m and finish, when set: its own depth and lining)
     rock_at=None,  # (E, N) -> bool: bare rock (process.scenery.rock_lookup), or None: by the slope alone
+    rule_kinds: set[str] | None = None,  # with runs: these kinds by the rules (cfg's toggles), the others as placed
 ) -> Plan:
     """Where the ditches, guardrails, parapets, walls and rockfaces go along the road and how they are shaped. By the
     rules, or where `runs` puts them (placed once by the rules and edited since: core.stage.RoadsideRun); either way
     the ditches' size (unless a run sets its depth), the walls' and rockfaces' height and the shoulder under
     guardrails and parapets come from the terrain there. The kinds turned on in cfg are the ones the rules place;
-    placed runs are built whatever their kind (the toggles choose what Generate places, not what is built)."""
+    placed runs are built whatever their kind (the toggles choose what Generate places, not what is built). With
+    `rule_kinds`, only those kinds come from the rules and the others from `runs` (Place by terrain for some kinds:
+    a ditch placed by the rules keeps clear of the guardrails as placed)."""
     n = len(cl)
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
     hws = _half_widths(hw)
+
+    def placed(kind: str) -> bool:
+        """The kind comes from the placed runs, not the rules."""
+        return runs is not None and (rule_kinds is None or kind not in rule_kinds)
 
     def given(kind: str, side: str, key: str | None = None):
         """Where the runs of a kind lie on a side (bool per sample); with key, also that key's value per sample
@@ -399,7 +406,7 @@ def plan_roadside(
 
         # above the sea: the ground well beyond the edge at sea level, the road high above it, falling beside it
         sea = np.zeros(n, dtype=bool)
-        if (cfg.guardrails or cfg.parapets) and cfg.guardrail_sea and runs is None:
+        if (cfg.guardrails or cfg.parapets) and cfg.guardrail_sea and not (placed("guardrail") and placed("parapet")):
             q = edge[:, None, :] + (sg * left)[:, None, :] * SEA_OFFSETS[None, :, None]
             zq = dtm.sample(q[..., 0].ravel(), q[..., 1].ravel()).reshape(n, len(SEA_OFFSETS))
             low = np.where(np.isnan(zq), np.inf, zq).min(axis=1) <= SEA_LEVEL
@@ -407,14 +414,14 @@ def plan_roadside(
             sea = clean(sea, STEP, *CLEAN["parapet"])
 
         par = np.zeros(n, dtype=bool)
-        if runs is not None:
+        if placed("parapet"):
             par = given("parapet", side)
         elif cfg.parapets:
             par = _extend(sea, int(round(GUARD_END_EXTEND / STEP)), ex) & ~ex & ~bridge
         parapet[side] = par
 
         g = np.zeros(n, dtype=bool)
-        if runs is not None:
+        if placed("guardrail"):
             g = given("guardrail", side)
         elif cfg.guardrails:
             drop = drop_min <= -cfg.guardrail_drop_m
@@ -431,10 +438,10 @@ def plan_roadside(
         d, om, dw = np.zeros(n), np.full(n, VERGE_MID), np.zeros(n)
         fin = np.full(n, None, dtype=object)
         depth_var, om_var = _wander(rng, s), _wander(rng, s)  # drawn for every side, so turning ditches off on one
-        if cfg.ditches or runs is not None:  # side does not change the other's
+        if cfg.ditches or placed("ditch"):  # side does not change the other's
             cut_rise = np.median(rise[:, _band(*CUT_BAND)], axis=1)
             want, fin = np.full(n, None, dtype=object), np.full(n, None, dtype=object)
-            if runs is not None:
+            if placed("ditch"):
                 k, want = given("ditch", side, "depth_m")
                 fin = given("ditch", side, "finish")[1]
                 k &= ~g & ~par  # the guardrail's (or parapet's) level shoulder wins
@@ -452,24 +459,32 @@ def plan_roadside(
         ditch[side], ditch_om[side], ditch_w[side], ditch_fin[side] = d, om, dw, fin
 
         h, hr = np.zeros(n), np.zeros(n)
-        if cfg.walls or cfg.rockfaces or runs is not None:
+        if cfg.walls or cfg.rockfaces or placed("wall") or placed("rockface"):
             foot = rise[:, _at(WALL_FOOT)]
             up = rise[:, _at(WALL_FOOT + WALL_SLOPE_RUN)] - foot
             steep = (up / WALL_SLOPE_RUN >= min_slope) & (up >= WALL_MIN_RISE)
             none = np.zeros(n, dtype=bool)
-            if runs is not None:
+            pw, pr_ = placed("wall"), placed("rockface")
+            if pw and pr_:
                 kw, kr = given("wall", side), given("rockface", side)
             else:  # a steep cut: a rockface where it is bare rock (or steeper still), a wall elsewhere
-                k = clean(steep & ~stop & ~bridge & ~g & ~par, STEP, *CLEAN["wall"])
+                gw = given("wall", side) if pw else none  # the one placed: kept, and the other kept off it
+                gr = given("rockface", side) if pr_ else none
+                k = clean(steep & ~stop & ~bridge & ~g & ~par & ~gw & ~gr, STEP, *CLEAN["wall"])
                 kr = none
-                if cfg.rockfaces:
+                if pr_:
+                    kr = gr
+                elif cfg.rockfaces:
                     rocky = up / WALL_SLOPE_RUN >= rock_slope
                     if rock_at is not None:
                         for o in ROCK_PROBE:
                             pr = edge + (sg * left) * (WALL_FOOT + o)
                             rocky |= np.asarray(rock_at(pr[:, 0], pr[:, 1]), dtype=bool)
                     kr = clean(k & rocky, STEP, *CLEAN["rockface"])
-                kw = clean(k & ~kr, STEP, 0.0, CLEAN["wall"][1]) if cfg.walls else none
+                if pw:
+                    kw = gw
+                else:
+                    kw = clean(k & ~kr, STEP, 0.0, CLEAN["wall"][1]) if cfg.walls else none
             top = rise[:, _at(WALL_FOOT + WALL_BACK)] - foot + WALL_TOP_EXTRA
             hh = np.clip(top, *WALL_HEIGHT)
             for a, b in _runs(kw) + _runs(kr):  # one height trend per run: a running median over ~10 m
@@ -1047,22 +1062,36 @@ def _lonlat(stage, cl: np.ndarray, s: np.ndarray, m: np.ndarray) -> np.ndarray:
     return np.column_stack([lon, lat])
 
 
-def generate_runs(stage) -> list[dict]:
-    """The runs the rules place for the stage now (the kinds turned on in its [roadside]), as stage-file runs
-    {kind, side, start: [lon, lat], end: [lon, lat]}: the ends on the centre line."""
+def generate_runs(stage, kinds=None) -> list[dict]:
+    """The runs the rules place for the stage now, as stage-file runs {kind, side, start: [lon, lat], end: [lon,
+    lat]}: the ends on the centre line. Without `kinds`: the kinds turned on in its [roadside]. With `kinds` (run
+    kinds: ditch, guardrail, parapet, wall, rockface): those, whatever is ticked, and only those returned; the other
+    kinds as placed in the stage file (none placed: none), so a ditch keeps clear of the guardrails on the map."""
     from ..core.raster import load_terrain
-    from ..core.stage import ROADSIDE_TOGGLES
+    from ..core.stage import ROADSIDE_KIND_TOGGLE, ROADSIDE_TOGGLES
     from ..process.junctions import side_road_lines
 
-    cfg = stage.config.roadside.model_copy(update={"runs": None})
-    # the kinds as the app shows them: none while [roadside] is missing or off (its kinds' own defaults are on)
-    if not cfg.enabled or not any(getattr(cfg, k) for k in ROADSIDE_TOGGLES):
-        raise ValueError(f"{stage.name}: no roadside kind is turned on: tick the kinds to place first (Terrain)")
+    rs = stage.config.roadside
+    if kinds is None:
+        cfg = rs.model_copy(update={"runs": None})
+        # the kinds as the app shows them: none while [roadside] is missing or off (its kinds' own defaults are on)
+        if not cfg.enabled or not any(getattr(cfg, k) for k in ROADSIDE_TOGGLES):
+            raise ValueError(f"{stage.name}: no roadside kind is turned on: tick the kinds to place first (Terrain)")
+    else:
+        kinds = set(kinds)
+        if not kinds or not kinds <= ROADSIDE_KIND_TOGGLE.keys():
+            raise ValueError(f"{stage.name}: roadside kinds to place: some of {', '.join(ROADSIDE_KIND_TOGGLE)}")
+        cfg = rs.model_copy(
+            update={"runs": None, "enabled": True} | {t: k in kinds for k, t in ROADSIDE_KIND_TOGGLE.items()}
+        )
     c = centreline_inputs(stage)
     if c is None:
         raise ValueError(f"{stage.name}: no centre line yet: Fetch the stage first (Route)")
     from .stage_ir import _rock_at
 
+    others = None
+    if kinds is not None:
+        others = [r for r in runs_in_metres(stage, c["cl"], c["s"])[0] if r["kind"] not in kinds]
     plan = plan_roadside(
         load_terrain(stage.area),
         c["cl"],
@@ -1072,8 +1101,12 @@ def generate_runs(stage) -> list[dict]:
         c["structures"],
         side_road_lines(stage),
         stage.name,
+        runs=others,
         rock_at=_rock_at(stage),
+        rule_kinds=kinds,
     )
+    if kinds is not None:
+        plan.runs = [r for r in plan.runs if r["kind"] in kinds]
     if not plan.runs:
         return []
     ends = _lonlat(stage, c["cl"], c["s"], np.array([m for r in plan.runs for m in (r["from_m"], r["to_m"])]))

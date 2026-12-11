@@ -552,10 +552,10 @@ class Api:
         return self._session.roadside_view(key)
 
     @_safe
-    def roadside_generate(self, key: str) -> dict:
-        """Place the stage's roadside (guardrails, parapets, ditches, walls, rockfaces) by the rules (the kinds turned
-        on), into its Terrain draft (the stage file on Save)."""
-        return self._session.roadside_generate(key)
+    def roadside_generate(self, key: str, kinds: list | None = None) -> dict:
+        """Place the stage's roadside (guardrails, parapets, ditches, walls, rockfaces) by the rules: the run kinds
+        given (Place by terrain), or the kinds turned on; into its Terrain draft (the stage file on Save)."""
+        return self._session.roadside_generate(key, kinds)
 
     @_safe
     def set_roadside_runs(self, key: str, runs: list | None) -> dict:

@@ -823,10 +823,31 @@ def test_auto_place_keeps_the_other_kinds_runs(tmp_path, monkeypatch):
     s.set_look("SS1 Test", {"guardrails": True, "walls": False})
     s.set_roadside_runs("SS1 Test", [wall, old])
     new = {"kind": "guardrail", "side": "left", "start": list(_lonlat(50)), "end": list(_lonlat(150))}
-    monkeypatch.setattr(rs_mod, "generate_runs", lambda st: [new])
+    monkeypatch.setattr(rs_mod, "generate_runs", lambda st, kinds=None: [new])
     monkeypatch.setattr(rs_mod, "roadside_view", lambda st: {})
     s.roadside_generate("SS1 Test")
     assert _saved(res)["roadside"]["runs"] == [wall, new]
+
+
+def test_place_by_terrain_replaces_only_the_kinds_given(tmp_path, monkeypatch):
+    """Place by terrain for some kinds: theirs replaced whatever is ticked, the other kinds' runs kept."""
+    from acr_map_generator.export import roadside as rs_mod
+
+    kml, roads = _files(tmp_path)
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    s = Session(kml, roads_file=roads)
+    res = s.write("SS1 Test")
+    wall = {"kind": "wall", "side": "left", "start": list(_lonlat(300)), "end": list(_lonlat(500))}
+    old = {"kind": "guardrail", "side": "right", "start": list(_lonlat(100)), "end": list(_lonlat(200))}
+    s.set_look("SS1 Test", {"guardrails": True, "walls": True})  # both ticked: only the kinds given count
+    s.set_roadside_runs("SS1 Test", [wall, old])
+    ditch = {"kind": "ditch", "side": "left", "start": list(_lonlat(50)), "end": list(_lonlat(150))}
+    asked = []
+    monkeypatch.setattr(rs_mod, "generate_runs", lambda st, kinds=None: asked.append(kinds) or [ditch])
+    monkeypatch.setattr(rs_mod, "roadside_view", lambda st: {})
+    s.roadside_generate("SS1 Test", ["ditch", "wall"])
+    assert asked == [["ditch", "wall"]]
+    assert _saved(res)["roadside"]["runs"] == [old, ditch]  # the wall replaced (by none), the guardrail kept
 
 
 def _lonlat(x):

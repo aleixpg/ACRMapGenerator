@@ -1033,17 +1033,20 @@ class Session:
 
         return roadside_view(self._roadside_stage(key))
 
-    def roadside_generate(self, key: str) -> dict:
-        """Place the roadside by the rules now (the kinds turned on) and write the runs into the stage file (the Terrain
-        draft): they replace the runs of those kinds; the other kinds' runs stay (placed by hand, or before). The view
-        after."""
+    def roadside_generate(self, key: str, kinds: list[str] | None = None) -> dict:
+        """Place the roadside by the rules now and write the runs into the stage file (the Terrain draft): the given
+        run kinds (Place by terrain), or without them the kinds turned on. They replace the runs of those kinds; the
+        other kinds' runs stay (placed by hand, or before), and the new ones keep clear of them. The view after."""
         from .export.roadside import generate_runs
 
         st = self._roadside_stage(key)
         rs = st.config.roadside
-        ticked = {kind for kind, toggle in ROADSIDE_KIND_TOGGLE.items() if getattr(rs, toggle)}
-        kept = [r.model_dump(exclude_none=True) for r in rs.runs or () if r.kind not in ticked]
-        runs = kept + generate_runs(st)
+        if kinds is None:
+            chosen = {kind for kind, toggle in ROADSIDE_KIND_TOGGLE.items() if getattr(rs, toggle)}
+        else:
+            chosen = set(kinds)
+        kept = [r.model_dump(exclude_none=True) for r in rs.runs or () if r.kind not in chosen]
+        runs = kept + generate_runs(st, kinds)
         self._edit_stage_file(st.name, lambda text: stage_mod.set_roadside_runs(text, runs))
         return self.roadside_view(key)
 
