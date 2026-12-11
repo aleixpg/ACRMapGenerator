@@ -1151,6 +1151,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
     {
         var pos = s.Pos.ToList(); var nrm = s.Nrm.ToList(); var idx = s.Idx.ToList();
         s.Pos.Clear(); s.Nrm.Clear(); s.Uv.Clear(); s.Idx.Clear(); s.Tan.Clear();
+        NativeGround.RememberBox(s, repeatCm);   // fork extension: projected again where the service park's pad moves the ground (NativeGround.Reproject.cs)
         var map = new Dictionary<(uint v, int axis), uint>();
         var perAxis = new int[3];
         for (int t = 0; t + 2 < idx.Count; t += 3)
