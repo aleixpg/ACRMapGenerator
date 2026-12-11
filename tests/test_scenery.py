@@ -514,3 +514,19 @@ def test_cover_vectorised_helpers_match_one_by_one():
     u = ex._unit(c[:, 0], c[:, 1], 5)
     assert ((u >= 0) & (u < 1)).all() and np.array_equal(u[::-1], ex._unit(c[::-1, 0], c[::-1, 1], 5))
     assert not np.array_equal(u, ex._unit(c[:, 0], c[:, 1], 6))
+
+
+def test_gather_counts_the_near_tiles_and_leaves_noise_out():
+    """A file whose points in the tiles wanted are all noise leaves them empty (no crash); the data check's counts
+    come from the near tiles only, not the far ones read for the far trees."""
+    pts = lambda xs, cls: SimpleNamespace(  # noqa: E731
+        x=np.array(xs, float), y=np.full(len(xs), 10.0), z=np.full(len(xs), 100.0), classification=np.array(cls)
+    )
+    near, far = {(0, 0): sc._Acc(0, 0, 1.0)}, {(0, 0): sc._Acc(0, 0, 1.0), (1, 0): sc._Acc(1, 0, 1.0)}
+    hist: dict[int, int] = {}
+    sc.gather(pts([10.0, 20.0, 300.0], [7, 18, 7]), near, far, hist)  # noise only
+    assert hist == {7: 1, 18: 1} and not near[(0, 0)].cnt.any() and not far[(1, 0)].cnt.any()
+    sc.gather(pts([10.0, 300.0, 310.0, 900.0], [2, 2, 5, 2]), near, far, hist)  # one near, two far, one in no tile
+    assert hist == {7: 1, 18: 1, 2: 1}
+    assert near[(0, 0)].cnt[0].sum() == 1 and far[(0, 0)].cnt[0].sum() == 1 and far[(1, 0)].cnt[0].sum() == 2
+    sc.gather(pts([], []), near, far, hist)

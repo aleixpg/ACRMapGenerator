@@ -383,6 +383,37 @@ class EdgeDistance:
         return out[0] if len(out) == 1 else tuple(out)
 
 
+def gather(p, accs: dict, far_accs: dict, hist: dict[int, int]) -> None:
+    """One point-cloud file's points (x, y, z, classification) into the tiles' accumulators, near and far, noise left
+    out. hist counts the points of the near tiles by class, noise too: the data check sets them against the near
+    tiles' cells (seen_m2), so the far tiles read for the far trees do not raise the density."""
+    if not len(p.x):
+        return
+    ok = ~np.isin(p.classification, NOISE_CLASSES)
+    tx, ty = np.floor(p.x / TILE).astype(np.int64), np.floor(p.y / TILE).astype(np.int64)
+    tx0, ty0 = int(tx.min()), int(ty.min())
+    w = int(ty.max()) - ty0 + 1
+    code = (tx - tx0) * w + (ty - ty0)  # one number per tile: its points found with one comparison
+    del tx, ty
+    for cd in np.unique(code).tolist():
+        key = (tx0 + cd // w, ty0 + cd % w)
+        near, far = accs.get(key), far_accs.get(key)
+        if near is None and far is None:
+            continue
+        sel = code == cd
+        if near is not None:
+            u, c = np.unique(p.classification[sel], return_counts=True)
+            for a, b in zip(u.tolist(), c.tolist()):
+                hist[a] = hist.get(a, 0) + b
+        sel &= ok
+        if not sel.any():  # only noise in this tile
+            continue
+        x, y, z, cl = p.x[sel], p.y[sel], p.z[sel], p.classification[sel]
+        for acc in (near, far):
+            if acc is not None:
+                acc.add(x, y, z, cl)
+
+
 def build_scenery(stage: Stage) -> Path:
     """Read the point cloud within [scenery] max_distance_m of the road and write the trees and buildings found."""
     from .corridor import route_tiles
@@ -417,26 +448,9 @@ def build_scenery(stage: Stage) -> Path:
         p, _ = provider.read_near(f["url"], line, band, cache)
         if not len(p.x):
             continue
-        u, c = np.unique(p.classification, return_counts=True)
-        for a, b in zip(u.tolist(), c.tolist()):
-            hist[a] = hist.get(a, 0) + b
-        ok = ~np.isin(p.classification, NOISE_CLASSES)
-        x, y, z, cl = p.x[ok], p.y[ok], p.z[ok], p.classification[ok]
-        tx, ty = np.floor(x / TILE).astype(np.int64), np.floor(y / TILE).astype(np.int64)
-        tx0, ty0 = int(tx.min()), int(ty.min())
-        w = int(ty.max()) - ty0 + 1
-        code = (tx - tx0) * w + (ty - ty0)  # one number per tile: its points found with one comparison
-        del tx, ty
-        for cd in np.unique(code).tolist():
-            key = (tx0 + cd // w, ty0 + cd % w)
-            if key not in accs and key not in far_accs:
-                continue
-            sel = code == cd
-            for acc in (accs.get(key), far_accs.get(key)):
-                if acc is not None:
-                    acc.add(x[sel], y[sel], z[sel], cl[sel])
+        gather(p, accs, far_accs, hist)
         print(f"  {f['name']} ({k}/{len(files)}): {len(p.x):,} points", flush=True)
-        del p, x, y, z, cl, code
+        del p
 
     # the data check, on the points themselves
     total = sum(hist.values())
