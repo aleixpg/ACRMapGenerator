@@ -732,11 +732,6 @@ class Api:
     def stage_text(self, key: str, opts: dict | None = None) -> dict:
         return {"text": self._session.stage_text(key, **self._opts(opts))}
 
-    @_safe
-    def write(self, key: str, opts: dict | None = None) -> dict:
-        res = self._session.write(key, **self._opts(opts))
-        return {"path": str(Path(res.stage_path).resolve()), "created": res.created}
-
     # --- Build ---
 
     def _stage_by_id(self, stage_id: str):

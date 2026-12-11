@@ -419,11 +419,6 @@ def set_keys(text: str, table: str, values: dict[str, str]) -> str:
     return "".join(out)
 
 
-def replace_route(text: str, block: str) -> str:
-    """Stage-file text with the [route] family replaced by `block`."""
-    return replace_blocks(text, {"route": block})
-
-
 DEFAULT_LENGTH_LINE = (
     "# length_km = 0.0     # published timed length (start to finish); the route step reports the difference"
 )

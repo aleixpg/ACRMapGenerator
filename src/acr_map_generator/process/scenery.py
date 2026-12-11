@@ -36,7 +36,6 @@ from ..core.stage import Stage, pointcloud_cache
 
 MIN_DENSITY = 4.0  # points/m²: thinner point clouds see too few returns in a crown to tell trees apart
 TREE_CLASSES = (4, 5)  # medium and high vegetation
-VEG_CLASSES = (3, 4, 5)
 BUILDING_CLASS = 6
 GROUND_CLASSES = (2, 8)  # 8: LAS 1.2's model key points (ground points kept for the terrain model: the ICGC's)
 UNSTATED_CLASSES = (12,)  # LAS 1.2's overlap: points of a second flight line, whatever they hit (the ICGC's)

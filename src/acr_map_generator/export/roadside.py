@@ -979,7 +979,6 @@ def build_objects(
                 en, z_edge, away = point(t, sg, GUARD_OFFSET)
                 sink = np.clip((a + ramp - t) / ramp, 0, 1) + np.clip((t - (b - ramp)) / ramp, 0, 1) if ramp else 0.0
                 z = z_edge + SHOULDER_DZ - GUARD_RAMP_DROP * sink
-                hh = np.full(len(t), 1.0)
             elif r["kind"] == "wall":
                 en, z_edge, away = point(t, sg, WALL_FOOT)
                 foot = _running_median(sample(dtm, en, z_edge), WALL_FOOT_SMOOTH)
@@ -999,9 +998,7 @@ def build_objects(
             away3 = np.column_stack([away[:, 0], np.zeros(len(away)), -away[:, 1]])  # plan (E, N) -> IR (x, -, z)
             for ia, ib in pieces(en, seg):
                 if guard:
-                    tf = piece_transform(
-                        p[ia], p[ib], away3[ia : ib + 1].mean(axis=0), seg, round(float(hh[ia : ib + 1].max()), 3)
-                    )
+                    tf = piece_transform(p[ia], p[ib], away3[ia : ib + 1].mean(axis=0), seg, 1.0)
                 else:  # hung from the top line, reaching `sink` below the ground at its face
                     x = (p[ib] - p[ia]) / np.linalg.norm(p[ib] - p[ia])
                     up = np.array([0.0, 1.0, 0.0]) - x * x[1]

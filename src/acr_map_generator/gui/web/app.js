@@ -1023,9 +1023,6 @@ function stageSwatch(o) {
   };
   return pick;
 }
-function markColor(m) {
-  return m.timing ? TIMING_COLORS[m.timing] : surfaceColor(m.surface);
-}
 
 // badges: S / 1 / 2 / F, a STOP octagon, yellow surface tags (TS = TarmacSmooth, GF = GravelFine, ...)
 function abbrev(name) {
