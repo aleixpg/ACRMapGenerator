@@ -607,3 +607,11 @@ def test_the_point_cloud_is_read_only_when_something_can_be_found_in_it():
     assert not sc.needs_points(no, SceneryConfig(enabled=True, ground_cover=False))  # thin or unclassed, no cover
     assert sc.needs_points(no, SceneryConfig(enabled=True, ground_cover=True))  # the cover is in the ground points
     assert sc.needs_points({"ok": True}, SceneryConfig(enabled=True, ground_cover=False))
+
+
+def test_far_trees_and_ground_cover_never_share_a_decor_template():
+    # both are drawn as acrmg_decor_<mesh>: a tree mesh named as a cover mesh would make one template of the two, with
+    # one of their packages and offsets (decor_templates keeps the last)
+    trees = {ex.decor_template(n) for n in ex.TREE_MESHES}
+    cover = {ex.decor_template(n) for n in ex.GROUND_COVER}
+    assert not trees & cover
