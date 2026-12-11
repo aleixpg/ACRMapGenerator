@@ -188,17 +188,17 @@ def test_view_images_follow_the_build_record_not_file_times(example_location):
     m["steps"] = {"canopy": {"fingerprint": "aaa", "built_at": "2026-12-01T10:00:00+00:00"}}
     manifest.save(st.area, m)
 
-    v = builds._Viewer(st, "canopy")
+    v = builds.view_cache.Viewer(st, "canopy")
     png = v.dir / "cv_0_0.png"
     assert not v.current(png, src)
     png.write_bytes(b"png")
     v.made(png)
     v.save()
     os.utime(src, (2_000_000_000, 2_000_000_000))  # copied: the source looks newer than the image
-    assert builds._Viewer(st, "canopy").current(png, src)  # still made from the same build
+    assert builds.view_cache.Viewer(st, "canopy").current(png, src)  # still made from the same build
     m["steps"]["canopy"]["built_at"] = "2026-12-03T10:00:00+00:00"  # built again
     manifest.save(st.area, m)
-    assert not builds._Viewer(st, "canopy").current(png, src)
+    assert not builds.view_cache.Viewer(st, "canopy").current(png, src)
 
 
 def test_the_roads_cache_age_is_recorded(tmp_path):

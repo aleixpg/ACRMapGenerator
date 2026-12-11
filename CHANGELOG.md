@@ -112,9 +112,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `status` (what is installed, out of date) and `jobs` (the install, uninstall, check and fix jobs). The install job
   and the build job share one background job (`job.Job`: state, step, cancel, snapshot). Nothing the app shows or
   the builder gets changed.
+- Internal: the GUI's builds and views (`builds.py`, 1,511 lines) are a package the same way: `build_job`,
+  `view_cache` (the images' cache and map overlays every view shares), `map_views`, `scene3d` and `pacenotes`.
+  Every view of La Fauge SS2 is the same as before.
 
 ### Fixed
 
+- The road's edges show on the map again (2 · Terrain): since the left-normals change above, the view asked for a
+  function that had gone, and showed nothing. A test now checks every import inside the package's functions.
 - Placing the drawn side roads no longer fails when two of them not yet placed have the same name (Perafort
   SS7), and is faster: Perafort SS7, 119 lines, 393 ms to 30 ms, with the same result.
 - Moving the far trees' slider out now makes the build read the point cloud that far again. Before, it kept the
