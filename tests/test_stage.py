@@ -338,7 +338,7 @@ def test_roadside_runs_in_the_stage_file():
     assert parse_stage(set_roadside_runs(text, [])).roadside.runs == []
     assert parse_stage(set_roadside_runs(text, None)).roadside.runs is None
     with pytest.raises(ValueError, match="kind"):
-        set_roadside_runs(VALID, [{"kind": "fence", "side": "left", "start": [1, 2], "end": [3, 4]}])
+        set_roadside_runs(VALID, [{"kind": "hedge", "side": "left", "start": [1, 2], "end": [3, 4]}])
 
 
 def test_a_look_per_surface_stretch():

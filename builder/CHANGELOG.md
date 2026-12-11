@@ -9,6 +9,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- IR stages (fork extension): ACRMapGenerator's earth ditches, `DitchEarth` (unlined, physics `PM_SurfaceGrass`), drawn
+  in Greece's trampled soil (`T_TrampledSoil_BC`, every 3 m): `ground_look_DitchEarth` in `config/visuals.toml`.
+
 - IR stages (fork extension): the ground in the game's own tiling textures instead of the aerial imagery, when the
   spec has `NativeGround` (`gen-ir-spec.ps1 -NativeGround`; `stage-build --visuals-native-ground`,
   `config/native-ground.toml`, `NativeGround.cs`, `Visuals.NativeGround.cs`): terrain triangles classed by surface code

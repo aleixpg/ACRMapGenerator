@@ -133,6 +133,11 @@ def test_a_placed_ditch_keeps_its_own_depth_and_lining():
     assert {r.get("finish") for r in plan.runs if r["kind"] == "ditch"} == {"concrete", "gravel"}
     soft = rs.plan_roadside(Terrain(), cl, hw, cf, cfg.model_copy(update={"ditch_concrete_hard": False}), runs=runs)
     assert set(soft.verge_look()[0][a]) == {"ditch_concrete"}  # off: it drives as the verge
+    earth = rs.plan_roadside(Terrain(), cl, hw, cf, cfg.model_copy(update={"ditch_finish": "earth"}), runs=runs)
+    assert set(earth.verge_look()[0][b]) == {"ditch_earth"}  # dug in the soil: its own code, driving as the ground
+    from acr_map_generator.core.surfaces import OTHER_MESH_MATERIALS
+
+    assert OTHER_MESH_MATERIALS["ditch_earth"] == ("DitchEarth", "PM_SurfaceGrass")
 
 
 def test_kinds_can_be_turned_off():
@@ -443,6 +448,70 @@ def test_placed_runs_put_them_where_they_say():
     assert rs.plan_roadside(Terrain(), cl, hw, cf, cfg, runs=[]).runs == []
 
 
+def test_rule_kinds_place_some_kinds_and_keep_the_others_as_placed():
+    """Place by terrain for some kinds: those by the rules, the others as placed (none placed: none), and the new
+    ones keep clear of the placed ones as the build will."""
+    cl, hw, cf = road()
+    cfg = RoadsideConfig(enabled=True)
+    # a guardrail placed on the cut side; the ditch by the rules leaves its level shoulder alone
+    placed = [{"kind": "guardrail", "side": "left", "from_m": 100.0, "to_m": 300.0}]
+    plan = rs.plan_roadside(Terrain(), cl, hw, cf, cfg, seed="t", runs=placed, rule_kinds={"ditch"})
+    g = plan.guardrail["left"]
+    assert g[(plan.s >= 100) & (plan.s <= 300)].all() and not g[(plan.s < 99) | (plan.s > 301)].any()
+    assert not plan.guardrail["right"].any()  # the fill side's guardrail is not placed, and not asked for
+    d = plan.ditch_depth["left"] > 0
+    assert not d[g].any() and d[(plan.s > 10) & (plan.s < 80)].all() and d[(plan.s > 320) & (plan.s < 390)].all()
+    assert {r["kind"] for r in plan.runs} == {"guardrail", "ditch"}
+    # a wall placed at the foot of the cliff, rockfaces by the rules: they keep off it
+    wall = [{"kind": "wall", "side": "left", "from_m": 20.0, "to_m": 60.0}]
+    p2 = rs.plan_roadside(Terrain(cliff=True), cl, hw, cf, cfg, seed="t", runs=wall, rule_kinds={"rockface"})
+    at = (p2.s >= 20) & (p2.s <= 60)
+    assert (p2.wall_height["left"][at] > 0).all() and not (p2.wall_height["left"][~at] > 0).any()
+    assert not (p2.rockface["left"][at] > 0).any() and (p2.rockface["left"][p2.s > 80] > 0).mean() > 0.9
+    # without rule_kinds the placed runs stand for every kind, as before
+    assert rs.plan_roadside(Terrain(), cl, hw, cf, cfg, runs=placed).runs == [
+        {"kind": "guardrail", "side": "left", "from_m": 100.0, "to_m": 300.0}
+    ]
+
+
+def test_fences_and_a_crowd_barrier_are_built_as_placed():
+    """Lines of the game's pieces (LINE_PROPS) come only from the placed runs: through the plan as they are, into
+    the Stage IR as the game's mesh end to end, each piece standing on the ground beyond the verge."""
+    cl, hw, cf = road()
+    cfg = RoadsideConfig(enabled=True)
+    placed = [
+        {"kind": "wire_fence", "side": "right", "from_m": 300.0, "to_m": 100.0},  # ends either way round
+        {"kind": "crowd_barrier", "side": "left", "from_m": 20.0, "to_m": 60.0},
+        {"kind": "wooden_fence", "side": "left", "from_m": 100.0, "to_m": 196.0},
+    ]
+    plan = rs.plan_roadside(Terrain(), cl, hw, cf, cfg, seed="t", runs=placed, rule_kinds={"ditch"})
+    assert [r for r in plan.runs if r["kind"] in rs.LINE_PROPS] == [
+        {"kind": "crowd_barrier", "side": "left", "from_m": 20.0, "to_m": 60.0},
+        {"kind": "wooden_fence", "side": "left", "from_m": 100.0, "to_m": 196.0},
+        {"kind": "wire_fence", "side": "right", "from_m": 100.0, "to_m": 300.0},
+    ]
+    obj, meshes, lines = rs.build_objects(plan, Terrain(), cl, hw, cf, (OX, OY), 0.0, 400.0)
+    fence = [i for i in obj["instances"] if i["template"] == "acrmg_line_wire_fence"]
+    assert len(fence) == 100  # 200 m in 2 m pieces
+    tpl = obj["templates"]["acrmg_line_wire_fence"]
+    assert tpl["acr_render"]["mesh"] == rs.LINE_PROPS["wire_fence"].mesh and "acrmg_line_wire_fence" in meshes
+    lp = rs.LINE_PROPS["wire_fence"]
+    for i in fence:  # beyond the verge on the fill side (south: IR +z), on the falling ground there
+        x, y, z = i["transform"]["position"]
+        d = HW + lp.offset
+        assert z == pytest.approx(d, abs=0.05) and y == pytest.approx(Z0 - lp.offset - lp.sink, abs=0.05)
+    barrier = [i for i in obj["instances"] if i["template"] == "acrmg_line_crowd_barrier"]
+    assert (
+        len(barrier) == 20
+        and obj["templates"]["acrmg_line_crowd_barrier"]["acr_render"]["transform"]["position"][0] == 1.05
+    )
+    wood = [i for i in obj["instances"] if i["template"] == "acrmg_line_wooden_fence"]
+    shape = obj["templates"]["acrmg_line_wooden_fence"]["bodies"][0]["shapes"][0]
+    assert len(wood) == 32 and shape["shape_class"] == "sLogWood"  # 96 m in 3 m pieces, wood to hit
+    # the rules never place them
+    assert not any(r["kind"] in rs.LINE_PROPS for r in rs.plan_roadside(Terrain(), cl, hw, cf, cfg).runs)
+
+
 def test_each_side_from_its_own_edge():
     """The road's edges are measured on each side on its own: a line 0.5 m north of the road's middle has the left
     edge 2.5 m away and the right one 3.5 m; the guardrail goes beyond the right edge where it is, not the mean."""
@@ -557,6 +626,16 @@ def test_above_the_sea_a_parapet():
     high[:, 2] = 150.0
     inland = rs.plan_roadside(Coast(150.0), high, hw, cf, RoadsideConfig(enabled=True))
     assert inland.guardrail["right"].mean() > 0.95 and not inland.parapet["right"].any()
+    # Place by terrain one kind of the pair: a guardrail as placed keeps its place from the parapets, and the
+    # guardrails by the rules leave the parapets as placed alone and fill the rest above the sea
+    guard = [{"kind": "guardrail", "side": "right", "from_m": 0.0, "to_m": 100.0}]
+    par = rs.plan_roadside(Coast(20.0), cl, hw, cf, RoadsideConfig(enabled=True), runs=guard, rule_kinds={"parapet"})
+    on = par.guardrail["right"]
+    assert on[par.s <= 100].all() and not par.parapet["right"][on].any() and par.parapet["right"][par.s > 130].all()
+    para = [{"kind": "parapet", "side": "right", "from_m": 0.0, "to_m": 100.0}]
+    cfg = RoadsideConfig(enabled=True, parapets=False)  # as Place by terrain asks for guardrails alone
+    gr = rs.plan_roadside(Coast(20.0), cl, hw, cf, cfg, runs=para, rule_kinds={"guardrail"})
+    assert not gr.guardrail["right"][gr.parapet["right"]].any() and gr.guardrail["right"][gr.s > 130].all()
 
     obj, meshes, _ = rs.build_objects(plan, Coast(20.0), cl, hw, cf, (OX, OY), 0.0, 400.0)
     assert set(obj["templates"]) == {rs.PARAPET_TEMPLATE} == set(meshes)
@@ -715,3 +794,36 @@ def test_generate_places_nothing_while_no_kind_is_turned_on():
         stage = SimpleNamespace(name="x_t", config=SimpleNamespace(roadside=cfg))
         with pytest.raises(ValueError, match="no roadside kind"):
             rs.generate_runs(stage)
+    # kinds given (Place by terrain): whatever is ticked, but only run kinds
+    stage = SimpleNamespace(name="x_t", config=SimpleNamespace(roadside=RoadsideConfig()))
+    for bad in ([], ["moon"], ["ditches"]):
+        with pytest.raises(ValueError, match="roadside kinds to place"):
+            rs.generate_runs(stage, bad)
+
+
+def test_the_3d_view_gets_what_stands_beside_the_road():
+    """builds.ir_roadside: the Stage IR's roadside pieces per template (not its trees or buildings) with the preview
+    meshes' file; the line props' stand-ins have their own look and material, inside their piece."""
+    from acr_map_generator.builds import ir_roadside
+
+    cl, hw, cf = road()
+    placed = [
+        {"kind": "wire_fence", "side": "right", "from_m": 100.0, "to_m": 120.0},
+        {"kind": "crowd_barrier", "side": "left", "from_m": 20.0, "to_m": 30.0},
+    ]
+    plan = rs.plan_roadside(
+        Terrain(), cl, hw, cf, RoadsideConfig(enabled=True), seed="t", runs=placed, rule_kinds=set()
+    )
+    obj, meshes, _ = rs.build_objects(plan, Terrain(), cl, hw, cf, (OX, OY), 0.0, 400.0)
+    tree = {"template": "acrmg_tree_x", "transform": {"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": None}}
+    got = ir_roadside({"objects": {**obj, "instances": obj["instances"] + [tree]}})
+    assert got["file"] == "render/objects.glb"
+    assert set(got["pieces"]) == {"acrmg_line_wire_fence", "acrmg_line_crowd_barrier"}
+    assert len(got["pieces"]["acrmg_line_wire_fence"]) == 10 and all(
+        len(p) == 10 for p in got["pieces"]["acrmg_line_wire_fence"]
+    )
+    for k in ("wire_fence", "wooden_fence", "crowd_barrier"):
+        (pos, _n, _t), mat = rs.line_prop_mesh(k, rs.LINE_PROPS[k].seg)
+        assert mat != "guardrail_metal" and pos[:, 0].min() >= -0.1 and pos[:, 0].max() <= rs.LINE_PROPS[k].seg + 0.2
+    assert meshes["acrmg_line_wire_fence"][3] == "fence_wire"
+    assert ir_roadside({"objects": None}) is None

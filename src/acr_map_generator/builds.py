@@ -664,6 +664,27 @@ def ir_scenery(ir: dict, scenery_dir: Path) -> dict:
     return {"trees": out_t, "buildings": out_b}
 
 
+def ir_roadside(ir: dict) -> dict | None:
+    """What stands beside the road in a Stage IR (guardrails, parapets, walls, rockfaces, fences, barriers), for the 3D
+    view: the preview meshes' file (render/objects.glb, a node per template) and per template its pieces as
+    [x, y, z, qx, qy, qz, qw, sx, sy, sz] (IR coordinates). None when the IR places none."""
+    from .export import roadside as rs
+
+    kinds = (rs.GUARD_TEMPLATE, rs.WALL_TEMPLATE, rs.PARAPET_TEMPLATE, rs.ROCK_TEMPLATE, rs.LINE_TEMPLATE)
+    obj = ir.get("objects") or {}
+    pieces: dict[str, list] = {}
+    for i in obj.get("instances", []):
+        if not i["template"].startswith(kinds):
+            continue
+        tr = i["transform"]
+        sc = tr.get("scale") or [1.0, 1.0, 1.0]
+        pieces.setdefault(i["template"], []).append(
+            [round(float(v), 4) for v in (*tr["position"], *tr["rotation"], *sc)]
+        )
+    file = (obj.get("render") or {}).get("file")
+    return {"file": file, "pieces": pieces} if pieces and file else None
+
+
 def ir_scene(stage_id: str, variant: str | None = None) -> dict:
     """What the 3D view loads for a Stage IR: its folder and files (collision.glb, render/vista.glb), one aerial
     texture for the ground (made from the imagery tiles and kept in <stage>/build/viewer/), and the centre line,
@@ -707,6 +728,7 @@ def ir_scene(stage_id: str, variant: str | None = None) -> dict:
         "length_m": j.get("length_m"),
         "name": j.get("name"),
         "scenery": ir_scenery(j, st.area.data_dir / "scenery"),
+        "roadside": ir_roadside(j),
     }
 
 

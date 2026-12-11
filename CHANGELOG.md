@@ -9,23 +9,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **3D: trees and buildings** as simple shapes at their measured size: a conifer a cone, a broadleaf a round crown,
-  each on a trunk; a building a box as the Stage IR places it (cut back from the road where it came too close, a
-  game house at its own size). Only those the Stage IR places, so the view shows what the game gets; a box beside
-  road edges shows or hides them.
-- **Façades on blocks of flats** (`[scenery]` buildings): a building box of two storeys or more that no game house
-  fits is drawn with windows and their roller shutters, balconies up whole columns and a ground floor of shops and
-  doorways, storey by storey, in ochre, off-white or salmon plaster (one per building, every piece of a split one
-  alike, picked by its place). Only where it looks like flats: in Catalonia where the land cover says a town (not
-  farms nor industrial estates), elsewhere 6-25 m deep, up to 19 m high and not a tower; sheds and towers stay grey
-  boxes. One procedural texture atlas (export/facades.py, no game pixels) adds about 1 MB to the installed stage.
-  Needs the builder's fork extension (`acr_facade`).
-- **Ground look** (`[native_ground]`, off by default; Terrain's Ground look): the ground in the game drawn with the
-  game's own tiling textures instead of the aerial imagery stretched over it: grass, dirt on banks, rock on the
-  steepest faces, gravel on the verge, each a choice of the game's textures, with their size, the slopes, the patches
-  that mix a class's textures and their seed. Box-projected UVs, so nothing stretches on banks and cuttings. Only the
-  look: heights and surfaces stay, the stage needs installing again, not building (Install says it is out of date).
-  The builder's native ground (`builder/config/native-ground.toml`), `native_terrain_texturing.py`.
 - **Ground look: relief.** Each of the game's ground textures now comes with its own normal map and roughness, as on
   the game's own stages, so grass, stones and rock catch the light instead of looking painted flat.
 - **Denser grass along the road.** When the builder places the game's meshes by reference, up to 200,000 grass
@@ -85,11 +68,74 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   writes its samples without a Python loop per point (Perafort SS1: the scenery step 55 s to 42 s, the export's trees
   and ground cover 6.3 s to 2.9 s, the same trees and grass).
 
+## [0.7.1] - 2026-12-11
+
+### Added
+
+- **A Props step** (3, #122): what stands along the road, the guardrails and parapets, with their rows, map tools and
+  advanced settings; Terrain keeps the ground (surfaces, painted lines, ground look, ditches, walls, rockfaces, trees
+  and buildings). Both edit the same stage on the same map, each step's kinds drawn faintly in the other. The steps
+  after it move on one: Pacenotes 4, Menu 5, Build 6, Install 7 (Ctrl+1 to Ctrl+7).
+- **Fences and crowd barriers** (#125): placed by hand in Props (Road lines: wire and wooden fences; Rally lines:
+  the crowd barrier, the first rally-day kind, under its own heading in the panel), built as the game's own pieces end
+  to end on the ground beyond the verge: the Alsace wire fence (hexagonal netting on posts, 1.7 m), Livigno's wooden
+  fence (two log rails, 1.2 m) and the service park's crowd barrier (1.1 m). No rule places them (no Place by
+  terrain). Stage file: `kind = "wire_fence"` / `"wooden_fence"` / `"crowd_barrier"` runs.
+- **Earth ditches**: a ditch can be dug in the soil, unlined (`finish = "earth"`), drawn in the game as bare soil and
+  driving as the ground beside it (grass), where a concrete lining looks out of place in the country. The stage's
+  lining (`[roadside] ditch_finish`) is set in Terrain's Advanced settings (Ditches: Lining); a ditch clicked on the
+  map can have its own.
+- **3D: what stands beside the road** (#125): guardrails, parapets, retaining walls, rockfaces, fences and crowd
+  barriers where the Stage IR places them, as its preview shapes: the fences and barriers in simple round bars (a
+  post and wire netting, two rough logs, a tube frame with rounded corners on splayed feet), each in its colour; the
+  game draws its own meshes. A box beside the view (roadside) shows or hides them.
+- **3D: trees and buildings** as simple shapes at their measured size: a conifer a cone, a broadleaf a round crown,
+  each on a trunk; a building a box as the Stage IR places it (cut back from the road where it came too close, a
+  game house at its own size). Only those the Stage IR places, so the view shows what the game gets; a box beside
+  road edges shows or hides them.
+- **Façades on blocks of flats** (`[scenery]` buildings): a building box of two storeys or more that no game house
+  fits is drawn with windows and their roller shutters, balconies up whole columns and a ground floor of shops and
+  doorways, storey by storey, in ochre, off-white or salmon plaster (one per building, every piece of a split one
+  alike, picked by its place). Only where it looks like flats: in Catalonia where the land cover says a town (not
+  farms nor industrial estates), elsewhere 6-25 m deep, up to 19 m high and not a tower; sheds and towers stay grey
+  boxes. One procedural texture atlas (export/facades.py, no game pixels) adds about 1 MB to the installed stage.
+  Needs the builder's fork extension (`acr_facade`).
+- **Ground look** (`[native_ground]`, off by default; Terrain's Ground look): the ground in the game drawn with the
+  game's own tiling textures instead of the aerial imagery stretched over it: grass, dirt on banks, rock on the
+  steepest faces, gravel on the verge, each a choice of the game's textures, with their size, the slopes, the patches
+  that mix a class's textures and their seed. Box-projected UVs, so nothing stretches on banks and cuttings. Only the
+  look: heights and surfaces stay, the stage needs installing again, not building (Install says it is out of date).
+  The builder's native ground (`builder/config/native-ground.toml`), `native_terrain_texturing.py`.
+
+### Changed
+
+- **Terrain's Roadside: what is on the map is what is built** (#122). A row per kind (ditches, walls, rockfaces,
+  guardrails, parapets) with its icon (its picture on the mouse over) and how many are on the map and how long:
+  **Place by terrain** places that kind by the rules, keeping clear of the other kinds on the map (a ditch leaves a
+  guardrail's shoulder alone, a parapet a guardrail's place, a rockface a wall's); **Clear** the kind off; **Place
+  all by terrain**. The kind tick boxes and *Use the rules* are gone, and so is the build placing ticked kinds that
+  were not on the map. A stage file with kinds turned on and none placed (by hand, or before) still builds by the
+  rules; the app says so and offers to place them. One by hand: the map's Roadside tools, as before.
+- **Props' map tools by set** (#125): one button per set instead of one per kind, the guardrails and parapets now in
+  **Road lines**. The button places the kind used last (its icon shows which); its ▾ opens the set's picker, the kinds
+  with their pictures on the mouse over (a search and the recent ones once a set has many). Road objects and Rally
+  day follow as their kinds come. A kind picked stays picked, in Terrain too: each two clicks add one more, Esc ends.
+- **The pictures on the mouse over to scale**: every kind drawn at 1 m = 20 px with a person 1.75 m tall on the road
+  beside it, so a 1.7 m fence and a 1.1 m barrier look their size.
+- **A ditch's depth and lining in a popup**: a ditch clicked on the map (or in the Placed list) opens them there, in
+  the panel's colours, not under the panel's rows.
+- **Trees and buildings on the map from the legend**: the box that shows the last build's trees and buildings is in
+  the map's legend (beside the side roads) in Terrain, Props and Pacenotes, kept between sessions, no longer at the
+  foot of Terrain's panel.
+
 ### Fixed
 
+- The elevation graph (G) after the 3D view in Route, Terrain and Props: the 3D view hid it and the map did not show
+  it again until another step was opened, so G and its button did nothing. Also the map's keys: a box or list
+  clicked in the 3D view kept the focus, hidden, and every key went to it.
 - 3D: a flat grey triangle over a crest ahead, now and then while driving: the distant terrain (16 m, under the
   corridor too) showing where it passed above the corridor's terrain. Its triangles over the corridor are left out,
-  as the builder does in the game.
+  as the builder does in the game; along the corridor's edge they stay, so the sky does not show through there.
 - A building longer than 40 m (a factory shed, a warehouse) is placed as equal boxes side by side: one box of 141 m
   failed the builder's check of the largest object (80 m in plan), and the install with it.
 - Road UVs stretched at junction mouths and in tight bends (past 1.5x) are laid world-planar at the same scale, as

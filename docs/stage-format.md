@@ -351,21 +351,24 @@ of each road that leaves the route; paths and bridleways found but off).
 ### `[roadside]` (optional, off unless enabled; prototype)
 
 Ditches, guardrails, stone parapets, retaining walls and rockfaces along the road, and a gravel strip at its edge,
-placed by rules from the terrain model: plausible, not a survey of what is really there. Only the stage IR uses it.
+placed by rules from the terrain model: plausible, not a survey of what is really there; wire and wooden fences and crowd barriers,
+placed by hand only (runs, no rule). Only the stage IR uses it.
 
 The app's Terrain step (2) sets it per stage: one tick box each for guardrails, ditches, walls, parapets and
 rockfaces (`enabled` is on while any is on or runs are placed; the other keys stay; a kind the file does not name
 is on); its
-Advanced settings set `ditch_concrete_hard`, `guardrail_bend_radius_m`, `guardrail_bend_drop_m`, `guardrail_sea`,
+Advanced settings set `ditch_finish`, `ditch_concrete_hard`, `guardrail_bend_radius_m`, `guardrail_bend_drop_m`, `guardrail_sea`,
 `rockface_min_slope_deg` and `edge_strip_m` (Defaults takes them out of the file). A choice made before the stage has
 a stage file is written with it. The Terrain step's changes wait for Save in `<stage>.terrain.~draft.toml` beside the
 stage file (the build does not read it); Save puts its `[roadside]`, `[road_lines]`, `[scenery]` and `[native_ground]`
 into the stage file.
-There, Auto-place places them by the rules once (the kinds ticked) and writes where they go as `runs`; on the map
-they are then moved (an end dragged along the road), added or removed, each change kept until Save. With `runs` the
-build puts them exactly there, every kind (the ticks choose what Auto-place places: it replaces those kinds' runs and
-keeps the others'; `runs = []`: none); without it the build
-places them by the rules itself. A run whose end is now more than 30 m from the road (the line moved a lot) is left
+There, each kind's Place by terrain places that kind by the rules (keeping clear of the other kinds as placed: a ditch
+leaves a guardrail's shoulder alone, a parapet a guardrail's place) and writes where they go as `runs`, replacing that
+kind's runs and keeping the others'; on the map they are then moved (an end dragged along the road), added (the map's tools: Terrain's Roadside, Props' sets) or
+removed (right-click; Clear: a whole kind), each change kept until Save. With `runs` the build puts them exactly
+there, every kind, whatever is turned on (`runs = []`: none): what is on the map is what is built. Without `runs` the
+build places the kinds turned on by the rules itself (a stage file written by hand, or by an older app); the app shows
+such a stage as not on the map and offers to place them. A run whose end is now more than 30 m from the road (the line moved a lot) is left
 out with a warning. A ditch clicked on the map or in the list shows its depth (by the terrain, or its own) and its
 lining (concrete or gravel, or the stage's), kept in its run.
 
@@ -374,7 +377,7 @@ lining (concrete or gravel, or the stage's), kept in its run.
 enabled = true
 # ditches = true, guardrails = true, walls = true, parapets = true, rockfaces = true   # turn one kind off
 # ditch_depth_m = 0.12        # about this deep below the road edge (0.05-1): more along higher cuts and steeper road
-# ditch_finish = "concrete"   # what the ditches are lined with in the game: concrete or gravel
+# ditch_finish = "concrete"   # what the ditches are lined with in the game: concrete, gravel or earth (unlined)
 # ditch_concrete_hard = true  # a concrete ditch drives as concrete (hard, smooth); false: as the verge (gravel)
 # guardrail_drop_m = 2.0      # the ground falls at least this much within 6 m of the edge
 # guardrail_bend_radius_m = 80  # ... or, on the outside of a bend tighter than this (0: no such rule),
@@ -399,11 +402,15 @@ Sampled every 2 m on both sides, 0.5 to 8 m beyond the edge:
 | parapet | above the sea, instead of a guardrail (`parapets`) | a stone parapet (pretil) in 2 m pieces, its face 0.5 m beyond the edge on the same level shoulder, 80 cm above the road, 45 cm thick, down to 30 cm below the lowest ground under it (4 m tall at most); box colliders (`PM_WallRock`), drawn with the builder's rock wall texture |
 | wall | a steep cut | stone wall pieces 1.5 m beyond the edge, at the foot of the slope, their top one even line (evened out over 12 m), at least 60 cm above the road; box colliders |
 | rockface | a steep cut that is bare rock (found by `[scenery]`'s ground cover in the point cloud) or steeper than `rockface_min_slope_deg` | the game's own boulders (six `ForestBoulder` meshes) side by side along the cut's foot, their front 1.5 m beyond the edge, each turned at random and scaled 1.5-4 times (5 m across at most) to about the height a wall would have, a quarter of it in the ground; a box collider 85 % of each one's bounds (`PM_WallRock`) |
+| wire_fence | placed by hand only (Props, Road lines): no rule places it | the game's wire fence, hexagonal netting on dark green posts (`AlsaceProps/FenceModularA`, 2 m modules, 1.7 m high) end to end 1.8 m beyond the edge, beyond the verge, each module standing on the ground under its ends; a box collider over each |
+| wooden_fence | placed by hand only (Props, Road lines): no rule places it | the game's wooden fence, two rough log rails on posts (`LivignoProps/ItaLivModualarFencingD`, 1.2 m high), a piece every 3 m, 1.8 m beyond the edge, on the ground; a box collider over each, wood (`sLogWood`) |
+| crowd_barrier | placed by hand only (Props, Rally lines): for the rally day | the service park's metal crowd barrier (`ServicePark/CrowdBarrier1`, 2.1 m, 1.1 m high) every 2 m, 1.5 m beyond the edge, on the ground; a box collider over each |
 
 By the rules, side-road mouths are left open and short runs are dropped. Placed runs keep the shapes: a ditch's
 depth (unless the run sets its own) and a wall's height still come from the terrain where they are. A lined ditch's
 verge triangles have their own surface codes in `collision.glb` (`DitchConcreteHard`: `PM_SurfaceTarmacSmooth`, or
-`DitchConcrete` with `ditch_concrete_hard = false`, and `DitchGravel`: `PM_SurfaceGravelHard`, as the verge's) so
+`DitchConcrete` with `ditch_concrete_hard = false`, and `DitchGravel`: `PM_SurfaceGravelHard`, as the verge's; `DitchEarth`, dug in the soil: `PM_SurfaceGrass`, as the ground
+beside it) so
 that the builder draws them with the lining's texture. The edge strip's (`VergeEdge`, `PM_SurfaceGravelHard`) is
 drawn in gravel; a lined ditch keeps its lining there. The pieces go in the IR's `objects`
 ([stage-ir.md](stage-ir.md)); `roadside.geojson` next to the IR shows the runs and pieces for checking. Known
@@ -514,8 +521,8 @@ build).
 ### `[native_ground]` (optional, off unless enabled)
 
 The ground in the game drawn with the game's own tiling textures instead of the aerial imagery (the app's
-4 · Terrain, Ground look; `native_terrain_texturing.py`). Only the look: heights, triangles and what the car drives on
-stay the same, so a change needs no new build, only installing the stage again (6 · Install says it is out of date).
+2 · Terrain, Ground look; `native_terrain_texturing.py`). Only the look: heights, triangles and what the car drives on
+stay the same, so a change needs no new build, only installing the stage again (7 · Install says it is out of date).
 
 ```toml
 [native_ground]

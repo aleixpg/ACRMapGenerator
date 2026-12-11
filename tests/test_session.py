@@ -719,8 +719,13 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
         "Tarmac": "alsace_dark",
         "Gravel": "elatia",
     }
-    adv = s.set_look("SS1 Test", {"advanced": {"roadside": {"guardrail_sea": False}}})["advanced"]
-    assert adv["roadside"] == stage_mod.ADVANCED_DEFAULTS["roadside"] | {"guardrail_sea": False}
+    adv = s.set_look("SS1 Test", {"advanced": {"roadside": {"guardrail_sea": False, "ditch_finish": "earth"}}})[
+        "advanced"
+    ]
+    assert adv["roadside"] == stage_mod.ADVANCED_DEFAULTS["roadside"] | {
+        "guardrail_sea": False,
+        "ditch_finish": "earth",
+    }
     res = s.write("SS1 Test")
     raw = _saved(res)
     assert raw["install"]["road_look"] == {"Tarmac": "alsace_dark", "Gravel": "elatia"}
@@ -732,6 +737,7 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
         "walls": False,
         "rockfaces": False,
         "guardrail_sea": False,
+        "ditch_finish": "earth",
     }
     assert "road_lines" not in raw  # the default (on): not written
     # with a stage file: on Save, and a rebuild of the file keeps it
@@ -752,7 +758,13 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
     assert adv["road_lines"]["solid_radius_m"] == 90 and not adv["roadside"]["guardrail_sea"]
     assert _saved(res)["road_lines"]["solid_radius_m"] == 90
     adv = s.set_look(
-        "SS1 Test", {"advanced": {"road_lines": {"solid_radius_m": None}, "roadside": {"guardrail_sea": None}}}
+        "SS1 Test",
+        {
+            "advanced": {
+                "road_lines": {"solid_radius_m": None},
+                "roadside": {"guardrail_sea": None, "ditch_finish": None},
+            }
+        },
     )
     adv = adv["advanced"]
     assert adv == stage_mod.ADVANCED_DEFAULTS
@@ -784,7 +796,16 @@ def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
     run = {"kind": "wall", "side": "left", "start": [_lonlat(300)[0], _lonlat(300)[1]], "end": list(_lonlat(500))}
     assert s.looks()["SS1 Test"]["placed"] is None  # the rules at build
     s.set_roadside_runs("SS1 Test", [run])
-    placed = {"ditch": 0, "guardrail": 0, "parapet": 0, "wall": 1, "rockface": 0}
+    placed = {
+        "ditch": 0,
+        "guardrail": 0,
+        "parapet": 0,
+        "wall": 1,
+        "rockface": 0,
+        "wire_fence": 0,
+        "wooden_fence": 0,
+        "crowd_barrier": 0,
+    }
     assert s.looks()["SS1 Test"]["placed"] == placed  # Build's panel says so
     raw = _saved(res)
     assert raw["roadside"]["runs"] == [{"kind": "wall", "side": "left", "start": run["start"], "end": run["end"]}]
@@ -823,10 +844,31 @@ def test_auto_place_keeps_the_other_kinds_runs(tmp_path, monkeypatch):
     s.set_look("SS1 Test", {"guardrails": True, "walls": False})
     s.set_roadside_runs("SS1 Test", [wall, old])
     new = {"kind": "guardrail", "side": "left", "start": list(_lonlat(50)), "end": list(_lonlat(150))}
-    monkeypatch.setattr(rs_mod, "generate_runs", lambda st: [new])
+    monkeypatch.setattr(rs_mod, "generate_runs", lambda st, kinds=None: [new])
     monkeypatch.setattr(rs_mod, "roadside_view", lambda st: {})
     s.roadside_generate("SS1 Test")
     assert _saved(res)["roadside"]["runs"] == [wall, new]
+
+
+def test_place_by_terrain_replaces_only_the_kinds_given(tmp_path, monkeypatch):
+    """Place by terrain for some kinds: theirs replaced whatever is ticked, the other kinds' runs kept."""
+    from acr_map_generator.export import roadside as rs_mod
+
+    kml, roads = _files(tmp_path)
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    s = Session(kml, roads_file=roads)
+    res = s.write("SS1 Test")
+    wall = {"kind": "wall", "side": "left", "start": list(_lonlat(300)), "end": list(_lonlat(500))}
+    old = {"kind": "guardrail", "side": "right", "start": list(_lonlat(100)), "end": list(_lonlat(200))}
+    s.set_look("SS1 Test", {"guardrails": True, "walls": True})  # both ticked: only the kinds given count
+    s.set_roadside_runs("SS1 Test", [wall, old])
+    ditch = {"kind": "ditch", "side": "left", "start": list(_lonlat(50)), "end": list(_lonlat(150))}
+    asked = []
+    monkeypatch.setattr(rs_mod, "generate_runs", lambda st, kinds=None: asked.append(kinds) or [ditch])
+    monkeypatch.setattr(rs_mod, "roadside_view", lambda st: {})
+    s.roadside_generate("SS1 Test", ["ditch", "wall"])
+    assert asked == [["ditch", "wall"]]
+    assert _saved(res)["roadside"]["runs"] == [old, ditch]  # the wall replaced (by none), the guardrail kept
 
 
 def _lonlat(x):
