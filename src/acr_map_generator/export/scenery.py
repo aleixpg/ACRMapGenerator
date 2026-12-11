@@ -36,7 +36,7 @@ from ..core.stage import SCENERY_CLEARANCE_M, Stage
 from ..process.scenery import SHRUB_MIN_H, EdgeDistance, town_lookup
 from .facades import FACADE_COLOURS, facade_field, facade_template
 from .game_assets import HOUSE_STYLES, HOUSES, MORE_PALETTES, MORE_TREES
-from .roadside import _quat
+from .ir_objects import box, collider, game_mesh, template, yaw_quat, yaw_quats
 
 TREE_LOD = 0  # LOD1 has the same triangles with fading "Transition" materials and impostor cards, which fade or turn
 # wrongly in the builder's one mesh for the whole stage
@@ -450,31 +450,6 @@ def _ring_points(c: np.ndarray, hx: np.ndarray, hy: np.ndarray, yaw: np.ndarray,
     return pts, start
 
 
-def _yaw_quat(yaw: float) -> list[float]:
-    """IR (x east, y up, z south): template x turned `yaw` rad from east towards north."""
-    x = np.array([np.cos(yaw), 0.0, -np.sin(yaw)])
-    y = np.array([0.0, 1.0, 0.0])
-    return np.round(_quat(np.column_stack([x, y, np.cross(x, y)])), 6).tolist()
-
-
-def _yaw_quats(yaw: np.ndarray) -> np.ndarray:
-    """_yaw_quat for many yaws at once ((n, 4)): _quat's two branches a turn about the vertical takes, same steps."""
-    yaw = np.asarray(yaw, float)
-    c, s = np.cos(yaw), np.sin(yaw)
-    t = c + 1.0 + c  # the matrix's trace
-    y, w = np.empty_like(c), np.empty_like(c)
-    a = t > 0
-    with np.errstate(divide="ignore", invalid="ignore"):
-        k = 0.5 / np.sqrt(t + 1.0)
-        y[a], w[a] = ((s + s) * k)[a], (0.25 / k)[a]
-        k = 2.0 * np.sqrt(1.0 + 1.0 - c - c)
-        y[~a], w[~a] = (0.25 * k)[~a], ((s + s) / k)[~a]
-    n = np.sqrt(y * y + w * w)
-    q = np.zeros((len(yaw), 4))
-    q[:, 1], q[:, 3] = y / n, w / n
-    return np.round(q, 6) + 0.0  # + 0.0: no -0.0
-
-
 def _tilt(ge: np.ndarray, gn: np.ndarray, q: np.ndarray, most: float = np.radians(35)) -> np.ndarray:
     """Turns q ((n, 4) x, y, z, w) on to the slope: up turned to the ground's normal, for its rise ge east and gn north
     (m per m; at most `most` from the vertical). IR: x east, y up, z south, so the normal is (-ge, 1, gn)."""
@@ -650,34 +625,11 @@ def _cylinder_cone(r0: float, h0: float, r1: float, h1: float, sides: int = 8):
 
 
 def _unit_box():
-    from .roadside import _box
-
-    return _box(-0.5, 0.5, 0.0, 1.0, -0.5, 0.5, bottom=False)
-
-
-def _shape(name, kind, dims, centre, shape_class, wall):
-    return {
-        "id": f"{name}_col",
-        "kind": kind,
-        "dimensions": {**dims, "shell": 0.0},
-        "transform": {"position": list(centre), "rotation": [0, 0, 0, 1], "scale": None, "matrix": None},
-        "shape_class": shape_class,
-        "dr2_material": None,
-        "acr_wall": wall,
-        "breaks_on_impulse": None,
-        "mesh_file": None,
-    }
+    return box(-0.5, 0.5, 0.0, 1.0, -0.5, 0.5, bottom=False)
 
 
 def _template(name, shape, game=None):
-    return {
-        **({"acr_render": game} if game else {}),
-        "source": "acr-map-generator scenery",
-        "renderables": [name],
-        "inactive_subentities": 0,
-        "constraints": 0,
-        "bodies": [{"sub_entity": name, "static": True, "renderable": name, "shapes": [shape]}],
-    }
+    return template(name, "acr-map-generator scenery", [shape], game)
 
 
 def templates(used: set[str]) -> dict:
@@ -685,30 +637,26 @@ def templates(used: set[str]) -> dict:
     for n, (path, *_rest) in TREE_MESHES.items():
         t = tree_template(n)
         if t in used:
-            game = {"mesh": path, "material": None, "lod": TREE_LOD,
-                    "transform": {"position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": None,
-                                  "matrix": None}}  # fmt: skip
-            shape = _shape(t, "cylinder", {"radius": TRUNK[0], "height": TRUNK[1]}, (0.0, TRUNK[1] / 2, 0.0),
+            game = game_mesh(path, TREE_LOD)
+            shape = collider(t, "cylinder", {"radius": TRUNK[0], "height": TRUNK[1]}, (0.0, TRUNK[1] / 2, 0.0),
                            "sSolidTreeLeafy", "PM_WallWoodTreeTrunks")  # fmt: skip
             out[t] = _template(t, shape, game)
     if BUILDING_TEMPLATE in used:
-        shape = _shape(BUILDING_TEMPLATE, "box", {"width": 1.0, "height": 1.0, "length": 1.0}, (0.0, 0.5, 0.0),
+        shape = collider(BUILDING_TEMPLATE, "box", {"width": 1.0, "height": 1.0, "length": 1.0}, (0.0, 0.5, 0.0),
                        "sConcrete", "PM_WallConcrete")  # fmt: skip
         out[BUILDING_TEMPLATE] = _template(BUILDING_TEMPLATE, shape)
     for k in range(FACADE_COLOURS):  # the same box, drawn with façades (the builder's acr_facade)
         t = facade_template(k)
         if t in used:
-            shape = _shape(t, "box", {"width": 1.0, "height": 1.0, "length": 1.0}, (0.0, 0.5, 0.0), "sConcrete",
+            shape = collider(t, "box", {"width": 1.0, "height": 1.0, "length": 1.0}, (0.0, 0.5, 0.0), "sConcrete",
                            "PM_WallConcrete")  # fmt: skip
             out[t] = {"acr_facade": facade_field(k), **_template(t, shape)}
     for n, (path, ex, ey, _z0, top, cx, cy, _tris) in HOUSES.items():
         t = house_template(n)
         if t in used:
             # the mesh's plan centred on the template's origin (its x along x, its y across: the builder's z)
-            game = {"mesh": path, "material": None, "lod": HOUSE_LOD,
-                    "transform": {"position": [-cx, 0.0, -cy], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": None,
-                                  "matrix": None}}  # fmt: skip
-            shape = _shape(t, "box", {"width": ex, "height": top, "length": ey}, (0.0, top / 2, 0.0), "sConcrete",
+            game = game_mesh(path, HOUSE_LOD, (-cx, 0.0, -cy))
+            shape = collider(t, "box", {"width": ex, "height": top, "length": ey}, (0.0, top / 2, 0.0), "sConcrete",
                            "PM_WallConcrete")  # fmt: skip
             out[t] = _template(t, shape, game)
     return out
@@ -723,20 +671,7 @@ def decor_templates(paths: dict) -> dict:
         if kind == "stone":
             st = stones()[name]
             off = [-st[5], 0.0, -st[6]]  # the stone's plan centred on the template's origin
-        out[tpl] = {
-            "acr_render": {
-                "mesh": path,
-                "material": None,
-                "lod": 0,
-                "transform": {"position": off, "rotation": [0.0, 0.0, 0.0, 1.0], "scale": None, "matrix": None},
-            },  # fmt: skip
-            "decor": True,
-            "source": f"acr-map-generator scenery ({kind})",
-            "renderables": [tpl],
-            "inactive_subentities": 0,
-            "constraints": 0,
-            "bodies": [{"sub_entity": tpl, "static": True, "renderable": tpl, "shapes": []}],
-        }
+        out[tpl] = template(tpl, f"acr-map-generator scenery ({kind})", [], game_mesh(path, position=off), decor=True)
     return out
 
 
@@ -1141,7 +1076,7 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
     ts = placed["trees"]
     if ts:  # the ground under them all and their turns at once
         tz = ground(np.array([t["x"] for t in ts]), np.array([t["y"] for t in ts]), np.array([t["ground"] for t in ts]))
-        tq = _yaw_quats(np.array([t["yaw"] for t in ts])).tolist()
+        tq = yaw_quats(np.array([t["yaw"] for t in ts])).tolist()
     for i, t in enumerate(ts):
         tpl, tid = tree_template(t["mesh"]), f"tree_{i}"
         if t.get("far"):  # past max_distance_m: the game's tree without its trunk collider (decor)
@@ -1166,7 +1101,7 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
             sx, sz = (h["sy"], h["sx"]) if h["across"] else (h["sx"], h["sy"])
             instances.append({"id": f"house_{i}", "template": tpl, "kind": "basic", "tag": None,
                               "transform": {"position": [round(b["x"] - ox, 3), round(base, 3), round(oy - b["y"], 3)],
-                                            "rotation": _yaw_quat(yaw), "scale": [sx, h["sh"], sz], "matrix": None}})  # fmt: skip
+                                            "rotation": yaw_quat(yaw), "scale": [sx, h["sh"], sz], "matrix": None}})  # fmt: skip
             continue
         tpl = BUILDING_TEMPLATE if b.get("facade") is None else facade_template(b["facade"])
         used.add(tpl)
@@ -1175,7 +1110,7 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
         tall = max(float(b["top"]) - base, 2.5)
         instances.append({"id": f"building_{i}", "template": tpl, "kind": "basic", "tag": None,
                           "transform": {"position": [round(b["x"] - ox, 3), round(base, 3), round(oy - b["y"], 3)],
-                                        "rotation": _yaw_quat(b["angle"]),
+                                        "rotation": yaw_quat(b["angle"]),
                                         "scale": [round(b["length"], 3), round(tall, 3), round(b["width"], 3)],
                                         "matrix": None}})  # fmt: skip
     sink = {"grass": 0.05, "shrub": 0.1, "stone": None}
@@ -1187,7 +1122,7 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
         # the ground under them all and their turns at once (one by one: most of the export's time at 100,000 clumps)
         cx, cy = np.array([c["x"] for c in cs]), np.array([c["y"] for c in cs])
         zs = ground(cx, cy, np.array([c["ground"] for c in cs]))
-        quats = _yaw_quats(np.array([c["yaw"] for c in cs]))
+        quats = yaw_quats(np.array([c["yaw"] for c in cs]))
         flat = np.zeros(len(cs), bool)
         if kind == "grass":  # a flat low plant laid on the ground's slope (LOW_MIX)
             flat = np.array([GROUND_COVER[c["mesh"]][3] < FLAT_TOP for c in cs])

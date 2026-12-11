@@ -83,6 +83,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   finish were measured from there: on La Fauge SS2 44 trees there are now 0.3 m less far along and up to 0.25 m
   farther from the edge, and 2 grass clumps 62 m past the end are left out. Nothing else changed (the terrain mesh
   to the bit).
+- Internal: the Stage IR's objects (rotations, templates, colliders, the game's meshes, boxes) are built in one module,
+  `export/ir_objects.py`, which the roadside and the scenery share; the scenery no longer reaches into the roadside's
+  private functions. The Stage IR is the same to the bit.
 
 ### Fixed
 

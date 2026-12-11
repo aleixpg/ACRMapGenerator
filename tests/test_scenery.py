@@ -391,7 +391,7 @@ def test_flat_plants_tilted_to_the_slope():
         u, w = np.asarray(q[:3]), q[3]
         return v + 2 * w * np.cross(u, v) + 2 * np.cross(u, np.cross(u, v))
 
-    yaw = ex._yaw_quats(np.array([0.7, 0.7, 2.0]))
+    yaw = ex.yaw_quats(np.array([0.7, 0.7, 2.0]))
     q = ex._tilt(np.array([0.0, 0.2, 0.0]), np.array([0.0, 0.0, -0.3]), yaw)
     assert np.allclose(q[0], yaw[0])  # level: the turn alone
     up = np.array([0.0, 1.0, 0.0])
@@ -510,7 +510,7 @@ def test_cover_vectorised_helpers_match_one_by_one():
         one = [edge(ex._box_ring(c[i], hx[i], hy[i], yaw[i], step)).min() for i in range(n)]
         assert np.array_equal(ex._ring_clearance(edge, c, hx, hy, yaw, step), one)
     yaws = np.r_[yaw, 0, np.pi, -np.pi, np.pi / 2, 2 * np.pi / 3]
-    assert np.array_equal(ex._yaw_quats(yaws), [ex._yaw_quat(float(v)) for v in yaws])
+    assert np.array_equal(ex.yaw_quats(yaws), [ex.yaw_quat(float(v)) for v in yaws])
     u = ex._unit(c[:, 0], c[:, 1], 5)
     assert ((u >= 0) & (u < 1)).all() and np.array_equal(u[::-1], ex._unit(c[::-1, 0], c[::-1, 1], 5))
     assert not np.array_equal(u, ex._unit(c[:, 0], c[:, 1], 6))

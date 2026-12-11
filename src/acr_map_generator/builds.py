@@ -661,7 +661,7 @@ def ir_scenery(ir: dict, scenery_dir: Path) -> dict:
             length, width, height = ex * sx, ey * sz, top * sy
         else:  # a box (or one with façades): the unit box scaled
             length, width, height = sx, sz, sy
-        angle = 2 * float(np.arctan2(q[1], q[3]))  # a turn about y (export.scenery._yaw_quat)
+        angle = 2 * float(np.arctan2(q[1], q[3]))  # a turn about y (export.ir_objects.yaw_quat)
         out_b.append([x, y, z, round(length, 2), round(width, 2), round(angle, 5), round(height, 2)])
     return {"trees": out_t, "buildings": out_b}
 
