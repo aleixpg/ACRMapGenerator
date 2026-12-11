@@ -238,8 +238,10 @@ function hide() {
 
 // The distant terrain runs under the corridors too, coarser (16 m): where it passes above the corridor's terrain it
 // showed over a crest as a flat grey triangle. As the builder does in the game, its triangles over a corridor go:
-// the cells the corridor's triangles cover (their corners and centres), and a triangle of the distant terrain whose
-// centre is in one of them is dropped. The stencil still keeps it out where a cell was missed.
+// the cells the corridor's triangles cover (their corners and centres) less those at its edge (a cell there is only
+// partly covered: a neighbour is not), and a triangle of the distant terrain wholly in them (its corners and centre)
+// is dropped. Along the edge it stays (dropped, it left the sky showing there); the stencil keeps it out where the
+// corridor is drawn.
 const CELL = 8; // m
 const cellKey = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
 function markCovered(g, offset, covered) {
@@ -260,7 +262,18 @@ function markCovered(g, offset, covered) {
     covered.add(cellKey(cx, cz));
   }
 }
+function inner(covered) {
+  const out = new Set();
+  for (const k of covered) {
+    const [i, j] = k.split(",").map(Number);
+    let all = true;
+    for (let di = -1; di <= 1 && all; di++) for (let dj = -1; dj <= 1 && all; dj++) all = covered.has(`${i + di},${j + dj}`);
+    if (all) out.add(k);
+  }
+  return out;
+}
 function dropCovered(g, covered) {
+  covered = inner(covered);
   if (!covered.size) return;
   const p = g.attributes.position,
     idx = g.index;
@@ -273,7 +286,8 @@ function dropCovered(g, covered) {
       c = at(t + 2);
     const cx = (p.getX(a) + p.getX(b) + p.getX(c)) / 3,
       cz = (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3;
-    if (!covered.has(cellKey(cx, cz))) keep.push(a, b, c);
+    const inside = covered.has(cellKey(cx, cz)) && [a, b, c].every((k) => covered.has(cellKey(p.getX(k), p.getZ(k))));
+    if (!inside) keep.push(a, b, c);
   }
   g.setIndex(keep);
 }
