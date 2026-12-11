@@ -11,13 +11,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Earth ditches**: a ditch can be dug in the soil, unlined (`finish = "earth"`, or `[roadside] ditch_finish`;
-  Terrain's Advanced settings, Ditches: Lining sets the stage's, a ditch clicked its own), drawn in the game as bare soil and driving as the ground beside it
-  (grass), where a concrete lining looks out of place in the country.
+- **A Props step** (3, #122): what stands along the road, the guardrails and parapets, with their rows, map tools and
+  advanced settings; Terrain keeps the ground (surfaces, painted lines, ground look, ditches, walls, rockfaces, trees
+  and buildings). Both edit the same stage on the same map, each step's kinds drawn faintly in the other. The steps
+  after it move on one: Pacenotes 4, Menu 5, Build 6, Install 7 (Ctrl+1 to Ctrl+7).
+- **Fences and crowd barriers** (#125): placed by hand in Props (Road lines: wire and wooden fences; Rally lines:
+  the crowd barrier, the first rally-day kind, under its own heading in the panel), built as the game's own pieces end
+  to end on the ground beyond the verge: the Alsace wire fence (hexagonal netting on posts, 1.7 m), Livigno's wooden
+  fence (two log rails, 1.2 m) and the service park's crowd barrier (1.1 m). No rule places them (no Place by
+  terrain). Stage file: `kind = "wire_fence"` / `"wooden_fence"` / `"crowd_barrier"` runs.
+- **Earth ditches**: a ditch can be dug in the soil, unlined (`finish = "earth"`), drawn in the game as bare soil and
+  driving as the ground beside it (grass), where a concrete lining looks out of place in the country. The stage's
+  lining (`[roadside] ditch_finish`) is set in Terrain's Advanced settings (Ditches: Lining); a ditch clicked on the
+  map can have its own.
 - **3D: what stands beside the road** (#125): guardrails, parapets, retaining walls, rockfaces, fences and crowd
   barriers where the Stage IR places them, as its preview shapes: the fences and barriers in simple round bars (a
-  post and wire netting, two rough logs, a tube frame with rounded corners on splayed feet), each in its colour; the game draws its own meshes. A box beside the view
-  (roadside) shows or hides them.
+  post and wire netting, two rough logs, a tube frame with rounded corners on splayed feet), each in its colour; the
+  game draws its own meshes. A box beside the view (roadside) shows or hides them.
 - **3D: trees and buildings** as simple shapes at their measured size: a conifer a cone, a broadleaf a round crown,
   each on a trunk; a building a box as the Stage IR places it (cut back from the road where it came too close, a
   game house at its own size). Only those the Stage IR places, so the view shows what the game gets; a box beside
@@ -42,30 +52,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   guardrails, parapets) with its icon (its picture on the mouse over) and how many are on the map and how long:
   **Place by terrain** places that kind by the rules, keeping clear of the other kinds on the map (a ditch leaves a
   guardrail's shoulder alone, a parapet a guardrail's place, a rockface a wall's); **Clear** the kind off; **Place
-  all by terrain**. The kind tick boxes and *Use the rules* are gone, and so is the build placing ticked kinds that were not
-  on the map. A stage file with kinds turned on and none placed (by hand, or before) still builds by the rules; the
-  app says so and offers to place them. One by hand: the map's Roadside tools, as before.
-- **A Props step** (3, #122): what stands along the road, the guardrails and parapets, with their rows, map tools and
-  advanced settings; Terrain keeps the ground (surfaces, painted lines, ground look, ditches, walls, rockfaces, trees
-  and buildings). Both edit the same stage on the same map, each step's kinds drawn faintly in the other. The steps
-  after it move on one: Pacenotes 4, Menu 5, Build 6, Install 7 (Ctrl+1 to Ctrl+7).
+  all by terrain**. The kind tick boxes and *Use the rules* are gone, and so is the build placing ticked kinds that
+  were not on the map. A stage file with kinds turned on and none placed (by hand, or before) still builds by the
+  rules; the app says so and offers to place them. One by hand: the map's Roadside tools, as before.
 - **Props' map tools by set** (#125): one button per set instead of one per kind, the guardrails and parapets now in
   **Road lines**. The button places the kind used last (its icon shows which); its ▾ opens the set's picker, the kinds
-  with their pictures on the mouse over (a search and the recent ones once a set has many). Rally lines, Road objects
-  and Rally day follow as their kinds come. A kind picked stays picked, in Terrain too: each two clicks add one more,
-  Esc ends.
+  with their pictures on the mouse over (a search and the recent ones once a set has many). Road objects and Rally
+  day follow as their kinds come. A kind picked stays picked, in Terrain too: each two clicks add one more, Esc ends.
+- **The pictures on the mouse over to scale**: every kind drawn at 1 m = 20 px with a person 1.75 m tall on the road
+  beside it, so a 1.7 m fence and a 1.1 m barrier look their size.
+- **A ditch's depth and lining in a popup**: a ditch clicked on the map (or in the Placed list) opens them there, in
+  the panel's colours, not under the panel's rows.
 - **Trees and buildings on the map from the legend**: the box that shows the last build's trees and buildings is in
   the map's legend (beside the side roads) in Terrain, Props and Pacenotes, kept between sessions, no longer at the
   foot of Terrain's panel.
-- **A ditch's depth and lining in a popup**: a ditch clicked on the map (or in the Placed list) opens them there, not
-  under the panel's rows.
-- **The pictures on the mouse over to scale**: every kind drawn at 1 m = 20 px with a person 1.75 m tall on the road
-  beside it, so a 1.7 m fence and a 1.1 m barrier look their size.
-- **Fences and crowd barriers** (#125): placed by hand in Props (Road lines: wire and wooden fences; Rally lines:
-  the crowd barrier, the first rally-day kind, under its own heading in the panel), built as the game's own pieces end
-  to end on the ground beyond the verge: the Alsace wire fence (hexagonal netting on posts, 1.7 m), Livigno's wooden
-  fence (two log rails, 1.2 m) and the service park's crowd barrier (1.1 m). No rule places them (no Place by
-  terrain). Stage file: `kind = "wire_fence"` / `"wooden_fence"` / `"crowd_barrier"` runs.
 
 ### Fixed
 
