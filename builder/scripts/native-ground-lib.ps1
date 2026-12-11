@@ -33,7 +33,9 @@ function Confirm-ReliefTemplate([string]$StageLegacy, [string]$Retoc, [string]$P
     $rel = 'acr\Content\Environments\AlsaceS2Munster\TileableMaterials\MI_DampMoldyConcreteUgfldhalw'
     if (Test-Path (Join-Path $StageLegacy "$rel.uexp")) { return }
     Assert-VanillaPaks $Paks
-    & $Retoc to-legacy --version UE5_6 --no-shaders --filter (Split-Path $rel -Leaf) $Paks $StageLegacy
+    # Out-Host: retoc's output kept off the success stream, or it joins the caller's return value (Build-PortedStage's
+    # mod folder became an array and retoc to-zen got an extra argument)
+    & $Retoc to-legacy --version UE5_6 --no-shaders --filter (Split-Path $rel -Leaf) $Paks $StageLegacy 2>&1 | Out-Host
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $StageLegacy "$rel.uexp"))) { throw "could not extract $rel into $StageLegacy" }
 }
 

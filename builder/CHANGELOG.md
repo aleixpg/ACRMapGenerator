@@ -107,6 +107,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The native ground's relief (fork extension): installing a stage into a work folder made before the relief no
+  longer fails at `retoc to-zen` ("unexpected argument"). Extracting the relief's MIC template there
+  (`Confirm-ReliefTemplate`) let retoc's output into the stage's mod folder path.
 - IR stages (fork extension): where the service park's pad moves box-projected ground (the native ground, the ground
   bake's steep and lining sections)
   (`ServicePark.FlattenGround`), the moved triangles' box UVs are projected again on the plane their normal now
