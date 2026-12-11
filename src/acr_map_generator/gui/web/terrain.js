@@ -608,7 +608,7 @@ const ROADSIDE_PICTURE = {
   rockface: ["The game's boulders at the foot of a steep cut of bare rock",
     '<path class="g" d="M0 62h160v28H0z"/><path class="rock" d="M100 62l10-40 20-14 30-4v58z"/><path class="r" d="M0 58h76v4H0z"/><path class="b" d="M78 62l4-12 10-4 8 6 2 10zM94 62l6-16 10 2 6 14z"/>'],
 };
-for (const b of terrain.addButtons()) {
+for (const b of terrain.addButtons().filter((x) => !x.dataset.set)) {
   const kind = b.dataset.add;
   const [text, art] = ROADSIDE_PICTURE[kind];
   const card = el("span", { className: "tool-card" });
@@ -627,6 +627,90 @@ terrain.showRowCard = function (kind, at) {
   const r = at.getBoundingClientRect();
   card.style.left = `${r.right + 10}px`;
   card.style.top = `${Math.max(6, Math.min(r.top - 6, innerHeight - card.offsetHeight - 6))}px`;
+};
+
+// --- Props' split buttons (app.js PROP_SETS): the button places the kind used last (kept from session to session),
+// ▾ opens the set's picker: its kinds (the recent ones first), each with its picture on the mouse over ---
+const PROP_LAST = "acrmg.props.last.";
+const PROP_RECENT = "acrmg.props.recent.";
+const PROP_SEARCH_FROM = 9; // a search field once a set has this many kinds
+const toolIcon = (kind) => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[kind]}</svg>`;
+const stored = (key, fallback) => {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+// the button shows (and places) this kind
+terrain.setKind = function (set, kind) {
+  const b = document.getElementById(`tool-set-${set.id}`);
+  if (!b) return;
+  b.dataset.add = kind;
+  b.title = `${set.name}: ${ROADSIDE[kind].name} · ▾ the others`;
+  b.innerHTML = `${toolIcon(kind)}<span class="caret" title="${set.name}: pick another">▾</span>`;
+};
+for (const set of PROP_SETS.filter((s) => s.kinds.length)) {
+  const last = stored(PROP_LAST + set.id, null);
+  terrain.setKind(set, set.kinds.includes(last) ? last : set.kinds[0]);
+  const b = document.getElementById(`tool-set-${set.id}`);
+  b.addEventListener("mouseenter", () => terrain.picker.hidden && terrain.showRowCard(b.dataset.add, b));
+  b.addEventListener("mouseleave", () => (terrain.rowCard.hidden = true));
+}
+terrain.picker = el("div", { className: "prop-picker", hidden: true });
+document.body.append(terrain.picker);
+terrain.closePicker = function () {
+  terrain.picker.hidden = true;
+  terrain.rowCard.hidden = true;
+  document.removeEventListener("mousedown", terrain.pickerAway, true);
+};
+terrain.pickerAway = (e) => {
+  if (!terrain.picker.contains(e.target) && !e.target.closest(".caret")) terrain.closePicker();
+};
+// a kind picked: the set's button shows it, it goes to the recent ones, and placing it starts
+terrain.pickKind = function (set, kind) {
+  terrain.closePicker();
+  terrain.setKind(set, kind);
+  localStorage.setItem(PROP_LAST + set.id, JSON.stringify(kind));
+  localStorage.setItem(PROP_RECENT + set.id, JSON.stringify([kind, ...stored(PROP_RECENT + set.id, []).filter((k) => k !== kind)].slice(0, 6)));
+  terrain.startAdd(kind);
+};
+terrain.openPicker = function (set, at) {
+  const p = terrain.picker;
+  if (!p.hidden) return terrain.closePicker();
+  terrain.rowCard.hidden = true;
+  const how = set.how === "line" ? "two clicks along the road: where it starts, on its side, then where it ends" : "a click beside the road, on its side";
+  const item = (kind) => {
+    const b = el("button", { className: "prop-item", title: ROADSIDE_PICTURE[kind][0] });
+    b.innerHTML = `${toolIcon(kind)}<span>${ROADSIDE[kind].name}</span>`;
+    b.onclick = () => terrain.pickKind(set, kind);
+    b.onmouseenter = () => terrain.showRowCard(kind, p);
+    b.onmouseleave = () => (terrain.rowCard.hidden = true);
+    return b;
+  };
+  const list = el("div", { className: "prop-list" });
+  const fill = (q = "") => {
+    const hit = set.kinds.filter((k) => ROADSIDE[k].name.toLowerCase().includes(q.toLowerCase()));
+    list.replaceChildren(...(hit.length ? hit.map(item) : [el("div", { className: "muted small", textContent: "No kind by that name" })]));
+  };
+  const parts = [el("div", { className: "prop-head" }, el("b", { textContent: set.name }), el("span", { className: "muted small", textContent: how }))];
+  if (set.kinds.length >= PROP_SEARCH_FROM) {
+    const q = el("input", { type: "search", placeholder: "Search", spellcheck: false });
+    q.oninput = () => fill(q.value);
+    parts.push(q);
+  }
+  const recent = stored(PROP_RECENT + set.id, []).filter((k) => set.kinds.includes(k));
+  if (recent.length && set.kinds.length >= PROP_SEARCH_FROM) parts.push(el("div", { className: "prop-sub", textContent: "Recent" }), el("div", { className: "prop-list" }, ...recent.map(item)), el("div", { className: "prop-sub", textContent: "All" }));
+  fill();
+  parts.push(list);
+  p.replaceChildren(...parts);
+  p.hidden = false;
+  const r = at.getBoundingClientRect();
+  p.style.left = `${r.right + 8}px`;
+  p.style.top = `${Math.max(6, Math.min(r.top, innerHeight - p.offsetHeight - 6))}px`;
+  const q = p.querySelector("input");
+  if (q) q.focus();
+  document.addEventListener("mousedown", terrain.pickerAway, true);
 };
 
 // the kinds an older stage file has the build place by the rules (turned on, none placed)
@@ -948,7 +1032,7 @@ terrain.clear = function (kind) {
 
 // adding: the kind's button, then two clicks along the road (the first one's side of the road is the run's side)
 terrain.startAdd = function (kind) {
-  const btn = document.getElementById(`tool-add-${kind}`);
+  const btn = terrain.addButtons().find((b) => b.dataset.add === kind);
   if (btn && btn.classList.contains("disabled")) return setStatus("Fetch the stage first (top right): the roadside goes along its measured line");
   if (terrain.adding && terrain.adding.kind === kind) return terrain.cancelAdd();
   terrain.cancelAdd(true);
@@ -957,7 +1041,7 @@ terrain.startAdd = function (kind) {
   map.getContainer().style.cursor = "crosshair";
   map.on("click", terrain.addClick);
   map.on("mousemove", terrain.addMove);
-  setStatus(`${ROADSIDE[kind].name}: click where it starts, on its side of the road, then where it ends · Esc cancels`);
+  setStatus(`${ROADSIDE[kind].name}: click where it starts, on its side of the road, then where it ends · Esc ends`);
 };
 terrain.addClick = function (e) {
   const a = terrain.adding;
@@ -973,8 +1057,10 @@ terrain.addClick = function (e) {
   const [i0, i1] = [a.first.i, p.i].sort((x, y) => x - y);
   if (i0 === i1) return;
   const run = { kind: a.kind, side: a.first.side, start: terrain.pointAt(i0), end: terrain.pointAt(i1) };
-  terrain.cancelAdd(true);
-  terrain.change((runs) => runs.push(run), `${ROADSIDE[run.kind].name} added on the ${run.side}`);
+  // the kind stays picked: the next two clicks add another, Esc ends
+  for (const m of [a.marker, a.rubber]) if (m) terrain.layer.removeLayer(m);
+  Object.assign(a, { first: null, marker: null, rubber: null });
+  terrain.change((runs) => runs.push(run), `${ROADSIDE[run.kind].name} added on the ${run.side} · the next: two more clicks, Esc ends`);
 };
 // after the first click: the run as it would go, dashed, on the side clicked, from there to the mouse
 terrain.addMove = function (e) {
@@ -999,7 +1085,7 @@ terrain.cancelAdd = function (quiet = false) {
   map.off("mousemove", terrain.addMove);
   map.getContainer().style.cursor = "";
   terrain.addButtons().forEach((b) => b.classList.remove("active"));
-  if (!quiet) setStatus(`${ROADSIDE[a.kind].name}: not added`);
+  if (!quiet) setStatus(`${ROADSIDE[a.kind].name}: ${a.first ? "not added" : "done"}`);
 };
 
 // --- the panel's controls: the kinds, painted lines and advanced settings into the Terrain draft (set_look) ---

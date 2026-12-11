@@ -40,6 +40,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   advanced settings; Terrain keeps the ground (surfaces, painted lines, ground look, ditches, walls, rockfaces, trees
   and buildings). Both edit the same stage on the same map, each step's kinds drawn faintly in the other. The steps
   after it move on one: Pacenotes 4, Menu 5, Build 6, Install 7 (Ctrl+1 to Ctrl+7).
+- **Props' map tools by set** (#125): one button per set instead of one per kind, the guardrails and parapets now in
+  **Road lines**. The button places the kind used last (its icon shows which); its ▾ opens the set's picker, the kinds
+  with their pictures on the mouse over (a search and the recent ones once a set has many). Rally lines, Road objects
+  and Rally day follow as their kinds come. A kind picked stays picked, in Terrain too: each two clicks add one more,
+  Esc ends.
 
 ### Fixed
 

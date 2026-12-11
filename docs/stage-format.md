@@ -363,7 +363,7 @@ stage file (the build does not read it); Save puts its `[roadside]`, `[road_line
 into the stage file.
 There, each kind's Place by terrain places that kind by the rules (keeping clear of the other kinds as placed: a ditch
 leaves a guardrail's shoulder alone, a parapet a guardrail's place) and writes where they go as `runs`, replacing that
-kind's runs and keeping the others'; on the map they are then moved (an end dragged along the road), added (the map's Roadside tools) or
+kind's runs and keeping the others'; on the map they are then moved (an end dragged along the road), added (the map's tools: Terrain's Roadside, Props' sets) or
 removed (right-click; Clear: a whole kind), each change kept until Save. With `runs` the build puts them exactly
 there, every kind, whatever is turned on (`runs = []`: none): what is on the map is what is built. Without `runs` the
 build places the kinds turned on by the rules itself (a stage file written by hand, or by an older app); the app shows
