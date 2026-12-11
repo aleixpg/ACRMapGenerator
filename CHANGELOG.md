@@ -56,6 +56,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Building the Stage IR again is faster**: the ground's colour tiles are kept encoded between builds and encoded
+  again only when their image changes (Perafort SS4's ground bake: 48 s the first time, about a second after).
 - **Building a stage again reads the LiDAR far faster.** The points near the road are kept between builds, so
   building again after a change reads them from there instead of the whole point cloud files (Perafort SS4's scenery
   step: 200 s the first time, then about 80 s). Fetch now also downloads the files the trees and buildings will be

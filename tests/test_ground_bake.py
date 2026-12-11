@@ -114,3 +114,22 @@ def test_ground_texture_scales_only_the_part_of_a_big_tile(tmp_path, monkeypatch
     img = np.asarray(Image.open(out))
     assert img.shape[:2] == (8192, 8192)
     assert img[100, 4000, 0] > 150 and img[-100, 4000, 0] < 60  # the tile's middle: red north, black south
+
+
+def test_encoded_tiles_are_kept_between_builds(tmp_path, monkeypatch):
+    from acr_map_generator.export import ground_bake as gb
+
+    imgs = {b"a": _photo(64), b"b": _photo(64)[::-1].copy()}
+    monkeypatch.setattr(gb, "read_rgb", lambda data: imgs[data])
+    calls = []
+    monkeypatch.setattr(gb, "write_bc1_dds", lambda path, img: calls.append(path) or write_bc1_dds(path, img))
+    src, cache = tmp_path / "src.jpg", tmp_path / "cache"
+    src.write_bytes(b"a")
+    first = gb._encoded(src, tmp_path / "1.dds", 64, cache, "high_1_2")
+    again = gb._encoded(src, tmp_path / "2.dds", 64, cache, "high_1_2")  # from the cache: not encoded again
+    write_bc1_dds(tmp_path / "ref.dds", imgs[b"a"])
+    assert len(calls) == 1 and first == again == (tmp_path / "ref.dds").stat().st_size
+    assert (tmp_path / "1.dds").read_bytes() == (tmp_path / "2.dds").read_bytes() == (tmp_path / "ref.dds").read_bytes()
+    src.write_bytes(b"b")  # another image for the tile: encoded again, the old one's dropped
+    gb._encoded(src, tmp_path / "3.dds", 64, cache, "high_1_2")
+    assert len(calls) == 2 and len(list(cache.glob("high_1_2.*.dds"))) == 1
