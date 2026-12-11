@@ -11,6 +11,8 @@ import numpy as np
 from pyproj import Transformer
 
 from ..core import manifest
+from ..core.curve import arc_length
+from ..core.files import read_feature
 from ..core.raster import load_terrain
 from ..core.stage import Stage
 from . import images
@@ -39,7 +41,7 @@ def write_package(stage: Stage) -> Path:
     for kind in ("centreline", "terrain"):
         if manifest.load(area)["layers"][kind].get("osm_derived"):
             raise RuntimeError(f"{kind} layer is OSM-derived; it must not go into a package")
-    cl_feat = json.loads(cl_path.read_text(encoding="utf-8"))["features"][0]
+    cl_feat = read_feature(cl_path)
     cl = np.array(cl_feat["geometry"]["coordinates"])
     z_corr = np.array(cl_feat["properties"].get("z_correction_m", np.zeros(len(cl))))
     dtm = load_terrain(area)  # base DTM + fine corridor tiles when fetched
@@ -63,7 +65,7 @@ def write_package(stage: Stage) -> Path:
     from ..process.centreline import stage_edges
 
     half_width = stage_edges(stage, cl_feat)  # (left, right): as measured, or drawn by hand
-    s_cl = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+    s_cl = arc_length(cl)
     surface = stage.surface_at(s_cl, cl[:, :2], s_cl)  # per vertex: route.surface, then changes
     tiles = build_tiles(dtm, frame, spline[:, :2], half_width, surface, z_corr, road_z=cl[:, 2], crossfall=crossfall)
     tile_index = []
@@ -80,7 +82,7 @@ def write_package(stage: Stage) -> Path:
         tile_index.append({"file": name, "ix": t.ix, "iy": t.iy})
 
     # Spline
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(spline[:, :2], axis=0).T))]
+    s = arc_length(spline)
     length = float(s[-1])
     splits = [round(length * k / 3 / 100) * 100 for k in (1, 2)]
     (out / "spline.json").write_text(

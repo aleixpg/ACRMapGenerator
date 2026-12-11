@@ -18,6 +18,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.ndimage import maximum_filter1d, median_filter
 
+from ..core.curve import arc_length
 from .roadside import _half_widths, curvature, side_road_mouths
 from .terrain_mesh import RoadLines
 
@@ -36,7 +37,7 @@ def plan_lines(cl: np.ndarray, hw, surface, cfg, side_roads=()) -> RoadLines | N
     tarmac = np.isin(surf, PAINTED)
     if not cfg.enabled or n < 2 or not tarmac.any():
         return None
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+    s = arc_length(cl)
     step = float(s[-1] / max(n - 1, 1)) or 1.0
     hws = _half_widths(hw)
     mouths = side_road_mouths(cl, hw, side_roads)

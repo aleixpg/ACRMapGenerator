@@ -23,6 +23,7 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 from scipy.spatial import Delaunay, cKDTree
 
+from ..core.curve import arc_length
 from ..core.raster import Raster
 
 TILE = 1024.0  # m; multiple of every grid spacing so tile edges fall on grid lines
@@ -123,7 +124,7 @@ class HeldGround:
 
     def __init__(self, dtm, cl: np.ndarray, hw, crossfall: np.ndarray, hold, grade):
         self._dtm = dtm
-        s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+        s = arc_length(cl)
         t = np.arange(0.0, s[-1] + 1e-9, 0.5)
         at = lambda a: np.interp(t, s, np.broadcast_to(np.asarray(a, dtype=np.float64), (len(s),)))  # noqa: E731
         self._p = np.column_stack([at(cl[:, 0]), at(cl[:, 1])])

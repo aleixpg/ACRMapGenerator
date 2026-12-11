@@ -16,6 +16,7 @@ from pyproj import Transformer  # noqa: E402
 
 from .core import manifest  # noqa: E402
 from .core.area import Area  # noqa: E402
+from .core.files import read_line
 
 ROAD_COLORS = {
     "primary": "#d62728",
@@ -75,7 +76,7 @@ def render_preview(
     for kind, color, lw in (("route", "#1f77b4", 0.8), ("centreline", "#ff00ff", 0.8)):
         lp = manifest.layer_path(area, kind)
         if lp is not None:
-            xy = np.array(json.loads(lp.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])
+            xy = read_line(lp)
             ax.plot(xy[:, 0], xy[:, 1], color=color, linewidth=lw, alpha=0.9)
 
     if waypoints:

@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from ..core import manifest, registry
+from ..core.files import read_line
 from ..core.stage import Stage
 from .corridor import kept_tiles, route_tiles
 
@@ -47,7 +48,7 @@ def fetch_canopy(stage: Stage) -> Path:
     guide = manifest.layer_path(area, "reach")
     if guide is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
-    line = np.array(json.loads(guide.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
+    line = read_line(guide)[:, :2]
     provider = registry.select("canopy", area)
     from .junctions import SIDE_BUFFER, side_road_lines
 

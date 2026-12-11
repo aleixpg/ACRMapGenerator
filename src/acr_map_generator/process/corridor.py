@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from ..core import manifest, registry
+from ..core.files import read_line
 from ..core.stage import Stage
 
 FINE_RES = 0.5  # m
@@ -56,7 +57,7 @@ def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
     cl_path = manifest.layer_path(area, "reach")
     if cl_path is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
-    cl = np.array(json.loads(cl_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
+    cl = read_line(cl_path)[:, :2]
 
     provider = registry.select("terrain", area)
     if not hasattr(provider, "fetch_bbox"):

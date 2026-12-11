@@ -31,6 +31,7 @@ from pathlib import Path
 import numpy as np
 
 from ..core import manifest, registry
+from ..core.curve import arc_length
 from ..core.stage import Stage, pointcloud_cache
 
 MIN_DENSITY = 4.0  # points/m²: thinner point clouds see too few returns in a crown to tell trees apart
@@ -357,7 +358,7 @@ class EdgeDistance:
 
         xy = np.asarray(cl, float)[:, :2]
         if s is None:
-            s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+            s = arc_length(xy)
         if not isinstance(hw, tuple):
             hw = (hw, hw)
         hl, hr = (np.broadcast_to(np.asarray(h, float), (len(xy),)) for h in hw)
@@ -643,7 +644,7 @@ def build_scenery(stage: Stage) -> Path:
             dense = np.vstack([np.column_stack([np.interp(np.arange(0, s_[-1], 1.0), s_, ln[:, 0]),
                                                 np.interp(np.arange(0, s_[-1], 1.0), s_, ln[:, 1])])
                                for ln in lines
-                               for s_ in [np.r_[0, np.cumsum(np.hypot(*np.diff(ln, axis=0).T))]] if s_[-1] > 1])  # fmt: skip
+                               for s_ in [arc_length(ln)] if s_[-1] > 1])  # fmt: skip
             dd, _ = cKDTree(dense).query(np.array([q[:2] for q in verge]))
             verge = [q for q, x in zip(verge, dd) if x > SIDE_ROAD_HALF]
         out_cover["grass"] = out_cover["grass"] + verge

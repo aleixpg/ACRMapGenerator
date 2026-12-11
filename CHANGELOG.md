@@ -73,6 +73,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   boulders reach down to it). The trees, grass, fences and barriers beside it stand on that ground, as the mesh draws
   it (`HeldGround` in export/terrain_mesh.py). SS2: verge and terrain triangles steeper than 45° 12,487 → 7,571. The
   stage needs building again.
+- Internal: the distance along a line and the reading of a layer's line are one function each
+  (`core.curve.arc_length`, `core.files.read_line`/`read_feature`) instead of copies in 20 modules. The output is
+  the same to the bit; after updating, each stage builds its steps again once, as the code they run changed.
 
 ### Fixed
 

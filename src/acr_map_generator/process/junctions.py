@@ -23,6 +23,8 @@ from pathlib import Path
 import numpy as np
 
 from ..core import manifest
+from ..core.curve import arc_length
+from ..core.files import read_line
 from ..core.stage import Stage
 from .route import _key
 
@@ -54,7 +56,7 @@ def find_side_roads(features: list[dict], guide: np.ndarray, stub_m=STUB_M) -> l
     path = [_key(*c[:2]) for c in guide]
     on_route = set(path)
     xy = np.asarray(guide, dtype=float)[:, :2]
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+    s = arc_length(xy)
 
     def along(m: float) -> np.ndarray:
         return np.array([np.interp(m, s, xy[:, 0]), np.interp(m, s, xy[:, 1])])
@@ -154,13 +156,13 @@ def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0
     whose end is on another side road (within BRANCH_M) is a branch of it: it starts there, at its junction. Lines
     that reach neither are left out. Junctions numbered in route order."""
     xy = np.asarray(guide, dtype=float)[:, :2]
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+    s = arc_length(xy)
     dense_s = np.arange(0, s[-1] + 1e-9, 0.5)
     dense = np.column_stack([np.interp(dense_s, s, xy[:, 0]), np.interp(dense_s, s, xy[:, 1])])
 
     def row(name, pts, surface, m, k0):
         travel = dense[min(k0 + int(10 / 0.5), len(dense) - 1)] - dense[max(k0 - int(10 / 0.5), 0)]
-        ls = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
+        ls = arc_length(pts)
         angle = _angle(travel, pts, ls)
         return {
             "m": round(m, 1),
@@ -347,7 +349,7 @@ def _guide(area) -> np.ndarray:
     guide_path = manifest.layer_path(area, "reach")
     if guide_path is None:
         raise FileNotFoundError("needs the route guide first")
-    return np.array(json.loads(guide_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])
+    return read_line(guide_path)
 
 
 def build_side_candidates(stage: Stage) -> Path:
@@ -437,7 +439,7 @@ def trim_by_view(rows: list[dict], canopy, dtm) -> list[dict]:
                 later.append(r)
                 continue
             offset = 0.0 if is_root else reach_end[start]
-            ls = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
+            ls = arc_length(c)
             t = np.arange(0, ls[-1] + 1e-9, REACH_STEP)
             pts = np.column_stack([np.interp(t, ls, c[:, 0]), np.interp(t, ls, c[:, 1])])
             reach = offset + t
@@ -517,7 +519,7 @@ def side_road_points(stage: Stage, step: float) -> np.ndarray:
         if not f["properties"].get("enabled", True):
             continue
         a = np.array(f["geometry"]["coordinates"], dtype=float)[:, :2]
-        ls = np.r_[0, np.cumsum(np.hypot(*np.diff(a, axis=0).T))]
+        ls = arc_length(a)
         t = np.arange(0, ls[-1] + 1e-9, step)
         pts.append(np.column_stack([np.interp(t, ls, a[:, 0]), np.interp(t, ls, a[:, 1])]))
     return np.vstack(pts) if pts else np.empty((0, 2))

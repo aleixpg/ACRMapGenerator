@@ -46,6 +46,7 @@ import numpy as np
 from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
 from scipy.spatial import cKDTree
 
+from ..core.curve import arc_length
 from .terrain_mesh import DITCH_RISE, GRADE_REACH, GRADE_SLOPE, LIP_FULL, LIP_NONE, VERGE, VERGE_MID, VergeProfile
 
 STEP = 2.0  # m between the samples the rules read (the centreline's spacing)
@@ -380,7 +381,7 @@ def side_road_mouths(cl: np.ndarray, hw, side_roads) -> dict[str, np.ndarray]:
         return out
     pts = []
     for line in side_roads:
-        ls = np.r_[0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
+        ls = arc_length(line)
         t = np.arange(0, ls[-1] + 1e-9, 1.0)
         pts.append(np.column_stack([np.interp(t, ls, line[:, 0]), np.interp(t, ls, line[:, 1])]))
     pts = np.vstack(pts)
@@ -417,7 +418,7 @@ def plan_roadside(
     `rule_kinds`, only those kinds come from the rules and the others from `runs` (Place by terrain for some kinds:
     a ditch placed by the rules keeps clear of the guardrails as placed)."""
     n = len(cl)
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+    s = arc_length(cl)
     hws = _half_widths(hw)
 
     def placed(kind: str) -> bool:
