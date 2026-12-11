@@ -105,28 +105,52 @@ class EstoniaPointCloud:
     def read_near(self, tile_url: str, pts: np.ndarray, band: float, cache: Path) -> tuple[Points, dict]:
         """The sheet's points within `band` m of any of the points (EPSG:3301), downloading the file once when the
         road comes that near its square."""
-        name = re.search(r"f=([^&]+)", tile_url).group(1)
-        sheet = name[:6]
+        sheet = self._name(tile_url)[:6]
         x0, y0 = int(sheet[3:]) * SHEET, (6000 + int(sheet[:3])) * SHEET
         cost = {"chunks": 1, "requests": 0, "bytes": 0, "cached": 0}
-        dx = np.maximum(np.maximum(x0 - pts[:, 0], pts[:, 0] - (x0 + SHEET)), 0)
-        dy = np.maximum(np.maximum(y0 - pts[:, 1], pts[:, 1] - (y0 + SHEET)), 0)
-        if not (np.hypot(dx, dy) <= band).any():
+        if not self._near(tile_url, pts, band):
             return Points.concat([]), {**cost, "chunks": 0}
-        f = cache / name
-        if f.exists():
-            cost["cached"] = 1
-        else:
-            laz.download(tile_url, f, user_agent=USER_AGENT, timeout=600)
+        f, got = self._file(tile_url, cache)
+        if got:
             cost["requests"], cost["bytes"] = 1, f.stat().st_size
-        p = laz.read(f)
+        else:
+            cost["cached"] = 1
         # the whole sheet was downloaded: its ground intensity too, for the map (beyond the band the build reads), kept
         # beside it (the caller copies it beside its own results)
         whole = cache / f"sheet_{sheet}.tif"
-        if not whole.exists() or whole.stat().st_mtime < f.stat().st_mtime:
-            _ground_grid(p, x0, y0 + SHEET, whole)
         cost["sheet"] = {"file": whole.name, "x0": x0, "y1": y0 + SHEET, "res": SHEET_RES}
-        return laz.near(p, pts, band), cost
+        if not whole.exists() or whole.stat().st_mtime < f.stat().st_mtime:
+            p = laz.read(f)
+            _ground_grid(p, x0, y0 + SHEET, whole)
+            return laz.near(p, pts, band), cost
+        return laz.near_kept(f, pts, band, cache / "near"), cost  # the points near the line kept for the next build
+
+    def download(self, tile_url: str, pts: np.ndarray, band: float, cache: Path) -> bool:
+        """The sheet's file into the cache when the road comes within `band` m of its square (as read_near, without
+        reading it); whether it was downloaded now."""
+        return self._near(tile_url, pts, band) and self._file(tile_url, cache)[1]
+
+    @staticmethod
+    def _name(tile_url: str) -> str:
+        return re.search(r"f=([^&]+)", tile_url).group(1)
+
+    @classmethod
+    def _near(cls, tile_url: str, pts: np.ndarray, band: float) -> bool:
+        """Whether any of the points is within `band` m of the sheet's square."""
+        sheet = cls._name(tile_url)[:6]
+        x0, y0 = int(sheet[3:]) * SHEET, (6000 + int(sheet[:3])) * SHEET
+        dx = np.maximum(np.maximum(x0 - pts[:, 0], pts[:, 0] - (x0 + SHEET)), 0)
+        dy = np.maximum(np.maximum(y0 - pts[:, 1], pts[:, 1] - (y0 + SHEET)), 0)
+        return bool((np.hypot(dx, dy) <= band).any())
+
+    @classmethod
+    def _file(cls, tile_url: str, cache: Path) -> tuple[Path, bool]:
+        """The sheet's file in the cache, downloaded once; whether it was downloaded now."""
+        f = cache / cls._name(tile_url)
+        if f.exists():
+            return f, False
+        laz.download(tile_url, f, user_agent=USER_AGENT, timeout=600)
+        return f, True
 
 
 SHEET_RES = 1.0  # m: the whole sheet's ground intensity for the map
