@@ -111,6 +111,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (app, helpers, map_tools, view, project, fetch, stage, sideroads, marks, line, steps, wiring), the code as it was.
   A new test loads the page in a headless Chrome or Edge and fails on any script error, such as a file calling at
   load a function of a file loaded after it.
+- Internal: the GUI's `api.py` keeps to what the page needs: the build states, the check of the route against the
+  stage file and Save's steps are the Session's (`build_states`, `route_changed`, `save_all`), the work folder's
+  change is `core.relocate.change_work_dir`; the four map overlays go through one `_tiles`, Build and Fetch start
+  through one `_start_build`, and one check says what is running. A new test checks that every name the Api uses
+  is one it has. The messages when something is running now say "a build or a fetch" throughout.
 
 ### Fixed
 
