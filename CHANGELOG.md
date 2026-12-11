@@ -64,6 +64,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The road look menu (Terrain) says what each asphalt looks like, not only its name. Lightest to darkest: Alsace,
   Greece (Elatia: weathered, with patches of soil and gravel), Monte Carlo, Alsace dark. Auto names the one it uses
   (Monte Carlo for tarmac).
+- **A ditch's outer side no longer climbs the cut beside it.** Its outer lip (the verge's outer edge, 1.5 m beyond
+  the road) is now at most 10 cm above the road edge, and the cut's slope begins behind it; before, the ditch rose
+  from its bottom straight up to the ground there (on Perafort SS4 more than 1.4 m above the road at one ditch point
+  in 20, up to 6 m). Walls and boulders at the lip reach down to it. Lower ground and ditches that stay low are as
+  before (`DITCH_RISE` in export/terrain_mesh.py). The stage needs building again.
 
 ### Fixed
 

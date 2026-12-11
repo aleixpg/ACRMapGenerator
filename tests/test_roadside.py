@@ -12,12 +12,14 @@ from acr_map_generator.core.stage import RoadsideConfig
 from acr_map_generator.export import roadside as rs
 from acr_map_generator.export.gltf import write_glb_meshes
 from acr_map_generator.export.terrain_mesh import (
+    DITCH_RISE,
     VERGE_MID,
     ZONES_LIGHT,
     Frame,
     RoadLines,
     VergeProfile,
     build_tiles,
+    ditch_lip,
     verge_height,
 )
 
@@ -225,6 +227,13 @@ def test_objects_face_the_road_and_stay_off_it(cliff):
         assert face > HW + 0.25
     kinds = {(r["kind"], r["side"]) for r in obj["runs"]}
     assert ("guardrail", "right") in kinds and (("wall", "left") in kinds) == cliff
+    if cliff:  # the wall at the ditch's lip reaches down to it (held DITCH_RISE above the road), not above it
+        y = [  # away from the line's ends, where the ditch fades in and out
+            i["transform"]["position"][1]
+            for i in obj["instances"]
+            if i["template"] == rs.WALL_TEMPLATE and 20 < i["transform"]["position"][0] < 380
+        ]
+        assert max(y) <= Z0 + DITCH_RISE - rs.WALL_SINK + 1e-3
 
 
 def test_guardrail_ends_slope_into_the_ground():
@@ -292,6 +301,21 @@ def test_verge_height_profiles():
     assert verge_height(VERGE_MID, ze, zt, -0.35, w=0.5) == pytest.approx((line + ze - 0.35) / 2)
 
 
+def test_ditch_lip_held_near_road_level():
+    """A ditch's outer lip (the verge's outer row) at most DITCH_RISE above the road edge where the cut behind is
+    higher: the ditch's outer side climbs to there, not up the cut; lower ground, shoulders and the plain verge stay."""
+    ze, zt = 100.0, 101.5
+    assert ditch_lip(ze, zt, -0.35) == pytest.approx(ze + DITCH_RISE)
+    assert ditch_lip(ze, zt, -0.35, w=0.5) == pytest.approx((zt + ze + DITCH_RISE) / 2)  # faded in with the ditch
+    assert ditch_lip(ze, 100.05, -0.35) == pytest.approx(100.05)  # lower than the cap: as it is
+    assert ditch_lip(ze, 98.0, -0.35) == pytest.approx(98.0)
+    assert ditch_lip(ze, zt, -0.03) == pytest.approx(zt)  # a shoulder
+    assert ditch_lip(ze, zt, np.nan) == pytest.approx(zt)  # the plain verge
+    o = np.linspace(0.0, 1.5, 61)
+    z = verge_height(o, ze, ditch_lip(ze, zt, -0.35), -0.35)
+    assert z.max() == pytest.approx(ze + DITCH_RISE) and z[-1] == pytest.approx(ze + DITCH_RISE)
+
+
 @pytest.fixture(scope="module")
 def dtm(tmp_path_factory) -> Raster:
     path = tmp_path_factory.mktemp("dtm") / "dtm.tif"
@@ -347,6 +371,14 @@ def test_mesh_has_the_ditch_and_the_shoulder(dtm):
     ditch = p[mid & np.isclose(p[:, 1], -(HW + VERGE_MID), atol=0.05)]  # left = north = -Y
     shoulder = p[mid & np.isclose(p[:, 1], HW + VERGE_MID, atol=0.05)]
     assert len(ditch) > 100 and np.allclose(ditch[:, 2], Z0 - 0.35, atol=0.02)
+    # the cut rises 1:1 behind it (1.5 m up at the verge's outer row): the ditch's lip held DITCH_RISE above the road,
+    # nothing in the ditch higher; the cut's slope begins behind it
+    lip = p[mid & np.isclose(p[:, 1], -(HW + 1.5), atol=0.05)]
+    assert len(lip) > 100 and np.allclose(lip[:, 2], Z0 + DITCH_RISE, atol=0.02)
+    in_ditch = p[mid & (p[:, 1] < -HW - 0.05) & (p[:, 1] > -HW - 1.5 - 0.01)]
+    assert in_ditch[:, 2].max() <= Z0 + DITCH_RISE + 0.01
+    cut = p[mid & (p[:, 1] < -HW - 2.5) & (p[:, 1] > -HW - 4.5)]  # the grid's rows 6 and 7 m north of the line
+    assert len(cut) > 100 and np.allclose(cut[:, 2], Z0 - cut[:, 1] - HW, atol=0.05)  # the cut itself stays
     inner = p[mid & np.isclose(p[:, 1], -(HW + VERGE_MID / 3), atol=0.05)]  # the gentle start of the ditch
     assert len(inner) > 100 and np.allclose(inner[:, 2], Z0 - 0.35 * 0.25, atol=0.02)
     assert len(shoulder) > 100 and np.allclose(shoulder[:, 2], Z0 + rs.SHOULDER_DZ, atol=0.02)
