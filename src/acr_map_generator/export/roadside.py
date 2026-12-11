@@ -167,8 +167,9 @@ GUARD_WALL, WALL_WALL = "PM_WallMetalGuardrail", "PM_WallRock"  # ACR wall mater
 @dataclass(frozen=True)
 class LineProp:
     """A line of the game's own pieces along the road, placed by hand only (no rule places it): the mesh repeated
-    every `seg` m, standing on the ground `offset` m beyond the edge, a box collider `height` x `thick` (template
-    frame: x along the line from 0 to seg, y up, z across)."""
+    every `seg` m, standing on the ground `offset` m beyond the edge (on a ditch's lip where the mesh holds it down:
+    LINE_LIP_RAMP), a box collider `height` x `thick` (template frame: x along the line from 0 to seg, y up, z
+    across)."""
 
     mesh: str  # the game's StaticMesh package (acr-ref mesh-uv: its bounds)
     shift: float  # m added along its x so the piece runs from 0 to seg (the mesh's own x0, negated)
@@ -200,6 +201,9 @@ LINE_PROPS = {
     ),
 }  # fmt: skip
 LINE_TEMPLATE = "acrmg_line_"  # + the kind
+# m: a line beside a ditch whose lip the terrain mesh holds down (terrain_mesh.ditch_lip, in a cut) moves to stand on
+# the lip (WALL_FOOT), as the mesh has it, once the lip is held this much below the ground there; less: part way
+LINE_LIP_RAMP = 0.1
 
 
 @dataclass
@@ -1023,9 +1027,16 @@ def build_objects(
             tpl = LINE_TEMPLATE + r["kind"]
             used.add(tpl)
             t = np.linspace(a, b, max(2, int(np.ceil((b - a) / FINE)) + 1))
-            en, z_edge, away = point(t, sg, lp.offset)
+            en, z_edge, away = point(t, sg, WALL_FOOT)
+            lip = dtm.sample(en[:, 0], en[:, 1])
+            lip = np.where(np.isnan(lip), z_edge, lip)
+            held = lip_foot(t, sg, r["side"], z_edge, lip)
+            # along a ditch whose lip the mesh holds down (a cut), on the lip: the cut's slope rises beyond it
+            m = np.clip((lip - held) / LINE_LIP_RAMP, 0.0, 1.0)
+            en, z_edge, away = point(t, sg, lp.offset + m * (WALL_FOOT - lp.offset))
             ground = dtm.sample(en[:, 0], en[:, 1])
-            p = ir(en, np.where(np.isnan(ground), z_edge, ground) - lp.sink)
+            ground = np.where(np.isnan(ground), z_edge, ground)
+            p = ir(en, (1 - m) * ground + m * held - lp.sink)
             away3 = np.column_stack([away[:, 0], np.zeros(len(away)), -away[:, 1]])
             for i, (ia, ib) in enumerate(pieces(en, lp.seg)):
                 instances.append(
