@@ -95,8 +95,10 @@ nativeGround.draw = function () {
     size.value = c.tile_scale;
     size.onchange = () => nativeGround.set({ tile_scale: Number(size.value) });
     rows.push(el("label", { className: "field" }, "Texture size", size));
-    rows.push(ngRange("dirt_slope_deg", "Dirt from", "Ground at least this steep (degrees from level) is drawn as dirt", ...d.ranges.dirt_slope_deg, 1, c.dirt_slope_deg, "°"));
-    rows.push(ngRange("rock_slope_deg", "Rock from", "Ground at least this steep is drawn as rock (steeper than Dirt from)", ...d.ranges.rock_slope_deg, 1, c.rock_slope_deg, "°"));
+    // rock must be steeper than dirt (the stage file refuses it otherwise): each stops a degree short of the other
+    const [dLo, dHi] = d.ranges.dirt_slope_deg, [rLo, rHi] = d.ranges.rock_slope_deg;
+    rows.push(ngRange("dirt_slope_deg", "Dirt from", "Ground at least this steep (degrees from level) is drawn as dirt", dLo, Math.min(dHi, c.rock_slope_deg - 1), 1, c.dirt_slope_deg, "°"));
+    rows.push(ngRange("rock_slope_deg", "Rock from", "Ground at least this steep is drawn as rock (steeper than Dirt from)", Math.max(rLo, c.dirt_slope_deg + 1), rHi, 1, c.rock_slope_deg, "°"));
     rows.push(ngRange("patch_m", "Patch size", "A class's textures (e.g. two grasses) are mixed in patches about this wide", ...d.ranges.patch_m, 5, c.patch_m, " m"));
     const seed = el("input", { type: "number", min: 0, max: 999999, step: 1, value: c.seed, title: "Which texture goes where: another number, other patches" });
     seed.onchange = () => seed.checkValidity() && nativeGround.set({ seed: Number(seed.value) });
