@@ -121,6 +121,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   legend row and legend helper in place of six and ten copies. The Terrain step's sliders take their ranges from
   Python (`core.stage.ADVANCED_RANGES`, next to the settings), and a test keeps each within what the stage file takes
   and around its default.
+- Internal: a new stage file gets its working CRS (`[terrain] crs`, its country's) written as any other key,
+  not by finding the template's `crs = "EPSG:2154"` line, which a change to that line would have broken silently
+  (outside France the stage would then have worked in Lambert-93). A test writes a stage in another CRS.
 
 ### Fixed
 
