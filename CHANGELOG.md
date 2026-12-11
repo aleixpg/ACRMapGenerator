@@ -96,6 +96,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: the scenery step (`build_scenery`, 270 lines) and the centre line step (`extract_centreline`, 150) are
   cut into their steps the same way (the data check, the land cover, the near and far tiles, what is within reach;
   the LiDAR suggestion, the edges, the height profile). Their files are the same to the bit.
+- Internal: the game's meshes the scenery and the roadside place (houses, stones, boulders, trees, ground cover) are
+  named fields (`game_assets.GameMesh`, `TreeMesh`, `CoverMesh`) instead of tuples read by position. The Stage IR is
+  the same to the bit.
 
 ### Fixed
 
