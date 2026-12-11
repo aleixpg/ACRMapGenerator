@@ -414,45 +414,9 @@ def gather(p, accs: dict, far_accs: dict, hist: dict[int, int]) -> None:
                 acc.add(x, y, z, cl)
 
 
-def build_scenery(stage: Stage) -> Path:
-    """Read the point cloud within [scenery] max_distance_m of the road and write the trees and buildings found."""
-    from .corridor import route_tiles
-
-    t0 = time.time()
-    cfg = stage.config.scenery
-    area = stage.area
-    out_dir = area.kind_dir("scenery")
-    sup = data_support(stage)
-    provider = registry.select("pointcloud", area)  # data_support said there is one (the step is optional)
-    res = _cell(stage)
-    ci = _road(stage)
-    line = ci["cl"][:, :2]
-    hw_max = float(np.max([np.max(h) for h in ci["hw"]]) if isinstance(ci["hw"], tuple) else np.max(ci["hw"]))
-    reach = hw_max + cfg.max_distance_m + MARGIN
-    band = reach + PAD
-    keys = route_tiles(line, band, TILE)
-    accs = {k: _Acc(*k, res) for k in keys}
-    # the far trees ([scenery] far_trees_m): every tile out to them gathered at FAR_RES as well, the trees found on the
-    # tiles beyond the near ones (the near ones' own trees past max_distance_m are kept as they are found)
-    far_m = cfg.far_m
-    far_band = hw_max + far_m + MARGIN + PAD
-    far_accs = {k: _Acc(*k, FAR_RES) for k in route_tiles(line, far_band, TILE)} if far_m else {}
-    band = max(band, far_band) if far_m else band  # read this far
-    cache = pointcloud_cache(area)
-    lo, hi = line.min(0) - band, line.max(0) + band
-    hist: dict[int, int] = {}
-    files = provider.tiles((lo[0], lo[1], hi[0], hi[1]), cache)
-    print(f"  scenery: {len(keys)} tiles of {TILE:.0f} m at {res} m, {reach:.0f} m from the line, {len(files)} point "
-          f"cloud files" + (f"; trees out to {far_m:.0f} m on {len(far_accs)} tiles at {FAR_RES:g} m" if far_m else ""))  # fmt: skip
-    for k, f in enumerate(files, 1):
-        p, _ = provider.read_near(f["url"], line, band, cache)
-        if not len(p.x):
-            continue
-        gather(p, accs, far_accs, hist)
-        print(f"  {f['name']} ({k}/{len(files)}): {len(p.x):,} points", flush=True)
-        del p
-
-    # the data check, on the points themselves
+def _data_check(hist: dict[int, int], accs: dict, res: float) -> dict:
+    """What the point cloud can give here, from the points themselves: trees (enough vegetation and density),
+    buildings (class 6), and notes saying why not."""
     total = sum(hist.values())
     seen_m2 = sum(float((a.cnt[0] > 0).sum()) for a in accs.values()) * res * res
     density = total / seen_m2 if seen_m2 else 0.0
@@ -470,35 +434,38 @@ def build_scenery(stage: Stage) -> Path:
         check["notes"].append("the point cloud has no building points (class 6) here: buildings only where flat-topped")
     if not total:
         check["notes"].append("no points were read along the road")
+    return check
 
-    lc_tiles = {}
-    pad = int(round(PAD / res))
-    trees, buildings = [], []
-    stats = {"tree_m2": 0.0, "building_m2": 0.0, "grass_m2": 0.0, "shrub_m2": 0.0, "rock_m2": 0.0, "seen_m2": 0.0}
-    cover = {"grass": [], "shrub": [], "stone": [], "verge": []}  # [x, y, ground, height]
-    verge_far = []  # per verge sample: open ground the land cover lets be grass out to cover_band_m (else VERGE_GRASS_M)
-    # land cover: the kind of tree, where a provider covers the stage
-    try:
-        lc = registry.select("landcover", area)
-    except LookupError:
-        lc = None
-    for f in out_dir.glob("rock_*.npz"):
-        f.unlink()
-    # land cover tiles are kept between builds, named by what they were fetched for (provider, cell, tile, pad)
-    lc_tags = [f"lc_{lc.info.id}_{r_:g}_{TILE:g}_{PAD:g}_" for r_ in (res, FAR_RES)] if lc is not None else []
-    for f in out_dir.glob("lc_*.tif"):
-        if not any(f.name.startswith(t) for t in lc_tags):
-            f.unlink()
 
-    def lc_codes(a: _Acc):
+class _LandCover:
+    """The land cover on the scenery's tiles, where a provider covers the stage: its codes per tile (fetched once and
+    kept between builds, named by what they were fetched for: provider, cell, tile, pad) and the kind of tree they
+    say. Only read when the point cloud has trees (check["trees"])."""
+
+    def __init__(self, area, out_dir: Path, res: float, trees: bool):
+        try:
+            self.lc = registry.select("landcover", area)
+        except LookupError:
+            self.lc = None
+        self.area, self.out_dir, self.trees = area, out_dir, trees
+        tags = [f"lc_{self.lc.info.id}_{r_:g}_{TILE:g}_{PAD:g}_" for r_ in (res, FAR_RES)] if self.lc else []
+        for f in out_dir.glob("lc_*.tif"):
+            if not any(f.name.startswith(t) for t in tags):
+                f.unlink()
+
+    def codes(self, a: _Acc):
         """The land cover's codes on a tile and its pad at the tile's resolution, or None (none, or not fetched)."""
-        if lc is None or not check["trees"]:
+        lc = self.lc
+        if lc is None or not self.trees:
             return None
-        f = out_dir / f"lc_{lc.info.id}_{a.res:g}_{TILE:g}_{PAD:g}_{round(a.x0 / TILE)}_{round(a.y1 / TILE) - 1}.tif"
+        f = (
+            self.out_dir
+            / f"lc_{lc.info.id}_{a.res:g}_{TILE:g}_{PAD:g}_{round(a.x0 / TILE)}_{round(a.y1 / TILE) - 1}.tif"
+        )
         x0, y1 = a.x0 - PAD, a.y1 + PAD
         if not f.exists():
             try:
-                lc.fetch_bbox((x0, y1 - TILE - 2 * PAD, x0 + TILE + 2 * PAD, y1), a.res, f, area.crs)
+                lc.fetch_bbox((x0, y1 - TILE - 2 * PAD, x0 + TILE + 2 * PAD, y1), a.res, f, self.area.crs)
             except Exception as e:  # noqa: BLE001 - the kind is optional: told by the shape instead
                 print(f"  land cover {f.stem}: {e}")
         if not f.exists():
@@ -508,10 +475,11 @@ def build_scenery(stage: Stage) -> Path:
         with rasterio.open(f) as r:
             return r.read(1)
 
-    def kinds_on(codes):
+    def kinds_on(self, codes):
+        """(row, col) -> the kind of tree the land cover says there, or None."""
         if codes is None:
             return None
-        table = lc.tree_kinds
+        table = self.lc.tree_kinds
 
         def kinds(r_, c_, codes=codes, table=table):
             v = codes[min(r_, codes.shape[0] - 1), min(c_, codes.shape[1] - 1)]
@@ -519,20 +487,29 @@ def build_scenery(stage: Stage) -> Path:
 
         return kinds
 
+
+def _detect_near(keys, accs: dict, res: float, check: dict, lcv: _LandCover, out_dir: Path) -> dict:
+    """The trees, buildings and ground cover samples found on the near tiles (their own on each tile, not its pad),
+    the bare rock written per tile (rock_*.npz) and the area of each kind of ground seen."""
+    lc = lcv.lc
+    pad = int(round(PAD / res))
+    trees, buildings = [], []
+    stats = {"tree_m2": 0.0, "building_m2": 0.0, "grass_m2": 0.0, "shrub_m2": 0.0, "rock_m2": 0.0, "seen_m2": 0.0}
+    cover = {"grass": [], "shrub": [], "stone": [], "verge": []}  # [x, y, ground, height]
+    verge_far = []  # per verge sample: open ground the land cover lets be grass out to cover_band_m (else VERGE_GRASS_M)
     for key in keys:
         a = accs[key]
         if not (a.cnt[0] > 0).any():
             continue
         top, gsum, cnt = _canvas(accs, *key, pad)
         kinds = grass_lc = rock_lc = open_lc = None
-        codes = lc_codes(a)
+        codes = lcv.codes(a)
         if codes is not None:
-            lc_tiles[key] = codes
             ci_ = np.where(np.isfinite(codes), codes, -1).astype(np.int64)
             grass_lc = np.isin(ci_, getattr(lc, "grass_codes", ()))
             rock_lc = np.isin(ci_, getattr(lc, "rock_codes", ()))
             open_lc = np.isin(ci_, getattr(lc, "open_grass_codes", ()))
-            kinds = kinds_on(codes)
+            kinds = lcv.kinds_on(codes)
         if grass_lc is not None and grass_lc.shape != top.shape:
             grass_lc = rock_lc = open_lc = None
         found, masks = detect_tile(top, gsum, cnt, res, kinds, grass_lc, rock_lc)
@@ -571,7 +548,7 @@ def build_scenery(stage: Stage) -> Path:
                 if pad <= r_ < pad + a.n and pad <= c_ < pad + a.n:  # its top in this tile (not the pad)
                     x, y = en(r_, c_)
                     trees.append([float(x), float(y), gz, h, cr, kind])
-        if total:
+        if check["points"]:
             for (rr, cc), h, gz in found["buildings"]:
                 rm, cm = rr.mean(), cc.mean()
                 if not (pad <= rm < pad + a.n and pad <= cm < pad + a.n):
@@ -582,30 +559,32 @@ def build_scenery(stage: Stage) -> Path:
                     buildings.append({"x": float(c[0]), "y": float(c[1]), "length": round(length, 2),
                                       "width": round(width, 2), "angle": round(ang, 5), "height": round(h, 2),
                                       "ground": round(gz, 2), "area_m2": round(len(pts) * res * res, 1)})  # fmt: skip
+    return {"trees": trees, "buildings": buildings, "stats": stats, "cover": cover, "verge_far": verge_far}
 
-    # the far trees: on the tiles beyond the near ones, found as there on the coarser grid (their tops in the tile)
-    if check["trees"]:
-        fpad = int(round(PAD / FAR_RES))
-        for key in sorted(far_accs.keys() - accs.keys()):
-            a = far_accs[key]
-            if not (a.cnt[0] > 0).any():
-                continue
-            found, masks = detect_tile(*_canvas(far_accs, *key, fpad), FAR_RES, kinds_on(lc_codes(a)))
-            for r_, c_, h, cr, kind, gz in found["trees"]:
-                if fpad <= r_ < fpad + a.n and fpad <= c_ < fpad + a.n:
-                    trees.append(
-                        [a.x0 - PAD + (c_ + 0.5) * FAR_RES, a.y1 + PAD - (r_ + 0.5) * FAR_RES, gz, h, cr, kind]
-                    )
-    del accs, far_accs
 
-    # keep what is within reach of the road's edge (the trees: out to far_trees_m)
-    edge = EdgeDistance(ci["cl"], ci["hw"], ci["s"])
-    tr = np.array([t[:2] for t in trees]) if trees else np.zeros((0, 2))
+def _detect_far(accs: dict, far_accs: dict, lcv: _LandCover) -> list[list]:
+    """The far trees: on the tiles beyond the near ones, found as there on the coarser grid (their tops in the tile)."""
+    trees = []
+    fpad = int(round(PAD / FAR_RES))
+    for key in sorted(far_accs.keys() - accs.keys()):
+        a = far_accs[key]
+        if not (a.cnt[0] > 0).any():
+            continue
+        found, masks = detect_tile(*_canvas(far_accs, *key, fpad), FAR_RES, lcv.kinds_on(lcv.codes(a)))
+        for r_, c_, h, cr, kind, gz in found["trees"]:
+            if fpad <= r_ < fpad + a.n and fpad <= c_ < fpad + a.n:
+                trees.append([a.x0 - PAD + (c_ + 0.5) * FAR_RES, a.y1 + PAD - (r_ + 0.5) * FAR_RES, gz, h, cr, kind])
+    return trees
+
+
+def _within_reach(edge: EdgeDistance, trees: list, buildings: list, max_m: float, far_m: float):
+    """The trees (out to far_trees_m) and buildings within reach of the road's edge, with how far from it, how far
+    along and on which side."""
     out_trees = []
-    if len(tr):
-        d, m, side = edge(tr, with_along=True, with_side=True)
+    if trees:
+        d, m, side = edge(np.array([t[:2] for t in trees]), with_along=True, with_side=True)
         for t, dd, mm, sd in zip(trees, d, m, side):
-            if dd - t[4] <= max(cfg.max_distance_m, far_m) + MARGIN:
+            if dd - t[4] <= max(max_m, far_m) + MARGIN:
                 out_trees.append({"x": round(t[0], 2), "y": round(t[1], 2), "ground": round(t[2], 2),
                                   "height": round(t[3], 2), "crown_r": round(t[4], 2), "kind": t[5],
                                   "edge_m": round(float(dd), 2), "along_m": round(float(mm), 1),
@@ -614,10 +593,17 @@ def build_scenery(stage: Stage) -> Path:
     if buildings:
         d, m, side = edge(np.array([[b["x"], b["y"]] for b in buildings]), with_along=True, with_side=True)
         for b, dd, mm, sd in zip(buildings, d, m, side):
-            if dd - max(b["length"], b["width"]) / 2 <= cfg.max_distance_m + MARGIN:
+            if dd - max(b["length"], b["width"]) / 2 <= max_m + MARGIN:
                 out_bld.append({**b, "edge_m": round(float(dd), 2), "along_m": round(float(mm), 1),
                                 "side": "left" if sd > 0 else "right"})  # fmt: skip
+    return out_trees, out_bld
 
+
+def _cover_within_reach(stage: Stage, edge: EdgeDistance, cover: dict, verge_far: list) -> dict:
+    """The ground cover samples within their band of the road's edge: the grass out to cover_band_m (a share of it
+    out to max_distance_m), the shrubs to max_distance_m; the verge's open ground is grass too, but not where a side
+    road leaves (a track, a drive)."""
+    cfg = stage.config.scenery
     out_cover = {}
     for kind, pts in cover.items():
         band = {"shrub": cfg.max_distance_m + MARGIN, "verge": VERGE_GRASS_M}.get(kind, cfg.cover_band_m)
@@ -631,7 +617,6 @@ def build_scenery(stage: Stage) -> Path:
             band = far if kind == "grass" else np.where(np.array(verge_far, bool), far, VERGE_GRASS_M)
         # the verge: the land cover's open grass out to the band (and far), the rest of the open ground the verge's
         out_cover[kind] = [pts[i] for i in np.flatnonzero((d > 0) & (d <= band))]
-    # the verge's open ground is grass too, but not where a side road leaves (a track, a drive)
     verge = out_cover.pop("verge")
     if verge:
         from scipy.spatial import cKDTree
@@ -647,6 +632,58 @@ def build_scenery(stage: Stage) -> Path:
             dd, _ = cKDTree(dense).query(np.array([q[:2] for q in verge]))
             verge = [q for q, x in zip(verge, dd) if x > SIDE_ROAD_HALF]
         out_cover["grass"] = out_cover["grass"] + verge
+    return out_cover
+
+
+def build_scenery(stage: Stage) -> Path:
+    """Read the point cloud within [scenery] max_distance_m of the road and write the trees and buildings found."""
+    from .corridor import route_tiles
+
+    t0 = time.time()
+    cfg = stage.config.scenery
+    area = stage.area
+    out_dir = area.kind_dir("scenery")
+    sup = data_support(stage)
+    provider = registry.select("pointcloud", area)  # data_support said there is one (the step is optional)
+    res = _cell(stage)
+    ci = _road(stage)
+    line = ci["cl"][:, :2]
+    hw_max = float(np.max([np.max(h) for h in ci["hw"]]) if isinstance(ci["hw"], tuple) else np.max(ci["hw"]))
+    reach = hw_max + cfg.max_distance_m + MARGIN
+    band = reach + PAD
+    keys = route_tiles(line, band, TILE)
+    accs = {k: _Acc(*k, res) for k in keys}
+    # the far trees ([scenery] far_trees_m): every tile out to them gathered at FAR_RES as well, the trees found on the
+    # tiles beyond the near ones (the near ones' own trees past max_distance_m are kept as they are found)
+    far_m = cfg.far_m
+    far_band = hw_max + far_m + MARGIN + PAD
+    far_accs = {k: _Acc(*k, FAR_RES) for k in route_tiles(line, far_band, TILE)} if far_m else {}
+    band = max(band, far_band) if far_m else band  # read this far
+    cache = pointcloud_cache(area)
+    lo, hi = line.min(0) - band, line.max(0) + band
+    hist: dict[int, int] = {}
+    files = provider.tiles((lo[0], lo[1], hi[0], hi[1]), cache)
+    print(f"  scenery: {len(keys)} tiles of {TILE:.0f} m at {res} m, {reach:.0f} m from the line, {len(files)} point "
+          f"cloud files" + (f"; trees out to {far_m:.0f} m on {len(far_accs)} tiles at {FAR_RES:g} m" if far_m else ""))  # fmt: skip
+    for k, f in enumerate(files, 1):
+        p, _ = provider.read_near(f["url"], line, band, cache)
+        if not len(p.x):
+            continue
+        gather(p, accs, far_accs, hist)
+        print(f"  {f['name']} ({k}/{len(files)}): {len(p.x):,} points", flush=True)
+        del p
+
+    check = _data_check(hist, accs, res)
+    for f in out_dir.glob("rock_*.npz"):
+        f.unlink()
+    lcv = _LandCover(area, out_dir, res, check["trees"])
+    near = _detect_near(keys, accs, res, check, lcv, out_dir)
+    trees = near["trees"] + (_detect_far(accs, far_accs, lcv) if check["trees"] else [])
+    del accs, far_accs
+
+    edge = EdgeDistance(ci["cl"], ci["hw"], ci["s"])
+    out_trees, out_bld = _within_reach(edge, trees, near["buildings"], cfg.max_distance_m, far_m)
+    out_cover = _cover_within_reach(stage, edge, near["cover"], near["verge_far"])
     (out_dir / "cover.json").write_text(json.dumps({"crs": area.crs, **out_cover}), encoding="utf-8")
     (out_dir / "trees.json").write_text(json.dumps({"crs": area.crs, "trees": out_trees}), encoding="utf-8")
     (out_dir / "buildings.json").write_text(json.dumps({"crs": area.crs, "buildings": out_bld}), encoding="utf-8")
@@ -654,6 +691,7 @@ def build_scenery(stage: Stage) -> Path:
     for t in out_trees:
         kinds_n[t["kind"]] = kinds_n.get(t["kind"], 0) + 1
     hs = np.array([t["height"] for t in out_trees]) if out_trees else np.zeros(1)
+    stats, lc = near["stats"], lcv.lc
     index = {
         "res": res,
         "tile_m": TILE,
