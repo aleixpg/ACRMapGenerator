@@ -224,6 +224,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 .roadside-acts button { padding: 2px 6px; font-size: 12px; }
 .tool-card .g { fill: #7a8f5a; } .tool-card .r { fill: #4a4d52; } .tool-card .k { fill: none; stroke: #2b2b2b; stroke-width: 1.5; }
 .tool-card .m { fill: #c9d1d6; stroke: #555; } .tool-card .w { fill: #b0bec5; } .tool-card .s { fill: #b9a58c; }
+.tool-card .p { fill: #2b2b2b; opacity: .75; } .tool-card .pl { font: 6px system-ui, sans-serif; fill: #2b2b2b; }
+.tool-card .n { fill: none; stroke: #24432f; stroke-width: .6; } .tool-card .fp { fill: #24432f; } .tool-card .wood { fill: #7a5a3c; }
+.tool-card .bar { fill: none; stroke: #6b7076; stroke-width: 1; }
 .tool-card .sea { fill: #2d6fa3; } .tool-card .rock { fill: #8a8178; } .tool-card .b { fill: #9b948c; stroke: #5d5750; }
 #terrain-list-box summary { cursor: pointer; padding: 4px 0; font-weight: 600; }
 .leaflet-container.measuring, .leaflet-container.measuring .leaflet-interactive { cursor: crosshair; }

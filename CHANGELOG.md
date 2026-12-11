@@ -52,6 +52,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with their pictures on the mouse over (a search and the recent ones once a set has many). Rally lines, Road objects
   and Rally day follow as their kinds come. A kind picked stays picked, in Terrain too: each two clicks add one more,
   Esc ends.
+- **The pictures on the mouse over to scale**: every kind drawn at 1 m = 20 px with a person 1.75 m tall on the road
+  beside it, so a 1.7 m fence and a 1.1 m barrier look their size.
 - **Fences and crowd barriers** (#125): placed by hand in Props (Road lines: wire and wooden fences; Rally lines:
   the crowd barrier, the first rally-day kind, under its own heading in the panel), built as the game's own pieces end
   to end on the ground beyond the verge: the Alsace wire fence (hexagonal netting on posts, 1.7 m), Livigno's wooden

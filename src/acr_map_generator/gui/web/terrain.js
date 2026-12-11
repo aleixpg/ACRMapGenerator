@@ -604,29 +604,50 @@ terrain.drawSurfaces = function () {
 
 // the map's Roadside tools (app.js), one per kind, with a picture of it on the mouse over
 terrain.addButtons = () => [...document.querySelectorAll(".map-tools a[data-add]")];
+// Drawn to one scale, 1 m = 20 px: the road's top at y 58 (its edge at x 72, the ground beyond from y 62), and a
+// person 1.75 m tall standing on the road beside it (PERSON). Ditches, walls, parapets, guardrails and rockfaces in
+// cross-section (the road on the left); the line props seen from the road, beyond the verge.
+const ROAD = '<path class="r" d="M0 58h72v4H0z"/>';
+const FLAT = '<path class="g" d="M0 62h160v28H0z"/>';
+const PERSON = (x) =>
+  `<g class="p"><circle cx="${x}" cy="26.5" r="3.4"/><rect x="${x - 4.5}" y="31" width="9" height="13" rx="3"/>` +
+  `<rect x="${x - 6.6}" y="32" width="2.3" height="12" rx="1.1"/><rect x="${x + 4.3}" y="32" width="2.3" height="12" rx="1.1"/>` +
+  `<rect x="${x - 4}" y="43" width="3.5" height="15" rx="1.2"/><rect x="${x + 0.5}" y="43" width="3.5" height="15" rx="1.2"/></g>` +
+  `<text class="pl" x="${x}" y="20" text-anchor="middle">1.75 m</text>`;
+const posts = (x0, x1, step, top, w, cls) => {
+  let d = "";
+  for (let x = x0; x <= x1 + 0.1; x += step) d += `M${x - w / 2} ${top}h${w}v${62 - top}h${-w}z`;
+  return `<path class="${cls}" d="${d}"/>`;
+};
 const ROADSIDE_PICTURE = {
   guardrail: ["A steel guardrail on posts, beyond the edge where the ground falls away (and on tight bends, bridges)",
-    '<path class="g" d="M0 62h70l60 26h30v2H0z"/><path class="r" d="M0 58h70v4H0z"/><path class="k" d="M78 40v24M92 40v28"/><path class="m" d="M74 40h24v6H74z"/>'],
+    '<path class="g" d="M0 62h86l46 26h28v2H0z"/>' + ROAD + '<path class="k" d="M81 47v19"/><path class="m" d="M75 47h5v6h-5z"/>'],
   ditch: ["A ditch along the edge where the ground rises beside the road (a cut), concrete or gravel lined, or dug in the earth",
-    '<path class="g" d="M0 62h72l8 12h6l8-12 20-4 50-30v62H0z"/><path class="r" d="M0 58h72v4H0z"/><path class="w" d="M76 68l4 6h6l4-6z"/>'],
+    '<path class="g" d="M0 62h74l8 10h6l8-10 16-3 48-25v56H0z"/>' + ROAD + '<path class="w" d="M76 64.5l6 7.5h6l6-7.5-2 0-5 5.5h-4l-5-5.5z"/>'],
   wall: ["A retaining wall at the foot of a steep cut",
-    '<path class="g" d="M0 62h160v28H0zM96 20l64-14v56H96z"/><path class="r" d="M0 58h76v4H0z"/><path class="s" d="M80 18h16v44H80z"/><path class="k" d="M80 29h16M80 40h16M80 51h16M88 18v11M84 29v11M92 40v11M88 51v11"/>'],
-  wire_fence: ["The game's wire fence: hexagonal netting on dark green posts, 1.7 m high, beyond the verge",
-    '<path class="g" d="M0 62h160v28H0z"/><path class="r" d="M0 58h76v4H0z"/><path class="k" d="M100 24v38M130 24v38M100 26h30M100 34l30 26M130 34l-30 26M100 46l30 14M130 46l-30 14"/>'],
-  wooden_fence: ["The game's wooden fence: two rough log rails on posts, 1.2 m high, beyond the verge",
-    '<path class="g" d="M0 62h160v28H0z"/><path class="r" d="M0 58h76v4H0z"/><path class="m" d="M98 32h5v30h-5zM132 32h5v30h-5z"/><path class="m" d="M92 36l52-2v4l-52 2zM92 48l52-2v4l-52 2z"/>'],
-  crowd_barrier: ["The service park's metal crowd barrier, 1.1 m high, beyond the verge: for the rally day",
-    '<path class="g" d="M0 62h160v28H0z"/><path class="r" d="M0 58h76v4H0z"/><path class="k" d="M96 40h40M96 40v22M136 40v22M96 50h40M104 40v22M112 40v22M120 40v22M128 40v22M90 62l6-4M142 62l-6-4"/>'],
+    '<path class="g" d="M0 62h160v28H0zM92 22l68-14v54H92z"/>' + ROAD +
+    '<path class="s" d="M82 22h10v40H82z"/><path class="k" d="M82 32h10M82 42h10M82 52h10M87 22v10M85 32v10M89 42v10M87 52v10"/>'],
   parapet: ["A low stone parapet instead of a guardrail where the road runs above the sea",
-    '<path class="g" d="M0 62h86l14 26H0z"/><path class="r" d="M0 58h74v4H0z"/><path class="s" d="M74 46h14v16H74z"/><path class="k" d="M74 54h14M81 46v8"/><path class="sea" d="M100 80c10-4 20 4 30 0s20 4 30 0v10h-60z"/>'],
+    '<path class="g" d="M0 62h86l16 26H0z"/>' + ROAD + '<path class="s" d="M74 50h10v12H74z"/><path class="k" d="M74 56h10M79 50v6"/>' +
+    '<path class="sea" d="M102 80c10-4 20 4 30 0s20 4 28 0v10h-58z"/>'],
   rockface: ["The game's boulders at the foot of a steep cut of bare rock",
-    '<path class="g" d="M0 62h160v28H0z"/><path class="rock" d="M100 62l10-40 20-14 30-4v58z"/><path class="r" d="M0 58h76v4H0z"/><path class="b" d="M78 62l4-12 10-4 8 6 2 10zM94 62l6-16 10 2 6 14z"/>'],
+    FLAT + '<path class="rock" d="M108 62l8-36 18-12 26-4v52z"/>' + ROAD + '<path class="b" d="M78 62l3-10 9-3 7 5 2 8zM96 62l5-14 10 2 4 12z"/>'],
+  wire_fence: ["The game's wire fence: hexagonal netting on dark green posts, 1.7 m high, beyond the verge",
+    FLAT + ROAD + '<svg x="86" y="29" width="74" height="33"><path class="n" d="' + // a nested svg clips the mesh
+    Array.from({ length: 19 }, (_, i) => `M${(i - 6) * 6} 33l33 -33M${i * 6} 33l-33 -33`).join("") +
+    'M0 0h74"/></svg>' + posts(86, 160, 40, 29, 1.6, "fp")],
+  wooden_fence: ["The game's wooden fence: two rough log rails on posts, 1.2 m high, beyond the verge",
+    FLAT + ROAD + '<path class="wood" d="M86 41.5l74 -1.5v3l-74 1.5zM86 51.5l74 -1v3l-74 1z"/>' + posts(88, 160, 60, 38, 3, "wood")],
+  crowd_barrier: ["The service park's metal crowd barrier, 1.1 m high, beyond the verge: for the rally day",
+    FLAT + ROAD + '<path class="bar" d="' +
+    [86, 128].map((x) => `M${x} 61v-19q0-2 2-2h36q2 0 2 2v19M${x} 59h40` +
+      Array.from({ length: 13 }, (_, i) => `M${x + 3 + i * 3} 42v17`).join("") + `M${x - 3} 62h6M${x + 37} 62h6`).join("") + '"/>'],
 };
 for (const b of terrain.addButtons().filter((x) => !x.dataset.set)) {
   const kind = b.dataset.add;
   const [text, art] = ROADSIDE_PICTURE[kind];
   const card = el("span", { className: "tool-card" });
-  card.innerHTML = `<b>${ROADSIDE[kind].name}</b><svg viewBox="0 0 160 90">${art}</svg><span>${text}. Click where it starts, on its side of the road, then where it ends.</span>`;
+  card.innerHTML = `<b>${ROADSIDE[kind].name}</b><svg viewBox="0 0 160 90">${art}${PERSON(40)}</svg><span>${text}. Click where it starts, on its side of the road, then where it ends.</span>`;
   b.append(card);
 }
 
@@ -636,7 +657,7 @@ document.body.append(terrain.rowCard);
 terrain.showRowCard = function (kind, at) {
   const [text, art] = ROADSIDE_PICTURE[kind];
   const card = terrain.rowCard;
-  card.innerHTML = `<b>${ROADSIDE[kind].plural}</b><svg viewBox="0 0 160 90">${art}</svg><span>${text}.</span>`;
+  card.innerHTML = `<b>${ROADSIDE[kind].plural}</b><svg viewBox="0 0 160 90">${art}${PERSON(40)}</svg><span>${text}.</span>`;
   card.hidden = false;
   const r = at.getBoundingClientRect();
   card.style.left = `${r.right + 10}px`;
