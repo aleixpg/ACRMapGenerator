@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Greece (Elatia: weathered, with patches of soil and gravel), Monte Carlo, Alsace dark. Auto names the one it uses
   (Monte Carlo for tarmac).
 
+### Fixed
+
+- Placing the drawn side roads no longer fails when two of them not yet placed have the same name (Perafort
+  SS7), and is faster: Perafort SS7, 119 lines, 393 ms to 30 ms, with the same result.
+
 ## [0.7.1] - 2026-12-11
 
 ### Added
