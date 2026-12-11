@@ -293,7 +293,7 @@ def test_quaternion_matches_axes():
     x = np.array([0.6, 0.0, 0.8])
     y = np.array([0.0, 1.0, 0.0])
     z = np.cross(x, y)
-    q = rs._quat(np.column_stack([x, y, z]))
+    q = rs.quat(np.column_stack([x, y, z]))
     for axis, want in ((np.eye(3)[0], x), (np.eye(3)[1], y), (np.eye(3)[2], z)):
         assert np.allclose(_qrot(q, axis), want, atol=1e-9)
 

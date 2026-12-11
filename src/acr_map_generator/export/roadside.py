@@ -47,6 +47,7 @@ from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
 from scipy.spatial import cKDTree
 
 from ..core.curve import arc_length, left_normals, resample
+from .ir_objects import box, collider, game_mesh, quads, quat, template, yaw_quat
 from .terrain_mesh import DITCH_RISE, GRADE_REACH, GRADE_SLOPE, LIP_FULL, LIP_NONE, VERGE, VERGE_MID, VergeProfile
 
 STEP = 2.0  # m between the samples the rules read (the centreline's spacing)
@@ -592,35 +593,6 @@ def plan_roadside(
 # ---- objects (Stage IR) -------------------------------------------------------------------------------------------
 
 
-def _box(x0, x1, y0, y1, z0, z1, bottom: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Axis-aligned box as flat-shaded triangles, outward normals, counter-clockwise from outside."""
-    faces = [  # (normal, four corners counter-clockwise seen from outside)
-        ((1, 0, 0), [(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)]),
-        ((-1, 0, 0), [(x0, y0, z1), (x0, y1, z1), (x0, y1, z0), (x0, y0, z0)]),
-        ((0, 1, 0), [(x0, y1, z0), (x0, y1, z1), (x1, y1, z1), (x1, y1, z0)]),
-        ((0, 0, 1), [(x1, y0, z1), (x1, y1, z1), (x0, y1, z1), (x0, y0, z1)]),
-        ((0, 0, -1), [(x0, y0, z0), (x0, y1, z0), (x1, y1, z0), (x1, y0, z0)]),
-    ]
-    if bottom:
-        faces.append(((0, -1, 0), [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)]))
-    return _quads(faces)
-
-
-def _quads(faces) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    pos, nrm, tri = [], [], []
-    for n, q in faces:
-        b = len(pos)
-        pos += q
-        nrm += [n] * 4
-        tri += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
-    pos, nrm, tri = np.array(pos, float), np.array(nrm, float), np.array(tri, np.int64)
-    # make every triangle wind counter-clockwise around its stated normal
-    a, b, c = pos[tri[:, 0]], pos[tri[:, 1]], pos[tri[:, 2]]
-    flip = (np.cross(b - a, c - a) * nrm[tri[:, 0]]).sum(axis=1) < 0
-    tri[flip] = tri[flip][:, [0, 2, 1]]
-    return pos, nrm, tri
-
-
 def _merge(*parts) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     pos, nrm, tri, off = [], [], [], 0
     for p, n, t in parts:
@@ -648,12 +620,12 @@ def guardrail_mesh(length: float = GUARD_SEG) -> tuple[np.ndarray, np.ndarray, n
         front = [(0, y0, z0), (length, y0, z0), (length, y1, z1), (0, y1, z1)]
         faces.append((tuple(n), front))
         faces.append((tuple(-n), front[::-1]))
-    beam = _quads(faces)
+    beam = quads(faces)
     w, yb, yt = POST
     parts = [beam]
     for x in (0.0, length):
-        parts.append(_box(x - w, x + w, yb, yt, -w, w))
-        parts.append(_box(x - w, x + w, 0.50, 0.69, -0.12, -w))  # spacer
+        parts.append(box(x - w, x + w, yb, yt, -w, w))
+        parts.append(box(x - w, x + w, 0.50, 0.69, -0.12, -w))  # spacer
     return _merge(*parts)
 
 
@@ -701,9 +673,9 @@ def line_prop_mesh(kind: str, seg: float) -> tuple[tuple[np.ndarray, np.ndarray,
     if kind == "wire_fence":  # a round dark green post with a cap, the netting as a coarse grid of wires
         bars.append(_tube((0, -0.1, 0), (0, 1.67, 0), 0.025, 8))
         for y in np.arange(0.05, 1.66, 0.16):
-            bars.append(_box(0.0, seg, y - 0.006, y + 0.006, -0.006, 0.006))
+            bars.append(box(0.0, seg, y - 0.006, y + 0.006, -0.006, 0.006))
         for x in np.arange(0.16, seg - 0.01, 0.16):
-            bars.append(_box(x - 0.006, x + 0.006, 0.05, 1.65, -0.006, 0.006))
+            bars.append(box(x - 0.006, x + 0.006, 0.05, 1.65, -0.006, 0.006))
         return _merge(*bars), "fence_wire"
     if kind == "wooden_fence":  # a round post leaning a little, two rough logs from it to the next, thinner at the end
         rng = np.random.default_rng(7)
@@ -733,64 +705,29 @@ def line_prop_mesh(kind: str, seg: float) -> tuple[tuple[np.ndarray, np.ndarray,
         for y in (0.3, 0.8):  # the hooks that join it to the next
             bars.append(_bent([(x1, y, 0), (x1 + 0.06, y, 0), (x1 + 0.06, y - 0.05, 0)], 0.008, 5))
         return _merge(*bars), "barrier_metal"
-    return _box(0, seg, 0, 1.0, -0.05, 0.05), "guardrail_metal"
+    return box(0, seg, 0, 1.0, -0.05, 0.05), "guardrail_metal"
 
 
 def wall_mesh(length: float = WALL_SEG, thick: float = WALL_THICK) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """One wall (or parapet) piece in template space: x along the wall 0..length, y 0..1 (scaled to the height), the
     face to the road at z = 0, the wall behind it (+z)."""
-    return _box(0.0, length, 0.0, 1.0, 0.0, thick)
+    return box(0.0, length, 0.0, 1.0, 0.0, thick)
 
 
 def rock_mesh(name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """A boulder's stand-in for the previews (the builder draws the game's): its bounding box in template space."""
     _, ex, ey, z0, top, *_ = ROCKS[name]
-    return _box(-ex / 2, ex / 2, z0, top, -ey / 2, ey / 2)
-
-
-def yaw_quat(yaw: float) -> list[float]:
-    """IR (x east, y up, z south): template x turned `yaw` rad from east towards north."""
-    x = np.array([np.cos(yaw), 0.0, -np.sin(yaw)])
-    y = np.array([0.0, 1.0, 0.0])
-    return np.round(_quat(np.column_stack([x, y, np.cross(x, y)])), 6).tolist()
+    return box(-ex / 2, ex / 2, z0, top, -ey / 2, ey / 2)
 
 
 def templates() -> dict:
     """Object templates in the builder's format (docs/stage-ir.md "objects"): one static body, one box collider."""
 
     def tpl(name, dims, centre, shape_class, wall, game=None):
-        return {
-            **({"acr_render": game} if game else {}),
-            "source": "acr-map-generator roadside",
-            "renderables": [name],
-            "inactive_subentities": 0,
-            "constraints": 0,
-            "bodies": [
-                {
-                    "sub_entity": name,
-                    "static": True,
-                    "renderable": name,
-                    "shapes": [
-                        {
-                            "id": f"{name}_col",
-                            "kind": "box",
-                            "dimensions": {"width": dims[0], "height": dims[1], "length": dims[2], "shell": 0.0},
-                            "transform": {
-                                "position": list(centre),
-                                "rotation": [0, 0, 0, 1],
-                                "scale": None,
-                                "matrix": None,
-                            },
-                            "shape_class": shape_class,
-                            "dr2_material": None,
-                            "acr_wall": wall,
-                            "breaks_on_impulse": None,
-                            "mesh_file": None,
-                        }
-                    ],
-                }
-            ],
-        }
+        dims = {"width": dims[0], "height": dims[1], "length": dims[2]}
+        return template(
+            name, "acr-map-generator roadside", [collider(name, "box", dims, centre, shape_class, wall)], game
+        )
 
     return {
         # collider: the whole rail height from the ground, thick enough not to tunnel through
@@ -815,17 +752,7 @@ def templates() -> dict:
                 (lp.seg / 2, lp.height / 2, 0.0),
                 lp.shape_class,
                 lp.wall,
-                {
-                    "mesh": lp.mesh,
-                    "material": None,
-                    "lod": 0,
-                    "transform": {
-                        "position": [lp.shift, 0.0, 0.0],
-                        "rotation": [0.0, 0.0, 0.0, 1.0],
-                        "scale": None,
-                        "matrix": None,
-                    },
-                },
+                game_mesh(lp.mesh, position=(lp.shift, 0.0, 0.0)),
             )
             for k, lp in LINE_PROPS.items()
         },
@@ -837,17 +764,7 @@ def templates() -> dict:
                 (0.0, (z0 + top) / 2, 0.0),
                 "sStoneRough",
                 WALL_WALL,
-                {
-                    "mesh": path,
-                    "material": None,
-                    "lod": 0,
-                    "transform": {
-                        "position": [-cx, 0.0, -cy],
-                        "rotation": [0.0, 0.0, 0.0, 1.0],
-                        "scale": None,
-                        "matrix": None,
-                    },
-                },
+                game_mesh(path, position=(-cx, 0.0, -cy)),
             )
             for n, (path, ex, ey, z0, top, cx, cy, _tris) in ROCKS.items()
         },
@@ -894,25 +811,6 @@ def pieces(xy: np.ndarray, seg: float) -> list[tuple[int, int]]:
     return out
 
 
-def _quat(m: np.ndarray) -> list[float]:
-    """Unit quaternion [x, y, z, w] of a rotation matrix whose columns are the rotated axes."""
-    t = np.trace(m)
-    if t > 0:
-        k = 0.5 / np.sqrt(t + 1.0)
-        q = [(m[2, 1] - m[1, 2]) * k, (m[0, 2] - m[2, 0]) * k, (m[1, 0] - m[0, 1]) * k, 0.25 / k]
-    elif m[0, 0] > m[1, 1] and m[0, 0] > m[2, 2]:
-        k = 2.0 * np.sqrt(1.0 + m[0, 0] - m[1, 1] - m[2, 2])
-        q = [0.25 * k, (m[0, 1] + m[1, 0]) / k, (m[0, 2] + m[2, 0]) / k, (m[2, 1] - m[1, 2]) / k]
-    elif m[1, 1] > m[2, 2]:
-        k = 2.0 * np.sqrt(1.0 + m[1, 1] - m[0, 0] - m[2, 2])
-        q = [(m[0, 1] + m[1, 0]) / k, 0.25 * k, (m[1, 2] + m[2, 1]) / k, (m[0, 2] - m[2, 0]) / k]
-    else:
-        k = 2.0 * np.sqrt(1.0 + m[2, 2] - m[0, 0] - m[1, 1])
-        q = [(m[0, 2] + m[2, 0]) / k, (m[1, 2] + m[2, 1]) / k, 0.25 * k, (m[1, 0] - m[0, 1]) / k]
-    q = np.array(q)
-    return (q / np.linalg.norm(q)).tolist()
-
-
 def piece_transform(a: np.ndarray, b: np.ndarray, away: np.ndarray, template_len: float, height: float = 1.0) -> dict:
     """Transform of one piece from a to b (IR frame: x east, y up, z south), template x along the piece, y up, +z
     away from the road (the plan direction `away`); scaled to the piece's length (and height)."""
@@ -929,7 +827,7 @@ def piece_transform(a: np.ndarray, b: np.ndarray, away: np.ndarray, template_len
     scale = [round(length / template_len, 5), round(height, 4), 1.0]
     return {
         "position": np.round(a, 3).tolist(),
-        "rotation": np.round(_quat(rot), 6).tolist(),
+        "rotation": np.round(quat(rot), 6).tolist(),
         "scale": None if scale == [1.0, 1.0, 1.0] else scale,
         "matrix": None,
     }

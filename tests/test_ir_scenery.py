@@ -36,7 +36,7 @@ def test_only_the_trees_the_ir_places(tmp_path):
 
 
 def _yaw(a):
-    return [0.0, math.sin(a / 2), 0.0, math.cos(a / 2)]  # export.scenery._yaw_quat: a turn about y
+    return [0.0, math.sin(a / 2), 0.0, math.cos(a / 2)]  # export.ir_objects.yaw_quat: a turn about y
 
 
 def test_buildings_as_the_ir_places_them(tmp_path):
