@@ -30,7 +30,10 @@ src/acr_map_generator/
     registry.py    data kinds, Provider protocol and each kind's (GridProvider, PointCloudProvider, ImageryProvider),
                    provider selection
     copc.py        reading COPC point clouds over HTTP near a line (any provider that serves COPC.LAZ)
-    laz.py         reading a whole LAZ/LAS file from the disk (point clouds without an index)
+    laz.py         reading a whole LAZ/LAS file from the disk (point clouds without an index); near_kept: the points
+                   near a line kept in <project>/_lidar/near/, so a later build whose line moved less than
+                   KEEP_MARGIN m reads them instead of the whole file (the same points), and one with the
+                   same line and band takes the last read's selection of them (<file>.<n>.sel)
     warp.py        grids from rasters in any CRS (write_grid), canopy as surface minus terrain (difference)
     manifest.py    <stage>/build/manifest.json: layers, licences, attribution, step fingerprints
     raster.py      bilinear DTM sampling, LayeredRaster, load_terrain()
@@ -201,7 +204,7 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 | canopy | reach, side_candidates | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) and 25 m around the side roads |
 | junctions | terrain, reach, side_candidates, canopy | the side roads kept: the route file's as drawn; OSM's from 40 m on cut where they go into the woods (canopy) or out of sight of the junction (terrain) |
 | corridor | reach, junctions | 0.5 m DTM tiles within 60 m of the route and 25 m around the side roads |
-| pointcloud | reach, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open) |
+| pointcloud | reach, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open); with `[scenery]` on, the whole files the scenery step will read (out to `max_distance_m`, or `far_trees_m` where the trees go on past it) are downloaded here too (a prefetch: not in the step's fingerprint, so a change to those distances alone downloads at the next build), so a build downloads nothing |
 | surface | route, junctions, pointcloud | road surface as an area (0.5 m mask tiles): grown from the route and side roads over the ground intensity; a band along the line where there are few ground points |
 | vista | reach | 25 m DTM ~5 km around the route |
 | imagery | reach | aerial imagery around the route |

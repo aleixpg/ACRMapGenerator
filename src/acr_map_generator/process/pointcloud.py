@@ -76,6 +76,28 @@ def _copy_newer(src: Path, folder: Path) -> None:
         shutil.copy2(src, dst)
 
 
+SCENERY_SLACK = 20.0  # m: the road's half width and how far the built centre line may lie from the reach (route.py)
+# What the scenery step (process/scenery.py) reads around its band; here, so the files it needs are fetched with the rest
+# without this step's code taking in the scenery's (the scenery's code= has this module).
+PAD = 10.0  # m of the neighbouring tiles around a tile while it is read (crowns and buildings across its edge)
+MARGIN = 5.0  # m beyond max_distance_m that is read too, so the objects at the limit are whole
+
+
+def fetch_for_scenery(stage: Stage, provider, line: np.ndarray, cache: Path) -> int:
+    """The files the scenery step will read (out to [scenery] max_distance_m, and to far_trees_m where the trees go on
+    past it: wider than BAND), downloaded now with the rest of the data, so a build downloads nothing: for a provider
+    that downloads whole files (its `download`), with [scenery] on. The number downloaded (a file the build needs and
+    this misses is still downloaded by the build)."""
+    cfg = stage.config.scenery
+    get = getattr(provider, "download", None)
+    if get is None or not cfg.enabled or len(line) < 2:
+        return 0
+    far = cfg.far_trees_m if cfg.trees else 0.0  # as process/scenery reads the far trees
+    band = SCENERY_SLACK + max(cfg.max_distance_m, far) + MARGIN + PAD
+    lo, hi = line.min(axis=0) - band, line.max(axis=0) + band
+    return sum(bool(get(t["url"], line, band, cache)) for t in provider.tiles((lo[0], lo[1], hi[0], hi[1]), cache))
+
+
 def fetch_pointcloud(stage: Stage) -> Path:
     area = stage.area
     provider = registry.select("pointcloud", area)
@@ -115,6 +137,11 @@ def fetch_pointcloud(stage: Stage) -> Path:
                 f"  tile {t['name']} ({k}/{len(tiles)}): {c['requests']} requests, {c['bytes'] / 1e6:.1f} MB"
                 f" ({c.get('cached', 0)}/{c['chunks']} chunks read before)"
             )
+    fetched = fetch_for_scenery(stage, provider, pts, cache)
+    if fetched:
+        print(
+            f"  {fetched} more point cloud file(s) downloaded for the scenery ([scenery] max_distance_m, far_trees_m)"
+        )
     x = np.concatenate(xs) if xs else np.empty(0)
     y = np.concatenate(ys) if ys else np.empty(0)
     v = np.concatenate(ints) if ints else np.empty(0, np.float32)

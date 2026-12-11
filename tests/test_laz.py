@@ -81,6 +81,68 @@ def test_near_keeps_what_the_distance_keeps():
     assert len(laz.near(p, np.array([[5000.0, 5000.0]]), 10).x) == 0
 
 
+def _same(a, b):
+    return all(np.array_equal(getattr(a, k), getattr(b, k)) for k in Points.__dataclass_fields__)
+
+
+def test_near_kept_reads_the_same_points_from_the_kept(tmp_path, monkeypatch):
+    rng = np.random.default_rng(3)
+    n = 150_000
+    x, y, z = rng.uniform(1000, 1400, n), rng.uniform(2000, 2400, n), rng.uniform(0, 50, n)
+    f = tmp_path / "t.laz"
+    _write_laz(f, x, y, z, rng.integers(0, 4000, n), rng.choice([2, 3, 5, 6], n).astype(np.uint8),
+               (rng.integers(1, 3, n) | (2 << 4)).astype(np.uint8))  # fmt: skip
+    keep = tmp_path / "near"
+    t = np.linspace(0, 1, 300)
+    line = np.column_stack([1000 + 400 * t, 2200 + 80 * np.sin(5 * t)])
+    whole = laz.read(f)
+    reads = []
+    rec = laz._records
+    monkeypatch.setattr(laz, "_records", lambda path: reads.append(path) or rec(path))
+    assert _same(laz.near_kept(f, line, 40.0, keep), laz.near(whole, line, 40.0))
+    assert len(reads) == 1 and len(list(keep.glob("t.laz.*.npz"))) == 1
+    # the line moved a little, the band narrower: from the kept points, the same as from the whole file
+    moved = line + [6.0, -4.0]
+    for band in (40.0, 20.0, 47.0):
+        assert _same(laz.near_kept(f, moved, band, keep), laz.near(whole, moved, band)), band
+    assert len(reads) == 1
+    # beyond the margin: the file is read again, and kept beside the first
+    far = line + [0.0, laz.KEEP_MARGIN + 5]
+    assert _same(laz.near_kept(f, far, 40.0, keep), laz.near(whole, far, 40.0))
+    assert len(reads) == 2 and len(list(keep.glob("t.laz.*.npz"))) == 2
+    # the file downloaded again: what was kept of the old one is not used
+    f.write_bytes(f.read_bytes())
+    assert _same(laz.near_kept(f, line, 40.0, keep), laz.near(whole, line, 40.0))
+    assert len(reads) == 3 and len(list(keep.glob("t.laz.*.npz"))) == 1
+
+
+def test_near_kept_takes_the_last_selection_for_the_same_line(tmp_path, monkeypatch):
+    rng = np.random.default_rng(5)
+    n = 80_000
+    x, y = rng.uniform(1000, 1300, n), rng.uniform(2000, 2300, n)
+    f = tmp_path / "t.laz"
+    _write_laz(f, x, y, rng.uniform(0, 50, n), rng.integers(0, 4000, n), np.full(n, 2, np.uint8),
+               np.full(n, 1 | (1 << 4), np.uint8))  # fmt: skip
+    keep = tmp_path / "near"
+    t = np.linspace(0, 1, 200)
+    line = np.column_stack([1000 + 300 * t, 2150 + 40 * np.sin(4 * t)])
+    whole = laz.read(f)
+    moved = line + [3.0, 2.0]
+    ref = {(0, 30.0): laz.near(whole, line, 30.0), (1, 30.0): laz.near(whole, moved, 30.0),
+           (1, 25.0): laz.near(whole, moved, 25.0)}  # fmt: skip
+    laz.near_kept(f, line, 30.0, keep)  # read and kept, its selection with it
+    assert len(list(keep.glob("t.laz.*.sel"))) == 1
+    measured = []
+    idx = laz._near_index
+    monkeypatch.setattr(laz, "_near_index", lambda *a: measured.append(1) or idx(*a))
+    assert _same(laz.near_kept(f, line, 30.0, keep), ref[0, 30.0])
+    assert not measured  # the same line and band: no point measured
+    assert _same(laz.near_kept(f, moved, 30.0, keep), ref[1, 30.0])
+    assert len(measured) == 1  # another line: measured, and its selection kept
+    assert _same(laz.near_kept(f, moved, 30.0, keep), ref[1, 30.0]) and len(measured) == 1
+    assert _same(laz.near_kept(f, moved, 25.0, keep), ref[1, 25.0]) and len(measured) == 2
+
+
 class _Resp:
     def __init__(self, status, body):
         self.status_code, self.body = status, body

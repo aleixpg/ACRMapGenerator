@@ -82,22 +82,40 @@ class IcgcLidar:
     def read_near(self, tile_url: str, pts: np.ndarray, band: float, cache: Path) -> tuple[Points, dict]:
         """The tile's points within `band` m of any of the points, downloading the file once when the road comes that
         near its square."""
-        name = tile_url.rsplit("/", 1)[1]
-        k1 = name.split("full1km")[1][:6]
-        x0, y0 = int(k1[:3]) * TILE, (4000 + int(k1[3:])) * TILE
         cost = {"chunks": 1, "requests": 0, "bytes": 0, "cached": 0}
+        if not self._near(tile_url, pts, band):
+            return Points.concat([]), {**cost, "chunks": 0}
+        f, got = self._file(tile_url, cache)
+        if got:
+            cost["requests"], cost["bytes"] = 1, f.stat().st_size
+        else:
+            cost["cached"] = 1
+        return laz.near_kept(f, pts, band, cache / "near"), cost  # the points near the line kept for the next build
+
+    def download(self, tile_url: str, pts: np.ndarray, band: float, cache: Path) -> bool:
+        """The tile's file into the cache when the road comes within `band` m of its square (as read_near, without
+        reading it); whether it was downloaded now."""
+        return self._near(tile_url, pts, band) and self._file(tile_url, cache)[1]
+
+    @staticmethod
+    def _near(tile_url: str, pts: np.ndarray, band: float) -> bool:
+        """Whether any of the points is within `band` m of the tile's square."""
+        k1 = tile_url.rsplit("/", 1)[1].split("full1km")[1][:6]
+        x0, y0 = int(k1[:3]) * TILE, (4000 + int(k1[3:])) * TILE
         dx = np.maximum(np.maximum(x0 - pts[:, 0], pts[:, 0] - (x0 + TILE)), 0)
         dy = np.maximum(np.maximum(y0 - pts[:, 1], pts[:, 1] - (y0 + TILE)), 0)
-        if not (np.hypot(dx, dy) <= band).any():
-            return Points.concat([]), {**cost, "chunks": 0}
+        return bool((np.hypot(dx, dy) <= band).any())
+
+    @staticmethod
+    def _file(tile_url: str, cache: Path) -> tuple[Path, bool]:
+        """The tile's file in the cache, downloaded once; whether it was downloaded now."""
+        name = tile_url.rsplit("/", 1)[1]
         f = cache / name
         if f.exists():
-            cost["cached"] = 1
-        else:
-            print(f"  downloading {name} (about 350 MB)", flush=True)
-            _get(tile_url, f)
-            cost["requests"], cost["bytes"] = 1, f.stat().st_size
-        return laz.near(laz.read(f), pts, band), cost
+            return f, False
+        print(f"  downloading {name} (about 350 MB)", flush=True)
+        _get(tile_url, f)
+        return f, True
 
 
 register(IcgcLidar())

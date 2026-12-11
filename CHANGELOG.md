@@ -56,6 +56,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Building a stage again reads the LiDAR far faster.** The points near the road are kept between builds, so
+  building again after a change reads them from there instead of the whole point cloud files (Perafort SS4's scenery
+  step: 200 s the first time, then about 80 s). Fetch now also downloads the files the trees and buildings will be
+  read from, so a build downloads nothing.
 - Exporting a stage with ground cover is faster: the grass, bushes and stones are placed and set on the ground all at
   once instead of one by one (Perafort SS4: 195 s before, 121 s now with four and a half times the grass). Which mesh,
   turn and size each clump gets is drawn anew, so a rebuilt stage's grass is not where it was. The trees are cleared
