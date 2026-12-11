@@ -78,6 +78,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Placing the drawn side roads no longer fails when two of them not yet placed have the same name (Perafort
   SS7), and is faster: Perafort SS7, 119 lines, 393 ms to 30 ms, with the same result.
+- Moving the far trees' slider out now makes the build read the point cloud that far again. Before, it kept the
+  trees it had found out to the earlier distance, so the stage got no new far trees.
 
 ## [0.7.1] - 2026-12-11
 

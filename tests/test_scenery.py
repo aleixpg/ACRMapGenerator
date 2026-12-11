@@ -530,3 +530,25 @@ def test_gather_counts_the_near_tiles_and_leaves_noise_out():
     assert hist == {7: 1, 18: 1, 2: 1}
     assert near[(0, 0)].cnt[0].sum() == 1 and far[(0, 0)].cnt[0].sum() == 1 and far[(1, 0)].cnt[0].sum() == 2
     sc.gather(pts([], []), near, far, hist)
+
+
+def test_the_far_trees_reach_makes_the_scenery_step_read_again(monkeypatch):
+    from acr_map_generator import pipeline
+    from acr_map_generator.core import road_edges
+
+    monkeypatch.setattr(road_edges, "read_edges", lambda path: None)
+    monkeypatch.setattr(sc, "_cell", lambda st: 0.5)
+    monkeypatch.setattr(pipeline, "_provider", lambda st, kind: None)
+
+    def params(**cfg):
+        st = _stage(**cfg)
+        st.path = None
+        return pipeline._scenery_params(st)
+
+    near = dict(trees=True, max_distance_m=60)
+    assert params(**near, far_trees_m=100) != params(**near, far_trees_m=240)  # read farther: found again
+    # no far trees either way (within the max. distance, or no trees): nothing to read again
+    assert params(**near, far_trees_m=0) == params(**near, far_trees_m=50)
+    assert params(trees=False, max_distance_m=60, far_trees_m=100) == params(
+        trees=False, max_distance_m=60, far_trees_m=240
+    )

@@ -273,8 +273,10 @@ def _scenery_params(st: Stage) -> dict:
     from .core.road_edges import read_edges
 
     # the road's edges as drawn by hand narrow or widen the road the cover is sampled beside (export/roadside's
-    # centreline_inputs)
-    return {"max_distance_m": st.config.scenery.max_distance_m, "cover_band_m": st.config.scenery.cover_band_m,
+    # centreline_inputs). The far trees: how far the point cloud is read past max_distance_m (build_scenery's far_m)
+    cfg = st.config.scenery
+    far_m = cfg.far_trees_m if cfg.trees and cfg.far_trees_m > cfg.max_distance_m else 0.0
+    return {"max_distance_m": cfg.max_distance_m, "cover_band_m": cfg.cover_band_m, "far_trees_m": far_m,
             "edges": read_edges(st.path), "res": sc._cell(st), **consts,
             "provider": _provider(st, "pointcloud"), "landcover": _provider(st, "landcover")}  # fmt: skip
 
