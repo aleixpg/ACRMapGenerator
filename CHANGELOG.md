@@ -134,6 +134,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Scenery: where the point cloud can give neither trees nor buildings (too thin, or without those classes) and
+  no ground cover is asked for, the step no longer reads the whole point cloud for nothing; it writes no
+  trees, buildings or cover and says why.
 - Install: an install record (`work/acr/install/state.json`) that cannot be read is listed under "What the builder
   needs" with its path and what to do (delete it, then install again). Before, every stage just showed as not
   installed, and the install script stopped on the file with PowerShell's JSON error.
