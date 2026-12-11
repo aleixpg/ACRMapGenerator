@@ -138,6 +138,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   same.
 ### Fixed
 
+- Terrain: the Far trees slider is turned off where the stage's point cloud gives no trees, as the Trees box is;
+  it stayed on there before.
 - Stage IR: `respawn.median_gate_spacing_m` is the gates' median spacing, as its name says, instead of the 10 m they
   are laid at (the timing points come between). The same on the stages built here (SS2: 10.0).
 - Scenery: where the point cloud can give neither trees nor buildings (too thin, or without those classes) and

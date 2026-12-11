@@ -1327,7 +1327,7 @@ terrain.renderScenery = function () {
   far.max = fr.max;
   far.step = fr.step;
   far.value = String(Math.max(c.far_trees_m, fr.min));
-  far.disabled = !c.enabled || !c.trees;
+  far.disabled = trees.disabled || !c.trees; // as the Trees box: off where the data gives no trees
   terrain.farLabel(c.far_trees_m, c.max_distance_m);
   pal.replaceChildren(...s.palettes.map((p) =>
     el("option", { value: p, textContent: p === "auto" ? terrain.autoPaletteLabel(s) : PALETTE_NAMES[p] || p })));
