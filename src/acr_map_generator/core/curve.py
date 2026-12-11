@@ -30,6 +30,25 @@ def arc_length(xy) -> np.ndarray:
     return np.r_[0, np.cumsum(np.hypot(*np.diff(np.asarray(xy)[:, :2], axis=0).T))]
 
 
+def resample(xy, step: float, s: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """The line in plan every step m from its first vertex up to its last (the end included when the length is a
+    whole number of steps; the last part shorter than a step is left out): (distance along it, (x, y) there). s: its
+    arc_length, when the caller has it."""
+    xy = np.asarray(xy, dtype=float)
+    if s is None:
+        s = arc_length(xy)
+    t = np.arange(0.0, s[-1] + 1e-9, step)
+    return t, np.column_stack([np.interp(t, s, xy[:, 0]), np.interp(t, s, xy[:, 1])])
+
+
+def left_normals(xy, y_south: bool = False) -> np.ndarray:
+    """Unit normals to the left of travel along a line in plan, per vertex: x east, y north; y_south: in the stage
+    frame (x east, y south: the Stage IR's)."""
+    d = np.gradient(np.asarray(xy, dtype=float)[:, :2], axis=0)
+    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
+    return np.column_stack([d[:, 1], -d[:, 0]] if y_south else [-d[:, 1], d[:, 0]])
+
+
 def _dedupe(xy: np.ndarray) -> np.ndarray:
     return xy[np.r_[True, np.hypot(*np.diff(xy, axis=0).T) > MIN_SEG]]
 

@@ -21,7 +21,7 @@ import numpy as np
 from pyproj import Transformer
 
 from ..core import manifest
-from ..core.curve import arc_length
+from ..core.curve import arc_length, left_normals
 from ..core.files import read_feature, read_line
 from ..core.raster import Raster, load_terrain, load_tiles
 from ..core.stage import Stage
@@ -129,12 +129,6 @@ def _smooth(a: np.ndarray, sigma_samples: float) -> np.ndarray:
     return np.column_stack([np.convolve(pad[:, j], k, mode="valid") for j in range(a.shape[1])])
 
 
-def _normals(xy: np.ndarray) -> np.ndarray:
-    d = np.gradient(xy, axis=0)
-    d /= np.linalg.norm(d, axis=1, keepdims=True)
-    return np.column_stack([-d[:, 1], d[:, 0]])  # left of travel direction
-
-
 def _window_costs(z: np.ndarray, offs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Per cross-section and centre offset: (cost, |cross slope|) of a WINDOW-wide linear fit."""
     n, m = z.shape
@@ -206,7 +200,7 @@ def _viterbi(cost: np.ndarray, offs: np.ndarray) -> np.ndarray:
 
 def _crossfall(dtm: Raster, xy: np.ndarray, structures: list[dict], s: np.ndarray) -> np.ndarray:
     """Robust crossfall (rise per metre to the left) from DTM samples inside the road, clamped and smoothed."""
-    left = _normals(xy)  # left of travel in (E, N)
+    left = left_normals(xy)  # left of travel in (E, N)
     offs = np.array(CROSS_OFFS)
     z = dtm.sample(xy[:, 0:1] + left[:, 0:1] * offs, xy[:, 1:2] + left[:, 1:2] * offs)
     z0 = dtm.sample(xy[:, 0], xy[:, 1])[:, None]
@@ -229,7 +223,7 @@ def _road_edges(dtm: Raster, xy: np.ndarray, structures: list[dict], s: np.ndarr
     """
     from scipy.ndimage import percentile_filter
 
-    left = _normals(xy)
+    left = left_normals(xy)
     offs = np.arange(-EDGE_SEARCH, EDGE_SEARCH + 1e-9, EDGE_STEP)
     z = dtm.sample(xy[:, 0:1] + left[:, 0:1] * offs, xy[:, 1:2] + left[:, 1:2] * offs)
     z0 = dtm.sample(xy[:, 0], xy[:, 1])
@@ -343,7 +337,7 @@ def stage_edges(stage: Stage, feat: dict) -> tuple[np.ndarray, np.ndarray]:
     drawn = read_edges(stage.path)
     if drawn:
         fwd = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
-        nrm = _normals(xy)
+        nrm = left_normals(xy)
         for e in drawn:
             lon, lat = np.array(e["coords"]).T
             i, w = drawn_offsets(xy, nrm, np.column_stack(fwd.transform(lon, lat)), e["side"])
@@ -361,7 +355,7 @@ def extract_centreline(stage: Stage) -> Path:
     dtm = load_terrain(area)  # base DTM + fine corridor tiles when fetched
 
     base = _resample(line[:, :2], STEP)
-    nrm = _normals(base)
+    nrm = left_normals(base)
     offs = np.arange(-HALF, HALF + 1e-9, D_OFF)
     px = base[:, 0:1] + nrm[:, 0:1] * offs[None, :]
     py = base[:, 1:2] + nrm[:, 1:2] * offs[None, :]
@@ -398,7 +392,7 @@ def extract_centreline(stage: Stage) -> Path:
     left_m, right_m = _road_edges(dtm, xy, pre_structures, s0)  # each side as the DTM shows it
     img_l = img_r = np.zeros(len(xy), dtype=bool)
     # the imagery's edges unless the stage turns them off ([route] edges_from_imagery): its quality differs by region
-    seen_img = image_edges(area, xy, _normals(xy)) if stage.config.route.edges_from_imagery else None
+    seen_img = image_edges(area, xy, left_normals(xy)) if stage.config.route.edges_from_imagery else None
     if seen_img is not None:
         hidden = covered.copy()  # under trees the image shows the trees
         for b in pre_structures:  # on a bridge it shows the deck and what is under it: the DTM's edge is kept

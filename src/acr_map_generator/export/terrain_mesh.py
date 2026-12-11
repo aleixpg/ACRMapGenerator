@@ -23,7 +23,7 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 from scipy.spatial import Delaunay, cKDTree
 
-from ..core.curve import arc_length
+from ..core.curve import arc_length, left_normals, resample
 from ..core.raster import Raster
 
 TILE = 1024.0  # m; multiple of every grid spacing so tile edges fall on grid lines
@@ -125,12 +125,9 @@ class HeldGround:
     def __init__(self, dtm, cl: np.ndarray, hw, crossfall: np.ndarray, hold, grade):
         self._dtm = dtm
         s = arc_length(cl)
-        t = np.arange(0.0, s[-1] + 1e-9, 0.5)
+        t, self._p = resample(cl, 0.5, s)
         at = lambda a: np.interp(t, s, np.broadcast_to(np.asarray(a, dtype=np.float64), (len(s),)))  # noqa: E731
-        self._p = np.column_stack([at(cl[:, 0]), at(cl[:, 1])])
-        d = np.gradient(self._p, axis=0)
-        d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
-        self._left = np.column_stack([-d[:, 1], d[:, 0]])  # (E, N): left of travel
+        self._left = left_normals(self._p)  # (E, N): left of travel
         self._z, self._cf = at(cl[:, 2]), at(crossfall)
         self._hw = tuple(at(h) for h in hw)
         self._hold, self._grade = tuple(at(h) for h in hold), tuple(at(g) for g in grade)
@@ -283,10 +280,8 @@ def build_tiles(
     road_lines: the painted lines (RoadLines): ribbon columns along their sides, their road triangles road_line.
     """
     # Dense centreline for distances
-    seg = np.hypot(*np.diff(centre_xy, axis=0).T)
-    s = np.r_[0, np.cumsum(seg)]
-    t = np.arange(0, s[-1], 0.5)
-    cl = np.column_stack([np.interp(t, s, centre_xy[:, 0]), np.interp(t, s, centre_xy[:, 1])])
+    s = arc_length(centre_xy)
+    t, cl = resample(centre_xy, 0.5, s)
     tree = cKDTree(cl)
     if isinstance(half_width, tuple):
         hl, hr = (np.broadcast_to(np.asarray(h, dtype=np.float64), (len(s),)) for h in half_width)
@@ -298,9 +293,7 @@ def build_tiles(
     surf_d = surf[nearest_vertex(s, t)]  # per dense sample
     zc = np.zeros(len(s)) if z_corr is None else np.asarray(z_corr, dtype=np.float64)
     cl_corr = np.interp(t, s, zc)
-    cd = np.gradient(cl, axis=0)
-    cd /= np.linalg.norm(cd, axis=1, keepdims=True)
-    cl_left = np.column_stack([cd[:, 1], -cd[:, 0]])  # left of travel in the stage frame (Y south)
+    cl_left = left_normals(cl, y_south=True)
     deck = road_z is not None
     mid_d = None  # verge profile per dense centreline sample (left, right), nearest vertex
     if verge_mid is not None:
@@ -357,11 +350,8 @@ def build_tiles(
     x_hi, y_hi = np.floor(x_hi / g) * g, np.floor(y_hi / g) * g
 
     # Road ribbon (global), then filtered where rows from both sides of a hairpin overlap
-    st = np.arange(0, s[-1] + 1e-9, RIBBON_STEP)
-    rxy = np.column_stack([np.interp(st, s, centre_xy[:, 0]), np.interp(st, s, centre_xy[:, 1])])
-    d = np.gradient(rxy, axis=0)
-    d /= np.linalg.norm(d, axis=1, keepdims=True)
-    nrm = np.column_stack([-d[:, 1], d[:, 0]])
+    st, rxy = resample(centre_xy, RIBBON_STEP, s)
+    nrm = -left_normals(rxy, y_south=True)
     # nrm is the right of travel in the stage frame (Y south): negative offsets are on the left
     hl_st, hr_st = np.interp(st, s, hl)[:, None], np.interp(st, s, hr)[:, None]
     # the road's columns across it, offsets from the line (left negative): its edges, halves and the line; with

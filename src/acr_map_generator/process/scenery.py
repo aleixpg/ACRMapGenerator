@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 
 from ..core import manifest, registry
-from ..core.curve import arc_length
+from ..core.curve import arc_length, resample
 from ..core.stage import Stage, pointcloud_cache
 
 MIN_DENSITY = 4.0  # points/m²: thinner point clouds see too few returns in a crown to tell trees apart
@@ -362,9 +362,8 @@ class EdgeDistance:
         if not isinstance(hw, tuple):
             hw = (hw, hw)
         hl, hr = (np.broadcast_to(np.asarray(h, float), (len(xy),)) for h in hw)
-        t = np.arange(0, s[-1] + EDGE_STEP / 2, EDGE_STEP)
+        t, self.p = resample(xy, EDGE_STEP, s)
         self.t = t
-        self.p = np.column_stack([np.interp(t, s, xy[:, 0]), np.interp(t, s, xy[:, 1])])
         self.tan = np.gradient(self.p, axis=0)
         self.hl, self.hr = np.interp(t, s, hl), np.interp(t, s, hr)
         self.tree = cKDTree(self.p)
