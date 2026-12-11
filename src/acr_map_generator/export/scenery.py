@@ -32,6 +32,7 @@ from pathlib import Path
 import numpy as np
 
 from ..core import paths
+from ..core.raster import Ground
 from ..core.stage import SCENERY_CLEARANCE_M, Stage
 from ..process.scenery import SHRUB_MIN_H, EdgeDistance, town_lookup
 from .facades import FACADE_COLOURS, facade_field, facade_template
@@ -1045,7 +1046,7 @@ def _low_points(grass: list, share: float) -> np.ndarray:
     return q
 
 
-def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, float], s0: float, s1: float,
+def build_objects(stage: Stage, ground: Ground | None, cl: np.ndarray, hw, origin: tuple[float, float], s0: float, s1: float,
                   roadside=None):  # fmt: skip
     """The IR `objects` block of the trees and buildings (None when there are none), the render prototypes
     (template -> (positions, normals, triangles, material)) and what was placed (plan; for the preview). roadside:
@@ -1067,15 +1068,17 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
     ox, oy = origin
     instances, used, meshes = [], set(), {}
 
-    def ground(x, y, fallback):
-        g = dtm.sample(np.atleast_1d(x), np.atleast_1d(y)) if dtm is not None else np.array([np.nan])
+    def height_at(x, y, fallback):
+        g = ground.sample(np.atleast_1d(x), np.atleast_1d(y)) if ground is not None else np.array([np.nan])
         g = np.where(np.isnan(g), fallback, g)
         return g
 
     decor_paths = {}
     ts = placed["trees"]
     if ts:  # the ground under them all and their turns at once
-        tz = ground(np.array([t["x"] for t in ts]), np.array([t["y"] for t in ts]), np.array([t["ground"] for t in ts]))
+        tz = height_at(
+            np.array([t["x"] for t in ts]), np.array([t["y"] for t in ts]), np.array([t["ground"] for t in ts])
+        )
         tq = yaw_quats(np.array([t["yaw"] for t in ts])).tolist()
     for i, t in enumerate(ts):
         tpl, tid = tree_template(t["mesh"]), f"tree_{i}"
@@ -1092,7 +1095,7 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
         if h is not None:  # a game house: its origin on the ground, its foundation reaching under the lowest corner
             _, ex, ey, z0, top, *_ = HOUSES[h["name"]]
             ring = _box_ring(np.array([b["x"], b["y"]]), b["length"] / 2, b["width"] / 2, b["angle"], 1.0)
-            g = ground(np.r_[b["x"], ring[:, 0]], np.r_[b["y"], ring[:, 1]], b["ground"])
+            g = height_at(np.r_[b["x"], ring[:, 0]], np.r_[b["y"], ring[:, 1]], b["ground"])
             base = min(float(g[0]), float(g.min()) - z0 * h["sh"] - BLD_SINK)
             tpl = house_template(h["name"])
             used.add(tpl)
@@ -1106,7 +1109,7 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
         tpl = BUILDING_TEMPLATE if b.get("facade") is None else facade_template(b["facade"])
         used.add(tpl)
         ring = _box_ring(np.array([b["x"], b["y"]]), b["length"] / 2, b["width"] / 2, b["angle"], 1.0)
-        base = float(np.min(ground(ring[:, 0], ring[:, 1], b["ground"]))) - BLD_SINK
+        base = float(np.min(height_at(ring[:, 0], ring[:, 1], b["ground"]))) - BLD_SINK
         tall = max(float(b["top"]) - base, 2.5)
         instances.append({"id": f"building_{i}", "template": tpl, "kind": "basic", "tag": None,
                           "transform": {"position": [round(b["x"] - ox, 3), round(base, 3), round(oy - b["y"], 3)],
@@ -1121,15 +1124,15 @@ def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, fl
             continue
         # the ground under them all and their turns at once (one by one: most of the export's time at 100,000 clumps)
         cx, cy = np.array([c["x"] for c in cs]), np.array([c["y"] for c in cs])
-        zs = ground(cx, cy, np.array([c["ground"] for c in cs]))
+        zs = height_at(cx, cy, np.array([c["ground"] for c in cs]))
         quats = yaw_quats(np.array([c["yaw"] for c in cs]))
         flat = np.zeros(len(cs), bool)
         if kind == "grass":  # a flat low plant laid on the ground's slope (LOW_MIX)
             flat = np.array([GROUND_COVER[c["mesh"]][3] < FLAT_TOP for c in cs])
-            if flat.any() and dtm is not None:
+            if flat.any() and ground is not None:
                 h, fx, fy, fz = 0.5, cx[flat], cy[flat], zs[flat]
-                ge = (ground(fx + h, fy, fz) - ground(fx - h, fy, fz)) / (2 * h)
-                gn = (ground(fx, fy + h, fz) - ground(fx, fy - h, fz)) / (2 * h)
+                ge = (height_at(fx + h, fy, fz) - height_at(fx - h, fy, fz)) / (2 * h)
+                gn = (height_at(fx, fy + h, fz) - height_at(fx, fy - h, fz)) / (2 * h)
                 quats[flat] = _tilt(ge, gn, quats[flat])
         quats = quats.tolist()
         for i, c in enumerate(cs):

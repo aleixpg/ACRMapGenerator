@@ -86,6 +86,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: the Stage IR's objects (rotations, templates, colliders, the game's meshes, boxes) are built in one module,
   `export/ir_objects.py`, which the roadside and the scenery share; the scenery no longer reaches into the roadside's
   private functions. The Stage IR is the same to the bit.
+- Internal: what the export asks of the ground is written down (`core.raster.Ground`: `sample`, `bounds`, `res`).
+  The held ground and the layered terrain no longer hand on every other attribute of the raster under them
+  (`__getattr__`), and the terrain mesh takes its extent from `bounds`. The Stage IR is the same to the bit.
 
 ### Fixed
 
