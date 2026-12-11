@@ -147,6 +147,7 @@ BYTES_PER_TRIANGLE = 210
 COUNTRY_PALETTE = {"ES": "mediterranean", "PT": "mediterranean", "GR": "mediterranean", "IT": "mediterranean",
                    "HR": "mediterranean", "FR": "temperate", "GB": "temperate", "DE": "temperate",
                    "EE": "boreal", "FI": "boreal", "SE": "boreal", "NO": "boreal", "LV": "boreal"}  # fmt: skip
+DEFAULT_PALETTE = "mediterranean"  # palette = "auto" in a country COUNTRY_PALETTE does not list: a guess, shown as one
 BUILDING_TEMPLATE = "acrmg_building"  # a box: a footprint no game house fits
 HOUSE_SCALE = (0.75, 1.3)  # a game house stretched at most this much along each side (and its height) to fit
 HOUSE_LOD = 0
@@ -342,9 +343,15 @@ def tree_template(name: str) -> str:
     return f"acrmg_tree_{name.lower()}"
 
 
+def auto_palette(country: str | None) -> tuple[str, bool]:
+    """The palette "auto" draws with in a country, and whether it is the country's (False: DEFAULT_PALETTE, a guess)."""
+    known = COUNTRY_PALETTE.get((country or "").upper())
+    return (known, True) if known else (DEFAULT_PALETTE, False)
+
+
 def palette_name(stage: Stage) -> str:
     p = stage.config.scenery.palette
-    return COUNTRY_PALETTE.get(stage.config.location.country, "mediterranean") if p == "auto" else p
+    return auto_palette(stage.config.location.country)[0] if p == "auto" else p
 
 
 def palette(stage: Stage) -> dict[str, list[str]]:

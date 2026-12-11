@@ -1330,7 +1330,7 @@ terrain.renderScenery = function () {
   far.disabled = !c.enabled || !c.trees;
   terrain.farLabel(c.far_trees_m, c.max_distance_m);
   pal.replaceChildren(...s.palettes.map((p) =>
-    el("option", { value: p, textContent: p === "auto" ? `Auto (${PALETTE_NAMES[s.auto_palette] || s.auto_palette})` : PALETTE_NAMES[p] || p })));
+    el("option", { value: p, textContent: p === "auto" ? terrain.autoPaletteLabel(s) : PALETTE_NAMES[p] || p })));
   pal.value = c.palette;
   pal.disabled = !c.enabled;
   const bs = [...s.cover_bands];
@@ -1385,6 +1385,11 @@ $("scenery-palette").onchange = (e) =>
 $("scenery-cover-band").onchange = (e) => terrain.setScenery({ cover_band_m: Number(e.target.value) }, `grass out to ${e.target.value} m from the road`);
 $("scenery-grass-density").onchange = (e) => terrain.setScenery({ grass_density: e.target.value }, `grass density ${e.target.value}`);
 // the far trees' slider: its value, or why there are none (0 in the stage file; within the max. distance)
+// The "auto" option: the palette auto draws with here, said to be a guess where the country has none of its own
+terrain.autoPaletteLabel = function (s) {
+  const name = PALETTE_NAMES[s.auto_palette] || s.auto_palette;
+  return s.auto_palette_known === false ? `Auto (${name}: no palette for this country yet)` : `Auto (${name})`;
+};
 terrain.farLabel = function (m, near) {
   $("scenery-far-out").textContent = !m ? "off" : m <= near ? `${m} m (none: within the max. distance)` : `${m} m`;
 };

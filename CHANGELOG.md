@@ -56,6 +56,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Scenery: where the stage's country has no palette of its own yet, the Terrain step's palette menu says that "Auto"
+  draws it with Mediterranean as a guess ("Auto (Mediterranean: no palette for this country yet)"); it fell back to
+  Mediterranean without a word before. The fallback is one constant (`export.scenery.DEFAULT_PALETTE`) and one
+  function (`auto_palette`), used by the export and the app alike.
 - Exporting a stage with ground cover is faster: the grass, bushes and stones are placed and set on the ground all at
   once instead of one by one (Perafort SS4: 195 s before, 121 s now with four and a half times the grass). Which mesh,
   turn and size each clump gets is drawn anew, so a rebuilt stage's grass is not where it was. The trees are cleared
