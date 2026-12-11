@@ -758,7 +758,13 @@ def test_road_and_roadside_choices_before_and_after_the_stage_file(tmp_path, mon
     assert adv["road_lines"]["solid_radius_m"] == 90 and not adv["roadside"]["guardrail_sea"]
     assert _saved(res)["road_lines"]["solid_radius_m"] == 90
     adv = s.set_look(
-        "SS1 Test", {"advanced": {"road_lines": {"solid_radius_m": None}, "roadside": {"guardrail_sea": None}}}
+        "SS1 Test",
+        {
+            "advanced": {
+                "road_lines": {"solid_radius_m": None},
+                "roadside": {"guardrail_sea": None, "ditch_finish": None},
+            }
+        },
     )
     adv = adv["advanced"]
     assert adv == stage_mod.ADVANCED_DEFAULTS
