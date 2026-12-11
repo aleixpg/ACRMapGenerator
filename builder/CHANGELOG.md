@@ -78,6 +78,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   meshes, the road looks and the pacenotes take it from there instead of reading the file again (six reads before).
   The build output is byte-identical.
 
+- Internal: the unversioned property slots of a class (own properties first, then each super's) are walked in one
+  place (`UnvSlots` in `Schema.cs`), with one table of value sizes; Splines, Scenery and the game meshes' instance
+  components each had their own, and the size tables had drifted apart (Scenery and the instance components now also
+  know 2-byte integers, int-backed enums, `Color`, `Vector2D`, `LinearColor` and `Quat`, where they stopped before).
+  The build output is byte-identical.
+
 - A road look per stretch (fork extension, IR stages): a Stage IR whose `surface_segments` carry a `style` has each
   stretch's road drawn in it (`RoadLooks.cs`: each road triangle takes the stretch its centroid projects to on the
   centre line), mixed in round patches where it changes as between kinds. `--visuals-road-styles` (`VisualStyles`)

@@ -446,33 +446,15 @@ internal sealed partial class GameMeshInstances   // partial: GameMeshInstances.
     sealed class Props(TypeMappings mappings)
     {
         /// Slot of a property by name on cls or its supers, -1 if none.
-        public int SlotAny(string cls, string prop)
-        {
-            if (!mappings.Types.TryGetValue(cls, out var s)) return -1;
-            int b = 0;
-            for (var cur = s; cur is not null; cur = cur.Super?.Value)
-            {
-                foreach (var (i, p) in cur.Properties.OrderBy(kv => kv.Key)) if (p.Name == prop) return b + i;
-                b += cur.PropertyCount;
-            }
-            return -1;
-        }
+        public int SlotAny(string cls, string prop) => UnvSlots.Find(mappings, cls, prop) ?? -1;
 
         public (int slot, CUE4Parse.MappingsProvider.PropertyType type) Slot(string cls, string prop, string type)
         {
-            if (!mappings.Types.TryGetValue(cls, out var s)) throw new InvalidDataException($"{cls} not in the mappings");
-            int b = 0;
-            for (var cur = s; cur is not null; cur = cur.Super?.Value)
-            {
-                foreach (var (i, p) in cur.Properties.OrderBy(kv => kv.Key))
-                    if (p.Name == prop)
-                    {
-                        if (p.MappingType.Type != type) throw new InvalidDataException($"{cls}.{prop} is {p.MappingType.Type} in the mappings, expected {type}");
-                        return (b + i, p.MappingType);
-                    }
-                b += cur.PropertyCount;
-            }
-            throw new InvalidDataException($"{cls}.{prop} not in the mappings");
+            if (!mappings.Types.ContainsKey(cls)) throw new InvalidDataException($"{cls} not in the mappings");
+            var hit = UnvSlots.Of(mappings, cls).FirstOrDefault(x => x.prop.Name == prop);
+            if (hit.prop is null) throw new InvalidDataException($"{cls}.{prop} not in the mappings");
+            if (hit.prop.MappingType.Type != type) throw new InvalidDataException($"{cls}.{prop} is {hit.prop.MappingType.Type} in the mappings, expected {type}");
+            return (hit.slot, hit.prop.MappingType);
         }
 
         sealed class Block(Props owner, string cls)
@@ -584,30 +566,13 @@ internal sealed partial class GameMeshInstances   // partial: GameMeshInstances.
 
         public int ValueSize(string cls, int slot, byte[] d, int at)
         {
-            if (!mappings.Types.TryGetValue(cls, out var s)) throw new InvalidDataException($"{cls} not in the mappings");
-            int rel = slot;
-            for (var cur = s; cur is not null; cur = cur.Super?.Value)
-            {
-                if (rel < cur.PropertyCount)
-                {
-                    var p = cur.Properties.Where(kv => kv.Key <= rel).OrderBy(kv => kv.Key).Last().Value;
-                    var t = p.MappingType;
-                    int? Fixed(CUE4Parse.MappingsProvider.PropertyType x) => x.Type switch
-                    {
-                        "BoolProperty" or "ByteProperty" or "Int8Property" => 1,
-                        "EnumProperty" => x.InnerType?.Type == "ByteProperty" ? 1 : null,
-                        "ObjectProperty" or "ClassProperty" or "IntProperty" or "UInt32Property" or "FloatProperty" => 4,
-                        "Int64Property" or "DoubleProperty" or "NameProperty" => 8,
-                        "StructProperty" => x.StructType switch { "Guid" => 16, "Vector" or "Rotator" => 24, _ => null },
-                        _ => null,
-                    };
-                    if (Fixed(t) is { } f) return f;
-                    if (t.Type == "ArrayProperty" && t.InnerType is { } inner && Fixed(inner) is { } e) return 4 + e * BitConverter.ToInt32(d, at);
-                    throw new NotSupportedException($"{cls}: property {p.Name} ({t.Type}) before InstanceComponents has no fixed size here");
-                }
-                rel -= cur.PropertyCount;
-            }
-            throw new InvalidDataException($"{cls}: slot {slot} not in the mappings");
+            if (!mappings.Types.ContainsKey(cls)) throw new InvalidDataException($"{cls} not in the mappings");
+            if (UnvSlots.Locate(mappings, cls, slot) is not var (cur, rel)) throw new InvalidDataException($"{cls}: slot {slot} not in the mappings");
+            var p = cur.Properties.Where(kv => kv.Key <= rel).OrderBy(kv => kv.Key).Last().Value;
+            var t = p.MappingType;
+            if (UnvSlots.FixedSize(t) is { } f) return f;
+            if (t.Type == "ArrayProperty" && t.InnerType is { } inner && UnvSlots.FixedSize(inner) is { } e) return 4 + e * BitConverter.ToInt32(d, at);
+            throw new NotSupportedException($"{cls}: property {p.Name} ({t.Type}) before InstanceComponents has no fixed size here");
         }
     }
 

@@ -211,36 +211,13 @@ internal static class Splines
     public static void UseMappings(string usmap)
     {
         if (!File.Exists(usmap)) return;
-        var types = new FileUsmapTypeMappingsProvider(usmap, StringComparer.OrdinalIgnoreCase).MappingsForGame?.Types;
-        if (types is null || !types.TryGetValue("DMSplineComponent", out var st)) return;
-        var layout = new List<(int, string, PropertyType)>();
-        int baseIndex = 0;
-        for (var cur = st; cur is not null; cur = cur.Super?.Value)
-        {
-            foreach (var (i, pi) in cur.Properties.OrderBy(kv => kv.Key))
-                layout.Add((baseIndex + i, pi.Name, pi.MappingType));   // same indexing as `acr-ref schema`
-            baseIndex += cur.PropertyCount;
-        }
-        _layout = layout;
+        var mappings = new FileUsmapTypeMappingsProvider(usmap, StringComparer.OrdinalIgnoreCase).MappingsForGame;
+        if (mappings is null || !mappings.Types.ContainsKey("DMSplineComponent")) return;
+        _layout = UnvSlots.Of(mappings, "DMSplineComponent").Select(x => (x.slot, x.prop.Name, x.prop.MappingType)).ToList();   // same indexing as `acr-ref schema`
     }
 
     static int SlotOf(string name, int fallback) =>
         _layout?.FirstOrDefault(x => x.name == name) is { name: not null } hit ? hit.index : fallback;
-
-    /// Byte size of a value in unversioned serialization, or -1 when it depends on the data.
-    static int FixedSize(PropertyType? t) => t?.Type switch
-    {
-        "BoolProperty" or "ByteProperty" or "Int8Property" => 1,
-        "Int16Property" or "UInt16Property" => 2,
-        "IntProperty" or "UInt32Property" or "FloatProperty" or "ObjectProperty" or "ClassProperty" => 4,
-        "Int64Property" or "UInt64Property" or "DoubleProperty" or "NameProperty" => 8,
-        "EnumProperty" => t.InnerType is null ? 1 : FixedSize(t.InnerType),
-        "StructProperty" => t.StructType switch
-        {
-            "Color" => 4, "Vector2D" or "LinearColor" or "Guid" => 16, "Vector" or "Rotator" => 24, "Quat" => 32, _ => -1,
-        },
-        _ => -1,
-    };
 
     public static bool HasSplineCurves(byte[] d)
     {
@@ -259,7 +236,7 @@ internal static class Splines
             if (s.Zero) continue;
             if (s.Index == metaSlot) { p += 4; continue; }
             var prop = _layout?.FirstOrDefault(x => x.index == s.Index);
-            int size = FixedSize(prop?.type);
+            int size = UnvSlots.FixedSize(prop?.type) ?? -1;
             if (size < 0)
                 throw new NotSupportedException($"DMSplineComponent property {s.Index}"
                     + (prop is { name: not null } q ? $" ({q.name} : {q.type.Type}{(q.type.StructType is null ? "" : "<" + q.type.StructType + ">")})" : _layout is null ? " (no usmap loaded)" : " (not in the usmap)")
