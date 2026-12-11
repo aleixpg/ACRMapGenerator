@@ -508,8 +508,8 @@ build).
 ### `[native_ground]` (optional, off unless enabled)
 
 The ground in the game drawn with the game's own tiling textures instead of the aerial imagery (the app's
-4 · Terrain, Ground look; `native_terrain_texturing.py`). Only the look: heights, triangles and what the car drives on
-stay the same, so a change needs no new build, only installing the stage again (6 · Install says it is out of date).
+2 · Terrain, Ground look; `native_terrain_texturing.py`). Only the look: heights, triangles and what the car drives on
+stay the same, so a change needs no new build, only installing the stage again (7 · Install says it is out of date).
 
 ```toml
 [native_ground]

@@ -36,6 +36,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   all by terrain**. The kind tick boxes and *Use the rules* are gone, and so is the build placing ticked kinds that were not
   on the map. A stage file with kinds turned on and none placed (by hand, or before) still builds by the rules; the
   app says so and offers to place them. One by hand: the map's Roadside tools, as before.
+- **A Props step** (3, #122): what stands along the road, the guardrails and parapets, with their rows, map tools and
+  advanced settings; Terrain keeps the ground (surfaces, painted lines, ground look, ditches, walls, rockfaces, trees
+  and buildings). Both edit the same stage on the same map, each step's kinds drawn faintly in the other. The steps
+  after it move on one: Pacenotes 4, Menu 5, Build 6, Install 7 (Ctrl+1 to Ctrl+7).
 
 ### Fixed
 

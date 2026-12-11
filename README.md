@@ -57,7 +57,7 @@ in your user folder; outside the source tree, so they stay yours): [docs/project
 ### The app
 
 A window instead of the command line (work in progress): `uv run --extra gui acr-map-generator-gui [project]`.
-It works on a project, all the stages of a location, in six steps (to try it: the project `examples/la_fauge/`, three
+It works on a project, all the stages of a location, in seven steps (to try it: the project `examples/la_fauge/`, three
 stages in France, see [examples/](examples/README.md)):
 
 1. **Route.** Make a new project, empty (then find the place on the map, Ctrl+F, right-click the location: New stage,
@@ -76,22 +76,25 @@ stages in France, see [examples/](examples/README.md)):
 2. **Terrain.** Per stage, the road's surfaces along the route (Detect suggests the stretches from OSM's tags; then
    each stretch's surface is picked and each change dragged along the road, added or removed: the route's surface
    placemarks, as in Route), the road's look in the game per surface kind (the asphalts, gravels and snow of the
-   game's own stages) and the ditches, walls, rockfaces, guardrails and parapets beside the road, a row each:
-   Place by terrain puts that kind by rules on the LiDAR terrain (after Fetch), the map's Roadside tools add one by hand (two clicks, on its
-   side of the road), Clear takes the kind off; on the map an end is dragged along the road to move one, right-click
-   removes one, Ctrl+Z undoes. What is on the map is what is built. Save keeps them, with the rest of the project. Under them: the map, the LiDAR terrain shaded
-   (where the cuts, banks and drops are), the canopy, the point cloud or the last build (Stage IR, surface, 3D), with
-   the stage's side roads (edited in Route).
-3. **Pacenotes.** The co-driver's calls computed from the centre line (once fetched), on the map and a height
+   game's own stages), the ground's look, the trees and buildings, and the ditches, walls and rockfaces beside the
+   road, a row each: Place by terrain puts that kind by rules on the LiDAR terrain (after Fetch), the map's Roadside
+   tools add one by hand (two clicks, on its side of the road), Clear takes the kind off; on the map an end is dragged
+   along the road to move one, right-click removes one, Ctrl+Z undoes. What is on the map is what is built. Save keeps
+   them, with the rest of the project. Under them: the map, the LiDAR terrain shaded (where the cuts, banks and drops
+   are), the canopy, the point cloud or the last build (Stage IR, surface, 3D), with the stage's side roads (edited in
+   Route).
+3. **Props.** What stands along the road: the guardrails and parapets, in rows as in Terrain (Place by terrain, the
+   map's tools, Clear), on the same map; Terrain's kinds are drawn faintly there, and Props' in Terrain.
+4. **Pacenotes.** The co-driver's calls computed from the centre line (once fetched), on the map and a height
    timeline: change, add or remove calls, add words only a person knows (caution, jump, over crest), or a call of
    words alone. Save keeps them with the rest of the project, Keep as version under a name too; Build puts them in
    the Stage IR. 3D and Drive build the stage's Stage IR first
    when it has none or its line changed (asked; about 30 s).
-4. **Menu** (coming later).
-5. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
+5. **Menu** (coming later).
+6. **Build.** Writes the stage files and builds each stage with progress; Update reruns only what is out of date.
    The LiDAR terrain, point cloud, canopy height, road surface and Stage IR show on the map, with a 3D view and the
    elevation profile. The line can be refined there too, and the surface tags moved along it.
-6. **Install.** Builds each stage's ACR mod from its Stage IR with the bundled builder and installs it in the game,
+7. **Install.** Builds each stage's ACR mod from its Stage IR with the bundled builder and installs it in the game,
    next to the other stage mods (Install or Remove on a stage's row, Install all, Uninstall all; a few minutes a stage, with the game closed).
    It lists what the builder needs (the game's folder, PowerShell 7, the .NET 10 SDK, retoc and acr-mappings, the
    mappings of your game build, the host level extracted from the game) and makes the last two itself; the game's
@@ -134,7 +137,7 @@ mods. Its licence files and notices are in `builder/`.
 One-time setup (details in [builder/docs/ir-stages.md](builder/docs/ir-stages.md#one-time-setup)): the builder reuses
 the game's files through hard links, so its work folder must be **on the game's drive**. Set `ACRXS_WORK` to a folder
 there (in the app: Settings, Builder work folder), then build retoc, the mappings tool and the usmap for your game
-build into it. The app's step 6 (Install) runs the commands below for you and lists what is still missing; by hand:
+build into it. The app's step 7 (Install) runs the commands below for you and lists what is still missing; by hand:
 
 ```powershell
 $env:ACR_GAME_DIR = '<ACR dir>'

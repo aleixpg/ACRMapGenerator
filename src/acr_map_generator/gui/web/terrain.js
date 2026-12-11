@@ -1,5 +1,8 @@
-// Terrain: per stage the road's surfaces along the route, its look in the game per surface kind, and what the build
-// puts beside the road (guardrails, stone parapets, ditches, retaining walls, rockfaces of the game's boulders).
+// Terrain and Props: per stage the road's surfaces along the route, its look in the game per surface kind, and what the
+// build puts beside the road (guardrails, stone parapets, ditches, retaining walls, rockfaces of the game's boulders).
+// One editor for two steps, the same stage, map and draft: Terrain (2) has the ground's part (surfaces, painted lines,
+// ground look, ditches, walls, rockfaces, trees and buildings), Props (3) what stands along the road (guardrails,
+// parapets). Each edits its own roadside kinds; the other step's are drawn faintly on the map.
 // - Surfaces: the stretches of the route's surface placemarks (the same as 1 · Route's): Detect suggests them from OSM,
 //   then each stretch's surface is picked in the list and each change dragged along the road, added or removed on the
 //   map. They are route edits (set_marks): Save keeps them, Build writes them into the stage file.
@@ -27,8 +30,9 @@ const ROADSIDE = {
   parapet: { name: "Parapet", plural: "Parapets", color: "#ffe0b2", casing: "#e65100", key: "parapets" },
   rockface: { name: "Rockface", plural: "Rockfaces", color: "#8d6e63", casing: "#212121", key: "rockfaces" },
 };
-// the panel's rows: the ground's kinds, then what stands beside the road
+// the panel's rows: the ground's kinds (Terrain), then what stands beside the road (Props)
 const ROADSIDE_ORDER = ["ditch", "wall", "rockface", "guardrail", "parapet"];
+const PART_KINDS = { terrain: ["ditch", "wall", "rockface"], props: ["guardrail", "parapet"] };
 // a ditch's lining: its colour on the map (the ditch's blue casing kept)
 const DITCH_FINISH = { concrete: { name: "Concrete", color: "#b0bec5" }, gravel: { name: "Gravel", color: "#a1887f" } };
 
@@ -53,9 +57,34 @@ const terrain = {
   sceneryOn: false, // Show on the map ticked (kept from stage to stage)
 };
 
+// which step's part shows: "terrain" or "props"; a kind of it is edited here, the others only drawn
+terrain.part = () => (state.stepNo === STEP.props ? "props" : "terrain");
+terrain.kindsHere = () => PART_KINDS[terrain.part()];
+terrain.here = (kind) => terrain.kindsHere().includes(kind);
+// the panel's part of the step: its sections, its advanced settings, its heading and Place all's words
+terrain.showPart = function () {
+  const part = terrain.part();
+  for (const e of document.querySelectorAll("#terrain-box [data-part]")) e.hidden = e.dataset.part !== part;
+  $("roadside-head").textContent = part === "props" ? "Along the road" : "Roadside";
+  $("terrain-generate").title =
+    part === "props"
+      ? "Guardrails and parapets placed by the rules on the LiDAR terrain (guardrails where the ground falls away, on the outside of tight bends and on bridges; parapets above the sea), replacing those on the map; into the stage file on Save"
+      : "Ditches, walls and rockfaces placed by the rules on the LiDAR terrain (ditches along cuts; walls at steep cuts, the game's boulders where they are bare rock), replacing those on the map; into the stage file on Save";
+};
+// Terrain <-> Props: the same stage and map, the other part
+terrain.switchPart = function () {
+  terrain.cancelAdd(true);
+  terrain.picked = terrain.hl = null;
+  terrain.showPart();
+  if (!state.stage) terrain.none();
+  else if (terrain.look) terrain.render();
+  terrain.applyScenery();
+};
+
 // of the map's tools, Terrain keeps the line (L) and the road's edges (W): the roadside goes along them
 const TERRAIN_HIDDEN_TOOLS = ["tools-view", "tool-edit", "tool-sideadd", "tool-zone"];
 terrain.enter = function () {
+  terrain.showPart();
   for (const id of TERRAIN_HIDDEN_TOOLS) {
     const b = document.getElementById(id);
     if (b) b.style.display = "none";
@@ -168,7 +197,7 @@ terrain.none = function (keepView = true) {
   terrain.drawScenery();
   terrain.clearShow();
   $("terrain-views").hidden = true;
-  $("terrain-title").textContent = "Terrain";
+  $("terrain-title").textContent = terrain.part() === "props" ? "Props" : "Terrain";
   $("terrain-meta").replaceChildren(el("div", { className: "muted", textContent: "Pick a stage in the list or on the map." }));
   $("terrain-controls").hidden = true;
   const shownStages = state.outlines.filter((o) => state.visible.has(o.label) && o.trace && o.trace.length > 1);
@@ -199,7 +228,7 @@ terrain.select = async function (o, keepView = false) {
     if (state.stage === o) $("terrain-meta").replaceChildren(el("div", { className: "warning small", textContent: e.message }));
     return;
   }
-  if (state.stage !== o || state.stepNo !== STEP.terrain) return;
+  if (state.stage !== o || !onTerrainStep()) return;
   terrain.look = looks.stages[o.label];
   terrain.roadLooks = looks.road_looks;
   terrain.roadAuto = looks.road_auto || {};
@@ -225,7 +254,7 @@ terrain.loadPreview = async function (o) {
     if (state.stage === o) $("terrain-surf-source").textContent = e.message;
     return;
   }
-  if (state.stepNo === STEP.terrain) terrain.render();
+  if (onTerrainStep()) terrain.render();
 };
 
 // the panel and the map from terrain.view / terrain.look
@@ -487,7 +516,7 @@ terrain.commitMarks = async function (o, ms, before, what) {
     if (state.stage !== o) return;
     state.preview = terrain.preview = p;
     terrain.render();
-    setStatus(`${shown(o)}: ${what} · a route edit: Save keeps it, Build (5) writes it into the stage file (Ctrl+Z undoes)`);
+    setStatus(`${shown(o)}: ${what} · a route edit: Save keeps it, Build (6) writes it into the stage file (Ctrl+Z undoes)`);
   } catch (e) {
     reportError(e.message);
     terrain.render(); // a dragged change back where it was
@@ -541,7 +570,7 @@ terrain.drawSurfaces = function () {
       .addTo(terrain.layer);
   }
   st.forEach((s, i) => {
-    if (!i) return;
+    if (!i || terrain.part() !== "terrain") return; // the changes are moved in Terrain
     const mk = L.marker(ll(terrain.pointAtKm(s.km)), {
       draggable: true,
       icon: L.divIcon({ className: "surface-cut", html: `<span style="background:${surfaceColor(s.surface)}"></span>`, iconSize: [14, 14] }),
@@ -616,7 +645,7 @@ terrain.renderRows = function () {
   const built = v && v.built;
   const runs = v && v.runs ? v.runs.filter((r) => r.from_m !== null) : [];
   box.replaceChildren(
-    ...ROADSIDE_ORDER.map((kind) => {
+    ...terrain.kindsHere().map((kind) => {
       const d = ROADSIDE[kind];
       const mine = runs.filter((r) => r.kind === kind);
       const m = mine.reduce((a, r) => a + (r.to_m - r.from_m), 0);
@@ -645,7 +674,7 @@ terrain.renderList = function () {
   list.replaceChildren();
   const v = terrain.view;
   if (!v || !v.runs) return;
-  const runs = v.runs.filter((r) => r.from_m !== null);
+  const runs = v.runs.filter((r) => r.from_m !== null && terrain.here(r.kind));
   $("terrain-list-sum").textContent = `· ${runs.length}`;
   for (const r of [...runs].sort((a, b) => a.from_m - b.from_m)) {
     const kind = ROADSIDE[r.kind];
@@ -777,6 +806,12 @@ terrain.draw = function () {
     if (r.from_m === null || r.off_road) continue;
     const kind = ROADSIDE[r.kind];
     const pts = terrain.offsetLine(r.kind, r.side, r.from_m, r.to_m);
+    if (!terrain.here(r.kind)) {
+      // the other step's: drawn faintly, to see what it keeps clear of; edited there
+      L.polyline(pts, { color: kind.casing, weight: 5, opacity: 0.3, interactive: false }).addTo(terrain.layer);
+      L.polyline(pts, { color: terrain.colour(r), weight: 3, opacity: 0.35, interactive: false }).addTo(terrain.layer);
+      continue;
+    }
     const style = { opacity: 1 }; // every run on the map is built
     if (terrain.hl === r.i) L.polyline(pts, { color: "#ffd400", weight: 16, opacity: 0.6, interactive: false }).addTo(terrain.layer); // picked
     L.polyline(pts, { color: kind.casing, weight: 7, ...style, interactive: false }).addTo(terrain.layer);
@@ -1018,10 +1053,10 @@ for (const i of ADVANCED_INPUTS()) {
 }
 $("terrain-advanced-defaults").onclick = () => {
   const change = {};
-  for (const i of ADVANCED_INPUTS()) (change[i.dataset.table] ||= {})[i.dataset.key] = null;
+  for (const i of ADVANCED_INPUTS()) if (!i.closest(".adv-group").hidden) (change[i.dataset.table] ||= {})[i.dataset.key] = null; // this step's
   terrainSetLook({ advanced: change });
 };
-$("terrain-generate").onclick = () => terrain.generate(ROADSIDE_ORDER);
+$("terrain-generate").onclick = () => terrain.generate(terrain.kindsHere());
 
 // --- a ditch's depth and lining (the run clicked) ---
 terrain.finishOf = (r) => r.finish || (terrain.view && terrain.view.ditch ? terrain.view.ditch.finish : "concrete");
@@ -1236,7 +1271,7 @@ terrain.drawScenery = function () {
   $("scenery-stats").textContent = nt + nb
     ? `${n(nt, "tree", "trees")} · ${n(nb, "building", "buildings")} (the last build)`
     : on
-      ? "Not placed yet: Build (5) places them, then Show on the map shows them here"
+      ? "Not placed yet: Build (6) places them, then Show on the map shows them here"
       : "";
   $("scenery-show").parentElement.hidden = !(nt + nb); // something to show
   $("scenery-show-row").hidden = !$("scenery-stats").textContent;

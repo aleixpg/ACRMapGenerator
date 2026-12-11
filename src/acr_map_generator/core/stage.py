@@ -480,10 +480,10 @@ def road_looks_of(value) -> dict[str, str]:
 
 
 class InstallConfig(_Strict):
-    """[install]: how the builder makes the stage's mod (the app's 6 · Install)."""
+    """[install]: how the builder makes the stage's mod (the app's 7 · Install)."""
 
     # the road's look in the game per surface kind, { Tarmac = "alsace_dark", Gravel = "wales" } (ROAD_LOOKS; a kind
-    # left out: the builder's own); the same values in 2 · Terrain and 6 · Install. The build draws each stretch of the
+    # left out: the builder's own); the same values in 2 · Terrain and 7 · Install. The build draws each stretch of the
     # road with its surface kind's look (install.road_style, road_styles).
     road_look: dict[Category, RoadLook] = {}
 
@@ -511,7 +511,7 @@ class StageConfig(_Strict):
     road_lines: RoadLinesConfig = RoadLinesConfig()  # painted lines on the tarmac (on by default)
     scenery: SceneryConfig = SceneryConfig()  # trees and buildings from the LiDAR (off by default)
     export: ExportConfig = ExportConfig()
-    install: InstallConfig = InstallConfig()  # how 6 · Install builds the mod (the road's look)
+    install: InstallConfig = InstallConfig()  # how 7 · Install builds the mod (the road's look)
     # the ground in the game's own textures, not the aerial imagery (off by default; native_terrain_texturing.py)
     native_ground: NativeGroundConfig | None = None
 
@@ -1170,8 +1170,8 @@ def install_block(inst: dict) -> str:
     if not inst:
         return ""
     head = (
-        "# How 6 · Install builds the mod: the road's look in the game per surface kind, one of the game's own stages'\n"
-        "# (2 · Terrain's and 6 · Install's Road look; docs/stage-format.md)\n"
+        "# How 7 · Install builds the mod: the road's look in the game per surface kind, one of the game's own stages'\n"
+        "# (2 · Terrain's and 7 · Install's Road look; docs/stage-format.md)\n"
     )
 
     def lit(v) -> str:

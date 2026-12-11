@@ -33,8 +33,10 @@ const state = {
   redo: {}, // stage label -> what Ctrl+Z undid (Ctrl+Y / Ctrl+Shift+Z), until the next edit
   stepNo: 1, // the app opens on Route (STEP.route)
 };
-// the steps, in their order: the number is the step's place (its button, Ctrl+1 to Ctrl+6)
-const STEP = { route: 1, terrain: 2, notes: 3, menu: 4, build: 5, install: 6 };
+// the steps, in their order: the number is the step's place (its button, Ctrl+1 to Ctrl+7)
+const STEP = { route: 1, terrain: 2, props: 3, notes: 4, menu: 5, build: 6, install: 7 };
+// Terrain and Props are one editor (terrain.js): the same stage, map and Terrain draft, each with its part of the panel
+const onTerrainStep = (n = state.stepNo) => n === STEP.terrain || n === STEP.props;
 
 const TIMING_COLORS = { start: "#2e9d47", split: "#e08a00", finish: "#d93025", stop: "#8e44ad" };
 const RUN_COLOR = "#8a9099";
@@ -569,12 +571,12 @@ const Tools = L.Control.extend({
     group("tools-edit", "Edit");
     mk("tool-edit", "editMarks", "E", "Edit the placemarks: drag to move, click the map to add, right-click to delete", () => toggleEdit());
     mk("tool-line", "line", "L", "Edit the line: drag a point to move it, double-click one to round the line through it, drag a faint middle point to add one, right-click to delete", () =>
-      state.stepNo === STEP.build ? togglePins() : state.stepNo === STEP.terrain ? terrain.lineEdit() : toggleLine()
+      state.stepNo === STEP.build ? togglePins() : onTerrainStep() ? terrain.lineEdit() : toggleLine()
     );
     mk("tool-sideadd", "sideAdd", "A", "Add a side road: start on the route or on a side road, then click its points; the last one again (or Enter) finishes", () => sideDraw.toggle());
     mk("tool-zone", "zone", "Z", "Side-road zone: draw a polygon and give the side roads' length in it", () => zone.toggle());
     mk("tool-edges", "edges", "W", "The road's edges (width): as measured, and drawn by hand where they are wrong", () => {
-      if (state.stepNo === STEP.terrain) terrain.cancelAdd(true);
+      if (onTerrainStep()) terrain.cancelAdd(true);
       edgeEdit.toggle();
     });
     group("tools-tools", "Tools");
@@ -626,11 +628,13 @@ function updateTools() {
   if (wb) wb.classList.toggle("active", isOn(() => edgeEdit.on));
   requestAnimationFrame(alignRightTools);
   const rg = document.getElementById("tools-roadside");
-  if (rg) rg.style.display = state.stepNo === STEP.terrain ? "" : "none";
+  if (rg) rg.style.display = onTerrainStep() ? "" : "none";
+  // Terrain's kinds in Terrain, the guardrails and parapets in Props
+  if (rg && onTerrainStep()) for (const a of rg.querySelectorAll("a[data-add]")) a.style.display = terrain.here(a.dataset.add) ? "" : "none";
   const pb = document.getElementById("tool-profile");
   if (pb) {
     pb.classList.toggle("off", document.body.classList.contains("no-profile"));
-    pb.style.display = [STEP.route, STEP.terrain, STEP.notes, STEP.build].includes(state.stepNo) ? "" : "none"; // where there is one
+    pb.style.display = [STEP.route, STEP.terrain, STEP.props, STEP.notes, STEP.build].includes(state.stepNo) ? "" : "none"; // where there is one
   }
   const b = document.getElementById("tool-base");
   if (b) b.title = `Background: ${baseName}; B: ${baseName === "OpenStreetMap" ? "the imagery" : "the map"}`;
@@ -709,7 +713,7 @@ document.addEventListener("keydown", (e) => {
     }
     if (state.stepNo === STEP.notes) return notes.undoLast();
     if (isOn(() => edgeEdit.on)) return edgeEdit.undo();
-    if (state.stepNo === STEP.terrain && !state.lineEdit) return terrain.undoLast();
+    if (onTerrainStep() && !state.lineEdit) return terrain.undoLast();
     undoEdit();
     return;
   }
@@ -718,7 +722,7 @@ document.addEventListener("keydown", (e) => {
     placeSearch.focus();
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && ["1", "2", "3", "4", "5", "6"].includes(e.key)) {
+  if ((e.ctrlKey || e.metaKey) && ["1", "2", "3", "4", "5", "6", "7"].includes(e.key)) {
     e.preventDefault();
     setStep(+e.key);
     return;
@@ -770,7 +774,7 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (state.stepNo === STEP.terrain) {
+  if (onTerrainStep()) {
     // the line (L) and the road's edges (W) are edited here too, beside the roadside they decide
     if (k === " ") {
       // held: the roadside, the line and the edges away, the ground under them shows
@@ -1476,7 +1480,7 @@ async function refreshFetch(tries = 3) {
   drawFetch();
   markFetch();
   renderFetchSteps();
-  if (state.stepNo === STEP.terrain) terrain.markViews(); // its view switch waited for them (after a Save, an Open)
+  if (onTerrainStep()) terrain.markViews(); // its view switch waited for them (after a Save, an Open)
 }
 // the selected stage's data steps (Route), live while a fetch runs
 // Route's views: each once the stage has what it is made from (Fetch; the road surface and the Stage IR: Build)
@@ -1562,7 +1566,7 @@ map.on("mouseout", () => {
 });
 // the selected stage's elevation graph in Terrain, as in Route (once fetched); Pacenotes has its timeline
 async function stageProfile(o) {
-  const here = () => state.stepNo === STEP.terrain;
+  const here = () => onTerrainStep();
   if (!o) return hideProfile();
   try {
     const v = await api("built_view", o.label, state.opts);
@@ -1800,7 +1804,7 @@ async function applyLocation() {
 }
 
 function showAll(keepView = false) {
-  if (state.stepNo === STEP.terrain) {
+  if (onTerrainStep()) {
     state.stage = null;
     markSelected();
     terrain.none(keepView);
@@ -1853,7 +1857,7 @@ async function selectStage(o, keepView = false) {
     markSelected();
     return inst.select(o);
   }
-  if (state.stepNo === STEP.terrain) return terrain.select(o, keepView);
+  if (onTerrainStep()) return terrain.select(o, keepView);
   if (state.stepNo === STEP.build) {
     state.preview = null;
     build.view = null;
@@ -3129,7 +3133,7 @@ async function commitLine(o, coords) {
     drawLineHandles();
     delete state.matched[o.label];
     drawOverview();
-    if (state.stepNo === STEP.terrain) state.preview = null; // Terrain reads it again when the editing is done
+    if (onTerrainStep()) state.preview = null; // Terrain reads it again when the editing is done
     else await loadPreview(); // matched to the roads again
   } catch (e) {
     reportError(e.message);
@@ -3502,7 +3506,7 @@ async function reloadStages(select) {
   matchAll();
 }
 
-// --- steps: 1 Route, 2 Terrain, 3 Pacenotes, 4 Menu, 5 Build, 6 Install (STEP); the stage tree stays, the toolbar and the main view
+// --- steps: 1 Route, 2 Terrain, 3 Props, 4 Pacenotes, 5 Menu, 6 Build, 7 Install (STEP); the stage tree stays, the toolbar and the main view
 // change ---
 function setStep(n) {
   if (n !== STEP.route) {
@@ -3514,11 +3518,12 @@ function setStep(n) {
   }
   const before = state.stepNo;
   if (before === n) return;
+  const across = onTerrainStep(before) && onTerrainStep(n); // Terrain <-> Props: the same editor, the other part
   if (before === STEP.route && state.route3d) set3d(false); // Route's 3D view stays chosen for when it comes back
-  if (before === STEP.route || before === STEP.terrain) hideProfile(); // Build draws its own
+  if ((before === STEP.route || onTerrainStep(before)) && !across) hideProfile(); // Build draws its own
   if (before === STEP.build) build.leave();
   if (before === STEP.notes) notes.leave();
-  if (before === STEP.terrain) terrain.leave();
+  if (onTerrainStep(before) && !across) terrain.leave();
   state.stepNo = n;
   document.body.classList.toggle("step-install", n === STEP.install);
   for (const b of document.querySelectorAll("#steps .step")) b.classList.toggle("on", +b.dataset.step === n);
@@ -3526,13 +3531,14 @@ function setStep(n) {
   drawFetch(); // Route only
   markFetch();
   for (const el of document.querySelectorAll("#step-pane .step-card")) el.hidden = +el.dataset.step !== n;
-  const onMap = n === STEP.route || n === STEP.build || n === STEP.notes || n === STEP.terrain;
+  const onMap = n === STEP.route || n === STEP.build || n === STEP.notes || onTerrainStep(n);
   $("step-pane").hidden = onMap;
   for (const id of ["map", "legend"]) $(id).style.visibility = onMap ? "" : "hidden";
   if (n === STEP.build) build.enter();
   if (n === STEP.notes) notes.enter();
   if (n === STEP.install) inst.enter();
-  if (n === STEP.terrain) terrain.enter();
+  if (across) terrain.switchPart();
+  else if (onTerrainStep(n)) terrain.enter();
   updateTools(); // L edits the line in Route, refines it in Build
   if (n === STEP.route) {
     if (state.route3d) set3d(true);
@@ -3686,7 +3692,7 @@ function wireProjects() {
     $("st-default").disabled = s.work_dir === s.default_work_dir;
     $("st-warning").textContent = s.warning ? `⚠ ${s.warning}` : "";
     $("st-warning").hidden = !s.warning;
-    // 6 · Install: the game's folder and the builder's work folder
+    // 7 · Install: the game's folder and the builder's work folder
     $("st-acr-dir").textContent = s.acr_dir || "not found";
     $("st-acr-default").disabled = !s.acr_dir_chosen;
     $("st-builder-work").textContent = s.builder_work || "not chosen";
@@ -3719,7 +3725,7 @@ What was found in it stays, so its stages still build. It is downloaded again on
     try {
       await api("delete_scenery_data", lidarOf.label);
       setStatus(`The project's LiDAR download deleted (${freed} freed)`);
-      if (state.stepNo === STEP.terrain && state.stage) terrain.select(state.stage, true);
+      if (onTerrainStep() && state.stage) terrain.select(state.stage, true);
     } catch (e) {
       reportError(e.message);
     }

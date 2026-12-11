@@ -1008,7 +1008,7 @@ class Session:
     def _write_look(stage_id: str, look: dict) -> None:
         look = dict(look)
         road_look = look.pop("road_look", None)
-        if road_look is not None:  # [install], as 6 · Install writes it: into the stage file itself
+        if road_look is not None:  # [install], as 7 · Install writes it: into the stage file itself
             path = stage_file_for(stage_id)
             stage_mod.edit_stage_file(path, lambda text: stage_mod.set_look(text, {"road_look": road_look}))
         if look:

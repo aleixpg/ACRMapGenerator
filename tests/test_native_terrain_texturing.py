@@ -1,4 +1,4 @@
-"""The ground's look in the game (native_terrain_texturing.py): [native_ground] in the stage file, what 6 · Install
+"""The ground's look in the game (native_terrain_texturing.py): [native_ground] in the stage file, what 7 · Install
 passes to the builder (gen-ir-spec.ps1 -NativeGround) and when an installed stage is out of date. No PowerShell,
 builder or game."""
 
@@ -35,7 +35,7 @@ def test_off_by_default_and_without_a_table():
     assert ng.read(STAGE) == ng.DEFAULTS
     assert ng.DEFAULTS["enabled"] is False
     assert stage_mod.StageConfig.model_validate(tomllib.loads(STAGE)).native_ground is None
-    assert ng.stage_value.__module__ == ng.__name__  # what 6 · Install reads
+    assert ng.stage_value.__module__ == ng.__name__  # what 7 · Install reads
 
 
 def test_the_choices_wait_for_save_like_the_steps_others(stage_file):

@@ -94,7 +94,7 @@ class Api:
         self._session: Session | None = None
         self._initial = initial_file
         self._job = None  # the running or last BuildJob
-        self._install = None  # the running or last install.InstallJob (6 · Install)
+        self._install = None  # the running or last install.InstallJob (7 · Install)
         self._files = None  # FileServer for the 3D view, started when first needed
 
     def _opts(self, opts: dict | None) -> dict:
@@ -228,7 +228,7 @@ class Api:
         }
 
     def _install_settings(self) -> dict:
-        """The game's folder and the builder's work folder (6 · Install), as chosen and as found."""
+        """The game's folder and the builder's work folder (7 · Install), as chosen and as found."""
         from .. import install
         from ..core import paths
 
@@ -585,7 +585,7 @@ class Api:
     @_safe
     def set_native_ground(self, key: str, change: dict) -> dict:
         """Set some of the stage's [native_ground] keys (None: the default) into its Terrain draft (the stage file on
-        Save); Install (6) uses them."""
+        Save); Install (7) uses them."""
         from ..native_terrain_texturing import set_settings
 
         return set_settings(self._session.stage(key).stage_id, change)
@@ -932,7 +932,7 @@ class Api:
         if self._job:
             self._job.cancel()
 
-    # --- Install (6): the ACR mod, built by the builder and installed in the game (install.py) ---
+    # --- Install (7): the ACR mod, built by the builder and installed in the game (install.py) ---
 
     def _busy(self) -> None:
         if self._job and self._job.running:
@@ -1006,7 +1006,7 @@ class Api:
             st = s.stage(k)
             ir = install.ir_folder(st.stage_id)
             if ir is None:
-                raise RuntimeError(f"{st.label}: no Stage IR yet: build it first (5 · Build)")
+                raise RuntimeError(f"{st.label}: no Stage IR yet: build it first (6 · Build)")
             todo.append((st.stage_id, ir, install.acr_id(loc["id"], st.stage_id)))
         self._install = install.install_job(todo, install.spec_options(loc), log=s.log.append).start()
         return self._install.snapshot()
