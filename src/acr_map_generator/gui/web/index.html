@@ -241,6 +241,9 @@
           <label class="field" title="How far from the road's edge they are placed: the nearer, the fewer for the game to draw">Max. distance from the road
             <select id="scenery-distance"></select>
           </label>
+          <label class="field" id="scenery-far-row" title="Trees past the max. distance, out to this far from the road (the horizon; drawn when the builder places the game's meshes by reference). The farther, the longer the build: the point cloud is read this far">Far trees out to
+            <span class="row tight"><input type="range" id="scenery-far"><output id="scenery-far-out"></output></span>
+          </label>
           <label class="field" title="No tree or building nearer the road's edge than this (never under 0.30 m)">Clearance from the road (m)
             <input type="number" id="scenery-clearance" min="0.30" max="5" step="0.05">
           </label>

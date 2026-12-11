@@ -1342,6 +1342,14 @@ terrain.renderScenery = function () {
   clear.min = s.clearance_min.toFixed(2);
   clear.value = c.clearance_m.toFixed(2);
   dist.disabled = clear.disabled = !c.enabled;
+  const far = $("scenery-far");
+  const fr = s.far_trees || { min: 100, max: 240, step: 10 };
+  far.min = fr.min;
+  far.max = fr.max;
+  far.step = fr.step;
+  far.value = String(Math.max(c.far_trees_m, fr.min));
+  far.disabled = !c.enabled || !c.trees;
+  terrain.farLabel(c.far_trees_m, c.max_distance_m);
   pal.replaceChildren(...s.palettes.map((p) =>
     el("option", { value: p, textContent: p === "auto" ? `Auto (${PALETTE_NAMES[s.auto_palette] || s.auto_palette})` : PALETTE_NAMES[p] || p })));
   pal.value = c.palette;
@@ -1397,6 +1405,12 @@ $("scenery-palette").onchange = (e) =>
   terrain.setScenery({ palette: e.target.value }, `trees, grass and houses: ${e.target.selectedOptions[0]?.textContent || e.target.value}`);
 $("scenery-cover-band").onchange = (e) => terrain.setScenery({ cover_band_m: Number(e.target.value) }, `grass out to ${e.target.value} m from the road`);
 $("scenery-grass-density").onchange = (e) => terrain.setScenery({ grass_density: e.target.value }, `grass density ${e.target.value}`);
+// the far trees' slider: its value, or why there are none (0 in the stage file; within the max. distance)
+terrain.farLabel = function (m, near) {
+  $("scenery-far-out").textContent = !m ? "off" : m <= near ? `${m} m (none: within the max. distance)` : `${m} m`;
+};
+$("scenery-far").oninput = (e) => terrain.farLabel(Number(e.target.value), terrain.scenery?.config.max_distance_m ?? 0);
+$("scenery-far").onchange = (e) => terrain.setScenery({ far_trees_m: Number(e.target.value) }, `far trees out to ${e.target.value} m from the road`);
 $("scenery-distance").onchange = (e) => terrain.setScenery({ max_distance_m: Number(e.target.value) }, `trees and buildings out to ${e.target.value} m from the road`);
 $("scenery-clearance").onchange = (e) => {
   const s = terrain.scenery;

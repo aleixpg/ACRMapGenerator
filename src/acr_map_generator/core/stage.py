@@ -413,6 +413,9 @@ class RoadLinesConfig(_Strict):
 # The app's choices for [scenery] max_distance_m: metres from the road's edge out to which trees and buildings are
 # placed (the nearer, the fewer objects for the game to draw)
 SCENERY_DISTANCES: tuple[int, ...] = (15, 30, 60, 100, 150, 250)
+# The app's slider for [scenery] far_trees_m (min, max, step; m): the farther, the more point cloud the scenery step
+# reads (out to about 255 m at 240: several times the work of the near trees alone)
+SCENERY_FAR_TREES: tuple[int, int, int] = (100, 240, 10)
 SCENERY_CLEARANCE_M = 0.30  # the least room between the road's edge and any tree or building (the rule)
 SCENERY_PALETTES: tuple[str, ...] = ("auto", "mediterranean", "temperate", "boreal")
 # the app's choices for [scenery] cover_band_m (m beyond the road's edge the grass reaches; the verge's 4 m always)
@@ -432,9 +435,10 @@ class SceneryConfig(_Strict):
     # m beyond the road's edge out to which objects are placed: fewer objects, less for the game to draw
     max_distance_m: float = Field(default=60.0, ge=5.0, le=250.0)
     # m beyond the road's edge out to which trees are placed past max_distance_m (the horizon; the game's own meshes
-    # by reference, without a collider, after the near ones under the cap); 0: none. 240: within the Stage IR's
-    # terrain corridor (250 m from the centre line), so they stand on the ground the game draws
-    far_trees_m: float = Field(default=240.0, ge=0.0, le=240.0)
+    # by reference, without a collider, after the near ones under the cap); 0: none. 240 at most: within the Stage
+    # IR's terrain corridor (250 m from the centre line), so they stand on the ground the game draws. 100 by default:
+    # the scenery step reads the point cloud this far, so farther costs build time (SCENERY_FAR_TREES)
+    far_trees_m: float = Field(default=100.0, ge=0.0, le=240.0)
     # m: no tree (its crown) or building (its walls) nearer the road's edge than this; never under 0.30 m
     clearance_m: float = Field(default=SCENERY_CLEARANCE_M, ge=SCENERY_CLEARANCE_M, le=5.0)
     # the game's trees, grasses and houses to draw them with (export/scenery.PALETTES, HOUSE_STYLES, GRASS_MIX); auto:

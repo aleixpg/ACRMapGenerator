@@ -777,6 +777,8 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #terrain-ground .row.tight { flex-wrap: nowrap; margin: 4px 0; }
 #terrain-ground .adv-label { flex: none; width: 7.5em; font-size: 12px; color: var(--muted); }
 #terrain-ground input[type="range"] { flex: 1; min-width: 6em; }
+#scenery-far-row input[type="range"] { flex: 1; min-width: 6em; }
+#scenery-far-row output { min-width: 4em; }
 #terrain-ground output { flex: none; width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
 #terrain-ground input[type="number"] { width: 7em; }
 .roadside-end span { display: block; width: 8px; height: 8px; border: 2px solid; border-radius: 50%; cursor: grab; }
