@@ -16,8 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   park's pad are left out, and those where the pad blends into the land follow the levelled ground.
 - **Denser grass along the road.** When the builder places the game's meshes by reference, up to 200,000 grass
   clumps (was 30,000): a long stage now keeps every clump its grass density gives (Perafort SS4: 137,000 instead of
-  the nearest 30,000). The game fades them out 100-150 m from the camera, as it does its own small ground cover, so
-  only the clumps near the car are drawn.
+  the nearest 30,000). They fade out as above, so only the clumps near the car are drawn.
 - **Grass on the open ground under the trees.** Short grass is mostly classed as bare ground in the LiDAR, so open
   ground was grass only in the 4 m beside the road. Where the land cover map says forest, orchard, olive grove,
   vineyard, scrub, grassland or a green zone, open ground is now grass out to the whole ground cover band (`cover_band_m`),
@@ -62,8 +61,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   of the road and set on the ground all at once as well, and the scenery step sorts the point cloud into tiles and
   writes its samples without a Python loop per point (Perafort SS1: the scenery step 55 s to 42 s, the export's trees
   and ground cover 6.3 s to 2.9 s, the same trees and grass).
-
-
 - The road look menu (Terrain) says what each asphalt looks like, not only its name. Lightest to darkest: Alsace,
   Greece (Elatia: weathered, with patches of soil and gravel), Monte Carlo, Alsace dark. Auto names the one it uses
   (Monte Carlo for tarmac).
