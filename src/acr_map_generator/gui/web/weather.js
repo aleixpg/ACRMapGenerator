@@ -107,7 +107,7 @@ async function setWeather(key) {
     state.file = r.file;
     renderWeather();
     const w = wxInfo();
-    setStatus(`Weather: ${w.regions[w.region].name}${w.choice === "auto" ? " (auto)" : ""} · kept in the project file; installed stages: Update (6 · Install)`);
+    setStatus(`Weather: ${w.regions[w.region].name}${w.choice === "auto" ? " (auto)" : ""} · kept in the project file; installed stages: Update (${STEP.install} · Install)`);
     if (state.stepNo === STEP.install) inst.refresh();
   } catch (e) {
     reportError(e.message);
