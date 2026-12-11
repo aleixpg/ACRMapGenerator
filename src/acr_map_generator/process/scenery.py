@@ -339,7 +339,7 @@ def detect_tile(top, gsum, cnt, res: float, kinds=None, grass_lc=None, rock_lc=N
 
 
 def _road(stage: Stage) -> dict:
-    from ..export.roadside import centreline_inputs
+    from .centreline import centreline_inputs
 
     ci = centreline_inputs(stage)
     if ci is None:
@@ -780,3 +780,13 @@ def rock_lookup(stage: Stage):
         return out
 
     return at
+
+
+def rock_at(stage):
+    """Bare rock the scenery step found, where the terrain on it drives (and is drawn) as rock: (E, N) -> bool
+    (rock_lookup), or None: [scenery] off, its ground cover off, or no rock files (a scenery step from before them,
+    or none run)."""
+    cfg = stage.config.scenery
+    if not (cfg.enabled and cfg.ground_cover):
+        return None
+    return rock_lookup(stage)

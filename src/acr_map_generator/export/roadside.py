@@ -1209,29 +1209,6 @@ def write_preview(path: Path, crs: str, plan: Plan, lines: list[dict], cl: np.nd
 # ---- placed runs: generated once by the rules, edited in the app (core.stage.RoadsideRun) --------------------------
 
 
-def centreline_inputs(stage) -> dict | None:
-    """The built centre line the roadside goes along (the IR export's): cl (E, N, deck height), hw (left, right):
-    m to each side's edge as the export takes them (measured, or drawn by hand), crossfall, metres along it and its
-    structures (bridges). None before the stage's centre line is built."""
-    from ..core import manifest
-    from ..process.centreline import stage_edges
-
-    path = manifest.layer_path(stage.area, "centreline")
-    if path is None or not path.exists():
-        return None
-    feat = json.loads(path.read_text(encoding="utf-8"))["features"][0]
-    props = feat["properties"]
-    cl = np.array(feat["geometry"]["coordinates"], dtype=float)
-    n = len(cl)
-    return {
-        "cl": cl,
-        "hw": stage_edges(stage, feat),
-        "cf": np.array(props.get("crossfall", np.zeros(n)), dtype=float),
-        "s": np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))],
-        "structures": props.get("structures", []),
-    }
-
-
 def _metres(stage, cl: np.ndarray, s: np.ndarray) -> list[tuple[float, float, float]]:
     """Per stage-file run: (from_m, to_m) along cl and the further end's distance from it."""
     from pyproj import Transformer
@@ -1301,10 +1278,12 @@ def generate_runs(stage, kinds=None) -> list[dict]:
         cfg = rs.model_copy(
             update={"runs": None, "enabled": True} | {t: k in kinds for k, t in ROADSIDE_KIND_TOGGLE.items()}
         )
+    from ..process.centreline import centreline_inputs
+
     c = centreline_inputs(stage)
     if c is None:
         raise ValueError(f"{stage.name}: no centre line yet: Fetch the stage first (Route)")
-    from .stage_ir import _rock_at
+    from ..process.scenery import rock_at
 
     others = None
     if kinds is not None:
@@ -1319,7 +1298,7 @@ def generate_runs(stage, kinds=None) -> list[dict]:
         side_road_lines(stage),
         stage.name,
         runs=others,
-        rock_at=_rock_at(stage),
+        rock_at=rock_at(stage),
         rule_kinds=kinds,
     )
     if kinds is not None:
@@ -1338,6 +1317,8 @@ def roadside_view(stage) -> dict:
     edge), and the placed runs
     along it (their index in the stage file, from_m / to_m, length) or None while the build would place them by the
     rules (not generated yet)."""
+    from ..process.centreline import centreline_inputs
+
     c = centreline_inputs(stage)
     rs = stage.config.roadside
     out: dict = {

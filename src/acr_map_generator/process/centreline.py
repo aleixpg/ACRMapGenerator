@@ -499,3 +499,23 @@ def extract_centreline(stage: Stage) -> Path:
     out.write_text(json.dumps(fc), encoding="utf-8")
     manifest.record_derived(area, "centreline", out, inputs=["terrain", "route"], osm_derived=False, stats=stats)
     return out
+
+
+def centreline_inputs(stage) -> dict | None:
+    """The built centre line the roadside goes along (the IR export's): cl (E, N, deck height), hw (left, right):
+    m to each side's edge as the export takes them (measured, or drawn by hand), crossfall, metres along it and its
+    structures (bridges). None before the stage's centre line is built."""
+    path = manifest.layer_path(stage.area, "centreline")
+    if path is None or not path.exists():
+        return None
+    feat = json.loads(path.read_text(encoding="utf-8"))["features"][0]
+    props = feat["properties"]
+    cl = np.array(feat["geometry"]["coordinates"], dtype=float)
+    n = len(cl)
+    return {
+        "cl": cl,
+        "hw": stage_edges(stage, feat),
+        "cf": np.array(props.get("crossfall", np.zeros(n)), dtype=float),
+        "s": np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))],
+        "structures": props.get("structures", []),
+    }

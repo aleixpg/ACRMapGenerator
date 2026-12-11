@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 from pyproj import Transformer
 
+from acr_map_generator.core.surfaces import osm_paved
 from acr_map_generator.process import route_import
-from acr_map_generator.process.route_import import osm_paved
 from acr_map_generator.session import Session
 
 X0, Y0 = 700000.0, 6400000.0  # Lambert-93, in France
