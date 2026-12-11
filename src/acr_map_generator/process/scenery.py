@@ -634,6 +634,12 @@ def _cover_within_reach(stage: Stage, edge: EdgeDistance, cover: dict, verge_far
     return out_cover
 
 
+def needs_points(sup: dict, cfg) -> bool:
+    """Whether the point cloud is worth reading: for trees or buildings the data can give (data_support's "ok"), or for
+    the ground cover ([scenery] ground_cover), which is found in the ground points whatever the classes."""
+    return bool(sup["ok"]) or bool(cfg.ground_cover)
+
+
 def build_scenery(stage: Stage) -> Path:
     """Read the point cloud within [scenery] max_distance_m of the road and write the trees and buildings found."""
     from .corridor import route_tiles
@@ -661,7 +667,11 @@ def build_scenery(stage: Stage) -> Path:
     cache = pointcloud_cache(area)
     lo, hi = line.min(0) - band, line.max(0) + band
     hist: dict[int, int] = {}
-    files = provider.tiles((lo[0], lo[1], hi[0], hi[1]), cache)
+    if needs_points(sup, cfg):
+        files = provider.tiles((lo[0], lo[1], hi[0], hi[1]), cache)
+    else:  # nothing to find in it: written empty, as for a stage the point cloud does not reach
+        files = []
+        print("  scenery: the point cloud is not read: " + "; ".join(sup["notes"]) + "; no ground cover asked")
     print(f"  scenery: {len(keys)} tiles of {TILE:.0f} m at {res} m, {reach:.0f} m from the line, {len(files)} point "
           f"cloud files" + (f"; trees out to {far_m:.0f} m on {len(far_accs)} tiles at {FAR_RES:g} m" if far_m else ""))  # fmt: skip
     for k, f in enumerate(files, 1):
@@ -673,6 +683,8 @@ def build_scenery(stage: Stage) -> Path:
         del p
 
     check = _data_check(hist, accs, res)
+    if not needs_points(sup, cfg):  # said as it is, not as "no points were read along the road"
+        check["notes"] = ["the point cloud was not read: nothing it can give here, and no ground cover asked"]
     for f in out_dir.glob("rock_*.npz"):
         f.unlink()
     lcv = _LandCover(area, out_dir, res, check["trees"])

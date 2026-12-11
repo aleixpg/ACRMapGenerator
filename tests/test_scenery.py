@@ -600,3 +600,10 @@ def test_the_point_cloud_and_the_scenery_take_the_same_ground():
     from acr_map_generator.process import pointcloud
 
     assert sc.GROUND_CLASSES is pointcloud.GROUND_CLASSES is laz.GROUND_CLASSES == (2, 8)  # 8: the ICGC's key points
+
+
+def test_the_point_cloud_is_read_only_when_something_can_be_found_in_it():
+    no = {"ok": False}
+    assert not sc.needs_points(no, SceneryConfig(enabled=True, ground_cover=False))  # thin or unclassed, no cover
+    assert sc.needs_points(no, SceneryConfig(enabled=True, ground_cover=True))  # the cover is in the ground points
+    assert sc.needs_points({"ok": True}, SceneryConfig(enabled=True, ground_cover=False))
