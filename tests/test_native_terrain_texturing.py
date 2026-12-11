@@ -1,4 +1,4 @@
-"""The ground's look in the game (native_terrain_texturing.py): [native_ground] in the stage file, what 6 · Install
+"""The ground's look in the game (native_terrain_texturing.py): [native_ground] in the stage file, what 7 · Install
 passes to the builder (gen-ir-spec.ps1 -NativeGround) and when an installed stage is out of date. No PowerShell,
 builder or game."""
 
@@ -35,7 +35,7 @@ def test_off_by_default_and_without_a_table():
     assert ng.read(STAGE) == ng.DEFAULTS
     assert ng.DEFAULTS["enabled"] is False
     assert stage_mod.StageConfig.model_validate(tomllib.loads(STAGE)).native_ground is None
-    assert ng.stage_value.__module__ == ng.__name__  # what 6 · Install reads
+    assert ng.stage_value.__module__ == ng.__name__  # what 7 · Install reads
 
 
 def test_the_choices_wait_for_save_like_the_steps_others(stage_file):
@@ -193,3 +193,11 @@ def test_a_stage_installed_with_another_ground_is_out_of_date(builder, monkeypat
     monkeypatch.setattr(install, "stage_value", lambda sid: ng.builder_value(now))
     row = install.stage_states([("SS1", "perafort_ss1")], "perafort", {"location_row": "Perafort"})["SS1"]
     assert (why in row.get("why", [])) if why else "the ground's look changed" not in row.get("why", [])
+
+
+def test_the_sliders_take_the_whole_range_the_stage_file_does():
+    from acr_map_generator import native_terrain_texturing as ng
+
+    # the model's own bounds (its Fields): a value set by hand in the stage file is never clamped by the slider
+    ranges = ng.settings("no_such_stage")["ranges"]
+    assert ranges == {"dirt_slope_deg": [10.0, 89.0], "rock_slope_deg": [10.0, 89.0], "patch_m": [5.0, 200.0]}

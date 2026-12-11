@@ -13,6 +13,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Alsace, MonteCarlo, Sweden, Livigno; `acr-additive Weather.cs`) gets that region's weather in place of its
   templates' (Wales): the track row's `WeatherTypesDistribution` and `OptimalAirTemperature` and each variant's
   `WeatherConfig`, copied from a vanilla stage of the region. `verify` checks them against the vanilla rows.
+- IR stages (fork extension): ACRMapGenerator's earth ditches, `DitchEarth` (unlined, physics `PM_SurfaceGrass`), drawn
+  in Greece's trampled soil (`T_TrampledSoil_BC`, every 3 m): `ground_look_DitchEarth` in `config/visuals.toml`.
+
 - IR stages (fork extension): the ground in the game's own tiling textures instead of the aerial imagery, when the
   spec has `NativeGround` (`gen-ir-spec.ps1 -NativeGround`; `stage-build --visuals-native-ground`,
   `config/native-ground.toml`, `NativeGround.cs`, `Visuals.NativeGround.cs`): terrain triangles classed by surface code
@@ -20,6 +23,40 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   grass, Monte Carlo's uncut grass), variants in seeded patches, box-projected UVs (no stretching on banks). Only the
   look changes: physics and geometry are byte-identical. `stage-check` checks the sections, that no imagery tile is
   drawn and that no triangle's UVs are stretched. Without `NativeGround` the ground bake is used as before.
+
+- IR stages (fork extension): the native ground's relief (`relief = true` in `config/native-ground.toml`): each texture
+  drawn with its own ORM (`_L`) and normal map (`_N`) from the game, as the game's own ground, instead of one flat
+  roughness and no normal map. The MICs take `[dr2_textures] relief_mic_template` (`MI_DampMoldyConcreteUgfldhalw`, an
+  `M_Simple` child with `Simple_Metallic` 0: the terrain `_L`'s blue channel, 80-160, is no metal), extracted into the
+  stage legacy folder by `mods/stage/build.ps1`, the launcher and, for a work folder made before it, `mods/additive/build.ps1`
+  (`Confirm-ReliefTemplate`). The sections get tangents along their box-projected UVs, in the frame of the game's own
+  meshes (T along +U, (N x T) x sign along +V). A texture whose siblings are missing or not plain BC1 / BC5 is drawn
+  flat and named in the report. `stage-check` checks the tangents and names the sections that fail. Where the service
+  park's pad levels the ground (`ServicePark.FlattenGround`), a relief section's tangents are made again on the moved
+  vertices instead of being dropped (before, they were derived from the normals while the flips stayed: Perafort SS1
+  failed the check on 74% of its grass and dirt). `NativeGround.Relief.cs` (the maps and tangents) and
+  `Visuals.NativeGroundRelief.cs` (the sections' MICs and the check), both new, with one-line calls from
+  `Visuals.NativeGround.cs`; `Dr2Materials.Mic` takes an optional ORM and normal. With `relief = false` the stage is
+  byte-identical to before.
+
+- IR stages (fork extension): the grass placed by reference is set up as the game's own grass. Its
+  HierarchicalInstancedStaticMesh components are those under `cover_cull_paths` (`/Game/Foliage/GroundCover/`).
+  - **Fade-out.** They get `InstanceStartCullDistance` / `InstanceEndCullDistance` from `[objects] cover_cull_m =
+    [100, 150]`, as most of the game's grass types (Loutraki: 26 of 32 components; its pebbles 80-100 m). The grass
+    meshes have one LOD, so without it every clump in view was drawn at full detail.
+  - **No flags.** Not the flags of the game's grass components (`CustomGrassRegistererComponent`: no dynamic
+    shadow, no distance field lighting, not in reflection, sky or scene captures, density and cull distance scaling):
+    set on these components, the grass went from the stage in the game.
+  - **Check and opt-out.** `stage-check` reads the distances back. `GameMeshInstances.Cull.cs` (new); with
+    `cover_cull_m = []` the components are byte-identical to before.
+
+- IR stages (fork extension): the IR's objects settled on the service park's ground (`ServiceParkObjects.cs`, new;
+  one-line hooks in `StageBuild.cs`, `ObjectColliders.cs`, `VisualObjects.cs`, `Visuals.IrObjects.cs`,
+  `GameMeshInstances.cs`). The pad is levelled and the ground blended back around it after the IR placed its trees,
+  grass and buildings on the ground as it was, so they floated over the cut and sank in the fill. Now an object within
+  5 m of the pad is left out (the park's own buildings stand there), and one in the blend is moved up or down as the
+  ground under it, in its colliders and its visuals. The by-reference check expects the same, from the pad the report
+  keeps (`by_reference.service_park_pad`). Without a service park nothing changes.
 
 - IR stages (fork extension): buildings with façades. A template with `acr_facade` {`texture`, `bay_m`, `floor_m`,
   `ground`, `window`, `balcony`, `balcony_share`} is drawn as its box with each wall cut into cells a bay wide and a
@@ -74,6 +111,20 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Installing IR stages (fork extension): a stage mod whose container retoc cannot list is now named in a warning.
+  Before, it was taken for one without menu tables, so its stages could vanish from the menu without a word. When
+  another mod's DT_Levels cannot be read, the warning now says the stacking check was skipped, and the folder it
+  was read into is removed either way.
+- The native ground's relief (fork extension): the MIC template extracted for it is read from `config/visuals.toml`
+  (`relief_mic_template`), not kept as a second copy in `scripts/native-ground-lib.ps1`.
+- The native ground's relief (fork extension): installing a stage into a work folder made before the relief no
+  longer fails at `retoc to-zen` ("unexpected argument"). Extracting the relief's MIC template there
+  (`Confirm-ReliefTemplate`) let retoc's output into the stage's mod folder path.
+- IR stages (fork extension): where the service park's pad moves box-projected ground (the native ground, the ground
+  bake's steep and lining sections)
+  (`ServicePark.FlattenGround`), the moved triangles' box UVs are projected again on the plane their normal now
+  points along most, so a steep batter's texture is no longer stretched (Perafort SS6: 7,852 triangles stretched,
+  the stage check failed; it now passes). `NativeGround.Reproject.cs` (new), with one-line hooks.
 - Game meshes by reference and the game's gantry (fork extension) are for IR stages only (`Ir.FromProducer`): a DR2
   stage (`mods/stage/build.ps1`) keeps its copies and its posts and banner whatever `config/visuals.toml` says. The
   export's 2 GiB check (`CheckExportRoom`) runs for IR stages only too.

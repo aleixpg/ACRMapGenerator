@@ -81,6 +81,11 @@ function Get-Registries {
         $name = $u.BaseName
         if ((Test-Vanilla $name) -or $name -like "${Prefix}_*") { continue }
         $list = & $Retoc list --path $u.FullName 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            # fork extension: unread, its menu tables would be left out of the base and its stages gone from the menu
+            Write-Warning "could not list $name (retoc $LASTEXITCODE): its menu tables, if any, are not stacked on; its stages may be missing from the menu"
+            continue
+        }
         $has = @($Tables | ? { $p = TablePath $_; $list | Select-String -SimpleMatch $p -Quiet })
         if (-not $has) { continue }
         $found += [pscustomobject]@{
@@ -132,16 +137,21 @@ function Get-OurRowsIn($registry, [string[]]$roots) {
     Get-ChildItem $paksDir -File | ? { Test-Vanilla $_.BaseName } | % { New-Item -ItemType HardLink -Path (Join-Path $vp $_.Name) -Target $_.FullName | Out-Null }
     Get-ChildItem (Split-Path $registry.Utoc) -File -Filter "$($registry.Name).*" | % { New-Item -ItemType HardLink -Path (Join-Path $vp $_.Name) -Target $_.FullName | Out-Null }
     $out = Join-Path $view 'levels.json'
-    & $tool db-rows --table /Game/Data/Database/Main/Common/DT_Levels --out $out --game $view 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { Write-Warning "could not read DT_Levels of $($registry.Name)"; return @() }
-    $rows = (Get-Content $out -Raw | ConvertFrom-Json -AsHashtable)
-    if ($rows.ContainsKey('Rows')) { $rows = $rows['Rows'] }
-    $hits = @(foreach ($k in $rows.Keys) {
-        $path = [string]$rows[$k].AssetPathName
-        if (@($roots | ? { $path.StartsWith("/Game/$_/", [StringComparison]::OrdinalIgnoreCase) })) { $k }
-    })
-    Remove-Item -Recurse -Force $view -ErrorAction SilentlyContinue
-    return $hits
+    try {   # fork extension: the peek folder goes on every path out
+        & $tool db-rows --table /Game/Data/Database/Main/Common/DT_Levels --out $out --game $view 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "could not read DT_Levels of $($registry.Name): not checked whether it stacked on an earlier install of ours"
+            return @()
+        }
+        $rows = (Get-Content $out -Raw | ConvertFrom-Json -AsHashtable)
+        if ($rows.ContainsKey('Rows')) { $rows = $rows['Rows'] }
+        return @(foreach ($k in $rows.Keys) {
+            $path = [string]$rows[$k].AssetPathName
+            if (@($roots | ? { $path.StartsWith("/Game/$_/", [StringComparison]::OrdinalIgnoreCase) })) { $k }
+        })
+    } finally {
+        Remove-Item -Recurse -Force $view -ErrorAction SilentlyContinue
+    }
 }
 
 function Assert-GameClosed {

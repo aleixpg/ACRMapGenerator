@@ -12,9 +12,12 @@ from acr_map_generator.core.stage import RoadsideConfig
 from acr_map_generator.export import roadside as rs
 from acr_map_generator.export.gltf import write_glb_meshes
 from acr_map_generator.export.terrain_mesh import (
+    DITCH_RISE,
+    GRADE_SLOPE,
     VERGE_MID,
     ZONES_LIGHT,
     Frame,
+    HeldGround,
     RoadLines,
     VergeProfile,
     build_tiles,
@@ -39,6 +42,18 @@ class Terrain:
             left = np.where(d - HW > 1.5, 0.4 + (d - HW - 1.5) * np.tan(np.radians(70)), left * 0.4 / 1.5)
         right = -np.maximum(0.0, -d - HW)
         return Z0 + np.where(d >= 0, left, right) + 0 * e
+
+
+class Bank:
+    """The road of Terrain with a low bank on its left (north) instead of the cut, as the terrain model draws a field's
+    edge spilling towards the road: 0.8 m above the edge 1.5 m out, then rising 1:3; the right falls 1:1 (a fill)."""
+
+    def sample(self, e, n):
+        e, n = np.asarray(e, float), np.asarray(n, float)
+        o = n - OY - HW  # m beyond the left edge
+        left = np.where(o > 0, np.minimum(o, 1.5) * 0.8 / 1.5 + np.maximum(o - 1.5, 0.0) / 3, 0.0)
+        right = -np.maximum(0.0, OY - n - HW)
+        return Z0 + np.where(n >= OY, left, right) + 0 * e
 
 
 def road(length: float = 400.0):
@@ -131,6 +146,11 @@ def test_a_placed_ditch_keeps_its_own_depth_and_lining():
     assert {r.get("finish") for r in plan.runs if r["kind"] == "ditch"} == {"concrete", "gravel"}
     soft = rs.plan_roadside(Terrain(), cl, hw, cf, cfg.model_copy(update={"ditch_concrete_hard": False}), runs=runs)
     assert set(soft.verge_look()[0][a]) == {"ditch_concrete"}  # off: it drives as the verge
+    earth = rs.plan_roadside(Terrain(), cl, hw, cf, cfg.model_copy(update={"ditch_finish": "earth"}), runs=runs)
+    assert set(earth.verge_look()[0][b]) == {"ditch_earth"}  # dug in the soil: its own code, driving as the ground
+    from acr_map_generator.core.surfaces import OTHER_MESH_MATERIALS
+
+    assert OTHER_MESH_MATERIALS["ditch_earth"] == ("DitchEarth", "PM_SurfaceGrass")
 
 
 def test_kinds_can_be_turned_off():
@@ -220,6 +240,18 @@ def test_objects_face_the_road_and_stay_off_it(cliff):
         assert face > HW + 0.25
     kinds = {(r["kind"], r["side"]) for r in obj["runs"]}
     assert ("guardrail", "right") in kinds and (("wall", "left") in kinds) == cliff
+    if cliff:  # a wall hides the cut's face: the ditch's lip in front is held down and the wall reaches down to it
+        hold, grade = plan.lip_hold()
+        w = plan.wall_height["left"] > 0
+        assert np.allclose(hold[0][w & (plan.ditch_w["left"] == 1)], 1.0) and not grade[0][w].any()
+        ground = HeldGround(Terrain(cliff), cl, (hw, hw), cf, hold, grade)
+        obj, _, _ = rs.build_objects(plan, Terrain(cliff), cl, hw, cf, (OX, OY), 0.0, 400.0, ground)
+        y = [  # each piece's bottom, away from the line's ends where the ditch fades in and out
+            i["transform"]["position"][1]
+            for i in obj["instances"]
+            if i["template"] == rs.WALL_TEMPLATE and 20 < i["transform"]["position"][0] < 380
+        ]
+        assert max(y) <= Z0 + DITCH_RISE - rs.WALL_SINK + 1e-3
 
 
 def test_guardrail_ends_slope_into_the_ground():
@@ -261,7 +293,7 @@ def test_quaternion_matches_axes():
     x = np.array([0.6, 0.0, 0.8])
     y = np.array([0.0, 1.0, 0.0])
     z = np.cross(x, y)
-    q = rs._quat(np.column_stack([x, y, z]))
+    q = rs.quat(np.column_stack([x, y, z]))
     for axis, want in ((np.eye(3)[0], x), (np.eye(3)[1], y), (np.eye(3)[2], z)):
         assert np.allclose(_qrot(q, axis), want, atol=1e-9)
 
@@ -411,6 +443,70 @@ def test_placed_runs_put_them_where_they_say():
     assert rs.plan_roadside(Terrain(), cl, hw, cf, cfg, runs=[]).runs == []
 
 
+def test_rule_kinds_place_some_kinds_and_keep_the_others_as_placed():
+    """Place by terrain for some kinds: those by the rules, the others as placed (none placed: none), and the new
+    ones keep clear of the placed ones as the build will."""
+    cl, hw, cf = road()
+    cfg = RoadsideConfig(enabled=True)
+    # a guardrail placed on the cut side; the ditch by the rules leaves its level shoulder alone
+    placed = [{"kind": "guardrail", "side": "left", "from_m": 100.0, "to_m": 300.0}]
+    plan = rs.plan_roadside(Terrain(), cl, hw, cf, cfg, seed="t", runs=placed, rule_kinds={"ditch"})
+    g = plan.guardrail["left"]
+    assert g[(plan.s >= 100) & (plan.s <= 300)].all() and not g[(plan.s < 99) | (plan.s > 301)].any()
+    assert not plan.guardrail["right"].any()  # the fill side's guardrail is not placed, and not asked for
+    d = plan.ditch_depth["left"] > 0
+    assert not d[g].any() and d[(plan.s > 10) & (plan.s < 80)].all() and d[(plan.s > 320) & (plan.s < 390)].all()
+    assert {r["kind"] for r in plan.runs} == {"guardrail", "ditch"}
+    # a wall placed at the foot of the cliff, rockfaces by the rules: they keep off it
+    wall = [{"kind": "wall", "side": "left", "from_m": 20.0, "to_m": 60.0}]
+    p2 = rs.plan_roadside(Terrain(cliff=True), cl, hw, cf, cfg, seed="t", runs=wall, rule_kinds={"rockface"})
+    at = (p2.s >= 20) & (p2.s <= 60)
+    assert (p2.wall_height["left"][at] > 0).all() and not (p2.wall_height["left"][~at] > 0).any()
+    assert not (p2.rockface["left"][at] > 0).any() and (p2.rockface["left"][p2.s > 80] > 0).mean() > 0.9
+    # without rule_kinds the placed runs stand for every kind, as before
+    assert rs.plan_roadside(Terrain(), cl, hw, cf, cfg, runs=placed).runs == [
+        {"kind": "guardrail", "side": "left", "from_m": 100.0, "to_m": 300.0}
+    ]
+
+
+def test_fences_and_a_crowd_barrier_are_built_as_placed():
+    """Lines of the game's pieces (LINE_PROPS) come only from the placed runs: through the plan as they are, into
+    the Stage IR as the game's mesh end to end, each piece standing on the ground beyond the verge."""
+    cl, hw, cf = road()
+    cfg = RoadsideConfig(enabled=True)
+    placed = [
+        {"kind": "wire_fence", "side": "right", "from_m": 300.0, "to_m": 100.0},  # ends either way round
+        {"kind": "crowd_barrier", "side": "left", "from_m": 20.0, "to_m": 60.0},
+        {"kind": "wooden_fence", "side": "left", "from_m": 100.0, "to_m": 196.0},
+    ]
+    plan = rs.plan_roadside(Terrain(), cl, hw, cf, cfg, seed="t", runs=placed, rule_kinds={"ditch"})
+    assert [r for r in plan.runs if r["kind"] in rs.LINE_PROPS] == [
+        {"kind": "crowd_barrier", "side": "left", "from_m": 20.0, "to_m": 60.0},
+        {"kind": "wooden_fence", "side": "left", "from_m": 100.0, "to_m": 196.0},
+        {"kind": "wire_fence", "side": "right", "from_m": 100.0, "to_m": 300.0},
+    ]
+    obj, meshes, lines = rs.build_objects(plan, Terrain(), cl, hw, cf, (OX, OY), 0.0, 400.0)
+    fence = [i for i in obj["instances"] if i["template"] == "acrmg_line_wire_fence"]
+    assert len(fence) == 100  # 200 m in 2 m pieces
+    tpl = obj["templates"]["acrmg_line_wire_fence"]
+    assert tpl["acr_render"]["mesh"] == rs.LINE_PROPS["wire_fence"].mesh and "acrmg_line_wire_fence" in meshes
+    lp = rs.LINE_PROPS["wire_fence"]
+    for i in fence:  # beyond the verge on the fill side (south: IR +z), on the falling ground there
+        x, y, z = i["transform"]["position"]
+        d = HW + lp.offset
+        assert z == pytest.approx(d, abs=0.05) and y == pytest.approx(Z0 - lp.offset - lp.sink, abs=0.05)
+    barrier = [i for i in obj["instances"] if i["template"] == "acrmg_line_crowd_barrier"]
+    assert (
+        len(barrier) == 20
+        and obj["templates"]["acrmg_line_crowd_barrier"]["acr_render"]["transform"]["position"][0] == 1.05
+    )
+    wood = [i for i in obj["instances"] if i["template"] == "acrmg_line_wooden_fence"]
+    shape = obj["templates"]["acrmg_line_wooden_fence"]["bodies"][0]["shapes"][0]
+    assert len(wood) == 32 and shape["shape_class"] == "sLogWood"  # 96 m in 3 m pieces, wood to hit
+    # the rules never place them
+    assert not any(r["kind"] in rs.LINE_PROPS for r in rs.plan_roadside(Terrain(), cl, hw, cf, cfg).runs)
+
+
 def test_each_side_from_its_own_edge():
     """The road's edges are measured on each side on its own: a line 0.5 m north of the road's middle has the left
     edge 2.5 m away and the right one 3.5 m; the guardrail goes beyond the right edge where it is, not the mean."""
@@ -525,6 +621,16 @@ def test_above_the_sea_a_parapet():
     high[:, 2] = 150.0
     inland = rs.plan_roadside(Coast(150.0), high, hw, cf, RoadsideConfig(enabled=True))
     assert inland.guardrail["right"].mean() > 0.95 and not inland.parapet["right"].any()
+    # Place by terrain one kind of the pair: a guardrail as placed keeps its place from the parapets, and the
+    # guardrails by the rules leave the parapets as placed alone and fill the rest above the sea
+    guard = [{"kind": "guardrail", "side": "right", "from_m": 0.0, "to_m": 100.0}]
+    par = rs.plan_roadside(Coast(20.0), cl, hw, cf, RoadsideConfig(enabled=True), runs=guard, rule_kinds={"parapet"})
+    on = par.guardrail["right"]
+    assert on[par.s <= 100].all() and not par.parapet["right"][on].any() and par.parapet["right"][par.s > 130].all()
+    para = [{"kind": "parapet", "side": "right", "from_m": 0.0, "to_m": 100.0}]
+    cfg = RoadsideConfig(enabled=True, parapets=False)  # as Place by terrain asks for guardrails alone
+    gr = rs.plan_roadside(Coast(20.0), cl, hw, cf, cfg, runs=para, rule_kinds={"guardrail"})
+    assert not gr.guardrail["right"][gr.parapet["right"]].any() and gr.guardrail["right"][gr.s > 130].all()
 
     obj, meshes, _ = rs.build_objects(plan, Coast(20.0), cl, hw, cf, (OX, OY), 0.0, 400.0)
     assert set(obj["templates"]) == {rs.PARAPET_TEMPLATE} == set(meshes)
@@ -683,3 +789,126 @@ def test_generate_places_nothing_while_no_kind_is_turned_on():
         stage = SimpleNamespace(name="x_t", config=SimpleNamespace(roadside=cfg))
         with pytest.raises(ValueError, match="no roadside kind"):
             rs.generate_runs(stage)
+    # kinds given (Place by terrain): whatever is ticked, but only run kinds
+    stage = SimpleNamespace(name="x_t", config=SimpleNamespace(roadside=RoadsideConfig()))
+    for bad in ([], ["moon"], ["ditches"]):
+        with pytest.raises(ValueError, match="roadside kinds to place"):
+            rs.generate_runs(stage, bad)
+
+
+def test_the_3d_view_gets_what_stands_beside_the_road():
+    """builds.ir_roadside: the Stage IR's roadside pieces per template (not its trees or buildings) with the preview
+    meshes' file; the line props' stand-ins have their own look and material, inside their piece."""
+    from acr_map_generator.builds import ir_roadside
+
+    cl, hw, cf = road()
+    placed = [
+        {"kind": "wire_fence", "side": "right", "from_m": 100.0, "to_m": 120.0},
+        {"kind": "crowd_barrier", "side": "left", "from_m": 20.0, "to_m": 30.0},
+    ]
+    plan = rs.plan_roadside(
+        Terrain(), cl, hw, cf, RoadsideConfig(enabled=True), seed="t", runs=placed, rule_kinds=set()
+    )
+    obj, meshes, _ = rs.build_objects(plan, Terrain(), cl, hw, cf, (OX, OY), 0.0, 400.0)
+    tree = {"template": "acrmg_tree_x", "transform": {"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": None}}
+    got = ir_roadside({"objects": {**obj, "instances": obj["instances"] + [tree]}})
+    assert got["file"] == "render/objects.glb"
+    assert set(got["pieces"]) == {"acrmg_line_wire_fence", "acrmg_line_crowd_barrier"}
+    assert len(got["pieces"]["acrmg_line_wire_fence"]) == 10 and all(
+        len(p) == 10 for p in got["pieces"]["acrmg_line_wire_fence"]
+    )
+    for k in ("wire_fence", "wooden_fence", "crowd_barrier"):
+        (pos, _n, _t), mat = rs.line_prop_mesh(k, rs.LINE_PROPS[k].seg)
+        assert mat != "guardrail_metal" and pos[:, 0].min() >= -0.1 and pos[:, 0].max() <= rs.LINE_PROPS[k].seg + 0.2
+    assert meshes["acrmg_line_wire_fence"][3] == "fence_wire"
+    assert ir_roadside({"objects": None}) is None
+
+
+def _ditch_left(terrain, **cfg):
+    cl, hw, cf = road()
+    ditch = [{"kind": "ditch", "side": "left", "from_m": 0.0, "to_m": 400.0}]
+    plan = rs.plan_roadside(terrain, cl, hw, cf, RoadsideConfig(enabled=True, **cfg), runs=ditch)
+    hold, grade = plan.lip_hold()
+    return plan, HeldGround(terrain, cl, (hw, hw), cf, hold, grade), (cl, hw, cf)
+
+
+def test_a_low_banks_ditch_lip_held_and_the_ground_behind_graded():
+    """Beside a low bank (a field's edge the terrain model spills towards the road) the ditch's outer lip is held
+    DITCH_RISE above the road and the ground behind graded at GRADE_SLOPE until it meets the terrain: no step anywhere,
+    the road, the other side and the ground beyond as they are."""
+    plan, g, _ = _ditch_left(Bank())
+    hold, grade = plan.lip_hold()
+    mid = slice(20, -20)
+    assert np.allclose(hold[0][mid], 1.0) and np.allclose(grade[0][mid], 1.0) and not hold[1].any()
+    e = np.full(200, OX + 200.0)
+    o = np.linspace(-1.0, 9.0, 200)  # m beyond the left edge
+    z, raw = g.sample(e, OY + HW + o), Bank().sample(e, OY + HW + o)
+    assert np.allclose(z[o <= 0], raw[o <= 0])  # the road
+    assert z[np.argmin(np.abs(o - 1.5))] == pytest.approx(Z0 + DITCH_RISE, abs=0.01)  # the lip
+    assert (z[(o > 0) & (o <= 1.5)] <= Z0 + DITCH_RISE + 1e-9).all()
+    behind = (o > 1.5) & (z < raw - 1e-6)
+    assert np.allclose(z[behind], Z0 + DITCH_RISE + (o[behind] - 1.5) * GRADE_SLOPE)  # the graded slope
+    assert np.allclose(z[o > 4.0], raw[o > 4.0])  # where it has met the terrain
+    assert np.abs(np.diff(z)).max() < 0.1  # 5 cm apart: no step
+    right = g.sample(e, OY - HW - o)
+    assert np.allclose(right, Bank().sample(e, OY - HW - o))
+
+
+def test_a_cut_into_a_hill_keeps_its_ditch_as_the_terrain_has_it():
+    """A cut 1.5 m above the road at the lip (the ground rising 1:1) is a hill's, not a bank spilling over: nothing
+    held; neither where a low bank has a steep face behind it that the graded slope would not meet."""
+    plan, g, _ = _ditch_left(Terrain())
+    assert (plan.ditch_depth["left"] > 0).all() and not g.held
+    _, g, _ = _ditch_left(Terrain(cliff=True), walls=False, rockfaces=False)
+    assert not g.held
+
+
+def test_no_lip_held_at_a_side_roads_mouth():
+    plan, _, _ = _ditch_left(Bank())
+    plan.excluded["left"][90:110] = True
+    hold, _ = plan.lip_hold()
+    assert not hold[0][90:110].any() and hold[0][50:80].all()
+
+
+@pytest.fixture(scope="module")
+def bank_dtm(tmp_path_factory) -> Raster:
+    path = tmp_path_factory.mktemp("dtm") / "bank.tif"
+    w, h, res = 600, 200, 0.5
+    cols, rows = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
+    e, n = OX - 50 + cols * res, OY + 50 - rows * res
+    with rasterio.open(
+        path, "w", driver="GTiff", width=w, height=h, count=1, dtype="float32", crs="EPSG:25831",
+        transform=from_origin(OX - 50, OY + 50, res, res),
+    ) as dst:  # fmt: skip
+        dst.write(Bank().sample(e, n).astype("float32"), 1)
+    return Raster(path)
+
+
+def test_the_mesh_and_the_fences_stand_on_the_held_ground(bank_dtm):
+    """The terrain mesh drawn on the held ground: the ditch's lip and the graded slope behind it in the mesh, and a
+    fence placed beside the ditch stands on that slope, at the mesh's height."""
+    plan, _, (cl, hw, cf) = _ditch_left(Bank())
+    hold, grade = plan.lip_hold()
+    g = HeldGround(bank_dtm, cl, (hw, hw), cf, hold, grade)
+    tiles = build_tiles(
+        g, Frame(OX, OY), cl[:, :2] - [OX, OY], HW, "TarmacSmooth", road_z=cl[:, 2], crossfall=cf, verbose=False,
+        zones=ZONES_LIGHT, verge_mid=plan.verge_mid(),
+    )  # fmt: skip
+    p = np.vstack([t.positions for t in tiles])
+    mid = (p[:, 0] > 50) & (p[:, 0] < 230)  # within the raster, away from the ditch's ends
+    north = -p[:, 1] - HW  # m beyond the left edge (stage Y is south)
+    lip = p[mid & np.isclose(north, 1.5, atol=0.05)]
+    assert len(lip) > 100 and np.allclose(lip[:, 2], Z0 + DITCH_RISE, atol=0.02)
+    slope = p[mid & (north > 1.6) & (north < 3.5)]  # the grid's points on the graded slope (3 m out)
+    assert len(slope) > 100
+    assert np.allclose(slope[:, 2], Z0 + DITCH_RISE + (north[mid & (north > 1.6) & (north < 3.5)] - 1.5) * GRADE_SLOPE,
+                       atol=0.02)  # fmt: skip
+    placed = [{"kind": "wooden_fence", "side": "left", "from_m": 100.0, "to_m": 300.0}]
+    plan2 = rs.plan_roadside(Bank(), cl, hw, cf, RoadsideConfig(enabled=True), runs=placed, rule_kinds={"ditch"})
+    obj, _, _ = rs.build_objects(plan2, Bank(), cl, hw, cf, (OX, OY), 0.0, 400.0, g)
+    lp = rs.LINE_PROPS["wooden_fence"]
+    pos = np.array([i["transform"]["position"] for i in obj["instances"] if i["template"] == "acrmg_line_wooden_fence"])
+    pos = pos[pos[:, 0] < 240]  # within the raster (250 m east)
+    assert len(pos) > 40
+    want = Z0 + DITCH_RISE + (lp.offset - 1.5) * GRADE_SLOPE - lp.sink
+    assert np.allclose(pos[:, 1], want, atol=0.02)

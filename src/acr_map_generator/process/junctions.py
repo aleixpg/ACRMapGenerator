@@ -23,6 +23,8 @@ from pathlib import Path
 import numpy as np
 
 from ..core import manifest
+from ..core.curve import arc_length, resample
+from ..core.files import read_line
 from ..core.stage import Stage
 from .route import _key
 
@@ -54,7 +56,7 @@ def find_side_roads(features: list[dict], guide: np.ndarray, stub_m=STUB_M) -> l
     path = [_key(*c[:2]) for c in guide]
     on_route = set(path)
     xy = np.asarray(guide, dtype=float)[:, :2]
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+    s = arc_length(xy)
 
     def along(m: float) -> np.ndarray:
         return np.array([np.interp(m, s, xy[:, 0]), np.interp(m, s, xy[:, 1])])
@@ -132,8 +134,8 @@ def _merge_shared(rows: list[dict]) -> list[dict]:
 
 def acr_surface(props: dict, gravel: str = "GravelHard") -> str:
     """The ACR surface of an OSM side road: tarmac when OSM says paved (surface tag, else the road type), else
-    `gravel` (the same rule as the route's surfaces, process/route_import.osm_paved)."""
-    from .route_import import osm_paved
+    `gravel` (the same rule as the route's surfaces, core/surfaces.osm_paved)."""
+    from ..core.surfaces import osm_paved
 
     paved, _ = osm_paved(props)
     return "TarmacSmooth" if paved is not False else gravel
@@ -154,18 +156,12 @@ def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0
     whose end is on another side road (within BRANCH_M) is a branch of it: it starts there, at its junction. Lines
     that reach neither are left out. Junctions numbered in route order."""
     xy = np.asarray(guide, dtype=float)[:, :2]
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
-    dense_s = np.arange(0, s[-1] + 1e-9, 0.5)
-    dense = np.column_stack([np.interp(dense_s, s, xy[:, 0]), np.interp(dense_s, s, xy[:, 1])])
-
-    def nearest(p: np.ndarray) -> tuple[float, int]:
-        d = np.hypot(*(dense - p).T)
-        k = int(d.argmin())
-        return float(d[k]), k
+    s = arc_length(xy)
+    dense_s, dense = resample(xy, 0.5, s)
 
     def row(name, pts, surface, m, k0):
         travel = dense[min(k0 + int(10 / 0.5), len(dense) - 1)] - dense[max(k0 - int(10 / 0.5), 0)]
-        ls = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
+        ls = arc_length(pts)
         angle = _angle(travel, pts, ls)
         return {
             "m": round(m, 1),
@@ -184,16 +180,24 @@ def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0
             "_k": k0,
         }
 
+    from scipy.spatial import cKDTree
+
     rows, rest = [], []
     arrays = [np.asarray(pts, dtype=float)[:, :2] for _, pts, *_ in lines]
+    if not arrays:
+        return []
+    # both ends of every line against the guide at once: distance and index of the nearest dense point
+    end_d, end_k = cKDTree(dense).query(np.array([[c[0], c[-1]] for c in arrays]).reshape(-1, 2))
+    end_d, end_k = end_d.reshape(-1, 2), end_k.reshape(-1, 2)
+    all_a, all_b, all_own = _segments(arrays)
 
     def on_other(p: np.ndarray, me: int) -> bool:  # an end on another drawn side road: a branch of it
-        return any(_nearest_on(p, c)[0] <= BRANCH_M for j, c in enumerate(arrays) if j != me and len(c) > 1)
+        return bool((_seg_dist(p[None], all_a, all_b)[0][0][all_own != me] <= BRANCH_M).any())
 
     for n, (name, _pts, *more) in enumerate(lines):
         surface = more[0] if more else None
         pts = arrays[n]
-        (d0, k0), (d1, k1) = nearest(pts[0]), nearest(pts[-1])
+        (d0, d1), (k0, k1) = end_d[n], (int(end_k[n, 0]), int(end_k[n, 1]))
         near_end = pts[0] if d0 <= d1 else pts[-1]
         if min(d0, d1) > join_m or (min(d0, d1) > BRANCH_M and on_other(near_end, n)):
             rest.append((name, pts, surface))
@@ -204,27 +208,33 @@ def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0
             pts = np.vstack([dense[k0], pts])
         rows.append(row(name, pts, surface, float(dense_s[k0]), k0))
     # branches: a line starting (or ending) on a side road already placed, joined to it there
+    seg = None  # the placed side roads' segments, again after each one placed
     while rest:
-        placed = False
-        for item in list(rest):
+        left = []  # not by rest.remove: == on these tuples compares the point arrays (fails on two of one name)
+        for item in rest:
             name, pts, surface = item
-            best = None
-            for parent in rows:
-                c = np.array(parent["coords"])
-                for end, other in ((pts[0], pts), (pts[-1], pts[::-1])):
-                    d, q = _nearest_on(end, c)
-                    if d <= BRANCH_M and (best is None or d < best[0]):
-                        best = (d, q, other, parent)
-            if best is None:
+            if seg is None:
+                seg = _segments([np.asarray(r["coords"], dtype=float) for r in rows])
+            a, b, own = seg
+            if not len(own):
+                left.append(item)
                 continue
-            d, q, p2, parent = best
-            if d > 0.25:
-                p2 = np.vstack([q, p2])
+            d, q = _seg_dist(np.array([pts[0], pts[-1]]), a, b)
+            j = d.argmin(axis=1)  # per end, its nearest segment (ties: the first side road placed)
+            d0, d1 = d[0, j[0]], d[1, j[1]]
+            e = 0 if d0 < d1 or (d0 == d1 and own[j[0]] <= own[j[1]]) else 1  # ties: the first road, then pts[0]
+            if d[e, j[e]] > BRANCH_M:
+                left.append(item)
+                continue
+            parent = rows[own[j[e]]]
+            p2 = pts if e == 0 else pts[::-1]
+            if d[e, j[e]] > 0.25:
+                p2 = np.vstack([q[e, j[e]], p2])
             rows.append(row(name, p2, surface, parent["m"], parent["_k"]))
-            rest.remove(item)
-            placed = True
-        if not placed:
+            seg = None
+        if len(left) == len(rest):
             break
+        rest = left
     for name, _pts, _ in rest:
         print(f"  side road {name or '(no name)'}: neither on the route nor on another side road, left out")
     for r in rows:
@@ -245,15 +255,21 @@ MAX_BRANCHES = 8  # side roads one junction road may fork into within its length
 BRANCH_M = 3.0  # m: a drawn side road starting this close to another one is a branch of it
 
 
-def _nearest_on(p: np.ndarray, line: np.ndarray) -> tuple[float, np.ndarray]:
-    """Distance from p to a polyline and the nearest point on it."""
-    a, b = line[:-1], line[1:]
+def _segments(lines: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The segments of polylines (n, 2) in order: their starts, their ends and which line each is of."""
+    a = [c[:-1] for c in lines if len(c) > 1]
+    if not a:
+        return np.empty((0, 2)), np.empty((0, 2)), np.empty(0, dtype=int)
+    own = np.repeat(np.arange(len(lines)), [max(len(c) - 1, 0) for c in lines])
+    return np.concatenate(a), np.concatenate([c[1:] for c in lines if len(c) > 1]), own
+
+
+def _seg_dist(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Distance from each point p (P, 2) to each segment a -> b (S, 2): (P, S), and the nearest points (P, S, 2)."""
     ab = b - a
-    t = np.clip(((p - a) * ab).sum(axis=1) / np.maximum((ab * ab).sum(axis=1), 1e-12), 0, 1)
-    q = a + ab * t[:, None]
-    d = np.hypot(*(q - p).T)
-    k = int(d.argmin())
-    return float(d[k]), q[k]
+    t = np.clip(((p[:, None] - a) * ab).sum(axis=2) / np.maximum((ab * ab).sum(axis=1), 1e-12), 0, 1)
+    q = a + ab * t[..., None]
+    return np.hypot(*np.moveaxis(q - p[:, None], 2, 0)), q
 
 
 def _follow(adj, u, v, on_route: set, stub_m: float) -> list[tuple[list, str, tuple]]:
@@ -332,7 +348,7 @@ def _guide(area) -> np.ndarray:
     guide_path = manifest.layer_path(area, "reach")
     if guide_path is None:
         raise FileNotFoundError("needs the route guide first")
-    return np.array(json.loads(guide_path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])
+    return read_line(guide_path)
 
 
 def build_side_candidates(stage: Stage) -> Path:
@@ -422,9 +438,8 @@ def trim_by_view(rows: list[dict], canopy, dtm) -> list[dict]:
                 later.append(r)
                 continue
             offset = 0.0 if is_root else reach_end[start]
-            ls = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
-            t = np.arange(0, ls[-1] + 1e-9, REACH_STEP)
-            pts = np.column_stack([np.interp(t, ls, c[:, 0]), np.interp(t, ls, c[:, 1])])
+            ls = arc_length(c)
+            t, pts = resample(c, REACH_STEP, ls)
             reach = offset + t
             look = reach > STUB_M
             bad = np.zeros(len(t), bool)
@@ -502,7 +517,5 @@ def side_road_points(stage: Stage, step: float) -> np.ndarray:
         if not f["properties"].get("enabled", True):
             continue
         a = np.array(f["geometry"]["coordinates"], dtype=float)[:, :2]
-        ls = np.r_[0, np.cumsum(np.hypot(*np.diff(a, axis=0).T))]
-        t = np.arange(0, ls[-1] + 1e-9, step)
-        pts.append(np.column_stack([np.interp(t, ls, a[:, 0]), np.interp(t, ls, a[:, 1])]))
+        pts.append(resample(a, step)[1])
     return np.vstack(pts) if pts else np.empty((0, 2))

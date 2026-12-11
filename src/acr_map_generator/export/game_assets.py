@@ -3,6 +3,46 @@
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
+
+class GameMesh(NamedTuple):
+    """One of the game's meshes placed as it is (a house, a stone, a boulder), its frame as the template's: package;
+    extent along the mesh's x and across it (its y); bottom and top (its origin on the ground); the centre of its plan
+    (x, y); m, from the LOD0 bounds; LOD0 triangles."""
+
+    path: str
+    ex: float
+    ey: float
+    z0: float
+    top: float
+    cx: float
+    cy: float
+    tris: int
+
+
+class TreeMesh(NamedTuple):
+    """A tree of the game's: package, height (m, its top above its origin), half its plan extent along the mesh's x and
+    y (m, symmetric about the trunk), LOD0 triangles."""
+
+    path: str
+    height: float
+    hx: float
+    hy: float
+    tris: int
+
+
+class CoverMesh(NamedTuple):
+    """A ground cover plant of the game's: package, half its extent along x and across (m; an off-centre mesh's
+    farthest side from the origin), its top (m), LOD0 triangles."""
+
+    path: str
+    hx: float
+    hy: float
+    top: float
+    tris: int
+
+
 # Houses (Props/*Buildings): name -> (package, extent along the mesh's x and across it (its y) in m, bottom and top (m,
 # its origin on the ground: a foundation below it), the centre of its plan in its frame (x, y), LOD0 triangles).
 # Whole buildings only (walls, roof, windows, balconies); not the town pieces (walksides, sheds of a block) nor churches.
@@ -1819,3 +1859,6 @@ STONES = {
 }
 HOUSES.update(MORE_HOUSES)
 HOUSE_STYLES.update(MORE_HOUSE_STYLES)
+HOUSES = {n: GameMesh(*v) for n, v in HOUSES.items()}
+MORE_TREES = {n: TreeMesh(*v) for n, v in MORE_TREES.items()}
+STONES = {n: GameMesh(*v) for n, v in STONES.items()}

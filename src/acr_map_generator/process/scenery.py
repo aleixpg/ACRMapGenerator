@@ -31,11 +31,11 @@ from pathlib import Path
 import numpy as np
 
 from ..core import manifest, registry
+from ..core.curve import arc_length, resample
 from ..core.stage import Stage, pointcloud_cache
 
 MIN_DENSITY = 4.0  # points/m²: thinner point clouds see too few returns in a crown to tell trees apart
 TREE_CLASSES = (4, 5)  # medium and high vegetation
-VEG_CLASSES = (3, 4, 5)
 BUILDING_CLASS = 6
 GROUND_CLASSES = (2, 8)  # 8: LAS 1.2's model key points (ground points kept for the terrain model: the ICGC's)
 UNSTATED_CLASSES = (12,)  # LAS 1.2's overlap: points of a second flight line, whatever they hit (the ICGC's)
@@ -124,12 +124,25 @@ SHRUB_MIN_H = 0.6  # m: vegetation this high up to TREE_MIN_H is a bush; lower, 
 ROCK_SLOPE = (50.0, 30.0, 20.0)  # degrees: bare ground this steep is rock; or this steep and rough; or rock on the
 ROCK_ROUGH = 0.15  # land cover this steep. Rough: how far the ground bends (Laplacian, 3 x 3 cells, m)
 ROCK_MIN_AREA = 4.0  # m²
-# grass and stones are sampled out to [scenery] cover_band_m beyond the road's edge (bushes: as far as the trees)
+# grass and stones are sampled out to [scenery] cover_band_m beyond the road's edge (bushes: as far as the trees);
+# past the band, out to max_distance_m, FAR_SAMPLE of the grass samples are kept as well (the export's far grass)
+FAR_SAMPLE = 0.2
 GRASS_STEP = 1.0  # m between grass samples (a lattice, jittered): the densest; export/scenery.py keeps fewer
 SHRUB_STEP = 2.5
 STONE_STEP = 2.5
-VERGE_GRASS_M = 4.0  # m beyond the road's edge: grass on any open ground (short grass is mostly classed as ground)
+VERGE_GRASS_M = 4.0  # m beyond the road's edge: grass on any open ground (short grass is mostly classed as ground);
+# out to cover_band_m where the land cover's open_grass_codes say so (forest, orchards, scrub: not fields or towns),
+# under the trees' crowns as well (the forest floor)
 SIDE_ROAD_HALF = 3.5  # m either side of a kept side road: no verge grass (a track, a drive)
+# the far trees, past max_distance_m out to [scenery] far_trees_m (the horizon the game's own stages have: 100-170
+# trees per 100 m of road 100-300 m out): found as the near ones, on a grid this coarse (m), a quarter of the cells
+FAR_RES = 1.0
+
+
+def _hash01(xy: np.ndarray) -> np.ndarray:
+    """A number in [0, 1) of each plan point (n, 2), the same for the same point every build."""
+    v = np.sin(np.asarray(xy, float) @ np.array([12.9898, 78.233])) * 43758.5453
+    return v - np.floor(v)
 
 
 def _cell(stage: Stage) -> float:
@@ -326,7 +339,7 @@ def detect_tile(top, gsum, cnt, res: float, kinds=None, grass_lc=None, rock_lc=N
 
 
 def _road(stage: Stage) -> dict:
-    from ..export.roadside import centreline_inputs
+    from .centreline import centreline_inputs
 
     ci = centreline_inputs(stage)
     if ci is None:
@@ -344,13 +357,12 @@ class EdgeDistance:
 
         xy = np.asarray(cl, float)[:, :2]
         if s is None:
-            s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+            s = arc_length(xy)
         if not isinstance(hw, tuple):
             hw = (hw, hw)
         hl, hr = (np.broadcast_to(np.asarray(h, float), (len(xy),)) for h in hw)
-        t = np.arange(0, s[-1] + EDGE_STEP / 2, EDGE_STEP)
+        t, self.p = resample(xy, EDGE_STEP, s)
         self.t = t
-        self.p = np.column_stack([np.interp(t, s, xy[:, 0]), np.interp(t, s, xy[:, 1])])
         self.tan = np.gradient(self.p, axis=0)
         self.hl, self.hr = np.interp(t, s, hl), np.interp(t, s, hr)
         self.tree = cKDTree(self.p)
@@ -359,7 +371,7 @@ class EdgeDistance:
         """The distance beyond the edge; with_along: and the metres along the line; with_side: and the side (+1 left,
         -1 right)."""
         pts = np.asarray(pts, float).reshape(-1, 2)
-        d, j = self.tree.query(pts)
+        d, j = self.tree.query(pts, workers=-1 if len(pts) > 20000 else 1)  # all cores for many points: the same answer
         rel = pts - self.p[j]
         left = self.tan[j, 0] * rel[:, 1] - self.tan[j, 1] * rel[:, 0] > 0
         out = [d - np.where(left, self.hl[j], self.hr[j])]
@@ -368,6 +380,258 @@ class EdgeDistance:
         if with_side:
             out.append(np.where(left, 1.0, -1.0))
         return out[0] if len(out) == 1 else tuple(out)
+
+
+def gather(p, accs: dict, far_accs: dict, hist: dict[int, int]) -> None:
+    """One point-cloud file's points (x, y, z, classification) into the tiles' accumulators, near and far, noise left
+    out. hist counts the points of the near tiles by class, noise too: the data check sets them against the near
+    tiles' cells (seen_m2), so the far tiles read for the far trees do not raise the density."""
+    if not len(p.x):
+        return
+    ok = ~np.isin(p.classification, NOISE_CLASSES)
+    tx, ty = np.floor(p.x / TILE).astype(np.int64), np.floor(p.y / TILE).astype(np.int64)
+    tx0, ty0 = int(tx.min()), int(ty.min())
+    w = int(ty.max()) - ty0 + 1
+    code = (tx - tx0) * w + (ty - ty0)  # one number per tile: its points found with one comparison
+    del tx, ty
+    for cd in np.unique(code).tolist():
+        key = (tx0 + cd // w, ty0 + cd % w)
+        near, far = accs.get(key), far_accs.get(key)
+        if near is None and far is None:
+            continue
+        sel = code == cd
+        if near is not None:
+            u, c = np.unique(p.classification[sel], return_counts=True)
+            for a, b in zip(u.tolist(), c.tolist()):
+                hist[a] = hist.get(a, 0) + b
+        sel &= ok
+        if not sel.any():  # only noise in this tile
+            continue
+        x, y, z, cl = p.x[sel], p.y[sel], p.z[sel], p.classification[sel]
+        for acc in (near, far):
+            if acc is not None:
+                acc.add(x, y, z, cl)
+
+
+def _data_check(hist: dict[int, int], accs: dict, res: float) -> dict:
+    """What the point cloud can give here, from the points themselves: trees (enough vegetation and density),
+    buildings (class 6), and notes saying why not."""
+    total = sum(hist.values())
+    seen_m2 = sum(float((a.cnt[0] > 0).sum()) for a in accs.values()) * res * res
+    density = total / seen_m2 if seen_m2 else 0.0
+    veg = sum(hist.get(c, 0) for c in TREE_CLASSES)
+    check = {"points": total, "density": round(density, 1), "classes": {str(k): v for k, v in sorted(hist.items())},
+             "trees": total > 0 and veg / total >= MIN_VEG_SHARE and density >= MIN_DENSITY,
+             "buildings": hist.get(BUILDING_CLASS, 0) > 0 and density >= MIN_DENSITY, "notes": []}  # fmt: skip
+    if total and density < MIN_DENSITY:
+        check["notes"].append(
+            f"the point cloud has {density:.1f} points/m² here, under {MIN_DENSITY:g}: nothing placed"
+        )
+    elif total and not check["trees"]:
+        check["notes"].append("the point cloud has (almost) no vegetation points (classes 4, 5) here: no trees")
+    if total and not hist.get(BUILDING_CLASS) and density >= MIN_DENSITY:
+        check["notes"].append("the point cloud has no building points (class 6) here: buildings only where flat-topped")
+    if not total:
+        check["notes"].append("no points were read along the road")
+    return check
+
+
+class _LandCover:
+    """The land cover on the scenery's tiles, where a provider covers the stage: its codes per tile (fetched once and
+    kept between builds, named by what they were fetched for: provider, cell, tile, pad) and the kind of tree they
+    say. Only read when the point cloud has trees (check["trees"])."""
+
+    def __init__(self, area, out_dir: Path, res: float, trees: bool):
+        try:
+            self.lc = registry.select("landcover", area)
+        except LookupError:
+            self.lc = None
+        self.area, self.out_dir, self.trees = area, out_dir, trees
+        tags = [f"lc_{self.lc.info.id}_{r_:g}_{TILE:g}_{PAD:g}_" for r_ in (res, FAR_RES)] if self.lc else []
+        for f in out_dir.glob("lc_*.tif"):
+            if not any(f.name.startswith(t) for t in tags):
+                f.unlink()
+
+    def codes(self, a: _Acc):
+        """The land cover's codes on a tile and its pad at the tile's resolution, or None (none, or not fetched)."""
+        lc = self.lc
+        if lc is None or not self.trees:
+            return None
+        f = (
+            self.out_dir
+            / f"lc_{lc.info.id}_{a.res:g}_{TILE:g}_{PAD:g}_{round(a.x0 / TILE)}_{round(a.y1 / TILE) - 1}.tif"
+        )
+        x0, y1 = a.x0 - PAD, a.y1 + PAD
+        if not f.exists():
+            try:
+                lc.fetch_bbox((x0, y1 - TILE - 2 * PAD, x0 + TILE + 2 * PAD, y1), a.res, f, self.area.crs)
+            except Exception as e:  # noqa: BLE001 - the kind is optional: told by the shape instead
+                print(f"  land cover {f.stem}: {e}")
+        if not f.exists():
+            return None
+        import rasterio
+
+        with rasterio.open(f) as r:
+            return r.read(1)
+
+    def kinds_on(self, codes):
+        """(row, col) -> the kind of tree the land cover says there, or None."""
+        if codes is None:
+            return None
+        table = self.lc.tree_kinds
+
+        def kinds(r_, c_, codes=codes, table=table):
+            v = codes[min(r_, codes.shape[0] - 1), min(c_, codes.shape[1] - 1)]
+            return table.get(int(v)) if np.isfinite(v) else None
+
+        return kinds
+
+
+def _detect_near(keys, accs: dict, res: float, check: dict, lcv: _LandCover, out_dir: Path) -> dict:
+    """The trees, buildings and ground cover samples found on the near tiles (their own on each tile, not its pad),
+    the bare rock written per tile (rock_*.npz) and the area of each kind of ground seen."""
+    lc = lcv.lc
+    pad = int(round(PAD / res))
+    trees, buildings = [], []
+    stats = {"tree_m2": 0.0, "building_m2": 0.0, "grass_m2": 0.0, "shrub_m2": 0.0, "rock_m2": 0.0, "seen_m2": 0.0}
+    cover = {"grass": [], "shrub": [], "stone": [], "verge": []}  # [x, y, ground, height]
+    verge_far = []  # per verge sample: open ground the land cover lets be grass out to cover_band_m (else VERGE_GRASS_M)
+    for key in keys:
+        a = accs[key]
+        if not (a.cnt[0] > 0).any():
+            continue
+        top, gsum, cnt = _canvas(accs, *key, pad)
+        kinds = grass_lc = rock_lc = open_lc = None
+        codes = lcv.codes(a)
+        if codes is not None:
+            ci_ = np.where(np.isfinite(codes), codes, -1).astype(np.int64)
+            grass_lc = np.isin(ci_, getattr(lc, "grass_codes", ()))
+            rock_lc = np.isin(ci_, getattr(lc, "rock_codes", ()))
+            open_lc = np.isin(ci_, getattr(lc, "open_grass_codes", ()))
+            kinds = lcv.kinds_on(codes)
+        if grass_lc is not None and grass_lc.shape != top.shape:
+            grass_lc = rock_lc = open_lc = None
+        found, masks = detect_tile(top, gsum, cnt, res, kinds, grass_lc, rock_lc)
+        core = (slice(pad, pad + a.n), slice(pad, pad + a.n))
+        for k in ("tree", "building", "grass", "shrub", "rock", "seen"):
+            stats[f"{k}_m2"] += float(masks[k][core].sum()) * res * res
+        if masks["rock"][core].any():
+            np.savez_compressed(out_dir / f"rock_{key[0]}_{key[1]}.npz", mask=masks["rock"][core], x0=a.x0, y1=a.y1,
+                                res=res)  # fmt: skip
+        rng = np.random.default_rng(key[0] * 100003 + key[1])
+        for kind, step, mask in (("grass", GRASS_STEP, "grass"), ("shrub", SHRUB_STEP, "shrub"),
+                                 ("stone", STONE_STEP, "rock"), ("verge", GRASS_STEP, "open")):  # fmt: skip
+            m = masks[mask]
+            if kind == "verge" and open_lc is not None:  # the forest floor too: under a crown the LiDAR sees no ground
+                m = m | (masks["tree"] & ~masks["building"] & open_lc)
+            g = np.arange(step / 2, TILE, step)
+            ex_, ny_ = np.meshgrid(g, g)
+            ex_ = ex_ + rng.uniform(-step / 2.5, step / 2.5, ex_.shape)
+            ny_ = ny_ + rng.uniform(-step / 2.5, step / 2.5, ny_.shape)
+            rr = np.clip((ny_ / res).astype(int), 0, a.n - 1) + pad
+            cc = np.clip((ex_ / res).astype(int), 0, a.n - 1) + pad
+            sel = m[rr, cc]
+            if kind == "verge":
+                verge_far.extend(
+                    (open_lc[rr[sel], cc[sel]] if open_lc is not None else np.zeros(int(sel.sum()), bool)).tolist()
+                )
+            r_, c_ = rr[sel], cc[sel]
+            cover[kind] += np.round(np.column_stack([a.x0 + ex_[sel], a.y1 - ny_[sel], masks["ground"][r_, c_],
+                                                     masks["chm"][r_, c_]]).astype(float), 2).tolist()  # fmt: skip
+
+        def en(r_, c_, a=a):
+            return a.x0 - PAD + (np.asarray(c_) + 0.5) * res, a.y1 + PAD - (np.asarray(r_) + 0.5) * res
+
+        if check["trees"]:  # all of them: [scenery] trees / buildings are the export's
+            for r_, c_, h, cr, kind, gz in found["trees"]:
+                if pad <= r_ < pad + a.n and pad <= c_ < pad + a.n:  # its top in this tile (not the pad)
+                    x, y = en(r_, c_)
+                    trees.append([float(x), float(y), gz, h, cr, kind])
+        if check["points"]:
+            for (rr, cc), h, gz in found["buildings"]:
+                rm, cm = rr.mean(), cc.mean()
+                if not (pad <= rm < pad + a.n and pad <= cm < pad + a.n):
+                    continue
+                x, y = en(rr, cc)
+                pts = np.column_stack([x, y])
+                for c, length, width, ang in rectangles(pts, res):
+                    buildings.append({"x": float(c[0]), "y": float(c[1]), "length": round(length, 2),
+                                      "width": round(width, 2), "angle": round(ang, 5), "height": round(h, 2),
+                                      "ground": round(gz, 2), "area_m2": round(len(pts) * res * res, 1)})  # fmt: skip
+    return {"trees": trees, "buildings": buildings, "stats": stats, "cover": cover, "verge_far": verge_far}
+
+
+def _detect_far(accs: dict, far_accs: dict, lcv: _LandCover) -> list[list]:
+    """The far trees: on the tiles beyond the near ones, found as there on the coarser grid (their tops in the tile)."""
+    trees = []
+    fpad = int(round(PAD / FAR_RES))
+    for key in sorted(far_accs.keys() - accs.keys()):
+        a = far_accs[key]
+        if not (a.cnt[0] > 0).any():
+            continue
+        found, masks = detect_tile(*_canvas(far_accs, *key, fpad), FAR_RES, lcv.kinds_on(lcv.codes(a)))
+        for r_, c_, h, cr, kind, gz in found["trees"]:
+            if fpad <= r_ < fpad + a.n and fpad <= c_ < fpad + a.n:
+                trees.append([a.x0 - PAD + (c_ + 0.5) * FAR_RES, a.y1 + PAD - (r_ + 0.5) * FAR_RES, gz, h, cr, kind])
+    return trees
+
+
+def _within_reach(edge: EdgeDistance, trees: list, buildings: list, max_m: float, far_m: float):
+    """The trees (out to far_trees_m) and buildings within reach of the road's edge, with how far from it, how far
+    along and on which side."""
+    out_trees = []
+    if trees:
+        d, m, side = edge(np.array([t[:2] for t in trees]), with_along=True, with_side=True)
+        for t, dd, mm, sd in zip(trees, d, m, side):
+            if dd - t[4] <= max(max_m, far_m) + MARGIN:
+                out_trees.append({"x": round(t[0], 2), "y": round(t[1], 2), "ground": round(t[2], 2),
+                                  "height": round(t[3], 2), "crown_r": round(t[4], 2), "kind": t[5],
+                                  "edge_m": round(float(dd), 2), "along_m": round(float(mm), 1),
+                                  "side": "left" if sd > 0 else "right"})  # fmt: skip
+    out_bld = []
+    if buildings:
+        d, m, side = edge(np.array([[b["x"], b["y"]] for b in buildings]), with_along=True, with_side=True)
+        for b, dd, mm, sd in zip(buildings, d, m, side):
+            if dd - max(b["length"], b["width"]) / 2 <= max_m + MARGIN:
+                out_bld.append({**b, "edge_m": round(float(dd), 2), "along_m": round(float(mm), 1),
+                                "side": "left" if sd > 0 else "right"})  # fmt: skip
+    return out_trees, out_bld
+
+
+def _cover_within_reach(stage: Stage, edge: EdgeDistance, cover: dict, verge_far: list) -> dict:
+    """The ground cover samples within their band of the road's edge: the grass out to cover_band_m (a share of it
+    out to max_distance_m), the shrubs to max_distance_m; the verge's open ground is grass too, but not where a side
+    road leaves (a track, a drive)."""
+    cfg = stage.config.scenery
+    out_cover = {}
+    for kind, pts in cover.items():
+        band = {"shrub": cfg.max_distance_m + MARGIN, "verge": VERGE_GRASS_M}.get(kind, cfg.cover_band_m)
+        if not pts:
+            out_cover[kind] = []
+            continue
+        xy = np.asarray(pts, float)[:, :2]
+        d = edge(xy)
+        if kind in ("grass", "verge"):  # past the band, a share of the grass (FAR_SAMPLE) out to max_distance_m
+            far = np.where(_hash01(xy) < FAR_SAMPLE, cfg.max_distance_m, cfg.cover_band_m)
+            band = far if kind == "grass" else np.where(np.array(verge_far, bool), far, VERGE_GRASS_M)
+        # the verge: the land cover's open grass out to the band (and far), the rest of the open ground the verge's
+        out_cover[kind] = [pts[i] for i in np.flatnonzero((d > 0) & (d <= band))]
+    verge = out_cover.pop("verge")
+    if verge:
+        from scipy.spatial import cKDTree
+
+        from .junctions import side_road_lines
+
+        lines = side_road_lines(stage)
+        if lines:
+            dense = np.vstack([np.column_stack([np.interp(np.arange(0, s_[-1], 1.0), s_, ln[:, 0]),
+                                                np.interp(np.arange(0, s_[-1], 1.0), s_, ln[:, 1])])
+                               for ln in lines
+                               for s_ in [arc_length(ln)] if s_[-1] > 1])  # fmt: skip
+            dd, _ = cKDTree(dense).query(np.array([q[:2] for q in verge]))
+            verge = [q for q, x in zip(verge, dd) if x > SIDE_ROAD_HALF]
+        out_cover["grass"] = out_cover["grass"] + verge
+    return out_cover
 
 
 def build_scenery(stage: Stage) -> Path:
@@ -388,182 +652,37 @@ def build_scenery(stage: Stage) -> Path:
     band = reach + PAD
     keys = route_tiles(line, band, TILE)
     accs = {k: _Acc(*k, res) for k in keys}
+    # the far trees ([scenery] far_trees_m): every tile out to them gathered at FAR_RES as well, the trees found on the
+    # tiles beyond the near ones (the near ones' own trees past max_distance_m are kept as they are found)
+    far_m = cfg.far_m
+    far_band = hw_max + far_m + MARGIN + PAD
+    far_accs = {k: _Acc(*k, FAR_RES) for k in route_tiles(line, far_band, TILE)} if far_m else {}
+    band = max(band, far_band) if far_m else band  # read this far
     cache = pointcloud_cache(area)
     lo, hi = line.min(0) - band, line.max(0) + band
     hist: dict[int, int] = {}
     files = provider.tiles((lo[0], lo[1], hi[0], hi[1]), cache)
     print(f"  scenery: {len(keys)} tiles of {TILE:.0f} m at {res} m, {reach:.0f} m from the line, {len(files)} point "
-          f"cloud files")  # fmt: skip
+          f"cloud files" + (f"; trees out to {far_m:.0f} m on {len(far_accs)} tiles at {FAR_RES:g} m" if far_m else ""))  # fmt: skip
     for k, f in enumerate(files, 1):
         p, _ = provider.read_near(f["url"], line, band, cache)
         if not len(p.x):
             continue
-        u, c = np.unique(p.classification, return_counts=True)
-        for a, b in zip(u.tolist(), c.tolist()):
-            hist[a] = hist.get(a, 0) + b
-        ok = ~np.isin(p.classification, NOISE_CLASSES)
-        x, y, z, cl = p.x[ok], p.y[ok], p.z[ok], p.classification[ok]
-        tx, ty = np.floor(x / TILE).astype(np.int64), np.floor(y / TILE).astype(np.int64)
-        for key in set(zip(tx.tolist(), ty.tolist())) & accs.keys():
-            sel = (tx == key[0]) & (ty == key[1])
-            accs[key].add(x[sel], y[sel], z[sel], cl[sel])
+        gather(p, accs, far_accs, hist)
         print(f"  {f['name']} ({k}/{len(files)}): {len(p.x):,} points", flush=True)
-        del p, x, y, z, cl
+        del p
 
-    # the data check, on the points themselves
-    total = sum(hist.values())
-    seen_m2 = sum(float((a.cnt[0] > 0).sum()) for a in accs.values()) * res * res
-    density = total / seen_m2 if seen_m2 else 0.0
-    veg = sum(hist.get(c, 0) for c in TREE_CLASSES)
-    check = {"points": total, "density": round(density, 1), "classes": {str(k): v for k, v in sorted(hist.items())},
-             "trees": total > 0 and veg / total >= MIN_VEG_SHARE and density >= MIN_DENSITY,
-             "buildings": hist.get(BUILDING_CLASS, 0) > 0 and density >= MIN_DENSITY, "notes": []}  # fmt: skip
-    if total and density < MIN_DENSITY:
-        check["notes"].append(
-            f"the point cloud has {density:.1f} points/m² here, under {MIN_DENSITY:g}: nothing placed"
-        )
-    elif total and not check["trees"]:
-        check["notes"].append("the point cloud has (almost) no vegetation points (classes 4, 5) here: no trees")
-    if total and not hist.get(BUILDING_CLASS) and density >= MIN_DENSITY:
-        check["notes"].append("the point cloud has no building points (class 6) here: buildings only where flat-topped")
-    if not total:
-        check["notes"].append("no points were read along the road")
-
-    lc_tiles = {}
-    pad = int(round(PAD / res))
-    trees, buildings = [], []
-    stats = {"tree_m2": 0.0, "building_m2": 0.0, "grass_m2": 0.0, "shrub_m2": 0.0, "rock_m2": 0.0, "seen_m2": 0.0}
-    cover = {"grass": [], "shrub": [], "stone": [], "verge": []}  # [x, y, ground, height]
-    # land cover: the kind of tree, where a provider covers the stage
-    try:
-        lc = registry.select("landcover", area)
-    except LookupError:
-        lc = None
+    check = _data_check(hist, accs, res)
     for f in out_dir.glob("rock_*.npz"):
         f.unlink()
-    # land cover tiles are kept between builds, named by what they were fetched for (provider, cell, tile, pad)
-    lc_tag = f"lc_{lc.info.id}_{res:g}_{TILE:g}_{PAD:g}_" if lc is not None else None
-    for f in out_dir.glob("lc_*.tif"):
-        if lc_tag is None or not f.name.startswith(lc_tag):
-            f.unlink()
-    for key in keys:
-        a = accs[key]
-        if not (a.cnt[0] > 0).any():
-            continue
-        top, gsum, cnt = _canvas(accs, *key, pad)
-        kinds = grass_lc = rock_lc = None
-        if lc is not None and check["trees"]:
-            f = out_dir / f"{lc_tag}{key[0]}_{key[1]}.tif"
-            x0, y1 = a.x0 - PAD, a.y1 + PAD
-            if not f.exists():
-                try:
-                    lc.fetch_bbox((x0, y1 - TILE - 2 * PAD, x0 + TILE + 2 * PAD, y1), res, f, area.crs)
-                except Exception as e:  # noqa: BLE001 - the kind is optional: told by the shape instead
-                    print(f"  land cover {key}: {e}")
-            if f.exists():
-                import rasterio
+    lcv = _LandCover(area, out_dir, res, check["trees"])
+    near = _detect_near(keys, accs, res, check, lcv, out_dir)
+    trees = near["trees"] + (_detect_far(accs, far_accs, lcv) if check["trees"] else [])
+    del accs, far_accs
 
-                with rasterio.open(f) as r:
-                    codes = r.read(1)
-                lc_tiles[key] = codes
-                ok = np.isfinite(codes)
-                ci_ = np.where(ok, codes, -1).astype(np.int64)
-                grass_lc = np.isin(ci_, getattr(lc, "grass_codes", ()))
-                rock_lc = np.isin(ci_, getattr(lc, "rock_codes", ()))
-                table = lc.tree_kinds
-
-                def kinds(r_, c_, codes=codes, table=table):
-                    v = codes[min(r_, codes.shape[0] - 1), min(c_, codes.shape[1] - 1)]
-                    return table.get(int(v)) if np.isfinite(v) else None
-
-        if grass_lc is not None and grass_lc.shape != top.shape:
-            grass_lc = rock_lc = None
-        found, masks = detect_tile(top, gsum, cnt, res, kinds, grass_lc, rock_lc)
-        core = (slice(pad, pad + a.n), slice(pad, pad + a.n))
-        for k in ("tree", "building", "grass", "shrub", "rock", "seen"):
-            stats[f"{k}_m2"] += float(masks[k][core].sum()) * res * res
-        if masks["rock"][core].any():
-            np.savez_compressed(out_dir / f"rock_{key[0]}_{key[1]}.npz", mask=masks["rock"][core], x0=a.x0, y1=a.y1,
-                                res=res)  # fmt: skip
-        rng = np.random.default_rng(key[0] * 100003 + key[1])
-        for kind, step, mask in (("grass", GRASS_STEP, "grass"), ("shrub", SHRUB_STEP, "shrub"),
-                                 ("stone", STONE_STEP, "rock"), ("verge", GRASS_STEP, "open")):  # fmt: skip
-            m = masks[mask]
-            g = np.arange(step / 2, TILE, step)
-            ex_, ny_ = np.meshgrid(g, g)
-            ex_ = ex_ + rng.uniform(-step / 2.5, step / 2.5, ex_.shape)
-            ny_ = ny_ + rng.uniform(-step / 2.5, step / 2.5, ny_.shape)
-            rr = np.clip((ny_ / res).astype(int), 0, a.n - 1) + pad
-            cc = np.clip((ex_ / res).astype(int), 0, a.n - 1) + pad
-            sel = m[rr, cc]
-            for x_, y_, r_, c_ in zip(a.x0 + ex_[sel], a.y1 - ny_[sel], rr[sel], cc[sel]):
-                cover[kind].append([round(float(x_), 2), round(float(y_), 2), round(float(masks["ground"][r_, c_]), 2),
-                                    round(float(masks["chm"][r_, c_]), 2)])  # fmt: skip
-
-        def en(r_, c_, a=a):
-            return a.x0 - PAD + (np.asarray(c_) + 0.5) * res, a.y1 + PAD - (np.asarray(r_) + 0.5) * res
-
-        if check["trees"]:  # all of them: [scenery] trees / buildings are the export's
-            for r_, c_, h, cr, kind, gz in found["trees"]:
-                if pad <= r_ < pad + a.n and pad <= c_ < pad + a.n:  # its top in this tile (not the pad)
-                    x, y = en(r_, c_)
-                    trees.append([float(x), float(y), gz, h, cr, kind])
-        if total:
-            for (rr, cc), h, gz in found["buildings"]:
-                rm, cm = rr.mean(), cc.mean()
-                if not (pad <= rm < pad + a.n and pad <= cm < pad + a.n):
-                    continue
-                x, y = en(rr, cc)
-                pts = np.column_stack([x, y])
-                for c, length, width, ang in rectangles(pts, res):
-                    buildings.append({"x": float(c[0]), "y": float(c[1]), "length": round(length, 2),
-                                      "width": round(width, 2), "angle": round(ang, 5), "height": round(h, 2),
-                                      "ground": round(gz, 2), "area_m2": round(len(pts) * res * res, 1)})  # fmt: skip
-
-    # keep what is within reach of the road's edge
     edge = EdgeDistance(ci["cl"], ci["hw"], ci["s"])
-    tr = np.array([t[:2] for t in trees]) if trees else np.zeros((0, 2))
-    out_trees = []
-    if len(tr):
-        d, m, side = edge(tr, with_along=True, with_side=True)
-        for t, dd, mm, sd in zip(trees, d, m, side):
-            if dd - t[4] <= cfg.max_distance_m + MARGIN:
-                out_trees.append({"x": round(t[0], 2), "y": round(t[1], 2), "ground": round(t[2], 2),
-                                  "height": round(t[3], 2), "crown_r": round(t[4], 2), "kind": t[5],
-                                  "edge_m": round(float(dd), 2), "along_m": round(float(mm), 1),
-                                  "side": "left" if sd > 0 else "right"})  # fmt: skip
-    out_bld = []
-    if buildings:
-        d, m, side = edge(np.array([[b["x"], b["y"]] for b in buildings]), with_along=True, with_side=True)
-        for b, dd, mm, sd in zip(buildings, d, m, side):
-            if dd - max(b["length"], b["width"]) / 2 <= cfg.max_distance_m + MARGIN:
-                out_bld.append({**b, "edge_m": round(float(dd), 2), "along_m": round(float(mm), 1),
-                                "side": "left" if sd > 0 else "right"})  # fmt: skip
-
-    out_cover = {}
-    for kind, pts in cover.items():
-        band = {"shrub": cfg.max_distance_m + MARGIN, "verge": VERGE_GRASS_M}.get(kind, cfg.cover_band_m)
-        if not pts:
-            out_cover[kind] = []
-            continue
-        d = edge(np.array([q[:2] for q in pts]))
-        out_cover[kind] = [q for q, dd in zip(pts, d) if 0 < dd <= band]
-    # the verge's open ground is grass too, but not where a side road leaves (a track, a drive)
-    verge = out_cover.pop("verge")
-    if verge:
-        from scipy.spatial import cKDTree
-
-        from .junctions import side_road_lines
-
-        lines = side_road_lines(stage)
-        if lines:
-            dense = np.vstack([np.column_stack([np.interp(np.arange(0, s_[-1], 1.0), s_, ln[:, 0]),
-                                                np.interp(np.arange(0, s_[-1], 1.0), s_, ln[:, 1])])
-                               for ln in lines
-                               for s_ in [np.r_[0, np.cumsum(np.hypot(*np.diff(ln, axis=0).T))]] if s_[-1] > 1])  # fmt: skip
-            dd, _ = cKDTree(dense).query(np.array([q[:2] for q in verge]))
-            verge = [q for q, x in zip(verge, dd) if x > SIDE_ROAD_HALF]
-        out_cover["grass"] = out_cover["grass"] + verge
+    out_trees, out_bld = _within_reach(edge, trees, near["buildings"], cfg.max_distance_m, far_m)
+    out_cover = _cover_within_reach(stage, edge, near["cover"], near["verge_far"])
     (out_dir / "cover.json").write_text(json.dumps({"crs": area.crs, **out_cover}), encoding="utf-8")
     (out_dir / "trees.json").write_text(json.dumps({"crs": area.crs, "trees": out_trees}), encoding="utf-8")
     (out_dir / "buildings.json").write_text(json.dumps({"crs": area.crs, "buildings": out_bld}), encoding="utf-8")
@@ -571,6 +690,7 @@ def build_scenery(stage: Stage) -> Path:
     for t in out_trees:
         kinds_n[t["kind"]] = kinds_n.get(t["kind"], 0) + 1
     hs = np.array([t["height"] for t in out_trees]) if out_trees else np.zeros(1)
+    stats, lc = near["stats"], lcv.lc
     index = {
         "res": res,
         "tile_m": TILE,
@@ -580,6 +700,8 @@ def build_scenery(stage: Stage) -> Path:
         "check": check,
         "support": {k: sup[k] for k in ("trees", "buildings", "classes", "density")},
         "trees": len(out_trees),
+        "far_trees": sum(t["edge_m"] - t["crown_r"] > cfg.max_distance_m for t in out_trees),
+        "far_trees_m": far_m,
         "trees_by_kind": kinds_n,
         "tree_height_p10_p50_p90": [round(float(q), 1) for q in np.percentile(hs, [10, 50, 90])],
         "buildings": len(out_bld),
@@ -695,3 +817,13 @@ def rock_lookup(stage: Stage):
         return out
 
     return at
+
+
+def rock_at(stage):
+    """Bare rock the scenery step found, where the terrain on it drives (and is drawn) as rock: (E, N) -> bool
+    (rock_lookup), or None: [scenery] off, its ground cover off, or no rock files (a scenery step from before them,
+    or none run)."""
+    cfg = stage.config.scenery
+    if not (cfg.enabled and cfg.ground_cover):
+        return None
+    return rock_lookup(stage)

@@ -23,6 +23,8 @@ from pyproj import Transformer
 
 from . import pipeline
 from .core import manifest
+from .core.curve import arc_length
+from .core.files import read_feature, read_line
 from .core.stage import load_stage
 
 PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)\s*$")  # "  40/120", "  tile 3/8": the steps' download progress
@@ -229,7 +231,7 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
     props = feat["properties"]
     cl = np.array(feat["geometry"]["coordinates"], dtype=float)
     n = len(cl)
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+    s = arc_length(cl)
     hw = np.array(props.get("half_width_m", np.full(n, 3.0)), dtype=float)
     half = GRADE_BASE / 2
     grade = (np.interp(s + half, s, cl[:, 2]) - np.interp(s - half, s, cl[:, 2])) / (
@@ -362,7 +364,7 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
         sug = np.array(sug_feat["geometry"]["coordinates"], dtype=float)[:, :2]
         slon, slat = inv.transform(sug[:, 0], sug[:, 1])
         suggestion = {"lon": np.round(slon, 7).tolist(), "lat": np.round(slat, 7).tolist()}
-        ss = np.r_[0, np.cumsum(np.hypot(*np.diff(sug, axis=0).T))]
+        ss = arc_length(sug)
         dense = np.arange(0, ss[-1], 0.5)
         sd = np.column_stack([np.interp(dense, ss, sug[:, 0]), np.interp(dense, ss, sug[:, 1])])
         d, k = cKDTree(sd).query(cl[:, :2])
@@ -655,13 +657,34 @@ def ir_scenery(ir: dict, scenery_dir: Path) -> dict:
         tr = i["transform"]
         (x, y, z), (sx, sy, sz), q = tr["position"], tr["scale"], tr["rotation"]
         if tpl in houses:  # the game's house: its extents, as the IR's preview box of it
-            _, ex, ey, _z0, top, *_ = houses[tpl]
-            length, width, height = ex * sx, ey * sz, top * sy
+            m = houses[tpl]
+            length, width, height = m.ex * sx, m.ey * sz, m.top * sy
         else:  # a box (or one with façades): the unit box scaled
             length, width, height = sx, sz, sy
-        angle = 2 * float(np.arctan2(q[1], q[3]))  # a turn about y (export.scenery._yaw_quat)
+        angle = 2 * float(np.arctan2(q[1], q[3]))  # a turn about y (export.ir_objects.yaw_quat)
         out_b.append([x, y, z, round(length, 2), round(width, 2), round(angle, 5), round(height, 2)])
     return {"trees": out_t, "buildings": out_b}
+
+
+def ir_roadside(ir: dict) -> dict | None:
+    """What stands beside the road in a Stage IR (guardrails, parapets, walls, rockfaces, fences, barriers), for the 3D
+    view: the preview meshes' file (render/objects.glb, a node per template) and per template its pieces as
+    [x, y, z, qx, qy, qz, qw, sx, sy, sz] (IR coordinates). None when the IR places none."""
+    from .export import roadside as rs
+
+    kinds = (rs.GUARD_TEMPLATE, rs.WALL_TEMPLATE, rs.PARAPET_TEMPLATE, rs.ROCK_TEMPLATE, rs.LINE_TEMPLATE)
+    obj = ir.get("objects") or {}
+    pieces: dict[str, list] = {}
+    for i in obj.get("instances", []):
+        if not i["template"].startswith(kinds):
+            continue
+        tr = i["transform"]
+        sc = tr.get("scale") or [1.0, 1.0, 1.0]
+        pieces.setdefault(i["template"], []).append(
+            [round(float(v), 4) for v in (*tr["position"], *tr["rotation"], *sc)]
+        )
+    file = (obj.get("render") or {}).get("file")
+    return {"file": file, "pieces": pieces} if pieces and file else None
 
 
 def ir_scene(stage_id: str, variant: str | None = None) -> dict:
@@ -707,6 +730,7 @@ def ir_scene(stage_id: str, variant: str | None = None) -> dict:
         "length_m": j.get("length_m"),
         "name": j.get("name"),
         "scenery": ir_scenery(j, st.area.data_dir / "scenery"),
+        "roadside": ir_roadside(j),
     }
 
 
@@ -897,10 +921,10 @@ def pacenote_view(stage_id: str) -> dict:
         return {"stage_id": stage_id, "built": False}
     draft = pacenote_draft(stage_id)  # the edits not saved yet, when there are
     in_use = [PacenoteEdit.model_validate(e) for e in draft] if draft is not None else st.config.pacenotes.edits
-    feat = json.loads(path.read_text(encoding="utf-8"))["features"][0]
+    feat = read_feature(path)
     cl = np.array(feat["geometry"]["coordinates"], dtype=float)
     n = len(cl)
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+    s = arc_length(cl)
     hw = np.array(feat["properties"].get("half_width_m", np.full(n, 3.0)), dtype=float)
     try:
         plan = place_timing(st, cl[:, :2], s)
@@ -1014,8 +1038,8 @@ def pacenote_guess(stage_id: str, lonlat: tuple[float, float]) -> dict:
     path = manifest.layer_path(st.area, "centreline")
     if path is None or not path.exists():
         return {}
-    cl = np.array(json.loads(path.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"], dtype=float)
-    s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+    cl = read_line(path).astype(float)
+    s = arc_length(cl)
     x, y = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True).transform(*lonlat)
     return guess_corner(cl[:, :2], s, (float(x), float(y)))
 
@@ -1438,14 +1462,14 @@ def fetch_view(stage_id: str, line: list[tuple[float, float]], answers: dict | N
     reach = st.area.data_dir.joinpath(*stage_mod.REACH_FILE)
     if not reach.is_file() or all(v == "missing" for v in rows.values()):
         return {**whole, "todo": list(rows), "steps": steps, "have": have, "none": none}
-    ref = np.array(json.loads(reach.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
+    ref = read_line(reach)[:, :2]
     fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
     ll = np.asarray(line, dtype=float)
     xy = np.column_stack(fwd.transform(ll[:, 0], ll[:, 1]))
 
     def dense(a: np.ndarray, step: float) -> np.ndarray:
-        s = np.r_[0, np.cumsum(np.hypot(*np.diff(a, axis=0).T))]
+        s = arc_length(a)
         t = np.union1d(s, np.arange(0, s[-1], step))
         return np.column_stack([np.interp(t, s, a[:, 0]), np.interp(t, s, a[:, 1])])
 
@@ -1496,7 +1520,7 @@ def road_edges_view(stage_id: str) -> dict:
     drawn = [{k: [[c[1], c[0]] for c in v] if k != "side" else v for k, v in e.items()} for e in read_edges(st.path)]
     if path is None or not path.exists():
         return {"stage_id": stage_id, "built": False, "drawn": drawn}
-    feat = json.loads(path.read_text(encoding="utf-8"))["features"][0]
+    feat = read_feature(path)
     props = feat["properties"]
     xy = np.array(feat["geometry"]["coordinates"], dtype=float)[:, :2]
     n = len(xy)

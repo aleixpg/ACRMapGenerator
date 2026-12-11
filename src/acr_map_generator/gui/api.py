@@ -95,7 +95,7 @@ class Api:
         self._session: Session | None = None
         self._initial = initial_file
         self._job = None  # the running or last BuildJob
-        self._install = None  # the running or last install.InstallJob (6 · Install)
+        self._install = None  # the running or last install.InstallJob (7 · Install)
         self._files = None  # FileServer for the 3D view, started when first needed
 
     def _opts(self, opts: dict | None) -> dict:
@@ -229,7 +229,7 @@ class Api:
         }
 
     def _install_settings(self) -> dict:
-        """The game's folder and the builder's work folder (6 · Install), as chosen and as found."""
+        """The game's folder and the builder's work folder (7 · Install), as chosen and as found."""
         from .. import install
         from ..core import paths
 
@@ -348,6 +348,8 @@ class Api:
             }
         if inside and self._job and self._job.running:
             return {"error": "A build is running: change the work folder once it is done"}
+        if inside and self._install and self._install.running:
+            return {"error": "An install is running: change the work folder once it is done"}
         open_project = stage_mod.project_dir(self._session.location["id"]) if self._session else None
         moved = relocate.transfer(inside, new, mode, log=print) if inside else relocate.Transfer()
         s = paths.load_settings()
@@ -554,10 +556,10 @@ class Api:
         return self._session.roadside_view(key)
 
     @_safe
-    def roadside_generate(self, key: str) -> dict:
-        """Place the stage's roadside (guardrails, parapets, ditches, walls, rockfaces) by the rules (the kinds turned
-        on), into its Terrain draft (the stage file on Save)."""
-        return self._session.roadside_generate(key)
+    def roadside_generate(self, key: str, kinds: list | None = None) -> dict:
+        """Place the stage's roadside (guardrails, parapets, ditches, walls, rockfaces) by the rules: the run kinds
+        given (Place by terrain), or the kinds turned on; into its Terrain draft (the stage file on Save)."""
+        return self._session.roadside_generate(key, kinds)
 
     @_safe
     def set_roadside_runs(self, key: str, runs: list | None) -> dict:
@@ -587,14 +589,17 @@ class Api:
     @_safe
     def set_native_ground(self, key: str, change: dict) -> dict:
         """Set some of the stage's [native_ground] keys (None: the default) into its Terrain draft (the stage file on
-        Save); Install (6) uses them."""
+        Save); Install (7) uses them."""
         from ..native_terrain_texturing import set_settings
 
         return set_settings(self._session.stage(key).stage_id, change)
 
     @_safe
     def delete_scenery_data(self, key: str) -> dict:
-        """Delete the point cloud downloaded for the stage (Session.delete_scenery_data); its scenery() after."""
+        """Delete the point cloud downloaded for the stage (Session.delete_scenery_data); its scenery() after. Not
+        while a build, a fetch or an install runs: the project's stages share it, and one may be reading it."""
+        if (self._job and self._job.running) or (self._install and self._install.running):
+            return {"error": "A build or an install is running: delete the point cloud once it is done"}
         return self._session.delete_scenery_data(key)
 
     @_safe
@@ -752,11 +757,6 @@ class Api:
     @_safe
     def stage_text(self, key: str, opts: dict | None = None) -> dict:
         return {"text": self._session.stage_text(key, **self._opts(opts))}
-
-    @_safe
-    def write(self, key: str, opts: dict | None = None) -> dict:
-        res = self._session.write(key, **self._opts(opts))
-        return {"path": str(Path(res.stage_path).resolve()), "created": res.created}
 
     # --- Build ---
 
@@ -958,7 +958,7 @@ class Api:
         if self._job:
             self._job.cancel()
 
-    # --- Install (6): the ACR mod, built by the builder and installed in the game (install.py) ---
+    # --- Install (7): the ACR mod, built by the builder and installed in the game (install.py) ---
 
     def _busy(self) -> None:
         if self._job and self._job.running:
@@ -1032,7 +1032,7 @@ class Api:
             st = s.stage(k)
             ir = install.ir_folder(st.stage_id)
             if ir is None:
-                raise RuntimeError(f"{st.label}: no Stage IR yet: build it first (5 · Build)")
+                raise RuntimeError(f"{st.label}: no Stage IR yet: build it first (6 · Build)")
             todo.append((st.stage_id, ir, install.acr_id(loc["id"], st.stage_id)))
         self._install = install.install_job(todo, install.spec_options(loc), log=s.log.append).start()
         return self._install.snapshot()
@@ -1321,6 +1321,8 @@ class Api:
         base = self._files.url(sc.pop("dir"))
         sc["collision"] = base + sc["collision"]
         sc["vista"] = base + sc["vista"] if sc["vista"] else None
+        if sc.get("roadside"):
+            sc["roadside"]["file"] = base + sc["roadside"]["file"]
         if sc["ground"]:
             sc["ground"]["url"] = self._files.file_url(sc["ground"].pop("path"))
         return sc

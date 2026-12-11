@@ -1008,7 +1008,7 @@ class Session:
     def _write_look(stage_id: str, look: dict) -> None:
         look = dict(look)
         road_look = look.pop("road_look", None)
-        if road_look is not None:  # [install], as 6 · Install writes it: into the stage file itself
+        if road_look is not None:  # [install], as 7 · Install writes it: into the stage file itself
             path = stage_file_for(stage_id)
             stage_mod.edit_stage_file(path, lambda text: stage_mod.set_look(text, {"road_look": road_look}))
         if look:
@@ -1033,17 +1033,20 @@ class Session:
 
         return roadside_view(self._roadside_stage(key))
 
-    def roadside_generate(self, key: str) -> dict:
-        """Place the roadside by the rules now (the kinds turned on) and write the runs into the stage file (the Terrain
-        draft): they replace the runs of those kinds; the other kinds' runs stay (placed by hand, or before). The view
-        after."""
+    def roadside_generate(self, key: str, kinds: list[str] | None = None) -> dict:
+        """Place the roadside by the rules now and write the runs into the stage file (the Terrain draft): the given
+        run kinds (Place by terrain), or without them the kinds turned on. They replace the runs of those kinds; the
+        other kinds' runs stay (placed by hand, or before), and the new ones keep clear of them. The view after."""
         from .export.roadside import generate_runs
 
         st = self._roadside_stage(key)
         rs = st.config.roadside
-        ticked = {kind for kind, toggle in ROADSIDE_KIND_TOGGLE.items() if getattr(rs, toggle)}
-        kept = [r.model_dump(exclude_none=True) for r in rs.runs or () if r.kind not in ticked]
-        runs = kept + generate_runs(st)
+        if kinds is None:
+            chosen = {kind for kind, toggle in ROADSIDE_KIND_TOGGLE.items() if getattr(rs, toggle)}
+        else:
+            chosen = set(kinds)
+        kept = [r.model_dump(exclude_none=True) for r in rs.runs or () if r.kind not in chosen]
+        runs = kept + generate_runs(st, kinds)
         self._edit_stage_file(st.name, lambda text: stage_mod.set_roadside_runs(text, runs))
         return self.roadside_view(key)
 
@@ -1061,7 +1064,7 @@ class Session:
     def scenery(self, key: str) -> dict:
         """A stage's [scenery] choices (stage_mod.read_scenery, every key; or as chosen before it had a stage file),
         whether its data can place trees and buildings (`support`: process.scenery.data_support), the app's choices of
-        max_distance_m (`distances`), cover_band_m (`cover_bands`), grass_density (`grass_densities`) and palette
+        max_distance_m (`distances`), far_trees_m's slider (`far_trees`: min, max, step), cover_band_m (`cover_bands`), grass_density (`grass_densities`) and palette
         (`palettes`; `auto_palette`: the one auto picks for the stage's country), the least clearance_m
         (`clearance_min`, the rule); `file`: it has one."""
         st = self.stage(key)
@@ -1074,6 +1077,7 @@ class Session:
             "config": config,
             "support": {k: v for k, v in support.items() if k != "country"},
             "distances": list(stage_mod.SCENERY_DISTANCES),
+            "far_trees": dict(zip(("min", "max", "step"), stage_mod.SCENERY_FAR_TREES)),
             "cover_bands": list(stage_mod.SCENERY_COVER_BANDS),
             "grass_densities": list(stage_mod.SCENERY_GRASS_DENSITIES),
             "palettes": list(stage_mod.SCENERY_PALETTES),

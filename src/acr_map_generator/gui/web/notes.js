@@ -350,6 +350,7 @@ window.addEventListener("pywebviewready", () => {
 });
 
 notes.draw = function () {
+  if (state.stage && terrain.sceneryFor !== state.stage) terrain.loadScenery(state.stage); // the legend's box: draws again once in
   notes.listCall = null; // the list is made again: its current call is marked again on the next move
   const v = notes.view;
   notes.layer.clearLayers();
@@ -479,6 +480,7 @@ notes.draw = function () {
     el("div", { className: "legend-sep" }),
     el("label", { className: "legend-toggle", title: "Show or hide the surfaces: where each starts, on the map and in the list, the road between the corners and the timeline's band in their colour (S)" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces (S)" })),
     edgesToggle("road edges drawn", EDGE_COLOURS[2]),
+    ...[terrain.sceneryLegend()].filter(Boolean), // the trees and buildings the last build placed (Terrain's)
     el("label", { className: "legend-toggle", title: "The calls in words, as the co-driver says them. Off: the pacenote notation (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, > tightens, < opens, @ places, / over); the wiki's Pacenotes page explains it" }, styleBox, el("span", { textContent: "spell out (for newcomers)" }))
   );
   $("legend").hidden = notes.drive;

@@ -69,6 +69,14 @@ max_decor_bytes = 400000000
 # StaticMeshComponent cannot place exactly, stay in the visuals mesh. false: copied into the visuals mesh. Only IR
 # stages have game meshes (acr_render, --visuals-textured without DR2 textures), so DR2 stages build as before.
 game_mesh_by_reference = true
+# fork extension (IR stages): the grass placed by reference (the generator's ground cover clumps) fades
+# out from the first distance (m) and is not drawn past the second, as the game's own small cover does (Hafren: small
+# rocks 75-100 m, dead leaves 80-100 m); the grass meshes have one LOD, so without it every clump in view is drawn at
+# full detail. For the meshes under cover_cull_paths; cover_cull_m = []: none (GameMeshInstances.Cull.cs). 100-150 m
+# as most of the game's grass types (Loutraki: 26 of 32 components; its pebbles 80-100 m). Not the game's grass flags:
+# with them the grass went from the stage in the game.
+cover_cull_m = [100, 150]
+cover_cull_paths = ["/Game/Foliage/GroundCover/"]
 tree_shape_classes = ["sSolidTreeLeafy", "sSolidPalmShortTree"]
 # v1.4: nothing non-solid is drawn (v1.3 drew ~8,800 bush/fern/flax/grass clumps as 9-17 m octahedra). The only
 # non-solid geometry left is the optional tree crowns (stage-build --visuals-vegetation crowns / build.ps1 -Vegetation).
@@ -173,10 +181,14 @@ steep_tile_m = 4
 ground_look_DitchConcrete = "concrete"
 ground_look_DitchConcreteHard = "concrete"
 ground_look_DitchGravel = "gravel"
+ground_look_DitchEarth = "earth"
 ground_concrete_texture = "/Game/Environments/MonteCarloShared/TileableMaterialsTextures/T_ConcreteWall01_B"   # 2048 DXT1 sRGB, not VT
 ground_concrete_tile_m = 2
 ground_gravel_texture = "/Game/Environments/WalesShared/TerrainTextures/T_GravelOnSoil_00_BC"   # 2048 DXT1 sRGB, not VT
 ground_gravel_tile_m = 2
+# an unlined ditch dug in the soil (DitchEarth, physics PM_SurfaceGrass): Greece's trampled soil, the native ground's dirt
+ground_earth_texture = "/Game/Environments/GreeceShared/TerrainTextures/T_TrampledSoil_BC"   # 2048 DXT1 sRGB, not VT
+ground_earth_tile_m = 3
 # fork extension: ACRMapGenerator's bare rock (code GroundRock, physics PM_SurfaceRock) in the steep texture, a tileable
 # Megascans rock surface (warm grey-tan). Also 2048 DXT1 sRGB, not VT, if a darker look is wanted: the lichened
 # /Game/Environments/RallyShared/TileableMaterialsTextures/T_LichenedRockVclkdculw_B (grey-brown)
@@ -311,6 +323,14 @@ mic_base_texture = "T_ConcreteWalkway_C"      # the template's Simple_BaseColor_
 mic_orm_texture = "T_ConcreteWalkway_L"       #   Simple_OcclRoughMet_Texture -> flat orm
 mic_normal_texture = "T_ConcreteWalkway_N"    #   Simple_Normal_Texture -> flat (BC5 128, 128)
 orm = [255, 217, 0]             # occlusion 1, roughness 0.85, metal 0 (ACR _L textures: R occlusion, G roughness, B metal)
+# fork extension (the native ground's relief, NativeGround.Relief.cs): MICs with the game's own ORM (_L) and normal (_N)
+# take this template, an M_Simple child with Simple_Metallic 0. The terrain textures' _L carry no metal in B (it is
+# 80-160 there), which the game's own ground and concrete MIs switch off the same way; mic_template has no
+# Simple_Metallic and would draw the ground half metal. Every other MIC keeps mic_template.
+relief_mic_template = "/Game/Environments/AlsaceS2Munster/TileableMaterials/MI_DampMoldyConcreteUgfldhalw"
+relief_mic_base_texture = "T_DampMoldyConcreteUgfldhalw_B"
+relief_mic_orm_texture = "T_DampMoldyConcreteUgfldhalw_L"
+relief_mic_normal_texture = "T_DampMoldyConcreteUgfldhalw_N"
 max_size = 2048                 # mips larger than this are dropped
 # DR2's terrain colour maps (nz_01_a_0x_d, section_b) are grey-centred tints over a 17-slice detail array blended per
 # vertex; M_Simple takes one texture, so the ground uses array slices as tiling textures

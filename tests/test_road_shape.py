@@ -3,7 +3,7 @@ imagery not taken for edges (no network)."""
 
 import numpy as np
 
-from acr_map_generator.core.curve import catmull_rom, drop_reversals, smooth_line
+from acr_map_generator.core.curve import catmull_rom, drop_reversals, left_normals, resample, smooth_line
 from acr_map_generator.process import centreline as c
 from acr_map_generator.process.road_image import shadows
 
@@ -100,3 +100,17 @@ def test_imagery_edges_can_be_turned_off(example_location):
     st = stage_mod.load_stage("x_t")
     assert st.config.route.edges_from_imagery is False
     assert step.params(st) != before
+
+
+def test_the_line_every_step_stops_at_its_end_and_takes_it_when_it_falls_on_a_step():
+    t, p = resample(np.array([[0, 0], [10, 0], [10, 2.3]]), 0.5)  # 12.3 m
+    assert t[-1] == 12.0 and np.allclose(p[-1], [10, 2.0])
+    t, p = resample(np.array([[0, 0], [10, 0], [10, 2.5]]), 0.5)  # 12.5 m: the end is a step
+    assert t[-1] == 12.5 and np.allclose(p[-1], [10, 2.5])
+    assert np.all(np.diff(t) > 0) and len(t) == len(p) == 26
+
+
+def test_left_is_left_of_travel_in_both_frames():
+    east = np.array([[0, 0], [1, 0], [2, 0]], dtype=float)
+    assert np.allclose(left_normals(east), [[0, 1]] * 3)  # y north: left of going east is north, +y
+    assert np.allclose(left_normals(east, y_south=True), [[0, -1]] * 3)  # y south: north is -y

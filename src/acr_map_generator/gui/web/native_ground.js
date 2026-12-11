@@ -1,7 +1,7 @@
 // Terrain: Ground look ([native_ground] in the stage file; native_terrain_texturing.py). The ground drawn in the game's
 // own tiling textures instead of the aerial imagery: grass by default, dirt on banks, rock on the steepest faces, gravel
 // on the verge, each a choice of the game's textures; their size, the slopes, how big the patches mixing a class's
-// textures are and the seed that places them. Each change goes into the stage file at once; Install (6) uses it (the
+// textures are and the seed that places them. Each change goes into the stage file at once; Install (7) uses it (the
 // stage needs no new build). terrain.render calls nativeGround.render. Uses app.js's globals (api, el, $, state, ...).
 "use strict";
 
@@ -44,7 +44,7 @@ nativeGround.set = async function (change) {
     const d = await api("set_native_ground", o.label, change);
     terrain.markUnsaved(o);
     if (nativeGround.label === o.label) nativeGround.data = d;
-    setStatus(`${shown(o)}: ground look · Save (Ctrl+S) keeps it; Install (6) uses it (no new build needed)`);
+    setStatus(`${shown(o)}: ground look · Save (Ctrl+S) keeps it; Install (7) uses it (no new build needed)`);
   } catch (e) {
     reportError(e.message);
   }
@@ -95,9 +95,11 @@ nativeGround.draw = function () {
     size.value = c.tile_scale;
     size.onchange = () => nativeGround.set({ tile_scale: Number(size.value) });
     rows.push(el("label", { className: "field" }, "Texture size", size));
-    rows.push(ngRange("dirt_slope_deg", "Dirt from", "Ground at least this steep (degrees from level) is drawn as dirt", 15, 75, 1, c.dirt_slope_deg, "°"));
-    rows.push(ngRange("rock_slope_deg", "Rock from", "Ground at least this steep is drawn as rock (steeper than Dirt from)", 20, 89, 1, c.rock_slope_deg, "°"));
-    rows.push(ngRange("patch_m", "Patch size", "A class's textures (e.g. two grasses) are mixed in patches about this wide", 5, 100, 5, c.patch_m, " m"));
+    // rock must be steeper than dirt (the stage file refuses it otherwise): each stops a degree short of the other
+    const [dLo, dHi] = d.ranges.dirt_slope_deg, [rLo, rHi] = d.ranges.rock_slope_deg;
+    rows.push(ngRange("dirt_slope_deg", "Dirt from", "Ground at least this steep (degrees from level) is drawn as dirt", dLo, Math.min(dHi, c.rock_slope_deg - 1), 1, c.dirt_slope_deg, "°"));
+    rows.push(ngRange("rock_slope_deg", "Rock from", "Ground at least this steep is drawn as rock (steeper than Dirt from)", Math.max(rLo, c.dirt_slope_deg + 1), rHi, 1, c.rock_slope_deg, "°"));
+    rows.push(ngRange("patch_m", "Patch size", "A class's textures (e.g. two grasses) are mixed in patches about this wide", ...d.ranges.patch_m, 5, c.patch_m, " m"));
     const seed = el("input", { type: "number", min: 0, max: 999999, step: 1, value: c.seed, title: "Which texture goes where: another number, other patches" });
     seed.onchange = () => seed.checkValidity() && nativeGround.set({ seed: Number(seed.value) });
     const shuffle = el("button", { type: "button", textContent: "Shuffle", title: "Another seed: the patches elsewhere" });
@@ -106,7 +108,7 @@ nativeGround.draw = function () {
     const defaults = el("button", { type: "button", textContent: "Defaults", title: "Every ground look setting back to its default (still on)" });
     defaults.onclick = () => nativeGround.set(Object.fromEntries(Object.keys(d.defaults).filter((k) => k !== "enabled").map((k) => [k, null])));
     rows.push(el("div", { className: "row tight" }, defaults));
-    rows.push(el("p", { className: "muted small", textContent: "Install (6) uses it: install the stage again to see it in the game." }));
+    rows.push(el("p", { className: "muted small", textContent: "Install (7) uses it: install the stage again to see it in the game." }));
   }
   box.replaceChildren(...rows);
 };

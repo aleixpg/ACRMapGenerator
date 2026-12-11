@@ -1,6 +1,6 @@
 """The ground's look in the game: the game's own tiling textures instead of the aerial imagery.
 
-A stage file's [native_ground] (the app's 4 · Terrain, Ground look): off by default. On, 6 · Install builds the stage
+A stage file's [native_ground] (the app's 2 · Terrain, Ground look): off by default. On, 7 · Install builds the stage
 with the builder's native ground (builder/config/native-ground.toml, tools/acr-ref/NativeGround.cs; gen-ir-spec.ps1
 -NativeGround): each terrain triangle drawn with one of the game's own ground textures by its surface code (the verge),
 its slope (dirt on banks, rock on the steepest faces) or the default (grass), several textures of a class mixed in
@@ -120,8 +120,8 @@ def block(cfg: dict) -> str:
         return ("true" if v else "false") if isinstance(v, bool) else json.dumps(v) if isinstance(v, str) else repr(v)
 
     head = (
-        "[native_ground]  # the ground in the game's own textures, not the aerial imagery: 4 · Terrain's Ground look;"
-        " Install (6) uses it (docs/stage-format.md)\n"
+        "[native_ground]  # the ground in the game's own textures, not the aerial imagery: 2 · Terrain's Ground look;"
+        " Install (7) uses it (docs/stage-format.md)\n"
     )
     return head + "".join(f"{k} = {lit(v)}\n" for k, v in keys.items()) + "\n"
 
@@ -146,10 +146,19 @@ def set_text(text: str, change: dict) -> str:
     return replace_blocks(text, {"native_ground": block(cfg)})
 
 
+SLIDERS = ("dirt_slope_deg", "rock_slope_deg", "patch_m")  # the app's sliders: their range is the model's
+
+
+def _bounds(key: str) -> list[float]:
+    """[least, most] a [native_ground] key takes (its Field's ge/le)."""
+    meta = NativeGroundConfig.model_fields[key].metadata
+    return [next(m.ge for m in meta if hasattr(m, "ge")), next(m.le for m in meta if hasattr(m, "le"))]
+
+
 def settings(stage_id: str) -> dict:
     """The Terrain step's Ground look: the stage's [native_ground] (`config`, every key), the choices per class
-    (`choices`: {class: {choice: text}}), the texture sizes (`tile_scales`); `file`: it has a stage file (without one
-    nothing can be set yet)."""
+    (`choices`: {class: {choice: text}}), the texture sizes (`tile_scales`), the sliders' ranges (`ranges`: {key:
+    [least, most]}, the stage file's own); `file`: it has a stage file (without one nothing can be set yet)."""
     from .core.stage import stage_exists, terrain_text
 
     has = stage_exists(stage_id)
@@ -159,6 +168,7 @@ def settings(stage_id: str) -> dict:
         "defaults": dict(DEFAULTS),
         "choices": {c: {k: text for k, (_, text) in by.items()} for c, by in CHOICES.items()},
         "tile_scales": list(TILE_SCALES),
+        "ranges": {k: _bounds(k) for k in SLIDERS},
         "file": has,
     }
 
@@ -232,7 +242,7 @@ def spec_entry(value: str | None) -> dict | None:
 
 
 def spec_matches(spec: dict, value: str | None) -> bool:
-    """Whether a built spec's NativeGround is the one a stage's -NativeGround value makes (6 · Install: the ground's
+    """Whether a built spec's NativeGround is the one a stage's -NativeGround value makes (7 · Install: the ground's
     look changed since the stage was installed)."""
     have = spec.get("NativeGround") or None
     if have is not None and not have.get("Enabled"):

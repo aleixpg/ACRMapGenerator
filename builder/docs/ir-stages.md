@@ -108,7 +108,27 @@ Fork extension: a spec with `NativeGround` (`gen-ir-spec.ps1 -NativeGround on`, 
 `tools/acr-ref/NativeGround.cs`): each terrain triangle a class by its surface code (the verge), its slope (dirt, rock)
 or the default (grass), each class's textures mixed in seeded patches, box-projected UVs every `tile_<class>_m` metres
 (none stretched on banks; `stage-check` checks it); no aerial imagery is used. Only the look changes: heights,
-triangles and surface codes stay the IR's. Then the usual overlay, relocate, menu images and registry. `-Verify` re-reads everything with CUE4Parse (`work\acr\additive\check\verify.txt`).
+triangles and surface codes stay the IR's.
+
+**Relief** (fork extension, `relief = true` in `config/native-ground.toml`, on by default;
+`tools/acr-ref/NativeGround.Relief.cs`). Each of those game textures has two siblings: `_L` (occlusion, roughness,
+metal) and `_N` (normal map). The game's own ground materials take all three, so the native ground does too, and
+grass, stones and rock catch the light instead of looking painted flat.
+
+A new material can't be authored here: each one is a copy of a game material (a MIC, MaterialInstanceConstant) with
+its textures swapped. That copied material is the **relief template**: `[dr2_textures] relief_mic_template` in
+`config/visuals.toml`, Alsace's `MI_DampMoldyConcreteUgfldhalw`. It was chosen because its parent sets
+`Simple_Metallic` to 0. The terrain textures' `_L` hold 80-160 in the metal channel, and `mic_template` (Sisteron's
+concrete, used for every other copied material) has no such switch, so with it the ground would look half metal.
+The game's own ground materials switch the metal off the same way.
+
+The template must be in the stage's legacy folder before stage-build. `mods\stage\build.ps1 -ExtractOnly` and the
+launcher extract it with the other host files. A work folder made before the relief lacks it, so
+`scripts\native-ground-lib.ps1` `Confirm-ReliefTemplate` extracts it once at install, reading the path from
+`visuals.toml`. `mods\stage\build.ps1` and `tools/launcher/Pipeline.cs` still hold their own copy of the path
+(upstream files): change all three if the template changes.
+
+Then the usual overlay, relocate, menu images and registry. `-Verify` re-reads everything with CUE4Parse (`work\acr\additive\check\verify.txt`).
 
 Output: `work\acr\additive\dist\<prefix>_s_<id>_P.*` per stage and `<prefix>_registry_P.*`.
 `-Prefix` overrides `$env:ACRXS_PREFIX` (default `zz_acrxs`).

@@ -42,6 +42,8 @@ from pyproj import Transformer
 from ..native_terrain_texturing import NativeGroundConfig
 from . import paths
 from .area import Area
+from .curve import arc_length
+from .files import read_line
 from .surfaces import (  # noqa: F401  ROAD_AUTO: re-exported (the app reads it from here)
     CATEGORIES,
     LOOK_SURFACES,
@@ -339,21 +341,22 @@ class StageIrConfig(_Strict):
         return v.id or (self.id if v.name == "full" else f"{self.id}_{v.name}")
 
 
-ROADSIDE_KINDS = ("ditch", "guardrail", "parapet", "wall", "rockface")
+ROADSIDE_KINDS = ("ditch", "guardrail", "parapet", "wall", "rockface", "wire_fence", "wooden_fence", "crowd_barrier")
 
 
 class RoadsideRun(_Strict):
     """One placed stretch of a roadside kind on one side of the road (left / right of the line's direction), from one
     point of the line to another (lon, lat; projected onto the centre line at build)."""
 
-    kind: Literal["ditch", "guardrail", "parapet", "wall", "rockface"]
+    # wire_fence, wooden_fence, crowd_barrier: the game's pieces in a line, placed by hand only (export/roadside.py LINE_PROPS)
+    kind: Literal["ditch", "guardrail", "parapet", "wall", "rockface", "wire_fence", "wooden_fence", "crowd_barrier"]
     side: Literal["left", "right"]
     start: tuple[float, float]
     end: tuple[float, float]
     # ditches only (set in the app's Terrain step): m below the road edge (None: sized by the terrain there, about
     # [roadside] ditch_depth_m) and lining (None: [roadside] ditch_finish)
     depth_m: float | None = Field(default=None, ge=0.05, le=1.0)
-    finish: Literal["concrete", "gravel"] | None = None
+    finish: Literal["concrete", "gravel", "earth"] | None = None
 
 
 class RoadsideConfig(_Strict):
@@ -372,7 +375,7 @@ class RoadsideConfig(_Strict):
     rockfaces: bool = True  # the game's boulders instead of a wall where the steep cut is bare rock
     # below the road edge, about: bigger where the cut beside the road is higher or the road steeper, wandering a little
     ditch_depth_m: float = Field(default=0.12, ge=0.05, le=1.0)
-    ditch_finish: Literal["concrete", "gravel"] = "concrete"  # the ditches' lining (a run can choose its own)
+    ditch_finish: Literal["concrete", "gravel", "earth"] = "concrete"  # the ditches' lining (a run can choose its own)
     # a concrete-lined ditch drives hard and smooth, as concrete (PM_SurfaceTarmacSmooth); off: as the verge (gravel)
     ditch_concrete_hard: bool = True
     guardrail_drop_m: float = Field(default=2.0, gt=0)  # how far the ground must fall within 6 m of the edge
@@ -413,6 +416,9 @@ class RoadLinesConfig(_Strict):
 # The app's choices for [scenery] max_distance_m: metres from the road's edge out to which trees and buildings are
 # placed (the nearer, the fewer objects for the game to draw)
 SCENERY_DISTANCES: tuple[int, ...] = (15, 30, 60, 100, 150, 250)
+# The app's slider for [scenery] far_trees_m (min, max, step; m): the farther, the more point cloud the scenery step
+# reads (out to about 255 m at 240: several times the work of the near trees alone)
+SCENERY_FAR_TREES: tuple[int, int, int] = (100, 240, 10)
 SCENERY_CLEARANCE_M = 0.30  # the least room between the road's edge and any tree or building (the rule)
 SCENERY_PALETTES: tuple[str, ...] = ("auto", "mediterranean", "temperate", "boreal")
 # the app's choices for [scenery] cover_band_m (m beyond the road's edge the grass reaches; the verge's 4 m always)
@@ -431,6 +437,11 @@ class SceneryConfig(_Strict):
     buildings: bool = True
     # m beyond the road's edge out to which objects are placed: fewer objects, less for the game to draw
     max_distance_m: float = Field(default=60.0, ge=5.0, le=250.0)
+    # m beyond the road's edge out to which trees are placed past max_distance_m (the horizon; the game's own meshes
+    # by reference, without a collider, after the near ones under the cap); 0: none. 240 at most: within the Stage
+    # IR's terrain corridor (250 m from the centre line), so they stand on the ground the game draws. 100 by default:
+    # the scenery step reads the point cloud this far, so farther costs build time (SCENERY_FAR_TREES)
+    far_trees_m: float = Field(default=100.0, ge=0.0, le=240.0)
     # m: no tree (its crown) or building (its walls) nearer the road's edge than this; never under 0.30 m
     clearance_m: float = Field(default=SCENERY_CLEARANCE_M, ge=SCENERY_CLEARANCE_M, le=5.0)
     # the game's trees, grasses and houses to draw them with (export/scenery.PALETTES, HOUSE_STYLES, GRASS_MIX); auto:
@@ -441,6 +452,12 @@ class SceneryConfig(_Strict):
     cover_band_m: float = Field(default=12.0, ge=2.0, le=50.0)  # m beyond the road's edge the grass and stones reach
     # how many grass clumps where grass was found: sparse (about 1 per 5 m²), normal (1 per 2.2 m²), dense (1 per m²)
     grass_density: Literal["sparse", "normal", "dense"] = "normal"
+
+    @property
+    def far_m(self) -> float:
+        """m from the road's edge the scenery step reads the far trees out to: far_trees_m, or 0 (none) without trees
+        or within max_distance_m."""
+        return self.far_trees_m if self.trees and self.far_trees_m > self.max_distance_m else 0.0
 
 
 class ExportConfig(_Strict):
@@ -481,10 +498,10 @@ def road_looks_of(value) -> dict[str, str]:
 
 
 class InstallConfig(_Strict):
-    """[install]: how the builder makes the stage's mod (the app's 6 · Install)."""
+    """[install]: how the builder makes the stage's mod (the app's 7 · Install)."""
 
     # the road's look in the game per surface kind, { Tarmac = "alsace_dark", Gravel = "wales" } (ROAD_LOOKS; a kind
-    # left out: the builder's own); the same values in 2 · Terrain and 6 · Install. The build draws each stretch of the
+    # left out: the builder's own); the same values in 2 · Terrain and 7 · Install. The build draws each stretch of the
     # road with its surface kind's look (install.road_style, road_styles).
     road_look: dict[Category, RoadLook] = {}
 
@@ -512,7 +529,7 @@ class StageConfig(_Strict):
     road_lines: RoadLinesConfig = RoadLinesConfig()  # painted lines on the tarmac (on by default)
     scenery: SceneryConfig = SceneryConfig()  # trees and buildings from the LiDAR (off by default)
     export: ExportConfig = ExportConfig()
-    install: InstallConfig = InstallConfig()  # how 6 · Install builds the mod (the road's look)
+    install: InstallConfig = InstallConfig()  # how 7 · Install builds the mod (the road's look)
     # the ground in the game's own textures, not the aerial imagery (off by default; native_terrain_texturing.py)
     native_ground: NativeGroundConfig | None = None
 
@@ -935,6 +952,7 @@ ROADSIDE_KIND_TOGGLE = {
 ADVANCED_MODELS = {"roadside": RoadsideConfig, "road_lines": RoadLinesConfig}
 ADVANCED = {
     "roadside": (
+        "ditch_finish",
         "ditch_concrete_hard",
         "guardrail_bend_radius_m",
         "guardrail_bend_drop_m",
@@ -1171,8 +1189,8 @@ def install_block(inst: dict) -> str:
     if not inst:
         return ""
     head = (
-        "# How 6 · Install builds the mod: the road's look in the game per surface kind, one of the game's own stages'\n"
-        "# (2 · Terrain's and 6 · Install's Road look; docs/stage-format.md)\n"
+        "# How 7 · Install builds the mod: the road's look in the game per surface kind, one of the game's own stages'\n"
+        "# (2 · Terrain's and 7 · Install's Road look; docs/stage-format.md)\n"
     )
 
     def lit(v) -> str:
@@ -1552,13 +1570,12 @@ REACH_FILE = ("reach", "reach.geojson")  # in the build folder: that line (the r
 def fetch_line(build: Path, xy: list[tuple[float, float]]) -> list[tuple[float, float]]:
     """The line to fetch around (working CRS): the one fetched around before (build/reach/reach.geojson) while the
     line `xy` stays within REACH_M of it, else `xy`."""
-    import json
 
     import numpy as np
 
     f = build.joinpath(*REACH_FILE)
     try:
-        old = np.array(json.loads(f.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"])[:, :2]
+        old = read_line(f)[:, :2]
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         return list(xy)
     if len(old) < 2 or _off(np.asarray(xy, dtype=float), old) > REACH_M:
@@ -1573,7 +1590,7 @@ def _off(line, ref) -> float:
     from scipy.spatial import cKDTree
 
     def dense(a, step):
-        s = np.r_[0, np.cumsum(np.hypot(*np.diff(a, axis=0).T))]
+        s = arc_length(a)
         t = np.union1d(s, np.arange(0, s[-1], step))
         return np.column_stack([np.interp(t, s, a[:, 0]), np.interp(t, s, a[:, 1])])
 

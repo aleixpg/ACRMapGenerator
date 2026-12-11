@@ -17,6 +17,135 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Britain and Ireland), Sweden up north. The choice is kept in the project file (`[location] weather`); Install
   shows each stage's in a Weather column, its figures on hover, and marks installed stages out of date when it
   changes. The builder copies the region's weather from one of its vanilla stages (`builder/` `Weather.cs`).
+- **Ground look: relief.** Each of the game's ground textures now comes with its own normal map and roughness, as on
+  the game's own stages, so grass, stones and rock catch the light instead of looking painted flat.
+- **The grass fades out 100-150 m from the camera**, as the game's own small ground cover does (the builder's
+  `[objects] cover_cull_m`), so only the clumps near the car are drawn. Trees, grass and objects on the service
+  park's pad are left out, and those where the pad blends into the land follow the levelled ground.
+- **Denser grass along the road.** When the builder places the game's meshes by reference, up to 200,000 grass
+  clumps (was 30,000): a long stage now keeps every clump its grass density gives (Perafort SS4: 137,000 instead of
+  the nearest 30,000). They fade out as above, so only the clumps near the car are drawn.
+- **Grass on the open ground under the trees.** Short grass is mostly classed as bare ground in the LiDAR, so open
+  ground was grass only in the 4 m beside the road. Where the land cover map says forest, orchard, olive grove,
+  vineyard, scrub, grassland or a green zone, open ground is now grass out to the whole ground cover band (`cover_band_m`),
+  under the trees' crowns too (the forest floor, which the LiDAR does not see); fields, towns and roads keep the 4 m
+  verge, side roads stay clear (Perafort SS1: 31,600 clumps instead of 5,000; in its pine wood 0.4 a square metre
+  instead of 0.02).
+  For now only with the Catalan land cover (ICGC); elsewhere as before.
+- **Low plants among the grass.** On open ground, low herbs, flowers, sorrel, short dry grass and creeping broom
+  now grow beside the grass clumps; under the trees, dead leaves, plant debris and twigs. All are the game's own
+  plants, under half a metre, picked to suit the stage's palette. `grass_density` sets how many (a quarter of the
+  grass samples at normal). The flat ones lie on the ground's slope. They fade out at the same distance as the grass
+  (Perafort SS1: 17,600 low plants beside its 31,600 clumps).
+- **No trees against houses.** A tree whose crown (its mesh's plan box, as placed) comes within 1 m of a building is
+  left out, as it went through the game's house drawn there.
+- **Trees out to the horizon** (`[scenery] far_trees_m`, 100 m by default, 100-240 m on Terrain's **Far trees out
+  to** slider, 0: none). Past `max_distance_m`, the LiDAR's trees are found on a coarser grid (1 m) out to there and
+  placed as the game's own trees, without a trunk collider. Before, the trees stopped at 60 m and the land beyond
+  looked bare. They stay within the ground the game draws in detail (250 m from the centre line) and only go in when
+  the builder places meshes by reference. Perafort SS1 at 240 m: 5,200 more trees, about 100 per 100 m of road at
+  100-200 m out (Loutraki 87, Bollène 65). The first build downloads the LiDAR files that reach that far; the scenery
+  step reads the point cloud as far, so 240 m takes several times as long as the near trees alone.
+- **The grass laid out as the game's own stages lay theirs out** (measured on five of them):
+  - **Sizes.** Each plant has the game's size range, so much of the grass is now 2–6 times bigger and covers far
+    more ground.
+  - **Edge band.** A denser band of short, flattened grass and litter runs along the first 2.5 m beside the asphalt,
+    with twice the samples of the ground beyond.
+  - **Zones.** Clumps and debris grow near the road and the taller grasses beyond.
+  - **Far grass.** Past the cover band, one big, sparse grass goes out to `max_distance_m`.
+  - **Too close to the road.** A plant there is made smaller to fit rather than left out.
+  - **No black grass.** Four of the game's grasses (`GrassClump_01`, `FieldGrass_01`, `WildGrass01`, `Ribwort_01`)
+    take their colour from the ground of the game's own stage, which ours do not have, so they showed near black.
+    They are no longer used; others of the same height take their place.
+  - **Ditches and side roads.** Ground cover keeps out of the ditches and off the asphalt of side roads, junction
+    corners and widenings.
+  - **Perafort SS1:** almost 1 plant a m² from 1 m to 2.5 m beside the asphalt (half that before), and grass out to
+    60 m instead of 25.
+
+### Changed
+
+- Exporting a stage with ground cover is faster: the grass, bushes and stones are placed and set on the ground all at
+  once instead of one by one (Perafort SS4: 195 s before, 121 s now with four and a half times the grass). Which mesh,
+  turn and size each clump gets is drawn anew, so a rebuilt stage's grass is not where it was. The trees are cleared
+  of the road and set on the ground all at once as well, and the scenery step sorts the point cloud into tiles and
+  writes its samples without a Python loop per point (Perafort SS1: the scenery step 55 s to 42 s, the export's trees
+  and ground cover 6.3 s to 2.9 s, the same trees and grass).
+- The road look menu (Terrain) says what each asphalt looks like, not only its name. Lightest to darkest: Alsace,
+  Greece (Elatia: weathered, with patches of soil and gravel), Monte Carlo, Alsace dark. Auto names the one it uses
+  (Monte Carlo for tarmac).
+- **A ditch beside a low bank no longer climbs it.** The terrain model draws a field's edge or a gentle bank
+  spilling towards the road, so a ditch's outer side rose up it (on La Fauge SS2, 4.6 km of its 10.8 km of ditches).
+  Where the ground 1.5 m beyond the edge is up to 1 m above the road, the ditch's outer lip there is now held 10 cm
+  above the road and the ground behind graded 1:1.5 up to the terrain, within 4 m; the hold fades out by 1.5 m, so a
+  cut into a hill keeps its ditch as before. In front of a wall or rockface the lip is held at any height (the wall or
+  boulders reach down to it). The trees, grass, fences and barriers beside it stand on that ground, as the mesh draws
+  it (`HeldGround` in export/terrain_mesh.py). SS2: verge and terrain triangles steeper than 45° 12,487 → 7,571. The
+  stage needs building again.
+- Internal: the distance along a line and the reading of a layer's line are one function each
+  (`core.curve.arc_length`, `core.files.read_line`/`read_feature`) instead of copies in 20 modules. The output is
+  the same to the bit; after updating, each stage builds its steps again once, as the code they run changed.
+- Internal: the line every so many metres and its left normals are one function each (`core.curve.resample`,
+  `left_normals`) instead of copies in the terrain mesh, the held ground, the scenery, the roadside, the point
+  cloud, the side roads and the centre line. One rule for the line's end: the last whole step, never past it. The
+  scenery's distance to the road's edge took a point past the end before, with no direction, so things beyond the
+  finish were measured from there: on La Fauge SS2 44 trees there are now 0.3 m less far along and up to 0.25 m
+  farther from the edge, and 2 grass clumps 62 m past the end are left out. Nothing else changed (the terrain mesh
+  to the bit).
+- Internal: the Stage IR's objects (rotations, templates, colliders, the game's meshes, boxes) are built in one module,
+  `export/ir_objects.py`, which the roadside and the scenery share; the scenery no longer reaches into the roadside's
+  private functions. The Stage IR is the same to the bit.
+- Internal: what the export asks of the ground is written down (`core.raster.Ground`: `sample`, `bounds`, `res`).
+  The held ground and the layered terrain no longer hand on every other attribute of the raster under them
+  (`__getattr__`), and the terrain mesh takes its extent from `bounds`. The Stage IR is the same to the bit.
+- Internal: the Stage IR export (`export_stage_ir`, 510 lines) is cut into its steps: the road, the section, the
+  gates and timing, the roadside and the held ground, the terrain mesh, the collision, the vista, the objects; what
+  is left assembles `stage.json` (210 lines). `render/objects.glb` is written once, not once for the roadside and
+  again with the scenery. The Stage IR is the same to the bit.
+- Internal: the scenery step (`build_scenery`, 270 lines) and the centre line step (`extract_centreline`, 150) are
+  cut into their steps the same way (the data check, the land cover, the near and far tiles, what is within reach;
+  the LiDAR suggestion, the edges, the height profile). Their files are the same to the bit.
+- Internal: the game's meshes the scenery and the roadside place (houses, stones, boulders, trees, ground cover) are
+  named fields (`game_assets.GameMesh`, `TreeMesh`, `CoverMesh`) instead of tuples read by position. The Stage IR is
+  the same to the bit.
+
+### Fixed
+
+- Placing the drawn side roads no longer fails when two of them not yet placed have the same name (Perafort
+  SS7), and is faster: Perafort SS7, 119 lines, 393 ms to 30 ms, with the same result.
+- Moving the far trees' slider out now makes the build read the point cloud that far again. Before, it kept the
+  trees it had found out to the earlier distance, so the stage got no new far trees.
+- Ground look's sliders (Dirt from, Rock from, Patch size) now reach as far as the stage file allows (10-89°,
+  5-200 m). A value set by hand past the old ends (75°, 100 m) is no longer clipped and written back when touched.
+- Deleting a project's point cloud (Settings) or moving the work folder now waits until a build or an install is
+  done. Closing the window during an install now asks first, as during a build. The close prompt lists only the
+  open project's unsaved pacenotes.
+- Changing the road's look now builds the Stage IR again, which kept the earlier look until something else changed.
+  And editing the code a step runs now builds that step again in more cases: several steps missed modules they use
+  (the road's surfaces and look, the timing, the trees over the road, the side roads' paved rule, the centre line's
+  edges, the façades, the menu pictures). A test now checks every step's list. After updating, each stage builds
+  its steps again once.
+
+## [0.7.1] - 2026-12-11
+
+### Added
+
+- **A Props step** (3, #122): what stands along the road, the guardrails and parapets, with their rows, map tools and
+  advanced settings; Terrain keeps the ground (surfaces, painted lines, ground look, ditches, walls, rockfaces, trees
+  and buildings). Both edit the same stage on the same map, each step's kinds drawn faintly in the other. The steps
+  after it move on one: Pacenotes 4, Menu 5, Build 6, Install 7 (Ctrl+1 to Ctrl+7).
+- **Fences and crowd barriers** (#125): placed by hand in Props (Road lines: wire and wooden fences; Rally lines:
+  the crowd barrier, the first rally-day kind, under its own heading in the panel), built as the game's own pieces end
+  to end on the ground beyond the verge: the Alsace wire fence (hexagonal netting on posts, 1.7 m), Livigno's wooden
+  fence (two log rails, 1.2 m) and the service park's crowd barrier (1.1 m). No rule places them (no Place by
+  terrain). Stage file: `kind = "wire_fence"` / `"wooden_fence"` / `"crowd_barrier"` runs.
+- **Earth ditches**: a ditch can be dug in the soil, unlined (`finish = "earth"`), drawn in the game as bare soil and
+  driving as the ground beside it (grass), where a concrete lining looks out of place in the country. The stage's
+  lining (`[roadside] ditch_finish`) is set in Terrain's Advanced settings (Ditches: Lining); a ditch clicked on the
+  map can have its own.
+- **3D: what stands beside the road** (#125): guardrails, parapets, retaining walls, rockfaces, fences and crowd
+  barriers where the Stage IR places them, as its preview shapes: the fences and barriers in simple round bars (a
+  post and wire netting, two rough logs, a tube frame with rounded corners on splayed feet), each in its colour; the
+  game draws its own meshes. A box beside the view (roadside) shows or hides them.
 - **3D: trees and buildings** as simple shapes at their measured size: a conifer a cone, a broadleaf a round crown,
   each on a trunk; a building a box as the Stage IR places it (cut back from the road where it came too close, a
   game house at its own size). Only those the Stage IR places, so the view shows what the game gets; a box beside
@@ -35,11 +164,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   look: heights and surfaces stay, the stage needs installing again, not building (Install says it is out of date).
   The builder's native ground (`builder/config/native-ground.toml`), `native_terrain_texturing.py`.
 
+### Changed
+
+- **Terrain's Roadside: what is on the map is what is built** (#122). A row per kind (ditches, walls, rockfaces,
+  guardrails, parapets) with its icon (its picture on the mouse over) and how many are on the map and how long:
+  **Place by terrain** places that kind by the rules, keeping clear of the other kinds on the map (a ditch leaves a
+  guardrail's shoulder alone, a parapet a guardrail's place, a rockface a wall's); **Clear** the kind off; **Place
+  all by terrain**. The kind tick boxes and *Use the rules* are gone, and so is the build placing ticked kinds that
+  were not on the map. A stage file with kinds turned on and none placed (by hand, or before) still builds by the
+  rules; the app says so and offers to place them. One by hand: the map's Roadside tools, as before.
+- **Props' map tools by set** (#125): one button per set instead of one per kind, the guardrails and parapets now in
+  **Road lines**. The button places the kind used last (its icon shows which); its ▾ opens the set's picker, the kinds
+  with their pictures on the mouse over (a search and the recent ones once a set has many). Road objects and Rally
+  day follow as their kinds come. A kind picked stays picked, in Terrain too: each two clicks add one more, Esc ends.
+- **The pictures on the mouse over to scale**: every kind drawn at 1 m = 20 px with a person 1.75 m tall on the road
+  beside it, so a 1.7 m fence and a 1.1 m barrier look their size.
+- **A ditch's depth and lining in a popup**: a ditch clicked on the map (or in the Placed list) opens them there, in
+  the panel's colours, not under the panel's rows.
+- **Trees and buildings on the map from the legend**: the box that shows the last build's trees and buildings is in
+  the map's legend (beside the side roads) in Terrain, Props and Pacenotes, kept between sessions, no longer at the
+  foot of Terrain's panel.
+
 ### Fixed
 
+- The elevation graph (G) after the 3D view in Route, Terrain and Props: the 3D view hid it and the map did not show
+  it again until another step was opened, so G and its button did nothing. Also the map's keys: a box or list
+  clicked in the 3D view kept the focus, hidden, and every key went to it.
 - 3D: a flat grey triangle over a crest ahead, now and then while driving: the distant terrain (16 m, under the
   corridor too) showing where it passed above the corridor's terrain. Its triangles over the corridor are left out,
-  as the builder does in the game.
+  as the builder does in the game; along the corridor's edge they stay, so the sky does not show through there.
 - A building longer than 40 m (a factory shed, a warehouse) is placed as equal boxes side by side: one box of 141 m
   failed the builder's check of the largest object (80 m in plan), and the install with it.
 - Road UVs stretched at junction mouths and in tight bends (past 1.5x) are laid world-planar at the same scale, as

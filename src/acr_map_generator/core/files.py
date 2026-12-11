@@ -1,9 +1,22 @@
-"""Writing files safely while other threads or processes (the app) may be reading them."""
+"""Writing files safely while other threads or processes (the app) may be reading them, and reading a layer's line."""
 
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
+
+import numpy as np
+
+
+def read_feature(path: Path) -> dict:
+    """The first feature of a GeoJSON file (a layer that holds one line: the route, the centreline)."""
+    return json.loads(Path(path).read_text(encoding="utf-8"))["features"][0]
+
+
+def read_line(path: Path) -> np.ndarray:
+    """The vertices of the first feature of a GeoJSON file, as written (x, y and z when it has one)."""
+    return np.array(read_feature(path)["geometry"]["coordinates"])
 
 
 def write_atomic(path: Path, text: str) -> None:

@@ -17,7 +17,7 @@ namespace AcrRef;
 /// along most), one texture repeat every tile_<class>_m x tile_scale metres: no stretching on banks and cuttings.
 /// A class may name a game material instance instead (material_<class>): drawn with that material's own shader.
 /// The visuals' Visuals.NativeGround.cs builds and checks the sections.
-internal static class NativeGround
+internal static partial class NativeGround   // partial: NativeGround.Relief.cs
 {
     public const string SectionPrefix = "terrain:native_";
     public const string LiningPrefix = "native_";

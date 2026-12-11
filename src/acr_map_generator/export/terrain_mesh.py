@@ -23,7 +23,8 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 from scipy.spatial import Delaunay, cKDTree
 
-from ..core.raster import Raster
+from ..core.curve import arc_length, left_normals, resample
+from ..core.raster import Ground
 
 TILE = 1024.0  # m; multiple of every grid spacing so tile edges fall on grid lines
 # (max distance from road, grid spacing m). Spacings must divide TILE and the coarsest one.
@@ -37,6 +38,17 @@ VERGE_MID = 0.6  # m beyond the road edge: the verge's middle point (ditch botto
 # a verge profile dz at or below this (m) is a ditch bottom (ditches are 0.05 m or deeper), above it a shoulder
 # (SHOULDER_DZ -0.03 under guardrails)
 DITCH_BELOW = -0.04
+# A ditch's outer lip (the verge's outer row, VERGE m beyond the edge) held down (HeldGround, export/roadside.py
+# Plan.lip_hold): the terrain model draws a low bank beside the road (a field's edge, a gentle slope) spilling towards
+# it, so the ditch's outer side climbed it. Where the ground there stands up to LIP_FULL m above the road edge, the lip
+# is held DITCH_RISE above the edge and the ground behind graded up to the terrain at GRADE_SLOPE (rise per m), at most
+# GRADE_REACH m beyond the verge; the hold fades out to none at LIP_NONE m (a cut into a hill, as the terrain has it).
+# Where a wall or rockface stands at the foot of the cut, it hides the face: the lip is held at any height, the ground
+# behind as it is.
+DITCH_RISE = 0.10
+LIP_FULL, LIP_NONE = 1.0, 1.5
+GRADE_SLOPE = 1 / 1.5
+GRADE_REACH = 4.0
 # rows across a profiled verge, beyond the road edge: fractions of the middle point's offset om, then of the rest
 # (om .. VERGE); the outer row at VERGE is the terrain
 VERGE_INNER = (1 / 3, 2 / 3, 1.0)
@@ -90,6 +102,70 @@ def verge_height(o, ze, zt, dz, om=VERGE_MID, w=1.0):
     prof = np.where(o < om, inner, outer)
     w = np.where(np.isnan(dz), 0.0, np.clip(w, 0.0, 1.0))
     return line + w * (prof - line)
+
+
+def lip_cap(o, ze, hold, grade):
+    """How far down the ground o m beyond the road edge (edge height ze) goes where a ditch's lip is held (HeldGround):
+    (the most it may stand at, how much of the way down to it: 0..1). Within the verge the lip, DITCH_RISE above the
+    edge; beyond it the graded slope (GRADE_SLOPE) as far as GRADE_REACH, where `grade` says so."""
+    o, ze, hold, grade = np.broadcast_arrays(*(np.asarray(a, dtype=np.float64) for a in (o, ze, hold, grade)))
+    cap = ze + DITCH_RISE + np.maximum(o - VERGE, 0.0) * GRADE_SLOPE
+    k = np.where(o <= VERGE, 1.0, np.where(o <= VERGE + GRADE_REACH, grade, 0.0))
+    return cap, np.where(o >= 0.0, np.clip(hold, 0.0, 1.0) * k, 0.0)
+
+
+class HeldGround:
+    """The terrain model with the ditches' lips held down (lip_cap; the hold and grading per centreline sample from
+    export/roadside.py Plan.lip_hold): sample(e, n) as the raster's, every other attribute the raster's own. The terrain
+    mesh, the roadside objects and the scenery all take the ground beside the road from here, so they agree.
+
+    cl: (n, 3) E, N, deck height per sample; hw: (left, right) m to each edge; crossfall: rise per m towards the left;
+    hold, grade: (left, right) 0..1 per sample, interpolated along the road between them."""
+
+    def __init__(self, dtm: Ground, cl: np.ndarray, hw, crossfall: np.ndarray, hold, grade):
+        self.raw = dtm  # the terrain model as it is
+        s = arc_length(cl)
+        t, self._p = resample(cl, 0.5, s)
+        at = lambda a: np.interp(t, s, np.broadcast_to(np.asarray(a, dtype=np.float64), (len(s),)))  # noqa: E731
+        self._left = left_normals(self._p)  # (E, N): left of travel
+        self._z, self._cf = at(cl[:, 2]), at(crossfall)
+        self._hw = tuple(at(h) for h in hw)
+        self._hold, self._grade = tuple(at(h) for h in hold), tuple(at(g) for g in grade)
+        self._tree = cKDTree(self._p)
+        self._reach = float(max(h.max() for h in self._hw)) + VERGE + GRADE_REACH
+        self.held = bool(any(h.any() for h in self._hold))
+
+    @property
+    def bounds(self) -> tuple[float, float, float, float]:
+        return self.raw.bounds
+
+    @property
+    def res(self) -> float:
+        return self.raw.res
+
+    def sample(self, x, y) -> np.ndarray:
+        z = self.raw.sample(x, y)
+        if not self.held:
+            return z
+        shape = np.shape(z)
+        q = np.column_stack([np.broadcast_to(x, shape).ravel(), np.broadcast_to(y, shape).ravel()])
+        z = np.array(z, dtype=np.float64).ravel()
+        d, j = self._tree.query(q, distance_upper_bound=self._reach)
+        k = np.isfinite(d) & ~np.isnan(z)
+        if k.any():
+            q, j, zk = q[k], j[k], z[k]
+            lat = ((q - self._p[j]) * self._left[j]).sum(axis=1)  # m left of the line
+            on_left = lat >= 0
+            h = np.where(on_left, self._hw[0][j], self._hw[1][j])
+            ze = self._z[j] + self._cf[j] * np.where(on_left, h, -h)
+            cap, f = lip_cap(
+                np.abs(lat) - h,
+                ze,
+                np.where(on_left, self._hold[0][j], self._hold[1][j]),
+                np.where(on_left, self._grade[0][j], self._grade[1][j]),
+            )
+            z[k] = zk - f * np.maximum(zk - cap, 0.0)
+        return z.reshape(shape)
 
 
 def verge_offsets(om, strip=None) -> np.ndarray:
@@ -171,7 +247,7 @@ def _smooth_rows(z: np.ndarray, sigma: float) -> np.ndarray:
 
 
 def build_tiles(
-    dtm: Raster,
+    ground: Ground,
     frame: Frame,
     centre_xy: np.ndarray,
     half_width: np.ndarray | float,
@@ -209,10 +285,8 @@ def build_tiles(
     road_lines: the painted lines (RoadLines): ribbon columns along their sides, their road triangles road_line.
     """
     # Dense centreline for distances
-    seg = np.hypot(*np.diff(centre_xy, axis=0).T)
-    s = np.r_[0, np.cumsum(seg)]
-    t = np.arange(0, s[-1], 0.5)
-    cl = np.column_stack([np.interp(t, s, centre_xy[:, 0]), np.interp(t, s, centre_xy[:, 1])])
+    s = arc_length(centre_xy)
+    t, cl = resample(centre_xy, 0.5, s)
     tree = cKDTree(cl)
     if isinstance(half_width, tuple):
         hl, hr = (np.broadcast_to(np.asarray(h, dtype=np.float64), (len(s),)) for h in half_width)
@@ -224,9 +298,7 @@ def build_tiles(
     surf_d = surf[nearest_vertex(s, t)]  # per dense sample
     zc = np.zeros(len(s)) if z_corr is None else np.asarray(z_corr, dtype=np.float64)
     cl_corr = np.interp(t, s, zc)
-    cd = np.gradient(cl, axis=0)
-    cd /= np.linalg.norm(cd, axis=1, keepdims=True)
-    cl_left = np.column_stack([cd[:, 1], -cd[:, 0]])  # left of travel in the stage frame (Y south)
+    cl_left = left_normals(cl, y_south=True)
     deck = road_z is not None
     mid_d = None  # verge profile per dense centreline sample (left, right), nearest vertex
     if verge_mid is not None:
@@ -270,12 +342,12 @@ def build_tiles(
 
     def height(x: np.ndarray, y: np.ndarray) -> np.ndarray:
         e, n = frame.to_proj(x, y)
-        return dtm.sample(e, n)
+        return ground.sample(e, n)
 
-    # Mesh extent: DTM bounds shrunk by 1 m, snapped inward to the coarsest grid
-    h, w = dtm.z.shape
-    e0, e1 = dtm.x0 + dtm.res, dtm.x0 + w * dtm.dx - dtm.res
-    n1, n0 = dtm.y0 - dtm.res, dtm.y0 + h * dtm.dy + dtm.res
+    # Mesh extent: DTM bounds shrunk by a cell, snapped inward to the coarsest grid
+    west, south, east, north = ground.bounds
+    e0, e1 = west + ground.res, east - ground.res
+    n1, n0 = north - ground.res, south + ground.res
     (x_lo, x_hi), (y_hi, y_lo) = frame.to_stage(np.array([e0, e1]), np.array([n0, n1]))
     g = zones[-1][1]
     margin = int(zones[-2][0])  # m of context around a tile for the distance field
@@ -283,11 +355,8 @@ def build_tiles(
     x_hi, y_hi = np.floor(x_hi / g) * g, np.floor(y_hi / g) * g
 
     # Road ribbon (global), then filtered where rows from both sides of a hairpin overlap
-    st = np.arange(0, s[-1] + 1e-9, RIBBON_STEP)
-    rxy = np.column_stack([np.interp(st, s, centre_xy[:, 0]), np.interp(st, s, centre_xy[:, 1])])
-    d = np.gradient(rxy, axis=0)
-    d /= np.linalg.norm(d, axis=1, keepdims=True)
-    nrm = np.column_stack([-d[:, 1], d[:, 0]])
+    st, rxy = resample(centre_xy, RIBBON_STEP, s)
+    nrm = -left_normals(rxy, y_south=True)
     # nrm is the right of travel in the stage frame (Y south): negative offsets are on the left
     hl_st, hr_st = np.interp(st, s, hl)[:, None], np.interp(st, s, hr)[:, None]
     # the road's columns across it, offsets from the line (left negative): its edges, halves and the line; with

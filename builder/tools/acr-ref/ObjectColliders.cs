@@ -259,6 +259,7 @@ internal static class ObjectColliders
             instances++;
             var tname = inst!["template"]!.GetValue<string>();
             var mi = Trs(inst["transform"]);
+            if (!ServiceParkObjects.Settle(ServiceParkObjects.Pad, ref mi, v => pl.ToUe([v.X, v.Y, v.Z]))) { Skip("on the service park's pad"); continue; }   // fork extension: ServiceParkObjects.cs
             foreach (var body in templates[tname]!["bodies"]!.AsArray())
                 foreach (var sh in body!["shapes"]!.AsArray())
                 {

@@ -273,8 +273,9 @@ def _scenery_params(st: Stage) -> dict:
     from .core.road_edges import read_edges
 
     # the road's edges as drawn by hand narrow or widen the road the cover is sampled beside (export/roadside's
-    # centreline_inputs)
-    return {"max_distance_m": st.config.scenery.max_distance_m, "cover_band_m": st.config.scenery.cover_band_m,
+    # process/centreline.centreline_inputs). The far trees: how far the point cloud is read (SceneryConfig.far_m)
+    cfg = st.config.scenery
+    return {"max_distance_m": cfg.max_distance_m, "cover_band_m": cfg.cover_band_m, "far_trees_m": cfg.far_m,
             "edges": read_edges(st.path), "res": sc._cell(st), **consts,
             "provider": _provider(st, "pointcloud"), "landcover": _provider(st, "landcover")}  # fmt: skip
 
@@ -325,10 +326,27 @@ def _stage_params(st: Stage) -> dict:
         "stage": c.stage.model_dump(),
         "surface": c.route.surface,
         "surfaces": [x.model_dump() for x in c.route.surfaces],
+        "look": c.route.look,  # the road's look ([install] road_look folded in): each segment's look and style
         "timing": c.timing.model_dump(),
         "pacenotes": c.pacenotes.model_dump(),
     }
 
+
+def _code(*groups: tuple[str, ...]) -> tuple[str, ...]:
+    """A step's code= from groups of modules, each once (tests/test_pipeline_code.py checks it holds what it runs)."""
+    return tuple(dict.fromkeys(f for g in groups for f in g))
+
+
+# modules the steps share, with what they import (the side roads, the trees over the road and the tile grid are
+# read by one another)
+ROUTE_CODE = ("process/route.py", "core/curve.py", "core/placement.py")
+SIDE_CODE = _code(
+    ("process/junctions.py", "process/canopy.py", "process/corridor.py", "core/surfaces.py", "core/raster.py"),
+    ROUTE_CODE,
+)
+CENTRELINE_CODE = _code(
+    ("process/centreline.py", "process/road_image.py", "process/imagery.py", "core/road_edges.py"), SIDE_CODE
+)
 
 STEPS: list[Step] = [
     Step(
@@ -341,7 +359,7 @@ STEPS: list[Step] = [
         lambda st: {"line": [[round(c, 7) for c in p] for p in st.line], "length_km": st.config.route.length_km},
         _route,
         _layer("route"),
-        code=("process/route.py", "core/curve.py"),
+        code=ROUTE_CODE,
         doc="the stage's line (its route file): the road's centre line",
     ),
     Step(
@@ -358,7 +376,7 @@ STEPS: list[Step] = [
         _side_candidates_params,
         _side_candidates,
         _layer("side_candidates"),
-        code=("process/junctions.py",),
+        code=SIDE_CODE,
         doc="side roads that may be kept (the route file's, or OSM's to 200 m)",
     ),
     Step(
@@ -377,7 +395,7 @@ STEPS: list[Step] = [
         _junctions_params,
         _junctions,
         _layer("junctions"),
-        code=("process/junctions.py", "core/raster.py"),
+        code=SIDE_CODE,
         doc="the side roads kept: as far as they can be seen (into the woods or out of sight: cut)",
     ),
     Step(
@@ -395,7 +413,7 @@ STEPS: list[Step] = [
         _pointcloud_params,
         _pointcloud,
         _layer("pointcloud"),
-        code=("process/pointcloud.py", "{pointcloud}", "process/junctions.py"),
+        code=_code(("process/pointcloud.py", "{pointcloud}"), SIDE_CODE),
         doc="LiDAR ground intensity along the route (where the road shows)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
     ),
@@ -405,7 +423,7 @@ STEPS: list[Step] = [
         _surface_params,
         _surface,
         _surface_out,
-        code=("process/surface.py",),
+        code=("process/surface.py", "core/curve.py"),
         doc="road surface as an area, grown from the line and the side roads over the point cloud (first cut)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
     ),
@@ -433,7 +451,7 @@ STEPS: list[Step] = [
         lambda st: {"edges_from_imagery": st.config.route.edges_from_imagery},
         _centreline,
         _layer("centreline"),
-        code=("process/centreline.py", "process/road_image.py", "core/raster.py"),
+        code=CENTRELINE_CODE,
         doc="the road's centre line (the stage's line): width, profile, LiDAR suggestion",
     ),
     Step(
@@ -444,14 +462,9 @@ STEPS: list[Step] = [
         lambda st: [
             st.area.data_dir / "scenery" / f for f in ("index.json", "trees.json", "buildings.json", "cover.json")
         ],
-        code=(
-            "process/scenery.py",
-            "{pointcloud}",
-            "{landcover}",
-            "process/corridor.py",
-            "export/roadside.py",
-            "core/road_edges.py",
-            "core/laz.py",
+        code=_code(
+            ("process/scenery.py", "{pointcloud}", "{landcover}", "core/laz.py", "process/pointcloud.py"),
+            CENTRELINE_CODE,
         ),
         doc="trees and buildings beside the road, found in a classified LiDAR point cloud ([scenery])",
         optional=lambda st: st.config.scenery.enabled and _provider(st, "pointcloud") is not None,
@@ -466,13 +479,8 @@ STEPS: list[Step] = [
         },
         _package,
         _package_outputs,
-        code=(
-            "export/package.py",
-            "export/terrain_mesh.py",
-            "export/gltf.py",
-            "export/images.py",
-            "core/raster.py",
-            "core/road_edges.py",
+        code=_code(
+            ("export/package.py", "export/terrain_mesh.py", "export/gltf.py", "export/images.py"), CENTRELINE_CODE
         ),
         doc="stage package (glb tiles, spline, metadata)",
         optional=lambda st: st.config.export.package is not None,
@@ -493,25 +501,29 @@ STEPS: list[Step] = [
         },
         _stage_ir,
         _stage_ir_outputs,
-        code=(
-            "export/stage_ir.py",
-            "export/pacenotes.py",
-            "process/surface.py",
-            "export/roadside.py",
-            "export/road_lines.py",
-            "export/scenery.py",
-            "process/scenery.py",
-            "process/junctions.py",
-            "export/game_assets.py",
-            "export/terrain_mesh.py",
-            "export/gltf.py",
-            "export/vista.py",
-            "export/ground_bake.py",
-            "core/image.py",
-            "export/dds.py",
-            "process/imagery.py",
-            "core/raster.py",
-            "core/road_edges.py",
+        code=_code(
+            (
+                "export/stage_ir.py",
+                "export/pacenotes.py",
+                "core/pacenote_words.py",
+                "process/surface.py",
+                "export/roadside.py",
+                "export/ir_objects.py",
+                "export/road_lines.py",
+                "export/scenery.py",
+                "export/facades.py",
+                "process/scenery.py",
+                "process/pointcloud.py",
+                "export/game_assets.py",
+                "export/terrain_mesh.py",
+                "export/gltf.py",
+                "export/vista.py",
+                "export/ground_bake.py",
+                "export/menu_images.py",
+                "core/image.py",
+                "export/dds.py",
+            ),
+            CENTRELINE_CODE,
         ),
         doc="Stage IR v2 for the ACR builder",
         optional=lambda st: st.config.export.stage_ir is not None,

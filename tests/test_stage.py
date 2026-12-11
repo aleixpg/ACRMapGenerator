@@ -338,7 +338,7 @@ def test_roadside_runs_in_the_stage_file():
     assert parse_stage(set_roadside_runs(text, [])).roadside.runs == []
     assert parse_stage(set_roadside_runs(text, None)).roadside.runs is None
     with pytest.raises(ValueError, match="kind"):
-        set_roadside_runs(VALID, [{"kind": "fence", "side": "left", "start": [1, 2], "end": [3, 4]}])
+        set_roadside_runs(VALID, [{"kind": "hedge", "side": "left", "start": [1, 2], "end": [3, 4]}])
 
 
 def test_a_look_per_surface_stretch():
@@ -370,3 +370,13 @@ def test_placed_runs_are_built_in_an_old_file_turned_off():
     rs = parse_stage(text).roadside
     assert not rs.enabled and rs.runs and rs.built
     assert not parse_stage(VALID).roadside.built  # no [roadside]: nothing
+
+
+def test_the_roads_look_builds_the_exports_again():
+    from acr_map_generator import pipeline
+    from acr_map_generator.core.surfaces import ROAD_LOOKS
+
+    st = _stage("")
+    before = pipeline._stage_params(st)
+    st.config.route.look = next(iter(ROAD_LOOKS))
+    assert pipeline._stage_params(st) != before  # stage_ir and package are made again

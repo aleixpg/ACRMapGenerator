@@ -30,6 +30,7 @@ from scipy.spatial import cKDTree
 from ..core import registry
 from ..core.area import Area
 from ..core.crs import stage_crs
+from ..core.curve import arc_length
 from ..core.placement import MAX_OFF_M, MIN_AFTER_STOP_M, MIN_RUN_UP_M, project
 from ..core.stage import (
     STAGE_ID,
@@ -47,7 +48,7 @@ from ..core.stage import (
     stamp_app_version,
     write_location,
 )
-from ..core.surfaces import SURFACES
+from ..core.surfaces import SURFACES, osm_paved
 from ..core.trace import (
     SURFACE_WORDS,
     TIMING_WORDS,
@@ -103,10 +104,6 @@ def _densify(xy: np.ndarray, step: float = DENSIFY_M) -> np.ndarray:
     return np.concatenate(out)
 
 
-def _cumlen(xy: np.ndarray) -> np.ndarray:
-    return np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
-
-
 def default_crs(lon: float, lat: float, country: str | None = None) -> str:
     """Working CRS for a new stage: the country's official CRS, else the terrain provider's there, else UTM."""
     return stage_crs(lon, lat, country)
@@ -159,7 +156,7 @@ def match_trace(features: list[dict], trace_xy: np.ndarray, kind: str) -> Match:
         d = np.maximum.reduce([tree.query(A)[0], tree.query((A + B) / 2)[0], tree.query(B)[0]])
         cost = L * (1 + (d / MATCH_SIGMA_M) ** 2)
         keep = d <= MATCH_MAX_OFF_M
-        s = _cumlen(dense)
+        s = arc_length(dense)
         at = np.unique(np.concatenate([np.arange(0, s[-1], ANCHOR_M), [s[-1]]]))
         anchors = dense[np.searchsorted(s, at).clip(0, len(dense) - 1)]
     else:
@@ -198,7 +195,7 @@ def match_trace(features: list[dict], trace_xy: np.ndarray, kind: str) -> Match:
     dd = route_tree.query(dense)[0]
     off_road = []
     if kind == "line":  # stretches of the line the matched route does not follow
-        s_dense, far = _cumlen(dense), dd > OFF_ROAD_M
+        s_dense, far = arc_length(dense), dd > OFF_ROAD_M
         i = 0
         while i < len(far):
             if not far[i]:
@@ -422,11 +419,6 @@ def set_keys(text: str, table: str, values: dict[str, str]) -> str:
     return "".join(out)
 
 
-def replace_route(text: str, block: str) -> str:
-    """Stage-file text with the [route] family replaced by `block`."""
-    return replace_blocks(text, {"route": block})
-
-
 DEFAULT_LENGTH_LINE = (
     "# length_km = 0.0     # published timed length (start to finish); the route step reports the difference"
 )
@@ -446,7 +438,7 @@ class PlacedMark:
 
 def place_marks(marks: list[Mark], path: list[Node], t: Transformer, inv: Transformer) -> list[PlacedMark]:
     route = _densify(np.array(path), 1.0)
-    s_route = _cumlen(route)
+    s_route = arc_length(route)
     out = []
     for m in marks:
         x, y = t.transform(m.lon, m.lat)
@@ -538,7 +530,7 @@ def plan_route(features: list[dict], trace_xy: np.ndarray, kind: str) -> Plan:
         snaps = (m.anchor_snap_m[0], m.anchor_snap_m[-1])
         return Plan(m.path, [False] * len(m.path), [], m.trace_to_route_max_m, m.trace_to_route_p95_m, snaps)
     dense = _densify(trace_xy)
-    s = _cumlen(dense)
+    s = arc_length(dense)
     far = _road_distance(features, dense) > OFF_ROAD_M
     runs, i = [], 0
     while i < len(far):
@@ -606,7 +598,7 @@ def route_segments(path: list[Node], surfaces: SurfacePlan, placed: list[PlacedM
     """The route cut into pieces for the check view: "runup" (before the start), each surface, "runout" (after
     the finish)."""
     r = _densify(np.array(path), 2.0)
-    s = _cumlen(r)
+    s = arc_length(r)
     start = next((p.s for p in placed if p.mark.timing == "start"), None)
     finish = next((p.s for p in placed if p.mark.timing == "finish"), None)
     changes = sorted((c["s"], c["surface"]) for c in surfaces.changes)
@@ -637,33 +629,6 @@ def route_segments(path: list[Node], surfaces: SurfacePlan, placed: list[PlacedM
 # --- surfaces from OSM (used when the route file has no surface placemark) ---
 
 PAVED_SURFACE = "TarmacSmooth"
-OSM_PAVED = {
-    "asphalt", "paved", "concrete", "concrete:plates", "concrete:lanes", "paving_stones", "sett", "cobblestone",
-    "unhewn_cobblestone", "chipseal", "bricks", "metal", "wood",
-}  # fmt: skip
-OSM_UNPAVED = {
-    "unpaved", "gravel", "fine_gravel", "compacted", "dirt", "earth", "ground", "mud", "sand", "pebblestone", "rock",
-    "grass", "woodchips", "shells",
-}  # fmt: skip
-OSM_UNPAVED_HIGHWAYS = {"track", "path", "bridleway", "footway"}
-
-
-def osm_paved(props: dict) -> tuple[bool | None, str]:
-    """(paved?, why) from a way's OSM tags: `surface` first, else the road type (tracks and paths unpaved unless
-    `tracktype=grade1`, every other road paved). None when there is no way (a stretch followed as drawn)."""
-    if not props:
-        return None, "no OSM road"
-    s = props.get("surface")
-    if s in OSM_PAVED:
-        return True, f"surface={s}"
-    if s in OSM_UNPAVED:
-        return False, f"surface={s}"
-    hw = props.get("highway") or "road"
-    if hw in OSM_UNPAVED_HIGHWAYS:
-        if props.get("tracktype") == "grade1":
-            return True, "tracktype=grade1"
-        return False, f"highway={hw}"
-    return True, f"highway={hw}"
 
 
 @dataclass
@@ -712,7 +677,7 @@ def osm_surfaces(path: list[Node], tags: dict, inv: Transformer, gravel: str) ->
         merged[1][1] = 0.0
         merged.pop(0)
     route = _densify(np.array(path), 1.0)
-    s_route = _cumlen(route)
+    s_route = arc_length(route)
 
     def name(r):
         return PAVED_SURFACE if r[0] else gravel
@@ -949,7 +914,7 @@ def analyse_route(
     # placemarks on the line (the road)
     line = [(float(x), float(y)) for x, y in xy]
     placed = place_marks(trace.marks, line, t, inv)
-    route_len = float(_cumlen(xy)[-1])
+    route_len = float(arc_length(xy)[-1])
     errors, mark_warnings = check_marks(placed, route_len)
     warnings += mark_warnings
     if sum(p.mark.timing == "split" for p in placed) == 1:
@@ -959,7 +924,7 @@ def analyse_route(
     osm = osm_surfaces(plan.path, tags, inv, gravel)
     dense = _densify(xy, 1.0)
     for c in osm.changes:  # where OSM's changes are along the line
-        c["s"] = float(project(np.array([t.transform(c["lon"], c["lat"])]), dense, _cumlen(dense))[0][0])
+        c["s"] = float(project(np.array([t.transform(c["lon"], c["lat"])]), dense, arc_length(dense))[0][0])
     if any(p.mark.surface for p in placed):
         start_surface, start_note, later, start_look = split_start_surface(placed, surface)
         if not surface and start_note.startswith("default"):  # no placemark at the line start: OSM's surface there
