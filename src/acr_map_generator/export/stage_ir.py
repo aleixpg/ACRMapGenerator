@@ -327,6 +327,21 @@ def export_stage_ir(
             rock_at=rock_at,
         )
         print(f"  roadside (m): {rs_plan.summary() or 'nothing placed'}")
+    # the ground beside the road as the mesh draws it: the ditches' lips held down (terrain_mesh.HeldGround); the
+    # mesh, the roadside objects and the scenery all stand on it
+    ground = dtm
+    if rs_plan is not None:
+        from .terrain_mesh import DITCH_RISE, HeldGround
+
+        hold, grade = rs_plan.lip_hold()
+        held = HeldGround(dtm, cl, (hl, hr), cf, hold, grade)
+        if held.held:
+            ground = held
+            step = float(np.median(np.diff(rs_plan.s)))
+            low = [(h > 0) & (rs_plan.lip_rise[k] > DITCH_RISE) for h, k in zip(hold, ("left", "right"))]
+            m = sum(float(x.sum()) for x in low) * step
+            m_g = sum(float((x & (g > 0)).sum()) for x, g in zip(low, grade)) * step
+            print(f"  ditch lips held down: {m:.0f} m ({m_g:.0f} m with the ground behind graded)")
     runs = stage.surface_runs(s0, s1, cl[:, :2], s)
     timed = [
         {**r, "from_m": max(r["from_m"], start), "to_m": min(r["to_m"], finish)}
@@ -349,7 +364,7 @@ def export_stage_ir(
         paint = plan_lines(cl, (hl, hr), surface, stage.config.road_lines, side_road_lines(stage))
         print(f"  road lines: {lines_summary(paint, cl)}")
     tiles = build_tiles(
-        dtm,
+        ground,
         frame,
         st[:, :2],
         (hl, hr),
@@ -441,7 +456,7 @@ def export_stage_ir(
         from .gltf import write_glb_meshes
         from .roadside import build_objects, write_preview
 
-        objects, proto, lines = build_objects(rs_plan, dtm, cl, (hl, hr), cf, (ox, oy), s0, s1)
+        objects, proto, lines = build_objects(rs_plan, dtm, cl, (hl, hr), cf, (ox, oy), s0, s1, ground)
         if objects is not None:
             (out / "render").mkdir(exist_ok=True)
             write_glb_meshes(out / "render" / "objects.glb", proto)  # template space is already y-up
@@ -456,7 +471,7 @@ def export_stage_ir(
         from .scenery import build_objects as scenery_objects
         from .scenery import merge
 
-        sc_obj, sc_proto, sc_placed = scenery_objects(stage, dtm, cl, (hl, hr), (ox, oy), s0, s1, rs_plan)
+        sc_obj, sc_proto, sc_placed = scenery_objects(stage, ground, cl, (hl, hr), (ox, oy), s0, s1, rs_plan)
         if sc_placed is None:
             print(
                 "  WARNING: [scenery] is on but nothing was found (build the scenery step: it needs a LiDAR point cloud)"

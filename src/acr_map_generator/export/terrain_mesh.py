@@ -37,6 +37,17 @@ VERGE_MID = 0.6  # m beyond the road edge: the verge's middle point (ditch botto
 # a verge profile dz at or below this (m) is a ditch bottom (ditches are 0.05 m or deeper), above it a shoulder
 # (SHOULDER_DZ -0.03 under guardrails)
 DITCH_BELOW = -0.04
+# A ditch's outer lip (the verge's outer row, VERGE m beyond the edge) held down (HeldGround, export/roadside.py
+# Plan.lip_hold): the terrain model draws a low bank beside the road (a field's edge, a gentle slope) spilling towards
+# it, so the ditch's outer side climbed it. Where the ground there stands up to LIP_FULL m above the road edge, the lip
+# is held DITCH_RISE above the edge and the ground behind graded up to the terrain at GRADE_SLOPE (rise per m), at most
+# GRADE_REACH m beyond the verge; the hold fades out to none at LIP_NONE m (a cut into a hill, as the terrain has it).
+# Where a wall or rockface stands at the foot of the cut, it hides the face: the lip is held at any height, the ground
+# behind as it is.
+DITCH_RISE = 0.10
+LIP_FULL, LIP_NONE = 1.0, 1.5
+GRADE_SLOPE = 1 / 1.5
+GRADE_REACH = 4.0
 # rows across a profiled verge, beyond the road edge: fractions of the middle point's offset om, then of the rest
 # (om .. VERGE); the outer row at VERGE is the terrain
 VERGE_INNER = (1 / 3, 2 / 3, 1.0)
@@ -90,6 +101,68 @@ def verge_height(o, ze, zt, dz, om=VERGE_MID, w=1.0):
     prof = np.where(o < om, inner, outer)
     w = np.where(np.isnan(dz), 0.0, np.clip(w, 0.0, 1.0))
     return line + w * (prof - line)
+
+
+def lip_cap(o, ze, hold, grade):
+    """How far down the ground o m beyond the road edge (edge height ze) goes where a ditch's lip is held (HeldGround):
+    (the most it may stand at, how much of the way down to it: 0..1). Within the verge the lip, DITCH_RISE above the
+    edge; beyond it the graded slope (GRADE_SLOPE) as far as GRADE_REACH, where `grade` says so."""
+    o, ze, hold, grade = np.broadcast_arrays(*(np.asarray(a, dtype=np.float64) for a in (o, ze, hold, grade)))
+    cap = ze + DITCH_RISE + np.maximum(o - VERGE, 0.0) * GRADE_SLOPE
+    k = np.where(o <= VERGE, 1.0, np.where(o <= VERGE + GRADE_REACH, grade, 0.0))
+    return cap, np.where(o >= 0.0, np.clip(hold, 0.0, 1.0) * k, 0.0)
+
+
+class HeldGround:
+    """The terrain model with the ditches' lips held down (lip_cap; the hold and grading per centreline sample from
+    export/roadside.py Plan.lip_hold): sample(e, n) as the raster's, every other attribute the raster's own. The terrain
+    mesh, the roadside objects and the scenery all take the ground beside the road from here, so they agree.
+
+    cl: (n, 3) E, N, deck height per sample; hw: (left, right) m to each edge; crossfall: rise per m towards the left;
+    hold, grade: (left, right) 0..1 per sample, interpolated along the road between them."""
+
+    def __init__(self, dtm, cl: np.ndarray, hw, crossfall: np.ndarray, hold, grade):
+        self._dtm = dtm
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(cl[:, :2], axis=0).T))]
+        t = np.arange(0.0, s[-1] + 1e-9, 0.5)
+        at = lambda a: np.interp(t, s, np.broadcast_to(np.asarray(a, dtype=np.float64), (len(s),)))  # noqa: E731
+        self._p = np.column_stack([at(cl[:, 0]), at(cl[:, 1])])
+        d = np.gradient(self._p, axis=0)
+        d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
+        self._left = np.column_stack([-d[:, 1], d[:, 0]])  # (E, N): left of travel
+        self._z, self._cf = at(cl[:, 2]), at(crossfall)
+        self._hw = tuple(at(h) for h in hw)
+        self._hold, self._grade = tuple(at(h) for h in hold), tuple(at(g) for g in grade)
+        self._tree = cKDTree(self._p)
+        self._reach = float(max(h.max() for h in self._hw)) + VERGE + GRADE_REACH
+        self.held = bool(any(h.any() for h in self._hold))
+
+    def __getattr__(self, name):
+        return getattr(self._dtm, name)
+
+    def sample(self, x, y) -> np.ndarray:
+        z = self._dtm.sample(x, y)
+        if not self.held:
+            return z
+        shape = np.shape(z)
+        q = np.column_stack([np.broadcast_to(x, shape).ravel(), np.broadcast_to(y, shape).ravel()])
+        z = np.array(z, dtype=np.float64).ravel()
+        d, j = self._tree.query(q, distance_upper_bound=self._reach)
+        k = np.isfinite(d) & ~np.isnan(z)
+        if k.any():
+            q, j, zk = q[k], j[k], z[k]
+            lat = ((q - self._p[j]) * self._left[j]).sum(axis=1)  # m left of the line
+            on_left = lat >= 0
+            h = np.where(on_left, self._hw[0][j], self._hw[1][j])
+            ze = self._z[j] + self._cf[j] * np.where(on_left, h, -h)
+            cap, f = lip_cap(
+                np.abs(lat) - h,
+                ze,
+                np.where(on_left, self._hold[0][j], self._hold[1][j]),
+                np.where(on_left, self._grade[0][j], self._grade[1][j]),
+            )
+            z[k] = zk - f * np.maximum(zk - cap, 0.0)
+        return z.reshape(shape)
 
 
 def verge_offsets(om, strip=None) -> np.ndarray:
