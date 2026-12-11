@@ -45,8 +45,8 @@ SCHEMA, VERSION = "acrxs/stage-ir", 2
 CORRIDOR = 250.0  # m, as in the DR2 exporter
 GATE_STEP = 10.0  # m between gates (DR2 gates are ~10-15 m apart)
 MAX_GRADE = 0.20  # audit threshold for the longitudinal grade between gates
-# Without [timing] start / stop: m of road kept before the start and after the finish (when the road exists).
-# With them the whole route is kept (line start = road begins, line end = road ends).
+# Without a [timing] start: m of road kept before the start; with one, the road from the line start. After the stop,
+# or the finish without one: RUN_OUT m at most (a line may run on for km past the stop, all of it meshed for nothing).
 RUN_UP, RUN_OUT = 80.0, 150.0
 STOP_BOX_WHL = (4.0, 10.0)  # stop-zone trigger height and length (m); its width is the road's + 2 m
 # Where the start goes. A start placemark is used as it is (a warning when the road there is not plain). Without
@@ -199,8 +199,7 @@ def _section(stage: Stage, road: _Road, from_m: float | None, to_m: float | None
     start, note = place_start(s, road.cl, road.hw, requested, given=plan.start is not None)
     if note:
         print(f"  {note}")
-    s0 = 0.0 if plan.start is not None else max(0.0, start - RUN_UP)
-    s1 = float(s[-1]) if plan.stop is not None else min(float(s[-1]), finish + RUN_OUT)
+    s0, s1 = kept_road(float(s[-1]), start, finish, plan.start is not None, plan.stop)
     # ACR has three sectors: two splits
     splits = [start + (finish - start) * k / 3 for k in (1, 2)]
     if plan.splits:
@@ -766,6 +765,13 @@ def start_check(s: np.ndarray, cl: np.ndarray, hw: np.ndarray, at: float) -> dic
         "level": grade < START_MAX_GRADE,
         "wide": width >= START_MIN_WIDTH,
     }
+
+
+def kept_road(line_m: float, start: float, finish: float, start_given: bool, stop: float | None) -> tuple[float, float]:
+    """The road built, (from, to) in m along the line: from the line start with a given start, else RUN_UP before it;
+    RUN_OUT past the stop, or past the finish without one (never past the line end)."""
+    s0 = 0.0 if start_given else max(0.0, start - RUN_UP)
+    return s0, min(line_m, (finish if stop is None else stop) + RUN_OUT)
 
 
 def place_start(s: np.ndarray, cl: np.ndarray, hw: np.ndarray, requested: float, given: bool) -> tuple[float, str]:
