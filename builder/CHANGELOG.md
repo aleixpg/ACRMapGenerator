@@ -107,6 +107,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Installing IR stages (fork extension): a stage mod whose container retoc cannot list is now named in a warning.
+  Before, it was taken for one without menu tables, so its stages could vanish from the menu without a word. When
+  another mod's DT_Levels cannot be read, the warning now says the stacking check was skipped, and the folder it
+  was read into is removed either way.
+- The native ground's relief (fork extension): the MIC template extracted for it is read from `config/visuals.toml`
+  (`relief_mic_template`), not kept as a second copy in `scripts/native-ground-lib.ps1`.
 - The native ground's relief (fork extension): installing a stage into a work folder made before the relief no
   longer fails at `retoc to-zen` ("unexpected argument"). Extracting the relief's MIC template there
   (`Confirm-ReliefTemplate`) let retoc's output into the stage's mod folder path.
