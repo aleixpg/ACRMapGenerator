@@ -1064,7 +1064,7 @@ class Session:
     def scenery(self, key: str) -> dict:
         """A stage's [scenery] choices (stage_mod.read_scenery, every key; or as chosen before it had a stage file),
         whether its data can place trees and buildings (`support`: process.scenery.data_support), the app's choices of
-        max_distance_m (`distances`), cover_band_m (`cover_bands`), grass_density (`grass_densities`) and palette
+        max_distance_m (`distances`), far_trees_m's slider (`far_trees`: min, max, step), cover_band_m (`cover_bands`), grass_density (`grass_densities`) and palette
         (`palettes`; `auto_palette`: the one auto picks for the stage's country), the least clearance_m
         (`clearance_min`, the rule); `file`: it has one."""
         st = self.stage(key)
@@ -1077,6 +1077,7 @@ class Session:
             "config": config,
             "support": {k: v for k, v in support.items() if k != "country"},
             "distances": list(stage_mod.SCENERY_DISTANCES),
+            "far_trees": dict(zip(("min", "max", "step"), stage_mod.SCENERY_FAR_TREES)),
             "cover_bands": list(stage_mod.SCENERY_COVER_BANDS),
             "grass_densities": list(stage_mod.SCENERY_GRASS_DENSITIES),
             "palettes": list(stage_mod.SCENERY_PALETTES),

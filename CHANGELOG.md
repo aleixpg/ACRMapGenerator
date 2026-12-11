@@ -31,12 +31,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (Perafort SS1: 17,600 low plants beside its 31,600 clumps).
 - **No trees against houses.** A tree whose crown (its mesh's plan box, as placed) comes within 1 m of a building is
   left out, as it went through the game's house drawn there.
-- **Trees out to the horizon** (`[scenery] far_trees_m`, 240 m by default, 0: none). Past `max_distance_m`, the
-  LiDAR's trees are found on a coarser grid (1 m) out to 240 m from the road and placed as the game's own trees,
-  without a trunk collider. Before, the trees stopped at 60 m and the land beyond looked bare. They stay within the
-  ground the game draws in detail (250 m from the centre line) and only go in when the builder places meshes by
-  reference. Perafort SS1: 5,200 more trees, about 100 per 100 m of road at 100-200 m out (Loutraki 87, Bollène 65).
-  The first build downloads the LiDAR files that reach that far.
+- **Trees out to the horizon** (`[scenery] far_trees_m`, 100 m by default, 100-240 m on Terrain's **Far trees out
+  to** slider, 0: none). Past `max_distance_m`, the LiDAR's trees are found on a coarser grid (1 m) out to there and
+  placed as the game's own trees, without a trunk collider. Before, the trees stopped at 60 m and the land beyond
+  looked bare. They stay within the ground the game draws in detail (250 m from the centre line) and only go in when
+  the builder places meshes by reference. Perafort SS1 at 240 m: 5,200 more trees, about 100 per 100 m of road at
+  100-200 m out (Loutraki 87, Bollène 65). The first build downloads the LiDAR files that reach that far; the scenery
+  step reads the point cloud as far, so 240 m takes several times as long as the near trees alone.
 - **The grass laid out as the game's own stages lay theirs out** (measured on five of them):
   - **Sizes.** Each plant has the game's size range, so much of the grass is now 2–6 times bigger and covers far
     more ground.

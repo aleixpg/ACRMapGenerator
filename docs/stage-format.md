@@ -468,7 +468,7 @@ enabled = true
 # trees = true, buildings = true   # turn one off
 # max_distance_m = 60      # drawn only what reaches within this of the road's edge (5-250; the app: 15, 30, 60, 100,
                            # 150, 250): fewer objects, a lighter stage
-# far_trees_m = 240        # past max_distance_m, trees out to this (0-240; 0: none): the horizon, found on a 1 m grid,
+# far_trees_m = 100        # past max_distance_m, trees out to this (0-240; 0: none): the horizon, found on a 1 m grid,
                            # the game's trees without a collider, placed by reference only
 # clearance_m = 0.3        # nothing comes closer to the road's edge (at least 0.30)
 # palette = "auto"         # the game's trees, grasses and houses they are drawn with: mediterranean, temperate,
