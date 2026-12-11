@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Ground look: relief.** Each of the game's ground textures now comes with its own normal map and roughness, as on
+  the game's own stages, so grass, stones and rock catch the light instead of looking painted flat.
+- **The grass fades out 100-150 m from the camera**, as the game's own small ground cover does (the builder's
+  `[objects] cover_cull_m`), so only the clumps near the car are drawn. Trees, grass and objects on the service
+  park's pad are left out, and those where the pad blends into the land follow the levelled ground.
+
 ## [0.7.1] - 2026-12-11
 
 ### Added
