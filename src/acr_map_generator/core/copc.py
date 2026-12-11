@@ -27,7 +27,6 @@ from .registry import USER_AGENT
 
 MERGE_GAP = 256 * 1024  # bytes: chunks closer than this are fetched in one request
 HEAD_BYTES = 65536  # header and VLRs (COPC info, LAZ VLR) fit in this
-GROUND = 2  # ASPRS class
 
 
 def _point_dtype(record_len: int) -> np.dtype:
