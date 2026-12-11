@@ -56,6 +56,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Installing is about a minute faster**: the game's menu tables are made and checked in 12 s instead of 89 s
+  (eight stages), reading each stage's file without its trees and other objects, which the menu does not use.
 - Exporting a stage with ground cover is faster: the grass, bushes and stones are placed and set on the ground all at
   once instead of one by one (Perafort SS4: 195 s before, 121 s now with four and a half times the grass). Which mesh,
   turn and size each clump gets is drawn anew, so a rebuilt stage's grass is not where it was. The trees are cleared
