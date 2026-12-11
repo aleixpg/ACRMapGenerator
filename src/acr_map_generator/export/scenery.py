@@ -36,7 +36,7 @@ from ..core.raster import Ground
 from ..core.stage import SCENERY_CLEARANCE_M, Stage
 from ..process.scenery import SHRUB_MIN_H, EdgeDistance, town_lookup
 from .facades import FACADE_COLOURS, facade_field, facade_template
-from .game_assets import HOUSE_STYLES, HOUSES, MORE_PALETTES, MORE_TREES
+from .game_assets import HOUSE_STYLES, HOUSES, MORE_PALETTES, MORE_TREES, CoverMesh, TreeMesh
 from .ir_objects import box, collider, game_mesh, template, yaw_quat, yaw_quats
 
 TREE_LOD = 0  # LOD1 has the same triangles with fading "Transition" materials and impostor cards, which fade or turn
@@ -128,9 +128,6 @@ PALETTES = {
     },
 }
 PALETTES.update(MORE_PALETTES)  # the game's own temperate and northern trees (game_assets.MORE_TREES)
-# every tree mesh: name -> (package, height, half extent x, half extent y)
-TREE_MESHES = {n: (f"{TREES_DIR}/{f}/SM_{n}", h, hx, hy) for n, (f, h, hx, hy) in MESHES.items()}
-TREE_MESHES.update({n: v[:4] for n, v in MORE_TREES.items()})
 # LOD0 triangles of MESHES (acr-ref mesh-uv): with MORE_TREES', HOUSES', GROUND_COVER's and STONES' for the size estimate
 MESH_TRIS = {
     "AleppoPine01": 5164, "AleppoPine02": 8266, "AleppoPine03": 4004, "AleppoPine04": 5676, "AleppoPine05": 4781,
@@ -140,7 +137,10 @@ MESH_TRIS = {
     "Fig02": 5751, "Olivetree01": 6693, "Olivetree02": 7107, "Olivetree03": 6580, "Smoketree01": 5425,
     "Smoketree04": 3477, "Smoketree06": 5389,
 }  # fmt: skip
-MESH_TRIS.update({n: v[4] for n, v in MORE_TREES.items()})
+MESH_TRIS.update({n: v.tris for n, v in MORE_TREES.items()})
+# every tree mesh: name -> TreeMesh (package, height, half extents x and y, triangles)
+TREE_MESHES = {n: TreeMesh(f"{TREES_DIR}/{f}/SM_{n}", h, hx, hy, MESH_TRIS[n]) for n, (f, h, hx, hy) in MESHES.items()}
+TREE_MESHES.update(MORE_TREES)
 # bytes the builder writes into the stage's visuals per drawn triangle of a game mesh (vertices with normals, tangents,
 # UV0..UV3 and colours, and indices): about 1.1 MB for a 5,000-triangle tree, 21 KB for a 110-triangle grass clump
 BYTES_PER_TRIANGLE = 210
@@ -205,6 +205,8 @@ GROUND_COVER = {
         30,
     ),  # fmt: skip
 }
+GROUND_COVER = {n: CoverMesh(*v) for n, v in GROUND_COVER.items()}
+
 # The grass in zones by its distance beyond the road's edge, as the game's own stages lay theirs out (their PCG grass
 # types, measured on Loutraki, Elatia, Bollene, Munster, Hafren South): a dense band of short, flattened grass and
 # litter along the edge (EDGE_M), clumps and debris near the road (to NEAR_M), the taller grasses beyond (to
@@ -364,9 +366,10 @@ def pick_house(style: str, length: float, width: float, height: float, rng) -> d
     length), "sx", "sy" (along the footprint's length and width), "sh"}; None when none fits."""
     prefixes = HOUSE_STYLES.get(style, HOUSE_STYLES["mediterranean"])
     cand = []
-    for n, (_, ex, ey, _z0, top, *_rest) in HOUSES.items():
+    for n, m in HOUSES.items():
         if not n.startswith(prefixes):
             continue
+        ex, ey, top = m.ex, m.ey, m.top
         for across, (a, b) in ((False, (ex, ey)), (True, (ey, ex))):
             sx, sy = length / a, width / b
             if min(sx, sy) < HOUSE_SCALE[0]:
@@ -380,7 +383,7 @@ def pick_house(style: str, length: float, width: float, height: float, rng) -> d
     score, n, across, sx, sy = best[int(rng.integers(len(best)))]
     if score > 1.2:  # nothing like it (a long shed, a warehouse block): a box of its own size instead
         return None
-    top = HOUSES[n][4]
+    top = HOUSES[n].top
     down = lambda v: float(np.floor(v * 1e4) / 1e4)  # noqa: E731 - rounded down: never wider than the footprint
     return {
         "name": n,
@@ -495,7 +498,8 @@ def pick_mesh(kinds: dict[str, list[str]], kind: str, height: float, crown_r: fl
     names = kinds.get(kind) or kinds["broadleaf"]
     score = []
     for n in names:
-        _, h, hx, hy = TREE_MESHES[n]
+        m = TREE_MESHES[n]
+        h, hx, hy = m.height, m.hx, m.hy
         sc = height / h
         r = max(hx, hy) * sc
         score.append(abs(np.log(sc)) + 0.5 * abs(np.log(max(r, 0.3) / max(crown_r, 0.3))))
@@ -635,7 +639,8 @@ def _template(name, shape, game=None):
 
 def templates(used: set[str]) -> dict:
     out = {}
-    for n, (path, *_rest) in TREE_MESHES.items():
+    for n, m in TREE_MESHES.items():
+        path = m.path
         t = tree_template(n)
         if t in used:
             game = game_mesh(path, TREE_LOD)
@@ -671,7 +676,7 @@ def decor_templates(paths: dict) -> dict:
         off = [0.0, 0.0, 0.0]
         if kind == "stone":
             st = stones()[name]
-            off = [-st[5], 0.0, -st[6]]  # the stone's plan centred on the template's origin
+            off = [-st.cx, 0.0, -st.cy]  # the stone's plan centred on the template's origin
         out[tpl] = template(tpl, f"acr-map-generator scenery ({kind})", [], game_mesh(path, position=off), decor=True)
     return out
 
@@ -716,7 +721,8 @@ def place(
                 continue
             rng = _rng(t["x"], t["y"])
             name = pick_mesh(kinds, t["kind"], t["height"], t["crown_r"], rng)
-            _, mh, hx, hy = TREE_MESHES[name]
+            m = TREE_MESHES[name]
+            mh, hx, hy = m.height, m.hx, m.hy
             scale = float(np.clip(t["height"] / mh, *SCALE_RANGE))
             yaw = float(rng.uniform(0, 2 * np.pi))
             if dd - max(hx, hy) * scale * np.sqrt(2) > cfg.max_distance_m:  # wholly beyond the limit
@@ -730,7 +736,7 @@ def place(
         near = [i for i, r in enumerate(rows) if not r[4]]
         fits = {}
         if near:
-            ext = np.array([TREE_MESHES[rows[i][1]][2:4] for i in near])
+            ext = np.array([(TREE_MESHES[rows[i][1]].hx, TREE_MESHES[rows[i][1]].hy) for i in near])
             s, yaw, ok = fit_trees(edge, np.array([[rows[i][0]["x"], rows[i][0]["y"]] for i in near]), ext[:, 0],
                                    ext[:, 1], np.array([rows[i][2] for i in near]), np.array([rows[i][3] for i in near]),
                                    np.full(len(near), need))  # fmt: skip
@@ -789,7 +795,9 @@ def _near_buildings(trees: list[dict], blds: list[dict], gap: float) -> np.ndarr
     bh = np.array([[b["length"] / 2, b["width"] / 2] for b in blds])
     ba = np.array([b["angle"] for b in blds])
     reach = np.hypot(bh[:, 0], bh[:, 1]).max()
-    ext = np.array([TREE_MESHES[t["mesh"]][2:4] for t in trees]) * np.array([[t["scale"]] for t in trees])
+    ext = np.array([(TREE_MESHES[t["mesh"]].hx, TREE_MESHES[t["mesh"]].hy) for t in trees]) * np.array(
+        [[t["scale"]] for t in trees]
+    )
     tc = np.array([[t["x"], t["y"]] for t in trees])
     cand = cKDTree(bc).query_ball_point(tc, np.hypot(ext[:, 0], ext[:, 1]) + reach + gap)
     out = np.zeros(len(trees), bool)
@@ -825,11 +833,11 @@ def mod_bytes(placed_counts: dict[str, dict[str, int]], by_ref: bool = False) ->
 
     def tris(kind: str, name: str) -> int:
         if kind == "houses":
-            return HOUSES[name][7]
+            return HOUSES[name].tris
         if name in GROUND_COVER:
-            return GROUND_COVER[name][4]
+            return GROUND_COVER[name].tris
         if name in st:
-            return st[name][7]
+            return st[name].tris
         return MESH_TRIS.get(name, 4000)
 
     out = {k: int(sum(tris(k, n) * c for n, c in v.items()) * BYTES_PER_TRIANGLE) for k, v in placed_counts.items()}
@@ -858,7 +866,7 @@ def stones() -> dict:
     from . import game_assets
 
     return {n: v for n, v in getattr(game_assets, "STONES", {}).items()
-            if v[7] <= STONE_MAX_TRIS and v[4] - v[3] >= 0.08}  # not the flat slabs, nor 1,000 triangles a pebble  # fmt: skip
+            if v.tris <= STONE_MAX_TRIS and v.top - v.z0 >= 0.08}  # not the flat slabs, nor 1,000 triangles a pebble  # fmt: skip
 
 
 STONE_SIZE = (0.4, 1.2)  # m: a stone's plan size drawn (its mesh scaled to it)
@@ -939,7 +947,7 @@ def place_cover(
                 pn, pw = [n for n, _ in parts[part]], np.array([v for _, v in parts[part]])
                 pick = np.minimum(np.searchsorted(np.cumsum(pw) / pw.sum(), u_mesh[sel], side="right"), len(pn) - 1)
                 mesh[sel] = np.array([mesh_names.index(n) for n in pn])[pick]
-            ext = np.array([GROUND_COVER[n][1:3] for n in mesh_names])[mesh]
+            ext = np.array([(GROUND_COVER[n].hx, GROUND_COVER[n].hy) for n in mesh_names])[mesh]
             rng = np.array([COVER_SCALE.get(n, GRASS_SCALE) for n in mesh_names])[mesh]
             if kind == "grass":
                 rng[zone == 3] = far[1:]
@@ -953,8 +961,8 @@ def place_cover(
         else:
             mesh_names = list(SHRUBS)
             mesh = np.minimum((u_mesh * len(SHRUBS)).astype(int), len(SHRUBS) - 1)
-            ext = np.array([TREE_MESHES[n][2:4] for n in SHRUBS])[mesh]
-            mh = np.array([TREE_MESHES[n][1] for n in SHRUBS])[mesh]
+            ext = np.array([(TREE_MESHES[n].hx, TREE_MESHES[n].hy) for n in SHRUBS])[mesh]
+            mh = np.array([TREE_MESHES[n].height for n in SHRUBS])[mesh]
             s = np.clip(np.maximum(q[:, 3], SHRUB_MIN_H) / mh, *SHRUB_SCALE)
         # the box clears the road at the yaw drawn: one query for them all (a clump at 0.5 m, a bush as a tree)
         step = BOX_STEP if kind == "shrub" else 0.5
@@ -1084,7 +1092,7 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
         tpl, tid = tree_template(t["mesh"]), f"tree_{i}"
         if t.get("far"):  # past max_distance_m: the game's tree without its trunk collider (decor)
             tpl, tid = decor_template(t["mesh"]), f"far_tree_{i}"
-            decor_paths[tpl] = (TREE_MESHES[t["mesh"]][0], "tree", t["mesh"], TREE_MESHES[t["mesh"]][1])
+            decor_paths[tpl] = (TREE_MESHES[t["mesh"]].path, "tree", t["mesh"], TREE_MESHES[t["mesh"]].height)
         used.add(tpl)
         z = float(tz[i]) - TREE_SINK
         instances.append({"id": tid, "template": tpl, "kind": "basic", "tag": None, "transform": {
@@ -1093,7 +1101,8 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
     for i, b in enumerate(placed["buildings"]):
         h = b.get("house")
         if h is not None:  # a game house: its origin on the ground, its foundation reaching under the lowest corner
-            _, ex, ey, z0, top, *_ = HOUSES[h["name"]]
+            m = HOUSES[h["name"]]
+            z0, top = m.z0, m.top
             ring = _box_ring(np.array([b["x"], b["y"]]), b["length"] / 2, b["width"] / 2, b["angle"], 1.0)
             g = height_at(np.r_[b["x"], ring[:, 0]], np.r_[b["y"], ring[:, 1]], b["ground"])
             base = min(float(g[0]), float(g.min()) - z0 * h["sh"] - BLD_SINK)
@@ -1128,7 +1137,7 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
         quats = yaw_quats(np.array([c["yaw"] for c in cs]))
         flat = np.zeros(len(cs), bool)
         if kind == "grass":  # a flat low plant laid on the ground's slope (LOW_MIX)
-            flat = np.array([GROUND_COVER[c["mesh"]][3] < FLAT_TOP for c in cs])
+            flat = np.array([GROUND_COVER[c["mesh"]].top < FLAT_TOP for c in cs])
             if flat.any():
                 h, fx, fy, fz = 0.5, cx[flat], cy[flat], zs[flat]
                 ge = (height_at(fx + h, fy, fz) - height_at(fx - h, fy, fz)) / (2 * h)
@@ -1137,19 +1146,19 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
         quats = quats.tolist()
         for i, c in enumerate(cs):
             if kind == "grass":
-                path, top = GROUND_COVER[c["mesh"]][0], GROUND_COVER[c["mesh"]][3]
+                path, top = GROUND_COVER[c["mesh"]].path, GROUND_COVER[c["mesh"]].top
             elif kind == "shrub":
-                path, top = TREE_MESHES[c["mesh"]][0], TREE_MESHES[c["mesh"]][1]
+                path, top = TREE_MESHES[c["mesh"]].path, TREE_MESHES[c["mesh"]].height
             else:
                 st = stone_meshes[c["mesh"]]
-                path, top = st[0], st[4] - st[3]
+                path, top = st.path, st.top - st.z0
             tpl = decor_template(c["mesh"])
             decor_paths[tpl] = (path, kind, c["mesh"], top)
             used.add(tpl)
             z = float(zs[i])
             if kind == "stone":  # a third of it in the ground, whatever its origin
                 st = stone_meshes[c["mesh"]]
-                z -= (st[3] + 0.3 * (st[4] - st[3])) * c["scale"]
+                z -= (st.z0 + 0.3 * (st.top - st.z0)) * c["scale"]
             else:
                 z += FLAT_LIFT if flat[i] else -sink[kind]
             instances.append({"id": f"{kind}_{i}", "template": tpl, "kind": "basic", "tag": None, "transform": {
@@ -1157,22 +1166,24 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
                 "rotation": quats[i], "scale": [c["scale"]] * 3, "matrix": None}})  # fmt: skip
     for tpl, (_path, kind, name, top) in decor_paths.items():  # previews only: the builder draws the game's
         if kind == "tree":
-            _, h, hx, hy = TREE_MESHES[name]
+            m = TREE_MESHES[name]
+            h, hx, hy = m.height, m.hx, m.hy
             meshes[tpl] = (*_cylinder_cone(0.2, 0.3 * h, max(hx, hy) * 0.8, h), "tree_proxy")
             continue
         pos, nrm, tri = _unit_box()
         meshes[tpl] = (pos * np.array([0.6, max(top, 0.1), 0.6], np.float32), nrm, tri, "decor")
     for n in TREE_MESHES:
         if tree_template(n) in used:
-            _, h, hx, hy = TREE_MESHES[n]
+            m = TREE_MESHES[n]
+            h, hx, hy = m.height, m.hx, m.hy
             meshes[tree_template(n)] = (*_cylinder_cone(0.2, 0.3 * h, max(hx, hy) * 0.8, h), "tree_proxy")
     for tpl in [BUILDING_TEMPLATE, *(facade_template(k) for k in range(FACADE_COLOURS))]:
         if tpl in used:
             meshes[tpl] = (*_unit_box(), "building")
-    for n, (_, ex, ey, _z0, top, *_r) in HOUSES.items():
+    for n, m in HOUSES.items():
         if house_template(n) in used:  # the builder draws the game's; this box is for the previews
             pos, nrm, tri = _unit_box()
-            meshes[house_template(n)] = (pos * np.array([ex, top, ey], np.float32), nrm, tri, "building")
+            meshes[house_template(n)] = (pos * np.array([m.ex, m.top, m.ey], np.float32), nrm, tri, "building")
     if not instances:
         return None, {}, placed
     obj = {

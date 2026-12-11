@@ -657,8 +657,8 @@ def ir_scenery(ir: dict, scenery_dir: Path) -> dict:
         tr = i["transform"]
         (x, y, z), (sx, sy, sz), q = tr["position"], tr["scale"], tr["rotation"]
         if tpl in houses:  # the game's house: its extents, as the IR's preview box of it
-            _, ex, ey, _z0, top, *_ = houses[tpl]
-            length, width, height = ex * sx, ey * sz, top * sy
+            m = houses[tpl]
+            length, width, height = m.ex * sx, m.ey * sz, m.top * sy
         else:  # a box (or one with façades): the unit box scaled
             length, width, height = sx, sz, sy
         angle = 2 * float(np.arctan2(q[1], q[3]))  # a turn about y (export.ir_objects.yaw_quat)

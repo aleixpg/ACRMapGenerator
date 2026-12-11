@@ -47,6 +47,7 @@ from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
 from scipy.spatial import cKDTree
 
 from ..core.curve import arc_length, left_normals, resample
+from .game_assets import GameMesh
 from .ir_objects import box, collider, game_mesh, quads, quat, template, yaw_quat
 from .terrain_mesh import DITCH_RISE, GRADE_REACH, GRADE_SLOPE, LIP_FULL, LIP_NONE, VERGE, VERGE_MID, VergeProfile
 
@@ -154,6 +155,7 @@ ROCKS = {
     "ForestBoulderWgprbjf": ("/Game/Props/Nature/ForestBoulderWgprbjf/SM_ForestBoulderWgprbjf",
                              0.816, 0.797, -0.069, 0.583, -0.001, -0.002, 622),
 }  # fmt: skip
+ROCKS = {n: GameMesh(*v) for n, v in ROCKS.items()}
 # The game's own guardrail (builder: acr_render): a 4 m piece, posts at 2 and 4 m, the W-beam (0.43-0.73 m high) on the
 # +z side in its frame. Turned half round about y and moved 4 m along: posts at 0 and 2 m on the post line (z = 0) and
 # the beam towards the road (-z), as our own mesh; consecutive pieces share no post.
@@ -716,8 +718,8 @@ def wall_mesh(length: float = WALL_SEG, thick: float = WALL_THICK) -> tuple[np.n
 
 def rock_mesh(name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """A boulder's stand-in for the previews (the builder draws the game's): its bounding box in template space."""
-    _, ex, ey, z0, top, *_ = ROCKS[name]
-    return box(-ex / 2, ex / 2, z0, top, -ey / 2, ey / 2)
+    r = ROCKS[name]
+    return box(-r.ex / 2, r.ex / 2, r.z0, r.top, -r.ey / 2, r.ey / 2)
 
 
 def templates() -> dict:
@@ -842,7 +844,8 @@ def _boulders(a: float, b: float, rng, height) -> list[tuple[float, str, float, 
     out, t = [], a
     while t <= b:
         name = names[int(rng.integers(len(names)))]
-        _, ex, ey, z0, top, *_ = ROCKS[name]
+        r = ROCKS[name]
+        ex, ey, z0, top = r.ex, r.ey, r.z0, r.top
         yaw = float(rng.uniform(0.0, 2.0 * np.pi))
         want = float(height(t)) / ((1.0 - ROCK_SINK) * (top - z0)) * float(rng.uniform(0.85, 1.15))
         sc = min(float(np.clip(want, *ROCK_SCALE)), ROCK_MAX_PLAN / max(ex, ey))
@@ -921,7 +924,7 @@ def build_objects(
                 en, z_edge, away = point(np.array([t]), sg, WALL_FOOT)
                 foot = float(sample(ground, en, z_edge)[0])
                 c = en[0] + away[0] * half_d  # its front at the foot
-                _, _, _, z0, top, *_ = ROCKS[name]
+                z0, top = ROCKS[name].z0, ROCKS[name].top
                 y = foot - ROCK_SINK * (top - z0) * sc - z0 * sc
                 tx, ty = at(t + 0.5, cl[:, 0]) - at(t - 0.5, cl[:, 0]), at(t + 0.5, cl[:, 1]) - at(t - 0.5, cl[:, 1])
                 tpl = ROCK_TEMPLATE + name
