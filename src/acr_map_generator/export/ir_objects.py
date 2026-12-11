@@ -118,3 +118,19 @@ def quads(faces) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     flip = (np.cross(b - a, c - a) * nrm[tri[:, 0]]).sum(axis=1) < 0
     tri[flip] = tri[flip][:, [0, 2, 1]]
     return pos, nrm, tri
+
+
+def unique_ids(instances: list[dict]) -> list[dict]:
+    """The instances with each id made unique: a repeated one gets "-2", "-3", ... in the order met; the others are
+    left as they are. The builder keys the instances by id (stage-check fails on a repeat), and two runs of one kind on
+    one side that start in the same metre (overlapping, or both just before the line's start) name their pieces alike."""
+    seen: set[str] = set()
+    for inst in instances:
+        base = new = inst["id"]
+        n = 1
+        while new in seen:
+            n += 1
+            new = f"{base}-{n}"
+        inst["id"] = new
+        seen.add(new)
+    return instances
