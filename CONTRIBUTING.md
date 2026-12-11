@@ -33,7 +33,8 @@ By submitting a contribution you agree that it is licensed under the licence of 
   Don't add features aimed at multiplayer, leaderboards or competitive modes, or at hiding stages from the game or
   from anti-cheat.
 - **Structure first.** New data goes in as a provider of a data kind. New processing goes in as a pipeline step with
-  its parameters, dependencies and code files, so fingerprints stay correct.
+  its parameters, dependencies and code files, so fingerprints stay correct (`tests/test_pipeline_code.py`
+  checks the code files).
 - **Stage names:** `display_name` uses place names only, never event trademarks.
 
 ## AI-assisted contributions

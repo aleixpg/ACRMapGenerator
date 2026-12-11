@@ -80,6 +80,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   SS7), and is faster: Perafort SS7, 119 lines, 393 ms to 30 ms, with the same result.
 - Moving the far trees' slider out now makes the build read the point cloud that far again. Before, it kept the
   trees it had found out to the earlier distance, so the stage got no new far trees.
+- Changing the road's look now builds the Stage IR again, which kept the earlier look until something else changed.
+  And editing the code a step runs now builds that step again in more cases: several steps missed modules they use
+  (the road's surfaces and look, the timing, the trees over the road, the side roads' paved rule, the centre line's
+  edges, the façades, the menu pictures). A test now checks every step's list. After updating, each stage builds
+  its steps again once.
 
 ## [0.7.1] - 2026-12-11
 

@@ -434,7 +434,7 @@ def build_scenery(stage: Stage) -> Path:
     accs = {k: _Acc(*k, res) for k in keys}
     # the far trees ([scenery] far_trees_m): every tile out to them gathered at FAR_RES as well, the trees found on the
     # tiles beyond the near ones (the near ones' own trees past max_distance_m are kept as they are found)
-    far_m = cfg.far_trees_m if cfg.trees and cfg.far_trees_m > cfg.max_distance_m else 0.0
+    far_m = cfg.far_m
     far_band = hw_max + far_m + MARGIN + PAD
     far_accs = {k: _Acc(*k, FAR_RES) for k in route_tiles(line, far_band, TILE)} if far_m else {}
     band = max(band, far_band) if far_m else band  # read this far

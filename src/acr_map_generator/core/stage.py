@@ -450,6 +450,12 @@ class SceneryConfig(_Strict):
     # how many grass clumps where grass was found: sparse (about 1 per 5 m²), normal (1 per 2.2 m²), dense (1 per m²)
     grass_density: Literal["sparse", "normal", "dense"] = "normal"
 
+    @property
+    def far_m(self) -> float:
+        """m from the road's edge the scenery step reads the far trees out to: far_trees_m, or 0 (none) without trees
+        or within max_distance_m."""
+        return self.far_trees_m if self.trees and self.far_trees_m > self.max_distance_m else 0.0
+
 
 class ExportConfig(_Strict):
     package: PackageConfig | None = None

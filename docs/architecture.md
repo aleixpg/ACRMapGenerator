@@ -208,6 +208,10 @@ API: `pipeline.build(stage_id, targets=None, force=False, on_event=callback)`, `
 Results are plain dicts and progress is reported through `on_event`, so a web front end can call the same functions.
 
 A new processing step goes into `pipeline.STEPS` with its params, deps and code files, otherwise fingerprints go stale.
+`tests/test_pipeline_code.py` follows each listed module's imports inside the package and fails on one the list
+leaves out. Modules that only keep files, hold the stage file's model (its values reach a step through its params)
+or register the data sources are left out on purpose; they are listed in the test with the reason. A step's params
+hold the stage-file values it reads: a value read but not hashed leaves its output stale when it changes.
 
 ## Conventions
 
