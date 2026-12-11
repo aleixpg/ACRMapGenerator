@@ -52,6 +52,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A stage whose line runs on past the stop no longer has all of it built: at most 150 m past the stop, as past the
+  finish without one (Perafort SS7 meshed 11 km of road beyond it). By @aleixpg (from #161).
 - **No more gaps through the ground beside the road.** On long stages the verge, the ditches and the road's edge had
   gaps you could see through from the car, and torn painted lines: the triangulation moved its points at random to
   tell them apart and, in a big tile, left some out, so neighbouring triangles no longer met (Perafort SS7: 94,706
