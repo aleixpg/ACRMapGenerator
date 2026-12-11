@@ -80,6 +80,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   SS7), and is faster: Perafort SS7, 119 lines, 393 ms to 30 ms, with the same result.
 - Moving the far trees' slider out now makes the build read the point cloud that far again. Before, it kept the
   trees it had found out to the earlier distance, so the stage got no new far trees.
+- Ground look's sliders (Dirt from, Rock from, Patch size) now reach as far as the stage file allows (10-89°,
+  5-200 m). A value set by hand past the old ends (75°, 100 m) is no longer clipped and written back when touched.
+- Deleting a project's point cloud (Settings) or moving the work folder now waits until a build or an install is
+  done. Closing the window during an install now asks first, as during a build. The close prompt lists only the
+  open project's unsaved pacenotes.
 - Changing the road's look now builds the Stage IR again, which kept the earlier look until something else changed.
   And editing the code a step runs now builds that step again in more cases: several steps missed modules they use
   (the road's surfaces and look, the timing, the trees over the road, the side roads' paved rule, the centre line's

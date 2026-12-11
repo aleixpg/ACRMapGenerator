@@ -56,6 +56,9 @@ def test_closing_asks_only_while_building_or_unsaved(monkeypatch, tmp_path):
     building = SimpleNamespace(_job=SimpleNamespace(running=True), _session=SimpleNamespace(edited=["SS1"]))
     assert app.confirm_close(building) is False  # the user said Cancel: stays open
     assert "build is running" in asked[0] and "SS1" in asked[0]
+    installing = SimpleNamespace(_job=None, _install=SimpleNamespace(running=True), _session=SimpleNamespace(edited=[]))
+    assert app.confirm_close(installing) is False  # an install running asks too
+    assert "install is running" in asked[1]
 
 
 def test_a_location_folder_opens_its_route_file(tmp_path):

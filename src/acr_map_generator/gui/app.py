@@ -53,25 +53,28 @@ def main() -> None:
 
 
 def confirm_close(api) -> bool:
-    """On closing: ask first while a build runs (it stops where it is; what it fetched so far stays, and the next
-    Update goes on from there) or while edits are not saved. False keeps the window open."""
+    """On closing: ask first while a build or an install runs (a build stops where it is; what it fetched so far
+    stays, and the next Update goes on from there) or while the open project's edits are not saved. False keeps the
+    window open."""
     job = getattr(api, "_job", None)
     running = bool(job and job.running)
+    inst = getattr(api, "_install", None)
+    installing = bool(inst and inst.running)
     session = getattr(api, "_session", None)
     edited = bool(session and session.edited)
     try:
-        from ..builds import unsaved_pacenotes
-
-        notes = unsaved_pacenotes()
+        notes = api._unsaved_notes() if session else []
     except Exception:  # noqa: BLE001 - never stop the window closing over this
         notes = []
     try:
         terrain = api._unsaved_terrain() if session else []
     except Exception:  # noqa: BLE001 - never stop the window closing over this
         terrain = []
-    if not running and not edited and not notes and not terrain:
+    if not running and not installing and not edited and not notes and not terrain:
         return True
     lines = []
+    if installing:
+        lines.append("An install is running. Closing now may leave it unfinished: install the stage again next time.")
     if running:
         lines.append(
             "A build is running. Closing stops it where it is: what it fetched so far is kept, and the next Update"
