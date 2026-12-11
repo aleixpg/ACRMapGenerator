@@ -8,7 +8,7 @@ import time
 import traceback
 from pathlib import Path
 
-from ..core.stage import load_stage, stage_exists
+from ..core.stage import ADVANCED_RANGES, load_stage, stage_exists
 from ..core.surfaces import ROAD_AUTO, ROAD_LOOKS, SURFACES, looks_for
 from ..session import Session
 
@@ -112,6 +112,7 @@ class Api:
             # the looks: {look: {kind: (builder style, what it looks like)}}, and each kind's own (no look chosen)
             "road_looks": ROAD_LOOKS,
             "road_auto": ROAD_AUTO,
+            "advanced_ranges": ADVANCED_RANGES,  # the Terrain step's sliders: {table: {key: [min, max, step]}}
             "gravels": [n for n in SURFACES if n.startswith("Gravel")],
             "initial_file": self._initial,
             "app": _app_info(),

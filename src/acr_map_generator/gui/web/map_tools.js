@@ -107,24 +107,38 @@ const LIDAR = {
   ir: { title: "Stage IR (the last build)", api: "ir_view", opacity: 1 },
 };
 const lidarLayers = Object.fromEntries(Object.keys(LIDAR).map((k) => [k, L.layerGroup()]));
-const lidarCache = {}; // "kind|label" -> the view (tiles)
+// the built stage's views from Python (their tiles, the Stage IR), per view and stage: asked once and kept, for the
+// pictures under the route here and Build's views alike, until a build or a fetch makes them again (clear)
+const viewCache = {
+  got: {}, // "api name|label" -> the view
+  async get(name, o, saying) {
+    const key = `${name}|${o.label}`;
+    if (!this.got[key]) {
+      if (saying) setStatus(`${shown(o)}: ${saying}…`);
+      try {
+        this.got[key] = await api(name, o.label);
+      } finally {
+        if (saying) setStatus("");
+      }
+    }
+    return this.got[key];
+  },
+  clear() {
+    this.got = {};
+  },
+};
 async function fillLidar(kind) {
   const g = lidarLayers[kind];
   g.clearLayers();
   const o = state.stage;
   if (!o || !map.hasLayer(g)) return;
-  const key = `${kind}|${o.label}`;
+  let v;
   try {
-    if (!lidarCache[key]) {
-      setStatus(`${shown(o)}: ${LIDAR[kind].title.toLowerCase()}…`);
-      lidarCache[key] = await api(LIDAR[kind].api, o.label);
-      setStatus("");
-    }
+    v = await viewCache.get(LIDAR[kind].api, o, LIDAR[kind].title.toLowerCase());
   } catch (e) {
     reportError(e.message);
     return;
   }
-  const v = lidarCache[key];
   if (state.stage !== o || !map.hasLayer(g)) return;
   if (!v.exists) return setStatus(`${shown(o)}: no ${LIDAR[kind].title.toLowerCase()} yet. ${VIEW_BUILT.includes(kind) ? "Build the stage" : "Fetch the stage"} first`);
   if (kind === "ir") return drawIr(v, g);
