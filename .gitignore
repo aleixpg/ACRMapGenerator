@@ -40,3 +40,6 @@ locations/*
 # Build output of the small .NET tools
 tools/**/bin/
 tools/**/obj/
+
+# Claude Code: personal settings of this clone
+.claude/settings.local.json
