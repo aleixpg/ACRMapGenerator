@@ -74,6 +74,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Internal: the repeat a section's box UVs were projected with is kept on the section (`ProcMesh.Section.BoxRepeatCm`)
+  instead of a side table keyed on the section object, which a copied section would have lost without a word (the
+  service park's pad would then have left its moved triangles stretched). The build output is byte-identical.
+
 - Internal: `stage-build` reads `stage.json` once (`StageBuild.Ir.Json`); the objects' colliders and
   meshes, the road looks and the pacenotes take it from there instead of reading the file again (six reads before).
   The build output is byte-identical.
