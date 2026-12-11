@@ -134,6 +134,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Roadside: two runs of one kind on one side that start in the same metre (overlapping, or both just before the
+  line's start) no longer give their pieces the same instance id; the repeats get `-2`, `-3`, .... The builder keys
+  the instances by id, and its stage-check stopped on a repeat. Stages without such runs are unchanged (none of
+  the ten built here had one).
 - The road's edges work again in 1 · Route: since the left-normals change above, selecting a stage said an error
   and W (editing the road's edges) did not open, as the edges asked for a function that had gone. A test now checks
   every import inside the package's functions.
