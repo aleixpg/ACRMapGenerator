@@ -26,11 +26,20 @@ function ConvertTo-NativeGroundSpec([string]$Text) {
     return $ng
 }
 
+# config/visuals.toml [dr2_textures] relief_mic_template as a legacy-folder path (acr\Content\...): read there, so the
+# extraction below follows the config (mods\stage\build.ps1 and the launcher keep their own copy: upstream files)
+function Get-ReliefTemplate([string]$Root) {
+    $toml = Get-Content (Join-Path $Root 'config\visuals.toml')
+    $line = $toml | Where-Object { $_ -match '^\s*relief_mic_template\s*=\s*"/Game/([^"]+)"' } | Select-Object -First 1
+    if (-not $line -or $line -notmatch '"/Game/([^"]+)"') { throw "no relief_mic_template in config\visuals.toml" }
+    return 'acr\Content\' + ($Matches[1] -replace '/', '\')
+}
+
 # The relief's MIC template (config/visuals.toml [dr2_textures] relief_mic_template) in the stage legacy folder: a work
 # folder extracted before it was added has the other templates only, so it is extracted here once (as mods\stage\build.ps1
 # -ExtractOnly and the launcher do for a new one).
 function Confirm-ReliefTemplate([string]$StageLegacy, [string]$Retoc, [string]$Paks) {
-    $rel = 'acr\Content\Environments\AlsaceS2Munster\TileableMaterials\MI_DampMoldyConcreteUgfldhalw'
+    $rel = Get-ReliefTemplate (Split-Path $PSScriptRoot)
     if (Test-Path (Join-Path $StageLegacy "$rel.uexp")) { return }
     Assert-VanillaPaks $Paks
     # Out-Host: retoc's output kept off the success stream, or it joins the caller's return value (Build-PortedStage's
