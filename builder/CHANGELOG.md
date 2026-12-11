@@ -107,7 +107,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- IR stages with the native ground (fork extension): where the service park's pad moves the ground
+- IR stages (fork extension): where the service park's pad moves box-projected ground (the native ground, the ground
+  bake's steep and lining sections)
   (`ServicePark.FlattenGround`), the moved triangles' box UVs are projected again on the plane their normal now
   points along most, so a steep batter's texture is no longer stretched (Perafort SS6: 7,852 triangles stretched,
   the stage check failed; it now passes). `NativeGround.Reproject.cs` (new), with one-line hooks.
