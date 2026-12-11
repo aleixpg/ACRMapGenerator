@@ -820,7 +820,7 @@ terrain.renderList = function () {
       const pts = terrain.offsetLine(r.kind, r.side, r.from_m, r.to_m);
       if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 18 });
       terrain.hl = r.i;
-      if (r.kind === "ditch") terrain.pick(r.i);
+      if (r.kind === "ditch") terrain.pick(r.i, pts.length ? pts[Math.floor(pts.length / 2)] : null);
       else {
         terrain.picked = null;
         terrain.renderDitch();
@@ -944,7 +944,12 @@ terrain.draw = function () {
         { sticky: true }
       )
       .addTo(terrain.layer);
-    if (r.kind === "ditch") pl.on("click", () => terrain.pick(r.i));
+    if (r.kind === "ditch")
+      pl.on("click", (e) => {
+        if (terrain.adding) return;
+        L.DomEvent.stop(e); // not on to the map, which would close the popup it opens
+        terrain.pick(r.i, e.latlng);
+      });
     pl.on("contextmenu", (e) => {
       L.DomEvent.preventDefault(e.originalEvent);
       terrain.remove(r.i);
@@ -1190,12 +1195,26 @@ terrain.ditchText = function (r) {
   const f = DITCH_FINISH[terrain.finishOf(r)];
   return ` · ${f ? f.name.toLowerCase() : terrain.finishOf(r)} · ${r.depth_m != null ? `${Math.round(r.depth_m * 100)} cm` : "depth by the terrain"}`;
 };
-terrain.pick = function (i) {
+// a ditch clicked (on the map, or in the list): its depth and lining in a popup there (the #terrain-ditch box, moved
+// into the popup while it is open and back under the panel when it closes)
+const DITCH_HOME = $("terrain-ditch").parentElement;
+terrain.ditchPopup = L.popup({ closeButton: true, autoPan: true, minWidth: 250, className: "ditch-popup" }).setContent($("terrain-ditch"));
+terrain.ditchPopup.on("remove", () => {
+  DITCH_HOME.append(terrain.ditchPopup.getContent());
+  if (terrain.picked === null) return;
+  terrain.picked = null; // closed by hand: nothing picked
+  terrain.renderList();
+  terrain.draw();
+});
+terrain.pick = function (i, at) {
   terrain.picked = i;
   terrain.hl = i;
   terrain.renderList();
   terrain.renderDitch();
   terrain.draw();
+  if (!at || terrain.picked === null) return;
+  if (map.hasLayer(terrain.ditchPopup)) terrain.ditchPopup.setLatLng(at); // open already: moved (reopening closes it first)
+  else terrain.ditchPopup.setLatLng(at).openOn(map);
 };
 terrain.renderDitch = function () {
   const v = terrain.view;
@@ -1204,6 +1223,7 @@ terrain.renderDitch = function () {
   if (!r || r.kind !== "ditch") {
     terrain.picked = null;
     box.hidden = true;
+    if (map.hasLayer(terrain.ditchPopup)) map.closePopup(terrain.ditchPopup);
     return;
   }
   box.hidden = false;
