@@ -238,6 +238,7 @@ function clear() {
 
 function hide() {
   v3.visible = false;
+  if (v3.box && v3.box.contains(document.activeElement)) document.activeElement.blur(); // the map's keys work again
   if (v3.box) v3.box.hidden = true;
   if (v3.drive.playing) setPlaying(false);
 }

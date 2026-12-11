@@ -355,6 +355,7 @@ function setRouteView(kind) {
   const was = state.route3d;
   state.route3d = kind === "3d";
   if (state.route3d || was) set3d(state.route3d);
+  if (was && !state.route3d) loadFetchChecks(); // the elevation graph the 3D view hid, drawn again
   syncRouteViews();
 }
 function syncRouteViews() {
@@ -707,7 +708,8 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   const f = document.activeElement; // the focus now (let go of above when the mouse is over the map)
-  const inField = f instanceof Element && f.closest("input, select, textarea");
+  // typing in a field: not one hidden since (e.g. the 3D view's boxes, kept focused once the map is back)
+  const inField = f instanceof Element && f.closest("input, select, textarea") && f.getClientRects().length > 0;
   const redoKey = (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"));
   if (!inField && redoKey) {
     e.preventDefault();

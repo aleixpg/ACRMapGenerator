@@ -69,6 +69,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The elevation graph (G) after the 3D view in Route, Terrain and Props: the 3D view hid it and the map did not show
+  it again until another step was opened, so G and its button did nothing. Also the map's keys: a box or list
+  clicked in the 3D view kept the focus, hidden, and every key went to it.
 - 3D: a flat grey triangle over a crest ahead, now and then while driving: the distant terrain (16 m, under the
   corridor too) showing where it passed above the corridor's terrain. Its triangles over the corridor are left out,
   as the builder does in the game; along the corridor's edge they stay, so the sky does not show through there.
