@@ -814,3 +814,8 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 .place-row { display: flex; gap: 4px; }
 .place-row input { flex: 1; min-width: 0; }
 .place-row button { font-size: 12px; }
+/* a ditch's popup (Terrain) in the panel's colours, not Leaflet's white */
+.ditch-popup .leaflet-popup-content-wrapper, .ditch-popup .leaflet-popup-tip { background: var(--panel); color: var(--text); box-shadow: 0 2px 12px rgba(0,0,0,.5); }
+.ditch-popup .leaflet-popup-content-wrapper { border: 1px solid var(--line); }
+.ditch-popup a.leaflet-popup-close-button { color: var(--muted); }
+.ditch-popup a.leaflet-popup-close-button:hover { color: var(--text); }
