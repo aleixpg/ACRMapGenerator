@@ -101,7 +101,8 @@ stages in France, see [examples/](examples/README.md)):
    It lists what the builder needs (the game's folder, PowerShell 7, the .NET 10 SDK, retoc and acr-mappings, the
    mappings of your game build, the host level extracted from the game) and makes the last two itself; the game's
    folder and the builder's work folder, which must be on the game's drive, are chosen in Settings. Per stage: not
-   installed, installed or out of date (its Stage IR built again since). In the game's menu the stages are listed
+   installed, installed or out of date (its Stage IR built again since, with a
+   different result). In the game's menu the stages are listed
    under the project's name, with the sun of the stage's own place. See [Building into ACR](#building-into-acr) for the one-time
    setup.
 

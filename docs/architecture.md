@@ -82,7 +82,8 @@ src/acr_map_generator/
                    scene3d.py (the 3D view's scene), pacenotes.py (the calls for the map, their edits and versions)
   install/         7 · Install: the ACR mod built by builder/ and installed in the game; folders.py (the game, the
                    builder's work folder, ~mods), stage_spec.py (a stage's ACR id, sky, road look, the spec's
-                   arguments), needs.py (what the builder needs), status.py (what is installed, out of date),
+                   arguments), needs.py (what the builder needs), status.py (what is installed; out of date when its
+                   Stage IR's content is not the one built, acr/install/ir-content/),
                    jobs.py (InstallJob: the builder's scripts one after the other)
   job.py           Job, the background job BuildJob and InstallJob share (state, step, cancel, snapshot)
   session.py       a project (or a route file being imported) turned into stage files (stages, outlines, per-stage preview data, write),

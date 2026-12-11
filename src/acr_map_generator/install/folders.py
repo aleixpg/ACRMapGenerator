@@ -72,6 +72,11 @@ def pending_dir(work: Path | None = None) -> Path:
     return (work or require_work()) / "acr" / "install" / "pending"
 
 
+def content_dir(work: Path | None = None) -> Path:
+    """Per installed stage, the content of the Stage IR its container was built from (status.ir_record), <acr id>.json."""
+    return (work or require_work()) / "acr" / "install" / "ir-content"
+
+
 def state_path(work: Path | None = None) -> Path:
     return (work or require_work()) / "acr" / "install" / "state.json"
 

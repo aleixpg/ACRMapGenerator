@@ -56,6 +56,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **A stage built again with the same result no longer needs installing again.** Install now compares what the
+  stage's Stage IR holds with what its installed copy was built from, not their dates, so building again after an
+  update that changes nothing for that stage leaves it installed (a few minutes a stage saved). A stage installed
+  before this still goes by the dates until it is installed once more.
 - Exporting a stage with ground cover is faster: the grass, bushes and stones are placed and set on the ground all at
   once instead of one by one (Perafort SS4: 195 s before, 121 s now with four and a half times the grass). Which mesh,
   turn and size each clump gets is drawn anew, so a rebuilt stage's grass is not where it was. The trees are cleared

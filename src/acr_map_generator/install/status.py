@@ -1,8 +1,11 @@
-"""What is installed: per stage its ACR id, its Stage IR, and whether it is installed as it is now or out of date."""
+"""What is installed: per stage its ACR id, its Stage IR, and whether it is installed as it is now or out of date (by
+its Stage IR's content, not its dates: ir_record, ir_changed)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from pathlib import Path
 
 from .. import native_terrain_texturing as ntt
@@ -17,6 +20,69 @@ def read_state(work: Path | None = None) -> dict:
         return json.loads(p.read_text(encoding="utf-8-sig")) if p.is_file() else {}
     except ValueError:
         return {}
+
+
+def ir_files(ir: Path) -> dict[str, list[int]]:
+    """{file in the Stage IR folder (posix, relative): [size, mtime_ns]}: compared first, so the content is read only
+    when a file was written again."""
+    out = {}
+    for f in sorted(ir.rglob("*")):
+        if f.is_file():
+            st = f.stat()
+            out[f.relative_to(ir).as_posix()] = [st.st_size, st.st_mtime_ns]
+    return out
+
+
+def ir_content(ir: Path, files: dict[str, list[int]] | None = None) -> str:
+    """SHA-256 of every file of the Stage IR folder (its path, size and bytes): stage_ir writes the same bytes for the
+    same stage (Perafort SS4 written twice: its 93 files the same), so a stage built again unchanged has the same.
+    Perafort SS7's 301 MB in 1.2 s."""
+    h = hashlib.sha256()
+    for rel, (size, _) in (files if files is not None else ir_files(ir)).items():
+        h.update(f"{rel}\0{size}\0".encode())
+        with open(ir / rel, "rb") as f:
+            h.update(hashlib.file_digest(f, "sha256").digest())
+    return h.hexdigest()
+
+
+def _write_record(path: Path, ir: Path, files: dict[str, list[int]], content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"ir": str(ir.resolve()), "content": content, "files": files}), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def ir_record(ir: Path, acr: str, work: Path) -> Path:
+    """The Stage IR's content as a container is built from it, in content_dir as <acr id>.pending.json (jobs.keep_spec
+    makes it the installed one with the spec)."""
+    files = ir_files(ir)
+    out = folders.content_dir(work) / f"{acr.lower()}.pending.json"
+    _write_record(out, ir, files, ir_content(ir, files))
+    return out
+
+
+def ir_changed(ir: Path, acr: str, work: Path, installed_at: float) -> bool:
+    """Whether the Stage IR is not the one the installed container was built from: its content (ir_record), read again
+    only when a file's size or date changed (and those then recorded, so the next look reads nothing). Without a
+    record (installed before it was kept), whether stage.json is newer than the container."""
+    rec_path = folders.content_dir(work) / f"{acr.lower()}.json"
+    try:
+        rec = json.loads(rec_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rec = None
+    if not rec or Path(rec.get("ir", "")) != ir.resolve():
+        return (ir / "stage.json").stat().st_mtime > installed_at
+    files = ir_files(ir)
+    if files == rec.get("files"):
+        return False
+    content = ir_content(ir, files)
+    if content != rec.get("content"):
+        return True
+    try:  # the same content written again: its new dates, so the next look reads nothing
+        _write_record(rec_path, ir, files, content)
+    except OSError:
+        pass
+    return False
 
 
 def menu_location(location: dict, options: dict, rows: dict) -> dict:
@@ -89,7 +155,7 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
             row["installed_at"] = at
             row["state"] = "installed"
             why = []
-            if ir is not None and (ir / "stage.json").stat().st_mtime > at:
+            if ir is not None and ir_changed(ir, acr, work, at):
                 why.append("the Stage IR was built again")
             spec = folders.specs_dir(work) / f"{acr.lower()}.json"
             try:
