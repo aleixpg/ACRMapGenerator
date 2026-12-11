@@ -74,6 +74,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- IR stages (fork extension): installing builds the menu tables and verifies them in 12 s instead of 89 s (eight
+  stages of 3-35 km): `acr-additive` reads a Stage IR's `stage.json` without its `objects` block, which the menu never
+  uses (72 MB in a 35 km stage), and once per run (`IrJson.cs`). The tables and menu pictures are byte for byte the same.
+
 - A road look per stretch (fork extension, IR stages): a Stage IR whose `surface_segments` carry a `style` has each
   stretch's road drawn in it (`RoadLooks.cs`: each road triangle takes the stretch its centroid projects to on the
   centre line), mixed in round patches where it changes as between kinds. `--visuals-road-styles` (`VisualStyles`)

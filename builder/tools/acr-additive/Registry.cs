@@ -93,7 +93,7 @@ internal sealed class StageSpec
         if (!File.Exists(json))
             throw new FileNotFoundException(IrDir is not null ? $"{Id}: no stage.json in IrDir {IrDir}"
                 : $"{Id}: stage names come from the DR2 localisation in {json} (run scripts\\prepare-stage-data.ps1)");
-        var name = ((string?)Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(json))["name"])?.Trim();
+        var name = ((string?)IrJson.Load(json)["name"])?.Trim();   // fork extension: without the scenery's objects, read once (IrJson.cs)
         if (string.IsNullOrEmpty(name))
             throw new InvalidDataException(IrDir is not null ? $"{json}: no stage name"
                 : $"{json}: no stage name (DR2 language_eng.lng has no lng_<location>_route_<n> entry)");

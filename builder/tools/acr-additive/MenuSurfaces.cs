@@ -20,7 +20,7 @@ internal static class MenuSurfaces
     public static List<(string kind, double pct)>? Mix(string? stageJson)
     {
         if (stageJson is null || !File.Exists(stageJson)) return null;
-        if (JObject.Parse(File.ReadAllText(stageJson))["surface_mix"] is not JObject mix) return null;
+        if (IrJson.Load(stageJson)["surface_mix"] is not JObject mix) return null;
         var list = mix.Properties().Where(p => Kinds.Contains(p.Name) && (double)p.Value > 0)
             .Select(p => (kind: p.Name, pct: (double)p.Value)).OrderByDescending(x => x.pct).ToList();
         return list.Count > 1 ? list : null;
@@ -30,7 +30,7 @@ internal static class MenuSurfaces
     public static (double length, List<(string kind, double pct)> mix)? Share(string? stageJson)
     {
         if (stageJson is null || !File.Exists(stageJson)) return null;
-        var j = JObject.Parse(File.ReadAllText(stageJson));
+        var j = IrJson.Load(stageJson);
         if (j["surface_mix"] is not JObject mix) return null;
         var list = mix.Properties().Where(p => Kinds.Contains(p.Name)).Select(p => (p.Name, (double)p.Value)).ToList();
         return list.Count == 0 ? null : ((double?)j["length_m"] ?? 0, list);
@@ -44,7 +44,7 @@ internal static class MenuSurfaces
     /// Each sector's kind: the one of most of [ends[i-1], ends[i]] (metres from the start line, StageRoute.SectorEnds).
     public static string[] SectorKinds(string stageJson, double[] ends, string fallback)
     {
-        var segs = (JObject.Parse(File.ReadAllText(stageJson))["surface_segments"] as JArray ?? [])
+        var segs = (IrJson.Load(stageJson)["surface_segments"] as JArray ?? [])
             .Select(x => (from: (double)x["from_start_m"]!, to: (double)x["to_start_m"]!, kind: KindOf((string?)x["surface"] ?? ""))).ToList();
         return ends.Select((end, i) =>
         {
