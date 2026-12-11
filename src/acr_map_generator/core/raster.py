@@ -3,9 +3,29 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import rasterio
+
+
+class Ground(Protocol):
+    """The ground the export stands things on and draws the terrain mesh over: a Raster, a LayeredRaster (the fine
+    corridor over the base DTM) or terrain_mesh.HeldGround (with the ditches' lips held down)."""
+
+    def sample(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """Height (m) at world coordinates; NaN where there is none."""
+        ...
+
+    @property
+    def bounds(self) -> tuple[float, float, float, float]:
+        """(west, south, east, north) of the area it covers (the base DTM's)."""
+        ...
+
+    @property
+    def res(self) -> float:
+        """Its cell size (m; the base DTM's)."""
+        ...
 
 
 class Raster:
@@ -25,6 +45,12 @@ class Raster:
     @property
     def res(self) -> float:
         return abs(self.dx)
+
+    @property
+    def bounds(self) -> tuple[float, float, float, float]:
+        """(west, south, east, north) of its cells' outer edges."""
+        h, w = self.z.shape
+        return self.x0, self.y0 + h * self.dy, self.x0 + w * self.dx, self.y0
 
     def sample(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
         """Bilinear sample at world coordinates; NaN outside the raster or next to nodata."""
@@ -65,28 +91,29 @@ def open_raster(path: Path) -> Raster:
 
 class LayeredRaster:
     """A base raster with finer overlay tiles on top: sample() takes the overlay value where one
-    covers the point and the base value elsewhere. Other attributes (z, x0, res, ...) are the base's."""
+    covers the point and the base value elsewhere. bounds and res are the base's."""
 
     def __init__(self, base: Raster, overlays: list[Raster]):
         self.base = base
         self.overlays = overlays
-        self.bounds = [
+        self._overlay_bounds = [
             (o.x0 + o.res, o.y0 + o.z.shape[0] * o.dy + o.res, o.x0 + o.z.shape[1] * o.dx - o.res, o.y0 - o.res)
             for o in overlays
         ]
 
-    def __getattr__(self, name):
-        return getattr(self.base, name)
+    @property
+    def bounds(self) -> tuple[float, float, float, float]:
+        return self.base.bounds
 
     @property
-    def fine_res(self) -> float:
-        return min((o.res for o in self.overlays), default=self.base.res)
+    def res(self) -> float:
+        return self.base.res
 
     def sample(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
         x = np.asarray(x, dtype=np.float64)
         y = np.asarray(y, dtype=np.float64)
         v = self.base.sample(x, y)
-        for o, (x0, y0, x1, y1) in zip(self.overlays, self.bounds):
+        for o, (x0, y0, x1, y1) in zip(self.overlays, self._overlay_bounds):
             k = (x >= x0) & (x <= x1) & (y >= y0) & (y <= y1)
             if k.any():
                 f = o.sample(x[k], y[k])

@@ -24,7 +24,7 @@ from scipy.ndimage import distance_transform_edt
 from scipy.spatial import Delaunay, cKDTree
 
 from ..core.curve import arc_length, left_normals, resample
-from ..core.raster import Raster
+from ..core.raster import Ground
 
 TILE = 1024.0  # m; multiple of every grid spacing so tile edges fall on grid lines
 # (max distance from road, grid spacing m). Spacings must divide TILE and the coarsest one.
@@ -122,8 +122,8 @@ class HeldGround:
     cl: (n, 3) E, N, deck height per sample; hw: (left, right) m to each edge; crossfall: rise per m towards the left;
     hold, grade: (left, right) 0..1 per sample, interpolated along the road between them."""
 
-    def __init__(self, dtm, cl: np.ndarray, hw, crossfall: np.ndarray, hold, grade):
-        self._dtm = dtm
+    def __init__(self, dtm: Ground, cl: np.ndarray, hw, crossfall: np.ndarray, hold, grade):
+        self.raw = dtm  # the terrain model as it is
         s = arc_length(cl)
         t, self._p = resample(cl, 0.5, s)
         at = lambda a: np.interp(t, s, np.broadcast_to(np.asarray(a, dtype=np.float64), (len(s),)))  # noqa: E731
@@ -135,11 +135,16 @@ class HeldGround:
         self._reach = float(max(h.max() for h in self._hw)) + VERGE + GRADE_REACH
         self.held = bool(any(h.any() for h in self._hold))
 
-    def __getattr__(self, name):
-        return getattr(self._dtm, name)
+    @property
+    def bounds(self) -> tuple[float, float, float, float]:
+        return self.raw.bounds
+
+    @property
+    def res(self) -> float:
+        return self.raw.res
 
     def sample(self, x, y) -> np.ndarray:
-        z = self._dtm.sample(x, y)
+        z = self.raw.sample(x, y)
         if not self.held:
             return z
         shape = np.shape(z)
@@ -242,7 +247,7 @@ def _smooth_rows(z: np.ndarray, sigma: float) -> np.ndarray:
 
 
 def build_tiles(
-    dtm: Raster,
+    ground: Ground,
     frame: Frame,
     centre_xy: np.ndarray,
     half_width: np.ndarray | float,
@@ -337,12 +342,12 @@ def build_tiles(
 
     def height(x: np.ndarray, y: np.ndarray) -> np.ndarray:
         e, n = frame.to_proj(x, y)
-        return dtm.sample(e, n)
+        return ground.sample(e, n)
 
-    # Mesh extent: DTM bounds shrunk by 1 m, snapped inward to the coarsest grid
-    h, w = dtm.z.shape
-    e0, e1 = dtm.x0 + dtm.res, dtm.x0 + w * dtm.dx - dtm.res
-    n1, n0 = dtm.y0 - dtm.res, dtm.y0 + h * dtm.dy + dtm.res
+    # Mesh extent: DTM bounds shrunk by a cell, snapped inward to the coarsest grid
+    west, south, east, north = ground.bounds
+    e0, e1 = west + ground.res, east - ground.res
+    n1, n0 = north - ground.res, south + ground.res
     (x_lo, x_hi), (y_hi, y_lo) = frame.to_stage(np.array([e0, e1]), np.array([n0, n1]))
     g = zones[-1][1]
     margin = int(zones[-2][0])  # m of context around a tile for the distance field
