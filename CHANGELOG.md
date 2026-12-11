@@ -116,6 +116,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   change is `core.relocate.change_work_dir`; the four map overlays go through one `_tiles`, Build and Fetch start
   through one `_start_build`, and one check says what is running. A new test checks that every name the Api uses
   is one it has. The messages when something is running now say "a build or a fetch" throughout.
+- Internal: the page keeps one cache of the built stage's views for Route and Build alike (a view seen in one is not
+  asked for again in the other), one road-look menu for Route's surface placemarks and Terrain's stretches, and one
+  legend row and legend helper in place of six and ten copies. The Terrain step's sliders take their ranges from
+  Python (`core.stage.ADVANCED_RANGES`, next to the settings), and a test keeps each within what the stage file takes
+  and around its default.
 
 ### Fixed
 

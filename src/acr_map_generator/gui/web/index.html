@@ -172,10 +172,10 @@
               </select>
             </div>
             <div class="row tight" title="Auto: the centre line is solid through bends tighter than this radius, and 30 m either side">
-              <span class="adv-label">Solid below radius</span><input type="range" data-table="road_lines" data-key="solid_radius_m" min="50" max="400" step="10" data-unit=" m"><output></output>
+              <span class="adv-label">Solid below radius</span><input type="range" data-table="road_lines" data-key="solid_radius_m" data-unit=" m"><output></output>
             </div>
             <div class="row tight" title="A centre line only where the road is this wide or wider">
-              <span class="adv-label">Centre from width</span><input type="range" data-table="road_lines" data-key="centre_min_width_m" min="3" max="8" step="0.5" data-unit=" m"><output></output>
+              <span class="adv-label">Centre from width</span><input type="range" data-table="road_lines" data-key="centre_min_width_m" data-unit=" m"><output></output>
             </div>
             <div class="row tight" title="A continuous line along each edge, broken where a side road leaves">
               <label><input type="checkbox" data-table="road_lines" data-key="edges"> Edge lines</label>
@@ -184,10 +184,10 @@
           <div class="adv-group" data-part="props">
             <div class="adv-head">Guardrails</div>
             <div class="row tight" title="Guardrails also on the outside of bends tighter than this radius (Off: no such rule)">
-              <span class="adv-label">Bends tighter than</span><input type="range" data-table="roadside" data-key="guardrail_bend_radius_m" min="0" max="200" step="10" data-unit=" m" data-zero="Off"><output></output>
+              <span class="adv-label">Bends tighter than</span><input type="range" data-table="roadside" data-key="guardrail_bend_radius_m" data-unit=" m" data-zero="Off"><output></output>
             </div>
             <div class="row tight" title="On such a bend's outside, where the ground falls at least this much">
-              <span class="adv-label">Where ground falls</span><input type="range" data-table="roadside" data-key="guardrail_bend_drop_m" min="0.5" max="5" step="0.5" data-unit=" m"><output></output>
+              <span class="adv-label">Where ground falls</span><input type="range" data-table="roadside" data-key="guardrail_bend_drop_m" data-unit=" m"><output></output>
             </div>
             <div class="row tight" title="Guardrails where the road runs 3 m or more above the sea; parapets there instead when they are placed by terrain too (Place all by terrain in Props), or where they are on the map">
               <label><input type="checkbox" data-table="roadside" data-key="guardrail_sea"> Above the sea</label>
@@ -196,13 +196,13 @@
           <div class="adv-group" data-part="terrain">
             <div class="adv-head">Rockfaces</div>
             <div class="row tight" title="A steep cut gets boulders instead of a wall where it is bare rock (the LiDAR's) or steeper than this">
-              <span class="adv-label">Bare rock from slope</span><input type="range" data-table="roadside" data-key="rockface_min_slope_deg" min="50" max="90" step="5" data-unit="°"><output></output>
+              <span class="adv-label">Bare rock from slope</span><input type="range" data-table="roadside" data-key="rockface_min_slope_deg" data-unit="°"><output></output>
             </div>
           </div>
           <div class="adv-group" data-part="terrain">
             <div class="adv-head">Verge</div>
             <div class="row tight" title="Gravel and dirt along the road's edge on the verge, about this wide (Off: none)">
-              <span class="adv-label">Gravel strip</span><input type="range" data-table="roadside" data-key="edge_strip_m" min="0" max="0.5" step="0.05" data-unit=" m" data-zero="Off"><output></output>
+              <span class="adv-label">Gravel strip</span><input type="range" data-table="roadside" data-key="edge_strip_m" data-unit=" m" data-zero="Off"><output></output>
             </div>
           </div>
           <div class="row tight adv-foot">

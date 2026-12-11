@@ -340,31 +340,7 @@ terrain.surfacePick = function (value) {
   sel.value = value;
   return sel;
 };
-// a stretch's look: one of the game's stages of its surface's kind (core/surfaces.py looks_for), or its kind's own;
-// none for a surface that is not a road's (Concrete, Rock, ...)
-terrain.lookPick = function (surface, value) {
-  const info = state.info || {};
-  const s = (info.surfaces || []).find((x) => x.name === surface);
-  const looks = (s && s.looks) || [];
-  const kind = s ? s.category : "";
-  const own = (info.road_auto || {})[kind];
-  const sel = el("select", {
-    title: looks.length
-      ? `This stretch's look: which of the game's stages its road is drawn like (how it drives is its surface's). The ${kind.toLowerCase()}'s own: ${own || "the builder's"}`
-      : `${surface} is not a road's surface: drawn like the road around it`,
-  });
-  // the option shows what the look is like, not only its name ("Alsace dark · the darkest, newer, ..."); Auto the
-  // kind's own by name ("Auto (Monte Carlo)")
-  const text = (k) => info.road_looks[k][kind][1];
-  const auto = looks.length ? (own ? `Auto (${own.split(",")[0]})` : "Auto") : "—";
-  sel.append(el("option", { value: "", textContent: auto, title: own ? `${kind}'s own: ${own}` : "" }));
-  for (const k of looks) sel.append(el("option", { value: k, textContent: text(k).replace(": ", " · "), title: text(k) }));
-  sel.value = looks.includes(value) ? value : "";
-  sel.disabled = !looks.length;
-  if (looks.length) sel.title = `${sel.value ? text(sel.value) : `Auto: the ${kind.toLowerCase()}'s own, ${own || "the builder's"}`}
-${sel.title}`;
-  return sel;
-};
+terrain.lookPick = roadLookSelect; // view.js
 terrain.stretchName = (s) => [s.surface, s.look].filter(Boolean).join(" ");
 terrain.renderSurfaces = function () {
   const p = terrain.preview;
@@ -1177,7 +1153,10 @@ terrain.advancedShown = function (i) {
 };
 terrain.renderAdvanced = function (look) {
   const adv = look.advanced || {};
+  const ranges = (state.info && state.info.advanced_ranges) || {}; // core.stage.ADVANCED_RANGES
   for (const i of ADVANCED_INPUTS()) {
+    const r = (ranges[i.dataset.table] || {})[i.dataset.key];
+    if (r) [i.min, i.max, i.step] = r; // before the value: a range input clamps it to its bounds
     const v = (adv[i.dataset.table] || {})[i.dataset.key];
     if (i.type === "checkbox") i.checked = !!v;
     else if (v !== undefined) i.value = v;

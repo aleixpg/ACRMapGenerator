@@ -459,7 +459,6 @@ notes.draw = function () {
       return li;
     })
   );
-  const sw = (color, text) => el("div", {}, el("span", { className: "swatch", style: `background:${color}` }), el("span", { textContent: text }));
   const surfBox = el("input", { type: "checkbox", id: "legend-note-surfaces", checked: showSurf });
   const styleBox = el("input", { type: "checkbox", checked: !noteStyle() });
   styleBox.onchange = () => {
@@ -476,7 +475,7 @@ notes.draw = function () {
   };
   $("legend").replaceChildren(
     el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · +/-: plus / minus · DC: don't cut · …: words after it · ?: may be an open hairpin · a removed call comes back with a click on the road there" }),
-    ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => sw(SEV_COLORS[s], sevName(s))),
+    ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => legendRow(SEV_COLORS[s], sevName(s))),
     el("div", { className: "legend-sep" }),
     el("label", { className: "legend-toggle", title: "Show or hide the surfaces: where each starts, on the map and in the list, the road between the corners and the timeline's band in their colour (S)" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces (S)" })),
     edgesToggle("road edges drawn", EDGE_COLOURS[2]),

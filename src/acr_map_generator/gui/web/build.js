@@ -563,14 +563,13 @@ function pointText(line, i) {
 }
 
 function drawBuildLegend() {
-  $("legend").replaceChildren(
+  showLegend(
     el("div", { className: "legend-head", textContent: "The road" }),
     ...roadRows(build.view),
     el("div", { className: "legend-sep" }),
     suggestionRow("LiDAR suggestion"),
     junctionRow(build.view)
   );
-  $("legend").hidden = false;
 }
 
 // --- the elevation profile, under the map ---
@@ -786,13 +785,12 @@ async function pollBuild() {
     $("build-errors").replaceChildren(...errs.map(([k, v]) => el("div", { textContent: `${k}: ${v}` })));
     await refreshStates();
     refreshFetch();
-    for (const k of Object.keys(lidarCache)) delete lidarCache[k]; // remade by the build
+    viewCache.clear(); // remade by the build
     if (state.stepNo === STEP.route) {
       fillAllLidar();
       loadFetchChecks();
     }
     if (state.stepNo === STEP.terrain && state.stage) terrain.select(state.stage, true); // the line measured again
-    build.sf = build.pc = build.hs = build.cv = null;
     if (state.stepNo === STEP.build && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
     const then = build.whenDone; // e.g. Pacenotes' 3D, waiting for its Stage IR
     build.whenDone = null;
@@ -946,15 +944,13 @@ function drawIr(ir, g = build.layer) {
       .addTo(g);
   }
   const used = ir.surfaces.map((s) => s.surface).filter((s, i, a) => a.indexOf(s) === i);
-  const sw = (color, text) => el("div", {}, el("span", { className: "swatch", style: `background:${color}` }), el("span", { textContent: text }));
-  $("legend").replaceChildren(
+  showLegend(
     el("div", { className: "legend-head", textContent: "Stage IR" }),
-    ...used.map((s) => sw(surfaceColor(s), s)),
+    ...used.map((s) => legendRow(surfaceColor(s), s)),
     edgesToggle("road edges (gates: thin dark lines across)"),
-    sw("#8e44ad", "bridged span, stop zone"),
-    ...(ir.steep.length ? [sw("#ff2fb4", "steep gate steps (> 20 %)")] : [])
+    legendRow("#8e44ad", "bridged span, stop zone"),
+    ...(ir.steep.length ? [legendRow("#ff2fb4", "steep gate steps (> 20 %)")] : [])
   );
-  $("legend").hidden = false;
 }
 
 // the legend's road edges: shown or hidden, the Stage IR's and those drawn (W), kept as a view setting
@@ -973,26 +969,21 @@ function edgesToggle(text, colour = "#fff") {
 async function drawPointcloud(v) {
   const o = state.stage;
   if (!o) return;
-  if (!build.pc || build.pc.key !== o.label) {
-    try {
-      build.pc = { key: o.label, data: await api("pointcloud_view", o.label) };
-    } catch (e) {
-      reportError(e.message);
-      return;
-    }
+  let pc;
+  try {
+    pc = await viewCache.get("pointcloud_view", o);
+  } catch (e) {
+    reportError(e.message);
+    return;
   }
   if (state.stage !== o || build.show !== "pointcloud") return;
-  const pc = build.pc.data;
   const g = build.layer;
   g.clearLayers();
-  const sw = (color, text, dash) =>
-    el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
   if (!pc.exists) {
-    $("legend").replaceChildren(
+    showLegend(
       el("div", { className: "legend-head", textContent: "Point cloud" }),
       el("div", { textContent: "Not read yet: Build reads it along the route (the pointcloud step)." })
     );
-    $("legend").hidden = false;
     return;
   }
   for (const t of pc.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 0.9, interactive: false }).addTo(g);
@@ -1000,17 +991,16 @@ async function drawPointcloud(v) {
   drawJunctions(v, ln);
   drawRoad(v, ln);
   const s = pc.stats || {};
-  $("legend").replaceChildren(
+  showLegend(
     el("div", { className: "legend-head", textContent: "Ground intensity (LiDAR)" }),
-    sw("#222", "dark: asphalt"),
-    sw("#ddd", "light: grass, gravel, fields"),
+    legendRow("#222", "dark: asphalt"),
+    legendRow("#ddd", "light: grass, gravel, fields"),
     el("div", { className: "muted", textContent: "faint: under trees, from few ground points (2 m blocks); none: no ground point" }),
     el("div", { className: "legend-sep" }),
     ...roadRows(v),
     junctionRow(v),
     el("div", { className: "muted", textContent: `${s.route_km != null ? `${s.route_km} km of road, ${s.open_km} km open` : `${s.open_km} km of open road`} · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
   );
-  $("legend").hidden = false;
 }
 
 // --- which line is the game's, and drawing it by hand in every map view ---
@@ -1431,27 +1421,19 @@ function peekGroups() {
 async function drawSurface(v) {
   const o = state.stage;
   if (!o) return;
+  let sf, pc;
   try {
-    if (!build.sf || build.sf.key !== o.label) {
-      setStatus(`${shown(o)}: drawing the road surface…`);
-      build.sf = { key: o.label, data: await api("surface_view", o.label) };
-      setStatus("");
-    }
-    if (!build.pc || build.pc.key !== o.label) build.pc = { key: o.label, data: await api("pointcloud_view", o.label) };
+    sf = await viewCache.get("surface_view", o, "drawing the road surface");
+    pc = await viewCache.get("pointcloud_view", o);
   } catch (e) {
     reportError(e.message);
     return;
   }
   if (state.stage !== o || build.show !== "surface") return;
-  const sf = build.sf.data,
-    pc = build.pc.data;
   const g = build.layer;
   g.clearLayers();
-  const sw = (color, text, dash) =>
-    el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
   if (!sf.exists) {
-    $("legend").replaceChildren(el("div", { className: "legend-head", textContent: "Road surface" }), el("div", { textContent: "Not made yet: Update makes it (the surface step, from the point cloud)." }));
-    $("legend").hidden = false;
+    showLegend(el("div", { className: "legend-head", textContent: "Road surface" }), el("div", { textContent: "Not made yet: Update makes it (the surface step, from the point cloud)." }));
     return;
   }
   if (pc.exists) for (const t of pc.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 0.9, interactive: false }).addTo(g);
@@ -1460,41 +1442,33 @@ async function drawSurface(v) {
   const ln = linesOver(g);
   drawJunctions(v, ln);
   drawRoad(v, ln);
-  $("legend").replaceChildren(
+  showLegend(
     el("div", { className: "legend-head", textContent: "Road surface (first cut)" }),
     el("div", { className: "muted", textContent: `grown from the OSM lines over the point cloud · ${((sf.road_m2 || 0) / 10000).toFixed(2)} ha` }),
-    ...(sf.surfaces || [{ surface: "road surface", color: "rgba(255,138,61,0.6)" }]).map((s) => sw(s.color, s.surface)),
+    ...(sf.surfaces || [{ surface: "road surface", color: "rgba(255,138,61,0.6)" }]).map((s) => legendRow(s.color, s.surface)),
     el("div", { className: "muted", textContent: "under trees (few ground points): a band along the line · yellow: the centre line (hold Space to hide the lines)" }),
     el("div", { className: "legend-sep" }),
     ...roadRows(v),
     junctionRow(v)
   );
-  $("legend").hidden = false;
 }
 
 // --- the canopy: vegetation height along the route, with the stretches the build treats as road under trees ---
 async function drawCanopy(v) {
   const o = state.stage;
   if (!o) return;
-  if (!build.cv || build.cv.key !== o.label) {
-    try {
-      setStatus(`${shown(o)}: drawing the vegetation…`);
-      build.cv = { key: o.label, data: await api("canopy_view", o.label) };
-      setStatus("");
-    } catch (e) {
-      reportError(e.message);
-      return;
-    }
+  let cv;
+  try {
+    cv = await viewCache.get("canopy_view", o, "drawing the vegetation");
+  } catch (e) {
+    reportError(e.message);
+    return;
   }
   if (state.stage !== o || build.show !== "canopy") return;
-  const cv = build.cv.data;
   const g = build.layer;
   g.clearLayers();
-  const sw = (color, text, dash) =>
-    el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
   if (!cv.exists) {
-    $("legend").replaceChildren(el("div", { className: "legend-head", textContent: "Canopy" }), el("div", { textContent: "Not fetched yet: Fetch gets it (the canopy step), where the country has its own LiDAR (France, Wales, Estonia)." }));
-    $("legend").hidden = false;
+    showLegend(el("div", { className: "legend-head", textContent: "Canopy" }), el("div", { textContent: "Not fetched yet: Fetch gets it (the canopy step), where the country has its own LiDAR (France, Wales, Estonia)." }));
     return;
   }
   for (const t of cv.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
@@ -1521,44 +1495,36 @@ async function drawCanopy(v) {
       }
     }
   }
-  $("legend").replaceChildren(
+  showLegend(
     el("div", { className: "legend-head", textContent: "Canopy (LiDAR vegetation height)" }),
     el("div", { className: "muted", textContent: `${cv.res} m · ${cv.buffer_m} m either side · nothing drawn under ${cv.show_m} m (grass, crops)` }),
-    sw("rgba(186,228,150,0.6)", `shrubs (under ${cv.tree_m} m)`),
-    sw("rgb(95,160,80)", `trees (${cv.tree_m} m and taller)`),
-    sw("rgb(18,92,34)", `tall trees (${cv.full_m} m and taller)`),
+    legendRow("rgba(186,228,150,0.6)", `shrubs (under ${cv.tree_m} m)`),
+    legendRow("rgb(95,160,80)", `trees (${cv.tree_m} m and taller)`),
+    legendRow("rgb(18,92,34)", `tall trees (${cv.full_m} m and taller)`),
     el("div", { className: "legend-sep" }),
     ...roadRows(v),
-    sw("#9be15d", `road under trees${underKm ? `: ${underKm.toFixed(2)} km` : ""}`, true),
+    legendRow("#9be15d", `road under trees${underKm ? `: ${underKm.toFixed(2)} km` : ""}`, true),
     ...roadRows(v),
     junctionRow(v)
   );
-  $("legend").hidden = false;
 }
 
 // --- the terrain: the LiDAR ground along the route, shaded (road cuts and banks show, also under trees) ---
 async function drawTerrain(v) {
   const o = state.stage;
   if (!o) return;
-  if (!build.hs || build.hs.key !== o.label) {
-    try {
-      setStatus(`${shown(o)}: shading the terrain…`);
-      build.hs = { key: o.label, data: await api("terrain_view", o.label) };
-      setStatus("");
-    } catch (e) {
-      reportError(e.message);
-      return;
-    }
+  let hs;
+  try {
+    hs = await viewCache.get("terrain_view", o, "shading the terrain");
+  } catch (e) {
+    reportError(e.message);
+    return;
   }
   if (state.stage !== o || build.show !== "terrain") return;
-  const hs = build.hs.data;
   const g = build.layer;
   g.clearLayers();
-  const sw = (color, text, dash) =>
-    el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
   if (!hs.exists) {
-    $("legend").replaceChildren(el("div", { className: "legend-head", textContent: "Terrain" }), el("div", { textContent: "Not fetched yet: Build fetches it (the corridor step)." }));
-    $("legend").hidden = false;
+    showLegend(el("div", { className: "legend-head", textContent: "Terrain" }), el("div", { textContent: "Not fetched yet: Build fetches it (the corridor step)." }));
     return;
   }
   for (const t of hs.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
@@ -1566,7 +1532,7 @@ async function drawTerrain(v) {
   drawSuggestion(v, ln);
   drawJunctions(v, ln);
   drawRoad(v, ln);
-  $("legend").replaceChildren(
+  showLegend(
     el("div", { className: "legend-head", textContent: "Terrain (LiDAR, shaded)" }),
     el("div", { className: "muted", textContent: `ground only: trees and buildings removed · ${hs.res} m · ${hs.buffer_m} m either side` }),
     el("div", { className: "legend-sep" }),
@@ -1574,7 +1540,6 @@ async function drawTerrain(v) {
     suggestionRow("LiDAR suggestion (where the terrain finds the road bed)"),
     junctionRow(v)
   );
-  $("legend").hidden = false;
 }
 
 // the LiDAR suggestion over the map: where the terrain search finds the road bed (advice; "Use" takes a stretch)
