@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Four times the trees on a long stage.** When the builder places the game's meshes by reference, the trees more
+  than 30 m from the road have a cap of their own (100,000): the game draws them as its low-poly impostors from about
+  35-55 m, so they cost little. The near ones keep their 30,000, and so do the trunks the car can hit. Perafort SS7:
+  117,842 trees instead of 29,919; SS6: every tree found (42,822) instead of the nearest 29,937.
 - **Ground look: relief.** Each of the game's ground textures now comes with its own normal map and roughness, as on
   the game's own stages, so grass, stones and rock catch the light instead of looking painted flat.
 - **The grass fades out 100-150 m from the camera**, as the game's own small ground cover does (the builder's

@@ -182,6 +182,37 @@ def test_place_keeps_max_distance_and_clearance():
     )  # 80 m: past far_trees_m too
 
 
+def _tree(x, y, h=9.0):
+    return {"x": float(x), "y": float(y), "ground": 0.0, "height": h, "crown_r": 3.0, "kind": "conifer"}
+
+
+def test_distant_trees_have_a_cap_of_their_own(monkeypatch):
+    cl, hw = _road()
+    edge = ex.EdgeDistance(cl, hw)
+    near = [_tree(20 + 6 * i, 13 + (i % 3) * 5) for i in range(20)]  # 10-20 m from the edge
+    far = [_tree(20 + 6 * i, 43 + (i % 4) * 20) for i in range(30)]  # 40-100 m
+    st = _stage(max_distance_m=50, far_trees_m=110)
+    out = ex.place(st, near + far, [], edge, (0, 400), by_ref=True)
+    gap = edge(np.array([[t["x"], t["y"]] for t in out["trees"]]))
+    assert [bool(t.get("distant")) for t in out["trees"]] == list(gap > ex.DISTANT_M)
+    assert not any(t.get("collider") is False for t in out["trees"])  # within every cap
+    assert all(
+        "impostor" not in v.get("acr_render", {})
+        for v in ex.templates({ex.tree_template(next(iter(ex.MESHES)))}).values()
+    )
+    copied = ex.place(st, near + far, [], edge, (0, 400))  # copied into the visuals: one cap for them all
+    assert not any(t.get("distant") for t in copied["trees"])
+    # the caps: the distant trees their own (the nearest kept), the trunk colliders the trees' (the nearest within reach)
+    monkeypatch.setattr(ex, "CAPS_BY_REFERENCE", {**ex.CAPS_BY_REFERENCE, "trees": 5, "distant_trees": 12})
+    few = ex.place(st, near + far, [], edge, (0, 400), by_ref=True)
+    n_far = sum(bool(t.get("distant")) for t in out["trees"])
+    assert sum(bool(t.get("distant")) for t in few["trees"]) == 12
+    assert few["left_out"]["distant over the limit"] == n_far - 12
+    assert sum(not t.get("distant") for t in few["trees"]) == 5 and few["left_out"]["over the limit"] == len(near) - 5
+    solid = [t for t in few["trees"] if not t.get("far") and t.get("collider") is not False]
+    assert len(solid) == 5 and all(not t.get("distant") for t in solid)  # the nearest five: the near ones
+
+
 def test_mixes_leave_out_the_plants_coloured_by_the_ground():
     used = {m for mix in (ex.GRASS_MIX, ex.LOW_MIX) for zones in mix.values() for z in zones.values() for m, _ in z}
     used |= {m for m, *_ in ex.FAR_GRASS.values()}
@@ -448,7 +479,8 @@ def test_by_reference_read_from_the_builder_config(tmp_path):
 
 def test_caps_by_reference():
     copied, ref = ex.caps(False), ex.caps(True)
-    assert copied == {"trees": ex.MAX_TREES, "grass": ex.MAX_GRASS, "shrub": ex.MAX_SHRUBS, "stone": ex.MAX_STONES}
+    assert copied == {"trees": ex.MAX_TREES, "distant_trees": 0, "grass": ex.MAX_GRASS, "shrub": ex.MAX_SHRUBS,
+                      "stone": ex.MAX_STONES}  # fmt: skip
     assert all(ref[k] > copied[k] for k in copied)
     cl, hw = _road()
     edge = ex.EdgeDistance(cl, hw)

@@ -309,8 +309,15 @@ BUILDER_VISUALS = paths.INSTALL_DIR / "builder" / "config" / "visuals.toml"
 # grass fades out by 150 m (the builder's [objects] cover_cull_m), so its draw cost is the clumps that near the car,
 # not the stage's: enough for every sample a long stage keeps (Perafort SS4, 6 km: 135,000 at grass_density normal).
 # The trees' cap holds the far ones too ([scenery] far_trees_m: no collider, kept after the near ones)
-CAPS_BY_REFERENCE = {"trees": 30000, "grass": 200000, "shrub": 3000, "stone": 5000}
+# The distant trees (DISTANT_M) have a cap of their own ("distant_trees"; the game's own stages have 100,000-120,000
+# trees); the trees' cap is the others, and the trunk colliders (the nearest that many within reach).
+CAPS_BY_REFERENCE = {"trees": 30000, "distant_trees": 100000, "grass": 200000, "shrub": 3000, "stone": 5000}
 BYTES_PER_INSTANCE = 200
+# Placed by reference, the trees more than DISTANT_M m from the road's edge are counted apart, with a cap of their own:
+# the game draws them with their own LODs as the screen size says, their impostor (7-8 triangles) from about 33-57 m
+# (SM_AleppoPine01's LOD2 from a screen size of 0.29, at 90-60 degrees of horizontal view), so they cost the game far
+# less than the near ones, which the trees' cap keeps.
+DISTANT_M = 30.0  # m
 
 
 def by_reference(path: Path = BUILDER_VISUALS) -> bool:
@@ -335,7 +342,7 @@ def caps(by_ref: bool) -> dict[str, int]:
     builder places them by reference, else MAX_TREES, MAX_GRASS, MAX_SHRUBS, MAX_STONES."""
     if by_ref:
         return dict(CAPS_BY_REFERENCE)
-    return {"trees": MAX_TREES, "grass": MAX_GRASS, "shrub": MAX_SHRUBS, "stone": MAX_STONES}
+    return {"trees": MAX_TREES, "distant_trees": 0, "grass": MAX_GRASS, "shrub": MAX_SHRUBS, "stone": MAX_STONES}
 
 
 def tree_template(name: str) -> str:
@@ -704,7 +711,6 @@ def place(
     scale, yaw}], "buildings": [{x, y, length, width, angle, top, ground, house, facade}], "left_out": {reason: n}}.
     by_ref: the builder places them by reference (caps). town: process/scenery.town_lookup's answer, or None."""
     cfg = stage.config.scenery
-    max_trees = caps(by_ref)["trees"]
     need = max(cfg.clearance_m, SCENERY_CLEARANCE_M) + SAFETY
     kinds = palette(stage)
     style = palette_name(stage)
@@ -748,11 +754,8 @@ def place(
                 continue
             out_t.append({"x": t["x"], "y": t["y"], "ground": t["ground"], "mesh": name, "scale": round(fit[0], 4),
                           "yaw": round(fit[1], 4), "kind": t["kind"], **({"far": True} if far else {})})  # fmt: skip
-    if len(out_t) > max_trees:
-        gap = edge(np.array([[t["x"], t["y"]] for t in out_t]))
-        keep = np.sort(np.argsort(gap, kind="stable")[:max_trees])
-        left["over the limit"] = len(out_t) - max_trees
-        out_t = [out_t[i] for i in keep]
+    if out_t:
+        out_t = _cap_trees(out_t, edge, caps(by_ref), left)
     if cfg.buildings and blds:
         bxy = np.array([[b["x"], b["y"]] for b in blds])
         _, m = edge(bxy, with_along=True)
@@ -784,6 +787,36 @@ def place(
         left["near a building"] = int(near.sum())
         out_t = [t for t, n in zip(out_t, near) if not n]
     return {"trees": out_t, "buildings": out_b, "left_out": left}
+
+
+def _cap_trees(out_t: list[dict], edge: EdgeDistance, cap: dict[str, int], left: dict) -> list[dict]:
+    """The trees placed (in their order) within the caps, the nearest the road's edge kept: with a cap for the distant
+    ones (more than DISTANT_M m from the road's edge; "distant": True), up to cap["distant_trees"], the others up to
+    cap["trees"]; the trunk colliders for the nearest cap["trees"] of those within reach (the others, and the far ones,
+    "collider": False). Without a cap for the distant trees (copied into the visuals), the nearest cap["trees"] of all."""
+    gap = edge(np.array([[t["x"], t["y"]] for t in out_t]))
+    dist = gap > DISTANT_M if cap["distant_trees"] > 0 else np.zeros(len(out_t), bool)
+    keep = np.zeros(len(out_t), bool)
+    for sel, n, word in (
+        (~dist, cap["trees"], "over the limit"),
+        (dist, cap["distant_trees"], "distant over the limit"),
+    ):
+        idx = np.flatnonzero(sel)
+        keep[idx[np.argsort(gap[idx], kind="stable")[:n]]] = True
+        if len(idx) > n:
+            left[word] = len(idx) - n
+    reach = np.flatnonzero(keep & np.array([not t.get("far") for t in out_t]))
+    solid = np.zeros(len(out_t), bool)
+    solid[reach[np.argsort(gap[reach], kind="stable")[: cap["trees"]]]] = True
+    out = []
+    for i in np.flatnonzero(keep):
+        t = out_t[i]
+        if dist[i]:
+            t = {**t, "distant": True}
+        if not solid[i] and not t.get("far"):
+            t = {**t, "collider": False}
+        out.append(t)
+    return out
 
 
 def _near_buildings(trees: list[dict], blds: list[dict], gap: float) -> np.ndarray:
@@ -1090,7 +1123,7 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
         tq = yaw_quats(np.array([t["yaw"] for t in ts])).tolist()
     for i, t in enumerate(ts):
         tpl, tid = tree_template(t["mesh"]), f"tree_{i}"
-        if t.get("far"):  # past max_distance_m: the game's tree without its trunk collider (decor)
+        if t.get("far") or t.get("collider") is False:  # past max_distance_m or the colliders' cap: no trunk (decor)
             tpl, tid = decor_template(t["mesh"]), f"far_tree_{i}"
             decor_paths[tpl] = (TREE_MESHES[t["mesh"]].path, "tree", t["mesh"], TREE_MESHES[t["mesh"]].height)
         used.add(tpl)
@@ -1202,6 +1235,8 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
         "scenery": {
             "trees": len(placed["trees"]),
             "far_trees": sum(bool(t.get("far")) for t in placed["trees"]),
+            "distant_trees": sum(bool(t.get("distant")) for t in placed["trees"]),
+            "tree_colliders": sum(not t.get("far") and t.get("collider") is not False for t in placed["trees"]),
             "buildings": len(placed["buildings"]),
             "game_houses": sum(b.get("house") is not None for b in placed["buildings"]),
             "facades": sum(b.get("facade") is not None for b in placed["buildings"]),
