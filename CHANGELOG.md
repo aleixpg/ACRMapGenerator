@@ -107,6 +107,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The road's edges show on the map again (2 · Terrain): since the left-normals change above, the view asked for a
+  function that had gone, and showed nothing. A test now checks every import inside the package's functions.
 - Placing the drawn side roads no longer fails when two of them not yet placed have the same name (Perafort
   SS7), and is faster: Perafort SS7, 119 lines, 393 ms to 30 ms, with the same result.
 - Moving the far trees' slider out now makes the build read the point cloud that far again. Before, it kept the
