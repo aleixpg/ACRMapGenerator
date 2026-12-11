@@ -1,0 +1,186 @@
+"use strict";
+// --- file: tree and overview ---
+async function openFile(result, keepView = false) {
+  if (!result) return;
+  const instead = result.opened_instead_of; // a route file whose saved copy is beside it opens as that copy
+  setStatus(instead ? `Opening ${result.name}, the saved copy of ${instead}…` : `Opening ${result.name}…`);
+  state.file = result;
+  state.stage = null;
+  state.preview = null;
+  $("file").textContent = instead ? `${result.file}  (your saved copy of ${instead})` : result.file;
+  $("file").classList.remove("muted");
+  // the project is in OneDrive, or was saved by a newer app
+  const warns = result.warnings || [];
+  $("file-warnings").replaceChildren(...warns.map((w) => el("div", { textContent: `⚠ ${w}` })));
+  $("file-warnings").hidden = !warns.length;
+  $("stage-box").hidden = true;
+  $("toml-panel").hidden = true;
+  state.outlines = (await api("outlines")).stages;
+  state.visible = new Set(state.outlines.map((o) => o.label));
+  state.matched = {};
+  $("export-kml").disabled = false;
+  updateSave();
+  buildTree();
+  showAll(keepView);
+  matchAll();
+  state.fetch = {};
+  refreshFetch();
+  checkImagery(state.outlines.map((o) => o.label));
+  api("warm_satellite").catch(() => {}); // the satellite tiles around the stages, made ahead in the background
+  if (state.stepNo === STEP.install) inst.refresh();
+}
+
+// every stage matched to OSM roads in the background, one after the other, so the overview shows road shapes
+async function matchAll() {
+  const run = ++state.matching;
+  const todo = state.outlines.filter((o) => !state.matched[o.label]);
+  for (let i = 0; i < todo.length; i++) {
+    if (run !== state.matching) return;
+    const o = todo[i];
+    if (!state.stage) setStatus(`Matching all stages to OSM roads: ${i + 1}/${todo.length} (${shown(o)})…`);
+    try {
+      const p = await api("preview", o.label, state.opts);
+      state.matched[o.label] = p.route;
+      if (run === state.matching) drawOverview();
+    } catch (e) {
+      reportError(`${shown(o)}: ${e.message}`);
+    }
+  }
+  if (run === state.matching && !state.stage && $("status").textContent.startsWith("Matching all")) setStatus("");
+  if (run === state.matching && !Object.keys(state.fetch).length) refreshFetch(); // not read while matching
+}
+
+function buildTree() {
+  const loc = state.file.location;
+  const tree = $("tree");
+  tree.replaceChildren();
+  const root = el(
+    "li",
+    {},
+    el(
+      "div",
+      { className: "node root", title: `location id ${loc.id}` + (loc.country ? ` · ${loc.country}` : "") },
+      el("span", { className: "icon", textContent: "📁" }),
+      el("span", { className: "name", textContent: loc.name || loc.id }),
+      el("span", { className: "info" }, countryTag(loc.country))
+    )
+  );
+  root.firstChild.onclick = () => {
+    showAll();
+    showLocation();
+  };
+  root.firstChild.oncontextmenu = (e) => {
+    e.preventDefault();
+    contextMenu(e, [["New stage (N)", newStage]]);
+  };
+  root.firstChild.title += " · click: every stage on the map, and the location's name and description · right-click: New stage";
+  const stages = el("ul");
+  for (const o of state.outlines) stages.append(stageNode(o));
+  root.append(stages);
+  tree.append(root);
+  $("tree-box").hidden = false;
+}
+
+function stageNode(o) {
+  const li = el("li", { className: "collapsed" });
+  li.dataset.label = o.label;
+  const twisty = el("span", { className: "twisty", textContent: "▶" });
+  const box = el("input", { type: "checkbox", checked: state.visible.has(o.label), title: "Show on the map" });
+  const head = el(
+    "div",
+    { className: `node stage${o.deleted ? " deleted" : ""}`, title: o.file + (o.exists ? " (exists)" : " (new)") + (o.deleted ? " · deleted: gone on Save (right-click: Keep stage)" : "") },
+    twisty,
+    box,
+    stageSwatch(o),
+    stageName(o),
+    el("span", { className: "bstate" }),
+    el("span", { className: "info", textContent: `${o.deleted ? "deleted · " : o.new ? "new · " : o.edited ? "edited · " : ""}${km(o.length_km)}${o.exists ? " · ✎" : ""}` })
+  );
+  twisty.onclick = (e) => {
+    e.stopPropagation();
+    li.classList.toggle("collapsed");
+    twisty.textContent = li.classList.contains("collapsed") ? "▶" : "▼";
+  };
+  box.onclick = (e) => e.stopPropagation();
+  box.onchange = () => {
+    if (box.checked) state.visible.add(o.label);
+    else state.visible.delete(o.label);
+    drawOverview();
+  };
+  head.onclick = () => selectStage(o);
+  head.oncontextmenu = (e) => {
+    e.preventDefault();
+    contextMenu(e, [o.deleted ? ["Keep stage", () => keepStage(o)] : ["Delete stage…", () => deleteStage(o)]]);
+  };
+  li.append(head);
+
+  const kids = el("ul");
+  const line = el(
+    "div",
+    { className: "node", title: "the drawn line" },
+    el("span", { className: "twisty" }),
+    el("span", { className: "lineicon", style: `background:${stageColor(o)}` }),
+    el("span", { className: "name", textContent: `line · ${o.trace.length} points` }),
+    el("span", { className: "info", textContent: km(o.length_km) })
+  );
+  line.onclick = () => map.fitBounds(L.latLngBounds(o.trace.map(ll)).pad(0.08));
+  kids.append(el("li", {}, line));
+  if (o.side_roads) kids.append(sideRoadsNode(o));
+  const nums = splitNumbers(o.marks);
+  o.marks.forEach((m, i) => {
+    const what = [m.timing, m.surface, m.look].filter(Boolean).join(" + ");
+    const node = el(
+      "div",
+      { className: "node", title: what },
+      el("span", { className: "twisty" }),
+      treeBadge(m, nums[i]),
+      el("span", { className: "name", textContent: m.name }),
+      el("span", { className: "info", textContent: what !== m.name ? what : "" })
+    );
+    node.onclick = () => map.setView([m.lat, m.lon], Math.max(map.getZoom(), 16));
+    kids.append(el("li", {}, node));
+  });
+  for (const n of o.unknown) {
+    kids.append(
+      el(
+        "li",
+        {},
+        el(
+          "div",
+          { className: "node", title: "not a placemark name: ignored" },
+          el("span", { className: "twisty" }),
+          el("span", { className: "icon", textContent: "?" }),
+          el("span", { className: "name muted", textContent: n })
+        )
+      )
+    );
+  }
+  li.append(kids);
+  return li;
+}
+
+function markSelected() {
+  for (const li of $("tree").querySelectorAll("li[data-label]")) {
+    li.firstChild.classList.toggle("sel", !!state.stage && li.dataset.label === state.stage.label);
+  }
+  updateFetchButtons();
+  renderFetchSteps();
+}
+
+// a small menu at the mouse (right-click): items [text, action]
+function contextMenu(e, items) {
+  document.querySelectorAll(".ctx-menu").forEach((m) => m.remove());
+  const menu = el("div", { className: "ctx-menu" });
+  for (const [text, run] of items) {
+    const b = el("button", { textContent: text });
+    b.onclick = () => {
+      menu.remove();
+      run();
+    };
+    menu.append(b);
+  }
+  menu.style.left = `${e.clientX}px`;
+  menu.style.top = `${e.clientY}px`;
+  document.body.append(menu);
+  setTimeout(() => document.addEventListener("mousedown", (ev) => !menu.contains(ev.target) && menu.remove(), { once: true }));
+}

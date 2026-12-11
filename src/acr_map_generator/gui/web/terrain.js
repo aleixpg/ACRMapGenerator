@@ -20,7 +20,7 @@
 //   them out.
 // Every change but the surfaces goes into the stage's Terrain draft (<stage>.terrain.~draft.toml, core.stage
 // edit_terrain); the one Save (Ctrl+S), with the rest of the project, puts it into the stage file.
-// Ctrl+Z undoes a surface or roadside edit. Uses app.js's globals (map, state, api, el, ...).
+// Ctrl+Z undoes a surface or roadside edit. Uses the globals of app.js and the files loaded after it (map, state, api, el, ...).
 "use strict";
 
 const ROADSIDE = {
@@ -37,7 +37,7 @@ const ROADSIDE = {
 // the panel's rows: the ground's kinds (Terrain), then what stands beside the road (Props)
 const ROADSIDE_ORDER = ["ditch", "wall", "rockface", "guardrail", "parapet"];
 const PART_KINDS = { terrain: ["ditch", "wall", "rockface"], props: ["guardrail", "parapet", "wire_fence", "wooden_fence", "crowd_barrier"] };
-// Props' rally-day kinds (app.js PROP_SETS: Rally lines, Rally day), under their own heading in the panel
+// Props' rally-day kinds (view.js PROP_SETS: Rally lines, Rally day), under their own heading in the panel
 const RALLY_KINDS = PROP_SETS.filter((s) => s.id.startsWith("rally")).flatMap((s) => s.kinds);
 // the kinds the rules can place (Place by terrain); the others are placed by hand only
 const byRule = (kind) => ROADSIDE_ORDER.includes(kind);
@@ -605,7 +605,7 @@ terrain.drawSurfaces = function () {
   });
 };
 
-// the map's Roadside tools (app.js), one per kind, with a picture of it on the mouse over
+// the map's Roadside tools (view.js), one per kind, with a picture of it on the mouse over
 terrain.addButtons = () => [...document.querySelectorAll(".map-tools a[data-add]")];
 // Drawn to one scale, 1 m = 20 px: the road's top at y 58 (its edge at x 72, the ground beyond from y 62), and a
 // person 1.75 m tall standing on the road beside it (PERSON). Ditches, walls, parapets, guardrails and rockfaces in
@@ -667,7 +667,7 @@ terrain.showRowCard = function (kind, at) {
   card.style.top = `${Math.max(6, Math.min(r.top - 6, innerHeight - card.offsetHeight - 6))}px`;
 };
 
-// --- Props' split buttons (app.js PROP_SETS): the button places the kind used last (kept from session to session),
+// --- Props' split buttons (view.js PROP_SETS): the button places the kind used last (kept from session to session),
 // ▾ opens the set's picker: its kinds (the recent ones first), each with its picture on the mouse over ---
 const PROP_LAST = "acrmg.props.last.";
 const PROP_RECENT = "acrmg.props.recent.";
