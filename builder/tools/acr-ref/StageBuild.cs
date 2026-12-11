@@ -154,25 +154,7 @@ internal static class StageBuild
             ["additive"] = additive, ["package_root"] = packageRoot, ["bounds"] = bounds, ["bounds_margin_m"] = bounds ? boundsMargin : null,
         };
         if (ir.FromProducer) report["options"]!["ir_producer"] = true;   // fork extension
-        if (o.Named.ContainsKey("visuals"))
-        {
-            var vo = Visuals.Options.From(o.Named);
-            report["options"]!["visuals_host"] = vo.Host;
-            report["options"]!["visuals_retarget"] = vo.Retarget;
-            report["options"]!["visuals_owner"] = vo.Owner;
-            report["options"]!["visuals_vegetation"] = vo.Vegetation;
-            report["options"]!["visuals_canopies"] = vo.Canopies;
-            if (vo.Vista) report["options"]!["visuals_vista"] = true;
-            if (vo.Textured) report["options"]!["visuals_textured"] = true;
-            if (vo.Dr2) { report["options"]!["visuals_dr2"] = true; report["options"]!["visuals_dr2_revert"] = vo.Dr2Revert; vo.Dr2On("terrain"); }
-            if (vo.TerrainUv != "planar") report["options"]!["visuals_terrain_uv"] = vo.TerrainUv;
-            if (vo.Ground != "collision") report["options"]!["visuals_ground"] = vo.Ground;
-            if (vo.GroundLod) report["options"]!["visuals_ground_lod"] = true;
-            if (vo.GroundBake is not null) report["options"]!["visuals_ground_bake"] = vo.GroundBake;
-            if (vo.Style is not null) report["options"]!["visuals_style"] = vo.Style;
-            if (vo.RoadStyles is not null) report["options"]!["visuals_road_styles"] = vo.RoadStyles;   // fork extension (RoadLooks)
-            if (vo.NativeGround is not null) report["options"]!["visuals_native_ground"] = vo.NativeGround;   // fork extension (NativeGround)
-        }
+        if (o.Named.ContainsKey("visuals")) Visuals.Options.From(o.Named).ToReport(report["options"]!);
         var road = Road(ir, pl);
 
         // Kunos' track physics only knows the surfaces listed in DA_PhysMaterialsMappingCommon; a collider whose physical
@@ -955,14 +937,7 @@ internal static class StageBuild
         if (report["options"]?["visuals"]?.GetValue<string>() is { } visualsCfg)
         {
             var vo = report["options"]!;
-            var opt = new Visuals.Options(vo["visuals_host"]?.GetValue<string>() ?? "start",
-                vo["visuals_retarget"]?.GetValue<bool>() ?? false, vo["visuals_owner"]?.GetValue<string>(),
-                vo["visuals_vegetation"]?.GetValue<string>() ?? "none", vo["visuals_canopies"]?.GetValue<string>(),
-                vo["visuals_vista"]?.GetValue<bool>() ?? false, vo["visuals_textured"]?.GetValue<bool>() ?? false,
-                vo["visuals_dr2"]?.GetValue<bool>() ?? false, vo["visuals_dr2_revert"]?.GetValue<string>() ?? "",
-                vo["visuals_terrain_uv"]?.GetValue<string>() ?? "planar", vo["visuals_ground"]?.GetValue<string>() ?? "collision",
-                vo["visuals_ground_lod"]?.GetValue<bool>() ?? false, vo["visuals_ground_bake"]?.GetValue<string>(),
-                vo["visuals_style"]?.GetValue<string>());
+            var opt = Visuals.Options.FromReport(vo);
             RoadProbe? probe = vo["objects"]?.GetValue<string>() is { } objCfg
                 ? NewProbe(ir, pl, objCfg) : null;
             failures += Visuals.Check(new LegacyPackage(HostPaths.Resolve(root, HostPaths.Cell)), ir, pl, opt.LoadConfig(visualsCfg), opt, w,
