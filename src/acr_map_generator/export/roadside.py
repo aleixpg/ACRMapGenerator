@@ -631,6 +631,35 @@ def guardrail_mesh(length: float = GUARD_SEG) -> tuple[np.ndarray, np.ndarray, n
     return _merge(*parts)
 
 
+def line_prop_mesh(kind: str, seg: float) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray], str]:
+    """A line prop's stand-in for the previews (the builder draws the game's mesh): one piece in template space, x
+    along the line 0..seg, y up from the ground, its own look in simple bars, and its preview material."""
+    bars = []
+    if kind == "wire_fence":  # a dark green post and the netting as a coarse grid of wires
+        bars.append(_box(-0.03, 0.03, -0.1, 1.67, -0.03, 0.03))
+        for y in np.arange(0.05, 1.66, 0.16):
+            bars.append(_box(0.0, seg, y - 0.008, y + 0.008, -0.008, 0.008))
+        for x in np.arange(0.16, seg - 0.01, 0.16):
+            bars.append(_box(x - 0.008, x + 0.008, 0.05, 1.65, -0.008, 0.008))
+        return _merge(*bars), "fence_wire"
+    if kind == "wooden_fence":  # a post and two log rails resting on the next one
+        bars.append(_box(-0.07, 0.07, -0.25, 1.2, -0.07, 0.07))
+        for y in (0.45, 0.95):
+            bars.append(_box(0.0, seg, y, y + 0.13, -0.17, -0.07))
+        return _merge(*bars), "fence_wood"
+    if kind == "crowd_barrier":  # a frame of tubes with uprights, on two feet
+        x0, x1 = 0.05, seg - 0.05
+        for y in (0.15, 1.05):
+            bars.append(_box(x0, x1, y - 0.02, y + 0.02, -0.02, 0.02))
+        for x in (x0, x1):
+            bars.append(_box(x - 0.02, x + 0.02, 0.0, 1.07, -0.02, 0.02))
+            bars.append(_box(x - 0.03, x + 0.03, 0.0, 0.04, -0.3, 0.3))
+        for x in np.arange(x0 + 0.13, x1 - 0.05, 0.13):
+            bars.append(_box(x - 0.01, x + 0.01, 0.15, 1.05, -0.01, 0.01))
+        return _merge(*bars), "barrier_metal"
+    return _box(0, seg, 0, 1.0, -0.05, 0.05), "guardrail_metal"
+
+
 def wall_mesh(length: float = WALL_SEG, thick: float = WALL_THICK) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """One wall (or parapet) piece in template space: x along the wall 0..length, y 0..1 (scaled to the height), the
     face to the road at z = 0, the wall behind it (+z)."""
@@ -1016,7 +1045,8 @@ def build_objects(
         meshes[PARAPET_TEMPLATE] = (*wall_mesh(PARAPET_SEG, PARAPET_THICK), "parapet_stone")
     for k, lp in LINE_PROPS.items():  # previews only: the builder draws the game's
         if LINE_TEMPLATE + k in used:
-            meshes[LINE_TEMPLATE + k] = (*_box(0, lp.seg, 0, lp.height, -lp.thick / 4, lp.thick / 4), "guardrail_metal")
+            mesh, mat = line_prop_mesh(k, lp.seg)
+            meshes[LINE_TEMPLATE + k] = (*mesh, mat)
     for n in ROCKS:
         if ROCK_TEMPLATE + n in used:  # previews only: the builder draws the game's
             meshes[ROCK_TEMPLATE + n] = (*rock_mesh(n), "rockface_rock")

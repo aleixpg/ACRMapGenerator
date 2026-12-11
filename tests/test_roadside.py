@@ -762,3 +762,31 @@ def test_generate_places_nothing_while_no_kind_is_turned_on():
     for bad in ([], ["moon"], ["ditches"]):
         with pytest.raises(ValueError, match="roadside kinds to place"):
             rs.generate_runs(stage, bad)
+
+
+def test_the_3d_view_gets_what_stands_beside_the_road():
+    """builds.ir_roadside: the Stage IR's roadside pieces per template (not its trees or buildings) with the preview
+    meshes' file; the line props' stand-ins have their own look and material, inside their piece."""
+    from acr_map_generator.builds import ir_roadside
+
+    cl, hw, cf = road()
+    placed = [
+        {"kind": "wire_fence", "side": "right", "from_m": 100.0, "to_m": 120.0},
+        {"kind": "crowd_barrier", "side": "left", "from_m": 20.0, "to_m": 30.0},
+    ]
+    plan = rs.plan_roadside(
+        Terrain(), cl, hw, cf, RoadsideConfig(enabled=True), seed="t", runs=placed, rule_kinds=set()
+    )
+    obj, meshes, _ = rs.build_objects(plan, Terrain(), cl, hw, cf, (OX, OY), 0.0, 400.0)
+    tree = {"template": "acrmg_tree_x", "transform": {"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": None}}
+    got = ir_roadside({"objects": {**obj, "instances": obj["instances"] + [tree]}})
+    assert got["file"] == "render/objects.glb"
+    assert set(got["pieces"]) == {"acrmg_line_wire_fence", "acrmg_line_crowd_barrier"}
+    assert len(got["pieces"]["acrmg_line_wire_fence"]) == 10 and all(
+        len(p) == 10 for p in got["pieces"]["acrmg_line_wire_fence"]
+    )
+    for k in ("wire_fence", "wooden_fence", "crowd_barrier"):
+        (pos, _n, _t), mat = rs.line_prop_mesh(k, rs.LINE_PROPS[k].seg)
+        assert mat != "guardrail_metal" and pos[:, 0].min() >= -0.1 and pos[:, 0].max() <= rs.LINE_PROPS[k].seg + 0.01
+    assert meshes["acrmg_line_wire_fence"][3] == "fence_wire"
+    assert ir_roadside({"objects": None}) is None
