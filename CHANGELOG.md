@@ -132,6 +132,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   not by finding the template's `crs = "EPSG:2154"` line, which a change to that line would have broken silently
   (outside France the stage would then have worked in Lambert-93). A test writes a stage in another CRS.
 
+- Internal: the scenery's temperate and boreal palettes and house styles are written once, where the game's own
+  trees and houses of those regions are (`game_assets.MORE_PALETTES`, `MORE_HOUSE_STYLES`); the first versions
+  beside the Mediterranean ones were overwritten at import, so tuning them did nothing. The tables in use are the
+  same.
 ### Fixed
 
 - Scenery: where the point cloud can give neither trees nor buildings (too thin, or without those classes) and

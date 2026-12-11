@@ -660,11 +660,10 @@ HOUSES = {
         862,
     ),
 }
-# the houses each palette draws with (by name prefix): the region's own first
+# the houses each palette draws with (by name prefix): the region's own first. Temperate and boreal: MORE_HOUSE_STYLES,
+# with the houses of the game's other regions (MORE_HOUSES)
 HOUSE_STYLES = {
     "mediterranean": ("MonSis", "MonBol", "MonCol", "GreLou", "GreTar"),  # not SpaSavDistant*: backdrop houses, plain
-    "temperate": ("FraSav", "MonSis", "MonBol"),
-    "boreal": ("FraSav",),
 }
 
 
