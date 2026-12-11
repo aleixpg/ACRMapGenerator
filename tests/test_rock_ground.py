@@ -6,9 +6,10 @@ from types import SimpleNamespace
 import numpy as np
 
 from acr_map_generator.core.surfaces import OTHER_MESH_MATERIALS, code_materials, mesh_codes
-from acr_map_generator.export.stage_ir import _rock_at, _rock_split
+from acr_map_generator.export.stage_ir import _rock_split
 from acr_map_generator.export.terrain_mesh import Frame
 from acr_map_generator.process.scenery import TILE, rock_lookup
+from acr_map_generator.process.scenery import rock_at as _rock_at
 
 
 def test_surface_table_has_ground_rock():

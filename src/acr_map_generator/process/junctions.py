@@ -132,8 +132,8 @@ def _merge_shared(rows: list[dict]) -> list[dict]:
 
 def acr_surface(props: dict, gravel: str = "GravelHard") -> str:
     """The ACR surface of an OSM side road: tarmac when OSM says paved (surface tag, else the road type), else
-    `gravel` (the same rule as the route's surfaces, process/route_import.osm_paved)."""
-    from .route_import import osm_paved
+    `gravel` (the same rule as the route's surfaces, core/surfaces.osm_paved)."""
+    from ..core.surfaces import osm_paved
 
     paved, _ = osm_paved(props)
     return "TarmacSmooth" if paved is not False else gravel

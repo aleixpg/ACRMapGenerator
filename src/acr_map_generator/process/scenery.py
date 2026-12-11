@@ -339,7 +339,7 @@ def detect_tile(top, gsum, cnt, res: float, kinds=None, grass_lc=None, rock_lc=N
 
 
 def _road(stage: Stage) -> dict:
-    from ..export.roadside import centreline_inputs
+    from .centreline import centreline_inputs
 
     ci = centreline_inputs(stage)
     if ci is None:
@@ -434,7 +434,7 @@ def build_scenery(stage: Stage) -> Path:
     accs = {k: _Acc(*k, res) for k in keys}
     # the far trees ([scenery] far_trees_m): every tile out to them gathered at FAR_RES as well, the trees found on the
     # tiles beyond the near ones (the near ones' own trees past max_distance_m are kept as they are found)
-    far_m = cfg.far_trees_m if cfg.trees and cfg.far_trees_m > cfg.max_distance_m else 0.0
+    far_m = cfg.far_m
     far_band = hw_max + far_m + MARGIN + PAD
     far_accs = {k: _Acc(*k, FAR_RES) for k in route_tiles(line, far_band, TILE)} if far_m else {}
     band = max(band, far_band) if far_m else band  # read this far
@@ -780,3 +780,13 @@ def rock_lookup(stage: Stage):
         return out
 
     return at
+
+
+def rock_at(stage):
+    """Bare rock the scenery step found, where the terrain on it drives (and is drawn) as rock: (E, N) -> bool
+    (rock_lookup), or None: [scenery] off, its ground cover off, or no rock files (a scenery step from before them,
+    or none run)."""
+    cfg = stage.config.scenery
+    if not (cfg.enabled and cfg.ground_cover):
+        return None
+    return rock_lookup(stage)

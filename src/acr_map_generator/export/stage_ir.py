@@ -29,6 +29,7 @@ from ..core.placement import TimingPlan, place_timing
 from ..core.raster import load_terrain
 from ..core.stage import Stage, ir_dir
 from ..core.surfaces import SURFACES, code_materials, look_style, mesh_codes
+from ..process.scenery import rock_at as rock_at_of
 from . import menu_images
 from .gltf import write_glb
 from .ground_bake import write_ground_bake
@@ -92,18 +93,6 @@ def _pacenote_edits(stage: Stage, frame) -> list[dict]:
         x, y = frame.to_stage(*t.transform(*e.at))
         out.append({**e.model_dump(exclude={"at"}), "xy": (float(x), -float(y))})
     return out
-
-
-def _rock_at(stage):
-    """Bare rock the scenery step found, where the terrain on it drives (and is drawn) as rock: (E, N) -> bool
-    (process.scenery.rock_lookup), or None: [scenery] off, its ground cover off, or no rock files (a scenery step
-    from before them, or none run)."""
-    cfg = stage.config.scenery
-    if not (cfg.enabled and cfg.ground_cover):
-        return None
-    from ..process.scenery import rock_lookup
-
-    return rock_lookup(stage)
 
 
 def _rock_split(materials: dict, positions: np.ndarray, to_proj, at) -> dict:
@@ -300,7 +289,7 @@ def export_stage_ir(
 
     # Physics ground: the terrain mesh, cropped to the corridor around the exported centreline
     dtm = load_terrain(area)
-    rock_at = _rock_at(stage)  # bare rock the scenery step found (None: none): drawn as rock, rockfaces on it
+    rock_at = rock_at_of(stage)  # bare rock the scenery step found (None: none): drawn as rock, rockfaces on it
     # Procedural roadside ([roadside]): ditches shape the verge in the mesh; guardrails, parapets, walls and rockfaces
     # become objects
     rs_plan = None
