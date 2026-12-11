@@ -222,6 +222,13 @@ def test_clearance_under_30_cm_is_refused():
     assert SceneryConfig(clearance_m=0.3).clearance_m == 0.3
 
 
+def test_auto_palette_says_when_it_guesses():
+    assert ex.auto_palette("EE") == ("boreal", True) and ex.auto_palette("fr") == ("temperate", True)
+    assert ex.auto_palette("MX") == (ex.DEFAULT_PALETTE, False)  # no palette for the country: a guess, said so
+    assert ex.auto_palette(None) == (ex.DEFAULT_PALETTE, False)
+    assert ex.DEFAULT_PALETTE in ex.PALETTES and set(ex.COUNTRY_PALETTE.values()) <= set(ex.PALETTES)
+
+
 def test_every_palette_mesh_is_known():
     for kinds in ex.PALETTES.values():
         for names in kinds.values():

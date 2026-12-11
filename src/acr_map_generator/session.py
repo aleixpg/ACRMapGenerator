@@ -1141,7 +1141,8 @@ class Session:
         """A stage's [scenery] choices (stage_mod.read_scenery, every key; or as chosen before it had a stage file),
         whether its data can place trees and buildings (`support`: process.scenery.data_support), the app's choices of
         max_distance_m (`distances`), far_trees_m's slider (`far_trees`: min, max, step), cover_band_m (`cover_bands`), grass_density (`grass_densities`) and palette
-        (`palettes`; `auto_palette`: the one auto picks for the stage's country), the least clearance_m
+        (`palettes`; `auto_palette`: the one auto picks for the stage's country, `auto_palette_known`: False when the
+        country has none and auto falls back to export.scenery.DEFAULT_PALETTE), the least clearance_m
         (`clearance_min`, the rule); `file`: it has one."""
         st = self.stage(key)
         has = stage_exists(st.stage_id)
@@ -1149,6 +1150,9 @@ class Session:
         with self._lock:
             config |= self._scenery.get(st.label, {})
         support = self._scenery_support(st.stage_id, has)
+        from .export.scenery import auto_palette  # the export's tables: loaded when the Terrain step asks
+
+        auto, known = auto_palette(support.get("country"))
         return {
             "config": config,
             "support": {k: v for k, v in support.items() if k != "country"},
@@ -1157,7 +1161,8 @@ class Session:
             "cover_bands": list(stage_mod.SCENERY_COVER_BANDS),
             "grass_densities": list(stage_mod.SCENERY_GRASS_DENSITIES),
             "palettes": list(stage_mod.SCENERY_PALETTES),
-            "auto_palette": self._auto_palette(support.get("country")),
+            "auto_palette": auto,
+            "auto_palette_known": known,
             "clearance_min": stage_mod.SCENERY_CLEARANCE_M,
             "file": has,
             "data": self._scenery_data(st.stage_id) if has else None,
@@ -1223,13 +1228,6 @@ class Session:
             if d.is_dir():
                 shutil.rmtree(d)
         return self.scenery(key)
-
-    @staticmethod
-    def _auto_palette(country: str | None) -> str:
-        """The palette [scenery] palette = "auto" draws with for a country (export.scenery.COUNTRY_PALETTE)."""
-        from .export.scenery import COUNTRY_PALETTE
-
-        return COUNTRY_PALETTE.get(country or "", "mediterranean")
 
     @staticmethod
     def _scenery_support(stage_id: str, has: bool) -> dict:
