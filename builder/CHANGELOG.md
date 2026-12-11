@@ -84,6 +84,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   know 2-byte integers, int-backed enums, `Color`, `Vector2D`, `LinearColor` and `Quat`, where they stopped before).
   The build output is byte-identical.
 
+- Internal: the visuals options go into the report and back out in one place (`Visuals.Options.ToReport` /
+  `FromReport`); stage-check read them back by hand and left out the road styles and the native ground (unused by
+  the check so far). The build output and stage-check's results are byte-identical.
+
 - A road look per stretch (fork extension, IR stages): a Stage IR whose `surface_segments` carry a `style` has each
   stretch's road drawn in it (`RoadLooks.cs`: each road triangle takes the stretch its centroid projects to on the
   centre line), mixed in round patches where it changes as between kinds. `--visuals-road-styles` (`VisualStyles`)
