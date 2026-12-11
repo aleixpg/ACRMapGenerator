@@ -37,6 +37,10 @@ VERGE_MID = 0.6  # m beyond the road edge: the verge's middle point (ditch botto
 # a verge profile dz at or below this (m) is a ditch bottom (ditches are 0.05 m or deeper), above it a shoulder
 # (SHOULDER_DZ -0.03 under guardrails)
 DITCH_BELOW = -0.04
+# m: a ditch's outer lip (the verge's outer row, VERGE m beyond the edge) at most this far above the road edge, across
+# the road: where the ground beside it is higher (a cut), the ditch ends at road level and the cut's slope begins
+# behind it (ditch_lip), instead of the ditch's outer side climbing the cut
+DITCH_RISE = 0.10
 # rows across a profiled verge, beyond the road edge: fractions of the middle point's offset om, then of the rest
 # (om .. VERGE); the outer row at VERGE is the terrain
 VERGE_INNER = (1 / 3, 2 / 3, 1.0)
@@ -90,6 +94,15 @@ def verge_height(o, ze, zt, dz, om=VERGE_MID, w=1.0):
     prof = np.where(o < om, inner, outer)
     w = np.where(np.isnan(dz), 0.0, np.clip(w, 0.0, 1.0))
     return line + w * (prof - line)
+
+
+def ditch_lip(ze, zt, dz, w=1.0):
+    """The ground at the verge's outer row (VERGE m beyond the edge), zt there, along a ditch (dz <= DITCH_BELOW; see
+    verge_height): held to at most DITCH_RISE above the road edge ze, the hold faded in with the ditch (w). Elsewhere,
+    and where the ground is lower, zt as it is."""
+    ze, zt, dz, w = np.broadcast_arrays(*(np.asarray(a, dtype=np.float64) for a in (ze, zt, dz, w)))
+    k = np.where(dz <= DITCH_BELOW, np.clip(w, 0.0, 1.0), 0.0)  # (NaN: no ditch)
+    return zt - k * np.maximum(zt - (ze + DITCH_RISE), 0.0)
 
 
 def verge_offsets(om, strip=None) -> np.ndarray:
@@ -340,6 +353,7 @@ def build_tiles(
             (profiles[1], range(nc - n_side, nc - 1), nc - n_side - 1, nc - 1),
         ):
             dz, om, w = (np.asarray(a, dtype=float)[k_row] for a in v)
+            z2[:, c_out] = ditch_lip(z2[:, c_edge], z2[:, c_out], dz, w)  # a ditch's outer lip near road level
             for c in cols:
                 z2[:, c] = verge_height(np.abs(verge[:, c]), z2[:, c_edge], z2[:, c_out], dz, om, w)
         rib[:, 2] = z2.ravel()
@@ -415,7 +429,8 @@ def build_tiles(
                         gz[vg] = (1 - w_t) * deck_height(edge_pt, j) + w_t * gz[vg]
                     else:  # the same verge profile as the ribbon's (ditch or shoulder)
                         dz, om, w = (np.where(side > 0, a[j], b[j]) for a, b in zip(mid_d[0], mid_d[1]))
-                        gz[vg] = verge_height(dk[vg] - hk[vg], deck_height(edge_pt, j), gz[vg], dz, om, w)
+                        ze = deck_height(edge_pt, j)
+                        gz[vg] = verge_height(dk[vg] - hk[vg], ze, ditch_lip(ze, gz[vg], dz, w), dz, om, w)
 
             r = rib[(rib_tile[:, 0] == ix) & (rib_tile[:, 1] == iy)]
             pts = np.vstack([np.column_stack([gpts, gz]), r])

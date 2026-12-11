@@ -5,7 +5,8 @@ terrain model across the road at every centreline sample (2 m), on each side, fr
 
 - **ditch** (cuneta) on the cut side: the ground 2-5 m beyond the edge stands CUT_RISE m or more above the edge. The
   verge becomes a shallow rounded trough (export/terrain_mesh.py VergeProfile: cosine curves from the edge down to the
-  bottom and up to the terrain), faded in and out over DITCH_TAPER m at the ends of a run (a deeper ditch already in
+  bottom and up to its outer lip, held DITCH_RISE m at most above the road where the cut behind is higher, the cut's
+  slope beginning there), faded in and out over DITCH_TAPER m at the ends of a run (a deeper ditch already in
   the terrain stays). Its size follows the real terrain: about ditch_depth_m deep, more where the cut beside it rises
   higher or the road is steeper (more water to carry: DITCH_SIZE_*), wandering a little, its bottom further out the
   deeper it is (DITCH_OM). A placed run can set its own depth. The ditch is lined (ditch_finish, or the run's own
@@ -46,7 +47,7 @@ import numpy as np
 from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
 from scipy.spatial import cKDTree
 
-from .terrain_mesh import VERGE, VERGE_MID, VergeProfile
+from .terrain_mesh import DITCH_BELOW, DITCH_RISE, VERGE, VERGE_MID, VergeProfile
 
 STEP = 2.0  # m between the samples the rules read (the centreline's spacing)
 OFFSETS = np.arange(0.5, 8.01, 0.5)  # m beyond the road edge where the terrain is read
@@ -805,6 +806,13 @@ def build_objects(
         z_edge = at(t, cl[:, 2]) + at(t, crossfall) * sg * h
         return np.column_stack([e, n]), z_edge, np.column_stack([sg * lx, sg * ly])
 
+    def lip_foot(t: np.ndarray, sg: float, side: str, z_edge: np.ndarray, foot: np.ndarray) -> np.ndarray:
+        """The ground at the verge's outer row (WALL_FOOT) as the terrain mesh has it: along a ditch its lip, held
+        DITCH_RISE above the edge (terrain_mesh.ditch_lip), so a wall or boulder there stands on it, not above it."""
+        d, w = at(t, plan.ditch_depth[side]), at(t, plan.ditch_w[side])
+        k = np.where(-d <= DITCH_BELOW, np.clip(w, 0.0, 1.0), 0.0)  # a ditch as the mesh draws one
+        return foot - k * np.maximum(foot - (z_edge + DITCH_RISE), 0.0)
+
     def ir(en: np.ndarray, z: np.ndarray) -> np.ndarray:
         return np.column_stack([en[:, 0] - ox, z, oy - en[:, 1]])
 
@@ -822,7 +830,7 @@ def build_objects(
             for i, (t, name, yaw, sc, half_d) in enumerate(_boulders(a, b, rng, lambda u, h=height: at(u, h))):
                 en, z_edge, away = point(np.array([t]), sg, WALL_FOOT)
                 foot = dtm.sample(en[:, 0], en[:, 1])
-                foot = float(np.where(np.isnan(foot), z_edge, foot)[0])
+                foot = float(lip_foot(np.array([t]), sg, r["side"], z_edge, np.where(np.isnan(foot), z_edge, foot))[0])
                 c = en[0] + away[0] * half_d  # its front at the foot
                 _, _, _, z0, top, *_ = ROCKS[name]
                 y = foot - ROCK_SINK * (top - z0) * sc - z0 * sc
@@ -868,6 +876,7 @@ def build_objects(
                 foot = dtm.sample(en[:, 0], en[:, 1])
                 foot = _running_median(np.where(np.isnan(foot), z_edge, foot), WALL_FOOT_SMOOTH)
                 z = z_edge + wall_top(foot - z_edge, at(t, plan.wall_height[r["side"]]), FINE)  # the even top
+                foot = lip_foot(t, sg, r["side"], z_edge, foot)  # reaching down to a ditch's lip in front
             else:  # parapet: its top following the road, down to the lowest ground under and just behind it
                 en, z_edge, away = point(t, sg, PARAPET_FOOT)
                 z = z_edge + PARAPET_HEIGHT
