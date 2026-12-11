@@ -120,6 +120,20 @@ def test_drawn_branches_start_on_another_side_road():
     assert np.allclose(branch["coords"][0], [100.0, 20.0]) and branch["coords"][-1] == [60.0, 70.0]
 
 
+def test_drawn_branches_of_one_name():
+    from acr_map_generator.process.junctions import drawn_side_roads
+
+    # two unnamed branches of different point counts, one placed after the other: once failed comparing the arrays
+    lines = [
+        ("trunk", np.array([[100.0, 0.0], [100.0, 20.0]])),
+        ("", np.array([[300.0, 300.0], [310.0, 300.0]])),  # nowhere: still pending when the next is placed
+        ("", np.array([[100.0, 21.0], [90.0, 40.0], [80.0, 60.0]])),
+        ("", np.array([[100.0, 21.0], [110.0, 40.0], [120.0, 60.0], [130.0, 70.0]])),
+    ]
+    side = drawn_side_roads(lines, np.array(ROUTE))
+    assert len(side) == 3 and all(r["m"] == 100.0 for r in side)  # both branches placed, the far one left out
+
+
 class _Field:
     """A raster stand-in: sample(x, y) from a function of x, y."""
 
