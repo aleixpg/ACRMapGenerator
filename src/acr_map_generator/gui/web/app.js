@@ -3557,6 +3557,7 @@ function setStep(n) {
   if (n === STEP.install) inst.enter();
   if (across) terrain.switchPart();
   else if (onTerrainStep(n)) terrain.enter();
+  terrain.applyScenery(); // the trees and buildings stay on the map in Terrain, Props and Pacenotes
   updateTools(); // L edits the line in Route, refines it in Build
   if (n === STEP.route) {
     if (state.route3d) set3d(true);

@@ -62,7 +62,8 @@ const terrain = {
   scenery: null, // scenery() of the selected stage: its [scenery] choices and whether its data can place them
   sceneryView: null, // scenery_view() of the selected stage: the trees and buildings its last build placed
   sceneryLayer: L.layerGroup(), // those on the map (Show on the map)
-  sceneryOn: false, // Show on the map ticked (kept from stage to stage)
+  sceneryOn: view.mapScenery === true, // the legend's trees and buildings box (kept, in Terrain, Props and Pacenotes)
+  sceneryFor: null, // the stage whose scenery is loaded (Pacenotes loads it when it is another)
 };
 
 // which step's part shows: "terrain" or "props"; a kind of it is edited here, the others only drawn
@@ -883,6 +884,7 @@ terrain.pointAt = (i) => [terrain.view.line.lon[i], terrain.view.line.lat[i]];
 // the stage's side roads, to see where the roadside meets them (read only: they are edited in Route); the legend's
 // box shows or hides them (view.terrainSideRoads, kept)
 terrain.drawSideRoads = function () {
+  terrain.sideLegend = null;
   const sr = terrain.preview && terrain.preview.side_roads;
   if (!sr || !sr.roads.length) return;
   if (view.terrainSideRoads !== false)
@@ -899,16 +901,20 @@ terrain.drawSideRoads = function () {
     saveView();
     terrain.draw();
   };
-  $("legend").replaceChildren(
-    el(
-      "label",
-      { className: "legend-toggle", title: "The stage's side roads (edited in Route): show or hide them on the map" },
-      box,
-      el("span", { className: "swatch", style: `background:${SIDE_COLOR}` }),
-      el("span", { textContent: `side roads: ${sr.roads.length}` })
-    )
+  terrain.sideLegend = el(
+    "label",
+    { className: "legend-toggle", title: "The stage's side roads (edited in Route): show or hide them on the map" },
+    box,
+    el("span", { className: "swatch", style: `background:${SIDE_COLOR}` }),
+    el("span", { textContent: `side roads: ${sr.roads.length}` })
   );
-  $("legend").hidden = false;
+};
+// the map's legend in Terrain and Props: the side roads' box and the trees and buildings' box, when there are any
+terrain.legend = function () {
+  if (!onTerrainStep(state.stepNo)) return;
+  const rows = [terrain.sideLegend, terrain.sceneryLegend()].filter(Boolean);
+  $("legend").replaceChildren(...rows);
+  $("legend").hidden = !rows.length;
 };
 
 terrain.draw = function () {
@@ -917,6 +923,7 @@ terrain.draw = function () {
   const o = state.stage;
   const v = terrain.view;
   terrain.drawSideRoads(); // under the road's own lines
+  terrain.legend();
   terrain.drawSurfaces();
   if (!v || !v.built) {
     if (o && o.trace) L.polyline(o.trace.map(ll), { color: stageColor(o), weight: 3, opacity: 0.9, interactive: false }).addTo(terrain.layer);
@@ -1271,6 +1278,7 @@ const PALETTE_NAMES = { auto: "Auto", mediterranean: "Mediterranean", temperate:
 const DENSITY_NAMES = { sparse: "Sparse", normal: "Normal", dense: "Dense" };
 const sceneryCanvas = L.canvas({ padding: 0.5 }); // many trees: drawn on one canvas
 terrain.loadScenery = async function (o) {
+  terrain.sceneryFor = o;
   terrain.scenery = null;
   terrain.sceneryView = null;
   terrain.renderScenery();
@@ -1409,15 +1417,13 @@ terrain.drawScenery = function () {
   const v = terrain.sceneryView;
   const nt = v && v.trees ? v.trees.length : 0;
   const nb = v && v.buildings ? v.buildings.length : 0;
-  $("scenery-show").checked = terrain.sceneryOn;
   const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
   const on = !!(terrain.scenery && terrain.scenery.config && terrain.scenery.config.enabled);
   $("scenery-stats").textContent = nt + nb
-    ? `${n(nt, "tree", "trees")} · ${n(nb, "building", "buildings")} (the last build)`
+    ? `${n(nt, "tree", "trees")} · ${n(nb, "building", "buildings")} (the last build): the map's legend shows them`
     : on
-      ? "Not placed yet: Build (6) places them, then Show on the map shows them here"
+      ? "Not placed yet: Build (6) places them, then the map's legend shows them"
       : "";
-  $("scenery-show").parentElement.hidden = !(nt + nb); // something to show
   $("scenery-show-row").hidden = !$("scenery-stats").textContent;
   if (nt + nb) {
     for (const b of v.buildings)
@@ -1428,13 +1434,32 @@ terrain.drawScenery = function () {
         .addTo(g);
   }
   terrain.applyScenery();
+  terrain.legend();
+  if (state.stepNo === STEP.notes && typeof notes !== "undefined") queueMicrotask(() => notes.draw()); // its legend has the box (not inside a draw of its own)
+};
+// the box in the map's legend (Terrain, Props, Pacenotes), or null when the last build placed none
+terrain.sceneryLegend = function () {
+  const v = terrain.sceneryView;
+  const nt = v && v.trees ? v.trees.length : 0;
+  const nb = v && v.buildings ? v.buildings.length : 0;
+  if (!(nt + nb) || terrain.sceneryFor !== state.stage) return null;
+  const box = el("input", { type: "checkbox", checked: terrain.sceneryOn });
+  box.onchange = () => {
+    terrain.sceneryOn = view.mapScenery = box.checked;
+    saveView();
+    terrain.applyScenery();
+  };
+  return el(
+    "label",
+    { className: "legend-toggle", title: "The trees (dots) and buildings (footprints) the last build placed: show or hide them on the map" },
+    box,
+    el("span", { className: "swatch", style: "background:#43a047" }),
+    el("span", { textContent: `trees, buildings: ${nt} · ${nb}` })
+  );
 };
 terrain.applyScenery = function () {
-  const on = terrain.sceneryOn && state.stepNo === STEP.terrain && terrain.sceneryLayer.getLayers().length > 0;
+  const step = onTerrainStep(state.stepNo) || state.stepNo === STEP.notes;
+  const on = terrain.sceneryOn && step && terrain.sceneryFor === state.stage && terrain.sceneryLayer.getLayers().length > 0;
   if (on) terrain.sceneryLayer.addTo(map);
   else map.removeLayer(terrain.sceneryLayer);
-};
-$("scenery-show").onchange = (e) => {
-  terrain.sceneryOn = e.target.checked;
-  terrain.applyScenery();
 };
