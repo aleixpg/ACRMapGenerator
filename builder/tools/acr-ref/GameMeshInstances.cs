@@ -637,7 +637,7 @@ internal sealed partial class GameMeshInstances   // partial: GameMeshInstances.
             var instComps = ReadInstanceComponents(props, cell.GetExportData(actor));
             var actorCbs = cell.ExportDeps(actor).Where(d => d.kind == "CBS").Select(d => d.index).ToHashSet();
 
-            var stage = JsonNode.Parse(File.ReadAllText(Path.Combine(ir.Dir, "stage.json")))!["objects"]!;
+            var stage = ir.Objects;
             var templates = stage["templates"]!.AsObject();
             var byId = stage["instances"]!.AsArray().ToDictionary(i => i!["id"]!.GetValue<string>(), i => i!);
             V3 Ue(Vector3 v) => pl.ToUe([v.X, v.Y, v.Z]);
