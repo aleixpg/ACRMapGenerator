@@ -266,12 +266,12 @@ def stage_sky(ir: Path, country: str | None = None) -> dict | None:
 def ir_folder(stage_id: str) -> Path | None:
     """The stage's Stage IR (its first variant, the full stage unless the stage file says otherwise), None when not
     built yet."""
-    from ..builds import _ir_paths
+    from ..builds.view_cache import ir_paths
     from ..core.stage import load_stage, stage_exists
 
     if not stage_exists(stage_id):
         return None
-    for p in _ir_paths(load_stage(stage_id)):
+    for p in ir_paths(load_stage(stage_id)):
         if p.is_file():
             return p.parent
     return None

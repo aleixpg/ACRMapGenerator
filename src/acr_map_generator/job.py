@@ -1,5 +1,5 @@
 """A job the app runs in a background thread (a build, an install): its state, the stage and step it is on, how long it
-took, and a cancel its work checks between steps. BuildJob (builds.py) and InstallJob (install/jobs.py) are ones."""
+took, and a cancel its work checks between steps. BuildJob (builds/build_job.py) and InstallJob (install/jobs.py) are ones."""
 
 from __future__ import annotations
 

@@ -104,6 +104,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `status` (what is installed, out of date) and `jobs` (the install, uninstall, check and fix jobs). The install job
   and the build job share one background job (`job.Job`: state, step, cancel, snapshot). Nothing the app shows or
   the builder gets changed.
+- Internal: the GUI's builds and views (`builds.py`, 1,511 lines) are a package the same way: `build_job`,
+  `view_cache` (the images' cache and map overlays every view shares), `map_views`, `scene3d` and `pacenotes`.
+  Every view of La Fauge SS2 is the same as before.
 
 ### Fixed
 
