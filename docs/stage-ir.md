@@ -13,8 +13,18 @@ uv run acr-map-generator stage-ir <stage> --fit-host       # one-off: longest se
 uv run acr-map-generator stage-ir <stage> --from-m A --to-m B
 ```
 
-Output: `<project>/<stage>/stage_ir/<id>/` (in the stage's folder) with `stage.json`, `collision.glb` and
-`render/vista.glb`.
+Output: `<project>/<stage>/stage_ir/<id>/` (in the stage's folder):
+
+| File | When |
+|---|---|
+| `stage.json` | always |
+| `collision.glb` | always: the physics ground, also drawn |
+| `render/vista.glb` | when the `vista` step has run |
+| `render/ground_bake/` | when the `imagery` step has run (the aerial photo on the ground) |
+| `render/objects.glb` | with `[roadside]` or `[scenery]`: one mesh per object template |
+| `render/facades.dds` | when a building is drawn with façades (`[scenery]`) |
+| `roadside.geojson` | with `[roadside]`: what was placed, for checking in a GIS or the app (not read by the builder) |
+| `menu/<kind>.png` | when the stage has menu images ([menu-images.md](menu-images.md)) |
 
 ## What ACRMG writes
 
@@ -30,8 +40,8 @@ per point, `timing` (type, gate, distance), optional `triggers`, and `collision`
 | `collision.glb` | the terrain mesh (light spacing) within 250 m of the exported centreline, positions only, one primitive per surface code. Road is the route's band plus the road found as an area (side roads, junction corners, widenings: the surface step), each with its surface. With `[scenery]` ground cover, terrain triangles on bare rock are `GroundRock` (`PM_SurfaceRock`). With `[road_lines]` (on by default), the painted lines on the tarmac are `RoadLine` (`PM_SurfaceTarmacSmooth`); with `[roadside]`, the gravel strip along the road's edge is `VergeEdge` (`PM_SurfaceGravelHard`) and a concrete-lined ditch `DitchConcreteHard` (`PM_SurfaceTarmacSmooth`; `DitchConcrete`, `PM_SurfaceGravelHard`, with `ditch_concrete_hard = false`) |
 | `render/vista.glb` | distant scenery ring (when the `vista` step has run), listed in `render[]` as kind `vista` |
 | `render/ground_bake/` | ground colour from aerial imagery (when the `imagery` step has run): `manifest.json` (schema `ground_bake/1`) and one BC1 DDS per tile. High tier 25 cm/px within 100 m of the road, low tier 1 m/px over the corridor; never finer than the imagery source (Sentinel-2: one 10 m/px tier, `low`; the manifest lists the tiers used). `stage.json` `ground_bake` has the summary |
-| `pacenotes` | `null` for now (generated on the builder side from geometry) |
-| `objects` | with `[roadside] enabled` ([stage-format.md](stage-format.md#roadside-optional-off-unless-enabled-prototype)): guardrail, parapet and retaining-wall pieces in the DR2 object layout (templates `acrmg_guardrail` / `acrmg_parapet` / `acrmg_retaining_wall`, each with one box shape; instances with a transform scaled along the piece; the guardrail's sloped ends are pieces tilted down into the ground), wire and wooden fences and crowd barriers as the game's own pieces (`acrmg_line_wire_fence` / `acrmg_line_wooden_fence` / `acrmg_line_crowd_barrier`: `acr_render` {`mesh` the game's wire fence module or crowd barrier, `material` null, `lod` 0}, a box collider over each piece; instances one per piece, on the ground), and rockfaces as the game's boulders (`acrmg_rockface_<mesh>`: `acr_render` {`mesh` a `/Game/Props/Nature/ForestBoulder...` mesh, `material` null, `lod` 0, `position` centring its plan}, a box collider `sStoneRough` / `PM_WallRock` 85 % of its bounds; instances turned about y and scaled uniformly). Meshes in `render/objects.glb`, one per template (a boulder's is its bounding box; a fence's or barrier's its look in simple bars: the 3D view draws them); the guardrail template also names the game's own mesh and material in `acr_render` (a fork extension), which the builder draws instead. `roadside.geojson` beside it is for checking only. `null` otherwise. The ditches are not objects: they are carved into the verge of `collision.glb` With `[scenery] enabled` (the same block, merged): trees, one template per game tree mesh (`acrmg_tree_<mesh>`: `acr_render` {`mesh` `/Game/Foliage/Trees/...`, `material` null = the mesh's own, `lod` 0}, a trunk cylinder `sSolidTreeLeafy` / `PM_WallWoodTreeTrunks`; instances turned about y and scaled uniformly), buildings, one template per game house (`acrmg_house_<mesh>`: `acr_render` {`mesh` a house of the game's stages, `material` null, `lod` 0, `position` centring it} and a box collider `sConcrete` / `PM_WallConcrete`; instances scaled per axis to the piece) or, where no house fits, `acrmg_building` (a unit box with its base at the origin, scaled to length x height x width), and ground cover: grass tufts, bushes and stones as decor templates (`acrmg_decor_<mesh>`: `"decor": true`, an `acr_render`, bodies with no shapes; drawn, never solid: a fork extension). `objects.scenery` says how many, what was left out (too far, too close, over the limit: the nearest the road kept, more of them when the builder places the game's meshes by reference, `by_reference`, read from its `config/visuals.toml`) and `mod_bytes`, about what they add to the installed stage (trees, houses, ground cover, total; ~200 bytes an instance by reference, its triangles copied). |
+| `pacenotes` | `tokens[]`, the co-driver's calls made from the centreline, with the stage file's `[[pacenotes.edits]]` applied (`export/pacenotes.py`; format below) |
+| `objects` | with `[roadside] enabled` ([stage-format.md](stage-format.md#roadside-optional-off-unless-enabled-prototype)): guardrail, parapet and retaining-wall pieces in the DR2 object layout (templates `acrmg_guardrail` / `acrmg_parapet` / `acrmg_retaining_wall`, each with one box shape; instances with a transform scaled along the piece; the guardrail's sloped ends are pieces tilted down into the ground), wire and wooden fences and crowd barriers as the game's own pieces (`acrmg_line_wire_fence` / `acrmg_line_wooden_fence` / `acrmg_line_crowd_barrier`: `acr_render` {`mesh` the game's wire fence module or crowd barrier, `material` null, `lod` 0}, a box collider over each piece; instances one per piece, on the ground), and rockfaces as the game's boulders (`acrmg_rockface_<mesh>`: `acr_render` {`mesh` a `/Game/Props/Nature/ForestBoulder...` mesh, `material` null, `lod` 0, `position` centring its plan}, a box collider `sStoneRough` / `PM_WallRock` 85 % of its bounds; instances turned about y and scaled uniformly). Meshes in `render/objects.glb`, one per template (a boulder's is its bounding box; a fence's or barrier's its look in simple bars: the 3D view draws them); the guardrail template also names the game's own mesh and material in `acr_render` (a fork extension), which the builder draws instead. `roadside.geojson` beside it is for checking only. `null` otherwise. The ditches are not objects: they are carved into the verge of `collision.glb` With `[scenery] enabled` (the same block, merged): trees, one template per game tree mesh (`acrmg_tree_<mesh>`: `acr_render` {`mesh` `/Game/Foliage/Trees/...`, `material` null = the mesh's own, `lod` 0}, a trunk cylinder `sSolidTreeLeafy` / `PM_WallWoodTreeTrunks`; instances turned about y and scaled uniformly), buildings, one template per game house (`acrmg_house_<mesh>`: `acr_render` {`mesh` a house of the game's stages, `material` null, `lod` 0, `position` centring it} and a box collider `sConcrete` / `PM_WallConcrete`; instances scaled per axis to the piece) or, where no house fits, `acrmg_building` (a unit box with its base at the origin, scaled to length x height x width), and ground cover: grass tufts, bushes and stones as decor templates (`acrmg_decor_<mesh>`: `"decor": true`, an `acr_render`, bodies with no shapes; drawn, never solid: a fork extension). `objects.scenery` says how many, what was left out (too far, too close, over the limit: the nearest the road kept, more of them when the builder places the game's meshes by reference, `by_reference`, read from its `config/visuals.toml`) and `mod_bytes`, about what they add to the installed stage (trees, houses, ground cover, total; ~200 bytes an instance by reference, its triangles copied). Far trees (`[scenery] far_trees_m`, only when the builder places the game's meshes by reference): trees past `max_distance_m` as decor templates (`acrmg_decor_<tree>`, no collider), instances `far_tree_<n>`; `objects.scenery.far_trees` counts them. Buildings of two storeys or more are drawn with façades: templates `acrmg_building_facade_<n>` carry `acr_facade` (the atlas `render/facades.dds`, a bay and a storey in metres, the atlas cells; the builder's fork extension, [builder/docs/stage-ir.md](../builder/docs/stage-ir.md)); `objects.scenery.facades` and `game_houses` count the buildings drawn each way. `objects.runs`: the roadside's line runs as placed (kind, side, `from_m` / `to_m` on the gate-distance scale, ...), for the app; the builder ignores them. |
 | `triggers` | the stop zone when the stage file has a `[timing] stop`: one `VehicleBox` named `EndSequenceTriggerBox` (position, forward, `size_whl`); empty otherwise |
 
 Surface codes and ACR physical materials (the table is `src/acr_map_generator/core/surfaces.py`). The mesh
@@ -60,6 +70,11 @@ Extensions:
 - `surface_mix`: percent of the timed length per ACR menu category, e.g. `{"Tarmac": 76, "Gravel": 24}`.
 - `location.surface`: the menu category (`[location] surface`, or the longest one).
 - `validation`: max grade between gates, steep steps (> 20%), start-line grade and width, CCW ratio.
+  `ground_height_at_gates` is fixed (the gates and the road deck come from the same profile, so it has nothing to
+  measure). `validation.start_line.width_m` is read by the app's Install step: it warns when the start is narrower
+  than the game may start a stage on (#90).
+- `menu`: the menu images copied to `menu/` and where each came from (`local` ones are never released).
+- `sources.section_m`, `sources.requested_start_m`: the exported section and the start asked for, in stage metres.
 
 ## Sections and variants
 
@@ -101,6 +116,7 @@ Summary for this producer:
 | `name` | track and stage name in the menu | `[stage] name` (+ section range) |
 | `length_m` | menu length | yes |
 | `coordinates`, `y` | placement; `y` is **absolute elevation** for the menu's min / max / start elevation | yes |
+| `coordinates.start_geo` | the sky: `gen-ir-spec.ps1` picks the sun for the start's latitude and longitude (fork extension) | yes |
 | `centreline`, `gates`, `timing` | placement, splines, start / splits / finish, respawn, menu maps and height profile | yes (start / splits / finish from `[timing]` when set) |
 | `triggers[]` `EndSequenceTrigger*` | stop zone, stop marshal and post-race camera; without it they go at the host's distance after the finish | from `[timing] stop` |
 | `collision` + `collision.glb`, `surfaces[]` | physics ground; material names are surface codes mapped to `PM_*` | yes |
@@ -139,12 +155,15 @@ Ignored by the build (kept for ACRMG's own use): `structures`, `links`, `validat
 Without spans, the builder finds each corner by walking the built road from the read point. A corner it doesn't see
 then shifts every later call by one bend (seen on SS8). With the spans, each corner row is placed exactly.
 
-### Menu images (planned)
+### Menu images
 
-Optional files the builder will pick up when present (any size, cover-cropped): `menu/logo.png` (location plate,
-485 × 218, transparent), `menu/tile.png` (portrait location tile, 406 × 737), `menu/art.png` (landscape ≥ 1920 × 1080,
-no text near the edges; cropped to backdrop, banner and lobby thumbnail). Stages sharing a location should ship the
-same logo and tile. Where they come from in this repository: [menu-images.md](menu-images.md).
+Optional files, copied into `menu/` when the stage has them (any size, cover-cropped): `menu/logo.png` (location
+plate, 485 × 218, transparent), `menu/tile.png` (portrait location tile, 406 × 737), `menu/art.png` (landscape
+≥ 1920 × 1080, no text near the edges). The builder uses `menu/logo.png` now (`gen-ir-spec.ps1` takes it as the new
+location's logo); `tile.png` and `art.png` are copied for when it draws them (backdrop, banner, lobby thumbnail).
+Stages sharing a location should ship the same logo and tile. Where they come from in this repository:
+[menu-images.md](menu-images.md). The route map, track map and height profile in the menu are made by the builder
+from the centreline.
 
 ### Constraints
 
