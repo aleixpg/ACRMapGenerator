@@ -456,7 +456,7 @@ def export_stage_ir(
         from .scenery import build_objects as scenery_objects
         from .scenery import merge
 
-        sc_obj, sc_proto, sc_placed = scenery_objects(stage, dtm, cl, (hl, hr), (ox, oy), s0, s1)
+        sc_obj, sc_proto, sc_placed = scenery_objects(stage, dtm, cl, (hl, hr), (ox, oy), s0, s1, rs_plan)
         if sc_placed is None:
             print(
                 "  WARNING: [scenery] is on but nothing was found (build the scenery step: it needs a LiDAR point cloud)"
@@ -464,6 +464,12 @@ def export_stage_ir(
         else:
             print(f"  scenery: {len(sc_placed['trees'])} trees, {len(sc_placed['buildings'])} building pieces "
                   f"(left out: {sc_placed['left_out']})")  # fmt: skip
+            if any(t.get("far") for t in sc_placed["trees"]):
+                print(
+                    f"  far trees: {sum(bool(t.get('far')) for t in sc_placed['trees'])} of them, past max_distance_m"
+                )
+            if sc_placed.get("grass_zones"):
+                print(f"  grass by zone: {sc_placed['grass_zones']}")
         if sc_obj is not None:
             objects = merge(objects, sc_obj)
             proto = {**(proto if rs_plan is not None and proto else {}), **sc_proto}

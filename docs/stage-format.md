@@ -468,12 +468,15 @@ enabled = true
 # trees = true, buildings = true   # turn one off
 # max_distance_m = 60      # drawn only what reaches within this of the road's edge (5-250; the app: 15, 30, 60, 100,
                            # 150, 250): fewer objects, a lighter stage
+# far_trees_m = 240        # past max_distance_m, trees out to this (0-240; 0: none): the horizon, found on a 1 m grid,
+                           # the game's trees without a collider, placed by reference only
 # clearance_m = 0.3        # nothing comes closer to the road's edge (at least 0.30)
 # palette = "auto"         # the game's trees, grasses and houses they are drawn with: mediterranean, temperate,
                            # boreal; auto: by country
 # ground_cover = true      # grass, shrubs, stones and rock ground found in the points
 # cover_band_m = 12        # grass within this of the road's edge (2-50; the app: 6, 12, 25, 50)
-# grass_density = "normal" # sparse (about 1 clump per 5 m² of grass), normal (1 per 2.2 m²), dense (1 per m²)
+# grass_density = "normal" # sparse (about 1 clump per 5 m² of grass), normal (1 per 2.2 m²), dense (1 per m²);
+                           # low plants among them on 0.1, 0.25, 0.4 of the grass
 ```
 
 - **Trees**: one per crown (a local maximum of the height above the ground at least 3 m high), with its height,
@@ -497,9 +500,14 @@ enabled = true
 - **Ground cover** (`ground_cover`): where the ground is free of trees and buildings, low vegetation points (under
   0.6 m, or the land cover's grassland) are grass, those 0.6-3 m shrubs, and bare, steep, rough ground rock. Grass
   is drawn within `cover_band_m` of the road, as dense as `grass_density`, and on the open verge (4 m, not across
-  side roads) with the game's grass tufts (dry in the mediterranean palette, green elsewhere), shrubs within
+  side roads) with the game's grass tufts (dry in the mediterranean palette, green elsewhere) and low plants among
+  them (herbs, flowers, creepers; under the trees' crowns leaves and twigs, the flat ones laid on the slope). As in
+  the game's own stages: in zones beyond the edge (a denser band of short, flattened grass and litter in the first
+  2.5 m, sampled twice as finely, clumps and debris to 6 m, taller grasses to `cover_band_m`, one big sparse grass past it to
+  `max_distance_m`), each plant at the game's size for it (many 2-6 times the mesh); a plant too close to the road
+  made smaller to clear it, and none on a ditch's verge or on a side road's asphalt. Shrubs within
   `max_distance_m` with the game's boxthorn, both without a collider (decor) and at most 9,000 and 120; loose stones
-  on rock, at most 1,500 (by reference: 30,000 grass clumps, 3,000 bushes, 5,000 stones). The terrain's triangles on rock become surface code `GroundRock` (`PM_SurfaceRock`, drawn with a rock
+  on rock, at most 1,500 (by reference: 200,000 grass clumps, which the builder fades out 100-150 m from the camera ([objects] cover_cull_m), 3,000 bushes, 5,000 stones). The terrain's triangles on rock become surface code `GroundRock` (`PM_SurfaceRock`, drawn with a rock
   texture).
 - **Clearance**: no tree's, building's, tuft's or stone's plan footprint comes within `clearance_m` (never under
   0.30 m) of the road's edge (the built centre line and its edges, as the roadside's). A tree too close is turned,
