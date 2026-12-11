@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-11
+
 ### Added
 
 - **Earth ditches**: a ditch can be dug in the soil, unlined (`finish = "earth"`, or `[roadside] ditch_finish`;
