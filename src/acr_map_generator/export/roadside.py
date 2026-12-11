@@ -46,7 +46,7 @@ import numpy as np
 from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
 from scipy.spatial import cKDTree
 
-from ..core.curve import arc_length
+from ..core.curve import arc_length, left_normals, resample
 from .terrain_mesh import DITCH_RISE, GRADE_REACH, GRADE_SLOPE, LIP_FULL, LIP_NONE, VERGE, VERGE_MID, VergeProfile
 
 STEP = 2.0  # m between the samples the rules read (the centreline's spacing)
@@ -331,13 +331,6 @@ def _at(o: float) -> int:
     return int(np.argmin(np.abs(OFFSETS - o)))
 
 
-def _left(xy: np.ndarray) -> np.ndarray:
-    """Unit left normals of a line in (E, N)."""
-    d = np.gradient(xy, axis=0)
-    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
-    return np.column_stack([-d[:, 1], d[:, 0]])
-
-
 def _seed(name: str) -> int:
     return zlib.crc32(name.encode("utf-8"))
 
@@ -381,15 +374,13 @@ def side_road_mouths(cl: np.ndarray, hw, side_roads) -> dict[str, np.ndarray]:
         return out
     pts = []
     for line in side_roads:
-        ls = arc_length(line)
-        t = np.arange(0, ls[-1] + 1e-9, 1.0)
-        pts.append(np.column_stack([np.interp(t, ls, line[:, 0]), np.interp(t, ls, line[:, 1])]))
+        pts.append(resample(line, 1.0)[1])
     pts = np.vstack(pts)
     d_cl, j_cl = cKDTree(cl[:, :2]).query(pts)
     pts = pts[d_cl > np.maximum(hws["left"], hws["right"])[j_cl] + 1.0]
     if not len(pts):
         return out
-    tree, left = cKDTree(pts), _left(cl[:, :2])
+    tree, left = cKDTree(pts), left_normals(cl)
     for side, sg in SIDES.items():
         probe = cl[:, :2] + left * (sg * (hws[side] + 2.0))[:, None]
         out[side] = tree.query(probe, distance_upper_bound=JUNCTION_GAP)[0] < JUNCTION_GAP
@@ -442,7 +433,7 @@ def plan_roadside(
     win = max(3, int(round(DITCH_SIZE_SMOOTH / STEP)) | 1)
     grade = uniform_filter1d(np.abs(np.gradient(cl[:, 2], s)) if n > 1 else np.zeros(n), win, mode="nearest")
 
-    left = _left(cl[:, :2])
+    left = left_normals(cl)
     kappa = curvature(cl[:, :2], s)  # the outside of a tight bend
     bridge = np.zeros(n, dtype=bool)
     for st in structures:
@@ -983,7 +974,7 @@ def build_objects(
     stands on `ground` (a ditch's lip held down there), its size from the terrain model (dtm)."""
     ground = dtm if ground is None else ground
     s = plan.s
-    left = _left(cl[:, :2])
+    left = left_normals(cl)
     hws = _half_widths(hw)
     ox, oy = origin
     instances, lines = [], []
@@ -1183,7 +1174,7 @@ def write_preview(path: Path, crs: str, plan: Plan, lines: list[dict], cl: np.nd
         }
         for r in lines
     ]
-    left = _left(cl[:, :2])
+    left = left_normals(cl)
     hws = _half_widths(hw)
     for r in plan.runs:
         if r["kind"] != "ditch":

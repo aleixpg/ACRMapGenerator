@@ -25,7 +25,7 @@ from rasterio.transform import from_origin
 from scipy.spatial import cKDTree
 
 from ..core import manifest, registry
-from ..core.curve import arc_length
+from ..core.curve import left_normals, resample
 from ..core.files import read_line
 from ..core.stage import Stage, pointcloud_cache
 from .canopy import covered_along
@@ -46,12 +46,8 @@ def _route_samples(stage: Stage) -> tuple[np.ndarray, np.ndarray]:
     if guide is None:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
     line = read_line(guide)[:, :2]
-    s = arc_length(line)
-    t = np.arange(0, s[-1] + 1e-9, STEP)
-    pts = np.column_stack([np.interp(t, s, line[:, 0]), np.interp(t, s, line[:, 1])])
-    d = np.gradient(pts, axis=0)
-    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
-    return pts, np.column_stack([-d[:, 1], d[:, 0]])
+    pts = resample(line, STEP)[1]
+    return pts, left_normals(pts)
 
 
 def _keep_old(f: Path, old: Path) -> None:

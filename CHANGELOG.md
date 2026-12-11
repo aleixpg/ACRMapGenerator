@@ -76,6 +76,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: the distance along a line and the reading of a layer's line are one function each
   (`core.curve.arc_length`, `core.files.read_line`/`read_feature`) instead of copies in 20 modules. The output is
   the same to the bit; after updating, each stage builds its steps again once, as the code they run changed.
+- Internal: the line every so many metres and its left normals are one function each (`core.curve.resample`,
+  `left_normals`) instead of copies in the terrain mesh, the held ground, the scenery, the roadside, the point
+  cloud, the side roads and the centre line. One rule for the line's end: the last whole step, never past it. The
+  scenery's distance to the road's edge took a point past the end before, with no direction, so things beyond the
+  finish were measured from there: on La Fauge SS2 44 trees there are now 0.3 m less far along and up to 0.25 m
+  farther from the edge, and 2 grass clumps 62 m past the end are left out. Nothing else changed (the terrain mesh
+  to the bit).
 
 ### Fixed
 
