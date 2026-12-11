@@ -338,14 +338,15 @@ class StageIrConfig(_Strict):
         return v.id or (self.id if v.name == "full" else f"{self.id}_{v.name}")
 
 
-ROADSIDE_KINDS = ("ditch", "guardrail", "parapet", "wall", "rockface")
+ROADSIDE_KINDS = ("ditch", "guardrail", "parapet", "wall", "rockface", "wire_fence", "wooden_fence", "crowd_barrier")
 
 
 class RoadsideRun(_Strict):
     """One placed stretch of a roadside kind on one side of the road (left / right of the line's direction), from one
     point of the line to another (lon, lat; projected onto the centre line at build)."""
 
-    kind: Literal["ditch", "guardrail", "parapet", "wall", "rockface"]
+    # wire_fence, wooden_fence, crowd_barrier: the game's pieces in a line, placed by hand only (export/roadside.py LINE_PROPS)
+    kind: Literal["ditch", "guardrail", "parapet", "wall", "rockface", "wire_fence", "wooden_fence", "crowd_barrier"]
     side: Literal["left", "right"]
     start: tuple[float, float]
     end: tuple[float, float]

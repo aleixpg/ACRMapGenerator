@@ -351,7 +351,8 @@ of each road that leaves the route; paths and bridleways found but off).
 ### `[roadside]` (optional, off unless enabled; prototype)
 
 Ditches, guardrails, stone parapets, retaining walls and rockfaces along the road, and a gravel strip at its edge,
-placed by rules from the terrain model: plausible, not a survey of what is really there. Only the stage IR uses it.
+placed by rules from the terrain model: plausible, not a survey of what is really there; wire and wooden fences and crowd barriers,
+placed by hand only (runs, no rule). Only the stage IR uses it.
 
 The app's Terrain step (2) sets it per stage: one tick box each for guardrails, ditches, walls, parapets and
 rockfaces (`enabled` is on while any is on or runs are placed; the other keys stay; a kind the file does not name
@@ -401,6 +402,9 @@ Sampled every 2 m on both sides, 0.5 to 8 m beyond the edge:
 | parapet | above the sea, instead of a guardrail (`parapets`) | a stone parapet (pretil) in 2 m pieces, its face 0.5 m beyond the edge on the same level shoulder, 80 cm above the road, 45 cm thick, down to 30 cm below the lowest ground under it (4 m tall at most); box colliders (`PM_WallRock`), drawn with the builder's rock wall texture |
 | wall | a steep cut | stone wall pieces 1.5 m beyond the edge, at the foot of the slope, their top one even line (evened out over 12 m), at least 60 cm above the road; box colliders |
 | rockface | a steep cut that is bare rock (found by `[scenery]`'s ground cover in the point cloud) or steeper than `rockface_min_slope_deg` | the game's own boulders (six `ForestBoulder` meshes) side by side along the cut's foot, their front 1.5 m beyond the edge, each turned at random and scaled 1.5-4 times (5 m across at most) to about the height a wall would have, a quarter of it in the ground; a box collider 85 % of each one's bounds (`PM_WallRock`) |
+| wire_fence | placed by hand only (Props, Road lines): no rule places it | the game's wire fence, hexagonal netting on dark green posts (`AlsaceProps/FenceModularA`, 2 m modules, 1.7 m high) end to end 1.8 m beyond the edge, beyond the verge, each module standing on the ground under its ends; a box collider over each |
+| wooden_fence | placed by hand only (Props, Road lines): no rule places it | the game's wooden fence, two rough log rails on posts (`LivignoProps/ItaLivModualarFencingD`, 1.2 m high), a piece every 3 m, 1.8 m beyond the edge, on the ground; a box collider over each, wood (`sLogWood`) |
+| crowd_barrier | placed by hand only (Props, Rally lines): for the rally day | the service park's metal crowd barrier (`ServicePark/CrowdBarrier1`, 2.1 m, 1.1 m high) every 2 m, 1.5 m beyond the edge, on the ground; a box collider over each |
 
 By the rules, side-road mouths are left open and short runs are dropped. Placed runs keep the shapes: a ditch's
 depth (unless the run sets its own) and a wall's height still come from the terrain where they are. A lined ditch's

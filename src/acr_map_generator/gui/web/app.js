@@ -524,8 +524,8 @@ function setMarks(on) {
 // Props' kinds, by way of placing (a line: two clicks along the road; a point: one) and by section (Along the road,
 // Rally day): a button each on the map, its picker listing the kinds (issue #125). Sets with no kinds yet show no button.
 const PROP_SETS = [
-  { id: "road-lines", name: "Road lines", how: "line", kinds: ["guardrail", "parapet"] },
-  { id: "rally-lines", name: "Rally lines", how: "line", kinds: [] },
+  { id: "road-lines", name: "Road lines", how: "line", kinds: ["guardrail", "parapet", "wire_fence", "wooden_fence"] },
+  { id: "rally-lines", name: "Rally lines", how: "line", kinds: ["crowd_barrier"] },
   { id: "road-objects", name: "Road objects", how: "point", kinds: [] },
   { id: "rally-day", name: "Rally day", how: "point", kinds: [] },
 ];
@@ -547,6 +547,9 @@ const ICONS = {
   wall: '<path d="M3 3.5h14v14H3z" /><path d="M3 8h14M3 12.5h14M8 3.5V8M12 8v4.5M8 12.5v5" />',
   parapet: '<path d="M2 5.5h16v5.5H2z" /><path d="M7 5.5V11M12 5.5V11" /><path d="M2 16c2-1.5 4 1.5 6 0s4 1.5 6 0 3 1 4 0" />',
   rockface: '<path d="M2 17l2.5-5 3.5 1 2-5.5 4 3 4 6.5z" /><path d="M8 13l2 4" />',
+  wire_fence: '<path d="M4 4v13M16 4v13M4 5h12" /><path d="M4 8l12 8M16 8L4 16M4 12l8 5M16 12l-8 5" stroke-width="1" />',
+  wooden_fence: '<path d="M4 3v15M15 3v15" /><path d="M2 7l16-1M2 12.5l16-1" stroke-width="2.2" />',
+  crowd_barrier: '<path d="M3 6h14v9H3z" /><path d="M6 6v9M9 6v9M12 6v9M15 6v9" stroke-width="1" /><path d="M2 18l2-3M18 18l-2-3" />',
   profile: '<path d="M2 16l4-6 3 3 4-8 5 7" /><path d="M2 18h16" />',
 };
 const Tools = L.Control.extend({

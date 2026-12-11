@@ -159,6 +159,44 @@ GUARD_GAME = {
 GUARD_WALL, WALL_WALL = "PM_WallMetalGuardrail", "PM_WallRock"  # ACR wall materials (registered)
 
 
+@dataclass(frozen=True)
+class LineProp:
+    """A line of the game's own pieces along the road, placed by hand only (no rule places it): the mesh repeated
+    every `seg` m, standing on the ground `offset` m beyond the edge, a box collider `height` x `thick` (template
+    frame: x along the line from 0 to seg, y up, z across)."""
+
+    mesh: str  # the game's StaticMesh package (acr-ref mesh-uv: its bounds)
+    shift: float  # m added along its x so the piece runs from 0 to seg (the mesh's own x0, negated)
+    seg: float  # m per piece
+    offset: float  # m beyond the edge: the line it stands on
+    height: float  # m: the collider's
+    thick: float  # m: the collider's, across
+    sink: float  # m into the ground (its foot below the ground there)
+    shape_class: str
+    wall: str = GUARD_WALL  # the collider's ACR wall material
+
+
+# Measured with acr-ref mesh-uv: the Alsace wire fence module is 2.0 m (x 0..2, a dark green post at x 0, hexagonal
+# wire netting, 1.7 m high); Livigno's wooden fence a piece every 3.0 m (a post at x 0, two rough log rails to x 3.23
+# that run into the next post, 1.2 m high, the post 0.25 m into the ground; pieces are cut FINE apart); the service park's crowd barrier 2.1 m (x -1.1..1.0,
+# feet +-0.3 m, 1.1 m high), a piece every 2.0 m so they meet. Beyond the verge: they stand on the ground, not on the
+# shoulder.
+LINE_PROPS = {
+    "wire_fence": LineProp(
+        "/Game/Props/AlsaceProps/FenceModularA/SM_FenceModularPole2Module2m1", 0.0, 2.0, VERGE + 0.3, 1.7, 0.1, 0.05,
+        "sArmco",
+    ),
+    "wooden_fence": LineProp(
+        "/Game/Props/LivignoProps/ItaLivModualarFencingD/SM_ItaLivModualarFencingD1", 0.0, 3.0, VERGE + 0.3, 1.2, 0.3,
+        0.0, "sLogWood", "PM_WallWoodTreeTrunks",
+    ),
+    "crowd_barrier": LineProp(
+        "/Game/Props/ServicePark/CrowdBarrier1/SM_CrowdBarrier", 1.05, 2.0, VERGE, 1.1, 0.6, 0.0, "sArmco"
+    ),
+}  # fmt: skip
+LINE_TEMPLATE = "acrmg_line_"  # + the kind
+
+
 @dataclass
 class Plan:
     """What goes where along the road, per side ("left" / "right"), at the centreline samples."""
@@ -517,6 +555,10 @@ def plan_roadside(
                 if kind == "ditch":
                     r["finish"] = ditch_fin[side][a]
                 plan.runs.append(r)
+    for r in runs or ():  # lines of the game's pieces: as placed (no rule places them)
+        if r["kind"] in LINE_PROPS:
+            a, b = sorted((r["from_m"], r["to_m"]))
+            plan.runs.append({"kind": r["kind"], "side": r["side"], "from_m": float(a), "to_m": float(b)})
     plan.runs.sort(key=lambda r: (r["from_m"], r["side"], r["kind"]))
     return plan
 
@@ -660,6 +702,28 @@ def templates() -> dict:
             "sStone",
             WALL_WALL,
         ),
+        # a line of the game's pieces: its mesh moved to run from 0 to seg, a box over the whole piece
+        **{
+            LINE_TEMPLATE + k: tpl(
+                LINE_TEMPLATE + k,
+                (lp.seg, lp.height, lp.thick),
+                (lp.seg / 2, lp.height / 2, 0.0),
+                lp.shape_class,
+                lp.wall,
+                {
+                    "mesh": lp.mesh,
+                    "material": None,
+                    "lod": 0,
+                    "transform": {
+                        "position": [lp.shift, 0.0, 0.0],
+                        "rotation": [0.0, 0.0, 0.0, 1.0],
+                        "scale": None,
+                        "matrix": None,
+                    },
+                },
+            )
+            for k, lp in LINE_PROPS.items()
+        },
         # a boulder: the game's mesh, its plan centred on the origin; a box a little inside its bounds
         **{
             ROCK_TEMPLATE + n: tpl(
@@ -863,6 +927,27 @@ def build_objects(
                 run_line.append(en[0].tolist())
             lines.append({**r, "from_m": a, "to_m": b, "line": run_line})
             continue
+        if r["kind"] in LINE_PROPS:  # the game's pieces end to end, each standing on the ground under its ends
+            lp = LINE_PROPS[r["kind"]]
+            tpl = LINE_TEMPLATE + r["kind"]
+            used.add(tpl)
+            t = np.linspace(a, b, max(2, int(np.ceil((b - a) / FINE)) + 1))
+            en, z_edge, away = point(t, sg, lp.offset)
+            ground = dtm.sample(en[:, 0], en[:, 1])
+            p = ir(en, np.where(np.isnan(ground), z_edge, ground) - lp.sink)
+            away3 = np.column_stack([away[:, 0], np.zeros(len(away)), -away[:, 1]])
+            for i, (ia, ib) in enumerate(pieces(en, lp.seg)):
+                instances.append(
+                    {
+                        "id": f"{r['kind']}_{r['side']}_{int(a)}_{i}",
+                        "template": tpl,
+                        "kind": "basic",
+                        "tag": None,
+                        "transform": piece_transform(p[ia], p[ib], away3[ia : ib + 1].mean(axis=0), lp.seg),
+                    }
+                )
+            lines.append({**r, "from_m": a, "to_m": b, "line": en.tolist()})
+            continue
         guard = r["kind"] == "guardrail"
         seg, tpl, sink = {
             "guardrail": (GUARD_SEG, GUARD_TEMPLATE, 0.0),
@@ -929,6 +1014,9 @@ def build_objects(
         meshes[WALL_TEMPLATE] = (*wall_mesh(), "retaining_wall_stone")
     if PARAPET_TEMPLATE in used:
         meshes[PARAPET_TEMPLATE] = (*wall_mesh(PARAPET_SEG, PARAPET_THICK), "parapet_stone")
+    for k, lp in LINE_PROPS.items():  # previews only: the builder draws the game's
+        if LINE_TEMPLATE + k in used:
+            meshes[LINE_TEMPLATE + k] = (*_box(0, lp.seg, 0, lp.height, -lp.thick / 4, lp.thick / 4), "guardrail_metal")
     for n in ROCKS:
         if ROCK_TEMPLATE + n in used:  # previews only: the builder draws the game's
             meshes[ROCK_TEMPLATE + n] = (*rock_mesh(n), "rockface_rock")
@@ -1140,6 +1228,7 @@ def roadside_view(stage) -> dict:
             "parapet": PARAPET_FOOT,
             "wall": WALL_FOOT,
             "rockface": WALL_FOOT,
+            **{k: lp.offset for k, lp in LINE_PROPS.items()},
         },
         "ditch": {
             "depth_m": rs.ditch_depth_m,

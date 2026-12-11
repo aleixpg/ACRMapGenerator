@@ -784,7 +784,16 @@ def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
     run = {"kind": "wall", "side": "left", "start": [_lonlat(300)[0], _lonlat(300)[1]], "end": list(_lonlat(500))}
     assert s.looks()["SS1 Test"]["placed"] is None  # the rules at build
     s.set_roadside_runs("SS1 Test", [run])
-    placed = {"ditch": 0, "guardrail": 0, "parapet": 0, "wall": 1, "rockface": 0}
+    placed = {
+        "ditch": 0,
+        "guardrail": 0,
+        "parapet": 0,
+        "wall": 1,
+        "rockface": 0,
+        "wire_fence": 0,
+        "wooden_fence": 0,
+        "crowd_barrier": 0,
+    }
     assert s.looks()["SS1 Test"]["placed"] == placed  # Build's panel says so
     raw = _saved(res)
     assert raw["roadside"]["runs"] == [{"kind": "wall", "side": "left", "start": run["start"], "end": run["end"]}]

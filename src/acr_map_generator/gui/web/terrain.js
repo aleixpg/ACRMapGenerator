@@ -29,10 +29,18 @@ const ROADSIDE = {
   wall: { name: "Wall", plural: "Walls", color: "#bcaaa4", casing: "#4e342e", key: "walls" },
   parapet: { name: "Parapet", plural: "Parapets", color: "#ffe0b2", casing: "#e65100", key: "parapets" },
   rockface: { name: "Rockface", plural: "Rockfaces", color: "#8d6e63", casing: "#212121", key: "rockfaces" },
+  // the game's pieces in a line, by hand only (export/roadside.py LINE_PROPS): no rule, no toggle
+  wire_fence: { name: "Wire fence", plural: "Wire fences", color: "#81c784", casing: "#1b5e20" },
+  wooden_fence: { name: "Wooden fence", plural: "Wooden fences", color: "#a1887f", casing: "#3e2723" },
+  crowd_barrier: { name: "Crowd barrier", plural: "Crowd barriers", color: "#e0e0e0", casing: "#424242" },
 };
 // the panel's rows: the ground's kinds (Terrain), then what stands beside the road (Props)
 const ROADSIDE_ORDER = ["ditch", "wall", "rockface", "guardrail", "parapet"];
-const PART_KINDS = { terrain: ["ditch", "wall", "rockface"], props: ["guardrail", "parapet"] };
+const PART_KINDS = { terrain: ["ditch", "wall", "rockface"], props: ["guardrail", "parapet", "wire_fence", "wooden_fence", "crowd_barrier"] };
+// Props' rally-day kinds (app.js PROP_SETS: Rally lines, Rally day), under their own heading in the panel
+const RALLY_KINDS = PROP_SETS.filter((s) => s.id.startsWith("rally")).flatMap((s) => s.kinds);
+// the kinds the rules can place (Place by terrain); the others are placed by hand only
+const byRule = (kind) => ROADSIDE_ORDER.includes(kind);
 // a ditch's lining: its colour on the map (the ditch's blue casing kept)
 const DITCH_FINISH = { concrete: { name: "Concrete", color: "#b0bec5" }, gravel: { name: "Gravel", color: "#a1887f" } };
 
@@ -603,6 +611,12 @@ const ROADSIDE_PICTURE = {
     '<path class="g" d="M0 62h72l8 12h6l8-12 20-4 50-30v62H0z"/><path class="r" d="M0 58h72v4H0z"/><path class="w" d="M76 68l4 6h6l4-6z"/>'],
   wall: ["A retaining wall at the foot of a steep cut",
     '<path class="g" d="M0 62h160v28H0zM96 20l64-14v56H96z"/><path class="r" d="M0 58h76v4H0z"/><path class="s" d="M80 18h16v44H80z"/><path class="k" d="M80 29h16M80 40h16M80 51h16M88 18v11M84 29v11M92 40v11M88 51v11"/>'],
+  wire_fence: ["The game's wire fence: hexagonal netting on dark green posts, 1.7 m high, beyond the verge",
+    '<path class="g" d="M0 62h160v28H0z"/><path class="r" d="M0 58h76v4H0z"/><path class="k" d="M100 24v38M130 24v38M100 26h30M100 34l30 26M130 34l-30 26M100 46l30 14M130 46l-30 14"/>'],
+  wooden_fence: ["The game's wooden fence: two rough log rails on posts, 1.2 m high, beyond the verge",
+    '<path class="g" d="M0 62h160v28H0z"/><path class="r" d="M0 58h76v4H0z"/><path class="m" d="M98 32h5v30h-5zM132 32h5v30h-5z"/><path class="m" d="M92 36l52-2v4l-52 2zM92 48l52-2v4l-52 2z"/>'],
+  crowd_barrier: ["The service park's metal crowd barrier, 1.1 m high, beyond the verge: for the rally day",
+    '<path class="g" d="M0 62h160v28H0z"/><path class="r" d="M0 58h76v4H0z"/><path class="k" d="M96 40h40M96 40v22M136 40v22M96 50h40M104 40v22M112 40v22M120 40v22M128 40v22M90 62l6-4M142 62l-6-4"/>'],
   parapet: ["A low stone parapet instead of a guardrail where the road runs above the sea",
     '<path class="g" d="M0 62h86l14 26H0z"/><path class="r" d="M0 58h74v4H0z"/><path class="s" d="M74 46h14v16H74z"/><path class="k" d="M74 54h14M81 46v8"/><path class="sea" d="M100 80c10-4 20 4 30 0s20 4 30 0v10h-60z"/>'],
   rockface: ["The game's boulders at the foot of a steep cut of bare rock",
@@ -728,26 +742,29 @@ terrain.renderRows = function () {
   const v = terrain.view;
   const built = v && v.built;
   const runs = v && v.runs ? v.runs.filter((r) => r.from_m !== null) : [];
+  let rally = false;
   box.replaceChildren(
-    ...terrain.kindsHere().map((kind) => {
+    ...terrain.kindsHere().flatMap((kind) => {
       const d = ROADSIDE[kind];
+      const head = RALLY_KINDS.includes(kind) && !rally ? [el("h4", { className: "terrain-sub", textContent: "Rally day" })] : [];
+      rally ||= head.length > 0;
       const mine = runs.filter((r) => r.kind === kind);
       const m = mine.reduce((a, r) => a + (r.to_m - r.from_m), 0);
       const pic = el("span", { className: "roadside-icon" });
       pic.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[kind]}</svg>`;
       pic.onmouseenter = () => terrain.showRowCard(kind, pic);
       pic.onmouseleave = () => (terrain.rowCard.hidden = true);
-      const place = el("button", { textContent: "Place by terrain", disabled: !built, title: `${d.plural} placed by the rules on the LiDAR terrain, replacing the ones on the map (the other kinds stay, and the new ones keep clear of them)` });
+      const place = el("button", { textContent: "Place by terrain", disabled: !built, hidden: !byRule(kind), title: `${d.plural} placed by the rules on the LiDAR terrain, replacing the ones on the map (the other kinds stay, and the new ones keep clear of them)` });
       place.onclick = () => terrain.generate([kind]);
       const clear = el("button", { textContent: "Clear", title: `Every ${d.name.toLowerCase()} off the map, and so out of the build`, hidden: !mine.length });
       clear.onclick = () => terrain.clear(kind);
-      return el(
+      return [...head, el(
         "div",
         { className: "roadside-row" },
         pic,
         el("span", { className: "roadside-name" }, el("b", { textContent: d.plural }), el("span", { className: "muted small", textContent: mine.length ? `${mine.length} · ${Math.round(m)} m` : "none" })),
         el("span", { className: "roadside-acts" }, place, clear)
-      );
+      )];
     })
   );
 };
@@ -1142,7 +1159,7 @@ $("terrain-advanced-defaults").onclick = () => {
   for (const i of ADVANCED_INPUTS()) if (!i.closest(".adv-group").hidden) (change[i.dataset.table] ||= {})[i.dataset.key] = null; // this step's
   terrainSetLook({ advanced: change });
 };
-$("terrain-generate").onclick = () => terrain.generate(terrain.kindsHere());
+$("terrain-generate").onclick = () => terrain.generate(terrain.kindsHere().filter(byRule));
 
 // --- a ditch's depth and lining (the run clicked) ---
 terrain.finishOf = (r) => r.finish || (terrain.view && terrain.view.ditch ? terrain.view.ditch.finish : "concrete");
