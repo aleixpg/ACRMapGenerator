@@ -107,7 +107,7 @@ build.select = async function (o, keepView = false) {
   await loadBuilt(o, !keepView);
 };
 
-// what the build puts beside the road (Terrain, step 2): the kinds turned on, placed there or by the rules, the road's
+// what the build puts beside the road (Terrain, step 2, and Props, step 3): the kinds turned on, placed there or by the rules, the road's
 // material; a link to change them
 async function renderRoadside(o) {
   const box = $("build-roadside");
@@ -124,17 +124,21 @@ async function renderRoadside(o) {
   const kind = (d) => Object.keys(ROADSIDE).find((k) => ROADSIDE[k] === d);
   const names = on.map((d, i) => (i ? d.plural.toLowerCase() : d.plural));
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+  // what is on the map is built; an older stage file with kinds turned on and none placed: the rules at build
+  const placed = r.placed ? Object.values(ROADSIDE).filter((d) => r.placed[kind(d)]) : [];
   let text;
-  if (!on.length) text = "Nothing: no guardrails, parapets, ditches, walls or rockfaces.";
-  else if (!r.placed) text = `${list}: placed by the rules when it builds.`;
-  else text = `${on.map((d) => `${d.plural}: ${r.placed[kind(d)]}`).join(" · ")}, as placed in Terrain.`;
+  if (r.placed) text = placed.length ? `${placed.map((d) => `${d.plural}: ${r.placed[kind(d)]}`).join(" · ")}, as placed in Terrain and Props.` : "Nothing on the map: no guardrails, parapets, ditches, walls or rockfaces.";
+  else if (!on.length) text = "Nothing: no guardrails, parapets, ditches, walls or rockfaces.";
+  else text = `${list}: placed by the rules when it builds (not on the map: Terrain and Props can place them).`;
   // the road's look per surface kind the stage has (each stretch drawn with its kind's)
   const kinds = r.surfaces.length ? r.surfaces : Object.keys(r.road_look || {});
   const lookOf = (k) => (r.road_look && r.road_look[k] ? (res.road_looks[r.road_look[k]] || {})[k] : null);
   const look = kinds.length ? kinds.map((k) => `${kinds.length > 1 ? `${k}: ` : ""}${lookOf(k) ? lookOf(k)[1].split(":")[0] : "the builder's default"}`).join(" · ") : "the builder's default";
-  const go = el("button", { textContent: "See or change them in Terrain", title: "Terrain (Ctrl+2): the road's surfaces and look, and the guardrails, ditches and walls on the map" });
+  const go = el("button", { textContent: "Terrain", title: "Terrain (Ctrl+2): the road's surfaces and look, and the ditches, walls and rockfaces on the map" });
   go.onclick = () => setStep(STEP.terrain);
-  box.replaceChildren(el("div", { textContent: text }), el("div", { className: "muted", textContent: `Road: ${look}` }), go);
+  const props = el("button", { textContent: "Props", title: "Props (Ctrl+3): the guardrails and parapets on the map" });
+  props.onclick = () => setStep(STEP.props);
+  box.replaceChildren(el("div", { textContent: text }), el("div", { className: "muted", textContent: `Road: ${look}` }), el("div", { className: "row tight" }, el("span", { className: "muted", textContent: "See or change them in" }), go, props));
 }
 
 async function loadBuilt(o, fit) {

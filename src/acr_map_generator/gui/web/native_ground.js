@@ -1,7 +1,7 @@
 // Terrain: Ground look ([native_ground] in the stage file; native_terrain_texturing.py). The ground drawn in the game's
 // own tiling textures instead of the aerial imagery: grass by default, dirt on banks, rock on the steepest faces, gravel
 // on the verge, each a choice of the game's textures; their size, the slopes, how big the patches mixing a class's
-// textures are and the seed that places them. Each change goes into the stage file at once; Install (6) uses it (the
+// textures are and the seed that places them. Each change goes into the stage file at once; Install (7) uses it (the
 // stage needs no new build). terrain.render calls nativeGround.render. Uses app.js's globals (api, el, $, state, ...).
 "use strict";
 
@@ -44,7 +44,7 @@ nativeGround.set = async function (change) {
     const d = await api("set_native_ground", o.label, change);
     terrain.markUnsaved(o);
     if (nativeGround.label === o.label) nativeGround.data = d;
-    setStatus(`${shown(o)}: ground look · Save (Ctrl+S) keeps it; Install (6) uses it (no new build needed)`);
+    setStatus(`${shown(o)}: ground look · Save (Ctrl+S) keeps it; Install (7) uses it (no new build needed)`);
   } catch (e) {
     reportError(e.message);
   }
@@ -106,7 +106,7 @@ nativeGround.draw = function () {
     const defaults = el("button", { type: "button", textContent: "Defaults", title: "Every ground look setting back to its default (still on)" });
     defaults.onclick = () => nativeGround.set(Object.fromEntries(Object.keys(d.defaults).filter((k) => k !== "enabled").map((k) => [k, null])));
     rows.push(el("div", { className: "row tight" }, defaults));
-    rows.push(el("p", { className: "muted small", textContent: "Install (6) uses it: install the stage again to see it in the game." }));
+    rows.push(el("p", { className: "muted small", textContent: "Install (7) uses it: install the stage again to see it in the game." }));
   }
   box.replaceChildren(...rows);
 };

@@ -411,6 +411,32 @@ def test_placed_runs_put_them_where_they_say():
     assert rs.plan_roadside(Terrain(), cl, hw, cf, cfg, runs=[]).runs == []
 
 
+def test_rule_kinds_place_some_kinds_and_keep_the_others_as_placed():
+    """Place by terrain for some kinds: those by the rules, the others as placed (none placed: none), and the new
+    ones keep clear of the placed ones as the build will."""
+    cl, hw, cf = road()
+    cfg = RoadsideConfig(enabled=True)
+    # a guardrail placed on the cut side; the ditch by the rules leaves its level shoulder alone
+    placed = [{"kind": "guardrail", "side": "left", "from_m": 100.0, "to_m": 300.0}]
+    plan = rs.plan_roadside(Terrain(), cl, hw, cf, cfg, seed="t", runs=placed, rule_kinds={"ditch"})
+    g = plan.guardrail["left"]
+    assert g[(plan.s >= 100) & (plan.s <= 300)].all() and not g[(plan.s < 99) | (plan.s > 301)].any()
+    assert not plan.guardrail["right"].any()  # the fill side's guardrail is not placed, and not asked for
+    d = plan.ditch_depth["left"] > 0
+    assert not d[g].any() and d[(plan.s > 10) & (plan.s < 80)].all() and d[(plan.s > 320) & (plan.s < 390)].all()
+    assert {r["kind"] for r in plan.runs} == {"guardrail", "ditch"}
+    # a wall placed at the foot of the cliff, rockfaces by the rules: they keep off it
+    wall = [{"kind": "wall", "side": "left", "from_m": 20.0, "to_m": 60.0}]
+    p2 = rs.plan_roadside(Terrain(cliff=True), cl, hw, cf, cfg, seed="t", runs=wall, rule_kinds={"rockface"})
+    at = (p2.s >= 20) & (p2.s <= 60)
+    assert (p2.wall_height["left"][at] > 0).all() and not (p2.wall_height["left"][~at] > 0).any()
+    assert not (p2.rockface["left"][at] > 0).any() and (p2.rockface["left"][p2.s > 80] > 0).mean() > 0.9
+    # without rule_kinds the placed runs stand for every kind, as before
+    assert rs.plan_roadside(Terrain(), cl, hw, cf, cfg, runs=placed).runs == [
+        {"kind": "guardrail", "side": "left", "from_m": 100.0, "to_m": 300.0}
+    ]
+
+
 def test_each_side_from_its_own_edge():
     """The road's edges are measured on each side on its own: a line 0.5 m north of the road's middle has the left
     edge 2.5 m away and the right one 3.5 m; the guardrail goes beyond the right edge where it is, not the mean."""
@@ -525,6 +551,16 @@ def test_above_the_sea_a_parapet():
     high[:, 2] = 150.0
     inland = rs.plan_roadside(Coast(150.0), high, hw, cf, RoadsideConfig(enabled=True))
     assert inland.guardrail["right"].mean() > 0.95 and not inland.parapet["right"].any()
+    # Place by terrain one kind of the pair: a guardrail as placed keeps its place from the parapets, and the
+    # guardrails by the rules leave the parapets as placed alone and fill the rest above the sea
+    guard = [{"kind": "guardrail", "side": "right", "from_m": 0.0, "to_m": 100.0}]
+    par = rs.plan_roadside(Coast(20.0), cl, hw, cf, RoadsideConfig(enabled=True), runs=guard, rule_kinds={"parapet"})
+    on = par.guardrail["right"]
+    assert on[par.s <= 100].all() and not par.parapet["right"][on].any() and par.parapet["right"][par.s > 130].all()
+    para = [{"kind": "parapet", "side": "right", "from_m": 0.0, "to_m": 100.0}]
+    cfg = RoadsideConfig(enabled=True, parapets=False)  # as Place by terrain asks for guardrails alone
+    gr = rs.plan_roadside(Coast(20.0), cl, hw, cf, cfg, runs=para, rule_kinds={"guardrail"})
+    assert not gr.guardrail["right"][gr.parapet["right"]].any() and gr.guardrail["right"][gr.s > 130].all()
 
     obj, meshes, _ = rs.build_objects(plan, Coast(20.0), cl, hw, cf, (OX, OY), 0.0, 400.0)
     assert set(obj["templates"]) == {rs.PARAPET_TEMPLATE} == set(meshes)
@@ -683,3 +719,8 @@ def test_generate_places_nothing_while_no_kind_is_turned_on():
         stage = SimpleNamespace(name="x_t", config=SimpleNamespace(roadside=cfg))
         with pytest.raises(ValueError, match="no roadside kind"):
             rs.generate_runs(stage)
+    # kinds given (Place by terrain): whatever is ticked, but only run kinds
+    stage = SimpleNamespace(name="x_t", config=SimpleNamespace(roadside=RoadsideConfig()))
+    for bad in ([], ["moon"], ["ditches"]):
+        with pytest.raises(ValueError, match="roadside kinds to place"):
+            rs.generate_runs(stage, bad)
