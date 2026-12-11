@@ -23,7 +23,7 @@ from pyproj import Transformer
 
 from . import pipeline
 from .core import manifest
-from .core.curve import arc_length
+from .core.curve import arc_length, left_normals
 from .core.files import read_feature, read_line
 from .core.stage import load_stage
 from .job import Cancelled, Job
@@ -1480,7 +1480,7 @@ def road_edges_view(stage_id: str) -> dict:
     """The road's edges for the map: each side as [lat, lon] points along the line, with where each comes from (0 the
     DTM, 1 the imagery, 2 drawn), and the stretches drawn by hand (core/road_edges.py). From the last Fetch."""
     from .core.road_edges import read_edges
-    from .process.centreline import _normals, edges
+    from .process.centreline import edges
 
     st = load_stage(stage_id)
     path = manifest.layer_path(st.area, "centreline")
@@ -1492,7 +1492,7 @@ def road_edges_view(stage_id: str) -> dict:
     xy = np.array(feat["geometry"]["coordinates"], dtype=float)[:, :2]
     n = len(xy)
     left_m, right_m = edges(props, n)
-    nrm = _normals(xy)
+    nrm = left_normals(xy)
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
 
     def side(w: np.ndarray, sign: float) -> list[list[float]]:
