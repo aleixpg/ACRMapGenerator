@@ -552,3 +552,37 @@ def test_the_far_trees_reach_makes_the_scenery_step_read_again(monkeypatch):
     assert params(trees=False, max_distance_m=60, far_trees_m=100) == params(
         trees=False, max_distance_m=60, far_trees_m=240
     )
+
+
+class _Flat:
+    """The ground at 0 m everywhere."""
+
+    def sample(self, x, y):
+        return np.zeros(np.broadcast(np.asarray(x), np.asarray(y)).shape)
+
+
+@pytest.mark.parametrize("by_ref", [False, True])
+def test_the_objects_block_holds_every_kind_with_its_template_and_preview(monkeypatch, tmp_path, by_ref):
+    """export.scenery.build_objects end to end on a straight road: near and far trees, a building, grass, bushes and
+    stones become instances, each of a template the block defines and the previews draw."""
+    cl, hw = _road()
+    rng = np.random.default_rng(3)
+    trees = [{"x": 100.0 + 15 * i, "y": y, "ground": 0.0, "height": 10.0, "crown_r": 3.0, "kind": k}
+             for i, (y, k) in enumerate([(12.0, "conifer"), (-15.0, "broadleaf"), (20.0, "conifer"), (80.0, "conifer")])]  # fmt: skip
+    blds = [{"x": 250.0, "y": 14.0, "length": 10.0, "width": 7.0, "angle": 0.0, "height": 6.0, "ground": 0.0}]
+    grass = [[float(x), float(y), 0.0, 0.2] for x, y in zip(rng.uniform(10, 390, 600), rng.uniform(-15, 15, 600))]
+    cover = {"grass": grass, "shrub": [[120.0, 8.0, 0.0, 2.0]], "stone": [[150.0, -7.0, 0.0, 0.3]]}
+    monkeypatch.setattr(ex, "load", lambda st: (trees, blds))
+    monkeypatch.setattr(ex, "load_cover", lambda st: cover)
+    monkeypatch.setattr(ex, "town_lookup", lambda st: None)
+    monkeypatch.setattr(ex, "_road_areas", lambda st: None)
+    monkeypatch.setattr(ex, "by_reference", lambda: by_ref)
+    st = _stage(max_distance_m=30)
+    obj, meshes, placed = ex.build_objects(st, _Flat(), cl, hw, (0.0, 0.0), 0.0, 400.0)
+    assert obj is not None and placed["trees"] and placed["buildings"]
+    used = {i["template"] for i in obj["instances"]}
+    assert used <= obj["templates"].keys() and used <= meshes.keys()
+    kinds = {i["template"].split("_")[1] for i in obj["instances"]}
+    assert {"tree", "decor"} <= kinds  # trees with their collider; grass, bushes, stones (and far trees) without
+    assert any(t.startswith(("acrmg_building", "acrmg_house", "acrmg_facade")) for t in used)
+    assert any(t.get("far") for t in placed["trees"]) == by_ref  # the tree 80 m out only when placed by reference
