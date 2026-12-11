@@ -1,5 +1,5 @@
 // 7 · Install: each stage's ACR mod built from its Stage IR with the bundled builder and installed in the game, next
-// to the other stage mods (install.py). The page shows what the builder needs and, per stage, whether it is
+// to the other stage mods (install/). The page shows what the builder needs and, per stage, whether it is
 // installed; the builder runs in the background (install_status), its output in the log.
 "use strict";
 

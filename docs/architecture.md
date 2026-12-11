@@ -79,6 +79,11 @@ src/acr_map_generator/
                    project file, auto by the climate; Install's -Weather for the builder)
   builds.py        the GUI's builds: BuildJob (pipeline.build in a background thread, progress, cancel) and
                    built_view (LiDAR centre line, width, grade, timing, where the start goes)
+  install/         7 · Install: the ACR mod built by builder/ and installed in the game; folders.py (the game, the
+                   builder's work folder, ~mods), stage_spec.py (a stage's ACR id, sky, road look, the spec's
+                   arguments), needs.py (what the builder needs), status.py (what is installed, out of date),
+                   jobs.py (InstallJob: the builder's scripts one after the other)
+  job.py           Job, the background job BuildJob and InstallJob share (state, step, cancel, snapshot)
   session.py       a project (or a route file being imported) turned into stage files (stages, outlines, per-stage preview data, write),
                    shared by the CLI and the GUI; analyses and OSM roads cached per stage
   cli.py           command line
