@@ -9,7 +9,7 @@ terrain model across the road at every centreline sample (2 m), on each side, fr
   the terrain stays). Its size follows the real terrain: about ditch_depth_m deep, more where the cut beside it rises
   higher or the road is steeper (more water to carry: DITCH_SIZE_*), wandering a little, its bottom further out the
   deeper it is (DITCH_OM). A placed run can set its own depth. The ditch is lined (ditch_finish, or the run's own
-  finish: concrete or gravel): its verge triangles get their own ground material (verge_look), which the builder
+  finish: concrete, gravel or earth, unlined): its verge triangles get their own ground material (verge_look), which the builder
   draws with that texture. A concrete lining drives as concrete (hard and smooth: ditch_concrete_hard), a gravel
   one as the verge.
 - **guardrail** where the ground falls guardrail_drop_m or more within DROP_REACH m of the edge; on the outside of a
@@ -84,7 +84,11 @@ DITCH_OM_RANGE = (0.5, 1.0)  # m ... within this, leaving the outer side at leas
 DITCH_SIZE_CUT = ((0.5, 1.5, 3.5), (0.8, 1.0, 1.3))
 DITCH_SIZE_GRADE = ((0.02, 0.10), (1.0, 1.15))  # (road grade, factor): water runs faster down a steep road
 DITCH_SIZE_SMOOTH = 20.0  # m along the road over which the size is evened out
-DITCH_FINISHES = ("concrete", "gravel")  # linings; the terrain mesh material of a lined ditch is ditch_<finish>
+DITCH_FINISHES = (
+    "concrete",
+    "gravel",
+    "earth",
+)  # linings; the terrain mesh material of a lined ditch is ditch_<finish>
 NOISE_KNOTS = ((20.0, 0.6), (7.0, 0.4))  # (m between random knots, weight): the wandering
 DITCH_TAPER = 6.0  # m over which a ditch fades in and out at the ends of its run
 SHOULDER_TAPER = 6.0  # m beyond a guardrail run over which its level shoulder fades out

@@ -377,7 +377,7 @@ lining (concrete or gravel, or the stage's), kept in its run.
 enabled = true
 # ditches = true, guardrails = true, walls = true, parapets = true, rockfaces = true   # turn one kind off
 # ditch_depth_m = 0.12        # about this deep below the road edge (0.05-1): more along higher cuts and steeper road
-# ditch_finish = "concrete"   # what the ditches are lined with in the game: concrete or gravel
+# ditch_finish = "concrete"   # what the ditches are lined with in the game: concrete, gravel or earth (unlined)
 # ditch_concrete_hard = true  # a concrete ditch drives as concrete (hard, smooth); false: as the verge (gravel)
 # guardrail_drop_m = 2.0      # the ground falls at least this much within 6 m of the edge
 # guardrail_bend_radius_m = 80  # ... or, on the outside of a bend tighter than this (0: no such rule),
@@ -409,7 +409,8 @@ Sampled every 2 m on both sides, 0.5 to 8 m beyond the edge:
 By the rules, side-road mouths are left open and short runs are dropped. Placed runs keep the shapes: a ditch's
 depth (unless the run sets its own) and a wall's height still come from the terrain where they are. A lined ditch's
 verge triangles have their own surface codes in `collision.glb` (`DitchConcreteHard`: `PM_SurfaceTarmacSmooth`, or
-`DitchConcrete` with `ditch_concrete_hard = false`, and `DitchGravel`: `PM_SurfaceGravelHard`, as the verge's) so
+`DitchConcrete` with `ditch_concrete_hard = false`, and `DitchGravel`: `PM_SurfaceGravelHard`, as the verge's; `DitchEarth`, dug in the soil: `PM_SurfaceGrass`, as the ground
+beside it) so
 that the builder draws them with the lining's texture. The edge strip's (`VergeEdge`, `PM_SurfaceGravelHard`) is
 drawn in gravel; a lined ditch keeps its lining there. The pieces go in the IR's `objects`
 ([stage-ir.md](stage-ir.md)); `roadside.geojson` next to the IR shows the runs and pieces for checking. Known

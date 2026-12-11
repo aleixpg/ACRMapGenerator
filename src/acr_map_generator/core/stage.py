@@ -353,7 +353,7 @@ class RoadsideRun(_Strict):
     # ditches only (set in the app's Terrain step): m below the road edge (None: sized by the terrain there, about
     # [roadside] ditch_depth_m) and lining (None: [roadside] ditch_finish)
     depth_m: float | None = Field(default=None, ge=0.05, le=1.0)
-    finish: Literal["concrete", "gravel"] | None = None
+    finish: Literal["concrete", "gravel", "earth"] | None = None
 
 
 class RoadsideConfig(_Strict):
@@ -372,7 +372,7 @@ class RoadsideConfig(_Strict):
     rockfaces: bool = True  # the game's boulders instead of a wall where the steep cut is bare rock
     # below the road edge, about: bigger where the cut beside the road is higher or the road steeper, wandering a little
     ditch_depth_m: float = Field(default=0.12, ge=0.05, le=1.0)
-    ditch_finish: Literal["concrete", "gravel"] = "concrete"  # the ditches' lining (a run can choose its own)
+    ditch_finish: Literal["concrete", "gravel", "earth"] = "concrete"  # the ditches' lining (a run can choose its own)
     # a concrete-lined ditch drives hard and smooth, as concrete (PM_SurfaceTarmacSmooth); off: as the verge (gravel)
     ditch_concrete_hard: bool = True
     guardrail_drop_m: float = Field(default=2.0, gt=0)  # how far the ground must fall within 6 m of the edge

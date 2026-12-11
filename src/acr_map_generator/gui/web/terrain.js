@@ -42,7 +42,7 @@ const RALLY_KINDS = PROP_SETS.filter((s) => s.id.startsWith("rally")).flatMap((s
 // the kinds the rules can place (Place by terrain); the others are placed by hand only
 const byRule = (kind) => ROADSIDE_ORDER.includes(kind);
 // a ditch's lining: its colour on the map (the ditch's blue casing kept)
-const DITCH_FINISH = { concrete: { name: "Concrete", color: "#b0bec5" }, gravel: { name: "Gravel", color: "#a1887f" } };
+const DITCH_FINISH = { concrete: { name: "Concrete", color: "#b0bec5" }, gravel: { name: "Gravel", color: "#a1887f" }, earth: { name: "Earth", color: "#8d6e3f" } };
 
 const terrain = {
   layer: L.layerGroup(),
@@ -607,7 +607,7 @@ terrain.addButtons = () => [...document.querySelectorAll(".map-tools a[data-add]
 const ROADSIDE_PICTURE = {
   guardrail: ["A steel guardrail on posts, beyond the edge where the ground falls away (and on tight bends, bridges)",
     '<path class="g" d="M0 62h70l60 26h30v2H0z"/><path class="r" d="M0 58h70v4H0z"/><path class="k" d="M78 40v24M92 40v28"/><path class="m" d="M74 40h24v6H74z"/>'],
-  ditch: ["A ditch along the edge where the ground rises beside the road (a cut), concrete or gravel lined",
+  ditch: ["A ditch along the edge where the ground rises beside the road (a cut), concrete or gravel lined, or dug in the earth",
     '<path class="g" d="M0 62h72l8 12h6l8-12 20-4 50-30v62H0z"/><path class="r" d="M0 58h72v4H0z"/><path class="w" d="M76 68l4 6h6l4-6z"/>'],
   wall: ["A retaining wall at the foot of a steep cut",
     '<path class="g" d="M0 62h160v28H0zM96 20l64-14v56H96z"/><path class="r" d="M0 58h76v4H0z"/><path class="s" d="M80 18h16v44H80z"/><path class="k" d="M80 29h16M80 40h16M80 51h16M88 18v11M84 29v11M92 40v11M88 51v11"/>'],

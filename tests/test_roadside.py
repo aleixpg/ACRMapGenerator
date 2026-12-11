@@ -131,6 +131,11 @@ def test_a_placed_ditch_keeps_its_own_depth_and_lining():
     assert {r.get("finish") for r in plan.runs if r["kind"] == "ditch"} == {"concrete", "gravel"}
     soft = rs.plan_roadside(Terrain(), cl, hw, cf, cfg.model_copy(update={"ditch_concrete_hard": False}), runs=runs)
     assert set(soft.verge_look()[0][a]) == {"ditch_concrete"}  # off: it drives as the verge
+    earth = rs.plan_roadside(Terrain(), cl, hw, cf, cfg.model_copy(update={"ditch_finish": "earth"}), runs=runs)
+    assert set(earth.verge_look()[0][b]) == {"ditch_earth"}  # dug in the soil: its own code, driving as the ground
+    from acr_map_generator.core.surfaces import OTHER_MESH_MATERIALS
+
+    assert OTHER_MESH_MATERIALS["ditch_earth"] == ("DitchEarth", "PM_SurfaceGrass")
 
 
 def test_kinds_can_be_turned_off():
