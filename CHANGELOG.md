@@ -67,7 +67,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A ditch's outer side no longer climbs the cut beside it.** Its outer lip (the verge's outer edge, 1.5 m beyond
   the road) is now at most 10 cm above the road edge, and the cut's slope begins behind it; before, the ditch rose
   from its bottom straight up to the ground there (on Perafort SS4 more than 1.4 m above the road at one ditch point
-  in 20, up to 6 m). Walls and boulders at the lip reach down to it. Lower ground and ditches that stay low are as
+  in 20, up to 6 m). Walls and boulders at the lip reach down to it, and a fence or crowd barrier placed beside
+  the ditch there stands on the lip instead of floating over it. Lower ground and ditches that stay low are as
   before (`DITCH_RISE` in export/terrain_mesh.py). The stage needs building again.
 
 ### Fixed

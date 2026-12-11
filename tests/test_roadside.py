@@ -512,6 +512,23 @@ def test_fences_and_a_crowd_barrier_are_built_as_placed():
     assert not any(r["kind"] in rs.LINE_PROPS for r in rs.plan_roadside(Terrain(), cl, hw, cf, cfg).runs)
 
 
+def test_a_fence_beside_a_ditch_in_a_cut_stands_on_its_lip():
+    """In the cut the ditch's lip is held DITCH_RISE above the road (terrain_mesh.ditch_lip), far below the ground the
+    terrain model has there: a fence placed beside it stands on the lip, where the mesh is, not on the cut above."""
+    cl, hw, cf = road()
+    placed = [{"kind": "wooden_fence", "side": "left", "from_m": 100.0, "to_m": 300.0}]
+    plan = rs.plan_roadside(Terrain(), cl, hw, cf, RoadsideConfig(enabled=True), runs=placed, rule_kinds={"ditch"})
+    assert (plan.ditch_depth["left"][50:150] > 0).all()
+    obj, _, lines = rs.build_objects(plan, Terrain(), cl, hw, cf, (OX, OY), 0.0, 400.0)
+    pos = np.array([i["transform"]["position"] for i in obj["instances"] if i["template"] == "acrmg_line_wooden_fence"])
+    lp = rs.LINE_PROPS["wooden_fence"]
+    assert len(pos) > 60  # north of the road: IR -z
+    assert np.allclose(pos[:, 2], -(HW + rs.WALL_FOOT), atol=0.05)
+    assert np.allclose(pos[:, 1], Z0 + DITCH_RISE - lp.sink, atol=0.02)
+    (line,) = [r for r in lines if r["kind"] == "wooden_fence"]
+    assert np.allclose(np.array(line["line"])[:, 1], OY + HW + rs.WALL_FOOT, atol=0.05)
+
+
 def test_each_side_from_its_own_edge():
     """The road's edges are measured on each side on its own: a line 0.5 m north of the road's middle has the left
     edge 2.5 m away and the right one 3.5 m; the guardrail goes beyond the right edge where it is, not the mean."""
