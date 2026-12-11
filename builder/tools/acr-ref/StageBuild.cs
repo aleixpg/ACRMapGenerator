@@ -69,6 +69,10 @@ internal static class StageBuild
         public double[] CollisionMin = [], CollisionMax = [];
         public long CollisionTriangles;
         public string Dir = "";
+        /// fork extension: stage.json as read once by Load; the objects, surfaces and pacenotes are read from it, not
+        /// from the file again (it is not changed after Load)
+        public JsonNode Json = null!;
+        public JsonNode Objects => Json["objects"]!;
         /// fork extension: an IR from another producer (stage-build --ir-producer 1, which build.ps1 passes for a spec with
         /// IrDir; kept in the report's options for stage-check): the rules for such IRs only, so DR2 stages build as before
         public bool FromProducer;
@@ -79,7 +83,7 @@ internal static class StageBuild
             double[] V(JsonNode? n) => n!.AsArray().Select(x => x!.GetValue<double>()).ToArray();
             var ir = new Ir
             {
-                Dir = dir, Id = j["id"]!.GetValue<string>(), Name = j["name"]!.GetValue<string>(),
+                Dir = dir, Json = j, Id = j["id"]!.GetValue<string>(), Name = j["name"]!.GetValue<string>(),
                 LengthM = j["length_m"]!.GetValue<double>(), TotalM = j["total_distance_m"]!.GetValue<double>(),
                 CollisionMin = V(j["collision"]!["bounds"]!["min"]), CollisionMax = V(j["collision"]!["bounds"]!["max"]),
                 CollisionTriangles = j["collision"]!["triangles"]!.GetValue<long>(),
@@ -449,7 +453,7 @@ internal static class StageBuild
         if (objectsCfg is not null)
         {
             var surfaces = new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl);
-            objs = ObjectColliders.Build(Path.Combine(ir.Dir, "stage.json"), pl, objectsCfg, road, InPhysicsBounds, surfaces, ir.Centre.Select(pl.ToUe).ToList(),
+            objs = ObjectColliders.Build(ir.Objects, pl, objectsCfg, road, InPhysicsBounds, surfaces, ir.Centre.Select(pl.ToUe).ToList(),
                                         underLine: ir.FromProducer);   // fork extension: underLine
             var objRemap = new JsonObject();
             foreach (var s in objs.Kept.Where(s => !registry.Contains(ObjPrefix + s.Material)))
@@ -860,7 +864,7 @@ internal static class StageBuild
             }
             var curve = Curvature.FromPoints(cell.CentreUe.Select(p => (p.X / 100, p.Y / 100)).ToList(), cell.GateS);
             var pr = new JsonObject();
-            var tokens = Pacenotes.LoadTokens(Path.Combine(ir.Dir, "stage.json"));
+            var tokens = Pacenotes.LoadTokens(ir.Json);
             var placements = new List<Pacenotes.Placement>();
             table.Rows = Pacenotes.Generate(tokens, ToSpline, curve, cell.StartS, cell.FinishS, cell.StopS, pacenoteMap, pr, placements,
                                             o.Named.GetValueOrDefault("pacenote-assignment"));

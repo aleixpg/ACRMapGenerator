@@ -74,6 +74,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Internal: `stage-build` reads `stage.json` once (`StageBuild.Ir.Json`); the objects' colliders and
+  meshes, the road looks and the pacenotes take it from there instead of reading the file again (six reads before).
+  The build output is byte-identical.
+
 - A road look per stretch (fork extension, IR stages): a Stage IR whose `surface_segments` carry a `style` has each
   stretch's road drawn in it (`RoadLooks.cs`: each road triangle takes the stretch its centroid projects to on the
   centre line), mixed in round patches where it changes as between kinds. `--visuals-road-styles` (`VisualStyles`)
