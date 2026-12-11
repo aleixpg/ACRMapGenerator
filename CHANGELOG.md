@@ -56,6 +56,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **A lighter Stage IR terrain from 60 to 200 m off the road**: 8 m apart instead of 4 m (about 9,000 triangles a km
+  there instead of 34,000), so a long stage keeps within the builder's triangle budget. With the road no longer built
+  past the stop, Perafort SS7: 6.19 M collision triangles -> 3.79 M.
 - Exporting a stage with ground cover is faster: the grass, bushes and stones are placed and set on the ground all at
   once instead of one by one (Perafort SS4: 195 s before, 121 s now with four and a half times the grass). Which mesh,
   turn and size each clump gets is drawn anew, so a rebuilt stage's grass is not where it was. The trees are cleared

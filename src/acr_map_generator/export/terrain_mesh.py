@@ -30,8 +30,8 @@ TILE = 1024.0  # m; multiple of every grid spacing so tile edges fall on grid li
 # (max distance from road, grid spacing m). Spacings must divide TILE and the coarsest one.
 ZONES = ((40.0, 1), (200.0, 4), (float("inf"), 16))
 # Lighter variant for Stage IR: the ACR builder turns the collision ground into the visible mesh as well,
-# with a 3 M triangle budget per stage. SS8 full: 3.15 M -> about 2.4 M.
-ZONES_LIGHT = ((15.0, 1), (60.0, 2), (200.0, 4), (float("inf"), 16))
+# with a 3 M triangle budget per stage. 8 m from 60 m out: about 34 k triangles per km there with 4 m, 9 k with 8 m.
+ZONES_LIGHT = ((15.0, 1), (60.0, 2), (200.0, 8), (float("inf"), 16))
 RIBBON_STEP = 1.0  # m between cross rows in the road band
 VERGE = 1.5  # m of verge on each side of the road
 VERGE_MID = 0.6  # m beyond the road edge: the verge's middle point (ditch bottom, shoulder) unless a profile says
