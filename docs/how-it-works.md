@@ -121,7 +121,7 @@ Vertices:
   scaled by the local half width, so road edges are real mesh edges. Road rows take the deck height. Verge rows
   take the terrain height, so the verge blends from the deck edge into the terrain.
 - **Elsewhere:** a global integer grid whose spacing grows with distance from the road. Package: 1 m within 40 m,
-  4 m to 200 m, 16 m beyond. Stage IR (lighter, see below): 1 m to 15 m, 2 m to 60 m, 4 m to 200 m, 16 m beyond.
+  4 m to 200 m, 16 m beyond. Stage IR (lighter, see below): 1 m to 15 m, 2 m to 60 m, 8 m to 200 m, 16 m beyond.
 
 The grid is global and tiles are 1024 m (a multiple of every spacing), so neighbouring tiles produce identical
 edge vertices and the mesh is crack-free. Normals of shared edge vertices are summed across tiles, so there are no
