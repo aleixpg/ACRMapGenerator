@@ -26,6 +26,17 @@ function ConvertTo-NativeGroundSpec([string]$Text) {
     return $ng
 }
 
+# The relief's MIC template (config/visuals.toml [dr2_textures] relief_mic_template) in the stage legacy folder: a work
+# folder extracted before it was added has the other templates only, so it is extracted here once (as mods\stage\build.ps1
+# -ExtractOnly and the launcher do for a new one).
+function Confirm-ReliefTemplate([string]$StageLegacy, [string]$Retoc, [string]$Paks) {
+    $rel = 'acr\Content\Environments\AlsaceS2Munster\TileableMaterials\MI_DampMoldyConcreteUgfldhalw'
+    if (Test-Path (Join-Path $StageLegacy "$rel.uexp")) { return }
+    Assert-VanillaPaks $Paks
+    & $Retoc to-legacy --version UE5_6 --no-shaders --filter (Split-Path $rel -Leaf) $Paks $StageLegacy
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $StageLegacy "$rel.uexp"))) { throw "could not extract $rel into $StageLegacy" }
+}
+
 # The config stage-build reads for a spec's NativeGround: config/native-ground.toml plus [stage] (its values over
 # [native_ground]); $null when the spec has none or it is not enabled.
 function New-NativeGroundConfig($Spec, [string]$Root, [string]$Work, [string]$IdLower) {

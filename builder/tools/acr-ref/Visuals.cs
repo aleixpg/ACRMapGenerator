@@ -235,7 +235,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
         int terrainMat = Mat(ground, "terrain"), roadMat = Mat(ground, "road");
         var bakeSections = new List<(string name, ProcMesh.Section s, int mat)>();
         if (opt.NativeGround is not null)   // fork extension: the game's own tiling textures, no aerial imagery (Visuals.NativeGround.cs)
-            (terrain, terrainMat) = NativeGroundSections(opt, cfg, terrain, linings, dr2, MatPath, bakeSections, r);
+            (terrain, terrainMat) = NativeGroundSections(opt, cfg, terrain, linings, dr2, MatPath, bakeSections, r, openGame);
         else if (opt.GroundBake is { } manifest)
         {
             // section 1 = the first tile, further tiles after the gates; triangles over no tile keep the grass slice below

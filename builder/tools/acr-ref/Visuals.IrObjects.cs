@@ -31,6 +31,7 @@ internal static partial class Visuals
         // by reference only for IRs from other producers (Ir.FromProducer): a DR2 stage (mods/stage/build.ps1) keeps its
         // copies and its posts and banner, whatever config/visuals.toml says
         var byRef = gameMesh is not null && ir.FromProducer && GameMeshInstances.Enabled(cfg) ? new GameMeshInstances(Game) : null;
+        if (byRef is not null) byRef.Cull = GameMeshInstances.CoverCull(cfg);   // fork extension: GameMeshInstances.Cull.cs
         try
         {
             long before = sections.Sum(ProcMesh.SectionBytes) + (vista is not null ? ProcMesh.SectionBytes(vista) : 0);
@@ -42,6 +43,7 @@ internal static partial class Visuals
                              AddGameGates(byRef, ir, pl, cfg, objRep, sections.Where((_, i) => i is 1 or 2 or >= 5).ToList());
             if (byRef is { Count: > 0 } && objRep["by_reference"] is JsonObject brep)
                 foreach (var (k, v) in byRef.Write(cell, Game().MappingsForGame!)) brep[k] = v?.DeepClone();
+            ServiceParkObjects.Report(objRep);   // fork extension: ServiceParkObjects.cs
             return (objSecs, objRep, acrMatClass, gameGates);
         }
         finally { provider?.Dispose(); }
