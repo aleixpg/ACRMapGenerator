@@ -26,16 +26,13 @@ from .core import manifest
 from .core.curve import arc_length
 from .core.files import read_feature, read_line
 from .core.stage import load_stage
+from .job import Cancelled, Job
 
 PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)\s*$")  # "  40/120", "  tile 3/8": the steps' download progress
 GRADE_BASE = 20.0  # m over which the grade is measured
 SUGGEST_M = 1.5  # m: the LiDAR suggestion differs from the line by more than this: offered as a stretch
 SUGGEST_PAD = 10.0  # m of the line kept at both ends of an offered stretch (it joins the line there)
 CHECK_OFF_M = 4.0  # m from the OSM road: a stretch worth checking when the point cloud shows no road there
-
-
-class Cancelled(Exception):
-    pass
 
 
 class _ThreadOut(io.TextIOBase):
@@ -80,9 +77,11 @@ def _sink_stdout(sink: Callable[[str], None] | None) -> None:
         out.sinks[tid] = sink
 
 
-class BuildJob:
+class BuildJob(Job):
     """Builds stages one after the other in a background thread. `prepare(stage_id)` runs first for each stage
     (the GUI writes the stage file from the route there)."""
+
+    thread_name = "acrmg-build"
 
     def __init__(
         self,
@@ -93,55 +92,23 @@ class BuildJob:
         log: Callable[[str], None] | None = None,
         targets: list[str] | None = None,
     ):
+        super().__init__(log)
         self.stage_ids = list(stage_ids)
         self.force = force
         self.targets = targets  # the steps to bring up to date (with what they need); None: all (a build)
         self.prepare = prepare
-        self.log = log or (lambda line: None)
-        self._lock = threading.Lock()
-        self._cancel = threading.Event()
-        self._thread: threading.Thread | None = None
-        self.state = "waiting"  # running, done, failed, cancelled
-        self.stage: str | None = None
-        self.step: str | None = None
         self.progress: list[int] | None = None
         self.steps: dict[str, dict[str, str]] = {s: {} for s in self.stage_ids}  # stage -> step -> status
         self.errors: dict[str, str] = {}
-        self.started = time.time()
-        self.finished: float | None = None
 
-    def start(self) -> BuildJob:
-        self.state = "running"
-        self._thread = threading.Thread(target=self._run, name="acrmg-build", daemon=True)
-        self._thread.start()
-        return self
-
-    def cancel(self) -> None:
-        self._cancel.set()
-
-    @property
-    def running(self) -> bool:
-        return self.state == "running"
-
-    def wait(self, timeout: float | None = None) -> None:
-        if self._thread:
-            self._thread.join(timeout)
-
-    def snapshot(self) -> dict:
-        with self._lock:
-            return {
-                "state": self.state,
-                "running": self.running,
-                "cancelling": self.running and self._cancel.is_set(),
-                "stage": self.stage,
-                "step": self.step,
-                "progress": self.progress,
-                "stages": self.stage_ids,
-                "fetch": self.targets is not None,
-                "steps": {k: dict(v) for k, v in self.steps.items()},
-                "errors": dict(self.errors),
-                "seconds": round((self.finished or time.time()) - self.started, 1),
-            }
+    def _more(self) -> dict:
+        return {
+            "progress": self.progress,
+            "stages": self.stage_ids,
+            "fetch": self.targets is not None,
+            "steps": {k: dict(v) for k, v in self.steps.items()},
+            "errors": dict(self.errors),
+        }
 
     def _line(self, line: str) -> None:
         if not line.strip():

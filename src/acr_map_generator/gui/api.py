@@ -932,7 +932,7 @@ class Api:
         if self._job:
             self._job.cancel()
 
-    # --- Install (7): the ACR mod, built by the builder and installed in the game (install.py) ---
+    # --- Install (7): the ACR mod, built by the builder and installed in the game (install/) ---
 
     def _busy(self) -> None:
         if self._job and self._job.running:

@@ -99,6 +99,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: the game's meshes the scenery and the roadside place (houses, stones, boulders, trees, ground cover) are
   named fields (`game_assets.GameMesh`, `TreeMesh`, `CoverMesh`) instead of tuples read by position. The Stage IR is
   the same to the bit.
+- Internal: Install (`install.py`, 1,032 lines) is a package by what it does: `folders` (the game, the work folder,
+  ~mods), `stage_spec` (a stage's ACR id, sky, road look, the spec's arguments), `needs` (what the builder needs),
+  `status` (what is installed, out of date) and `jobs` (the install, uninstall, check and fix jobs). The install job
+  and the build job share one background job (`job.Job`: state, step, cancel, snapshot). Nothing the app shows or
+  the builder gets changed.
 
 ### Fixed
 
