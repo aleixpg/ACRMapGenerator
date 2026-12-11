@@ -89,6 +89,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: what the export asks of the ground is written down (`core.raster.Ground`: `sample`, `bounds`, `res`).
   The held ground and the layered terrain no longer hand on every other attribute of the raster under them
   (`__getattr__`), and the terrain mesh takes its extent from `bounds`. The Stage IR is the same to the bit.
+- Internal: the Stage IR export (`export_stage_ir`, 510 lines) is cut into its steps: the road, the section, the
+  gates and timing, the roadside and the held ground, the terrain mesh, the collision, the vista, the objects; what
+  is left assembles `stage.json` (210 lines). `render/objects.glb` is written once, not once for the roadside and
+  again with the scenery. The Stage IR is the same to the bit.
 
 ### Fixed
 

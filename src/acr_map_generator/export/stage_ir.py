@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
 
@@ -132,16 +133,27 @@ def export_all(stage: Stage) -> list[Path]:
     return [export_variant(stage, v) for v in irc.variants]
 
 
-def export_stage_ir(
-    stage: Stage, from_m: float | None = None, to_m: float | None = None, ir_id: str | None = None
-) -> Path:
-    area, info, loc = stage.area, stage.config.stage, stage.config.location
-    irc = stage.config.export.stage_ir
-    if irc is None:
-        raise ValueError(f"{stage.name}: no [export.stage_ir] section")
-    surfaces = {**DEFAULT_SURFACES, **irc.surfaces}
+@dataclass
+class _Road:
+    """The built centre line as the export reads it: projected E, N and the deck's height per vertex, each side's
+    half width (left, right), their mean (the start's checks), crossfall, the z correction, metres along it."""
 
-    cl_path = manifest.layer_path(area, "centreline")
+    feat: dict
+    cl: np.ndarray
+    hl: np.ndarray
+    hr: np.ndarray
+    hw: np.ndarray
+    cf: np.ndarray
+    zcorr: np.ndarray
+    s: np.ndarray
+
+    @property
+    def props(self) -> dict:
+        return self.feat["properties"]
+
+
+def _read_road(stage: Stage) -> _Road:
+    cl_path = manifest.layer_path(stage.area, "centreline")
     if cl_path is None:
         raise FileNotFoundError(f"needs a centreline; run: build {stage.name}")
     feat = read_feature(cl_path)
@@ -154,11 +166,27 @@ def export_stage_ir(
     hw = (hl + hr) / 2  # the road's width / 2, for the start's checks
     cf = np.array(props.get("crossfall", np.zeros(n)))
     zcorr = np.array(props.get("z_correction_m", np.zeros(n)))
-    s = arc_length(cl)
+    return _Road(feat, cl, hl, hr, hw, cf, zcorr, arc_length(cl))
 
-    full = from_m is None and to_m is None
+
+@dataclass
+class _Section:
+    """The exported part of the line (stage metres): run-up s0, start, the two splits, finish, run-out s1; the start
+    asked for (before place_start moved it) and the [timing] plan (its stop zone)."""
+
+    plan: TimingPlan
+    requested: float
+    start: float
+    splits: list[float]
+    finish: float
+    s0: float
+    s1: float
+
+
+def _section(stage: Stage, road: _Road, from_m: float | None, to_m: float | None) -> _Section:
+    s, full = road.s, from_m is None and to_m is None
     # [timing] applies to the whole stage; sections (from_m / to_m, fit_host) use the defaults
-    plan = place_timing(stage, cl[:, :2], s) if full else TimingPlan(None, [], None, None)
+    plan = place_timing(stage, road.cl[:, :2], s) if full else TimingPlan(None, [], None, None)
     requested = plan.start if plan.start is not None else (0.0 if from_m is None else float(from_m))
     if plan.finish is not None:
         finish = plan.finish
@@ -168,34 +196,46 @@ def export_stage_ir(
         finish = float(s[-1]) if to_m is None else float(to_m)
     if not 0 <= requested < finish <= s[-1]:
         raise ValueError(f"section {requested:.0f}..{finish:.0f} m outside the stage (0..{s[-1]:.0f} m)")
-    start, note = place_start(s, cl, hw, requested, given=plan.start is not None)
+    start, note = place_start(s, road.cl, road.hw, requested, given=plan.start is not None)
     if note:
         print(f"  {note}")
     s0 = 0.0 if plan.start is not None else max(0.0, start - RUN_UP)
     s1 = float(s[-1]) if plan.stop is not None else min(float(s[-1]), finish + RUN_OUT)
-
-    ir_id = ir_id or (irc.id if full else f"{irc.id}_{int(requested)}_{int(finish)}")
-    name = info.name + ("" if full else f" ({start / 1000:.1f}-{finish / 1000:.1f} km)")
-
-    # Gate distances: a regular step, plus the timing points exactly. ACR has three sectors: two splits.
+    # ACR has three sectors: two splits
     splits = [start + (finish - start) * k / 3 for k in (1, 2)]
     if plan.splits:
         if start < plan.splits[0] and plan.splits[1] < finish:
             splits = plan.splits
         else:
             print("  WARNING: [timing] splits are not between the (moved) start and the finish; using 1/3 and 2/3")
-    keys = [start, *splits, finish]
-    d = np.arange(s0, s1, GATE_STEP)
-    d = d[np.min(np.abs(d[:, None] - np.array(keys)[None, :]), axis=1) > GATE_STEP / 3]
-    d = np.unique(np.r_[d, keys, s1])
+    return _Section(plan, requested, start, splits, finish, s0, s1)
 
-    # Frame: integer origin at the bbox centre of the exported part, absolute elevation
-    sec = (s >= s0) & (s <= s1)
-    ox = float(np.round((cl[sec, 0].min() + cl[sec, 0].max()) / 2))
-    oy = float(np.round((cl[sec, 1].min() + cl[sec, 1].max()) / 2))
-    frame = Frame(ox, oy)
-    X, Y = frame.to_stage(cl[:, 0], cl[:, 1])
-    st = np.column_stack([X, Y, cl[:, 2]])  # stage frame, all vertices
+
+@dataclass
+class _Gates:
+    """The gates in the stage frame and the IR's: distances d (stage metres; gd from the first gate), the centre
+    line there (c3, stage frame), crossing / left / right / forward (IR frame), the grade between them."""
+
+    d: np.ndarray
+    gd: np.ndarray
+    c3: np.ndarray
+    crossing: np.ndarray
+    left: np.ndarray
+    right: np.ndarray
+    f3: np.ndarray
+    gr: np.ndarray
+
+    def at(self, dist: float) -> int:
+        return int(np.argmin(np.abs(self.d - dist)))
+
+
+def _gates(road: _Road, sec: _Section, st: np.ndarray) -> _Gates:
+    """Gates every GATE_STEP m, plus the timing points exactly; st: the line's vertices in the stage frame."""
+    s = road.s
+    keys = [sec.start, *sec.splits, sec.finish]
+    d = np.arange(sec.s0, sec.s1, GATE_STEP)
+    d = d[np.min(np.abs(d[:, None] - np.array(keys)[None, :]), axis=1) > GATE_STEP / 3]
+    d = np.unique(np.r_[d, keys, sec.s1])
 
     def at(dist: np.ndarray, a: np.ndarray) -> np.ndarray:
         return np.interp(dist, s, a)
@@ -204,7 +244,7 @@ def export_stage_ir(
     fwd = np.gradient(c3[:, :2], axis=0)
     fwd /= np.linalg.norm(fwd, axis=1, keepdims=True)
     left2 = np.column_stack([fwd[:, 1], -fwd[:, 0]])  # left of travel in the stage frame (Y south)
-    a, b, k = at(d, hl), at(d, hr), at(d, cf)
+    a, b, k = at(d, road.hl), at(d, road.hr), at(d, road.cf)
     lp = np.column_stack([c3[:, :2] + left2 * a[:, None], c3[:, 2] + k * a])
     rp = np.column_stack([c3[:, :2] - left2 * b[:, None], c3[:, 2] - k * b])
     crossing, left, right = _to_ir(c3), _to_ir(lp), _to_ir(rp)
@@ -215,23 +255,16 @@ def export_stage_ir(
     rdir /= np.linalg.norm(rdir, axis=1, keepdims=True)
     if np.median((rc * rdir).sum(axis=1)) < 0.99:
         raise AssertionError("gate right side does not match cross(forward, +Y)")
-
-    gd = d - s0  # gate distances from the first gate
-
-    # Pacenotes from the full-resolution centreline (plan = east, north)
-    pacenotes = make_pacenotes(
-        np.column_stack([st[:, 0], -st[:, 1]]), s, start, finish, s0, edits=_pacenote_edits(stage, frame)
-    )
-    print(f"  pacenotes: {pacenote_summary(pacenotes)}")
-
-    # Grade audit on the exported road (IR y = up): flag anything steeper than MAX_GRADE over 10 m
-    zz = crossing[:, 1]
+    zz = crossing[:, 1]  # IR y = up
     gr = np.abs(np.diff(zz)) / np.maximum(np.diff(d), 1e-6)
-    steep = [{"distance": round(float(gd[i]), 1), "grade": round(float(gr[i]), 3)} for i in np.where(gr > MAX_GRADE)[0]]
-    if steep:
-        print(f"  WARNING: {len(steep)} gate steps steeper than {MAX_GRADE:.0%}: {steep[:5]}")
-    i0 = int(np.argmin(np.abs(d - start)))
-    start_check = {
+    return _Gates(d, d - sec.s0, c3, crossing, left, right, f3, gr)
+
+
+def _start_check(road: _Road, sec: _Section, g: _Gates) -> dict:
+    """The start line's grade (over three gates each way) and width."""
+    d, zz = g.d, g.crossing[:, 1]
+    i0 = int(np.argmin(np.abs(d - sec.start)))
+    return {
         "grade": round(
             float(
                 abs(zz[min(i0 + 3, len(zz) - 1)] - zz[max(i0 - 3, 0)])
@@ -239,61 +272,71 @@ def export_stage_ir(
             ),
             4,
         ),
-        "width_m": round(float(2 * at(start, hw)), 2),
+        "width_m": round(float(2 * np.interp(sec.start, road.s, road.hw)), 2),
     }
-    gates = [
+
+
+def _gate_list(g: _Gates) -> list[dict]:
+    return [
         {
             "id": i,
-            "distance": round(float(gd[i]), 3),
-            "crossing": crossing[i].round(3).tolist(),
-            "left": left[i].round(3).tolist(),
-            "right": right[i].round(3).tolist(),
-            "width": round(float(np.linalg.norm(right[i] - left[i])), 3),
+            "distance": round(float(g.gd[i]), 3),
+            "crossing": g.crossing[i].round(3).tolist(),
+            "left": g.left[i].round(3).tolist(),
+            "right": g.right[i].round(3).tolist(),
+            "width": round(float(np.linalg.norm(g.right[i] - g.left[i])), 3),
         }
-        for i in range(len(d))
+        for i in range(len(g.d))
     ]
 
-    def gate_at(dist: float) -> int:
-        return int(np.argmin(np.abs(d - dist)))
 
+def _timing(sec: _Section, g: _Gates) -> list[dict]:
     timing = []
-    for typ, dist in (("start", start), ("time", splits[0]), ("time", splits[1]), ("finish", finish)):
-        g = gate_at(dist)
+    for typ, dist in (("start", sec.start), ("time", sec.splits[0]), ("time", sec.splits[1]), ("finish", sec.finish)):
+        i = g.at(dist)
         timing.append(
             {
                 "type": typ,
                 "split_id": len(timing),
-                "gate": g,
-                "distance": round(float(gd[g]), 3),
-                "distance_from_start": round(float(d[g] - start), 3),
-                "position": crossing[g].round(3).tolist(),
-                "forward": f3[g].round(5).tolist(),
-                "left": left[g].round(3).tolist(),
-                "right": right[g].round(3).tolist(),
+                "gate": i,
+                "distance": round(float(g.gd[i]), 3),
+                "distance_from_start": round(float(g.d[i] - sec.start), 3),
+                "position": g.crossing[i].round(3).tolist(),
+                "forward": g.f3[i].round(5).tolist(),
+                "left": g.left[i].round(3).tolist(),
+                "right": g.right[i].round(3).tolist(),
             }
         )
+    return timing
 
-    # Stop zone: the builder places ACR's EndSequenceTrigger (and the post-race camera) here
-    triggers = []
-    if plan.stop is not None:
-        p_stop = _to_ir(np.array([at(plan.stop, st[:, 0]), at(plan.stop, st[:, 1]), at(plan.stop, st[:, 2])]))
-        triggers.append(
-            {
-                "type": "VehicleBox",
-                "name": "EndSequenceTriggerBox",
-                "position": p_stop.round(3).tolist(),
-                "forward": f3[gate_at(plan.stop)].round(5).tolist(),
-                "size_whl": [round(float(2 * at(plan.stop, hw)) + 2.0, 2), *STOP_BOX_WHL],
-                "distance": round(plan.stop - s0, 3),
-                "distance_from_finish": round(plan.stop - finish, 3),
-            }
-        )
 
-    # Physics ground: the terrain mesh, cropped to the corridor around the exported centreline
-    dtm = load_terrain(area)
-    rock_at = rock_at_of(stage)  # bare rock the scenery step found (None: none): drawn as rock, rockfaces on it
-    # Procedural roadside ([roadside]): ditches shape the verge in the mesh; guardrails, parapets, walls and rockfaces
-    # become objects
+def _triggers(road: _Road, sec: _Section, g: _Gates, st: np.ndarray) -> list[dict]:
+    """The stop zone: the builder places ACR's EndSequenceTrigger (and the post-race camera) here."""
+    stop = sec.plan.stop
+    if stop is None:
+        return []
+    s = road.s
+    p_stop = _to_ir(
+        np.array([np.interp(stop, s, st[:, 0]), np.interp(stop, s, st[:, 1]), np.interp(stop, s, st[:, 2])])
+    )
+    return [
+        {
+            "type": "VehicleBox",
+            "name": "EndSequenceTriggerBox",
+            "position": p_stop.round(3).tolist(),
+            "forward": g.f3[g.at(stop)].round(5).tolist(),
+            "size_whl": [round(float(2 * np.interp(stop, s, road.hw)) + 2.0, 2), *STOP_BOX_WHL],
+            "distance": round(stop - sec.s0, 3),
+            "distance_from_finish": round(stop - sec.finish, 3),
+        }
+    ]
+
+
+def _roadside_and_ground(stage: Stage, road: _Road, dtm, rock_at):
+    """The procedural roadside ([roadside]: ditches shape the verge in the mesh; guardrails, parapets, walls and
+    rockfaces become objects), or None; and the ground beside the road as the mesh draws it: the ditches' lips held
+    down (terrain_mesh.HeldGround). The mesh, the roadside objects and the scenery all stand on it."""
+    cl, s = road.cl, road.s
     rs_plan = None
     if stage.config.roadside.built:  # turned on, or runs placed (built whatever kind is ticked)
         from ..process.junctions import side_road_lines
@@ -308,24 +351,22 @@ def export_stage_ir(
         rs_plan = plan_roadside(
             dtm,
             cl,
-            (hl, hr),
-            cf,
+            (road.hl, road.hr),
+            road.cf,
             stage.config.roadside,
-            props.get("structures", []),
+            road.props.get("structures", []),
             side_road_lines(stage),
             seed=stage.name,
             runs=placed,
             rock_at=rock_at,
         )
         print(f"  roadside (m): {rs_plan.summary() or 'nothing placed'}")
-    # the ground beside the road as the mesh draws it: the ditches' lips held down (terrain_mesh.HeldGround); the
-    # mesh, the roadside objects and the scenery all stand on it
     ground = dtm
     if rs_plan is not None:
         from .terrain_mesh import DITCH_RISE, HeldGround
 
         hold, grade = rs_plan.lip_hold()
-        held = HeldGround(dtm, cl, (hl, hr), cf, hold, grade)
+        held = HeldGround(dtm, cl, (road.hl, road.hr), road.cf, hold, grade)
         if held.held:
             ground = held
             step = float(np.median(np.diff(rs_plan.s)))
@@ -333,36 +374,33 @@ def export_stage_ir(
             m = sum(float(x.sum()) for x in low) * step
             m_g = sum(float((x & (g > 0)).sum()) for x, g in zip(low, grade)) * step
             print(f"  ditch lips held down: {m:.0f} m ({m_g:.0f} m with the ground behind graded)")
-    runs = stage.surface_runs(s0, s1, cl[:, :2], s)
-    timed = [
-        {**r, "from_m": max(r["from_m"], start), "to_m": min(r["to_m"], finish)}
-        for r in runs
-        if r["to_m"] > start and r["from_m"] < finish
-    ]
-    menu_surface = stage.menu_surface(timed)  # ACR menu category and mix over the timed length
-    surface = stage.surface_at(s, cl[:, :2], s)  # per centreline vertex (mixed stages)
+    return rs_plan, ground
+
+
+def _terrain_tiles(stage: Stage, road: _Road, ground, frame: Frame, st: np.ndarray, surface, rs_plan):
+    """The road-adaptive terrain mesh's tiles: the road found as an area (side roads, junction corners) is road in the
+    mesh too; painted lines on the tarmac ([road_lines]); the roadside's ditches, verge looks and edge strips."""
     from ..process.surface import SurfaceLabels
 
-    labels = SurfaceLabels(area)  # road found as an area (side roads, junction corners): road in the mesh too
+    labels = SurfaceLabels(stage.area)
     extra = (lambda x, y: labels.name_at(*frame.to_proj(x, y))) if labels.ok else None
-    # Painted lines on the tarmac ([road_lines]): edge lines, a centre line where the road is wide enough
     paint = None
-    if stage.config.road_lines.enabled:
+    if stage.config.road_lines.enabled:  # edge lines, a centre line where the road is wide enough
         from ..process.junctions import side_road_lines
         from .road_lines import plan_lines
         from .road_lines import summary as lines_summary
 
-        paint = plan_lines(cl, (hl, hr), surface, stage.config.road_lines, side_road_lines(stage))
-        print(f"  road lines: {lines_summary(paint, cl)}")
-    tiles = build_tiles(
+        paint = plan_lines(road.cl, (road.hl, road.hr), surface, stage.config.road_lines, side_road_lines(stage))
+        print(f"  road lines: {lines_summary(paint, road.cl)}")
+    return build_tiles(
         ground,
         frame,
         st[:, :2],
-        (hl, hr),
+        (road.hl, road.hr),
         surface,
-        zcorr,
-        road_z=cl[:, 2],
-        crossfall=cf,
+        road.zcorr,
+        road_z=road.cl[:, 2],
+        crossfall=road.cf,
         verbose=False,
         zones=ZONES_LIGHT,
         extra_road=extra,
@@ -371,7 +409,11 @@ def export_stage_ir(
         edge_strip=rs_plan.edge_strip_widths() if rs_plan is not None else None,
         road_lines=paint,
     )
-    tree = cKDTree(c3[:, :2])
+
+
+def _collision(tiles, tree: cKDTree, frame: Frame, rock_at, surfaces: dict) -> tuple[np.ndarray, dict]:
+    """The terrain mesh cropped to triangles within CORRIDOR m of the exported line, one primitive per surface code
+    (IR frame); terrain on bare rock as rock."""
     verts, prims, offset = [], {}, 0
     rock_n, rock_m2 = 0, 0.0
     for t in tiles:
@@ -406,63 +448,58 @@ def export_stage_ir(
     pos = _to_ir(np.vstack(verts))
     prims = {code: np.vstack(v) for code, v in prims.items()}
     prims = {code: v for code, v in prims.items() if len(v)}  # e.g. a gravel stretch outside this section
-    tri_total = sum(len(v) for v in prims.values())
     unknown = sorted(set(prims) - set(CODE_TO_PM))
     if unknown:
         raise KeyError(f"surface codes without an ACR material: {unknown}")
+    return pos, prims
 
-    out = ir_dir(stage, ir_id)  # <location>/<stage>/stage_ir/<IR id>/
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
-    write_glb(out / "collision.glb", pos, None, None, prims, mesh_name="collision")
 
-    # Distant scenery ring (optional: needs the terrain_vista layer)
-    render = []
-    if manifest.layer_path(area, "terrain_vista") is not None:
-        vpts, vtri = build_vista(area, frame, st[:, :2])
-        (out / "render").mkdir()
-        vpos = _to_ir(vpts)
-        write_glb(out / "render" / "vista.glb", vpos, None, None, {"vista": vtri}, mesh_name="vista")
-        vd, _ = tree.query(vpts[:, :2])
-        render.append(
-            {
-                "file": "render/vista.glb",
-                "kind": "vista",
-                "materials": None,
-                "source": _source(area, "vista", ("terrain_vista", "terrain")),
-                "nodes": 1,
-                "corridor_m": None,
-                "triangles": int(len(vtri)),
-                "winding_matches_normals": None,
-                "bounds": {"min": vpos.min(axis=0).round(3).tolist(), "max": vpos.max(axis=0).round(3).tolist()},
-                "nearest_vertex_to_route_m": round(float(vd.min()), 2),
-            }
-        )
-        print(f"  vista: {len(vtri):,} triangles, {np.ptp(vpts[:, 0]) / 1000:.1f} x {np.ptp(vpts[:, 1]) / 1000:.1f} km")
+def _vista(area, out: Path, frame: Frame, st: np.ndarray, tree: cKDTree) -> list[dict]:
+    """The distant scenery ring (render/vista.glb), when the terrain_vista layer is there: its render entry."""
+    if manifest.layer_path(area, "terrain_vista") is None:
+        return []
+    vpts, vtri = build_vista(area, frame, st[:, :2])
+    (out / "render").mkdir()
+    vpos = _to_ir(vpts)
+    write_glb(out / "render" / "vista.glb", vpos, None, None, {"vista": vtri}, mesh_name="vista")
+    vd, _ = tree.query(vpts[:, :2])
+    print(f"  vista: {len(vtri):,} triangles, {np.ptp(vpts[:, 0]) / 1000:.1f} x {np.ptp(vpts[:, 1]) / 1000:.1f} km")
+    return [
+        {
+            "file": "render/vista.glb",
+            "kind": "vista",
+            "materials": None,
+            "source": _source(area, "vista", ("terrain_vista", "terrain")),
+            "nodes": 1,
+            "corridor_m": None,
+            "triangles": int(len(vtri)),
+            "winding_matches_normals": None,
+            "bounds": {"min": vpos.min(axis=0).round(3).tolist(), "max": vpos.max(axis=0).round(3).tolist()},
+            "nearest_vertex_to_route_m": round(float(vd.min()), 2),
+        }
+    ]
 
-    # Roadside objects (guardrails, parapets, walls, rockfaces): the builder's object format, prototypes in render/objects.glb
-    objects = None
+
+def _objects(stage: Stage, out: Path, road: _Road, sec: _Section, dtm, ground, rs_plan, origin) -> dict | None:
+    """The IR's objects: the roadside's (guardrails, parapets, walls, rockfaces) and the scenery's (trees, buildings,
+    ground cover found in the point cloud); their prototypes written once to render/objects.glb."""
+    cl, hw = road.cl, (road.hl, road.hr)
+    objects, proto, glb = None, None, None
     if rs_plan is not None:
-        from .gltf import write_glb_meshes
         from .roadside import build_objects, write_preview
 
-        objects, proto, lines = build_objects(rs_plan, dtm, cl, (hl, hr), cf, (ox, oy), s0, s1, ground)
+        objects, proto, lines = build_objects(rs_plan, dtm, cl, hw, road.cf, origin, sec.s0, sec.s1, ground)
         if objects is not None:
-            (out / "render").mkdir(exist_ok=True)
-            write_glb_meshes(out / "render" / "objects.glb", proto)  # template space is already y-up
+            glb = proto  # template space is already y-up
             print(
                 f"  roadside objects: {objects['instances_total']} pieces ({', '.join(sorted(objects['templates']))})"
             )
-        write_preview(out / "roadside.geojson", area.crs, rs_plan, lines, cl, (hl, hr))
-
-    # Trees and buildings found in the point cloud ([scenery]): game tree meshes, building boxes (render/objects.glb)
+        write_preview(out / "roadside.geojson", stage.area.crs, rs_plan, lines, cl, hw)
     if stage.config.scenery.enabled:
-        from .gltf import write_glb_meshes
         from .scenery import build_objects as scenery_objects
         from .scenery import merge
 
-        sc_obj, sc_proto, sc_placed = scenery_objects(stage, ground, cl, (hl, hr), (ox, oy), s0, s1, rs_plan)
+        sc_obj, sc_proto, sc_placed = scenery_objects(stage, ground, cl, hw, origin, sec.s0, sec.s1, rs_plan)
         if sc_placed is None:
             print(
                 "  WARNING: [scenery] is on but nothing was found (build the scenery step: it needs a LiDAR point cloud)"
@@ -478,19 +515,85 @@ def export_stage_ir(
                 print(f"  grass by zone: {sc_placed['grass_zones']}")
         if sc_obj is not None:
             objects = merge(objects, sc_obj)
-            proto = {**(proto if rs_plan is not None and proto else {}), **sc_proto}
-            (out / "render").mkdir(exist_ok=True)
-            write_glb_meshes(out / "render" / "objects.glb", proto)
+            glb = {**(proto if rs_plan is not None and proto else {}), **sc_proto}
             if any("acr_facade" in t for t in sc_obj["templates"].values()):  # the façades' atlas (export/facades.py)
                 from .facades import write_atlas
 
+                (out / "render").mkdir(exist_ok=True)
                 kb = write_atlas(out) / 1024
                 print(
                     f"  facades: {sc_obj['scenery']['facades']} building pieces, atlas render/facades.dds ({kb:.0f} KB)"
                 )
+    if glb is not None:
+        from .gltf import write_glb_meshes
 
+        (out / "render").mkdir(exist_ok=True)
+        write_glb_meshes(out / "render" / "objects.glb", glb)
+    return objects
+
+
+def export_stage_ir(
+    stage: Stage, from_m: float | None = None, to_m: float | None = None, ir_id: str | None = None
+) -> Path:
+    area, info, loc = stage.area, stage.config.stage, stage.config.location
+    irc = stage.config.export.stage_ir
+    if irc is None:
+        raise ValueError(f"{stage.name}: no [export.stage_ir] section")
+    surfaces = {**DEFAULT_SURFACES, **irc.surfaces}
+    road = _read_road(stage)
+    cl, s, props = road.cl, road.s, road.props
+    full = from_m is None and to_m is None
+    sec = _section(stage, road, from_m, to_m)
+    start, finish, s0, s1 = sec.start, sec.finish, sec.s0, sec.s1
+    ir_id = ir_id or (irc.id if full else f"{irc.id}_{int(sec.requested)}_{int(finish)}")
+    name = info.name + ("" if full else f" ({start / 1000:.1f}-{finish / 1000:.1f} km)")
+
+    # Frame: integer origin at the bbox centre of the exported part, absolute elevation
+    part = (s >= s0) & (s <= s1)
+    ox = float(np.round((cl[part, 0].min() + cl[part, 0].max()) / 2))
+    oy = float(np.round((cl[part, 1].min() + cl[part, 1].max()) / 2))
+    frame = Frame(ox, oy)
+    X, Y = frame.to_stage(cl[:, 0], cl[:, 1])
+    st = np.column_stack([X, Y, cl[:, 2]])  # stage frame, all vertices
+
+    g = _gates(road, sec, st)
+    # Pacenotes from the full-resolution centreline (plan = east, north)
+    pacenotes = make_pacenotes(
+        np.column_stack([st[:, 0], -st[:, 1]]), s, start, finish, s0, edits=_pacenote_edits(stage, frame)
+    )
+    print(f"  pacenotes: {pacenote_summary(pacenotes)}")
+    # Grade audit on the exported road: flag anything steeper than MAX_GRADE over 10 m
+    steep = [{"distance": round(float(g.gd[i]), 1), "grade": round(float(g.gr[i]), 3)} for i in np.where(g.gr > MAX_GRADE)[0]]  # fmt: skip
+    if steep:
+        print(f"  WARNING: {len(steep)} gate steps steeper than {MAX_GRADE:.0%}: {steep[:5]}")
+    start_check = _start_check(road, sec, g)
+
+    # Physics ground: the terrain mesh, cropped to the corridor around the exported centreline
+    dtm = load_terrain(area)
+    rock_at = rock_at_of(stage)  # bare rock the scenery step found (None: none): drawn as rock, rockfaces on it
+    rs_plan, ground = _roadside_and_ground(stage, road, dtm, rock_at)
+    runs = stage.surface_runs(s0, s1, cl[:, :2], s)
+    timed = [
+        {**r, "from_m": max(r["from_m"], start), "to_m": min(r["to_m"], finish)}
+        for r in runs
+        if r["to_m"] > start and r["from_m"] < finish
+    ]
+    menu_surface = stage.menu_surface(timed)  # ACR menu category and mix over the timed length
+    surface = stage.surface_at(s, cl[:, :2], s)  # per centreline vertex (mixed stages)
+    tiles = _terrain_tiles(stage, road, ground, frame, st, surface, rs_plan)
+    tree = cKDTree(g.c3[:, :2])
+    pos, prims = _collision(tiles, tree, frame, rock_at, surfaces)
+    tri_total = sum(len(v) for v in prims.values())
+
+    out = ir_dir(stage, ir_id)  # <location>/<stage>/stage_ir/<IR id>/
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    write_glb(out / "collision.glb", pos, None, None, prims, mesh_name="collision")
+    render = _vista(area, out, frame, st, tree)
+    objects = _objects(stage, out, road, sec, dtm, ground, rs_plan, (ox, oy))
     # Ground colour from aerial imagery (optional: needs the imagery layer)
-    ge, gn = frame.to_proj(c3[:, 0], c3[:, 1])
+    ge, gn = frame.to_proj(g.c3[:, 0], g.c3[:, 1])
     ground_bake = write_ground_bake(area, out, ox, oy, np.column_stack([ge, gn]))
 
     # Self-checks (same intent as the DR2 exporter's validation block)
@@ -501,7 +604,7 @@ def export_stage_ir(
     ccw = float(np.concatenate(up).mean())
 
     lon, lat = Transformer.from_crs(area.crs, "EPSG:4326", always_xy=True).transform(
-        at(start, cl[:, 0]), at(start, cl[:, 1])
+        np.interp(start, s, cl[:, 0]), np.interp(start, s, cl[:, 1])
     )
     meshes = [
         {
@@ -538,11 +641,11 @@ def export_stage_ir(
             "axes": "x = east, y = up, z = south (right-handed, +Y up, glTF convention)",
             "start_geo": {"lat": round(lat, 7), "lon": round(lon, 7)},
         },
-        "centreline": crossing.round(3).tolist(),
-        "gates": gates,
-        "timing": timing,
+        "centreline": g.crossing.round(3).tolist(),
+        "gates": _gate_list(g),
+        "timing": _timing(sec, g),
         "pacenotes": pacenotes,
-        "triggers": triggers,
+        "triggers": _triggers(road, sec, g, st),
         "respawn": {
             "method": "gates",
             "notes": "use gate crossing / left / right; gates every ~10 m",
@@ -593,14 +696,14 @@ def export_stage_ir(
         ],
         "validation": {
             "ground_height_at_gates": {
-                "checked": len(d),
+                "checked": len(g.d),
                 "missing": 0,
                 "max_abs_dy_m": 0.0,
                 "mean_abs_dy_m": 0.0,
                 "note": "gates and road deck come from the same profile",
             },
             "collision_ccw_from_above": round(ccw, 4),
-            "max_grade": round(float(gr.max()), 4),
+            "max_grade": round(float(g.gr.max()), 4),
             "steep_gate_steps": steep,
             "start_line": start_check,
         },
@@ -611,19 +714,19 @@ def export_stage_ir(
             "credit": manifest.TOOL_CREDIT,
             "url": manifest.TOOL_URL,
             "section_m": [start, finish],
-            "requested_start_m": requested,
+            "requested_start_m": sec.requested,
         },
     }
     (out / "stage.json").write_text(json.dumps(ir, ensure_ascii=False), encoding="utf-8")
 
     yspan = float(pos[:, 1].max() - pos[:, 1].min())
-    ext = _rotated_extent(np.vstack([crossing, left, right])[:, [0, 2]])
+    ext = _rotated_extent(np.vstack([g.crossing, g.left, g.right])[:, [0, 2]])
     print(
-        f"  {ir_id}: {(finish - start) / 1000:.2f} km, {len(d)} gates, {tri_total:,} collision triangles "
+        f"  {ir_id}: {(finish - start) / 1000:.2f} km, {len(g.d)} gates, {tri_total:,} collision triangles "
         f"({', '.join(f'{c} {len(v):,}' for c, v in prims.items())}), ccw {ccw:.3f}"
     )
     print(
-        f"  max grade between gates {gr.max():.1%}; start line grade {start_check['grade']:.1%}, width {start_check['width_m']} m"
+        f"  max grade between gates {g.gr.max():.1%}; start line grade {start_check['grade']:.1%}, width {start_check['width_m']} m"
     )
     print(f"  route extent (best rotation) {ext[0]:.0f} x {ext[1]:.0f} m, collision Y span {yspan:.0f} m")
     manifest.record_derived(
@@ -634,7 +737,7 @@ def export_stage_ir(
         osm_derived=False,
         stats={
             "length_m": round(finish - start, 1),
-            "gates": len(d),
+            "gates": len(g.d),
             "triangles": tri_total,
             "extent_m": [round(ext[0]), round(ext[1])],
             "y_span_m": round(yspan),
