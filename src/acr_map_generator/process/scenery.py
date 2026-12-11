@@ -32,12 +32,12 @@ import numpy as np
 
 from ..core import manifest, registry
 from ..core.curve import arc_length, resample
+from ..core.laz import GROUND_CLASSES
 from ..core.stage import Stage, pointcloud_cache
 
 MIN_DENSITY = 4.0  # points/m²: thinner point clouds see too few returns in a crown to tell trees apart
 TREE_CLASSES = (4, 5)  # medium and high vegetation
 BUILDING_CLASS = 6
-GROUND_CLASSES = (2, 8)  # 8: LAS 1.2's model key points (ground points kept for the terrain model: the ICGC's)
 UNSTATED_CLASSES = (12,)  # LAS 1.2's overlap: points of a second flight line, whatever they hit (the ICGC's)
 OWN_CLASSES = 64  # and up: a provider's own classes (LAS 1.4 user definable; the ICGC's 75-77), not told what they are
 MIN_VEG_SHARE = 0.005  # of all points: fewer vegetation points than this and the cloud is not classified for it

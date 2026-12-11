@@ -20,6 +20,9 @@ import requests
 from .copc import Points
 
 BATCH = 50_000  # points decompressed at a time
+# The ground's ASPRS classes: 2, and 8, LAS 1.2's model key points (ground points kept for the terrain model, as the
+# ICGC's are). The point cloud step's road intensity and the scenery's ground both take these.
+GROUND_CLASSES = (2, 8)
 
 
 def _dtype(fmt: int, record_len: int) -> np.dtype:

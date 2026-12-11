@@ -134,6 +134,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Point cloud: the road's intensity now takes the ground points of class 8 too (LAS 1.2's model key points, as the
+  ICGC's Catalan point clouds class part of the ground), as the scenery already did; it took class 2 only. Both
+  read one list (`core.laz.GROUND_CLASSES`). Only Catalan stages change: IGN's and Estonia's point clouds have no
+  class 8 (checked on Vissi's tiles). The point cloud step runs again once.
 - Roadside: two runs of one kind on one side that start in the same metre (overlapping, or both just before the
   line's start) no longer give their pieces the same instance id; the repeats get `-2`, `-3`, .... The builder keys
   the instances by id, and its stage-check stopped on a repeat. Stages without such runs are unchanged (none of

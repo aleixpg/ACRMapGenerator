@@ -593,3 +593,10 @@ def test_the_objects_block_holds_every_kind_with_its_template_and_preview(monkey
     assert {"tree", "decor"} <= kinds  # trees with their collider; grass, bushes, stones (and far trees) without
     assert any(t.startswith(("acrmg_building", "acrmg_house", "acrmg_facade")) for t in used)
     assert any(t.get("far") for t in placed["trees"]) == by_ref  # the tree 80 m out only when placed by reference
+
+
+def test_the_point_cloud_and_the_scenery_take_the_same_ground():
+    from acr_map_generator.core import laz
+    from acr_map_generator.process import pointcloud
+
+    assert sc.GROUND_CLASSES is pointcloud.GROUND_CLASSES is laz.GROUND_CLASSES == (2, 8)  # 8: the ICGC's key points
