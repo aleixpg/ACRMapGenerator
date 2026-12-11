@@ -7,7 +7,7 @@
   (PM_WallWoodTreeTrunks).
 - **Buildings** are boxes (the oriented rectangles of their footprint, as high as found), from below the ground to the
   roof: one unit template scaled per piece; a concrete collider. Drawn as the roadside walls are (render/objects.glb).
-  One of at least two storeys (FACADE_MIN_H m high) and at most FACADE_MAX_DEPTH m deep, a block of flats rather than
+  One of at least two storeys (FACADE_MIN_H m high) and FACADE_DEPTH m deep, a block of flats rather than
   a shed, is drawn with façades instead (export/facades.py: windows, balconies and a ground floor, in one of
   FACADE_COLOURS plasters picked by its place, every piece of a split building alike).
 
@@ -1046,7 +1046,7 @@ def _low_points(grass: list, share: float) -> np.ndarray:
     return q
 
 
-def build_objects(stage: Stage, ground: Ground | None, cl: np.ndarray, hw, origin: tuple[float, float], s0: float, s1: float,
+def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tuple[float, float], s0: float, s1: float,
                   roadside=None):  # fmt: skip
     """The IR `objects` block of the trees and buildings (None when there are none), the render prototypes
     (template -> (positions, normals, triangles, material)) and what was placed (plan; for the preview). roadside:
@@ -1069,7 +1069,7 @@ def build_objects(stage: Stage, ground: Ground | None, cl: np.ndarray, hw, origi
     instances, used, meshes = [], set(), {}
 
     def height_at(x, y, fallback):
-        g = ground.sample(np.atleast_1d(x), np.atleast_1d(y)) if ground is not None else np.array([np.nan])
+        g = ground.sample(np.atleast_1d(x), np.atleast_1d(y))
         g = np.where(np.isnan(g), fallback, g)
         return g
 
@@ -1129,7 +1129,7 @@ def build_objects(stage: Stage, ground: Ground | None, cl: np.ndarray, hw, origi
         flat = np.zeros(len(cs), bool)
         if kind == "grass":  # a flat low plant laid on the ground's slope (LOW_MIX)
             flat = np.array([GROUND_COVER[c["mesh"]][3] < FLAT_TOP for c in cs])
-            if flat.any() and ground is not None:
+            if flat.any():
                 h, fx, fy, fz = 0.5, cx[flat], cy[flat], zs[flat]
                 ge = (height_at(fx + h, fy, fz) - height_at(fx - h, fy, fz)) / (2 * h)
                 gn = (height_at(fx, fy + h, fz) - height_at(fx, fy - h, fz)) / (2 * h)
