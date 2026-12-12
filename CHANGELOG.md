@@ -54,6 +54,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A stage whose line runs on past the stop no longer has all of it built: at most 150 m past the stop, as past the
   finish without one (Perafort SS7 meshed 11 km of road beyond it). By @aleixpg (from #161).
+- A long stage's Stage IR no longer fails on the distant terrain's triangle cap (Perafort SS7, 34.8 km: 602,893 of
+  600,000). Under the drawn corridor, where the builder leaves the distant terrain out, its grid is the coarsest
+  (64 m): 516,471 triangles, the part seen unchanged. A stage longer still takes a coarser grid step by step, the
+  fine band first, and says which. By @aleixpg (from #161).
 - **No more gaps through the ground beside the road.** On long stages the verge, the ditches and the road's edge had
   gaps you could see through from the car, and torn painted lines: the triangulation moved its points at random to
   tell them apart and, in a big tile, left some out, so neighbouring triangles no longer met (Perafort SS7: 94,706
