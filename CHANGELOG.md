@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Terrain, Trees and buildings: "Max. distance from the road" is now "Near trees and buildings out to"**, beside
+  "Far trees out to". Since the far trees, it says where the trees are solid (the car hits their trunks, kept clear
+  of the road) and where buildings go, not how far the trees go. The settings' hints say so, and
+  `docs/stage-format.md` has a table of the near and far trees and the caps on how many.
 - Side roads drawn in the route file find the side road they branch off much faster: each end is measured only
   against the side roads near it (Perafort, 1,212 drawn side roads: 24 s -> 0.4 s; the same side roads as before).
   By @aleixpg (#160).
