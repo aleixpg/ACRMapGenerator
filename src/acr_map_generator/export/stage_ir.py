@@ -454,11 +454,12 @@ def _collision(tiles, tree: cKDTree, frame: Frame, rock_at, surfaces: dict) -> t
     return pos, prims
 
 
-def _vista(area, out: Path, frame: Frame, st: np.ndarray, tree: cKDTree) -> list[dict]:
-    """The distant scenery ring (render/vista.glb), when the terrain_vista layer is there: its render entry."""
+def _vista(area, out: Path, frame: Frame, st: np.ndarray, tree: cKDTree, c3: np.ndarray) -> list[dict]:
+    """The distant scenery ring (render/vista.glb), when the terrain_vista layer is there: its render entry. Coarsest
+    under the drawn corridor (CORRIDOR m around the gates c3), which the builder leaves out."""
     if manifest.layer_path(area, "terrain_vista") is None:
         return []
-    vpts, vtri = build_vista(area, frame, st[:, :2])
+    vpts, vtri = build_vista(area, frame, st[:, :2], cover_xy=c3[:, :2], cover_m=CORRIDOR)
     (out / "render").mkdir()
     vpos = _to_ir(vpts)
     write_glb(out / "render" / "vista.glb", vpos, None, None, {"vista": vtri}, mesh_name="vista")
@@ -590,7 +591,7 @@ def export_stage_ir(
         shutil.rmtree(out)
     out.mkdir(parents=True)
     write_glb(out / "collision.glb", pos, None, None, prims, mesh_name="collision")
-    render = _vista(area, out, frame, st, tree)
+    render = _vista(area, out, frame, st, tree, g.c3)
     objects = _objects(stage, out, road, sec, dtm, ground, rs_plan, (ox, oy))
     # Ground colour from aerial imagery (optional: needs the imagery layer)
     ge, gn = frame.to_proj(g.c3[:, 0], g.c3[:, 1])
