@@ -99,7 +99,7 @@ What is yours and what the app makes again:
 |---|---|---|
 | `<location>.acrmg`, `<stage>/<stage>.route.geojson`, `<stage>/<stage>.toml`, `<stage>.pacenotes*.json`, images | what you make | small: keep it, share it |
 | `<stage>/stage_ir/` | the results | about 60 MB a stage; the build makes it again |
-| `<stage>/build/`, `_draw/`, `.manifest.json` | the cache | hundreds of MB a stage; can be deleted, at the cost of downloading again |
+| `<stage>/build/`, `_draw/`, `_lidar/`, `.manifest.json` | the cache | hundreds of MB a stage; can be deleted, at the cost of downloading again |
 
 ## In the app
 
@@ -122,6 +122,13 @@ What is yours and what the app makes again:
 - **Save** (Ctrl+S) writes the project: each stage's route file, and the pacenote changes (Pacenotes keeps them in
   a draft until then; Keep as version keeps a named copy to go back to). New, Open, Save and Export KML are in the project bar at the
   top, over the steps, with the project's name, its stages and "● unsaved" while there are edits to save.
+- **Export this project** (Settings, This project) writes the project as saved to one zip, to send to someone (a bug report, a stage
+  to build on another computer): what you make, without the results and the cache (`_lidar/`, `_draw/`,
+  `.manifest.json`, each stage's `build/` and `stage_ir/`), pacenote drafts not saved or backups (`*.bak*`). A project
+  of 2 GB on disk is a zip of a few hundred kB. Edits not saved are saved first. When the project names who made it,
+  the app asks whether to keep the name, email and website in the zip: Cancel leaves them out of the zip (the
+  project file's `[author]` and the stages' `[source]` author keys), the project itself keeps them. Unzipped into
+  the projects folder, it opens as it was; Fetch and Build get the data again.
 - **What is saved when:**
 
   | Step | Edits | Saved |

@@ -25,7 +25,7 @@
     <span id="app-name">ACR Map Generator</span>
     <a href="#" id="app-github" title="The project on GitHub">GitHub</a>
     <button id="log-toggle" type="button" title="The log, under the map: what the app and its builds did (Ctrl+`)">Log</button>
-    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder, the project's LiDAR download">Settings</button>
+    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder, the project's LiDAR download, exporting the project as a zip">Settings</button>
     <button id="about" title="About this app">About</button>
   </div>
 </div>
@@ -479,6 +479,10 @@
     <p id="st-lidar" class="small"></p>
     <p class="muted small">The classified point cloud, downloaded for the trees, buildings and the road's surface (shared by the project's stages; often hundreds of MB). What was found in it stays, so the stages still build without it; it is downloaded again only when they must be found again (other choices for them, or a new line).</p>
     <div class="actions"><button type="button" id="st-lidar-delete">Delete it</button></div>
+    <label>Export</label>
+    <p class="muted small">The project as saved, as one zip to send to someone (a bug report, a stage to build on another computer): its project file and its stages' files, without what Fetch and Build get again (_lidar, _draw, each stage's build and stage_ir). Unzipped into the projects folder, it opens as it was.</p>
+    <p id="st-pack-result" class="small" hidden></p>
+    <div class="actions"><button type="button" id="st-pack" disabled>Export this project…</button></div>
     </section>
     </div>
     <div class="actions"><button value="close" class="primary">Close</button></div>

@@ -884,3 +884,4 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 .wx-track { height: 6px; background: var(--line); border-radius: 2px; overflow: hidden; }
 .wx-track span { display: block; height: 100%; }
 .wx-pct { text-align: right; font-variant-numeric: tabular-nums; }
+#st-pack-result { overflow-wrap: anywhere; } /* a long path in the Settings column */

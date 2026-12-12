@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Export this project** (Settings, This project): the project as saved in one zip to send to someone, without
+  what Fetch and Build get again (`_lidar/`, `_draw/`, `.manifest.json`, each stage's `build/` and `stage_ir/`),
+  pacenote drafts not saved or backups: a project of 2 GB is a zip of a few hundred kB. When the project names who
+  made it, the name, email and website can be left out of the zip; the project keeps them. Unzipped into the projects
+  folder, it opens as it was (docs/projects.md).
 - **Three splits or more** (1 · Route, `[timing] splits`): a stage may now have as many splits as you place, as
   the game's own stages have up to 5 (6 sectors); the build places a race sector at each and gives the menu each
   sector's length.
