@@ -85,6 +85,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **A corner's box in 3D and Drive is shown whole** (4 · Pacenotes): the box with the words before | the corner |
+  after stood in the view's right corner and ran off its edge; it is now centred above the play bar, under the drive's
+  call cards.
 - **Trees on Estonian stages again.** Along Vissi SS1's road the point cloud has 3.7 points/m², under the 4 the
   scenery step asked for (set on France's far denser LiDAR), so no tree was placed. Each point cloud provider may now
   state its own least density; Estonia's is 3.0, at which Vissi SS1 gets 18,775 trees, 6.5-28 m tall, as its forest
