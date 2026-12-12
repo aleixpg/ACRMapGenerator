@@ -13,7 +13,7 @@ internal sealed class StageRoute
 
     public StageRoute(string stageJson)
     {
-        var ir = JObject.Parse(File.ReadAllText(stageJson));
+        var ir = IrJson.Load(stageJson);   // fork extension: without the scenery's objects, read once (IrJson.cs)
         var cl = ((JArray)ir["centreline"]!).Select(p => (x: (double)p[0]!, y: (double)p[1]!, z: (double)p[2]!)).ToList();
         var gd = ((JArray)ir["gates"]!).Select(g => (double)g["distance"]!).ToList();
         if (gd.Count != cl.Count) throw new InvalidDataException($"{stageJson}: {cl.Count} centreline points, {gd.Count} gates");

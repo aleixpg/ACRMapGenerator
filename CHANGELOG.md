@@ -30,6 +30,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Installing is about a minute faster**: the game's menu tables are made and checked in 12 s instead of 89 s
+  (eight stages), reading each stage's file without its trees and other objects, which the menu does not use.
+  By @aleixpg (#163).
 - **A long stage's Stage IR terrain is lighter from 60 to 200 m off the road**: when its terrain would exceed 3 M
   triangles (the builder's budget), it is built again 8 m apart there instead of 4 m (about 9,000 triangles a km
   instead of 34,000), and the log says so. Other stages keep the 4 m ground. With the road no longer built past the

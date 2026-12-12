@@ -78,6 +78,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- IR stages (fork extension): installing builds the menu tables and verifies them in 12 s instead of 89 s (eight
+  stages of 3-35 km): `acr-additive` reads a Stage IR's `stage.json` without its `objects` block, which the menu never
+  uses (72 MB in a 35 km stage), and once per run (`IrJson.cs`). The tables and menu pictures are byte for byte the same.
 - Internal: the repeat a section's box UVs were projected with is kept on the section (`ProcMesh.Section.BoxRepeatCm`)
   instead of a side table keyed on the section object, which a copied section would have lost without a word (the
   service park's pad would then have left its moved triangles stretched). The build output is byte-identical.
