@@ -38,7 +38,7 @@ from .gltf import write_glb
 from .ground_bake import write_ground_bake
 from .pacenotes import make_pacenotes
 from .pacenotes import summary as pacenote_summary
-from .terrain_mesh import ZONES_LIGHT, Frame, build_tiles
+from .terrain_mesh import ZONES_LIGHT, ZONES_LONG, Frame, build_tiles
 from .vista import build_vista
 
 SCHEMA, VERSION = "acrxs/stage-ir", 2
@@ -48,6 +48,9 @@ MAX_GRADE = 0.20  # audit threshold for the longitudinal grade between gates
 # Without a [timing] start: m of road kept before the start; with one, the road from the line start. After the stop,
 # or the finish without one: RUN_OUT m at most (a line may run on for km past the stop, all of it meshed for nothing).
 RUN_UP, RUN_OUT = 80.0, 150.0
+# Collision triangles (the builder draws the collision ground as the visible mesh too) above which the terrain is
+# built again with ZONES_LONG: a long stage (Perafort SS7) only, the others keep ZONES_LIGHT.
+TERRAIN_BUDGET = 3_000_000
 STOP_BOX_WHL = (4.0, 10.0)  # stop-zone trigger height and length (m); its width is the road's + 2 m
 # Where the start goes. A start placemark is used as it is (a warning when the road there is not plain). Without
 # one, the start is moved forward to the first point where START_PLAIN m either side of the line are straight,
@@ -376,7 +379,7 @@ def _roadside_and_ground(stage: Stage, road: _Road, dtm, rock_at):
     return rs_plan, ground
 
 
-def _terrain_tiles(stage: Stage, road: _Road, ground, frame: Frame, st: np.ndarray, surface, rs_plan):
+def _terrain_tiles(stage: Stage, road: _Road, ground, frame: Frame, st: np.ndarray, surface, rs_plan, zones):
     """The road-adaptive terrain mesh's tiles: the road found as an area (side roads, junction corners) is road in the
     mesh too; painted lines on the tarmac ([road_lines]); the roadside's ditches, verge looks and edge strips."""
     from ..process.surface import SurfaceLabels
@@ -401,7 +404,7 @@ def _terrain_tiles(stage: Stage, road: _Road, ground, frame: Frame, st: np.ndarr
         road_z=road.cl[:, 2],
         crossfall=road.cf,
         verbose=False,
-        zones=ZONES_LIGHT,
+        zones=zones,
         extra_road=extra,
         verge_mid=rs_plan.verge_mid() if rs_plan is not None else None,
         verge_look=rs_plan.verge_look() if rs_plan is not None else None,
@@ -580,9 +583,12 @@ def export_stage_ir(
     ]
     menu_surface = stage.menu_surface(timed)  # ACR menu category and mix over the timed length
     surface = stage.surface_at(s, cl[:, :2], s)  # per centreline vertex (mixed stages)
-    tiles = _terrain_tiles(stage, road, ground, frame, st, surface, rs_plan)
     tree = cKDTree(g.c3[:, :2])
-    pos, prims = _collision(tiles, tree, frame, rock_at, surfaces)
+    pos, prims = fit_terrain(
+        lambda zones: _collision(
+            _terrain_tiles(stage, road, ground, frame, st, surface, rs_plan, zones), tree, frame, rock_at, surfaces
+        )
+    )
     tri_total = sum(len(v) for v in prims.values())
 
     out = ir_dir(stage, ir_id)  # <location>/<stage>/stage_ir/<IR id>/
@@ -765,6 +771,19 @@ def start_check(s: np.ndarray, cl: np.ndarray, hw: np.ndarray, at: float) -> dic
         "level": grade < START_MAX_GRADE,
         "wide": width >= START_MIN_WIDTH,
     }
+
+
+def fit_terrain(make, budget: int = TERRAIN_BUDGET):
+    """make(zones) -> (positions, primitives): with ZONES_LIGHT, and again with ZONES_LONG when that exceeds `budget`
+    triangles (said in the log)."""
+    pos, prims = make(ZONES_LIGHT)
+    n = sum(len(v) for v in prims.values())
+    if n <= budget:
+        return pos, prims
+    pos, prims = make(ZONES_LONG)
+    m = sum(len(v) for v in prims.values())
+    print(f"  terrain: {n:,} triangles is over {budget:,}: built again 8 m apart from 60 to 200 m off the road ({m:,})")
+    return pos, prims
 
 
 def kept_road(line_m: float, start: float, finish: float, start_given: bool, stop: float | None) -> tuple[float, float]:

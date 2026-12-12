@@ -30,6 +30,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **A long stage's Stage IR terrain is lighter from 60 to 200 m off the road**: when its terrain would exceed 3 M
+  triangles (the builder's budget), it is built again 8 m apart there instead of 4 m (about 9,000 triangles a km
+  instead of 34,000), and the log says so. Other stages keep the 4 m ground. With the road no longer built past the
+  stop, Perafort SS7: 6.19 M collision triangles -> 3.79 M. By @aleixpg (from #161).
 - **Building the Stage IR again is faster**: the ground's colour tiles are kept encoded between builds and encoded
   again only when their image changes (Perafort SS4's ground bake: 48 s the first time, about a second after).
   By @aleixpg (from #159).
