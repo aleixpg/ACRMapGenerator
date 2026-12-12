@@ -243,20 +243,17 @@ ALL_WORDS: frozenset[str] = frozenset(w for ws in PACENOTE_WORDS.values() for w 
 # words that used to be in the lists: the cut ones have their own choice now; the others were a fragment ("Dont") or
 # have no recording ("Pole", "AroundPole": only "Poles" / "AroundPoles" are recorded)
 # Where the game says a word (its own stages: Caution 114 before the corner / 14 after, Brake 78 / 42, every other
-# word after): these before the corner, the rest after it, the corner's shape (TurnDetails) first, then the cut,
-# then the others in the order they were chosen ("caution, brake, hairpin left, opens, don't cut, slow down"). The
-# ones before go in this order.
+# word after): a word chosen goes to this side unless put on the other one (the edit's pre / extras). These go
+# before the corner, in this order ("caution, brake": 18 times in the game); after a corner, a warning is an early
+# call for the corner after ("Right4 Brake | Into Left3", 21 times in the game's 8 stock tables).
 PRE_WORDS = ("Caution", "Brake", "HeavyBrake", "Handbrake")
 
 
-def order_words(words: list[str]) -> tuple[list[str], list[str], list[str]]:
-    """The words of a corner as the game says them: (before it, its shape after it, the others after the cut)."""
+def order_words(words: list[str]) -> tuple[list[str], list[str]]:
+    """The words after a corner as the game says them: (its shape, first; the others, after the cut), each in the
+    order chosen ("hairpin left, opens, don't cut, slow down")."""
     turn = set(PACENOTE_WORDS["TurnDetails"])
-    return (
-        sorted((w for w in words if w in PRE_WORDS), key=PRE_WORDS.index),  # "caution, brake" (18 times in the game)
-        [w for w in words if w in turn],
-        [w for w in words if w not in PRE_WORDS and w not in turn],
-    )
+    return [w for w in words if w in turn], [w for w in words if w not in turn]
 
 
 MOVED_WORDS = {"DontCut": "dont_cut", "Cut": "cut", "SmallCut": "small_cut", "BigCut": "big_cut", "CutIn": "cut_in"}

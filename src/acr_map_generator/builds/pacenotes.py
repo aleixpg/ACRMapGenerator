@@ -268,6 +268,7 @@ def set_pacenote_edits(
     with draft, to the edits not saved yet (<stage>.pacenotes.~draft.json). Edits still in the stage file
     ([[pacenotes.edits]], the earlier place) move out of it."""
     from ..core.files import write_atomic
+    from ..core.pacenote_words import PRE_WORDS
     from ..core.stage import PacenoteEdit, pacenotes_draft_path, pacenotes_path, parse_stage_file, stage_path
     from ..process.route_import import replace_blocks
 
@@ -278,6 +279,8 @@ def set_pacenote_edits(
     for e in checked:
         d = {"at": [round(e.at[0], 7), round(e.at[1], 7)]}
         d.update({k: v for k, v in e.model_dump(exclude={"at"}).items() if v not in (None, False, [])})
+        if not e.pre and any(w in PRE_WORDS for w in e.extras):  # a warning put after: read back as it is
+            d["pre"] = []
         rows.append("    " + json.dumps(d, ensure_ascii=False))
     head = {
         "schema": "acrmg/pacenotes",

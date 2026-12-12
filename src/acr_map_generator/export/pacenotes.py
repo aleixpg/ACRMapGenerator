@@ -238,7 +238,7 @@ def make_pacenotes(
                         **base,
                         "subcall": sub,
                         "kind": "note",
-                        **_words(ed.get("extras") or []),
+                        **_words(ed.get("extras") or [], ed.get("pre") or []),
                         **({"link": asked_link} if asked_link in ("into", "and") else {}),
                         "edited": True,
                         **({"edit_index": ed["index"]} if "index" in ed else {}),
@@ -265,8 +265,9 @@ def make_pacenotes(
                     ),
                     # after the corner, in the game's order: plus / minus, its length, how it changes, the cut
                     "modifiers": _modifiers(ed),
-                    # the words: "pre" said before the corner, "extras" after it (its shape first), as the game does
-                    **_words(ed.get("extras") or []),
+                    # the words: "pre" said before the corner, "extras" after it (its shape first), as chosen; a
+                    # warning after it is an early call for the corner after
+                    **_words(ed.get("extras") or [], ed.get("pre") or []),
                     # the conjunction chosen on the corner before (the builder says it instead of its own rule)
                     **({"link": asked_link} if asked_link in ("into", "and") else {}),
                     "edited": bool(ed),
@@ -311,11 +312,12 @@ def _modifiers(ed: dict) -> list[str]:
     return [m for m in (ed.get("plus_minus"), ed.get("length"), *change_mods, ed.get("cut")) if m]
 
 
-def _words(extras: list[str]) -> dict:
+def _words(extras: list[str], pre: list[str] = ()) -> dict:
+    """An edit's words as the token has them: pre before the corner, as chosen; extras after it, its shape first."""
     from ..core.pacenote_words import order_words
 
-    pre, turn, rest = order_words(extras)
-    return {**({"pre": pre} if pre else {}), **({"extras": turn + rest} if turn or rest else {})}
+    turn, rest = order_words(extras)
+    return {**({"pre": list(pre)} if pre else {}), **({"extras": turn + rest} if turn or rest else {})}
 
 
 def into_max_m() -> float:
@@ -356,7 +358,7 @@ def call_label(tok: dict) -> str:
         cut = [words[m][0] for m in mods if m in words and m not in PLUS_MINUS]
         from ..core.pacenote_words import order_words
 
-        _, turn, rest = order_words(tok.get("extras", []))
+        turn, rest = order_words(tok.get("extras", []))
         return " ".join([*tok.get("pre", []), grade_label(tok["severity"], tok["direction"]) + pm, *cut, *turn, *rest])
     if tok["kind"] == "note":
         return " ".join([*tok.get("pre", []), *tok.get("extras", [])])

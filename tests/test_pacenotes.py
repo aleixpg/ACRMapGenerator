@@ -171,6 +171,31 @@ def test_words_after_a_corner_and_a_moved_call():
     assert [(t["severity"], round(t["corner_start_m"])) for t in toks] == [("3", 190)]
 
 
+def test_words_on_either_side_of_the_corner():
+    from acr_map_generator.core.stage import PacenoteEdit
+
+    plan, s = _bend_road()
+    bend = (421.0, 9.0)
+
+    def words(ed):
+        tok = next(t for t in make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=[ed])["tokens"] if t["kind"] == "corner")
+        return tok.get("pre", []), tok.get("extras", [])
+
+    # as chosen: before it in that order; after it, its shape first. A brake after it is an early call for the next
+    # corner, as the game's "Right4 Brake | Into Left3"
+    assert words({"xy": bend, "pre": ["Caution"], "extras": ["Brake", "Narrows"]}) == (
+        ["Caution"],
+        ["Narrows", "Brake"],
+    )
+    assert words({"xy": bend, "pre": ["OverCrest", "Caution"]}) == (["OverCrest", "Caution"], [])
+    # an edit written before words had a side: its warnings go before the corner, as they were said
+    old = PacenoteEdit.model_validate({"at": [3.0, 44.0], "extras": ["OverCrest", "Brake", "Caution"]})
+    assert (old.pre, old.extras) == (["Caution", "Brake"], ["OverCrest"])
+    # one with its sides (pre given, even empty) stays as it is
+    new = PacenoteEdit.model_validate({"at": [3.0, 44.0], "pre": [], "extras": ["OverCrest", "Brake"]})
+    assert (new.pre, new.extras) == ([], ["OverCrest", "Brake"])
+
+
 def test_a_call_added_by_hand_gets_the_bend_there():
     from acr_map_generator.export.pacenotes import guess_corner
 
@@ -198,6 +223,16 @@ def test_edits_live_beside_the_stage_file_with_named_versions(example_location):
     assert [e.extras for e in stage_mod.load_stage("x_t").config.pacenotes.edits] == [["AtJunction"]]
     with pytest.raises(stage_mod.StageError):
         builds.set_pacenote_edits("x_t", edits, name="no spaces")
+
+
+def test_a_warning_put_after_the_corner_reads_back_after_it(example_location):
+    from acr_map_generator import builds
+    from acr_map_generator.core import stage as stage_mod
+
+    example_location()
+    builds.set_pacenote_edits("x_t", [{"at": [3.09, 44.87], "pre": [], "extras": ["OverCrest", "Brake"]}])
+    e = stage_mod.load_stage("x_t").config.pacenotes.edits[0]
+    assert (e.pre, e.extras) == ([], ["OverCrest", "Brake"])  # not moved before it, as an edit of before would be
 
 
 def test_changes_wait_for_save_and_a_version_is_kept_as_it_was(example_location):
@@ -346,8 +381,8 @@ def test_the_link_to_the_next_corner_can_be_chosen():
 def test_words_go_where_the_game_says_them():
     from acr_map_generator.export.pacenotes import _words, call_label
 
-    w = _words(["SlowDown", "Brake", "Caution"])
-    assert w == {"pre": ["Caution", "Brake"], "extras": ["SlowDown"]}
+    w = _words(["SlowDown", "Narrows"], ["Caution", "Brake"])
+    assert w == {"pre": ["Caution", "Brake"], "extras": ["Narrows", "SlowDown"]}  # the shape first after the corner
     tok = {
         "kind": "corner",
         "severity": "hairpin",
@@ -355,7 +390,7 @@ def test_words_go_where_the_game_says_them():
         "modifiers": ["long", "opens", "dont_cut"],
         **w,
     }
-    assert call_label(tok) == "Caution Brake HPL Long Opens DC SlowDown"
+    assert call_label(tok) == "Caution Brake HPL Long Opens DC Narrows SlowDown"
 
 
 def test_shape_words_of_before_become_the_shape():
@@ -376,12 +411,12 @@ def test_a_call_of_words_alone_has_no_corner():
     from acr_map_generator.export.pacenotes import call_label, link_words, make_pacenotes
 
     e = PacenoteEdit.model_validate({"at": [3.0, 44.0], "add": True, "extras": ["Caution", "Jump"]})
-    assert e.severity is None and e.extras == ["Caution", "Jump"]
+    assert e.severity is None and (e.pre, e.extras) == (["Caution"], ["Jump"])
     with pytest.raises(ValueError):
         PacenoteEdit.model_validate({"at": [3.0, 44.0], "add": True})  # neither a corner nor words
     plan, s = _bend_road()
     pn = make_pacenotes(
-        plan, s, 0.0, s[-1], 0.0, edits=[{"xy": (200.0, 0.0), "add": True, "extras": ["Caution", "Jump"]}]
+        plan, s, 0.0, s[-1], 0.0, edits=[{"xy": (200.0, 0.0), "add": True, "pre": ["Caution"], "extras": ["Jump"]}]
     )
     note = [t for t in pn["tokens"] if t["kind"] == "note"]
     assert len(note) == 1 and "severity" not in note[0] and "direction" not in note[0]

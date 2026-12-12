@@ -47,7 +47,12 @@ const cutLabel = (c) => {
 };
 // as the game says it: the warnings before the corner (pre), its shape after it, then the cut, then the other words
 // all the words of a corner, as chosen: the edit's own list, else the call's (said before it, and after it)
-const wordsOf = (c, mine) => (mine ? [...(mine.extras || [])] : [...(c.pre || []), ...(c.extras || [])]);
+const wordsOf = (c, mine) => [...preOf(c, mine), ...postOf(c, mine)];
+// a corner's words on each side: before it (caution, brake) and after it, as the edit has them, else as the call says
+const preOf = (c, mine) => [...((mine ? mine.pre : c.pre) || [])];
+const postOf = (c, mine) => [...((mine ? mine.extras : c.extras) || [])];
+// the side a word goes to when clicked: the warnings before the corner, as the game says them mostly
+const isPreWord = (w) => ((notes.view && notes.view.pre_words) || []).includes(w);
 // a place on the road with a call: a corner, or words alone with no corner (kind "note": "caution, jump")
 const isSpot = (c) => c.kind === "corner" || c.kind === "note";
 const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words.TurnDetails || []).includes(w));
@@ -150,6 +155,57 @@ const callText = (c) =>
         ? `→ ${c.distance_call_m} m`
         : "finish";
 
+// the props along the road (Props, step 3: guardrails, parapets, fences, crowd barriers), to see while calling the
+// road: read-only, under the calls; the legend's box shows or hides them (kept)
+map.createPane("notes-props").style.zIndex = 450; // above the lines (overlay 400), under the calls' labels (markers 600)
+notes.propsLayer = L.layerGroup();
+notes.propsOn = view.notesProps === true;
+notes.propsView = null;
+notes.loadProps = async function (o) {
+  notes.propsView = null;
+  notes.propsLayer.clearLayers();
+  let v = null;
+  try {
+    v = await api("roadside_view", o.label);
+  } catch (_) {} // no roadside for this stage: none drawn
+  if (state.stage !== o || state.stepNo !== STEP.notes) return;
+  notes.propsView = v && v.built ? v : null;
+  notes.drawProps();
+  if (notes.view) notes.draw(); // the legend's box, with how many
+};
+const propRuns = () => ((notes.propsView && notes.propsView.runs) || []).filter((r) => r.from_m !== null && !r.off_road && PART_KINDS.props.includes(r.kind));
+notes.drawProps = function () {
+  notes.propsLayer.clearLayers();
+  if (!notes.propsOn || !notes.propsView) return;
+  for (const r of propRuns()) {
+    const kind = ROADSIDE[r.kind];
+    const pts = terrain.offsetLineOf(notes.propsView, r.kind, r.side, r.from_m, r.to_m);
+    // what it is on hover; a click goes on to the map (bubbles), so the road under it still takes a new call
+    L.polyline(pts, { pane: "notes-props", color: kind.casing, weight: 6, opacity: 0.9, bubblingMouseEvents: true })
+      .bindTooltip(`${kind.name}, ${r.side} · ${km(r.from_m / 1000)} – ${km(r.to_m / 1000)} (${Math.round(r.to_m - r.from_m)} m)<br><span class="muted">changed in Props (3)</span>`, { sticky: true })
+      .addTo(notes.propsLayer);
+    L.polyline(pts, { pane: "notes-props", color: kind.color, weight: 3, opacity: 1, interactive: false }).addTo(notes.propsLayer);
+  }
+};
+notes.propsLegend = function () {
+  const runs = propRuns();
+  if (!runs.length) return null;
+  const box = el("input", { type: "checkbox", checked: notes.propsOn });
+  box.onchange = () => {
+    notes.propsOn = view.notesProps = box.checked;
+    saveView();
+    notes.drawProps();
+  };
+  const metres = Math.round(runs.reduce((a, r) => a + (r.to_m - r.from_m), 0));
+  return el(
+    "label",
+    { className: "legend-toggle", title: "The props placed in Props (3): guardrails, parapets, fences, crowd barriers. Show or hide them here; they are changed in Props" },
+    box,
+    el("span", { className: "swatch", style: `background:${ROADSIDE.guardrail.color};border:1px solid ${ROADSIDE.guardrail.casing}` }),
+    el("span", { textContent: `props: ${runs.length} (${metres} m)` })
+  );
+};
+
 notes.enter = function () {
   for (const id of ["tools-view", "tools-edit"]) {
     const b = document.getElementById(id);
@@ -162,6 +218,7 @@ notes.enter = function () {
   notes.saved = step1.filter((g) => map.hasLayer(g));
   notes.saved.forEach((g) => map.removeLayer(g));
   notes.layer.addTo(map);
+  notes.propsLayer.addTo(map);
   for (const id of ["stage-box", "location-edit", "toml-panel"]) $(id).hidden = true;
   $("legend").hidden = true;
   $("notes-box").hidden = false;
@@ -187,6 +244,7 @@ notes.leave = function () {
   }
   map.closePopup();
   map.removeLayer(notes.layer);
+  map.removeLayer(notes.propsLayer);
   notes.saved.forEach((g) => g.addTo(map));
   notes.saved = [];
   $("notes-box").hidden = true;
@@ -244,6 +302,7 @@ notes.select = async function (o, keepView = false) {
   if (state.stage !== o || state.stepNo !== STEP.notes) return;
   notes.view = v;
   notes.draw();
+  notes.loadProps(o); // its own call: the calls do not wait for it
   notes.versions();
   if (notes.drive && !ir3dNeed(o.label)) notes.show3d();
   else if (notes.drive) {
@@ -480,6 +539,7 @@ notes.draw = function () {
     el("label", { className: "legend-toggle", title: "Show or hide the surfaces: where each starts, on the map and in the list, the road between the corners and the timeline's band in their colour (S)" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces (S)" })),
     edgesToggle("road edges drawn", EDGE_COLOURS[2]),
     ...[terrain.sceneryLegend()].filter(Boolean), // the trees and buildings the last build placed (Terrain's)
+    ...[notes.propsLegend()].filter(Boolean), // the guardrails and other props (Props')
     el("label", { className: "legend-toggle", title: "The calls in words, as the co-driver says them. Off: the pacenote notation (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, > tightens, < opens, @ places, / over); the wiki's Pacenotes page explains it" }, styleBox, el("span", { textContent: "spell out (for newcomers)" }))
   );
   $("legend").hidden = notes.drive;
@@ -629,7 +689,7 @@ notes.editBox = function (c, close, reopen) {
   for (const [val, text] of [["", "next: auto"], ["into", "→ into next"], ["and", "→ and next"], ["none", "next: own call"]]) next.append(el("option", { value: val, textContent: text, selected: val === ((mine && mine.link_next) || "") }));
   next.onchange = () => change({ link_next: next.value || null });
   cut.onchange = () => change({ cut: cut.value || null });
-  const words = wordsPicker(wordsOf(c, mine), (extras) => change({ extras }, true));
+  const sides = wordSides(preOf(c, mine), postOf(c, mine), (pre, extras) => change({ pre, extras }, true));
   // the road's radius says this hairpin may be an open (or acute) one: one click makes it so
   let suggest = "";
   if (c.suggest) {
@@ -647,15 +707,20 @@ notes.editBox = function (c, close, reopen) {
     close();
     notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
   };
+  // the words before the corner | the corner | the words after it, as the call is said
   return el(
     "div",
-    { className: "note-popup" },
+    { className: "note-popup wide" },
     el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · turns ${c.angle}°${c.min_radius_m ? `, radius ${c.min_radius_m} m` : ""}${c.added ? " · added by hand" : c.edited ? " · changed by hand" : ""}` }),
-    el("div", { className: "row" }, sev, dir, pm),
-    el("div", { className: "row" }, len, chg, cut),
-    el("div", { className: "row" }, next),
-    suggest ? el("div", { className: "row" }, el("span", { className: "muted", textContent: "may be:" }), suggest) : "",
-    words,
+    el(
+      "div",
+      { className: "note-sides" },
+      sides.before,
+      // the corner in a grid, one width a column: grade, side, ± / length, change, cut / how the next follows
+      el("div", { className: "note-corner" }, sev, dir, pm, len, chg, cut, next, suggest || ""),
+      sides.after
+    ),
+    sides.picker,
     el("div", { className: "row" }, remove, mine && !c.added ? back : "")
   );
 };
@@ -674,7 +739,8 @@ notes.wordsBox = function (c, mine, close, reopen) {
   for (const [val, text] of [["", "next: auto"], ["into", "→ into next"], ["and", "→ and next"], ["none", "next: own call"]]) next.append(el("option", { value: val, textContent: text, selected: val === (mine.link_next || "") }));
   next.onchange = () => change({ link_next: next.value || null });
   // the last word cannot go (a call of words alone needs one): Remove takes the call away
-  const words = wordsPicker(wordsOf(c, mine), (extras) => (extras.length ? change({ extras }, true) : null), "no words");
+  // no corner to be before or after: the words in one row, said in that order
+  const words = wordsPicker(wordsOf(c, mine), (extras) => (extras.length ? change({ pre: [], extras }, true) : null), "no words");
   const remove = el("button", { className: "danger", textContent: "Remove this call" });
   remove.onclick = () => {
     close();
@@ -720,7 +786,7 @@ notes.editPopup = function (c) {
     }
   );
   keepClicks(box);
-  L.popup({ closeButton: true, maxWidth: 360 }).setLatLng(ll(c.mid)).setContent(box).openOn(map);
+  L.popup({ closeButton: true, maxWidth: 640, className: "app-popup" }).setLatLng(ll(c.mid)).setContent(box).openOn(map);
 };
 
 // a call moved along the road: an added one just moves; a found one is removed where it was and added where it is
@@ -737,8 +803,9 @@ notes.move = function (c, latlng) {
   if (changeOf(c)) moved.change = changeOf(c);
   if (pmOf(c)) moved.plus_minus = pmOf(c);
   if (mine && mine.link_next) moved.link_next = mine.link_next;
-  const all = wordsOf(c, mine);
-  if (all.length) moved.extras = all;
+  moved.pre = preOf(c, mine);
+  const post = postOf(c, mine);
+  if (post.length) moved.extras = post;
   notes.setEdits([...rest, { at: c.mid, delete: true }, moved]); // the removal first: it goes to the found corner
 };
 
@@ -789,6 +856,125 @@ function wordsPicker(chosen, onChange, none = "no words after the corner") {
   filter.oninput = draw;
   draw();
   return el("div", { className: "note-words-box" }, picked, el("div", { className: "row tight" }, tabs, filter), grid);
+}
+
+// a corner's words on its two sides: a zone before it and one after it (each in the order said; drag a word to move
+// it, also within its zone; a click sends it to the other side; × removes it), and the game's words below (a click
+// adds one to the side the game mostly says it on: the warnings before, the others after; or drag it to a side).
+// A zone clicked (on its empty part) takes the words clicked in the list until clicked again (kept for the next
+// calls); none: each word to the side the game mostly says it on.
+// onChange(pre, post). -> {before, after, picker}
+let wordTarget = null; // "pre" | "post": the zone taking the words clicked; null: the side the game says each on
+function wordSides(pre, post, onChange) {
+  const lists = { pre, post };
+  const put = (w, side, at) => {
+    const next = { pre: [...pre], post: [...post] };
+    next[side].splice(at == null ? next[side].length : at, 0, w);
+    onChange(next.pre, next.post);
+  };
+  const take = (side, i) => {
+    const next = { pre: [...pre], post: [...post] };
+    next[side].splice(i, 1);
+    return next;
+  };
+  // a drag carries the word and where it comes from: {w, side, i} (side "grid": the list below)
+  const dropOn = (e, side, at) => {
+    e.preventDefault();
+    e.stopPropagation();
+    let d;
+    try {
+      d = JSON.parse(e.dataTransfer.getData("text/plain"));
+    } catch (_) {
+      return;
+    }
+    if (!d || !d.w) return;
+    if (d.side === "grid") return put(d.w, side, at);
+    const next = take(d.side, d.i);
+    let k = at == null ? next[side].length : at;
+    if (d.side === side && at != null && d.i < at) k -= 1; // the word left a place before it
+    next[side].splice(k, 0, d.w);
+    onChange(next.pre, next.post);
+  };
+  const zone = (side) => {
+    const z = el(
+      "div",
+      { className: `word-zone ${side}${wordTarget === side ? " target" : ""}`, title: "Click here: the words clicked below go to this side (click again: each to its usual side)" },
+      el("div", { className: "muted zone-name", textContent: side === "pre" ? "before" : "after" })
+    );
+    z.addEventListener("click", (e) => {
+      if (e.target.closest(".chip")) return; // a word's own click: it moves across
+      wordTarget = wordTarget === side ? null : side;
+      befores.classList.toggle("target", wordTarget === "pre");
+      afters.classList.toggle("target", wordTarget === "post");
+      draw();
+    });
+    lists[side].forEach((w, i) => {
+      const chip = el("span", { className: "chip on", draggable: true, title: side === "pre" ? "Said before the corner. Drag to move it; click to say it after the corner" : `Said after the corner${isPreWord(w) ? ": an early call for the next corner" : ""}. Drag to move it; click to say it before the corner` });
+      const label = el("span", { className: "chip-word", textContent: wordLabel(w) });
+      label.onclick = () => {
+        const next = take(side, i);
+        next[side === "pre" ? "post" : "pre"].push(w);
+        onChange(next.pre, next.post);
+      };
+      const x = el("button", { className: "chip-x", textContent: "×", title: "Remove this word" });
+      x.onclick = (e) => {
+        e.stopPropagation();
+        const next = take(side, i);
+        onChange(next.pre, next.post);
+      };
+      chip.append(label, x);
+      chip.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify({ w, side, i })));
+      chip.addEventListener("dragover", (e) => e.preventDefault());
+      chip.addEventListener("drop", (e) => dropOn(e, side, i));
+      z.append(chip);
+    });
+    if (!lists[side].length) z.append(el("span", { className: "muted zone-empty", textContent: "drop a word here" }));
+    z.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      z.classList.add("over");
+    });
+    z.addEventListener("dragleave", () => z.classList.remove("over"));
+    z.addEventListener("drop", (e) => dropOn(e, side, null));
+    return z;
+  };
+  const words = (notes.view && notes.view.words) || {};
+  const filter = el("input", { type: "search", placeholder: "find a word…", className: "word-filter" });
+  const tabs = el("div", { className: "word-tabs" });
+  const grid = el("div", { className: "word-grid" });
+  const draw = () => {
+    const q = filter.value.trim().toLowerCase().replace(/\s+/g, "");
+    tabs.replaceChildren(
+      ...Object.keys(words).map((cat) => {
+        const b = el("button", { textContent: WORD_TABS[cat] || cat, className: !q && cat === wordTab ? "on" : "" });
+        b.onclick = () => {
+          wordTab = cat;
+          filter.value = "";
+          draw();
+        };
+        return b;
+      })
+    );
+    const list = q ? Object.values(words).flat().filter((w) => w.toLowerCase().includes(q)) : words[wordTab] || [];
+    grid.replaceChildren(
+      ...list.map((w) => {
+        const side = wordTarget || (isPreWord(w) ? "pre" : "post");
+        const b = el("button", { className: "chip", draggable: true, textContent: wordLabel(w), title: `Add "${wordLabel(w)}" ${side === "pre" ? "before" : "after"} the corner, or drag it to a side` });
+        b.onclick = () => put(w, side);
+        b.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify({ w, side: "grid" })));
+        return b;
+      })
+    );
+    if (!list.length) grid.append(el("span", { className: "muted", textContent: "no such word" }));
+  };
+  filter.oninput = draw;
+  const befores = zone("pre"),
+    afters = zone("post");
+  draw();
+  return {
+    before: befores,
+    after: afters,
+    picker: el("div", { className: "note-words-box" }, el("div", { className: "row tight" }, tabs, filter), grid),
+  };
 }
 
 // the box to add a call at [lon, lat]: the road's bend there sets the direction and the grade (they can be changed)
@@ -842,7 +1028,7 @@ notes.addBox = async function (lonlat, close) {
 notes.addPopup = async function (latlng) {
   const box = await notes.addBox([latlng.lng, latlng.lat], () => map.closePopup());
   keepClicks(box);
-  L.popup({ closeButton: true }).setLatLng(latlng).setContent(box).openOn(map);
+  L.popup({ closeButton: true, className: "app-popup" }).setLatLng(latlng).setContent(box).openOn(map);
 };
 
 // --- Drive: the stage in 3D with the calls (viewer3d.js), and Recce: the call there changed while driving ---
