@@ -128,7 +128,7 @@ The grid is global and tiles are 1024 m (a multiple of every spacing), so neighb
 edge vertices and the mesh is crack-free. Normals of shared edge vertices are summed across tiles, so there are no
 shading seams. Each tile is Delaunay-triangulated, not with qhull's joggle (QJ): in a big tile that left gaps.
 Triangles are classified by centroid distance to the centreline: `road_<surface>` (per surface stretch), `verge`,
-`terrain`.
+`terrain`. Road found as an area takes the verge only where it goes on past its outer side (a side road's mouth).
 
 SS8 package: 56 tiles, 1.75 M vertices, 3.47 M triangles. Road |mesh − DTM| median 1.5 cm, p95 7 cm.
 
