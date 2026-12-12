@@ -833,6 +833,35 @@ def set_location_author(folder: Path, author: dict | None) -> bool:
     return True
 
 
+def read_edge_posts(folder: Path) -> bool:
+    """The project file's [install] edge_posts: the builder's white posts along both road edges (a check of the road's
+    width, not real posts), off without it."""
+    path = location_file(folder)
+    if not path.is_file():
+        return False
+    return bool((tomllib.loads(path.read_text(encoding="utf-8")).get("install") or {}).get("edge_posts"))
+
+
+def set_edge_posts(folder: Path, on: bool) -> bool:
+    """The project file's [install] edge_posts set (the table goes when off); True when the file changed."""
+    from ..process.route_import import replace_blocks
+
+    path = location_file(folder)
+    if not path.is_file():
+        raise StageError(f"{path}: no project file: save the project first")
+    if read_edge_posts(folder) == bool(on):
+        return False
+    block = (
+        "# Install (7): the builder's white posts along both road edges, a check of the road's width (default: off).\n"
+        "[install]\nedge_posts = true\n"
+        if on
+        else ""
+    )
+    text = replace_blocks(path.read_text(encoding="utf-8"), {"install": block}).rstrip("\n") + "\n"
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return True
+
+
 def location_text(location: dict, author: dict | None = None) -> str:
     """A new project file: the [location] keys given, the rest as TODOs; [author] when given."""
 

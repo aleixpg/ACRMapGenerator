@@ -192,6 +192,11 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                     why.append("the ground's look changed")
                 if options.get("weather") and (s.get("Weather") or weather.TEMPLATE) != options["weather"]:
                     why.append("the weather changed")
+                if "EdgePosts" not in s:  # built before the edge posts were off by default: it has them
+                    if not options.get("edge_posts"):
+                        why.append("the edge posts are now off unless asked for")
+                elif bool(s["EdgePosts"]) != bool(options.get("edge_posts")):
+                    why.append("the edge posts changed")
                 if "Sky" not in s:  # a country's sky section or the host's: before the sky followed the stage
                     why.append("the sky now follows the stage's place")
                 if "ServicePark" not in s:  # built before the service park stood at the start of the road

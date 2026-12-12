@@ -30,6 +30,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **No more white posts along the road's edges.** The posts every 50 m on both edges were a check of the road's width
+  from the first tests, not real roadside posts, but read as such. They are now off; Install (7) has a box, "Edge
+  posts (check the road's width)", to draw them again, kept in the project file (`[install] edge_posts`).
+  Installed stages show as out of date until installed again.
 - **A stage built again with the same result no longer needs installing again.** Install now compares what the
   stage's Stage IR holds with what its installed copy was built from, not their dates, so building again after an
   update that changes nothing for that stage leaves it installed (a few minutes a stage saved). A stage installed

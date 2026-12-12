@@ -73,6 +73,10 @@ weather = "Alsace"                 # optional, the app's Location panel: the gam
 name = "Yi donghoon"
 email = "icq4ever@gmail.com"       # optional
 url = "https://studio42.kr"        # optional
+
+[install]                          # optional, the app's Install (7)
+edge_posts = true                  # the builder's white posts along both road edges, a check of the road's width
+                                   # (not real posts); default: none
 ```
 
 and the first stage, `ss1/ss1.toml` (as in [`examples/la_fauge/ss1/ss1.toml`](../examples/la_fauge/ss1/ss1.toml);

@@ -142,7 +142,31 @@ function renderInstallLocation(loc) {
     el("b", { textContent: loc.name || "(no name)" }),
     loc.country ? el("span", {}, " · ", el("span", { className: "flag", textContent: flagOf(loc.country) }), ` ${countryName(loc.country)}`) : "",
     loc.surfaces.length ? el("span", { textContent: ` · ${loc.surfaces.join(" / ")}` }) : "",
-    loc.row ? el("span", { className: "muted", title: "The location's row in the game's tables", textContent: ` (row ${loc.row})` }) : ""
+    loc.row ? el("span", { className: "muted", title: "The location's row in the game's tables", textContent: ` (row ${loc.row})` }) : "",
+    edgePostsBox()
+  );
+}
+
+// The builder's white posts along both road edges: a check of the road's width, off by default (the project file's
+// [install] edge_posts)
+function edgePostsBox() {
+  const box = el("input", { type: "checkbox", checked: !!(inst.states && inst.states.edge_posts) });
+  box.onchange = async () => {
+    try {
+      const r = await api("set_edge_posts", box.checked);
+      inst.states = r;
+      renderInstallStages(r);
+      updateInstallButtons();
+    } catch (e) {
+      box.checked = !box.checked;
+      reportError(e.message);
+    }
+  };
+  return el(
+    "label",
+    { className: "inst-posts", title: "White posts along both edges of the road every 50 m, to check its width in the game. They are not real roadside posts. Installed stages: Update" },
+    box,
+    " Edge posts (check the road's width)"
   );
 }
 
