@@ -69,6 +69,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   of the road and set on the ground all at once as well, and the scenery step sorts the point cloud into tiles and
   writes its samples without a Python loop per point (Perafort SS1: the scenery step 55 s to 42 s, the export's trees
   and ground cover 6.3 s to 2.9 s, the same trees and grass).
+- The scenery step sorts the point cloud into tiles and cells about twice as fast (Perafort SS5, 70 million points: 21 s
+  to 9 s of the step), with the same result.
 - The road look menu (Terrain) says what each asphalt looks like, not only its name. Lightest to darkest: Alsace,
   Greece (Elatia: weathered, with patches of soil and gravel), Monte Carlo, Alsace dark. Auto names the one it uses
   (Monte Carlo for tarmac).
