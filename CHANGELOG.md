@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-12
+
 ### Added
 
 - **Ground look: relief.** Each of the game's ground textures now comes with its own normal map and roughness, as on
