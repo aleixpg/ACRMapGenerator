@@ -32,6 +32,9 @@ ZONES = ((40.0, 1), (200.0, 4), (float("inf"), 16))
 # Lighter variant for Stage IR: the ACR builder turns the collision ground into the visible mesh as well,
 # with a 3 M triangle budget per stage. SS8 full: 3.15 M -> about 2.4 M.
 ZONES_LIGHT = ((15.0, 1), (60.0, 2), (200.0, 4), (float("inf"), 16))
+# For a stage whose terrain with ZONES_LIGHT exceeds that budget (stage_ir.TERRAIN_BUDGET): 8 m from 60 m out, about
+# 9 k triangles per km there instead of 34 k. Only such a stage gets it: the others keep the finer ground.
+ZONES_LONG = ((15.0, 1), (60.0, 2), (200.0, 8), (float("inf"), 16))
 RIBBON_STEP = 1.0  # m between cross rows in the road band
 VERGE = 1.5  # m of verge on each side of the road
 VERGE_MID = 0.6  # m beyond the road edge: the verge's middle point (ditch bottom, shoulder) unless a profile says
