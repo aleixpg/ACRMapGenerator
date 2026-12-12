@@ -37,6 +37,15 @@ from ..core.stage import Stage, pointcloud_cache
 from .pointcloud import MARGIN, PAD
 
 MIN_DENSITY = 4.0  # points/m²: thinner point clouds see too few returns in a crown to tell trees apart
+# (the default: a provider may state its own, SourceInfo.min_density, as Estonia's 3.0 does; see min_density)
+
+
+def min_density(info) -> float:
+    """The fewest points per m² the step finds trees and buildings in, for a point cloud provider: its own
+    (SourceInfo.min_density), else MIN_DENSITY."""
+    return getattr(info, "min_density", 0.0) or MIN_DENSITY
+
+
 TREE_CLASSES = (4, 5)  # medium and high vegetation
 BUILDING_CLASS = 6
 UNSTATED_CLASSES = (12,)  # LAS 1.2's overlap: points of a second flight line, whatever they hit (the ICGC's)
@@ -70,8 +79,10 @@ def data_support(stage: Stage) -> dict:
     info = pc.info
     out.update(pointcloud=info.id, pointcloud_title=info.title, density=info.density or None,
                classes=list(info.classes) or None)  # fmt: skip
-    if info.density and info.density < MIN_DENSITY:
-        out["notes"].append(f"{info.title}: {info.density:g} points/m², under {MIN_DENSITY:g}: too thin to find trees")
+    least = min_density(info)
+    out["min_density"] = least
+    if info.density and info.density < least:
+        out["notes"].append(f"{info.title}: {info.density:g} points/m², under {least:g}: too thin to find trees")
         return out
     cls = set(info.classes)
     out["trees"] = not cls or bool(cls & set(TREE_CLASSES))
@@ -425,23 +436,21 @@ def gather(p, accs: dict, far_accs: dict, hist: dict[int, int]) -> None:
                 acc.add(x, y, z, cl)
 
 
-def _data_check(hist: dict[int, int], accs: dict, res: float) -> dict:
+def _data_check(hist: dict[int, int], accs: dict, res: float, least: float = MIN_DENSITY) -> dict:
     """What the point cloud can give here, from the points themselves: trees (enough vegetation and density),
-    buildings (class 6), and notes saying why not."""
+    buildings (class 6), and notes saying why not. least: the fewest points per m² (min_density)."""
     total = sum(hist.values())
     seen_m2 = sum(float((a.cnt[0] > 0).sum()) for a in accs.values()) * res * res
     density = total / seen_m2 if seen_m2 else 0.0
     veg = sum(hist.get(c, 0) for c in TREE_CLASSES)
     check = {"points": total, "density": round(density, 1), "classes": {str(k): v for k, v in sorted(hist.items())},
-             "trees": total > 0 and veg / total >= MIN_VEG_SHARE and density >= MIN_DENSITY,
-             "buildings": hist.get(BUILDING_CLASS, 0) > 0 and density >= MIN_DENSITY, "notes": []}  # fmt: skip
-    if total and density < MIN_DENSITY:
-        check["notes"].append(
-            f"the point cloud has {density:.1f} points/m² here, under {MIN_DENSITY:g}: nothing placed"
-        )
+             "trees": total > 0 and veg / total >= MIN_VEG_SHARE and density >= least,
+             "buildings": hist.get(BUILDING_CLASS, 0) > 0 and density >= least, "notes": []}  # fmt: skip
+    if total and density < least:
+        check["notes"].append(f"the point cloud has {density:.1f} points/m² here, under {least:g}: nothing placed")
     elif total and not check["trees"]:
         check["notes"].append("the point cloud has (almost) no vegetation points (classes 4, 5) here: no trees")
-    if total and not hist.get(BUILDING_CLASS) and density >= MIN_DENSITY:
+    if total and not hist.get(BUILDING_CLASS) and density >= least:
         check["notes"].append("the point cloud has no building points (class 6) here: buildings only where flat-topped")
     if not total:
         check["notes"].append("no points were read along the road")
@@ -694,7 +703,7 @@ def build_scenery(stage: Stage) -> Path:
         print(f"  {f['name']} ({k}/{len(files)}): {len(p.x):,} points", flush=True)
         del p
 
-    check = _data_check(hist, accs, res)
+    check = _data_check(hist, accs, res, min_density(provider.info))
     if not needs_points(sup, cfg):  # said as it is, not as "no points were read along the road"
         check["notes"] = ["the point cloud was not read: nothing it can give here, and no ground cover asked"]
     for f in out_dir.glob("rock_*.npz"):

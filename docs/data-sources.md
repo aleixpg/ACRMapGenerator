@@ -23,7 +23,7 @@ imagery serves. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerat
 |---|---|---|---|
 | Monte-Carlo, Tour de Corse | FR | IGN **LiDAR HD** (cartes.gouv.fr, Géoplateforme) | ~10 pts/m², classified; MNT 50 cm; Etalab 2.0. **Implemented.** |
 | Finland | FI | NLS file service | 0.5–5 pts/m², CC BY 4.0 |
-| Estonia | EE | Maa- ja Ruumiamet geoportal: DTM 1 m per 5 km sheet, nDSM 1 m per 1 km sheet, LAZ per 1 km | open data licence (source and date). **Implemented** (terrain, canopy, point cloud): files by the geoportal's download links, the sheet worked out from L-EST97; the LAZ has no index, so a sheet is downloaded whole (about 4 points/m² on the regular flights) |
+| Estonia | EE | Maa- ja Ruumiamet geoportal: DTM 1 m per 5 km sheet, nDSM 1 m per 1 km sheet, LAZ per 1 km | open data licence (source and date). **Implemented** (terrain, canopy, point cloud): files by the geoportal's download links, the sheet worked out from L-EST97; the LAZ has no index, so a sheet is downloaded whole (about 4 points/m² on the regular flights; the scenery finds trees from 3.0, #207) |
 | Sweden | SE | Lantmäteriet | check licence/coverage |
 | Poland | PL | Geoportal GUGiK | nationwide point cloud |
 | Latvia | LV | LĢIA | check |

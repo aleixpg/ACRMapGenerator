@@ -91,6 +91,10 @@ class SourceInfo:
     # Point cloud: points per m² (all returns; e.g. 10 for IGN LiDAR HD). It sets the grid the point cloud is read
     # into (process/pointcloud.cell_size). 0: unknown, taken as dense.
     density: float = 0.0
+    # Point cloud: the fewest points per m² the scenery step finds trees and buildings in, measured along the road
+    # (process/scenery). 0: the scenery's default (MIN_DENSITY, set on IGN LiDAR HD). A provider stating a density
+    # near that default gives its own, checked on its data (#172).
+    min_density: float = 0.0
     # Point cloud: the ASPRS classes the provider's points carry, as its documentation states them (e.g. (2, 3, 4, 5,
     # 6) for ground, vegetation and buildings). The scenery step needs 3-5 for trees and 6 for buildings
     # (process/scenery.data_support); () = not stated: checked on the points at build.
