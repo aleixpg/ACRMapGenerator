@@ -161,7 +161,9 @@ It fixes, with a warning:
   further back to keep the start where it is.
 - **Short end** (less than **15 m** after `stop`, or **150 m** after `finish` when there is no `stop`): draw the line
   further on.
-- **One `split`:** ignored; the build puts two at 1/3 and 2/3 (ACR has three sectors).
+- **One `split`:** ignored; the build puts two at 1/3 and 2/3 (a stage of two sectors is not built yet).
+- **More than 5 `split`s:** kept, with a warning: the game's own stages have at most 5 (6 sectors), and more has
+  not been checked in the game yet (#209). Two to five splits need no warning.
 
 It also warns about surface stretches shorter than 50 m and a placemark with the stage's code but an unknown
 name. A surface placemark that repeats the surface before it changes nothing and is left out, without a warning

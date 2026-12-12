@@ -166,18 +166,20 @@ class RouteConfig(_Strict):
 
 
 class Timing(_Strict):
-    """Timing points (ACR RaceSector0..3 and the stop zone). Missing ones default as in docs/stage-format.md."""
+    """Timing points (ACR RaceSector0..N and the stop zone). Missing ones default as in docs/stage-format.md."""
 
     start: Point | None = None  # start line; the road before it is the run-up
-    splits: list[Point] = []  # none (1/3 and 2/3 of the stage) or two
+    splits: list[Point] = []  # none (1/3 and 2/3 of the stage), or two or more (one sector more than splits)
     finish: Point | None = None  # flying finish
     stop: Point | None = None  # stop control: the stop zone
 
     @field_validator("splits")
     @classmethod
     def _two_splits(cls, v):
-        if len(v) not in (0, 2):
-            raise ValueError(f"give no splits or two, not {len(v)} (ACR has three sectors)")
+        if len(v) == 1:
+            raise ValueError(
+                "give no splits, or two or more, not one (the build cannot make a stage of two sectors yet)"
+            )
         return v
 
 

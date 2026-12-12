@@ -423,6 +423,7 @@ DEFAULT_LENGTH_LINE = (
     "# length_km = 0.0     # published timed length (start to finish); the route step reports the difference"
 )
 DEFAULT_SURFACE = "GravelHard"
+MAX_GAME_SPLITS = 5  # the most the game's own stages have (6 sectors, Bollène); more is allowed, with a warning
 START_SURFACE_M = 25.0  # a surface placemark this close to the line start sets route.surface
 MIN_SURFACE_M = 50.0  # warn about shorter surface stretches
 
@@ -452,7 +453,7 @@ def place_marks(marks: list[Mark], path: list[Node], t: Transformer, inv: Transf
 def check_marks(placed: list[PlacedMark], length: float) -> tuple[list[str], list[str]]:
     """Errors and warnings for a stage's placemarks along a route of `length` metres (docs/route-import.md).
     Errors only where the import cannot tell what was meant (a placemark off the route, two starts, timing out of
-    order, more than two splits); everything it can fix itself is a warning."""
+    order); everything it can fix itself is a warning."""
     errors, warnings = [], []
     for p in placed:
         if p.off > MAX_OFF_M:
@@ -463,11 +464,16 @@ def check_marks(placed: list[PlacedMark], length: float) -> tuple[list[str], lis
         if len(by[r]) > 1:
             text = f"{len(by[r])} {r} placemarks: " + ", ".join(repr(p.mark.name) for p in by[r])
             errors.append(note(text, by[r][0].s, by[r][-1].s))
-    if len(by["split"]) > 2:
-        text = f"{len(by['split'])} split placemarks: give none or two (ACR has three sectors)"
-        errors.append(note(text, by["split"][0].s, by["split"][-1].s))
+    if len(by["split"]) > MAX_GAME_SPLITS:
+        text = (
+            f"{len(by['split'])} split placemarks: the game's own stages have at most {MAX_GAME_SPLITS};"
+            " more may work, check the split times in the game"
+        )
+        warnings.append(note(text, by["split"][0].s, by["split"][-1].s))
     elif len(by["split"]) == 1:
-        text = "one split placemark: ignored, the build puts two at 1/3 and 2/3 (ACR has three sectors)"
+        text = (
+            "one split placemark: ignored, the build puts two at 1/3 and 2/3 (a stage of two sectors is not built yet)"
+        )
         warnings.append(note(text, by["split"][0].s))
     rank = {"start": 0, "split": 1, "finish": 2, "stop": 3}
     seq = [p.mark.timing for p in timing]
