@@ -9,6 +9,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Four times the trees on a long stage.** When the builder places the game's meshes by reference, the trees more
+  than 30 m from the road have a cap of their own (100,000): the game draws them as its low-poly impostors from about
+  35-55 m, so they cost little. The near ones keep their 30,000, and so do the trunks the car can hit. Perafort SS7:
+  117,842 trees instead of 29,919; SS6: every tree found (42,822) instead of the nearest 29,937. By @aleixpg (#162).
+- **Ground look: what the slopes and the patches do, drawn.** Under Rock from, a 0-90° bar shows which slopes are
+  drawn as grass, banks and steep faces; it follows Dirt from and Rock from while they are dragged. The ⓘ beside it
+  opens a cut through a hillside, each piece coloured by its slope at its true angle, and 200 m of ground with two
+  grasses mixed by Patch size and the seed: the pattern the build places for that seed (the builder's noise, checked
+  against its C# by a test).
+
+### Changed
+
+- **Terrain, Trees and buildings: "Max. distance from the road" is now "Near trees and buildings out to"**, beside
+  "Far trees out to". Since the far trees, it says where the trees are solid (the car hits their trunks, kept clear
+  of the road) and where buildings go, not how far the trees go. The settings' hints say so, and
+  `docs/stage-format.md` has a table of the near and far trees and the caps on how many.
+- Side roads drawn in the route file find the side road they branch off much faster: each end is measured only
+  against the side roads near it (Perafort, 1,212 drawn side roads: 24 s -> 0.4 s; the same side roads as before).
+  By @aleixpg (#160).
+
+## [0.7.2] - 2026-12-12
+
+### Added
+
 - **Ground look: relief.** Each of the game's ground textures now comes with its own normal map and roughness, as on
   the game's own stages, so grass, stones and rock catch the light instead of looking painted flat.
 - **The grass fades out 100-150 m from the camera**, as the game's own small ground cover does (the builder's

@@ -120,6 +120,21 @@ def test_drawn_branches_start_on_another_side_road():
     assert np.allclose(branch["coords"][0], [100.0, 20.0]) and branch["coords"][-1] == [60.0, 70.0]
 
 
+def test_drawn_branches_off_a_long_segment():
+    from acr_map_generator.process.junctions import drawn_side_roads
+
+    # a branch from the middle of a long straight side road, 200 m from either of its points, and one off its
+    # extent's corner (within BRANCH_M of the box, not of the road): only the lines near enough are measured
+    lines = [
+        ("trunk", np.array([[100.0, 0.0], [100.0, 400.0]])),
+        ("mid", np.array([[102.0, 200.0], [160.0, 210.0]])),  # 2 m off the trunk
+        ("corner", np.array([[102.5, 402.5], [160.0, 450.0]])),  # 3.5 m off its end: in the box, not a branch
+    ]
+    side = drawn_side_roads(lines, np.array(ROUTE))
+    assert [r["name"] for r in side] == ["trunk", "mid"]
+    assert np.allclose(side[1]["coords"][0], [100.0, 200.0]) and side[1]["m"] == 100.0
+
+
 def test_drawn_branches_of_one_name():
     from acr_map_generator.process.junctions import drawn_side_roads
 
