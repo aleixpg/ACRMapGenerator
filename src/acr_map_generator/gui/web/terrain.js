@@ -1384,18 +1384,18 @@ $("scenery-palette").onchange = (e) =>
   terrain.setScenery({ palette: e.target.value }, `trees, grass and houses: ${e.target.selectedOptions[0]?.textContent || e.target.value}`);
 $("scenery-cover-band").onchange = (e) => terrain.setScenery({ cover_band_m: Number(e.target.value) }, `grass out to ${e.target.value} m from the road`);
 $("scenery-grass-density").onchange = (e) => terrain.setScenery({ grass_density: e.target.value }, `grass density ${e.target.value}`);
-// the far trees' slider: its value, or why there are none (0 in the stage file; within the max. distance)
+// the far trees' slider: its value, or why there are none (0 in the stage file; within the near trees' distance)
 // The "auto" option: the palette auto draws with here, said to be a guess where the country has none of its own
 terrain.autoPaletteLabel = function (s) {
   const name = PALETTE_NAMES[s.auto_palette] || s.auto_palette;
   return s.auto_palette_known === false ? `Auto (${name}: no palette for this country yet)` : `Auto (${name})`;
 };
 terrain.farLabel = function (m, near) {
-  $("scenery-far-out").textContent = !m ? "off" : m <= near ? `${m} m (none: within the max. distance)` : `${m} m`;
+  $("scenery-far-out").textContent = !m ? "off" : m <= near ? `${m} m (none: within the near trees' distance)` : `${m} m`;
 };
 $("scenery-far").oninput = (e) => terrain.farLabel(Number(e.target.value), terrain.scenery?.config.max_distance_m ?? 0);
 $("scenery-far").onchange = (e) => terrain.setScenery({ far_trees_m: Number(e.target.value) }, `far trees out to ${e.target.value} m from the road`);
-$("scenery-distance").onchange = (e) => terrain.setScenery({ max_distance_m: Number(e.target.value) }, `trees and buildings out to ${e.target.value} m from the road`);
+$("scenery-distance").onchange = (e) => terrain.setScenery({ max_distance_m: Number(e.target.value) }, `near trees and buildings out to ${e.target.value} m from the road`);
 $("scenery-clearance").onchange = (e) => {
   const s = terrain.scenery;
   if (!s) return;
