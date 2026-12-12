@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   grasses mixed by Patch size and the seed: the pattern the build places for that seed (the builder's noise, checked
   against its C# by a test).
 
+### Changed
+
+- Side roads drawn in the route file find the side road they branch off much faster: each end is measured only
+  against the side roads near it (Perafort, 1,212 drawn side roads: 24 s -> 0.4 s; the same side roads as before).
+  By @aleixpg (#160).
+
 ## [0.7.2] - 2026-12-12
 
 ### Added
