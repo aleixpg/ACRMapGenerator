@@ -180,7 +180,10 @@ notes.drawProps = function () {
   for (const r of propRuns()) {
     const kind = ROADSIDE[r.kind];
     const pts = terrain.offsetLineOf(notes.propsView, r.kind, r.side, r.from_m, r.to_m);
-    L.polyline(pts, { pane: "notes-props", color: kind.casing, weight: 6, opacity: 0.9, interactive: false }).addTo(notes.propsLayer);
+    // what it is on hover; a click goes on to the map (bubbles), so the road under it still takes a new call
+    L.polyline(pts, { pane: "notes-props", color: kind.casing, weight: 6, opacity: 0.9, bubblingMouseEvents: true })
+      .bindTooltip(`${kind.name}, ${r.side} · ${km(r.from_m / 1000)} – ${km(r.to_m / 1000)} (${Math.round(r.to_m - r.from_m)} m)<br><span class="muted">changed in Props (3)</span>`, { sticky: true })
+      .addTo(notes.propsLayer);
     L.polyline(pts, { pane: "notes-props", color: kind.color, weight: 3, opacity: 1, interactive: false }).addTo(notes.propsLayer);
   }
 };
