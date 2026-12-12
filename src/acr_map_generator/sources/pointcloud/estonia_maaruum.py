@@ -61,6 +61,9 @@ class EstoniaPointCloud:
         envelope=ENVELOPE,
         crs=CRS,
         density=4.0,  # the regular flights (2023 on SS1); the low ones are denser
+        # measured along Vissi SS1's road: 3.7, under the scenery's default 4; at 3.0 its trees come out as forest
+        # (heights 6.5 / 16.8 / 28.2 m, 5.7 m apart; IGN's 4.5 m) (#207)
+        min_density=3.0,
         # 5: all vegetation above the ground (no 3/4 split); 6: points inside the topographic map's building outlines
         # (Maa- ja Ruumiamet): trees and buildings ([scenery]), the density checked on the points
         classes=(2, 5, 6),

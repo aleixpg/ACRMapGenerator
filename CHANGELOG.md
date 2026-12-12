@@ -85,6 +85,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Trees on Estonian stages again.** Along Vissi SS1's road the point cloud has 3.7 points/m², under the 4 the
+  scenery step asked for (set on France's far denser LiDAR), so no tree was placed. Each point cloud provider may now
+  state its own least density; Estonia's is 3.0, at which Vissi SS1 gets 18,775 trees, 6.5-28 m tall, as its forest
+  is. The stage needs building again (#207).
 - **A call found by the app can be removed and moved again when a call added by hand is beside it** (4 ·
   Pacenotes). Its removal went to the added call instead, which silently went away, and the found call stayed: Remove
   did nothing and dragging it left a copy behind. A removal or change now only looks at the calls the app found

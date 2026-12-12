@@ -128,6 +128,8 @@ To add a provider:
    - point cloud (`PointCloudProvider`): `tiles(bbox, cache)` and `read_near(url, pts, band, cache)`, classified
      points (ASPRS, 2 = ground) near the line. COPC: `core/copc.Reader` (its `gap` is the server's request limit).
      `SourceInfo.density` (points/m²) sets the grid it is read into (0.5 m, or 1 m under 8 points/m²).
+     `SourceInfo.min_density` is the fewest points/m², measured along the road, the scenery step finds trees and
+     buildings in (0: the default 4, set on IGN LiDAR HD; Estonia states 3.0).
    - imagery (`ImageryProvider`): `fetch_jpeg(bbox, px, crs)`; `SourceInfo.res` (m per pixel) keeps it from being
      fetched finer than it is. A national provider may also declare backgrounds for the app's map
      (`SourceInfo.map_layers`, `registry.MapLayer`: name, web map tile URL and its `scheme`, attribution); they are

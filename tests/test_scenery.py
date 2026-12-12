@@ -524,6 +524,34 @@ def test_the_last_builds_check_is_information(tmp_path, monkeypatch, classes):
     assert sc.data_support(stage)["trees"] and sc.data_support(stage)["ok"]  # nothing read: no lock either way
 
 
+def test_a_provider_may_state_its_own_least_density():
+    """Estonia's regular flights state 4 points/m²; along Vissi SS1's road 3.7 were measured, under the default 4,
+    and no tree was placed (#207). Its provider states 3.0; the others keep the default."""
+    from acr_map_generator.sources.pointcloud.estonia_maaruum import EstoniaPointCloud
+
+    accs = {0: SimpleNamespace(cnt=np.ones((5, 10, 10)))}  # 100 cells of 1 m² seen
+    hist = {2: 200, 5: 150, 6: 20}  # 370 points: 3.7 a m², vegetation 40 %
+    assert not sc._data_check(hist, accs, 1.0)["trees"]  # the default: under 4, nothing placed
+    check = sc._data_check(hist, accs, 1.0, 3.0)
+    assert check["trees"] and check["buildings"] and check["notes"] == []
+    assert sc.min_density(EstoniaPointCloud.info) == 3.0
+    assert sc.min_density(SimpleNamespace(density=34.0)) == sc.MIN_DENSITY  # one that states none
+
+
+def test_a_thin_point_cloud_provider_states_its_least_density():
+    """A point cloud provider stating a density near the default least (MIN_DENSITY) must state its own min_density
+    too: a road's edge may fall under what is stated (3.7 on Vissi, stated 4), and then no tree is placed and nothing
+    says why (#207). Near: under 1.5 times the default. A provider stating no density is not checked."""
+    from acr_map_generator.core import registry
+
+    thin = [
+        p.info.id
+        for p in registry.providers("pointcloud")
+        if 0 < p.info.density < 1.5 * sc.MIN_DENSITY and not p.info.min_density
+    ]
+    assert thin == [], f"state min_density in their SourceInfo (where it was measured): {thin}"
+
+
 def test_key_points_are_ground_and_overlap_is_not_off_the_ground():
     """The ICGC's class 8 (model key points) is ground; 12 (overlap) and its own 75-77 are counted neither as ground
     nor as off it, so they do not thin the vegetation's share of what is off the ground."""
