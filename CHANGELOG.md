@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **The corners left on the line** (1 · Route, L): a point where the line turns more than a refined curve does
+  for its spacing (as a line drawn or imported does) is filled light red; where the line is a curve already, or
+  straight, the point is white. Rounding one (a double-click, or a drag) turns it and the points beside it white,
+  and the line is judged as it is saved, so a project opened again shows what is still to round (Perafort SS8 as
+  imported: 815 of 1,267 points; Vissi SS1, refined: 1 of 624). The mouse over a point says at once what it does:
+  a double-click rounds the line there, drag moves it, right-click deletes it. Before, the double-click was only in
+  the status line and the browser's slow tooltip (#219).
+
+### Changed
+
+- **The app says when it waits for the OSM roads, and the edits go on meanwhile.** Selecting a stage downloads its
+  OSM roads from Overpass when they are not there yet, which can take minutes when the servers are busy. A band over
+  the map now says so (which stage, for how long, the server's last word) and goes when they are here. The download
+  no longer holds the app's other work: a point dragged or double-clicked while it runs was not drawn until the
+  download ended, as if the editor did nothing (#220).
+
 ### Fixed
 
 - **Tarmac no longer runs over the ditches and up the banks.** Road found in the LiDAR was anything as bright as the
@@ -15,6 +33,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   and nothing behind it is road, except at a side road's mouth. Perafort PR87 SS8: 30 % of its 13.4 km of ditch was
   drawn and driven as tarmac, now none; tarmac beyond the road's edge on steep or uneven ground 23,800 -> 2,100 m².
   The stages need building and installing again. By @aleixpg.
+- **Aerial tiles of a country's own imagery no longer stay grey** (IGN in France, PNOA in Spain, and the others
+  cut to their border): a tile the server failed once (busy a moment) was never asked for again, so blocks of the map
+  stayed grey until it moved. They are now asked for again 1, 2 and 3 s later, as the other tiles were.
 
 ## [0.7.2] - 2026-12-13
 

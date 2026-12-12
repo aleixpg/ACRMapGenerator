@@ -70,7 +70,7 @@ stages in France, see [examples/](examples/README.md)):
    and measures the line on it: the LiDAR suggestion and the stretches to check are listed, and the LiDAR views show
    on the map. The road's edges (its width) come from the aerial imagery where the road shows there, else from the
    terrain (`[route] edges_from_imagery = false`: the terrain's only); W shows them and lets each side be drawn by hand (points to drag, a smooth curve; Save keeps it). Data is downloaded only for a stage with none yet, or where its line moved more than 10 m (red dashes
-   on the map). The line is then refined over them (L): vertices moved by hand, joined by smooth curves. Export KML writes
+   on the map). The line is then refined over them (L): vertices moved by hand, joined by smooth curves; a corner left on it (light red) is rounded with a double-click. Export KML writes
    all the location's stages (lines and placemarks, no side roads) as one KML to share (Google Earth, My Maps); New
    project from a route file makes a project of it again.
 2. **Terrain.** Per stage, the road's surfaces along the route (Detect suggests the stretches from OSM's tags; then
