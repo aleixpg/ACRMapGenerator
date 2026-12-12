@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import tomllib
 from dataclasses import replace
 from pathlib import Path
@@ -48,6 +49,7 @@ from .process.route_import import (
     plan_file,
     route_segments,
     stage_id_for,
+    stage_roads,
     stage_text,
 )
 
@@ -99,6 +101,10 @@ class Session:
         self._drawer = None  # draws new lines along the roads (process/draw.py)
         self._file_colors: dict[str, str] | None = None  # the line colours in the file
         self._lock = threading.Lock()  # the GUI calls from several threads
+        # the OSM roads being downloaded (outside the lock: the edits go on meanwhile, #220): label -> {stage, since};
+        # one download a stage at a time
+        self._downloads: dict[str, dict] = {}
+        self._download_locks: dict[str, threading.Lock] = {}
         if stage_mod.is_project(stage_mod.project_dir(self._saved_location)):
             from .core import paths
 
@@ -146,7 +152,49 @@ class Session:
         st = self.stage(key)
         k = (st.stage_id, surface, gravel, reverse)
         with self._lock:
+            if k in self._analyses:
+                return self._analyses[k]
+            need = st.label not in self._features and not self.roads_file
+            coords = self._lines.get(st.label, self._new.get(st.label))
+            use_trace = self._trace(st.label) if st.label in self._new else None
+        if need:  # the download, which can take minutes, without the lock: the edits go on meanwhile (#220)
+            self._load_roads(st, coords, use_trace, reverse)
+        with self._lock:
             return self._analyse(st, k, surface, gravel, reverse)
+
+    def _load_roads(self, st: FileStage, coords, use_trace, reverse: bool) -> None:
+        """A stage's OSM roads into the cache the analyses read (stage_roads: from <stage>/build/import/, else
+        downloaded), outside the session's lock; downloads(): what is being downloaded meanwhile."""
+        with self._lock:
+            gate = self._download_locks.setdefault(st.label, threading.Lock())
+        with gate:  # a second call for the same stage waits for the first one's roads
+            with self._lock:
+                if st.label in self._features:
+                    return
+                self._downloads[st.label] = {"stage": st.label, "since": time.time()}
+            try:
+                features = stage_roads(
+                    st.stage_id,
+                    self.trace_file,
+                    pick=st.label,
+                    reverse=reverse,
+                    coords=coords,
+                    use_trace=use_trace,
+                    location_id=self.location["id"],
+                    country=self.location.get("country"),
+                    log=self.log.append,
+                )
+            finally:
+                with self._lock:
+                    self._downloads.pop(st.label, None)
+            with self._lock:
+                self._features.setdefault(st.label, features)
+
+    def downloads(self) -> list[dict]:
+        """The OSM roads being downloaded now: [{stage (its label), seconds}], for the app to say it waits."""
+        with self._lock:
+            now = time.time()
+            return [{"stage": d["stage"], "seconds": round(now - d["since"])} for d in self._downloads.values()]
 
     def _analyse(self, st: FileStage, k: tuple, surface, gravel, reverse) -> RouteAnalysis:
         if k not in self._analyses:

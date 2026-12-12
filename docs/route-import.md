@@ -108,6 +108,10 @@ styles are ignored. Files over 64 MB are refused.
 1. **Roads.** OSM roads around the line (1 km margin, or the stage's `[terrain] margin`) are fetched from Overpass
    into `<stage>/build/import/`. `--roads <file.geojson>` uses a file instead (OSM roads in the working CRS, e.g.
    `<stage>/build/roads/overpass.geojson`).
+   In the app, selecting a stage does this when its roads are not there yet. A band over the map says so, for how
+   long and what the server last said (busy servers are tried again, then the next one); the download runs beside
+   the edits, so the line, the placemarks and the rest can be edited meanwhile, and the line is matched once the
+   roads are here.
 2. **The line is the road.** The build uses the line as the road's centre line as it is: it is not snapped to OSM
    or smoothed, so draw it along the road (the app's Route step follows OSM roads while you draw; Build refines the
    line on the terrain, the point cloud and the aerial imagery).

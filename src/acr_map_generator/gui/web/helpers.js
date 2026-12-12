@@ -22,8 +22,30 @@ async function pullLog() {
       $("log").scrollTop = $("log").scrollHeight;
       logNews(r.lines);
       if (busyCount > 0) $("status-detail").textContent = r.lines[r.lines.length - 1].trim();
+      const net = r.lines.filter((l) => /overpass|roads:/i.test(l));
+      if (net.length) downloadLine = net[net.length - 1].trim();
     }
+    showDownloads((r && r.downloads) || []);
   } catch (_) {}
+}
+// the OSM roads being downloaded (selecting a stage matches its line to them): a band over the map says so, how long
+// it has taken and the server's last word, as the edits go on meanwhile (#220)
+let downloadLine = "";
+function showDownloads(list) {
+  const box = $("download-notice");
+  box.hidden = !list.length;
+  if (!list.length) return (downloadLine = "");
+  const names = list.map((d) => {
+    const o = state.outlines.find((x) => x.label === d.stage);
+    return o ? shown(o) : d.stage;
+  });
+  const secs = Math.max(...list.map((d) => d.seconds));
+  const took = secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`;
+  box.replaceChildren(
+    el("b", { textContent: `Downloading the OSM roads of ${names.join(", ")}` }),
+    el("span", { textContent: ` · ${took} · ${downloadLine.replace(/^roads: /, "") || "asking the server"}` }),
+    el("div", { className: "muted", textContent: "Busy servers are tried again, then the next one. You can go on editing meanwhile; the line is matched to the roads when they are here." })
+  );
 }
 async function api(name, ...args) {
   const quiet = QUIET_CALLS.has(name);
