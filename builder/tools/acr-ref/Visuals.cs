@@ -214,7 +214,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
         var posts = new ProcMesh.Section(); var gates = new ProcMesh.Section();
         double next = 0; int postCount = 0;
         var postCentres = new JsonArray();
-        foreach (var g in opt.EdgePosts ? ir.Gates : [])   // fork extension: none without EdgePosts (the section stays, empty)
+        foreach (var g in opt.EdgePosts ? ir.Gates : [])   // fork extension: none without EdgePosts (the section: one hidden triangle)
         {
             if (g.distance < next) continue;
             next = g.distance + spacing;
@@ -247,6 +247,9 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
         var d0 = new Vector3((float)start.X, (float)start.Y, (float)start.Z - 5000);
         foreach (var off in new[] { Vector3.Zero, new Vector3(1, 0, 0), new Vector3(0, 1, 0) }) { dummy.Pos.Add(d0 + off); dummy.Nrm.Add(Vector3.UnitZ); dummy.Uv.Add(Vector2.Zero); }
         dummy.Idx.AddRange([0u, 2u, 1u]);
+        // fork extension: without edge posts their section keeps one tiny triangle under the start, as the gates' does
+        // when the gantries stand in for them (no section may be empty; the slot stays where it is)
+        if (!opt.EdgePosts) HideGates(posts, d0 + new Vector3(0, 0, 200));
 
         var imported = new Dictionary<string, int>();
         int MatPath(string path, string cls = "MaterialInstanceConstant")   // fork extension: cls (a game mesh's own Material)
@@ -792,8 +795,11 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             worst = Math.Max(worst, (ctr - edges[k]).Length());
         }
         double width = ir.Gates.Average(g => Math.Sqrt(Math.Pow(g.left[0] - g.right[0], 2) + Math.Pow(g.left[2] - g.right[2], 2)));
-        C(count == edges.Count && posts.Pos.Count == count * 20 && worst < 1,
-          $"visuals: {count} edge posts every {spacing} m on both gate edges (max offset {worst:0.00} cm; mean road width {width:0.0} m)");
+        if (opt.EdgePosts)
+            C(count == edges.Count && posts.Pos.Count == count * 20 && worst < 1,
+              $"visuals: {count} edge posts every {spacing} m on both gate edges (max offset {worst:0.00} cm; mean road width {width:0.0} m)");
+        else   // fork extension: no edge posts, their section one hidden triangle (as the gates' under the gantries)
+            C(posts.Pos.Count == 3 && posts.Idx.Count == 3, $"visuals: no edge posts (the section: {posts.Pos.Count} vertices, {posts.Idx.Count / 3} triangle)");
 
         // ground: the terrain + road sections cover the placed DR2 centreline
         var ground = terrainSecs.SelectMany(s => s.Pos).Concat(secs[2].Pos).ToList();
