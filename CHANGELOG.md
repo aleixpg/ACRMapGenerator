@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **The props on the Pacenotes map** (4 · Pacenotes): a box in the map's legend shows the guardrails, parapets,
+  fences and crowd barriers placed in Props (3) beside the calls, to see them while calling the road (`props: N`;
+  kept on or off). They are only shown here: Props changes them.
 - **A call's words before and after its corner** (4 · Pacenotes): the call's box is now laid out as it is said:
   the words before the corner | the corner (grade, side, ±, its shape) | the words after it. A word clicked in the
   list goes to the side the game mostly says it on (caution, brake before; the others after), or to the side

@@ -824,12 +824,24 @@ terrain.index = function (m) {
   return lo;
 };
 // the run's line beside the road: the centre line from a to b moved out to the road edge plus the kind's offset
-terrain.offsetLine = function (kind, side, a, b) {
-  const L_ = terrain.view.line;
-  const off = terrain.view.offsets[kind];
+terrain.offsetLine = (kind, side, a, b) => terrain.offsetLineOf(terrain.view, kind, side, a, b);
+// the same on another roadside view (v: roadside_view's; the Pacenotes step draws the props from one of its own)
+terrain.offsetLineOf = function (v, kind, side, a, b) {
+  const L_ = v.line;
+  const off = v.offsets[kind];
   const sg = side === "left" ? 1 : -1;
-  const i0 = terrain.index(a),
-    i1 = Math.max(terrain.index(b), i0 + 1);
+  const at = (m) => {
+    let lo = 0,
+      hi = L_.m.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (L_.m[mid] < m) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const i0 = at(a),
+    i1 = Math.max(at(b), i0 + 1);
   const out = [];
   for (let i = i0; i <= Math.min(i1, L_.m.length - 1); i++) {
     const j0 = Math.max(i - 1, 0),

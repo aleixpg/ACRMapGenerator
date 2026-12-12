@@ -155,6 +155,54 @@ const callText = (c) =>
         ? `→ ${c.distance_call_m} m`
         : "finish";
 
+// the props along the road (Props, step 3: guardrails, parapets, fences, crowd barriers), to see while calling the
+// road: read-only, under the calls; the legend's box shows or hides them (kept)
+map.createPane("notes-props").style.zIndex = 450; // above the lines (overlay 400), under the calls' labels (markers 600)
+notes.propsLayer = L.layerGroup();
+notes.propsOn = view.notesProps === true;
+notes.propsView = null;
+notes.loadProps = async function (o) {
+  notes.propsView = null;
+  notes.propsLayer.clearLayers();
+  let v = null;
+  try {
+    v = await api("roadside_view", o.label);
+  } catch (_) {} // no roadside for this stage: none drawn
+  if (state.stage !== o || state.stepNo !== STEP.notes) return;
+  notes.propsView = v && v.built ? v : null;
+  notes.drawProps();
+  if (notes.view) notes.draw(); // the legend's box, with how many
+};
+const propRuns = () => ((notes.propsView && notes.propsView.runs) || []).filter((r) => r.from_m !== null && !r.off_road && PART_KINDS.props.includes(r.kind));
+notes.drawProps = function () {
+  notes.propsLayer.clearLayers();
+  if (!notes.propsOn || !notes.propsView) return;
+  for (const r of propRuns()) {
+    const kind = ROADSIDE[r.kind];
+    const pts = terrain.offsetLineOf(notes.propsView, r.kind, r.side, r.from_m, r.to_m);
+    L.polyline(pts, { pane: "notes-props", color: kind.casing, weight: 6, opacity: 0.9, interactive: false }).addTo(notes.propsLayer);
+    L.polyline(pts, { pane: "notes-props", color: kind.color, weight: 3, opacity: 1, interactive: false }).addTo(notes.propsLayer);
+  }
+};
+notes.propsLegend = function () {
+  const runs = propRuns();
+  if (!runs.length) return null;
+  const box = el("input", { type: "checkbox", checked: notes.propsOn });
+  box.onchange = () => {
+    notes.propsOn = view.notesProps = box.checked;
+    saveView();
+    notes.drawProps();
+  };
+  const metres = Math.round(runs.reduce((a, r) => a + (r.to_m - r.from_m), 0));
+  return el(
+    "label",
+    { className: "legend-toggle", title: "The props placed in Props (3): guardrails, parapets, fences, crowd barriers. Show or hide them here; they are changed in Props" },
+    box,
+    el("span", { className: "swatch", style: `background:${ROADSIDE.guardrail.color};border:1px solid ${ROADSIDE.guardrail.casing}` }),
+    el("span", { textContent: `props: ${runs.length} (${metres} m)` })
+  );
+};
+
 notes.enter = function () {
   for (const id of ["tools-view", "tools-edit"]) {
     const b = document.getElementById(id);
@@ -167,6 +215,7 @@ notes.enter = function () {
   notes.saved = step1.filter((g) => map.hasLayer(g));
   notes.saved.forEach((g) => map.removeLayer(g));
   notes.layer.addTo(map);
+  notes.propsLayer.addTo(map);
   for (const id of ["stage-box", "location-edit", "toml-panel"]) $(id).hidden = true;
   $("legend").hidden = true;
   $("notes-box").hidden = false;
@@ -192,6 +241,7 @@ notes.leave = function () {
   }
   map.closePopup();
   map.removeLayer(notes.layer);
+  map.removeLayer(notes.propsLayer);
   notes.saved.forEach((g) => g.addTo(map));
   notes.saved = [];
   $("notes-box").hidden = true;
@@ -249,6 +299,7 @@ notes.select = async function (o, keepView = false) {
   if (state.stage !== o || state.stepNo !== STEP.notes) return;
   notes.view = v;
   notes.draw();
+  notes.loadProps(o); // its own call: the calls do not wait for it
   notes.versions();
   if (notes.drive && !ir3dNeed(o.label)) notes.show3d();
   else if (notes.drive) {
@@ -485,6 +536,7 @@ notes.draw = function () {
     el("label", { className: "legend-toggle", title: "Show or hide the surfaces: where each starts, on the map and in the list, the road between the corners and the timeline's band in their colour (S)" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces (S)" })),
     edgesToggle("road edges drawn", EDGE_COLOURS[2]),
     ...[terrain.sceneryLegend()].filter(Boolean), // the trees and buildings the last build placed (Terrain's)
+    ...[notes.propsLegend()].filter(Boolean), // the guardrails and other props (Props')
     el("label", { className: "legend-toggle", title: "The calls in words, as the co-driver says them. Off: the pacenote notation (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, > tightens, < opens, @ places, / over); the wiki's Pacenotes page explains it" }, styleBox, el("span", { textContent: "spell out (for newcomers)" }))
   );
   $("legend").hidden = notes.drive;
