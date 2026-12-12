@@ -9,7 +9,10 @@ IR x = easting - origin, z = origin - northing, so a north-up image has its firs
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +24,35 @@ from ..process.imagery import Tier, index_tiers, squares_near
 from .dds import write_bc1_dds
 
 SCHEMA = "ground_bake/1"
+# The encoded tiles kept between builds (<stage>/build/<CACHE_DIR>/<tile>.<key>.dds): the Stage IR folder is made anew
+# each build, and encoding is most of the bake's time (BC1 with mips, ~0.5 s a tile). The key is the source image's
+# bytes and the encoder's code, so a tile is encoded again only when either changes.
+CACHE_DIR = "ground_bake"
+_ENCODER = Path(__file__).with_name("dds.py")
+
+
+@functools.cache
+def _encoder_key() -> bytes:
+    return hashlib.sha256(_ENCODER.read_bytes()).digest()
+
+
+def _encoded(src: Path, dst: Path, px: int, cache: Path, name: str) -> int:
+    """dst: the BC1 DDS of the image src (px x px), from the cache when it holds this image's; its size in bytes."""
+    data = src.read_bytes()
+    key = hashlib.sha256(data + _encoder_key()).hexdigest()[:16]
+    kept = cache / f"{name}.{key}.dds"
+    if not kept.is_file():
+        img = read_rgb(data)
+        if img.shape[:2] != (px, px):
+            raise ValueError(f"{src}: {img.shape[1]} x {img.shape[0]} px, expected {px}")
+        cache.mkdir(parents=True, exist_ok=True)
+        for old in cache.glob(f"{name}.*.dds"):  # this tile's from another image or encoder
+            old.unlink()
+        tmp = kept.with_suffix(".tmp")
+        write_bc1_dds(tmp, img)
+        tmp.replace(kept)
+    shutil.copyfile(kept, dst)
+    return kept.stat().st_size
 
 
 def _ir_box(b: tuple[float, float, float, float], ox: float, oy: float) -> dict:
@@ -49,10 +81,7 @@ def write_ground_bake(area: Area, out: Path, ox: float, oy: float, centre_en: np
                 missing += 1
                 continue
             name = f"{tier.name}_{i}_{j}"
-            img = read_rgb(src.read_bytes())
-            if img.shape[:2] != (tier.px, tier.px):
-                raise ValueError(f"{src}: {img.shape[1]} x {img.shape[0]} px, expected {tier.px}")
-            total += write_bc1_dds(bake / f"{name}.dds", img)
+            total += _encoded(src, bake / f"{name}.dds", tier.px, area.data_dir / CACHE_DIR, name)
             tiles.append(_tile_entry(tier, i, j, name, ox, oy))
     if not tiles:
         return None
