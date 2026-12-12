@@ -8,7 +8,8 @@ import time
 import traceback
 from pathlib import Path
 
-from ..core.stage import load_stage, stage_exists, stage_path
+from .. import weather
+from ..core.stage import ADVANCED_RANGES, load_stage, stage_exists
 from ..core.surfaces import ROAD_AUTO, ROAD_LOOKS, SURFACES, looks_for
 from ..session import Session
 
@@ -95,7 +96,7 @@ class Api:
         self._initial = initial_file
         self._job = None  # the running or last BuildJob
         self._install = None  # the running or last install.InstallJob (7 · Install)
-        self._files = None  # FileServer for the 3D view, started when first needed
+        self._files = None  # the local file server (map overlays, 3D view, voices): _file_server()
 
     def _opts(self, opts: dict | None) -> dict:
         opts = opts or {}
@@ -112,6 +113,7 @@ class Api:
             # the looks: {look: {kind: (builder style, what it looks like)}}, and each kind's own (no look chosen)
             "road_looks": ROAD_LOOKS,
             "road_auto": ROAD_AUTO,
+            "advanced_ranges": ADVANCED_RANGES,  # the Terrain step's sliders: {table: {key: [min, max, step]}}
             "gravels": [n for n in SURFACES if n.startswith("Gravel")],
             "initial_file": self._initial,
             "app": _app_info(),
@@ -321,58 +323,22 @@ class Api:
 
     @_safe
     def set_work_dir(self, folder: str | None, mode: str | None = None) -> dict:
-        """Change the work folder (None: the default); projects are in its Projects/. The projects of the old one
-        (those in its Projects/, and those left in the folder itself from before 0.5.0) go with it, whole: mode "move"
-        or "copy" (a copy's originals are then not listed). Without a mode, when there are any, nothing changes and
-        {"ask": {...}} says what would go (the page asks). When a move or copy fails, nothing changes."""
-        from ..core import paths, relocate
+        """Change the work folder (None: the default), its projects going with it (core.relocate.change_work_dir):
+        without a mode, when there are any, {"ask": ...} says what would go (the page asks). The project open went
+        too: it is opened where it is now."""
+        from ..core import relocate
         from ..core import stage as stage_mod
 
-        work = Path(folder).resolve() if folder else paths.default_work_dir()
-        new = work / "Projects"
-        old_dir = stage_mod.PROJECTS_DIR
-        if new.resolve() == old_dir.resolve():
-            return self.settings()
-        inside = [p for p in stage_mod.project_dirs() if p.parent.resolve() == old_dir.resolve()]
-        inside += [p for p in stage_mod.old_projects() if p.name not in {q.name for q in inside}]
-        if inside and mode is None:
-            return {
-                **self.settings(),
-                "ask": {
-                    "folder": str(work),
-                    "projects": [p.name for p in inside],
-                    "bytes": sum(relocate.size_of(p) for p in inside),
-                    "same_drive": relocate.same_drive(old_dir.parent, work),
-                },
-            }
-        if inside and self._job and self._job.running:
-            return {"error": "A build is running: change the work folder once it is done"}
-        if inside and self._install and self._install.running:
-            return {"error": "An install is running: change the work folder once it is done"}
         open_project = stage_mod.project_dir(self._session.location["id"]) if self._session else None
-        moved = relocate.transfer(inside, new, mode, log=print) if inside else relocate.Transfer()
-        s = paths.load_settings()
-        s.pop("projects_dir", None)  # the setting before 0.5.0
-        if work.resolve() != paths.default_work_dir().resolve():
-            s["work_dir"] = str(work)
-        else:
-            s.pop("work_dir", None)
-        paths.save_settings(s)
-        stage_mod.PROJECTS_DIR = paths.projects_dir()  # the default one is made with the first project
-        if "work_dir" in s:
-            stage_mod.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
-        for p in inside:  # left in the old folder (a name taken in the new one): still listed
-            if p.exists() and mode == "move":
-                paths.remember_project(p)
+        r = relocate.change_work_dir(folder, mode, busy=self._busy_with("change the work folder", capital=True))
+        if "error" in r:
+            return {"error": r["error"]}
         info = self.settings()
-        info["moved"] = [p.name for _, p in moved.done]
-        info["notes"] = moved.skipped
-        if paths.onedrive_root(stage_mod.PROJECTS_DIR):
-            info["warning"] = (
-                "This folder is in OneDrive: the builds are many large files, syncing them is slow and can lock files "
-                "mid-build."
-            )
-        for old, now in moved.done:  # the project open went too: open it where it is now
+        if "ask" in r or not r:
+            return {**info, **r}
+        done = r.pop("done")
+        info.update(r)
+        for old, now in done:  # the project open went too: open it where it is now
             if open_project and old.resolve() == open_project.resolve():
                 info["file"] = self.open_file(str(stage_mod.project_route_file(now)))
         return info
@@ -402,8 +368,9 @@ class Api:
 
         done, notes = [], []
         if move:
-            if self._job and self._job.running:
-                return {"error": "A build is running: move the projects once it is done"}
+            busy = self._busy_with("move the projects", capital=True)
+            if busy:
+                return {"error": busy}
             stage_mod.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
             moved = relocate.transfer(stage_mod.old_projects(), stage_mod.PROJECTS_DIR, "move", log=print)
             done, notes = [p.name for _, p in moved.done], moved.skipped
@@ -452,6 +419,7 @@ class Api:
             "location_edited": s.location_edited,
             "description": s.location_description,
             "author": s.author,
+            "weather": weather.info(self._weather_location()),
             "stages": [
                 {
                     "label": st.label,
@@ -657,6 +625,30 @@ class Api:
         self._session.edit_author(name, email, url)
         return {"file": self._file_info()}
 
+    def _weather_location(self) -> dict:
+        """The open project's location with its [location] weather (weather.py), as its project file has it."""
+        from ..core import stage as stage_mod
+
+        loc = self._session.location
+        return {**loc, "weather": weather.read(stage_mod.project_dir(loc["id"]))}
+
+    @_safe
+    def set_weather(self, choice: str) -> dict:
+        """The game region the project's stages draw their weather from ("auto": by the place's climate), written
+        into its project file at once, as Install's road look is into the stage files; installed stages are out of
+        date until installed again."""
+        from ..core import stage as stage_mod
+
+        if self._session is None:
+            raise RuntimeError("open a project first")
+        if self._install and self._install.running:
+            raise RuntimeError("an install is running: change it once it is done")
+        project = stage_mod.project_dir(self._session.location["id"])
+        if not stage_mod.is_project(project):
+            raise RuntimeError("save the project first (Ctrl+S): the weather is kept in its project file")
+        weather.write(project, choice)
+        return {"file": self._file_info()}
+
     @_safe
     def revert(self, key: str) -> dict:
         self._session.revert(key)
@@ -664,42 +656,17 @@ class Api:
 
     @_safe
     def save(self, overwrite: bool = False, move: bool = False) -> dict:
-        """The edits into the project, <location>/<location>.acrmg and its stages' route files (a route file
-        opened is only read; once saved, the app works on the project), the pacenote edits not saved yet
-        (Pacenotes: over the named version in use, builds.save_pacenote_drafts) and the Terrain edits not saved yet
-        (each stage's Terrain draft into its stage file: core.stage.save_terrain). A renamed location or stage moves first:
-        its folder or files, stage ids, data, results and Stage IR ids; without `move`, that is reported (confirm_move)
-        and nothing changes.
-        overwrite: replace a file saved there from before; without it, such a file is reported (confirm_overwrite)."""
+        """Everything not saved yet into the project (Session.save_all: the edits, the pacenote and the Terrain
+        drafts). A renamed location or stage moves first: without `move`, that is reported (confirm_move) and nothing
+        changes; not while a build runs. overwrite: replace a file saved there from before; without it, such a file is
+        reported (confirm_overwrite)."""
         s = self._session
-        plan = s.planned_moves()  # a renamed location or stage: its files, data and results move first
-        if plan:
-            if self._job and self._job.running:
-                return {"error": "A build is running: save when it is done (a rename moves files and data)."}
-            if not move:
-                return {"confirm_move": plan}
-            s.apply_moves()
-        from ..builds import save_pacenote_drafts
-        from ..core.route_store import stage_folders
-
-        out = s.save_path
-        first = out.resolve() != s.trace_file.resolve()
-        if stage_folders(out.parent) and first and not overwrite:
-            return {"confirm_overwrite": str(out)}  # a route file opened from elsewhere, onto a project's stages
-        path = None
-        if first or s.edited or s.location_edited:
-            path = str(s.save())
-        notes = save_pacenote_drafts([st.stage_id for st in s.stages])
-        from ..core.stage import save_terrain
-
-        terrain = [st.stage_id for st in s.stages if stage_exists(st.stage_id) and save_terrain(st.stage_id)]
-        return {
-            "path": path,
-            "from": str(s.trace_file) if first else None,
-            "pacenotes": notes,
-            "terrain": terrain,
-            "file": self._file_info(),
-        }
+        if s.planned_moves() and self._job and self._job.running:
+            return {"error": "A build is running: save when it is done (a rename moves files and data)."}
+        out = s.save_all(overwrite, move)
+        if "confirm_move" in out or "confirm_overwrite" in out:
+            return out
+        return {**out, "file": self._file_info()}
 
     @_safe
     def export_kml(self) -> dict | None:
@@ -740,95 +707,35 @@ class Api:
                 return st
         raise KeyError(f"no stage {stage_id!r} in the open file")
 
-    def _route_changed(self, label: str, opts: dict | None = None) -> bool | None:
-        """The route or placemarks were edited since the stage file was written (None: cannot tell, e.g. the route
-        has errors). [source] (the route file's name, the import date, the author) and comment lines are left out of
-        the comparison: the build uses neither, and the file's name changes when the app saves into the project."""
-        st = self._session.stage(label)
-        path = stage_path(st.stage_id)
-        if path is None:
-            return None
-        try:
-            now = self._session.stage_text(label, **self._opts(opts))
-        except Exception:  # noqa: BLE001 - an analysis error shows in Route
-            return None
-
-        from ..process.route_import import replace_blocks
-
-        def norm(text: str) -> str:
-            kept = replace_blocks(text, {"source": ""}).splitlines()
-            return "\n".join(ln for ln in kept if ln.strip() and not ln.lstrip().startswith("#"))
-
-        return norm(now) != norm(path.read_text(encoding="utf-8"))
-
     @_safe
     def build_states(self, opts: dict | None = None) -> dict:
-        """Per stage of the open file: its stage file and how far it is built (none / stale / built)."""
-        from .. import pipeline
-
-        out = {}
-        for st in self._session.stages:
-            row = {"stage_id": st.stage_id, "file": stage_exists(st.stage_id)}
-            if row["file"]:
-                try:
-                    steps = {r["step"]: r["state"] for r in pipeline.status(st.stage_id)}
-                    built = [v for v in steps.values() if v != "n/a"]
-                    row["state"] = (
-                        "built"
-                        if all(v == "ok" for v in built)
-                        else "none"
-                        if all(v == "missing" for v in built)
-                        else "stale"
-                    )
-                    row["centreline"] = steps.get("centreline")
-                    row["stage_ir"] = steps.get("stage_ir")  # the 3D view's terrain (Pacenotes builds it when missing)
-                    row["todo"] = [k for k, v in steps.items() if v not in ("ok", "n/a")]  # what a build would run
-                except Exception as e:  # noqa: BLE001 - a stage file that does not load
-                    row["state"], row["error"] = "error", str(e)
-            else:
-                row["state"] = "none"
-            row["route_changed"] = self._route_changed(st.label, opts)
-            out[st.label] = row
-        return {"stages": out, "job": self._job.snapshot() if self._job else None}
+        """Per stage of the open file: its stage file and how far it is built (Session.build_states), and the job."""
+        return {
+            "stages": self._session.build_states(**self._opts(opts)),
+            "job": self._job.snapshot() if self._job else None,
+        }
 
     @_safe
     def build(self, keys: list, opts: dict | None = None, force: bool = False, targets: list | None = None) -> dict:
         """Write each stage's file from the route, then build it (in the background; see build_status): every step, or
         what `targets` need (Pacenotes' 3D: ["stage_ir"])."""
-        from ..builds import BuildJob
-
-        if self._job and self._job.running:
-            raise RuntimeError("a build is running")
-        if self._install and self._install.running:
-            raise RuntimeError("an install is running: build once it is done")
-        s = self._session
-        by_id = {s.stage(k).stage_id: s.stage(k).label for k in keys}
-        o = self._opts(opts)
-
-        def prepare(stage_id: str) -> None:
-            res = s.write(by_id[stage_id], **o)
-            s.log.append(f"{stage_id}: stage file {'created' if res.created else 'updated'}")
-
-        self._job = BuildJob(
-            list(by_id),
-            force=bool(force),
-            prepare=prepare,
-            log=s.log.append,
-            targets=list(targets) if targets else None,
-        ).start()
-        return self._job.snapshot()
+        return self._start_build(keys, opts, force=bool(force), targets=list(targets) if targets else None)
 
     @_safe
     def fetch(self, keys: list, opts: dict | None = None) -> dict:
         """Write each stage's file from the route, then fetch its data around its line (in the background, as a build;
         see build_status): the build's download steps only (pipeline.FETCH_STEPS)."""
         from .. import pipeline
+
+        return self._start_build(keys, opts, targets=list(pipeline.FETCH_STEPS))
+
+    def _start_build(self, keys: list, opts: dict | None, *, force: bool = False, targets: list | None = None) -> dict:
+        """A BuildJob for these stages, each stage's file written from the route first."""
         from ..builds import BuildJob
 
-        if self._job and self._job.running:
-            raise RuntimeError("a build or a fetch is running")
-        if self._install and self._install.running:
-            raise RuntimeError("an install is running: build once it is done")
+        busy = self._busy_with("build")
+        if busy:
+            raise RuntimeError(busy)
         s = self._session
         by_id = {s.stage(k).stage_id: s.stage(k).label for k in keys}
         o = self._opts(opts)
@@ -837,7 +744,7 @@ class Api:
             res = s.write(by_id[stage_id], **o)
             s.log.append(f"{stage_id}: stage file {'created' if res.created else 'updated'}")
 
-        self._job = BuildJob(list(by_id), prepare=prepare, log=s.log.append, targets=list(pipeline.FETCH_STEPS)).start()
+        self._job = BuildJob(list(by_id), force=force, prepare=prepare, log=s.log.append, targets=targets).start()
         return self._job.snapshot()
 
     @_safe
@@ -855,7 +762,7 @@ class Api:
             except Exception as e:  # noqa: BLE001 - a stage file that does not load: fetching writes it again
                 out[st.label] = {"state": "update", "missing": [], "todo": [], "error": str(e)}
                 continue
-            if out[st.label]["state"] == "current" and self._route_changed(st.label):
+            if out[st.label]["state"] == "current" and self._session.route_changed(st.label):
                 # placemarks moved (a start, a surface) with the line still inside the data: the stage file is
                 # written again by Fetch only, and the calls and the build read it
                 out[st.label] = {**out[st.label], "state": "update", "todo": ["route"], "route_changed": True}
@@ -934,11 +841,20 @@ class Api:
 
     # --- Install (7): the ACR mod, built by the builder and installed in the game (install/) ---
 
-    def _busy(self) -> None:
+    def _busy_with(self, doing: str, capital: bool = False) -> str | None:
+        """What is running that `doing` must wait for (a build or a fetch, an install), None when nothing is."""
         if self._job and self._job.running:
-            raise RuntimeError("a build or a fetch is running: install once it is done")
-        if self._install and self._install.running:
-            raise RuntimeError("an install is running")
+            what = "a build or a fetch is running"
+        elif self._install and self._install.running:
+            what = "an install is running"
+        else:
+            return None
+        return f"{what[0].upper() + what[1:] if capital else what}: {doing} once it is done"
+
+    def _busy(self) -> None:
+        busy = self._busy_with("install")
+        if busy:
+            raise RuntimeError(busy)
 
     @_safe
     def install_states(self) -> dict:
@@ -951,7 +867,7 @@ class Api:
             "job": self._install.snapshot() if self._install else None,
         }
         if self._session:
-            loc = self._session.location
+            loc = self._weather_location()
             options = install.spec_options(loc)
             out["stages"] = install.stage_states(
                 [(st.label, st.stage_id) for st in self._session.stages], loc["id"], options
@@ -1000,7 +916,7 @@ class Api:
         if self._session is None:
             raise RuntimeError("open a project first")
         s = self._session
-        loc = s.location
+        loc = self._weather_location()
         todo = []
         for k in keys:
             st = s.stage(k)
@@ -1072,7 +988,7 @@ class Api:
         v = built_view(st.stage_id, (sm["lon"], sm["lat"]) if sm else None)
         steps = {r["step"]: r["state"] for r in v.get("status") or []}
         # the placemarks changed since the stage file was written, or the line (saved) since the last build
-        v["route_changed"] = self._route_changed(key, opts) or steps.get("route") == "stale"
+        v["route_changed"] = self._session.route_changed(key, **self._opts(opts)) or steps.get("route") == "stale"
         v["file"] = self._session.stage_file(st.stage_id)
         return v
 
@@ -1156,11 +1072,8 @@ class Api:
         from ..core import borders, registry
         from ..sources.imagery.sentinel2 import Sentinel2
         from . import satellite
-        from .files import FileServer
 
-        if self._files is None:
-            self._files = FileServer()
-        url = self._files.made_url(satellite.from_path, "image/jpeg") + "{z}/{x}/{y}.jpg"
+        url = self._file_server().made_url(satellite.from_path, "image/jpeg") + "{z}/{x}/{y}.jpg"
         layers = registry.map_layers()
         return {
             "satellite": {
@@ -1187,39 +1100,39 @@ class Api:
             "borders": {k: borders.geometry(k) for k in sorted({i.border for i, _ in layers}) if borders.has(k)},
         }
 
-    @_safe
-    def terrain_view(self, key: str) -> dict:
-        """The LiDAR terrain along the route, shaded, as map overlays (served locally)."""
-        from ..builds import terrain_view
+    def _file_server(self):
+        """The local file server for the map's overlays and the 3D view, started when first needed."""
         from .files import FileServer
 
+        if self._files is None:
+            self._files = FileServer()
+        return self._files
+
+    def _tiles(self, key: str, view) -> dict:
+        """A map view made of image tiles (builds' terrain, surface, canopy, point cloud views): each tile's file
+        served locally, by URL."""
         st = self._session.stage(key)
         if not stage_exists(st.stage_id):
             return {"stage_id": st.stage_id, "exists": False}
-        v = terrain_view(st.stage_id)
+        v = view(st.stage_id)
         if v.get("exists"):
-            if self._files is None:
-                self._files = FileServer()
             for t in v["tiles"]:
-                t["url"] = self._files.file_url(t.pop("path"))
+                t["url"] = self._file_server().file_url(t.pop("path"))
         return v
+
+    @_safe
+    def terrain_view(self, key: str) -> dict:
+        """The LiDAR terrain along the route, shaded, as map overlays (served locally)."""
+        from .. import builds
+
+        return self._tiles(key, builds.terrain_view)
 
     @_safe
     def surface_view(self, key: str) -> dict:
         """The road surface found from the point cloud, as map overlays (served locally)."""
-        from ..builds import surface_view
-        from .files import FileServer
+        from .. import builds
 
-        st = self._session.stage(key)
-        if not stage_exists(st.stage_id):
-            return {"stage_id": st.stage_id, "exists": False}
-        v = surface_view(st.stage_id)
-        if v.get("exists"):
-            if self._files is None:
-                self._files = FileServer()
-            for t in v["tiles"]:
-                t["url"] = self._files.file_url(t.pop("path"))
-        return v
+        return self._tiles(key, builds.surface_view)
 
     @_safe
     def road_edges(self, key: str) -> dict:
@@ -1247,42 +1160,21 @@ class Api:
     @_safe
     def canopy_view(self, key: str) -> dict:
         """The canopy height (vegetation) along the route, as map overlays (served locally)."""
-        from ..builds import canopy_view
-        from .files import FileServer
+        from .. import builds
 
-        st = self._session.stage(key)
-        if not stage_exists(st.stage_id):
-            return {"stage_id": st.stage_id, "exists": False}
-        v = canopy_view(st.stage_id)
-        if v.get("exists"):
-            if self._files is None:
-                self._files = FileServer()
-            for t in v["tiles"]:
-                t["url"] = self._files.file_url(t.pop("path"))
-        return v
+        return self._tiles(key, builds.canopy_view)
 
     @_safe
     def pointcloud_view(self, key: str) -> dict:
         """The point cloud's ground intensity along the route, as map overlays (served locally)."""
-        from ..builds import pointcloud_view
-        from .files import FileServer
+        from .. import builds
 
-        st = self._session.stage(key)
-        if not stage_exists(st.stage_id):
-            return {"stage_id": st.stage_id, "exists": False}
-        v = pointcloud_view(st.stage_id)
-        if v.get("exists"):
-            if self._files is None:
-                self._files = FileServer()
-            for t in v["tiles"]:
-                t["url"] = self._files.file_url(t.pop("path"))
-        return v
+        return self._tiles(key, builds.pointcloud_view)
 
     @_safe
     def scene3d(self, key: str, variant: str | None = None) -> dict:
         """The 3D view of the stage's Stage IR: file URLs (served locally) and the lines to draw."""
         from ..builds import ir_scene
-        from .files import FileServer
 
         st = self._session.stage(key)
         if not stage_exists(st.stage_id):
@@ -1290,15 +1182,13 @@ class Api:
         sc = ir_scene(st.stage_id, variant)
         if not sc.get("exists"):
             return sc
-        if self._files is None:
-            self._files = FileServer()
-        base = self._files.url(sc.pop("dir"))
+        base = self._file_server().url(sc.pop("dir"))
         sc["collision"] = base + sc["collision"]
         sc["vista"] = base + sc["vista"] if sc["vista"] else None
         if sc.get("roadside"):
             sc["roadside"]["file"] = base + sc["roadside"]["file"]
         if sc["ground"]:
-            sc["ground"]["url"] = self._files.file_url(sc["ground"].pop("path"))
+            sc["ground"]["url"] = self._file_server().file_url(sc["ground"].pop("path"))
         return sc
 
     @_safe
@@ -1306,13 +1196,11 @@ class Api:
         """The game's co-driver voices extracted so far (acr-map-generator codriver-voice): each with the URL its
         clips are served under and their index {call: {position: [file, ...]}}."""
         from .. import codriver
-        from .files import FileServer
 
-        if self._files is None:
-            self._files = FileServer()
         return {
             "voices": [
-                {"voice": d.name, "url": self._files.url(d), "clips": codriver.clip_index(d)} for d in codriver.voices()
+                {"voice": d.name, "url": self._file_server().url(d), "clips": codriver.clip_index(d)}
+                for d in codriver.voices()
             ]
         }
 

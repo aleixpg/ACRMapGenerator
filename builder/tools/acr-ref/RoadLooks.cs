@@ -65,7 +65,7 @@ internal static class RoadLooks
         }
         // surface code -> physical material, from the Stage IR's surfaces
         var pm = new Dictionary<string, string>();
-        var stage = JsonNode.Parse(File.ReadAllText(Path.Combine(ir.Dir, "stage.json")));
+        JsonNode? stage = ir.Json;
         foreach (var s in stage?["surfaces"] as JsonArray ?? [])
             if (s?["code"]?.GetValue<string>() is { } code && s["acr_physical_material"]?.GetValue<string>() is { } mat) pm[code] = mat;
         // the road's stretches along it (gates[].distance scale): where the look changes

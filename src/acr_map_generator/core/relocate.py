@@ -83,3 +83,53 @@ def transfer(projects: list[Path], dest: Path, mode: str, log=print) -> Transfer
                     out.skipped.append(f"{p.name}: moved, but {p} could not be removed ({e}); remove it by hand")
             paths.moved_project(p, new)
     return out
+
+
+def change_work_dir(folder: str | None, mode: str | None = None, busy: str | None = None) -> dict:
+    """Change the work folder (None: the default); projects are in its Projects/. The projects of the old one (those in
+    its Projects/, and those left in the folder itself from before 0.5.0) go with it, whole: mode "move" or "copy" (a
+    copy's originals are then not listed). Returns {} when it is the folder already. Without a mode, when there are
+    any, nothing changes and {"ask": {folder, projects, bytes, same_drive}} says what would go; `busy` (a build
+    running: what to say) stops a move or copy as {"error": busy}. Else {"moved": names, "notes", "done": [(old,
+    new)], "warning"?}. When a move or copy fails, it raises and nothing changes."""
+    from . import stage as stage_mod
+
+    work = Path(folder).resolve() if folder else paths.default_work_dir()
+    new = work / "Projects"
+    old_dir = stage_mod.PROJECTS_DIR
+    if new.resolve() == old_dir.resolve():
+        return {}
+    inside = [p for p in stage_mod.project_dirs() if p.parent.resolve() == old_dir.resolve()]
+    inside += [p for p in stage_mod.old_projects() if p.name not in {q.name for q in inside}]
+    if inside and mode is None:
+        return {
+            "ask": {
+                "folder": str(work),
+                "projects": [p.name for p in inside],
+                "bytes": sum(size_of(p) for p in inside),
+                "same_drive": same_drive(old_dir.parent, work),
+            }
+        }
+    if inside and busy:
+        return {"error": busy}
+    moved = transfer(inside, new, mode, log=print) if inside else Transfer()
+    s = paths.load_settings()
+    s.pop("projects_dir", None)  # the setting before 0.5.0
+    if work.resolve() != paths.default_work_dir().resolve():
+        s["work_dir"] = str(work)
+    else:
+        s.pop("work_dir", None)
+    paths.save_settings(s)
+    stage_mod.PROJECTS_DIR = paths.projects_dir()  # the default one is made with the first project
+    if "work_dir" in s:
+        stage_mod.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    for p in inside:  # left in the old folder (a name taken in the new one): still listed
+        if p.exists() and mode == "move":
+            paths.remember_project(p)
+    out = {"moved": [p.name for _, p in moved.done], "notes": moved.skipped, "done": moved.done}
+    if paths.onedrive_root(stage_mod.PROJECTS_DIR):
+        out["warning"] = (
+            "This folder is in OneDrive: the builds are many large files, syncing them is slow and can lock files "
+            "mid-build."
+        )
+    return out

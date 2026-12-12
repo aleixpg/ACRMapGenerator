@@ -89,7 +89,7 @@ internal static partial class VisualObjects
         int dr2Tris = 0, dr2Instances = 0;
 
         var kept = objs.Kept.GroupBy(s => s.Instance).ToDictionary(g => g.Key, g => g.ToList());
-        var stage = JsonNode.Parse(File.ReadAllText(Path.Combine(ir.Dir, "stage.json")))!["objects"]!;
+        var stage = ir.Objects;
         var templates = stage["templates"]!.AsObject();
         var gameMeshes = new JsonObject();   // fork extension: the game meshes read (acr_render), for the report
         var facades = new Facades(templates, sec);   // fork extension: buildings drawn with façades (VisualObjects.Facades.cs)

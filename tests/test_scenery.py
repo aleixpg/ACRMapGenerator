@@ -182,6 +182,37 @@ def test_place_keeps_max_distance_and_clearance():
     )  # 80 m: past far_trees_m too
 
 
+def _tree(x, y, h=9.0):
+    return {"x": float(x), "y": float(y), "ground": 0.0, "height": h, "crown_r": 3.0, "kind": "conifer"}
+
+
+def test_distant_trees_have_a_cap_of_their_own(monkeypatch):
+    cl, hw = _road()
+    edge = ex.EdgeDistance(cl, hw)
+    near = [_tree(20 + 6 * i, 13 + (i % 3) * 5) for i in range(20)]  # 10-20 m from the edge
+    far = [_tree(20 + 6 * i, 43 + (i % 4) * 20) for i in range(30)]  # 40-100 m
+    st = _stage(max_distance_m=50, far_trees_m=110)
+    out = ex.place(st, near + far, [], edge, (0, 400), by_ref=True)
+    gap = edge(np.array([[t["x"], t["y"]] for t in out["trees"]]))
+    assert [bool(t.get("distant")) for t in out["trees"]] == list(gap > ex.DISTANT_M)
+    assert not any(t.get("collider") is False for t in out["trees"])  # within every cap
+    assert all(
+        "impostor" not in v.get("acr_render", {})
+        for v in ex.templates({ex.tree_template(next(iter(ex.MESHES)))}).values()
+    )
+    copied = ex.place(st, near + far, [], edge, (0, 400))  # copied into the visuals: one cap for them all
+    assert not any(t.get("distant") for t in copied["trees"])
+    # the caps: the distant trees their own (the nearest kept), the trunk colliders the trees' (the nearest within reach)
+    monkeypatch.setattr(ex, "CAPS_BY_REFERENCE", {**ex.CAPS_BY_REFERENCE, "trees": 5, "distant_trees": 12})
+    few = ex.place(st, near + far, [], edge, (0, 400), by_ref=True)
+    n_far = sum(bool(t.get("distant")) for t in out["trees"])
+    assert sum(bool(t.get("distant")) for t in few["trees"]) == 12
+    assert few["left_out"]["distant over the limit"] == n_far - 12
+    assert sum(not t.get("distant") for t in few["trees"]) == 5 and few["left_out"]["over the limit"] == len(near) - 5
+    solid = [t for t in few["trees"] if not t.get("far") and t.get("collider") is not False]
+    assert len(solid) == 5 and all(not t.get("distant") for t in solid)  # the nearest five: the near ones
+
+
 def test_mixes_leave_out_the_plants_coloured_by_the_ground():
     used = {m for mix in (ex.GRASS_MIX, ex.LOW_MIX) for zones in mix.values() for z in zones.values() for m, _ in z}
     used |= {m for m, *_ in ex.FAR_GRASS.values()}
@@ -220,6 +251,13 @@ def test_clearance_under_30_cm_is_refused():
     with pytest.raises(ValueError):
         SceneryConfig(clearance_m=0.29)
     assert SceneryConfig(clearance_m=0.3).clearance_m == 0.3
+
+
+def test_auto_palette_says_when_it_guesses():
+    assert ex.auto_palette("EE") == ("boreal", True) and ex.auto_palette("fr") == ("temperate", True)
+    assert ex.auto_palette("MX") == (ex.DEFAULT_PALETTE, False)  # no palette for the country: a guess, said so
+    assert ex.auto_palette(None) == (ex.DEFAULT_PALETTE, False)
+    assert ex.DEFAULT_PALETTE in ex.PALETTES and set(ex.COUNTRY_PALETTE.values()) <= set(ex.PALETTES)
 
 
 def test_every_palette_mesh_is_known():
@@ -448,7 +486,8 @@ def test_by_reference_read_from_the_builder_config(tmp_path):
 
 def test_caps_by_reference():
     copied, ref = ex.caps(False), ex.caps(True)
-    assert copied == {"trees": ex.MAX_TREES, "grass": ex.MAX_GRASS, "shrub": ex.MAX_SHRUBS, "stone": ex.MAX_STONES}
+    assert copied == {"trees": ex.MAX_TREES, "distant_trees": 0, "grass": ex.MAX_GRASS, "shrub": ex.MAX_SHRUBS,
+                      "stone": ex.MAX_STONES}  # fmt: skip
     assert all(ref[k] > copied[k] for k in copied)
     cl, hw = _road()
     edge = ex.EdgeDistance(cl, hw)
@@ -532,6 +571,40 @@ def test_gather_counts_the_near_tiles_and_leaves_noise_out():
     sc.gather(pts([], []), near, far, hist)
 
 
+def test_gather_matches_the_points_put_in_one_by_one():
+    """Points of several tiles in any order, some on a tile's edge, noise among them: each cell's highest point, ground
+    sum and counts, and the counts by class, are those of the points taken one at a time."""
+    rng = np.random.default_rng(3)
+    n, t = 4000, sc.TILE
+    x, y = rng.uniform(-t, 2 * t, n), rng.uniform(-t, t, n)
+    x[:40], y[20:60] = 0.0, 0.0
+    few = rng.random(n) < 0.7  # most of them in a few cells, so cells hold many
+    x[few], y[few] = np.floor(x[few] / t) * t + rng.uniform(0, 6, few.sum()), np.floor(y[few] / t) * t + 3.0
+    z = rng.uniform(100, 130, n)
+    cls = rng.choice(np.array([1, 2, 3, 4, 5, 6, 7, 8, 12, 18, 75], np.uint8), n)
+    near_keys, far_keys = [(-1, -1), (0, 0), (1, -1)], [(0, 0), (0, -1)]  # (-1, 0) and (1, 0) in neither
+    near, far = {k: sc._Acc(*k, 2.0) for k in near_keys}, {k: sc._Acc(*k, 4.0) for k in far_keys}
+    hist: dict[int, int] = {}
+    sc.gather(SimpleNamespace(x=x, y=y, z=z, classification=cls), near, far, hist)
+
+    tile = list(zip(np.floor(x / t).astype(int).tolist(), np.floor(y / t).astype(int).tolist()))
+    in_near = [int(c) for k, c in zip(tile, cls) if k in near]
+    assert hist == {c: in_near.count(c) for c in set(in_near)}
+    for accs, res in ((near, 2.0), (far, 4.0)):
+        for key, acc in accs.items():
+            top, gsum, cnt = np.full(acc.top.shape, -np.inf), np.zeros(acc.top.shape), np.zeros(acc.cnt.shape, int)
+            for i in range(n):
+                c, r = int((x[i] - acc.x0) // res), int((acc.y1 - y[i]) // res)
+                if tile[i] != key or cls[i] in (7, 18) or r >= acc.n:  # a point on the south edge is in no row
+                    continue
+                top[r, c] = max(top[r, c], np.float32(z[i]))
+                gsum[r, c] += np.float32(z[i]) * (cls[i] in (2, 8))
+                kinds = (cls[i] not in (12, 75), cls[i] in (2, 8), cls[i] == 3, cls[i] in (4, 5), cls[i] == 6)
+                cnt[:, r, c] += np.array(kinds, int)
+            assert np.array_equal(acc.top, top) and np.array_equal(acc.cnt, cnt) and cnt.any()
+            assert np.array_equal(acc.gsum, gsum.astype(np.float32))
+
+
 def test_the_far_trees_reach_makes_the_scenery_step_read_again(monkeypatch):
     from acr_map_generator import pipeline
     from acr_map_generator.core import road_edges
@@ -586,3 +659,25 @@ def test_the_objects_block_holds_every_kind_with_its_template_and_preview(monkey
     assert {"tree", "decor"} <= kinds  # trees with their collider; grass, bushes, stones (and far trees) without
     assert any(t.startswith(("acrmg_building", "acrmg_house", "acrmg_facade")) for t in used)
     assert any(t.get("far") for t in placed["trees"]) == by_ref  # the tree 80 m out only when placed by reference
+
+
+def test_the_point_cloud_and_the_scenery_take_the_same_ground():
+    from acr_map_generator.core import laz
+    from acr_map_generator.process import pointcloud
+
+    assert sc.GROUND_CLASSES is pointcloud.GROUND_CLASSES is laz.GROUND_CLASSES == (2, 8)  # 8: the ICGC's key points
+
+
+def test_the_point_cloud_is_read_only_when_something_can_be_found_in_it():
+    no = {"ok": False}
+    assert not sc.needs_points(no, SceneryConfig(enabled=True, ground_cover=False))  # thin or unclassed, no cover
+    assert sc.needs_points(no, SceneryConfig(enabled=True, ground_cover=True))  # the cover is in the ground points
+    assert sc.needs_points({"ok": True}, SceneryConfig(enabled=True, ground_cover=False))
+
+
+def test_far_trees_and_ground_cover_never_share_a_decor_template():
+    # both are drawn as acrmg_decor_<mesh>: a tree mesh named as a cover mesh would make one template of the two, with
+    # one of their packages and offsets (decor_templates keeps the last)
+    trees = {ex.decor_template(n) for n in ex.TREE_MESHES}
+    cover = {ex.decor_template(n) for n in ex.GROUND_COVER}
+    assert not trees & cover

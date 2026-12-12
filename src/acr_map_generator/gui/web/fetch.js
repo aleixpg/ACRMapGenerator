@@ -300,6 +300,7 @@ function showLocation() {
   $("author-name").value = a.name || "";
   $("author-email").value = a.email || "";
   $("author-url").value = a.url || "";
+  renderWeather(); // weather.js
   $("loc-meta").textContent = `id ${f.location.id}` + (f.location.country ? ` · country ${f.location.country} (from the position)` : " · country: set in the stage files");
   $("location-edit").hidden = false;
 }

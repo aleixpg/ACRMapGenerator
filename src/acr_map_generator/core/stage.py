@@ -119,6 +119,7 @@ class LocationInfo(_Strict):
     name: str  # menu name, e.g. "Lozère"
     country: str = Field(pattern=r"^[A-Z]{2}$")  # ISO 3166-1 alpha-2
     surface: Category | None = None  # menu category; default: the longer of Gravel / Tarmac along the route
+    weather: str = "auto"  # the game region whose weather the stages draw from (weather.py); auto: by the climate
 
 
 class StageInfo(_Strict):
@@ -962,6 +963,16 @@ ADVANCED = {
     "road_lines": ("edges", "centre", "centre_min_width_m", "solid_radius_m"),
 }
 ADVANCED_DEFAULTS = {t: {k: ADVANCED_MODELS[t].model_fields[k].default for k in keys} for t, keys in ADVANCED.items()}
+# the Terrain step's sliders among them: (min, max, step), within the model's bounds and around its default
+ADVANCED_RANGES = {
+    "roadside": {
+        "guardrail_bend_radius_m": (0, 200, 10),
+        "guardrail_bend_drop_m": (0.5, 5, 0.5),
+        "rockface_min_slope_deg": (50, 90, 5),
+        "edge_strip_m": (0, 0.5, 0.05),
+    },
+    "road_lines": {"centre_min_width_m": (3, 8, 0.5), "solid_radius_m": (50, 400, 10)},
+}
 LOOK_DEFAULTS = {
     "road_look": {},
     **{k: False for k in ROADSIDE_TOGGLES},

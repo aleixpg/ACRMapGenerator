@@ -912,3 +912,14 @@ def test_the_mesh_and_the_fences_stand_on_the_held_ground(bank_dtm):
     assert len(pos) > 40
     want = Z0 + DITCH_RISE + (lp.offset - 1.5) * GRADE_SLOPE - lp.sink
     assert np.allclose(pos[:, 1], want, atol=0.02)
+
+
+def test_pieces_of_runs_starting_in_the_same_metre_get_their_own_ids():
+    cl, hw, cf = road()
+    plan = rs.plan_roadside(Terrain(), cl, hw, cf, RoadsideConfig(enabled=True))
+    g = next(r for r in plan.runs if r["kind"] == "guardrail")
+    plan.runs.append({**g, "from_m": g["from_m"] + 0.4})  # overlapping, and in the same metre: alike names
+    obj, _, _ = rs.build_objects(plan, Terrain(), cl, hw, cf, (OX, OY), 0.0, 400.0)
+    ids = [i["id"] for i in obj["instances"]]
+    assert len(ids) == len(set(ids))
+    assert any(i.endswith("-2") for i in ids)  # the repeats renamed, the first ones kept

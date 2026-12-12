@@ -7,30 +7,54 @@ touches and draws the rest with the host's terrain material.
 Mesh: one global grid whose spacing grows with distance from the route (ZONES), Delaunay-triangulated in one
 piece, plus a vertical skirt SKIRT m deep hanging from the outer edge so its underside never shows sky.
 Heights: the base DTM where it exists, the coarse terrain_vista layer beyond.
+
+Under the drawn corridor the grid is the coarsest: the builder drops those triangles, so they are never seen but
+would count against MAX_TRIANGLES. A route long enough to exceed it all the same takes the next LADDER step.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
-from scipy.spatial import Delaunay, cKDTree
+from scipy.spatial import cKDTree
 
 from ..core import manifest
-from ..core.raster import LayeredRaster, Raster
-from .terrain_mesh import Frame
+from ..core.raster import LayeredRaster, open_raster
+from .terrain_mesh import Frame, triangulate
 
 ZONES = ((750.0, 16), (3000.0, 32), (float("inf"), 64))  # (max distance from route, grid spacing m)
+# Tried in order while the mesh exceeds MAX_TRIANGLES: the fine band narrows first (the far terrain is seen less),
+# then the grid coarsens. Every spacing is a multiple of the base grid's (ZONES[0]); the outer edge keeps ZONES[-1]'s.
+LADDER = (
+    ZONES,
+    ((500.0, 16), (3000.0, 32), (float("inf"), 64)),
+    ((350.0, 16), (3000.0, 32), (float("inf"), 64)),
+    ((3000.0, 32), (float("inf"), 64)),
+    ((750.0, 32), (float("inf"), 64)),
+    ((750.0, 32), (3000.0, 64), (float("inf"), 128)),
+)
 SKIRT = 300.0  # m
 MAX_TRIANGLES = 600_000
 
 
-def build_vista(area, frame: Frame, route_xy: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """route_xy: full centreline in the stage frame. Returns (positions (n, 3) stage frame, triangles (m, 3))."""
+def build_vista(
+    area,
+    frame: Frame,
+    route_xy: np.ndarray,
+    cover_xy: np.ndarray | None = None,
+    cover_m: float = 0.0,
+    max_triangles: int = MAX_TRIANGLES,
+) -> tuple[np.ndarray, np.ndarray]:
+    """route_xy: full centreline in the stage frame. cover_xy, cover_m: the drawn corridor, as the points it is
+    measured from (the exported part's) and its radius. Returns (positions (n, 3) stage frame, triangles (m, 3))."""
     vista_path = manifest.layer_path(area, "terrain_vista")
     base_path = manifest.layer_path(area, "terrain")
     if vista_path is None:
         raise FileNotFoundError(f"no terrain_vista layer; run: build {area.name}")
-    far = Raster(vista_path)
-    dem = LayeredRaster(far, [Raster(base_path)]) if base_path else far
+    far = open_raster(vista_path)
+    # the base DTM is shared with the corridor mesh's (load_terrain): read once
+    dem = LayeredRaster(far, [open_raster(base_path)]) if base_path else far
 
     g = ZONES[-1][1]
     h, w = far.z.shape
@@ -47,31 +71,87 @@ def build_vista(area, frame: Frame, route_xy: np.ndarray) -> tuple[np.ndarray, n
     s = np.r_[0, np.cumsum(seg)]
     t = np.arange(0, s[-1], 10.0)
     tree = cKDTree(np.column_stack([np.interp(t, s, route_xy[:, 0]), np.interp(t, s, route_xy[:, 1])]))
-    d, _ = tree.query(np.column_stack([gx, gy]))
-    sp = np.full(d.shape, ZONES[-1][1], dtype=np.int64)
-    for dmax, spc in reversed(ZONES[:-1]):
-        sp[d < dmax] = spc
+    grid = np.column_stack([gx, gy])
+    d, _ = tree.query(grid, workers=-1)
+    if cover_xy is None or cover_m <= 0:
+        d_cov = np.full(d.shape, np.inf)
+    else:  # measured as the corridor is: from the same points, inf beyond its radius
+        d_cov, _ = cKDTree(cover_xy).query(grid, distance_upper_bound=cover_m, workers=-1)
     edge = (gx == x_lo) | (gx == x_hi) | (gy == y_lo) | (gy == y_hi)
-    keep = ((np.round(gx) % sp == 0) & (np.round(gy) % sp == 0)) | (
-        edge & (np.round(gx) % g == 0) & (np.round(gy) % g == 0)
-    )
-    px, py = gx[keep], gy[keep]
-    e, n = frame.to_proj(px, py)
-    pz = dem.sample(e, n)
-    ok = ~np.isnan(pz)
-    pts = np.column_stack([px[ok], py[ok], pz[ok]])
 
-    tri = Delaunay(pts[:, :2], qhull_options="QJ Qbb").simplices
-    # counter-clockwise from above in (E, N) = (X, -Y)
-    a, b, c = pts[tri[:, 0], :2], pts[tri[:, 1], :2], pts[tri[:, 2], :2]
-    cross = (b[:, 0] - a[:, 0]) * (-(c[:, 1] - a[:, 1])) - (-(b[:, 1] - a[:, 1])) * (c[:, 0] - a[:, 0])
-    tri[cross < 0] = tri[cross < 0][:, [0, 2, 1]]
-    tri = tri[np.abs(cross) > 1e-9]
+    def z_at(px: np.ndarray, py: np.ndarray) -> np.ndarray:
+        return dem.sample(*frame.to_proj(px, py))
+
+    pts, tri, step = fit_mesh(gx, gy, d, d_cov, edge, cover_m, z_at, max_triangles)
+    if step:
+        print(
+            f"  vista: grid {_describe(LADDER[step])} (the usual {_describe(ZONES)} exceeds {max_triangles:,} triangles)"
+        )
+    return pts, tri
+
+
+def fit_mesh(
+    gx: np.ndarray,
+    gy: np.ndarray,
+    d: np.ndarray,
+    d_cov: np.ndarray,
+    edge: np.ndarray,
+    cover_m: float,
+    z_at: Callable[[np.ndarray, np.ndarray], np.ndarray],
+    max_triangles: int,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """The first LADDER step whose mesh has at most max_triangles: (points, triangles, step index).
+
+    gx, gy: the base grid (stage frame, ZONES[0] spacing); d, d_cov: their distance to the route and to the drawn
+    corridor's points; edge: the grid's outer edge. z_at(x, y): heights, NaN where there is none."""
+    ix, iy = np.round(gx).astype(np.int64), np.round(gy).astype(np.int64)
+    g = ZONES[-1][1]
+    outer = edge & (ix % g == 0) & (iy % g == 0)
+    z = np.full(gx.shape, np.nan)
+    sampled = np.zeros(gx.shape, dtype=bool)
+    best = None
+    for step, zones in enumerate(LADDER):
+        keep = grid_points(ix, iy, d, d_cov, zones, cover_m) | outer
+        new = keep & ~sampled
+        z[new] = z_at(gx[new], gy[new])
+        sampled |= new
+        keep &= ~np.isnan(z)
+        # Delaunay gives 2n - h - 2 triangles for n points, h of them on the hull, and the skirt 2h more: a lower
+        # bound of 2n - 2 skips a step without triangulating it
+        n = int(keep.sum())
+        if 2 * n - 2 > max_triangles and step < len(LADDER) - 1:
+            continue
+        pts = np.column_stack([gx[keep], gy[keep], z[keep]])
+        pts, tri = mesh(pts)
+        best = (pts, tri, step)
+        if len(tri) <= max_triangles:
+            return best
+    raise RuntimeError(f"vista has {len(best[1]):,} triangles (max {max_triangles:,}) even on the coarsest LADDER step")
+
+
+def grid_points(ix: np.ndarray, iy: np.ndarray, d: np.ndarray, d_cov: np.ndarray, zones, cover_m: float) -> np.ndarray:
+    """Which base-grid points (integer stage-frame metres) a zone set keeps, the outer edge left aside.
+
+    Within cover_m of the drawn corridor's points, less the zone set's coarsest spacing, every triangle touching a
+    point lies under the corridor (a triangle spans at most about that spacing), so the builder drops it: coarsest
+    there."""
+    far = zones[-1][1]
+    sp = np.full(d.shape, far, dtype=np.int64)
+    for dmax, spc in reversed(zones[:-1]):
+        sp[d < dmax] = spc
+    sp[d_cov < cover_m - far] = far
+    return (ix % sp == 0) & (iy % sp == 0)
+
+
+def mesh(pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Delaunay in plan, counter-clockwise from above, plus the outward skirt SKIRT m deep on the outer edge."""
+    tri = triangulate(pts[:, :2])  # counter-clockwise from above, no joggle (terrain_mesh)
 
     # Skirt: hang every outer boundary edge down by SKIRT m, facing outward
-    ed = np.sort(np.vstack([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1)
-    uniq, cnt = np.unique(ed, axis=0, return_counts=True)
-    boundary = uniq[cnt == 1]
+    ed = np.sort(np.vstack([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1).astype(np.int64)
+    key, cnt = np.unique(ed[:, 0] * len(pts) + ed[:, 1], return_counts=True)  # one integer per edge: a fast unique
+    key = key[cnt == 1]
+    boundary = np.column_stack([key // len(pts), key % len(pts)])
     low = np.arange(len(pts), len(pts) + len(boundary) * 2).reshape(-1, 2)
     low_pts = (
         np.vstack([pts[boundary[:, 0]], pts[boundary[:, 1]]]).reshape(2, -1, 3).transpose(1, 0, 2).reshape(-1, 3).copy()
@@ -91,7 +171,8 @@ def build_vista(area, frame: Frame, route_xy: np.ndarray) -> tuple[np.ndarray, n
     mid = q[sk].mean(axis=1)
     out = (mid[:, 0] - centre[0]) * nrm[:, 0] + (mid[:, 1] + centre[1]) * nrm[:, 1]
     sk[out < 0] = sk[out < 0][:, [0, 2, 1]]
-    tri = np.vstack([tri, sk])
-    if len(tri) > MAX_TRIANGLES:
-        raise RuntimeError(f"vista has {len(tri):,} triangles (max {MAX_TRIANGLES:,}); coarsen ZONES")
-    return pts, tri
+    return pts, np.vstack([tri, sk])
+
+
+def _describe(zones) -> str:
+    return ", ".join(f"{spc} m" + ("" if dmax == float("inf") else f" to {dmax:.0f} m") for dmax, spc in zones)

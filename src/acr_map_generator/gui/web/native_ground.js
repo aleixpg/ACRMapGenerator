@@ -1,11 +1,12 @@
 // Terrain: Ground look ([native_ground] in the stage file; native_terrain_texturing.py). The ground drawn in the game's
 // own tiling textures instead of the aerial imagery: grass by default, dirt on banks, rock on the steepest faces, gravel
 // on the verge, each a choice of the game's textures; their size, the slopes, how big the patches mixing a class's
-// textures are and the seed that places them. Each change goes into the stage file at once; Install (7) uses it (the
+// textures are and the seed that places them, with a preview of what the slopes and the patches do (the bar, and the
+// drawing behind ⓘ). Each change goes into the stage's Terrain draft (the stage file on Save); Install (7) uses it (the
 // stage needs no new build). terrain.render calls nativeGround.render. Uses the globals of app.js and the files loaded after it (api, el, $, state, ...).
 "use strict";
 
-const nativeGround = { label: null, data: null };
+const nativeGround = { label: null, data: null, explain: false };
 
 // class -> [name, what it covers]
 const NG_CLASSES = {
@@ -51,13 +52,98 @@ nativeGround.set = async function (change) {
   nativeGround.draw();
 };
 
-// a range with its value shown beside it
-function ngRange(key, label, title, min, max, step, value, unit) {
+// a range with its value shown beside it; live(v) while it is dragged (the preview follows it)
+function ngRange(key, label, title, min, max, step, value, unit, live) {
   const out = el("output", { textContent: `${value}${unit}` });
   const i = el("input", { type: "range", min, max, step, value, title });
-  i.oninput = () => (out.textContent = `${i.value}${unit}`);
+  i.oninput = () => {
+    out.textContent = `${i.value}${unit}`;
+    if (live) live(Number(i.value));
+  };
   i.onchange = () => nativeGround.set({ [key]: Number(i.value) });
   return el("div", { className: "row tight", title }, el("span", { className: "adv-label", textContent: label }), i, out);
+}
+
+// --- the preview: what the slopes and the patches do, drawn with the values now (not the game's textures) ---
+
+const NG_COLOURS = { grass: "#4e7a2e", dirt: "#7a5a3a", rock: "#8a857c" };
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs) {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+}
+const ngClassOf = (deg, v) => (deg >= v.rock ? "rock" : deg >= v.dirt ? "dirt" : "grass");
+
+// 0-90° as a bar: grass, then banks from dirt_slope_deg, then steep faces from rock_slope_deg
+function ngStrip(v) {
+  const s = svgEl("svg", { class: "ng-strip", viewBox: "0 0 90 6", preserveAspectRatio: "none" });
+  const cuts = [[0, v.dirt, "grass"], [v.dirt, v.rock, "dirt"], [v.rock, 90, "rock"]];
+  for (const [a, b, k] of cuts) if (b > a) s.append(svgEl("rect", { x: a, y: 0, width: b - a, height: 6, fill: NG_COLOURS[k] }));
+  return s;
+}
+
+// a cut through a hillside beside the road, each piece coloured by its slope; drawn at its true angles (pieces of one
+// length along the ground, the same scale across and up)
+const NG_PROFILE = [0, 6, 18, 30, 42, 55, 70, 40, 8, 3]; // degrees, one piece each (the first: the road)
+function ngSection(v) {
+  const piece = 30, pad = 14;
+  const pts = [[0, 0]];
+  for (const deg of NG_PROFILE) {
+    const [x, y] = pts[pts.length - 1], a = (deg * Math.PI) / 180;
+    pts.push([x + piece * Math.cos(a), y + piece * Math.sin(a)]);
+  }
+  const w = pts[pts.length - 1][0], h = pts[pts.length - 1][1] + pad + 12;
+  const Y = (y) => h - 12 - y; // 12: the ground under the road, deep enough for its name
+  const s = svgEl("svg", { class: "ng-section", viewBox: `0 0 ${w.toFixed(1)} ${h.toFixed(1)}` });
+  NG_PROFILE.forEach((deg, i) => {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+    const fill = i === 0 ? "#4b4f55" : NG_COLOURS[ngClassOf(deg, v)];
+    s.append(svgEl("polygon", { points: `${x0},${Y(y0)} ${x1},${Y(y1)} ${x1},${h} ${x0},${h}`, fill }));
+    if (i > 0 && deg >= 15) {
+      const t = svgEl("text", { x: (x0 + x1) / 2 - 4, y: (Y(y0) + Y(y1)) / 2 - 3, "text-anchor": "end", class: "ng-deg" });
+      t.textContent = `${deg}°`;
+      s.append(t);
+    }
+  });
+  const road = svgEl("text", { x: piece / 2, y: h - 3, "text-anchor": "middle", class: "ng-road" });
+  road.textContent = "road";
+  s.append(road);
+  return s;
+}
+
+// The builder's patches (NativeGround.Variant in builder/tools/acr-ref): value noise on a patch_m grid, smoothed, from an
+// integer hash salted by the seed and the class's name. Kept the same so that the preview shows the game's pattern for
+// this seed; tests/test_native_ground_preview.py checks the hash against the C#.
+function ngHash(x, y, salt) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(salt, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h & 0xffffff) / 0x1000000;
+}
+function ngSalt(seed, name) {
+  let s = 17;
+  for (const ch of name) s = (Math.imul(s, 31) + ch.charCodeAt(0)) | 0;
+  return (Math.imul(seed, 7919) + s) | 0;
+}
+// 0..n-1: which of a class's n textures lies at (x, y) metres
+function ngVariant(x, y, patch, salt, n) {
+  const ease = (t) => t * t * (3 - 2 * t), lerp = (a, b, t) => a + (b - a) * t;
+  const gx = x / patch, gy = y / patch, ix = Math.floor(gx), iy = Math.floor(gy), fx = ease(gx - ix), fy = ease(gy - iy);
+  const v = lerp(lerp(ngHash(ix, iy, salt), ngHash(ix + 1, iy, salt), fx), lerp(ngHash(ix, iy + 1, salt), ngHash(ix + 1, iy + 1, salt), fx), fy);
+  return Math.min(Math.max(Math.floor(v * n), 0), n - 1);
+}
+
+// two grasses mixed in patches about patch_m across, placed by the seed as the builder places them (200 m of ground)
+function ngPatches(canvas, patch, seed) {
+  const g = canvas.getContext("2d"), img = g.createImageData(canvas.width, canvas.height), m = 200 / canvas.width;
+  const salt = ngSalt(seed, "grass");
+  for (let py = 0; py < canvas.height; py++)
+    for (let px = 0; px < canvas.width; px++) {
+      const [r, gg, bb] = ngVariant(px * m, py * m, patch, salt, 2) ? [96, 116, 48] : [58, 92, 40];
+      img.data.set([r, gg, bb, 255], (py * canvas.width + px) * 4);
+    }
+  g.putImageData(img, 0, 0);
 }
 
 nativeGround.draw = function () {
@@ -97,9 +183,43 @@ nativeGround.draw = function () {
     rows.push(el("label", { className: "field" }, "Texture size", size));
     // rock must be steeper than dirt (the stage file refuses it otherwise): each stops a degree short of the other
     const [dLo, dHi] = d.ranges.dirt_slope_deg, [rLo, rHi] = d.ranges.rock_slope_deg;
-    rows.push(ngRange("dirt_slope_deg", "Dirt from", "Ground at least this steep (degrees from level) is drawn as dirt", dLo, Math.min(dHi, c.rock_slope_deg - 1), 1, c.dirt_slope_deg, "°"));
-    rows.push(ngRange("rock_slope_deg", "Rock from", "Ground at least this steep is drawn as rock (steeper than Dirt from)", Math.max(rLo, c.dirt_slope_deg + 1), rHi, 1, c.rock_slope_deg, "°"));
-    rows.push(ngRange("patch_m", "Patch size", "A class's textures (e.g. two grasses) are mixed in patches about this wide", ...d.ranges.patch_m, 5, c.patch_m, " m"));
+    // the preview follows the sliders while they are dragged: the bar always, the drawing when it is open
+    const v = { dirt: c.dirt_slope_deg, rock: c.rock_slope_deg, patch: c.patch_m };
+    const strip = el("div", { className: "ng-strip-box" });
+    const section = el("div", { className: "ng-section-box" });
+    const canvas = el("canvas", { className: "ng-patches", width: 270, height: 54 });
+    const redraw = () => {
+      strip.replaceChildren(ngStrip(v));
+      if (nativeGround.explain) {
+        section.replaceChildren(ngSection(v));
+        ngPatches(canvas, v.patch, c.seed);
+      }
+    };
+    rows.push(ngRange("dirt_slope_deg", "Dirt from", "Ground at least this steep (degrees from level) is drawn as dirt", dLo, Math.min(dHi, c.rock_slope_deg - 1), 1, c.dirt_slope_deg, "°", (x) => ((v.dirt = x), redraw())));
+    rows.push(ngRange("rock_slope_deg", "Rock from", "Ground at least this steep is drawn as rock (steeper than Dirt from)", Math.max(rLo, c.dirt_slope_deg + 1), rHi, 1, c.rock_slope_deg, "°", (x) => ((v.rock = x), redraw())));
+    const info = el("button", { type: "button", className: "ng-info", textContent: "ⓘ", title: "What the slopes and the patch size do" });
+    info.onclick = () => {
+      nativeGround.explain = !nativeGround.explain;
+      nativeGround.draw();
+    };
+    rows.push(
+      el("div", { className: "row tight ng-strip-row", title: "The slope (0-90°) each texture covers: Grass, Banks from Dirt from, Steep faces from Rock from" },
+        el("span", { className: "adv-label" }), strip, info)
+    );
+    if (nativeGround.explain)
+      rows.push(
+        el("div", { className: "ng-explain" },
+          el("p", { className: "muted small", textContent: "A cut through a hillside beside the road: each piece of ground is drawn with the texture of its slope." }),
+          section,
+          el("div", { className: "ng-key small" },
+            ...["grass", "dirt", "rock"].map((k) =>
+              el("span", {}, el("i", { style: `background:${NG_COLOURS[k]}` }), NG_CLASSES[k][0]))),
+          el("p", { className: "muted small", textContent: "Patch size: a class's textures (e.g. two grasses) are mixed in patches about this wide; the seed moves them. 200 m of ground:" }),
+          canvas
+        )
+      );
+    rows.push(ngRange("patch_m", "Patch size", "A class's textures (e.g. two grasses) are mixed in patches about this wide", ...d.ranges.patch_m, 5, c.patch_m, " m", (x) => ((v.patch = x), redraw())));
+    redraw();
     const seed = el("input", { type: "number", min: 0, max: 999999, step: 1, value: c.seed, title: "Which texture goes where: another number, other patches" });
     seed.onchange = () => seed.checkValidity() && nativeGround.set({ seed: Number(seed.value) });
     const shuffle = el("button", { type: "button", textContent: "Shuffle", title: "Another seed: the patches elsewhere" });

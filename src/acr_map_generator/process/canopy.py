@@ -12,7 +12,7 @@ import numpy as np
 from ..core import manifest, registry
 from ..core.files import read_line
 from ..core.stage import Stage
-from .corridor import kept_tiles, route_tiles
+from .corridor import kept_tiles, route_tiles, tile_fits
 
 RES = 1.0  # m (the model is 0.5 m; 1 m is enough to tell trees over the road)
 TILE = 256.0  # m
@@ -62,7 +62,7 @@ def fetch_canopy(stage: Stage) -> Path:
     print(f"  canopy: {len(keys)} tiles of {TILE:.0f} m at {RES} m")
     for n, (ix, iy) in enumerate(keys, 1):
         f = out_dir / f"tile_{ix}_{iy}.tif"
-        if not f.exists():
+        if not tile_fits(f, RES, TILE + 2 * OVERLAP):
             bbox = (ix * TILE - OVERLAP, iy * TILE - OVERLAP, (ix + 1) * TILE + OVERLAP, (iy + 1) * TILE + OVERLAP)
             provider.fetch_bbox(bbox, RES, f, area.crs)
         tiles.append({"file": f.name, "ix": ix, "iy": iy})

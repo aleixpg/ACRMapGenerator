@@ -380,3 +380,27 @@ def test_the_roads_look_builds_the_exports_again():
     before = pipeline._stage_params(st)
     st.config.route.look = next(iter(ROAD_LOOKS))
     assert pipeline._stage_params(st) != before  # stage_ir and package are made again
+
+
+def test_the_terrain_sliders_stay_within_what_the_stage_file_takes():
+    """Each slider of the Terrain step's advanced settings (core.stage.ADVANCED_RANGES, given to the page) is one of
+    its settings, lies within the model's bounds, and reaches its default."""
+    import annotated_types as at
+
+    from acr_map_generator.core.stage import ADVANCED, ADVANCED_MODELS, ADVANCED_RANGES
+
+    for table, sliders in ADVANCED_RANGES.items():
+        for key, (lo, hi, step) in sliders.items():
+            assert key in ADVANCED[table], (table, key)
+            field = ADVANCED_MODELS[table].model_fields[key]
+            assert lo < hi and step > 0, (table, key)
+            assert lo <= field.default <= hi, (table, key, field.default)
+            for m in field.metadata:
+                if isinstance(m, at.Ge):
+                    assert lo >= m.ge, (table, key)
+                elif isinstance(m, at.Gt):
+                    assert lo > m.gt, (table, key)
+                elif isinstance(m, at.Le):
+                    assert hi <= m.le, (table, key)
+                elif isinstance(m, at.Lt):
+                    assert hi < m.lt, (table, key)

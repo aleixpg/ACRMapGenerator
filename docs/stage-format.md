@@ -18,7 +18,7 @@ modelled on rally-maps.com stage pages (see [From the deprecated format](#from-t
 
 | Stage file | ACR |
 |---|---|
-| `[location]` (in the project file) | `DT_TracksLocations` row: menu location, country, surface category |
+| `[location]` (in the project file) | `DT_TracksLocations` row: menu location, country, surface category; the weather's region |
 | `[stage]` | `DT_Tracks` / `DT_TracksVariants` row: the stage's menu name |
 | `[timing] start` | `RaceSector0`: start line; the car waits and the start trigger stands just before it |
 | `[timing] splits` | `RaceSector1`, `RaceSector2`: ACR always has three sectors, so two splits |
@@ -66,6 +66,8 @@ app_version = "0.4.0"              # the app that saved the project last
 id = "la_fauge"
 name = "La Fauge"
 country = "FR"                     # import: from the position
+weather = "Alsace"                 # optional, the app's Location panel: the game region whose weather the
+                                   # stages draw from (Wales, Greece, Alsace, MonteCarlo, Sweden, Livigno); none: auto
 
 [author]                           # import, and the app's Save: the route file's author (KML atom:author)
 name = "Yi donghoon"
@@ -272,8 +274,9 @@ A `start` is used where it is; the build warns when the road there is not straig
 (≥ 4.5 m) for 30 m on both sides (in a first test ACR's start procedure did not trigger on a bend; a start
 narrower than 4.5 m did not start either: the app shows it as an error and Install asks first, #90). Without a
 `start`, the build moves it forward to the first such spot, which changes the timed length.
-With a `start`, the whole road from the line start is kept. Without one, 80 m of run-up are kept. With a `stop`, the
-whole road to the line end is kept; without one, 150 m after the finish.
+With a `start`, the whole road from the line start is kept. Without one, 80 m of run-up are kept. After the `stop`,
+at most 150 m of road are kept (the line may run on past it: the rest is not built); without a `stop`, 150 m after
+the finish.
 
 ### The road's edges: measured, or drawn in the route file (optional, written by the app)
 
@@ -466,27 +469,49 @@ houses and ground cover add to the installed stage (the builder copies each one'
 [scenery]
 enabled = true
 # trees = true, buildings = true   # turn one off
-# max_distance_m = 60      # drawn only what reaches within this of the road's edge (5-250; the app: 15, 30, 60, 100,
-                           # 150, 250): fewer objects, a lighter stage
-# far_trees_m = 100        # past max_distance_m, trees out to this (0-240; 0: none): the horizon, found on a 1 m grid,
+# max_distance_m = 60      # near trees (solid) and buildings within this of the road's edge (5-250; the app's "Near
+                           # trees and buildings out to": 15, 30, 60, 100, 150, 250): fewer objects, a lighter stage
+# far_trees_m = 100        # past max_distance_m, far trees out to this (0-240; 0: none; the app: "Far trees out to",
+                           # 100-240): the horizon, found on a 1 m grid,
                            # the game's trees without a collider, placed by reference only
 # clearance_m = 0.3        # nothing comes closer to the road's edge (at least 0.30)
 # palette = "auto"         # the game's trees, grasses and houses they are drawn with: mediterranean, temperate,
-                           # boreal; auto: by country
+                           # boreal; auto: by country (mediterranean where the country has none yet, the app says so)
 # ground_cover = true      # grass, shrubs, stones and rock ground found in the points
 # cover_band_m = 12        # grass within this of the road's edge (2-50; the app: 6, 12, 25, 50)
 # grass_density = "normal" # sparse (about 1 clump per 5 m² of grass), normal (1 per 2.2 m²), dense (1 per m²);
                            # low plants among them on 0.1, 0.25, 0.4 of the grass
 ```
 
+**How far the trees go, and how many.** Two settings say where trees go; caps in the code say how many at most.
+
+| From the road's edge | Trees | Trunk the car hits | Kept clear of the road | Buildings |
+|---|---|---|---|---|
+| up to `max_distance_m` (60 m) | near trees | yes, the nearest 30,000 | yes (`clearance_m`) | yes |
+| `max_distance_m` to `far_trees_m` (60-100 m) | far trees | no (decor) | as found | no |
+| past `far_trees_m` | none (left out: "too far") | | | |
+
+Far trees only when the builder places the game's meshes by reference (its default); copied into the visuals, there
+are none and the trees stop at `max_distance_m`. Then, if more trees were found than the stage can take, the nearest
+the road are kept:
+
+- **Placed by reference:** 30,000 trees within 30 m of the road's edge and 100,000 past it (`export/scenery.py`
+  `DISTANT_M`, `CAPS_BY_REFERENCE`). The 30 m is not a setting: it is about where the game starts drawing a tree as
+  its impostor (7-8 triangles instead of 3,000-7,000), so the trees past it cost the game far less. The trunks the car
+  can hit stay the nearest 30,000 within `max_distance_m`; a near tree past that cap is drawn without one.
+- **Copied into the visuals:** 800 in all (each adds 0.1-1.4 MB).
+
+A short stage has fewer trees than the caps, and they change nothing. On a long one (Perafort SS7, 117,842 trees) the
+near trees alone used to fill the one cap of 30,000, and the far trees were left out whatever `far_trees_m` said.
+
 - **Trees**: one per crown (a local maximum of the height above the ground at least 3 m high), with its height,
   crown and kind (pine, olive, orchard, broadleaf, garden: the land cover's where a land cover provider covers the
   stage, ICGC's Cobertes del Sòl in Catalonia; else by its shape). Drawn with the game's own tree meshes of the
   palette (mediterranean: Aleppo pine, olive, fig, cypress, smoke tree, boxthorn; temperate: the French, Welsh and
   Italian stages' broadleaves and conifers; boreal: the Swedish stages' spruces, pines and birches), the one of its
-  kind nearest in height, scaled to it, turned at random; a trunk collider. At most 800 per stage, the nearest the
-  road (each adds 0.1-1.4 MB to the visuals export), or 10,000 when the builder places the game's meshes by
-  reference (its default, `[objects] game_mesh_by_reference`: about 200 bytes each).
+  kind nearest in height, scaled to it, turned at random; a trunk collider within `max_distance_m`. How many: the
+  caps above (placed by reference, `[objects] game_mesh_by_reference`, the builder's default: about 200 bytes each;
+  the game draws each tree with its own LODs, as its impostor from about 33-57 m).
 - **Buildings**: footprints of points of the building class (or flat-topped surfaces with few vegetation points)
   at least 2.5 m high and 20 m², as oriented boxes as high as found (an L-shaped one is split). Each is drawn as
   the game's own house of the palette's style (the houses of Monte Carlo, Greece, France, Wales, Livigno, Sweden:

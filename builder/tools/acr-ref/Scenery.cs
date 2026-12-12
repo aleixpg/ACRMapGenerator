@@ -353,68 +353,20 @@ internal static class Scenery
         return d[p] == 1;
     }
 
-    internal static int? FixedSize(CUE4Parse.MappingsProvider.TypeMappings mappings, string cls, int slot)
-    {
-        if (!mappings.Types.TryGetValue(cls, out var s)) return null;
-        for (var cur = s; cur is not null; cur = cur.Super?.Value)
-        {
-            if (slot < cur.PropertyCount)
-            {
-                if (!cur.Properties.TryGetValue(slot, out var p)) return null;
-                var t = p.MappingType;
-                if (p.ArraySize != 1) return null;
-                return t.Type switch
-                {
-                    "BoolProperty" or "ByteProperty" => 1,
-                    "ObjectProperty" or "ClassProperty" or "IntProperty" or "UInt32Property" or "FloatProperty" => 4,
-                    "Int64Property" or "DoubleProperty" or "NameProperty" => 8,
-                    "StructProperty" => t.StructType switch { "Guid" => 16, "Vector" or "Rotator" => 24, _ => null },
-                    _ => null,
-                };
-            }
-            slot -= cur.PropertyCount;
-        }
-        return null;
-    }
+    internal static int? FixedSize(CUE4Parse.MappingsProvider.TypeMappings mappings, string cls, int slot) =>
+        UnvSlots.Locate(mappings, cls, slot) is var (owner, rel) && owner.Properties.TryGetValue(rel, out var p) && p.ArraySize == 1
+            ? UnvSlots.FixedSize(p.MappingType) : null;
 
     /// Unversioned slot of owner.property on class cls (the class's own properties first, then each super's).
-    internal static int? SlotOf(CUE4Parse.MappingsProvider.TypeMappings mappings, string cls, string owner, string property)
-    {
-        if (!mappings.Types.TryGetValue(cls, out var s)) return null;
-        int b = 0;
-        for (var cur = s; cur is not null; cur = cur.Super?.Value)
-        {
-            if (cur.Name == owner)
-                foreach (var (i, p) in cur.Properties) if (p.Name == property) return b + i;
-            b += cur.PropertyCount;
-        }
-        return null;
-    }
+    internal static int? SlotOf(CUE4Parse.MappingsProvider.TypeMappings mappings, string cls, string owner, string property) =>
+        UnvSlots.Find(mappings, cls, property, owner);
 
-    static string SlotName(CUE4Parse.MappingsProvider.TypeMappings mappings, string cls, int slot)
-    {
-        if (!mappings.Types.TryGetValue(cls, out var s)) return "?";
-        for (var cur = s; cur is not null; cur = cur.Super?.Value)
-        {
-            if (slot < cur.PropertyCount)
-                return cur.Properties.TryGetValue(slot, out var p) ? $"{cur.Name}.{p.Name}:{p.MappingType.Type}{(p.MappingType.StructType is { } st ? "<" + st + ">" : "")}" : $"{cur.Name}.#{slot}";
-            slot -= cur.PropertyCount;
-        }
-        return "?";
-    }
+    static string SlotName(CUE4Parse.MappingsProvider.TypeMappings mappings, string cls, int slot) =>
+        UnvSlots.Locate(mappings, cls, slot) is not var (cur, rel) ? "?"
+        : cur.Properties.TryGetValue(rel, out var p) ? $"{cur.Name}.{p.Name}:{p.MappingType.Type}{(p.MappingType.StructType is { } st ? "<" + st + ">" : "")}" : $"{cur.Name}.#{rel}";
 
-    static int? VisibleSlot(CUE4Parse.MappingsProvider.TypeMappings mappings, string cls)
-    {
-        if (!mappings.Types.TryGetValue(cls, out var s)) return null;
-        int b = 0;
-        for (var cur = s; cur is not null; cur = cur.Super?.Value)
-        {
-            if (cur.Name == "SceneComponent")
-                foreach (var (i, p) in cur.Properties) if (p.Name == "bVisible") return b + i;
-            b += cur.PropertyCount;
-        }
-        return null;
-    }
+    static int? VisibleSlot(CUE4Parse.MappingsProvider.TypeMappings mappings, string cls) =>
+        UnvSlots.Find(mappings, cls, "bVisible", "SceneComponent");
 
     /// Persistent-level actors matched by [persistent] (by actor class, or by a mesh one of their components
     /// references), with all their components (nested included).

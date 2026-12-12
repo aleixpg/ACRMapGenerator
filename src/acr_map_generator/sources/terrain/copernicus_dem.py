@@ -51,6 +51,7 @@ class CopernicusDem:
         id="copernicus_dem30",
         kind="terrain",
         title="Copernicus DEM GLO-30 (30 m, surface model)",
+        res=30.0,
         coverage="worldwide (land)",
         licence="Copernicus WorldDEM-30 licence (free; reproduction, distribution and adaptation allowed)",
         attribution=(

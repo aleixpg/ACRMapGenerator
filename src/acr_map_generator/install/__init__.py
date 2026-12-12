@@ -3,7 +3,8 @@ Extra Stages) and install it into the game, next to the other stage mods. The bu
 with PowerShell 7, as README.md "Building into ACR" does by hand:
 
 1. scripts/gen-ir-spec.ps1: the stage's spec from its Stage IR's stage.json, with the location row from the
-   project's name (the template: by the stage's surface; the sky: the sun of the stage's own place, from its start).
+   project's name (the template: by the stage's surface; the sky: the sun of the stage's own place, from its start;
+   the weather: the game region of the project's [location] weather, else of its climate, weather.py).
    It is written to <work>/acr/install/pending/<id>.json first.
 2. mods/additive/build.ps1 -SkipRegistry: the stage's container (<work>/acr/additive/dist/zz_acrmg_s_<id>_P.*) from
    that spec, which then goes to <work>/acr/specs-ir/<id>.json. So a spec in specs-ir is always the one its container
@@ -21,7 +22,7 @@ the game (work/acr/legacy-vanilla); `requirements` checks them, and the app can 
 
 The package, by what it does:
 - folders: where things are (the game, the work folder and the specs, containers and state in it, ~mods);
-- stage_spec: a stage's spec (its ACR id, menu row, sky, road look, gen-ir-spec.ps1's arguments);
+- stage_spec: a stage's spec (its ACR id, menu row, sky, weather, road look, gen-ir-spec.ps1's arguments);
 - needs: what the builder needs (Install's checklist);
 - status: what is installed, and whether it is out of date;
 - jobs: the install, uninstall, check and fix jobs that run the builder.

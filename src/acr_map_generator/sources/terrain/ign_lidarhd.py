@@ -56,6 +56,7 @@ class IgnLidarHD:
         id="ign_lidarhd",
         kind="terrain",
         title="IGN LiDAR HD MNT (50 cm)",
+        res=0.5,
         coverage="France incl. Corsica (progressive national coverage)",
         licence="Etalab Licence Ouverte 2.0",
         attribution="© IGN – LiDAR HD (Etalab 2.0)",

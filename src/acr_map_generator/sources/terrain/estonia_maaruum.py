@@ -114,6 +114,7 @@ class EstoniaDtm:
         id="ee_maaruum_dtm",
         kind="terrain",
         title="Maa- ja Ruumiamet DTM (Estonia, 1 m)",
+        res=1.0,
         coverage="Estonia",
         licence=LICENCE,
         attribution=ATTRIBUTION,

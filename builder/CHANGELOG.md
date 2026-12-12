@@ -9,6 +9,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- The weather of a game region (fork extension): a spec with `Weather` (`gen-ir-spec.ps1 -Weather`: Wales, Greece,
+  Alsace, MonteCarlo, Sweden, Livigno; `acr-additive Weather.cs`) gets that region's weather in place of its
+  templates' (Wales): the track row's `WeatherTypesDistribution` and `OptimalAirTemperature` and each variant's
+  `WeatherConfig`, copied from a vanilla stage of the region. `verify` checks them against the vanilla rows.
 - IR stages (fork extension): ACRMapGenerator's earth ditches, `DitchEarth` (unlined, physics `PM_SurfaceGrass`), drawn
   in Greece's trampled soil (`T_TrampledSoil_BC`, every 3 m): `ground_look_DitchEarth` in `config/visuals.toml`.
 
@@ -77,6 +81,23 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - IR stages (fork extension): installing builds the menu tables and verifies them in 12 s instead of 89 s (eight
   stages of 3-35 km): `acr-additive` reads a Stage IR's `stage.json` without its `objects` block, which the menu never
   uses (72 MB in a 35 km stage), and once per run (`IrJson.cs`). The tables and menu pictures are byte for byte the same.
+- Internal: the repeat a section's box UVs were projected with is kept on the section (`ProcMesh.Section.BoxRepeatCm`)
+  instead of a side table keyed on the section object, which a copied section would have lost without a word (the
+  service park's pad would then have left its moved triangles stretched). The build output is byte-identical.
+
+- Internal: `stage-build` reads `stage.json` once (`StageBuild.Ir.Json`); the objects' colliders and
+  meshes, the road looks and the pacenotes take it from there instead of reading the file again (six reads before).
+  The build output is byte-identical.
+
+- Internal: the unversioned property slots of a class (own properties first, then each super's) are walked in one
+  place (`UnvSlots` in `Schema.cs`), with one table of value sizes; Splines, Scenery and the game meshes' instance
+  components each had their own, and the size tables had drifted apart (Scenery and the instance components now also
+  know 2-byte integers, int-backed enums, `Color`, `Vector2D`, `LinearColor` and `Quat`, where they stopped before).
+  The build output is byte-identical.
+
+- Internal: the visuals options go into the report and back out in one place (`Visuals.Options.ToReport` /
+  `FromReport`); stage-check read them back by hand and left out the road styles and the native ground (unused by
+  the check so far). The build output and stage-check's results are byte-identical.
 
 - A road look per stretch (fork extension, IR stages): a Stage IR whose `surface_segments` carry a `style` has each
   stretch's road drawn in it (`RoadLooks.cs`: each road triangle takes the stretch its centroid projects to on the

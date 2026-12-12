@@ -63,7 +63,7 @@ surface = "GravelHard"    # surface at the line start (ACR surfaces, docs/stage-
 [timing]
 
 [terrain]
-crs = "EPSG:2154"         # working CRS in metres (EPSG:2154 Lambert-93 for France/Corsica)
+crs = "EPSG:2154"         # working CRS in metres; a new stage gets its country's (core/crs.py: Lambert-93 for France)
 resolution = 1.0          # base DTM cell size (m); a 0.5 m corridor is fetched around the road anyway
 margin = 1000             # m added around the line for the fetch area
 

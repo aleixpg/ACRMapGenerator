@@ -214,7 +214,7 @@ internal static class ObjectColliders
 
     // ---- build ----
 
-    public static Result Build(string stageJson, StageBuild.Placement pl, Toml cfg, RoadCorridor road,
+    public static Result Build(JsonNode objects, StageBuild.Placement pl, Toml cfg, RoadCorridor road,
                                Func<V3, bool> inPhysicsBounds, SurfaceGrid surfaces, IReadOnlyList<V3> centreUe, bool underLine = false)   // fork extension: underLine
     {
         var res = new Result();
@@ -238,7 +238,7 @@ internal static class ObjectColliders
         }
         res.Report["surface_across_road"] = new JsonObject(hist.Select(kv => KeyValuePair.Create(kv.Key,
             (JsonNode?)string.Join(", ", offs.Select((o, k) => $"{o:0} m: {kv.Value[k]}")))));
-        var j = JsonNode.Parse(File.ReadAllText(stageJson))!["objects"]!;
+        var j = objects;   // fork extension: stage.json `objects`, read once (StageBuild.Ir.Json)
         var templates = j["templates"]!.AsObject();
         var skipClasses = cfg.Arr("skip", "shape_classes").Cast<string>().ToHashSet();
         var skipBreaks = cfg.Arr("skip", "breaks_on_impulse").Cast<string>().ToHashSet();

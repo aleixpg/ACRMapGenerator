@@ -69,6 +69,10 @@ internal static class StageBuild
         public double[] CollisionMin = [], CollisionMax = [];
         public long CollisionTriangles;
         public string Dir = "";
+        /// fork extension: stage.json as read once by Load; the objects, surfaces and pacenotes are read from it, not
+        /// from the file again (it is not changed after Load)
+        public JsonNode Json = null!;
+        public JsonNode Objects => Json["objects"]!;
         /// fork extension: an IR from another producer (stage-build --ir-producer 1, which build.ps1 passes for a spec with
         /// IrDir; kept in the report's options for stage-check): the rules for such IRs only, so DR2 stages build as before
         public bool FromProducer;
@@ -79,7 +83,7 @@ internal static class StageBuild
             double[] V(JsonNode? n) => n!.AsArray().Select(x => x!.GetValue<double>()).ToArray();
             var ir = new Ir
             {
-                Dir = dir, Id = j["id"]!.GetValue<string>(), Name = j["name"]!.GetValue<string>(),
+                Dir = dir, Json = j, Id = j["id"]!.GetValue<string>(), Name = j["name"]!.GetValue<string>(),
                 LengthM = j["length_m"]!.GetValue<double>(), TotalM = j["total_distance_m"]!.GetValue<double>(),
                 CollisionMin = V(j["collision"]!["bounds"]!["min"]), CollisionMax = V(j["collision"]!["bounds"]!["max"]),
                 CollisionTriangles = j["collision"]!["triangles"]!.GetValue<long>(),
@@ -150,25 +154,7 @@ internal static class StageBuild
             ["additive"] = additive, ["package_root"] = packageRoot, ["bounds"] = bounds, ["bounds_margin_m"] = bounds ? boundsMargin : null,
         };
         if (ir.FromProducer) report["options"]!["ir_producer"] = true;   // fork extension
-        if (o.Named.ContainsKey("visuals"))
-        {
-            var vo = Visuals.Options.From(o.Named);
-            report["options"]!["visuals_host"] = vo.Host;
-            report["options"]!["visuals_retarget"] = vo.Retarget;
-            report["options"]!["visuals_owner"] = vo.Owner;
-            report["options"]!["visuals_vegetation"] = vo.Vegetation;
-            report["options"]!["visuals_canopies"] = vo.Canopies;
-            if (vo.Vista) report["options"]!["visuals_vista"] = true;
-            if (vo.Textured) report["options"]!["visuals_textured"] = true;
-            if (vo.Dr2) { report["options"]!["visuals_dr2"] = true; report["options"]!["visuals_dr2_revert"] = vo.Dr2Revert; vo.Dr2On("terrain"); }
-            if (vo.TerrainUv != "planar") report["options"]!["visuals_terrain_uv"] = vo.TerrainUv;
-            if (vo.Ground != "collision") report["options"]!["visuals_ground"] = vo.Ground;
-            if (vo.GroundLod) report["options"]!["visuals_ground_lod"] = true;
-            if (vo.GroundBake is not null) report["options"]!["visuals_ground_bake"] = vo.GroundBake;
-            if (vo.Style is not null) report["options"]!["visuals_style"] = vo.Style;
-            if (vo.RoadStyles is not null) report["options"]!["visuals_road_styles"] = vo.RoadStyles;   // fork extension (RoadLooks)
-            if (vo.NativeGround is not null) report["options"]!["visuals_native_ground"] = vo.NativeGround;   // fork extension (NativeGround)
-        }
+        if (o.Named.ContainsKey("visuals")) Visuals.Options.From(o.Named).ToReport(report["options"]!);
         var road = Road(ir, pl);
 
         // Kunos' track physics only knows the surfaces listed in DA_PhysMaterialsMappingCommon; a collider whose physical
@@ -449,7 +435,7 @@ internal static class StageBuild
         if (objectsCfg is not null)
         {
             var surfaces = new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl);
-            objs = ObjectColliders.Build(Path.Combine(ir.Dir, "stage.json"), pl, objectsCfg, road, InPhysicsBounds, surfaces, ir.Centre.Select(pl.ToUe).ToList(),
+            objs = ObjectColliders.Build(ir.Objects, pl, objectsCfg, road, InPhysicsBounds, surfaces, ir.Centre.Select(pl.ToUe).ToList(),
                                         underLine: ir.FromProducer);   // fork extension: underLine
             var objRemap = new JsonObject();
             foreach (var s in objs.Kept.Where(s => !registry.Contains(ObjPrefix + s.Material)))
@@ -860,7 +846,7 @@ internal static class StageBuild
             }
             var curve = Curvature.FromPoints(cell.CentreUe.Select(p => (p.X / 100, p.Y / 100)).ToList(), cell.GateS);
             var pr = new JsonObject();
-            var tokens = Pacenotes.LoadTokens(Path.Combine(ir.Dir, "stage.json"));
+            var tokens = Pacenotes.LoadTokens(ir.Json);
             var placements = new List<Pacenotes.Placement>();
             table.Rows = Pacenotes.Generate(tokens, ToSpline, curve, cell.StartS, cell.FinishS, cell.StopS, pacenoteMap, pr, placements,
                                             o.Named.GetValueOrDefault("pacenote-assignment"));
@@ -951,14 +937,7 @@ internal static class StageBuild
         if (report["options"]?["visuals"]?.GetValue<string>() is { } visualsCfg)
         {
             var vo = report["options"]!;
-            var opt = new Visuals.Options(vo["visuals_host"]?.GetValue<string>() ?? "start",
-                vo["visuals_retarget"]?.GetValue<bool>() ?? false, vo["visuals_owner"]?.GetValue<string>(),
-                vo["visuals_vegetation"]?.GetValue<string>() ?? "none", vo["visuals_canopies"]?.GetValue<string>(),
-                vo["visuals_vista"]?.GetValue<bool>() ?? false, vo["visuals_textured"]?.GetValue<bool>() ?? false,
-                vo["visuals_dr2"]?.GetValue<bool>() ?? false, vo["visuals_dr2_revert"]?.GetValue<string>() ?? "",
-                vo["visuals_terrain_uv"]?.GetValue<string>() ?? "planar", vo["visuals_ground"]?.GetValue<string>() ?? "collision",
-                vo["visuals_ground_lod"]?.GetValue<bool>() ?? false, vo["visuals_ground_bake"]?.GetValue<string>(),
-                vo["visuals_style"]?.GetValue<string>());
+            var opt = Visuals.Options.FromReport(vo);
             RoadProbe? probe = vo["objects"]?.GetValue<string>() is { } objCfg
                 ? NewProbe(ir, pl, objCfg) : null;
             failures += Visuals.Check(new LegacyPackage(HostPaths.Resolve(root, HostPaths.Cell)), ir, pl, opt.LoadConfig(visualsCfg), opt, w,

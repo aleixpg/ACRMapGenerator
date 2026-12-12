@@ -202,3 +202,16 @@ def test_a_value_per_vertex_changes_halfway_between_vertices():
     t = np.array([0.0, 4.0, 5.0, 6.0, 10.0, 29.0, 31.0, 40.0, 45.0])
     # before: the first vertex at or past t (a surface 10 m early on 10 m vertices)
     assert nearest_vertex(s, t).tolist() == [0, 0, 0, 1, 1, 2, 3, 3, 3]
+
+
+def test_a_long_run_of_points_samples_as_its_parts(dtm, monkeypatch):
+    from acr_map_generator.core import raster
+
+    over = Raster.__new__(Raster)  # a finer tile over part of the base, 10 m higher
+    over.__dict__ = {**dtm.__dict__, "z": dtm.z[600:900, 1000:1500] + 10, "x0": dtm.x0 + 1000, "y0": dtm.y0 - 600}
+    ground = raster.LayeredRaster(dtm, [over])
+    x, y = np.meshgrid(np.linspace(OX - 1400, OX + 1400, 301), np.linspace(OY - 700, OY + 700, 101))
+    whole = ground.sample(x, y)
+    monkeypatch.setattr(raster, "CHUNK", 1000)
+    assert np.array_equal(ground.sample(x, y), whole, equal_nan=True)
+    assert np.isnan(whole).any() and (whole - _z(x, y) > 9).any()
