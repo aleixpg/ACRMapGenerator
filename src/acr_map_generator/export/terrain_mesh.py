@@ -507,7 +507,7 @@ def build_tiles(
             tri = triangulate(pts[:, :2])
 
             cen = pts[tri].mean(axis=1)
-            dc, jc = tree.query(cen[:, :2])
+            dc, jc = tree.query(cen[:, :2], workers=-1)
             hc = half_at(cen[:, :2], jc)
             on_road = dc < hc
             lat = ((cen[:, :2] - cl[jc]) * cl_left[jc]).sum(axis=1)  # m to the left of the line
