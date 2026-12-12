@@ -630,7 +630,8 @@ class Api:
         from ..core import stage as stage_mod
 
         loc = self._session.location
-        return {**loc, "weather": weather.read(stage_mod.project_dir(loc["id"]))}
+        project = stage_mod.project_dir(loc["id"])
+        return {**loc, "weather": weather.read(project), "edge_posts": stage_mod.read_edge_posts(project)}
 
     @_safe
     def set_weather(self, choice: str) -> dict:
@@ -648,6 +649,23 @@ class Api:
             raise RuntimeError("save the project first (Ctrl+S): the weather is kept in its project file")
         weather.write(project, choice)
         return {"file": self._file_info()}
+
+    @_safe
+    def set_edge_posts(self, on: bool) -> dict:
+        """The builder's white posts along both road edges (a check of the road's width) on or off for the project's
+        stages, kept in its project file's [install] at once; installed stages are out of date until installed again.
+        The install states again."""
+        from ..core import stage as stage_mod
+
+        if self._session is None:
+            raise RuntimeError("open a project first")
+        if self._install and self._install.running:
+            raise RuntimeError("an install is running: change it once it is done")
+        project = stage_mod.project_dir(self._session.location["id"])
+        if not stage_mod.is_project(project):
+            raise RuntimeError("save the project first (Ctrl+S): the edge posts are kept in its project file")
+        stage_mod.set_edge_posts(project, bool(on))
+        return self.install_states()
 
     @_safe
     def revert(self, key: str) -> dict:
@@ -873,6 +891,7 @@ class Api:
                 [(st.label, st.stage_id) for st in self._session.stages], loc["id"], options
             )
             out["location"] = install.menu_location(loc, options, out["stages"])
+            out["edge_posts"] = options["edge_posts"]
         from ..core.stage import ROAD_AUTO, ROAD_LOOKS
 
         out["road_looks"], out["road_auto"] = ROAD_LOOKS, ROAD_AUTO  # Road look's choices per surface

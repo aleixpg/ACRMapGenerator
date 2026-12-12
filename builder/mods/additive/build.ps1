@@ -154,6 +154,9 @@ function Build-PortedStage($s, [string]$legacy, [string]$vanillaGame, [string]$a
         # fork extension: a mixed road, each surface kind's stretches in its own look (RoadLooks.cs); a Stage IR with a style
         # per stretch (surface_segments) is drawn by those, this only for the stretches without one
         if ($s.VisualStyles) { $sbArgs += @('--visuals-road-styles', [string]$s.VisualStyles) }
+        # fork extension: the edge posts (white posts along both road edges, a check of the road's width) only when the
+        # spec asks for them (gen-ir-spec.ps1 -EdgePosts); they stand at the gate edges, not where the real road has posts
+        if (-not $s.EdgePosts) { $sbArgs += @('--visuals-edge-posts', '0') }
         # sky: the spec's SkySection when given; else its own Sky (the stage's place, gen-ir-spec.ps1) as a [stage]
         # section added to a copy of config/sky.toml (its [host] locates the values); else the host sky as shipped
         if ($s.SkySection) { $sbArgs += @('--sky', (Join-Path $root 'config\sky.toml'), '--sky-section', $s.SkySection) }

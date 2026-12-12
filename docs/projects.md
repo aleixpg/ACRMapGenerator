@@ -51,7 +51,7 @@ when it opens, whether to move them into its `Projects`.
 ACR Map Generator/              the work folder
   Projects/                     the projects folder
     la_fauge/                     a project (folder name = location id)
-      la_fauge.acrmg                the project file: [location] id, menu name, country; [author]; app_version
+      la_fauge.acrmg                the project file: [location] id, menu name, country; [author]; [install]; app_version
       logo.png, tile.png            the location's menu images (optional, docs/menu-images.md)
       .manifest.json                what was downloaded for the project, from where and when (hidden)
       _draw/                        roads for drawing on the map (a cache)

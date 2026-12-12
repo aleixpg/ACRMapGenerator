@@ -44,6 +44,7 @@ def spec_options(location: dict) -> dict:
         "location_row": _pascal(menu_name(location)),
         "country": (location.get("country") or "").upper(),
         "weather": weather.region(location),
+        "edge_posts": bool(location.get("edge_posts")),  # the project file's [install] edge_posts
     }
 
 
@@ -315,4 +316,6 @@ def spec_args(
         args += ["-NativeGround", native]
     if options.get("weather"):
         args += ["-Weather", options["weather"]]
+    if options.get("edge_posts"):
+        args.append("-EdgePosts")
     return args

@@ -78,6 +78,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- IR stages (fork extension): no edge posts by default. The white posts on both gate edges (a check of the road's
+  width from the first tests) are drawn only when the spec has `EdgePosts` true (`gen-ir-spec.ps1 -EdgePosts`,
+  `stage-build --visuals-edge-posts`, default 1, so DR2 stages keep them); the posts section stays, empty, and
+  `stage-check` expects none. `gen-ir-spec.ps1` always writes `EdgePosts`.
 - IR stages (fork extension): installing builds the menu tables and verifies them in 12 s instead of 89 s (eight
   stages of 3-35 km): `acr-additive` reads a Stage IR's `stage.json` without its `objects` block, which the menu never
   uses (72 MB in a 35 km stage), and once per run (`IrJson.cs`). The tables and menu pictures are byte for byte the same.

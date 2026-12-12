@@ -25,7 +25,9 @@ def test_spec_options_from_the_location():
         "location_row": "Perafort",
         "country": "ES",
         "weather": "Greece",  # auto: by the Mediterranean
+        "edge_posts": False,  # the builder's check of the road's width: off unless the project file asks
     }
+    assert install.spec_options({"id": "x", "name": "X", "edge_posts": True})["edge_posts"] is True
     assert install.spec_options({"id": "x", "name": "X", "country": "ES", "weather": "Sweden"})["weather"] == "Sweden"
     assert install.spec_options({"id": "x", "name": "Côte d'Or"})["location_row"] == "CoteDOr"
 
@@ -68,6 +70,8 @@ def test_spec_arguments(tmp_path, monkeypatch):
     assert "-Weather" not in args  # the template's
     args = install.spec_args(Path("ir"), "X", {"weather": "Greece"})
     assert args[args.index("-Weather") + 1] == "Greece"
+    assert "-EdgePosts" not in args  # off by default
+    assert "-EdgePosts" in install.spec_args(Path("ir"), "X", {"edge_posts": True})
 
 
 def test_the_work_folder_is_chosen_in_the_settings(tmp_path, monkeypatch):
@@ -122,11 +126,15 @@ def _ir(root: Path, stage_id: str, when: float) -> Path:
     return f
 
 
-def _installed(root: Path, acr: str, ir: Path, when: float, sky: str | None = None, park: bool = True) -> None:
+def _installed(
+    root: Path, acr: str, ir: Path, when: float, sky: str | None = None, park: bool = True, posts: bool | None = False
+) -> None:
     """sky: a sky.toml section, as installed before the sky followed the stage; None: the stage's own (spec Sky).
-    park: False as installed before the service park."""
+    park: False as installed before the service park. posts: the spec's EdgePosts (None: none, as before it)."""
     work, mods = root / "work", install.mods_dir(root / "game")
     spec = {"Id": acr, "IrDir": str(ir), "Location": {"Row": "Perafort", "Template": "Alsace"}}
+    if posts is not None:
+        spec["EdgePosts"] = posts
     if park:
         spec["ServicePark"] = "MonteCarloServicePark"
     if sky:
@@ -637,3 +645,36 @@ def test_an_install_record_that_cannot_be_read_is_listed_as_missing(tmp_path, mo
     assert install.read_state(work) == {}  # every stage shows as not installed...
     reqs = {r["key"]: r for r in install.requirements()}
     assert not reqs["state"]["ok"] and str(state) in reqs["state"]["detail"]  # ...and the Install step says why
+
+
+def test_a_stage_installed_with_other_edge_posts_is_out_of_date(builder):
+    now = time.time()
+    ir = _ir(builder, "perafort_ss1", now - 100)
+    stages, opts = [("SS1", "perafort_ss1")], {"location_row": "Perafort"}
+    _installed(builder, "PerafortSS1", ir, now - 50, posts=False)
+    assert install.stage_states(stages, "perafort", opts)["SS1"]["state"] == "installed"
+    got = install.stage_states(stages, "perafort", {**opts, "edge_posts": True})
+    assert got["SS1"]["why"] == ["the edge posts changed"]
+    _installed(builder, "PerafortSS1", ir, now - 50, posts=None)  # built before they were off by default: it has them
+    got = install.stage_states(stages, "perafort", opts)
+    assert got["SS1"]["why"] == ["the edge posts are now off unless asked for"]
+    assert install.stage_states(stages, "perafort", {**opts, "edge_posts": True})["SS1"]["state"] == "installed"
+
+
+def test_the_edge_posts_are_kept_in_the_project_file(tmp_path):
+    import tomllib
+
+    from acr_map_generator.core import stage as stage_mod
+
+    folder = tmp_path / "perafort"
+    folder.mkdir()
+    f = stage_mod.location_file(folder)
+    original = stage_mod.location_text({"id": "perafort", "name": "Perafort", "country": "ES"})
+    f.write_text(original, encoding="utf-8")
+    assert stage_mod.read_edge_posts(folder) is False
+    assert stage_mod.set_edge_posts(folder, True)
+    assert stage_mod.read_edge_posts(folder) is True
+    assert tomllib.loads(f.read_text(encoding="utf-8"))["location"]["name"] == "Perafort"  # the rest as it was
+    assert not stage_mod.set_edge_posts(folder, True)  # no change
+    assert stage_mod.set_edge_posts(folder, False)  # the table goes
+    assert f.read_text(encoding="utf-8") == original

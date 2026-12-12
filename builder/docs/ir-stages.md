@@ -109,6 +109,10 @@ Fork extension: a spec with `NativeGround` (`gen-ir-spec.ps1 -NativeGround on`, 
 or the default (grass), each class's textures mixed in seeded patches, box-projected UVs every `tile_<class>_m` metres
 (none stretched on banks; `stage-check` checks it); no aerial imagery is used. Only the look changes: heights,
 triangles and surface codes stay the IR's.
+Fork extension: an IR stage has no edge posts (the white posts every `[textured] posts_spacing_m` m on both gate
+edges, a check of the road's width from the first tests) unless its spec has `EdgePosts` true (`gen-ir-spec.ps1
+-EdgePosts`; `--visuals-edge-posts 0` otherwise). They stand at the gate edges, not where the real road has posts.
+DR2 stages keep them.
 
 **Relief** (fork extension, `relief = true` in `config/native-ground.toml`, on by default;
 `tools/acr-ref/NativeGround.Relief.cs`). Each of those game textures has two siblings: `_L` (occlusion, roughness,
