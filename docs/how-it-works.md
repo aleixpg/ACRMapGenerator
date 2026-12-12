@@ -120,6 +120,11 @@ Vertices:
 - **Road band** (road + 1.5 m verge each side): 7 rows parallel to the centreline every 1 m, at offsets
   scaled by the local half width, so road edges are real mesh edges. Road rows take the deck height. Verge rows
   take the terrain height, so the verge blends from the deck edge into the terrain.
+- **Banks** (Stage IR): where the ground just beyond the verge is steep or has a ditch, 7 more rows parallel to the
+  centreline, 2 to 6 m beyond the road edge, in place of the grid, so a cut's face and crest follow the road instead
+  of stepping along the grid. The terrain beside the road is averaged along it (1.5 m, never across it), all of it
+  up to 6 m beyond the edge and none from 9 m; the trees and roadside objects stand on the same ground
+  (`export/banks.py`).
 - **Elsewhere:** a global integer grid whose spacing grows with distance from the road. Package: 1 m within 40 m,
   4 m to 200 m, 16 m beyond. Stage IR (lighter, see below): 1 m to 15 m, 2 m to 60 m, 4 m to 200 m, 16 m beyond;
   a stage whose terrain would exceed 3 M triangles (a long one) takes 8 m from 60 to 200 m, and its log says so.

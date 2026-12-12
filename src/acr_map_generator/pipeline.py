@@ -517,6 +517,7 @@ STEPS: list[Step] = [
                 "core/laz.py",
                 "export/game_assets.py",
                 "export/terrain_mesh.py",
+                "export/banks.py",
                 "export/gltf.py",
                 "export/vista.py",
                 "export/ground_bake.py",
