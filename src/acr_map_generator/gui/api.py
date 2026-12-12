@@ -1281,8 +1281,9 @@ class Api:
 
     @_safe
     def log(self) -> dict:
-        """Log lines since the last call (OSM download, matching)."""
+        """Log lines since the last call (OSM download, matching), and the OSM roads being downloaded now (the app
+        says it waits for them, #220)."""
         if not self._session:
-            return {"lines": []}
+            return {"lines": [], "downloads": []}
         lines, self._session.log[:] = list(self._session.log), []
-        return {"lines": lines}
+        return {"lines": lines, "downloads": self._session.downloads()}

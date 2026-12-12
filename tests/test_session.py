@@ -940,3 +940,38 @@ def test_terrain_edits_wait_for_save_in_a_draft(tmp_path, monkeypatch):
     assert raw["road_lines"]["enabled"] is False and raw["scenery"]["enabled"] is True
     assert "# written again" in res.stage_path.read_text(encoding="utf-8")
     assert not stage_mod.terrain_draft_path(sid).exists() and api._file_info()["terrain_unsaved"] == []
+
+
+def test_the_edits_go_on_while_the_roads_download(tmp_path, monkeypatch):
+    """The OSM roads are downloaded outside the session's lock (#220): a line edited meanwhile does not wait for
+    them, downloads() says what is coming, and the analysis then uses the roads downloaded once."""
+    import threading
+
+    from acr_map_generator import session as session_mod
+
+    kml, roads = _files(tmp_path)
+    features = json.loads(roads.read_text(encoding="utf-8"))["features"]
+    started, release, calls = threading.Event(), threading.Event(), []
+
+    def slow_roads(stage_id, trace_file, **kw):
+        calls.append(stage_id)
+        started.set()
+        assert release.wait(10)
+        return features
+
+    monkeypatch.setattr(session_mod, "stage_roads", slow_roads)
+    s = Session(kml)  # no roads file: the roads are downloaded
+    out = {}
+    t = threading.Thread(target=lambda: out.update(p=s.preview("SS1 Test")))
+    t.start()
+    assert started.wait(10)
+    assert [d["stage"] for d in s.downloads()] == ["SS1 Test"]
+    done = threading.Event()  # an edit meanwhile: the lock is free
+    threading.Thread(target=lambda: (s.set_color("SS1 Test", "#123456"), done.set())).start()
+    assert done.wait(2), "an edit waited for the download"
+    release.set()
+    t.join(10)
+    assert out["p"]["errors"] == [] and out["p"]["surfaces"]["start"] == "TarmacSmooth"
+    assert s.downloads() == [] and calls == ["testville_ss1"]
+    s.preview("SS1 Test", gravel="GravelFine")  # another analysis: the roads already here
+    assert calls == ["testville_ss1"]
