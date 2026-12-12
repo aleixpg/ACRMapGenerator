@@ -73,6 +73,7 @@ class Raster:
         return np.where(inside, v, np.nan)
 
 
+CHUNK = 20_000  # points LayeredRaster.sample takes at a time
 _CACHE: dict[tuple[str, float], Raster] = {}
 _CACHE_MAX = 400  # rasters kept (a stage's terrain is ~100 tiles of 1–3 MB)
 
@@ -112,8 +113,18 @@ class LayeredRaster:
     def sample(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
         x = np.asarray(x, dtype=np.float64)
         y = np.asarray(y, dtype=np.float64)
+        if x.size > CHUNK and x.shape == y.shape:
+            # points come in order (along the road, over a grid): few overlays meet each part, the others are skipped
+            fx, fy = x.ravel(), y.ravel()
+            parts = [self.sample(fx[i : i + CHUNK], fy[i : i + CHUNK]) for i in range(0, x.size, CHUNK)]
+            return np.concatenate(parts).reshape(x.shape)
         v = self.base.sample(x, y)
+        if not v.size:
+            return v
+        west, east, south, north = np.nanmin(x), np.nanmax(x), np.nanmin(y), np.nanmax(y)
         for o, (x0, y0, x1, y1) in zip(self.overlays, self._overlay_bounds):
+            if x0 > east or x1 < west or y0 > north or y1 < south:  # none of the points on it
+                continue
             k = (x >= x0) & (x <= x1) & (y >= y0) & (y <= y1)
             if k.any():
                 f = o.sample(x[k], y[k])

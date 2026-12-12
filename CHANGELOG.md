@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Building the Stage IR's terrain looks the fine terrain tiles and the road surface up faster (the tiles none of the
+  points are on skipped, the surface labels in one array), with the same result. By @aleixpg (from #184).
 - The scenery step sorts the point cloud into tiles and cells about twice as fast (Perafort SS5, 70 million points: 21 s
   to 9 s of the step), with the same result. By @aleixpg (#183).
 - **Terrain, Trees and buildings: "Max. distance from the road" is now "Near trees and buildings out to"**, beside

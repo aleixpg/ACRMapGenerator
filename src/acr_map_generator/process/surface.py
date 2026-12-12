@@ -143,15 +143,24 @@ class SurfaceLabels:
     def __init__(self, area):
         index = manifest.layer_path(area, "surface")
         self.ok = index is not None and index.exists()
-        self.tiles: dict[tuple[int, int], np.ndarray] = {}
         if not self.ok:
             return
         meta = json.loads(index.read_text(encoding="utf-8"))
         self.res, self.tile = float(meta["res"]), float(meta["tile_m"])
         self.names = np.array([None, *meta.get("surfaces", ["road"])], dtype=object)
+        self.ok = bool(meta["tiles"])
+        if not self.ok:
+            return
+        labels = []
         for t in meta["tiles"]:
             with rasterio.open(index.parent / t["file"]) as r:
-                self.tiles[(t["ix"], t["iy"])] = r.read(1)
+                labels.append(r.read(1))
+        # all the tiles in one array, and which of them lies at each tile position (-1: none)
+        self._labels = np.stack(labels)
+        keys = np.array([(t["ix"], t["iy"]) for t in meta["tiles"]])
+        self._origin = keys.min(axis=0)
+        self._at = np.full(np.ptp(keys, axis=0) + 1, -1, dtype=np.int64)
+        self._at[tuple((keys - self._origin).T)] = np.arange(len(keys))
 
     def label_at(self, e: np.ndarray, n: np.ndarray) -> np.ndarray:
         """Label per point (0: not road), nearest cell."""
@@ -161,14 +170,15 @@ class SurfaceLabels:
             return out
         ix, iy = np.floor(e / self.tile).astype(np.int64), np.floor(n / self.tile).astype(np.int64)
         k = int(round(self.tile / self.res))
-        for key in set(zip(ix.ravel().tolist(), iy.ravel().tolist())):
-            a = self.tiles.get(key)
-            if a is None:
-                continue
-            sel = (ix == key[0]) & (iy == key[1])
-            col = np.clip(((e[sel] - key[0] * self.tile) / self.res).astype(np.int64), 0, k - 1)
-            row = np.clip((((key[1] + 1) * self.tile - n[sel]) / self.res).astype(np.int64), 0, k - 1)
-            out[sel] = a[row, col]
+        (x0, y0), (nx, ny) = self._origin, self._at.shape
+        near = (ix >= x0) & (ix < x0 + nx) & (iy >= y0) & (iy < y0 + ny)
+        which = self._at[ix[near] - x0, iy[near] - y0]
+        on = which >= 0
+        near[near] = on
+        ix, iy = ix[near], iy[near]
+        col = np.clip(((e[near] - ix * self.tile) / self.res).astype(np.int64), 0, k - 1)
+        row = np.clip((((iy + 1) * self.tile - n[near]) / self.res).astype(np.int64), 0, k - 1)
+        out[near] = self._labels[which[on], row, col]
         return out
 
     def name_at(self, e: np.ndarray, n: np.ndarray) -> np.ndarray:
