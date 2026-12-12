@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **The hills behind no longer float.** A ring without ground up to 130 m wide was left between the ground by the road
+  and the distant terrain; the distant terrain now reaches under the ground's edge (`builder/`,
+  `Visuals.VistaCover.cs`). Perafort PR87 SS8: 13,800 triangles more (+0.4 %). Installed stages need installing again.
+  By @aleixpg.
+
 ## [0.7.2] - 2026-12-13
 
 ### Added
