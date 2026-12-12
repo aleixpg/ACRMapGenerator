@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Share project** (project bar, beside Export KML): the project as saved in one zip to send to someone, without
+- **Export this project** (Settings, This project): the project as saved in one zip to send to someone, without
   what Fetch and Build get again (`_lidar/`, `_draw/`, `.manifest.json`, each stage's `build/` and `stage_ir/`),
   pacenote drafts not saved or backups: a project of 2 GB is a zip of a few hundred kB. When the project names who
   made it, the name, email and website can be left out of the zip; the project keeps them. Unzipped into the projects

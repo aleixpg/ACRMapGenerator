@@ -225,9 +225,38 @@ What was found in it stays, so its stages still build. It is downloaded again on
     }
     showLidar();
   };
+  // the open project as saved, as one zip without its downloads and builds (core/pack.py)
+  $("st-pack").onclick = async () => {
+    const out = $("st-pack-result");
+    out.hidden = true;
+    if (anyEdits()) {
+      if (!confirm("There are edits not saved. The zip holds the project as saved.\n\nSave now, then make the zip?")) return;
+      await saveFile();
+      if (anyEdits()) return; // not saved (cancelled or failed)
+    }
+    try {
+      const who = state.file.author || {};
+      const keep =
+        !who.name ||
+        confirm(
+          `Put who made it in the zip: ${[who.name, who.email, who.url].filter(Boolean).join(", ")}?\n\nOK: keep it. Cancel: leave the name, email and website out (the project itself keeps them).`,
+        );
+      const r = await api("pack_project", keep);
+      if (r && r.error) return reportError(r.error);
+      if (!r) return;
+      const what = `${r.files.length} file${r.files.length > 1 ? "s" : ""} (${fmtBytes(r.bytes)}) zipped to ${r.path}`;
+      out.textContent = what + (r.left_out.length ? `. Left out: ${r.left_out.join(", ")}` : "");
+      out.hidden = false;
+      setStatus(what);
+    } catch (e) {
+      reportError(e.message);
+    }
+  };
   state.showSettings = async () => {
     showSettings(await api("settings"));
     if (!sd.open) sd.showModal();
+    $("st-pack").disabled = !(state.file && state.file.project);
+    $("st-pack-result").hidden = true;
     showLidar();
   };
   $("settings").onclick = () => state.showSettings();

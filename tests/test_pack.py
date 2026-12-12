@@ -1,4 +1,4 @@
-"""Share project (core/pack.py): the zip holds what the author made, not what Fetch and Build get again."""
+"""Export this project (Settings; core/pack.py): the zip holds what the author made, not what Fetch and Build get again."""
 
 import tomllib
 import zipfile

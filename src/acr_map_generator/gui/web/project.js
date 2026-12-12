@@ -19,7 +19,6 @@ async function openFile(result, keepView = false) {
   state.visible = new Set(state.outlines.map((o) => o.label));
   state.matched = {};
   $("export-kml").disabled = false;
-  $("pack-project").disabled = false;
   updateSave();
   buildTree();
   showAll(keepView);

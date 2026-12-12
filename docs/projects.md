@@ -120,9 +120,9 @@ What is yours and what the app makes again:
   system; a stage installed in the game stays there.
 - **Open**: a project's `.acrmg` file.
 - **Save** (Ctrl+S) writes the project: each stage's route file, and the pacenote changes (Pacenotes keeps them in
-  a draft until then; Keep as version keeps a named copy to go back to). New, Open, Save, Export KML and Share project are in the project bar at the
+  a draft until then; Keep as version keeps a named copy to go back to). New, Open, Save and Export KML are in the project bar at the
   top, over the steps, with the project's name, its stages and "● unsaved" while there are edits to save.
-- **Share project** (project bar) writes the project as saved to one zip, to send to someone (a bug report, a stage
+- **Export this project** (Settings, This project) writes the project as saved to one zip, to send to someone (a bug report, a stage
   to build on another computer): what you make, without the results and the cache (`_lidar/`, `_draw/`,
   `.manifest.json`, each stage's `build/` and `stage_ir/`), pacenote drafts not saved or backups (`*.bak*`). A project
   of 2 GB on disk is a zip of a few hundred kB. Edits not saved are saved first. When the project names who made it,
