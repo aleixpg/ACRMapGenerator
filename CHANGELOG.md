@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Tarmac no longer runs over the ditches and up the banks.** Road found in the LiDAR was anything as bright as the
+  tarmac within 7 m of the line, and dry soil and rock often are. Now it must also be level with the road: ground
+  steeper than 20 degrees, or well above or below the road there, is none. A lined ditch keeps its lining all the way,
+  and nothing behind it is road, except at a side road's mouth. Perafort PR87 SS8: 30 % of its 13.4 km of ditch was
+  drawn and driven as tarmac, now none; tarmac beyond the road's edge on steep or uneven ground 23,800 -> 2,100 m².
+  The stages need building and installing again. By @aleixpg.
+
 ## [0.7.2] - 2026-12-13
 
 ### Added
