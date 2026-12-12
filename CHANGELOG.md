@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **No more stretched textures on the ground, the walls and the road.** The game's mesh holds texture positions with
+  few digits, so the further from the stage's origin (the ground, the walls) or from its start (the road), the more
+  they were drawn as long streaks. They are now kept small (`builder/`, `UvWrap.cs`). Installed stages need
+  installing again. By @aleixpg.
+
 ## [0.7.2] - 2026-12-13
 
 ### Added
