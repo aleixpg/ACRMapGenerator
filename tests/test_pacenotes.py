@@ -119,6 +119,19 @@ def test_hand_edits_change_delete_and_add_calls():
     assert added[0]["added"] and abs(added[0]["corner_start_m"] - 190.0) <= 2.0
 
 
+def test_a_removal_takes_the_found_corner_not_a_call_added_beside_it():
+    # a call added by hand on the found bend, then the found one removed (several times, as repeated clicks did):
+    # the removal must take the found corner, never the added call, or the found one comes back as a zombie
+    plan, s = _bend_road()
+    bend = (421.0, 9.0)
+    added = {"xy": bend, "add": True, "severity": "5", "direction": "right", "index": 0}
+    removals = [{"xy": bend, "delete": True, "index": k} for k in (1, 2, 3)]
+    toks = [
+        t for t in make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=[added, *removals])["tokens"] if t["kind"] == "corner"
+    ]
+    assert [(t["severity"], t.get("added"), t["edit_index"]) for t in toks] == [("5", True, 0)]
+
+
 def test_words_after_a_corner_and_a_moved_call():
     import pytest
     from pydantic import ValidationError
