@@ -11,8 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **A call's words before and after its corner** (4 · Pacenotes): the call's box is now laid out as it is said:
   the words before the corner | the corner (grade, side, ±, its shape) | the words after it. A word clicked in the
-  list goes to the side the game mostly says it on (caution, brake before; the others after); drag it to put it on
-  the other side or in another place, click it to send it across, × removes it. A brake after a corner is an early
+  list goes to the side the game mostly says it on (caution, brake before; the others after), or to the side
+  clicked to take them (click it again to stop); drag it to put it on the other side or in another place, click it
+  to send it across, × removes it. The box is in the app's colours now, not Leaflet's white. A brake after a corner is an early
   call for the next one, as the game's own stages do: "right 4, brake, into left 3". Edits keep the two sides
   (`pre`, `extras`); edits saved before read as they were said (from #202).
 - **The weather of the place's region**: the stages no longer all get Wales' weather (rain almost half the time,

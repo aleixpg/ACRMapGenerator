@@ -661,14 +661,8 @@ notes.editBox = function (c, close, reopen) {
       "div",
       { className: "note-sides" },
       sides.before,
-      el(
-        "div",
-        { className: "note-corner" },
-        el("div", { className: "row" }, sev, dir, pm),
-        el("div", { className: "row" }, len, chg, cut),
-        el("div", { className: "row" }, next),
-        suggest ? el("div", { className: "row" }, el("span", { className: "muted", textContent: "may be:" }), suggest) : ""
-      ),
+      // the corner in a grid, one width a column: grade, side, ± / length, change, cut / how the next follows
+      el("div", { className: "note-corner" }, sev, dir, pm, len, chg, cut, next, suggest || ""),
       sides.after
     ),
     sides.picker,
@@ -737,7 +731,7 @@ notes.editPopup = function (c) {
     }
   );
   keepClicks(box);
-  L.popup({ closeButton: true, maxWidth: 640 }).setLatLng(ll(c.mid)).setContent(box).openOn(map);
+  L.popup({ closeButton: true, maxWidth: 640, className: "app-popup" }).setLatLng(ll(c.mid)).setContent(box).openOn(map);
 };
 
 // a call moved along the road: an added one just moves; a found one is removed where it was and added where it is
@@ -812,7 +806,10 @@ function wordsPicker(chosen, onChange, none = "no words after the corner") {
 // a corner's words on its two sides: a zone before it and one after it (each in the order said; drag a word to move
 // it, also within its zone; a click sends it to the other side; × removes it), and the game's words below (a click
 // adds one to the side the game mostly says it on: the warnings before, the others after; or drag it to a side).
+// A zone clicked (on its empty part) takes the words clicked in the list until clicked again (kept for the next
+// calls); none: each word to the side the game mostly says it on.
 // onChange(pre, post). -> {before, after, picker}
+let wordTarget = null; // "pre" | "post": the zone taking the words clicked; null: the side the game says each on
 function wordSides(pre, post, onChange) {
   const lists = { pre, post };
   const put = (w, side, at) => {
@@ -844,7 +841,18 @@ function wordSides(pre, post, onChange) {
     onChange(next.pre, next.post);
   };
   const zone = (side) => {
-    const z = el("div", { className: `word-zone ${side}` }, el("div", { className: "muted zone-name", textContent: side === "pre" ? "before the corner" : "after the corner" }));
+    const z = el(
+      "div",
+      { className: `word-zone ${side}${wordTarget === side ? " target" : ""}`, title: "Click here: the words clicked below go to this side (click again: each to its usual side)" },
+      el("div", { className: "muted zone-name", textContent: side === "pre" ? "before" : "after" })
+    );
+    z.addEventListener("click", (e) => {
+      if (e.target.closest(".chip")) return; // a word's own click: it moves across
+      wordTarget = wordTarget === side ? null : side;
+      befores.classList.toggle("target", wordTarget === "pre");
+      afters.classList.toggle("target", wordTarget === "post");
+      draw();
+    });
     lists[side].forEach((w, i) => {
       const chip = el("span", { className: "chip on", draggable: true, title: side === "pre" ? "Said before the corner. Drag to move it; click to say it after the corner" : `Said after the corner${isPreWord(w) ? ": an early call for the next corner" : ""}. Drag to move it; click to say it before the corner` });
       const label = el("span", { className: "chip-word", textContent: wordLabel(w) });
@@ -894,7 +902,7 @@ function wordSides(pre, post, onChange) {
     const list = q ? Object.values(words).flat().filter((w) => w.toLowerCase().includes(q)) : words[wordTab] || [];
     grid.replaceChildren(
       ...list.map((w) => {
-        const side = isPreWord(w) ? "pre" : "post";
+        const side = wordTarget || (isPreWord(w) ? "pre" : "post");
         const b = el("button", { className: "chip", draggable: true, textContent: wordLabel(w), title: `Add "${wordLabel(w)}" ${side === "pre" ? "before" : "after"} the corner, or drag it to a side` });
         b.onclick = () => put(w, side);
         b.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify({ w, side: "grid" })));
@@ -904,10 +912,12 @@ function wordSides(pre, post, onChange) {
     if (!list.length) grid.append(el("span", { className: "muted", textContent: "no such word" }));
   };
   filter.oninput = draw;
+  const befores = zone("pre"),
+    afters = zone("post");
   draw();
   return {
-    before: zone("pre"),
-    after: zone("post"),
+    before: befores,
+    after: afters,
     picker: el("div", { className: "note-words-box" }, el("div", { className: "row tight" }, tabs, filter), grid),
   };
 }
@@ -963,7 +973,7 @@ notes.addBox = async function (lonlat, close) {
 notes.addPopup = async function (latlng) {
   const box = await notes.addBox([latlng.lng, latlng.lat], () => map.closePopup());
   keepClicks(box);
-  L.popup({ closeButton: true }).setLatLng(latlng).setContent(box).openOn(map);
+  L.popup({ closeButton: true, className: "app-popup" }).setLatLng(latlng).setContent(box).openOn(map);
 };
 
 // --- Drive: the stage in 3D with the calls (viewer3d.js), and Recce: the call there changed while driving ---
