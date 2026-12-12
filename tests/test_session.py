@@ -93,6 +93,22 @@ def test_placemarks_decide_and_osm_differences_are_reported(tmp_path):
     assert w["from_km"] < 0.1 and abs(w["to_km"] - 1.0) < 0.02  # the stretch: the tarmac road, 0-1 km
 
 
+def test_a_new_stage_file_takes_the_routes_crs(tmp_path, monkeypatch):
+    kml, roads = _files(tmp_path)
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    monkeypatch.setattr(
+        route_import, "default_crs", lambda lon, lat, country=None: "EPSG:32631"
+    )  # UTM 31N, not the template's
+    to_utm = Transformer.from_crs("EPSG:2154", "EPSG:32631", always_xy=True)
+    gj = json.loads(roads.read_text(encoding="utf-8"))  # the roads in the stage's CRS
+    gj["crs"]["properties"]["name"] = "EPSG:32631"
+    for f in gj["features"]:
+        f["geometry"]["coordinates"] = [list(to_utm.transform(x, y)) for x, y in f["geometry"]["coordinates"]]
+    roads.write_text(json.dumps(gj), encoding="utf-8")
+    res = Session(kml, roads_file=roads).write("SS1 Test")
+    assert tomllib.loads(res.stage_path.read_text(encoding="utf-8"))["terrain"]["crs"] == "EPSG:32631"
+
+
 def test_write_stage_file(tmp_path, monkeypatch):
     kml, roads = _files(tmp_path)
     monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])

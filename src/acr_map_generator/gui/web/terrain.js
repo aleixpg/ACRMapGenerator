@@ -340,31 +340,7 @@ terrain.surfacePick = function (value) {
   sel.value = value;
   return sel;
 };
-// a stretch's look: one of the game's stages of its surface's kind (core/surfaces.py looks_for), or its kind's own;
-// none for a surface that is not a road's (Concrete, Rock, ...)
-terrain.lookPick = function (surface, value) {
-  const info = state.info || {};
-  const s = (info.surfaces || []).find((x) => x.name === surface);
-  const looks = (s && s.looks) || [];
-  const kind = s ? s.category : "";
-  const own = (info.road_auto || {})[kind];
-  const sel = el("select", {
-    title: looks.length
-      ? `This stretch's look: which of the game's stages its road is drawn like (how it drives is its surface's). The ${kind.toLowerCase()}'s own: ${own || "the builder's"}`
-      : `${surface} is not a road's surface: drawn like the road around it`,
-  });
-  // the option shows what the look is like, not only its name ("Alsace dark · the darkest, newer, ..."); Auto the
-  // kind's own by name ("Auto (Monte Carlo)")
-  const text = (k) => info.road_looks[k][kind][1];
-  const auto = looks.length ? (own ? `Auto (${own.split(",")[0]})` : "Auto") : "—";
-  sel.append(el("option", { value: "", textContent: auto, title: own ? `${kind}'s own: ${own}` : "" }));
-  for (const k of looks) sel.append(el("option", { value: k, textContent: text(k).replace(": ", " · "), title: text(k) }));
-  sel.value = looks.includes(value) ? value : "";
-  sel.disabled = !looks.length;
-  if (looks.length) sel.title = `${sel.value ? text(sel.value) : `Auto: the ${kind.toLowerCase()}'s own, ${own || "the builder's"}`}
-${sel.title}`;
-  return sel;
-};
+terrain.lookPick = roadLookSelect; // view.js
 terrain.stretchName = (s) => [s.surface, s.look].filter(Boolean).join(" ");
 terrain.renderSurfaces = function () {
   const p = terrain.preview;
@@ -1177,7 +1153,10 @@ terrain.advancedShown = function (i) {
 };
 terrain.renderAdvanced = function (look) {
   const adv = look.advanced || {};
+  const ranges = (state.info && state.info.advanced_ranges) || {}; // core.stage.ADVANCED_RANGES
   for (const i of ADVANCED_INPUTS()) {
+    const r = (ranges[i.dataset.table] || {})[i.dataset.key];
+    if (r) [i.min, i.max, i.step] = r; // before the value: a range input clamps it to its bounds
     const v = (adv[i.dataset.table] || {})[i.dataset.key];
     if (i.type === "checkbox") i.checked = !!v;
     else if (v !== undefined) i.value = v;
@@ -1348,10 +1327,10 @@ terrain.renderScenery = function () {
   far.max = fr.max;
   far.step = fr.step;
   far.value = String(Math.max(c.far_trees_m, fr.min));
-  far.disabled = !c.enabled || !c.trees;
+  far.disabled = trees.disabled || !c.trees; // as the Trees box: off where the data gives no trees
   terrain.farLabel(c.far_trees_m, c.max_distance_m);
   pal.replaceChildren(...s.palettes.map((p) =>
-    el("option", { value: p, textContent: p === "auto" ? `Auto (${PALETTE_NAMES[s.auto_palette] || s.auto_palette})` : PALETTE_NAMES[p] || p })));
+    el("option", { value: p, textContent: p === "auto" ? terrain.autoPaletteLabel(s) : PALETTE_NAMES[p] || p })));
   pal.value = c.palette;
   pal.disabled = !c.enabled;
   const bs = [...s.cover_bands];
@@ -1406,6 +1385,11 @@ $("scenery-palette").onchange = (e) =>
 $("scenery-cover-band").onchange = (e) => terrain.setScenery({ cover_band_m: Number(e.target.value) }, `grass out to ${e.target.value} m from the road`);
 $("scenery-grass-density").onchange = (e) => terrain.setScenery({ grass_density: e.target.value }, `grass density ${e.target.value}`);
 // the far trees' slider: its value, or why there are none (0 in the stage file; within the max. distance)
+// The "auto" option: the palette auto draws with here, said to be a guess where the country has none of its own
+terrain.autoPaletteLabel = function (s) {
+  const name = PALETTE_NAMES[s.auto_palette] || s.auto_palette;
+  return s.auto_palette_known === false ? `Auto (${name}: no palette for this country yet)` : `Auto (${name})`;
+};
 terrain.farLabel = function (m, near) {
   $("scenery-far-out").textContent = !m ? "off" : m <= near ? `${m} m (none: within the max. distance)` : `${m} m`;
 };

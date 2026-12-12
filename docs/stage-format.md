@@ -472,7 +472,7 @@ enabled = true
                            # the game's trees without a collider, placed by reference only
 # clearance_m = 0.3        # nothing comes closer to the road's edge (at least 0.30)
 # palette = "auto"         # the game's trees, grasses and houses they are drawn with: mediterranean, temperate,
-                           # boreal; auto: by country
+                           # boreal; auto: by country (mediterranean where the country has none yet, the app says so)
 # ground_cover = true      # grass, shrubs, stones and rock ground found in the points
 # cover_band_m = 12        # grass within this of the road's edge (2-50; the app: 6, 12, 25, 50)
 # grass_density = "normal" # sparse (about 1 clump per 5 m² of grass), normal (1 per 2.2 m²), dense (1 per m²);

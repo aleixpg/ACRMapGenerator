@@ -43,6 +43,7 @@ class IcgcMet:
         id="icgc_met",
         kind="terrain",
         title="ICGC LiDAR terrain model (50 cm, 2021-2023)",
+        res=min(MET),
         coverage="Catalonia",
         licence=LICENCE,
         attribution=ATTRIBUTION,

@@ -102,8 +102,8 @@ MESHES = {
 _PINES = [k for k in MESHES if k.startswith("AleppoPine")]
 _BROAD = ["Smoketree01", "Smoketree04", "Smoketree06", "Fig01", "Fig02"]
 _SHRUBBY = ["Boxthorn01", "Boxthorn02", "Boxthorn03"]
-# tree kind (process/scenery.py: the land cover's, or its shape's) -> the meshes it is drawn with. The game has
-# Mediterranean trees only (Foliage/Trees): the other palettes are mixes of them, conifers and slender trees first.
+# tree kind (process/scenery.py: the land cover's, or its shape's) -> the meshes it is drawn with: the Mediterranean
+# palette here, the temperate and boreal ones with the game's own trees of those regions (game_assets.MORE_PALETTES).
 PALETTES = {
     "mediterranean": {
         "conifer": _PINES,
@@ -112,22 +112,8 @@ PALETTES = {
         "orchard": ["Fig01", "Fig02", "Olivetree03"],
         "garden": ["Cypress01", "Cypress02", "Cypress03", "Cypress04", "Fig01", "Smoketree01"],
     },
-    "temperate": {
-        "conifer": _PINES + ["Cypress03", "Cypress04"],
-        "broadleaf": _BROAD,
-        "olive": _BROAD,
-        "orchard": ["Fig01", "Fig02"],
-        "garden": _BROAD + ["Cypress03"],
-    },
-    "boreal": {
-        "conifer": ["AleppoPine11", "AleppoPine14", "AleppoPine15", "Cypress02", "Cypress04"],
-        "broadleaf": ["Smoketree01", "Smoketree04", "Smoketree06"],
-        "olive": ["Smoketree01", "Smoketree04"],
-        "orchard": ["Smoketree01", "Smoketree04"],
-        "garden": ["Smoketree06", "Cypress04"],
-    },
+    **MORE_PALETTES,  # temperate and boreal: the game's own trees of those regions (game_assets.MORE_TREES)
 }
-PALETTES.update(MORE_PALETTES)  # the game's own temperate and northern trees (game_assets.MORE_TREES)
 # LOD0 triangles of MESHES (acr-ref mesh-uv): with MORE_TREES', HOUSES', GROUND_COVER's and STONES' for the size estimate
 MESH_TRIS = {
     "AleppoPine01": 5164, "AleppoPine02": 8266, "AleppoPine03": 4004, "AleppoPine04": 5676, "AleppoPine05": 4781,
@@ -147,6 +133,7 @@ BYTES_PER_TRIANGLE = 210
 COUNTRY_PALETTE = {"ES": "mediterranean", "PT": "mediterranean", "GR": "mediterranean", "IT": "mediterranean",
                    "HR": "mediterranean", "FR": "temperate", "GB": "temperate", "DE": "temperate",
                    "EE": "boreal", "FI": "boreal", "SE": "boreal", "NO": "boreal", "LV": "boreal"}  # fmt: skip
+DEFAULT_PALETTE = "mediterranean"  # palette = "auto" in a country COUNTRY_PALETTE does not list: a guess, shown as one
 BUILDING_TEMPLATE = "acrmg_building"  # a box: a footprint no game house fits
 HOUSE_SCALE = (0.75, 1.3)  # a game house stretched at most this much along each side (and its height) to fit
 HOUSE_LOD = 0
@@ -349,9 +336,15 @@ def tree_template(name: str) -> str:
     return f"acrmg_tree_{name.lower()}"
 
 
+def auto_palette(country: str | None) -> tuple[str, bool]:
+    """The palette "auto" draws with in a country, and whether it is the country's (False: DEFAULT_PALETTE, a guess)."""
+    known = COUNTRY_PALETTE.get((country or "").upper())
+    return (known, True) if known else (DEFAULT_PALETTE, False)
+
+
 def palette_name(stage: Stage) -> str:
     p = stage.config.scenery.palette
-    return COUNTRY_PALETTE.get(stage.config.location.country, "mediterranean") if p == "auto" else p
+    return auto_palette(stage.config.location.country)[0] if p == "auto" else p
 
 
 def palette(stage: Stage) -> dict[str, list[str]]:

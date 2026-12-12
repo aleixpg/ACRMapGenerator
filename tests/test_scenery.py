@@ -253,6 +253,13 @@ def test_clearance_under_30_cm_is_refused():
     assert SceneryConfig(clearance_m=0.3).clearance_m == 0.3
 
 
+def test_auto_palette_says_when_it_guesses():
+    assert ex.auto_palette("EE") == ("boreal", True) and ex.auto_palette("fr") == ("temperate", True)
+    assert ex.auto_palette("MX") == (ex.DEFAULT_PALETTE, False)  # no palette for the country: a guess, said so
+    assert ex.auto_palette(None) == (ex.DEFAULT_PALETTE, False)
+    assert ex.DEFAULT_PALETTE in ex.PALETTES and set(ex.COUNTRY_PALETTE.values()) <= set(ex.PALETTES)
+
+
 def test_every_palette_mesh_is_known():
     for kinds in ex.PALETTES.values():
         for names in kinds.values():
@@ -618,3 +625,25 @@ def test_the_objects_block_holds_every_kind_with_its_template_and_preview(monkey
     assert {"tree", "decor"} <= kinds  # trees with their collider; grass, bushes, stones (and far trees) without
     assert any(t.startswith(("acrmg_building", "acrmg_house", "acrmg_facade")) for t in used)
     assert any(t.get("far") for t in placed["trees"]) == by_ref  # the tree 80 m out only when placed by reference
+
+
+def test_the_point_cloud_and_the_scenery_take_the_same_ground():
+    from acr_map_generator.core import laz
+    from acr_map_generator.process import pointcloud
+
+    assert sc.GROUND_CLASSES is pointcloud.GROUND_CLASSES is laz.GROUND_CLASSES == (2, 8)  # 8: the ICGC's key points
+
+
+def test_the_point_cloud_is_read_only_when_something_can_be_found_in_it():
+    no = {"ok": False}
+    assert not sc.needs_points(no, SceneryConfig(enabled=True, ground_cover=False))  # thin or unclassed, no cover
+    assert sc.needs_points(no, SceneryConfig(enabled=True, ground_cover=True))  # the cover is in the ground points
+    assert sc.needs_points({"ok": True}, SceneryConfig(enabled=True, ground_cover=False))
+
+
+def test_far_trees_and_ground_cover_never_share_a_decor_template():
+    # both are drawn as acrmg_decor_<mesh>: a tree mesh named as a cover mesh would make one template of the two, with
+    # one of their packages and offsets (decor_templates keeps the last)
+    trees = {ex.decor_template(n) for n in ex.TREE_MESHES}
+    cover = {ex.decor_template(n) for n in ex.GROUND_COVER}
+    assert not trees & cover

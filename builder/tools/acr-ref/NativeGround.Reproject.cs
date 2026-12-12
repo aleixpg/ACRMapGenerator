@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Runtime.CompilerServices;
 
 namespace AcrRef;
 
@@ -10,10 +9,8 @@ namespace AcrRef;
 /// with a moved vertex are projected again as BoxUv would project them now.
 internal static partial class NativeGround
 {
-    /// The repeat (UE cm) each box-projected section was given (Visuals.BoxUv).
-    static readonly ConditionalWeakTable<ProcMesh.Section, StrongBox<float>> BoxRepeat = new();
-
-    public static void RememberBox(ProcMesh.Section s, float repeatCm) => BoxRepeat.AddOrUpdate(s, new StrongBox<float>(repeatCm));
+    /// The repeat (UE cm) a box-projected section was given (Visuals.BoxUv), kept on the section itself.
+    public static void RememberBox(ProcMesh.Section s, float repeatCm) => s.BoxRepeatCm = repeatCm;
 
     /// The triangles with a moved vertex (moved: one flag per vertex, as the section had them) projected again on the axis
     /// plane their normal now points along most. A moved vertex takes its first such plane; a vertex already on the plane
@@ -21,10 +18,9 @@ internal static partial class NativeGround
     /// build report, or null for a section BoxUv did not project.
     public static string? ReprojectBox(ProcMesh.Section s, bool[] moved)
     {
-        if (!BoxRepeat.TryGetValue(s, out var box)) return null;
+        if (s.BoxRepeatCm is not { } rep) return null;
         int n0 = s.Pos.Count;
         if (s.Uv.Count != n0 || moved.Length != n0) return null;
-        float rep = box.Value;
         var claimed = new sbyte[n0];   // a moved vertex's plane + 1, 0 = none yet
         var copies = new Dictionary<(uint v, int axis), uint>();
         bool tan = s.Tan.Count == n0, flip = s.TanFlip.Count == n0, col = s.Colors.Count == n0,
