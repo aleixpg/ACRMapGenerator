@@ -347,7 +347,9 @@ internal static class Registry
             }
             var ends = route.SectorEnds;
             var km = ends.Select((e, i) => Math.Round((e - (i == 0 ? 0 : ends[i - 1])) / 1000, 1)).ToArray();
-            r.Set(sectorsIdx, SectorLengths(r.Get(sectorsIdx).Bytes, km, schema, schema.Property("DBTrackVariant", sectorsIdx), vars.Package));
+            var sectorsType = schema.Property("DBTrackVariant", sectorsIdx);
+            var sectorBytes = SectorCount(r.Get(sectorsIdx).Bytes, km.Length, schema, sectorsType, vars.Package);   // fork extension (#209)
+            r.Set(sectorsIdx, SectorLengths(sectorBytes, km, schema, sectorsType, vars.Package));
             if (m.ElevationOffset is { } off)
             {
                 var e = new byte[16];
@@ -369,6 +371,35 @@ internal static class Registry
     }
 
     /// TArray<FTrackSector> with each element's Length (km) replaced; the element count must match (it is the level's 3 sectors).
+    /// (fork extension, #209) The template's Sectors[] with `n` entries: the last split's sector (the one before the
+    /// last) copied for each more, the array as it is when it already has n. Its lengths and surfaces are set after.
+    static byte[] SectorCount(byte[] bytes, int n, Schema schema, CUE4Parse.MappingsProvider.PropertyType arrayType, AcrRef.LegacyPackage pkg)
+    {
+        int have = BinaryPrimitives.ReadInt32LittleEndian(bytes);
+        if (have == n) return bytes;
+        if (n < have || have < 2) throw new InvalidDataException($"template has {have} sectors, the level has {n}: only more are made");
+        var st = arrayType.InnerType!.StructType!;
+        var at = new List<int>();
+        int p = 4;
+        for (int i = 0; i < have; i++)
+        {
+            at.Add(p);
+            foreach (var slot in AcrRef.Unv.ReadHeader(bytes, ref p))
+                if (!slot.Zero) schema.SkipProperty(bytes, ref p, schema.Property(st, slot.Index), pkg);
+        }
+        if (p != bytes.Length) throw new InvalidDataException("sector array has trailing bytes");
+        at.Add(p);
+        var copy = bytes.AsSpan(at[have - 2], at[have - 1] - at[have - 2]);
+        using var ms = new MemoryStream();
+        Span<byte> count = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32LittleEndian(count, n);
+        ms.Write(count);
+        ms.Write(bytes.AsSpan(4, at[have - 1] - 4));
+        for (int k = have; k < n; k++) ms.Write(copy);
+        ms.Write(bytes.AsSpan(at[have - 1], at[have] - at[have - 1]));
+        return ms.ToArray();
+    }
+
     static byte[] SectorLengths(byte[] bytes, double[] km, Schema schema, CUE4Parse.MappingsProvider.PropertyType arrayType, AcrRef.LegacyPackage pkg)
     {
         var d = (byte[])bytes.Clone();
