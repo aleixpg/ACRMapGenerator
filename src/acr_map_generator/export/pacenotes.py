@@ -153,9 +153,13 @@ def guess_corner(plan: np.ndarray, s: np.ndarray, xy: tuple[float, float]) -> di
 
 def apply_edits(corners: list, t: np.ndarray, p: np.ndarray, edits: list[dict]) -> list:
     """Hand edits (dicts with "xy" in the plan's frame, and severity / direction / cut / plus_minus / delete) on the detected
-    corners: each goes to the corner whose span [start, end] along the road is nearest its point (within EDIT_SNAP).
+    corners: each goes to the detected corner whose span [start, end] along the road is nearest its point (within
+    EDIT_SNAP; on a tie, the one whose middle is nearest). A call added by hand is its own edit (the app changes it by
+    its index), so the others never land on it: a removal next to one would take it instead of the found corner, which
+    stays. An edit on a corner already removed stays there (it does not move on to the next one).
     Returns [(i, j, turn, rmin, edit or None)], deleted corners left out."""
     out = [(*c, None) for c in corners]
+    found = len(out)  # the detected corners; added ones come after
     for e in edits:
         x, y = e["xy"]
         k = int(np.argmin(np.hypot(p[:, 0] - x, p[:, 1] - y)))
@@ -165,12 +169,12 @@ def apply_edits(corners: list, t: np.ndarray, p: np.ndarray, edits: list[dict]) 
             turn = 1.0 if e.get("direction") == "left" else -1.0
             out.append((max(k - h, 0), min(k + h, len(t) - 1), turn, 0.0, e))
             continue
-        best, bd = None, EDIT_SNAP
-        for n, (i, j, *_rest) in enumerate(out):
-            d = 0.0 if t[i] <= se <= t[j] else min(abs(se - t[i]), abs(se - t[j]))
+        best, bd = None, (EDIT_SNAP, np.inf)
+        for n, (i, j, *_rest) in enumerate(out[:found]):
+            d = (0.0 if t[i] <= se <= t[j] else min(abs(se - t[i]), abs(se - t[j])), abs(se - (t[i] + t[j]) / 2))
             if d <= bd:
                 best, bd = n, d
-        if best is not None:
+        if best is not None and not (out[best][4] or {}).get("delete"):
             i, j, turn, rmin, _ = out[best]
             out[best] = (i, j, turn, rmin, e)
     return sorted((c for c in out if not (c[4] and c[4].get("delete"))), key=lambda c: c[0])

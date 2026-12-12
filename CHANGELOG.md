@@ -75,6 +75,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **A call found by the app can be removed and moved again when a call added by hand is beside it** (4 ·
+  Pacenotes). Its removal went to the added call instead, which silently went away, and the found call stayed: Remove
+  did nothing and dragging it left a copy behind. A removal or change now only looks at the calls the app found
+  (#203).
 - **No scattered triangles of tarmac in the verge and the ditches.** The verge is tarmac only where a side road or a
   widening crosses it, not wherever the road found in the LiDAR frays a little over its edge. By @aleixpg (from #184).
 - A stage whose line runs on past the stop no longer has all of it built: at most 150 m past the stop, as past the
