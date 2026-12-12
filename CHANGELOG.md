@@ -30,6 +30,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Smoother ditches and banks.** Where the ground beside the road is steep or has a ditch, the mesh now has rows along
+  the road out to 6 m beyond its edge instead of a square grid, and the terrain there is averaged along the road
+  (`export/banks.py`), so a cutting's face no longer zigzags in jagged triangles. Creases over 30 degrees across steep
+  ground 1.5-6 m beyond the edge, SS7: 12.0 km -> 2.1 km. 4-7 % more triangles, and the mesh is made a little faster.
+  The trees, fences and grass stand on the same ground. Merged before it was seen in the game (#197's label, "needs
+  review"). By @aleixpg (from #184).
 - **No more white posts along the road's edges.** The posts every 50 m on both edges were a check of the road's width
   from the first tests, not real roadside posts, but read as such. They are now off; Install (7) has a box, "Edge
   posts (check the road's width)", to draw them again, kept in the project file (`[install] edge_posts`).
