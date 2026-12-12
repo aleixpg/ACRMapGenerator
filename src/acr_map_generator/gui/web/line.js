@@ -65,12 +65,14 @@ function drawLineHandles() {
   const insertAt = (i, q) => (vs) => vs.splice(i + 1, 0, { lat: q.lat, lon: q.lng, touched: true });
   verts.forEach((p, i) => {
     const end = i === 0 ? "start" : i === verts.length - 1 ? "end" : null;
+    // refined: dragged or double-clicked, or beside one (the curve through it goes through its neighbours too: lineOf)
+    const refined = p.touched || !!(verts[i - 1] && verts[i - 1].touched) || !!(verts[i + 1] && verts[i + 1].touched);
     const v = end
       ? L.marker([p.lat, p.lon], { icon: endIcon(extendFrom === end), draggable: true, zIndexOffset: 2100, title: `the line's ${end}: click to extend it from here (then Shift+click the map) · drag to move · right-click to delete` })
-      : L.marker([p.lat, p.lon], { icon: p.touched ? vIcon : rawIcon, draggable: true, zIndexOffset: 2000 });
+      : L.marker([p.lat, p.lon], { icon: refined ? vIcon : rawIcon, draggable: true, zIndexOffset: 2000 });
     if (!end) // at once on mouse over, not the browser's slow title
       v.bindTooltip(
-        p.touched
+        refined
           ? "refined: the line is a curve through here · drag to move · right-click to delete"
           : "not refined yet: double-click to round the line here, or drag it onto the road · right-click to delete",
         { direction: "top", offset: [0, -8], className: "vtx-tip" }

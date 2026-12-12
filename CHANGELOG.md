@@ -10,7 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **What is left to refine on the line** (1 · Route, L): the points not refined yet (neither dragged nor
-  double-clicked: as drawn or imported) are filled light red, those refined white, and the mouse over a point says
+  double-clicked: as drawn or imported) are filled light red, those refined white (with the points beside one,
+  which the curve through it rounds too), and the mouse over a point says
   at once what it does: a double-click rounds the line there, drag moves it, right-click deletes it. Before, the
   double-click was only in the status line and the browser's slow tooltip (#219).
 
