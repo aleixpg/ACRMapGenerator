@@ -655,7 +655,9 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 #v3-recce-box { position: absolute; right: 10px; top: 58px; background: var(--panel); color: var(--text); border-radius: 8px; padding: 8px 10px;
   box-shadow: 0 2px 10px rgba(0,0,0,.35); max-width: 320px; }
 #v3-recce-box[hidden] { display: none; }
-#v3-recce-box:has(.note-popup.wide) { max-width: 600px; }
+/* a corner's box (before | corner | after) is wider than the panel's corner: centred, all of it shown, above the play
+   bar (#v3-bar) and under the drive's call cards at the top */
+#v3-recce-box:has(.note-popup.wide) { right: auto; left: 50%; top: auto; bottom: 80px; transform: translateX(-50%); max-width: calc(100% - 20px); }
 #v3-recce-box .close { float: right; }
 #view-switch, #route-views, #terrain-views { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 660; display: flex;
   border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
