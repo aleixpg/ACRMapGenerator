@@ -25,8 +25,14 @@ internal sealed class StageRoute
         for (int i = g0; i <= g1; i++) Points.Add((gd[i] - s0, cl[i].x, cl[i].y, cl[i].z));
         Length = Points[^1].s;
 
-        // the level's race sectors: the DR2 split nearest 1/3 and 2/3 of the stage (StageBuild.cs, RaceSector1/2)
+        // the level's race sectors: the DR2 split nearest 1/3 and 2/3 of the stage (StageBuild.cs, RaceSector1/2);
+        // fork extension (#209): three splits or more, all of them (a RaceSector copied for each past two)
         var splits = timing.Where(t => (string)t["type"]! == "time").Select(t => (int)t["gate"]!).ToList();
+        if (splits.Count >= 3)
+        {
+            SectorEnds = [.. splits.Select(g => gd[g] - s0), Length];
+            return;
+        }
         int Near(double frac) => splits.Count == 0 ? (int)Math.Round(g0 + frac * (g1 - g0)) : splits.OrderBy(g => Math.Abs(gd[g] - s0 - frac * Length)).First();
         int a = Near(1 / 3.0), b = Near(2 / 3.0);
         if (b == a) b = splits.Count > 1 ? splits[^1] : (int)Math.Round(g0 + 2 / 3.0 * (g1 - g0));

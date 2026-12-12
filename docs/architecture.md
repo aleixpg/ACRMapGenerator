@@ -186,7 +186,7 @@ file with `import-route --all <file>` ([route-import.md](route-import.md)) or fr
 | `[stage]` | menu name (no event trademarks), internal title |
 | `[event]`, `[source]` | the real event; where the route came from |
 | `[route]` | road refs, published timed length, surface at the line start, `[[route.surfaces]]` changes (the line itself is in the stage's route file) |
-| `[timing]` | start, two splits, finish, stop (ACR `RaceSector0..3` and the stop zone), as points |
+| `[timing]` | start, the splits (none, or two or more), finish, stop (ACR `RaceSector0..N` and the stop zone), as points |
 | `[junctions]` | side roads from the route file's `sideRoads` folder |
 | `[terrain]` | CRS, base resolution, margin, provider pins |
 | `[export.package]` | optional (the Blender viewer's stage package): package id, fallback road width |

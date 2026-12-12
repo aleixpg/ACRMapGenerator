@@ -159,6 +159,11 @@ def test_timing_placed_and_checked():
     assert plan.start == pytest.approx(150, abs=0.5) and plan.stop == pytest.approx(2900, abs=0.5)
     assert [round(x) for x in plan.splits] == [1000, 2000]
 
+    # more than two splits, as the game's own stages have (#209): each placed, in order
+    many = ", ".join(_at(m) for m in (600, 1200, 1800, 2400))
+    plan = place_timing(_stage(f"[timing]\nstart = {_at(150)}\nsplits = [{many}]\nfinish = {_at(2800)}\n"), CL, S)
+    assert [round(x) for x in plan.splits] == [600, 1200, 1800, 2400]
+
     with pytest.raises(PlacementError, match="out of order"):
         place_timing(_stage(f"[timing]\nstart = {_at(2000)}\nfinish = {_at(1000)}\n"), CL, S)
     with pytest.raises(PlacementError, match="before the start"):

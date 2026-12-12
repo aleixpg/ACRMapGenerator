@@ -43,8 +43,8 @@ Spec block `"Menu": { "Images": true, "Art": "<DR2 loading tpk>", "ElevationOffs
   and build.ps1 run it when missing. Choice: the stage's own route when DR2 has art for it, else route 0 of the same rally, else any art of the
   location; `menu_art = "<name>"` overrides, `menu_art = "none"` keeps the template's photos.
 - `registry` appends `<Id>_{Map,MapSmall,Elevation,Backdrop,Banner,Lobby}` to **DT_TracksTextures** (the fifth overridden table, add-only,
-  vanilla rows byte-identical) and points the track / variant fields at them; sets the 3 sector lengths from the DR2 splits the level's
-  RaceSector1/2 use. Elevation / ElevationAtStart only change with `ElevationOffset` (DR2 Y is not altitude: Poland is about -1644 m).
+  vanilla rows byte-identical) and points the track / variant fields at them; sets the sector lengths from the splits the level's
+  RaceSectors use (three sectors; one more per split past two, `Sectors[]` grown by copying the last split's entry, #209). Elevation / ElevationAtStart only change with `ElevationOffset` (DR2 Y is not altitude: Poland is about -1644 m).
 - Locations (`[locations.*]` in `config/stages.toml`; Wales and Greece stages join the vanilla rows, the others are new rows cloned from Wales):
   - `country` = a vanilla DT_Countries row (flag via its Icon -> DT_CountryFlags, and the "Nation" text). There is no Scotland row, so
     Scotland uses UnitedKingdom; Monte Carlo uses Monaco like ACR's own. Note the row spellings `FinlAnd` / `PolAnd`.

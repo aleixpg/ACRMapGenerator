@@ -14,6 +14,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   pacenote drafts not saved or backups: a project of 2 GB is a zip of a few hundred kB. When the project names who
   made it, the name, email and website can be left out of the zip; the project keeps them. Unzipped into the projects
   folder, it opens as it was (docs/projects.md).
+- **Three splits or more** (1 · Route, `[timing] splits`): a stage may now have as many splits as you place, as
+  the game's own stages have up to 5 (6 sectors); the build places a race sector at each and gives the menu each
+  sector's length.
+  More than 5 builds too, with a warning, as more has not been checked in the game yet. One split is still ignored,
+  and none still gives two at 1/3 and 2/3. A stage of two splits builds exactly as before (#209).
 - **The props on the Pacenotes map** (4 · Pacenotes): a box in the map's legend shows the guardrails, parapets,
   fences and crowd barriers placed in Props (3) beside the calls, to see them while calling the road (`props: N`;
   kept on or off); the mouse over one names it, its side and where it runs. They are only shown here: Props changes them.

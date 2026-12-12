@@ -175,7 +175,7 @@ def _read_road(stage: Stage) -> _Road:
 
 @dataclass
 class _Section:
-    """The exported part of the line (stage metres): run-up s0, start, the two splits, finish, run-out s1; the start
+    """The exported part of the line (stage metres): run-up s0, start, the splits, finish, run-out s1; the start
     asked for (before place_start moved it) and the [timing] plan (its stop zone)."""
 
     plan: TimingPlan
@@ -204,10 +204,10 @@ def _section(stage: Stage, road: _Road, from_m: float | None, to_m: float | None
     if note:
         print(f"  {note}")
     s0, s1 = kept_road(float(s[-1]), start, finish, plan.start is not None, plan.stop)
-    # ACR has three sectors: two splits
+    # no splits given: two, at 1/3 and 2/3 (three sectors); given: as many as there are (a sector more than splits)
     splits = [start + (finish - start) * k / 3 for k in (1, 2)]
     if plan.splits:
-        if start < plan.splits[0] and plan.splits[1] < finish:
+        if start < plan.splits[0] and plan.splits[-1] < finish:
             splits = plan.splits
         else:
             print("  WARNING: [timing] splits are not between the (moved) start and the finish; using 1/3 and 2/3")
@@ -295,7 +295,7 @@ def _gate_list(g: _Gates) -> list[dict]:
 
 def _timing(sec: _Section, g: _Gates) -> list[dict]:
     timing = []
-    for typ, dist in (("start", sec.start), ("time", sec.splits[0]), ("time", sec.splits[1]), ("finish", sec.finish)):
+    for typ, dist in (("start", sec.start), *(("time", d) for d in sec.splits), ("finish", sec.finish)):
         i = g.at(dist)
         timing.append(
             {

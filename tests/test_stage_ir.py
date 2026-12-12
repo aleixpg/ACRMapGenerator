@@ -34,3 +34,21 @@ def test_the_terrain_is_lighter_only_for_a_stage_over_the_budget(capsys):
     _, prims = fit_terrain(make(101, 40), budget=100)  # over it: built again, 8 m from 60 to 200 m
     assert calls == [ZONES_LIGHT, ZONES_LONG] and len(prims["terrain"]) == 40
     assert "built again 8 m apart" in capsys.readouterr().out
+
+
+def test_every_split_is_a_timing_point():
+    """Four splits give six timing points, start .. finish, numbered in order (#209); none, two at 1/3 and 2/3."""
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from acr_map_generator.export.stage_ir import _Gates, _timing
+
+    d = np.arange(0.0, 3001.0, 10.0)
+    xyz = np.zeros((len(d), 3))
+    g = _Gates(d, d, xyz, xyz, xyz, xyz, xyz, np.zeros(len(d)))
+    sec = SimpleNamespace(start=100.0, splits=[600.0, 1200.0, 1800.0, 2400.0], finish=2900.0)
+    t = _timing(sec, g)
+    assert [x["type"] for x in t] == ["start", "time", "time", "time", "time", "finish"]
+    assert [x["split_id"] for x in t] == [0, 1, 2, 3, 4, 5]
+    assert [x["distance_from_start"] for x in t] == [0.0, 500.0, 1100.0, 1700.0, 2300.0, 2800.0]

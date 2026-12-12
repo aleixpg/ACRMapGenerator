@@ -191,7 +191,8 @@ internal static class Verify
         {
             var j = Newtonsoft.Json.Linq.JObject.Parse(vr[v.Row]);
             var km = ((Newtonsoft.Json.Linq.JArray)j["Sectors"]!).Select(x => (double)x["Length"]!).ToList();
-            C(km.Count == 3 && Math.Abs(km.Sum() - (double)j["Length"]!) < 0.16,
+            // three sectors, or more for a stage of more splits (#209); each length rounded to 0.1 km
+            C(km.Count >= 3 && Math.Abs(km.Sum() - (double)j["Length"]!) < 0.05 * km.Count + 0.01,
               $"  {v.Row}: sectors {string.Join(" + ", km.Select(x => x.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)))} km vs Length {(double)j["Length"]!:0.000}; elevation {j["Elevation"]?["X"]}..{j["Elevation"]?["Y"]}, start {j["ElevationAtStart"]}");
         }
     }
