@@ -34,6 +34,7 @@ from ..core import manifest, registry
 from ..core.curve import arc_length, resample
 from ..core.laz import GROUND_CLASSES
 from ..core.stage import Stage, pointcloud_cache
+from .pointcloud import MARGIN, PAD
 
 MIN_DENSITY = 4.0  # points/m²: thinner point clouds see too few returns in a crown to tell trees apart
 TREE_CLASSES = (4, 5)  # medium and high vegetation
@@ -102,8 +103,6 @@ def data_support(stage: Stage) -> dict:
 # --- detection -------------------------------------------------------------------------------------------------------
 
 TILE = 256.0  # m: the grid the points are gathered on (as the corridor's)
-PAD = 10.0  # m of the neighbouring tiles around a tile while it is read (crowns and buildings across its edge)
-MARGIN = 5.0  # m beyond max_distance_m that is read too, so the objects at the limit are whole
 EDGE_STEP = 0.25  # m between the centre line's points the distance to the road's edge is measured from (EdgeDistance)
 NOISE_CLASSES = (7, 18)
 TREE_MIN_H = 3.0  # m above the ground
