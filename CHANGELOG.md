@@ -30,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Grass, soil and rock on banks in larger patches** instead of a patchwork of single triangles (game ground
+  textures): each takes its texture by the slope smoothed over its neighbours. By @aleixpg (from #184).
 - **No more white posts along the road's edges.** The posts every 50 m on both edges were a check of the road's width
   from the first tests, not real roadside posts, but read as such. They are now off; Install (7) has a box, "Edge
   posts (check the road's width)", to draw them again, kept in the project file (`[install] edge_posts`).
