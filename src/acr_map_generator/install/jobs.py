@@ -248,14 +248,28 @@ def clash(stages: list[tuple[str, Path, str]], work: Path | None = None) -> str 
 
 
 def keep_spec(spec: Path, work: Path, log: Callable[[str], None]) -> Callable[[], None]:
-    """The step after a stage's build: its spec (in pending_dir) goes to specs_dir, in place of the one before."""
+    """The step after a stage's build: its spec (in pending_dir) goes to specs_dir, in place of the one before, and the
+    content of the Stage IR it was built from (status.ir_record) becomes the installed one."""
 
     def keep() -> None:
         folders.specs_dir(work).mkdir(parents=True, exist_ok=True)
         os.replace(spec, folders.specs_dir(work) / spec.name)
         log(f"  {spec.name}: in {folders.specs_dir(work)}")
+        record = folders.content_dir(work) / f"{spec.stem}.pending.json"
+        if record.is_file():
+            os.replace(record, folders.content_dir(work) / f"{spec.stem}.json")
 
     return keep
+
+
+def _recorded(ir: Path, acr: str, work: Path, command: list[str]) -> Callable[[], list[str]]:
+    """The build step: the Stage IR's content recorded as it starts (status.ir_record), then the build's command line."""
+
+    def start() -> list[str]:
+        status.ir_record(ir, acr, work)
+        return command
+
+    return start
 
 
 def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callable[[str], None]) -> InstallJob:
@@ -293,7 +307,7 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
         build = ["-Stages", str(spec), "-Prefix", folders.PREFIX, "-SkipRegistry"]
         if i:
             build.append("-SkipToolBuild")  # acr-ref and acr-additive: built by the first stage's
-        steps.append((sid, "build", pwsh("mods/additive/build.ps1", *build)))
+        steps.append((sid, "build", _recorded(ir, acr, work, pwsh("mods/additive/build.ps1", *build))))
         steps.append((sid, "keep spec", keep_spec(spec, work, log)))
 
     def install_all() -> list[str]:  # when the builds are done: a stage installed for the first time has its spec now
@@ -318,6 +332,7 @@ def uninstall_job(acr_ids: list[str], log: Callable[[str], None]) -> InstallJob:
         for a in sorted(drop):
             for f in [
                 folders.specs_dir(work) / f"{a}.json",
+                folders.content_dir(work) / f"{a}.json",
                 *folders.dist_dir(work).glob(f"{folders.PREFIX}_s_{a}_P.*"),
             ]:
                 if f.is_file():

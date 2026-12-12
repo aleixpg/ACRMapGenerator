@@ -179,6 +179,51 @@ def test_what_is_installed(builder):
     assert install.stage_states(stages[:1], "perafort", opts)["SS1"]["state"] == "none"
 
 
+def test_a_stage_ir_written_again_the_same_is_not_out_of_date(builder, monkeypatch):
+    now, work = time.time(), builder / "work"
+    ir = _ir(builder, "perafort_ss1", now - 100)
+    (ir / "render").mkdir()
+    (ir / "render" / "vista.glb").write_bytes(b"glb")
+    _installed(builder, "PerafortSS1", ir, now - 50)
+    rec = install.ir_record(ir, "PerafortSS1", work)  # as its container's build started
+    os.replace(rec, install.content_dir(work) / "perafortss1.json")  # as keep spec leaves it
+    state = lambda: install.stage_states([("SS1", "perafort_ss1")], "perafort", {})["SS1"]  # noqa: E731
+    assert state()["state"] == "installed"
+    for f in (ir / "stage.json", ir / "render" / "vista.glb"):  # stage_ir writes the same bytes again, later
+        f.write_bytes(f.read_bytes())
+        os.utime(f, (now, now))
+    assert state()["state"] == "installed"
+    with monkeypatch.context() as m:  # the new dates were recorded: nothing read again
+        m.setattr(install.status, "ir_content", lambda *a: pytest.fail("read again"))
+        assert state()["state"] == "installed"
+    (ir / "render" / "vista.glb").write_bytes(b"glb2")  # another IR
+    row = state()
+    assert row["state"] == "outdated" and row["why"] == ["the Stage IR was built again"]
+    (install.content_dir(work) / "perafortss1.json").unlink()  # installed before the content was kept: by the dates
+    (ir / "render" / "vista.glb").write_bytes(b"glb")
+    os.utime(ir / "stage.json", (now - 100, now - 100))
+    assert state()["state"] == "installed"
+    os.utime(ir / "stage.json", (now, now))
+    assert state()["state"] == "outdated"
+
+
+def test_the_build_records_the_stage_ir_it_is_built_from(builder, monkeypatch):
+    job = _install_job(builder, monkeypatch, ["perafort_ss1"])
+    work = builder / "work"
+    (_, build, start), (_, keep, keep_step) = job.plan[1], job.plan[2]
+    assert (build, keep) == ("build", "keep spec")
+    command = start()  # as the build starts
+    assert "mods/additive/build.ps1" in " ".join(command).replace("\\", "/")
+    pending = install.content_dir(work) / "perafortss1.pending.json"
+    rec = json.loads(pending.read_text(encoding="utf-8"))
+    ir = builder / "ir" / "perafort_ss1"
+    assert rec["ir"] == str(ir.resolve()) and rec["content"] == install.ir_content(ir)
+    (install.pending_dir(work) / "perafortss1.json").parent.mkdir(parents=True, exist_ok=True)
+    (install.pending_dir(work) / "perafortss1.json").write_text("{}")  # what gen-ir-spec wrote
+    keep_step()
+    assert not pending.exists() and (install.content_dir(work) / "perafortss1.json").is_file()
+
+
 def test_stages_whose_acr_ids_differ_only_in_case_are_refused(builder):
     work, now = builder / "work", time.time()
 

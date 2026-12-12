@@ -24,7 +24,7 @@ The package, by what it does:
 - folders: where things are (the game, the work folder and the specs, containers and state in it, ~mods);
 - stage_spec: a stage's spec (its ACR id, menu row, sky, weather, road look, gen-ir-spec.ps1's arguments);
 - needs: what the builder needs (Install's checklist);
-- status: what is installed, and whether it is out of date;
+- status: what is installed, and whether it is out of date (by the Stage IR's content);
 - jobs: the install, uninstall, check and fix jobs that run the builder.
 
 Each module calls the others through their module (folders.work_dir()), so a test replaces a function in the module
@@ -37,6 +37,7 @@ from .folders import (
     PREFIX,
     WORK_NOT_CHOSEN,
     container,
+    content_dir,
     dist_dir,
     game_dir,
     in_app_folder,
@@ -85,7 +86,7 @@ from .stage_spec import (
     start_geo,
     start_min_width,
 )
-from .status import menu_location, read_state, stage_states
+from .status import ir_changed, ir_content, ir_record, menu_location, read_state, stage_states
 
 __all__ = [
     "AUTO_STYLE",
@@ -102,6 +103,7 @@ __all__ = [
     "check_job",
     "clash",
     "container",
+    "content_dir",
     "dist_dir",
     "dotnet_sdk",
     "environment",
@@ -111,8 +113,11 @@ __all__ = [
     "in_app_folder",
     "install_job",
     "installed_with",
+    "ir_changed",
+    "ir_content",
     "ir_folder",
     "ir_head",
+    "ir_record",
     "keep_spec",
     "looks_used",
     "lost_ir",

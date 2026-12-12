@@ -30,6 +30,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **A stage built again with the same result no longer needs installing again.** Install now compares what the
+  stage's Stage IR holds with what its installed copy was built from, not their dates, so building again after an
+  update that changes nothing for that stage leaves it installed (a few minutes a stage saved). A stage installed
+  before this still goes by the dates until it is installed once more. By @aleixpg (#164).
 - **Installing is about a minute faster**: the game's menu tables are made and checked in 12 s instead of 89 s
   (eight stages), reading each stage's file without its trees and other objects, which the menu does not use.
   By @aleixpg (#163).
