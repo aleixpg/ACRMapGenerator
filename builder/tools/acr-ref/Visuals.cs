@@ -42,11 +42,14 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
     ///        surface kind drawn with that style's road (RoadLooks); null = the whole road in the stage's style
     ///   nativeGround: (fork extension, IR stages) a native-ground config (config/native-ground.toml): the ground in the
     ///        game's own tiling textures instead of the ground bake (NativeGround, Visuals.NativeGround.cs); null = as before
+    ///   edgePosts: (fork extension) the edge posts along both gate edges (--visuals-edge-posts, default 1); 0: none, the
+    ///        posts section left empty (IR stages without the spec's EdgePosts: they mark the road's width, not real posts)
     internal sealed record Options(string Host, bool Retarget, string? Owner, string Vegetation = "none", string? Canopies = null,
                                    bool Vista = false, bool Textured = false, bool Dr2 = false, string Dr2Revert = "",
                                    string TerrainUv = "planar", string Ground = "collision", bool GroundLod = false, string? GroundBake = null,
                                    string? Style = null, string? RoadStyles = null,   // fork extension: RoadStyles
-                                   string? NativeGround = null)   // fork extension: NativeGround
+                                   string? NativeGround = null,   // fork extension: NativeGround
+                                   bool EdgePosts = true)   // fork extension: EdgePosts
     {
         /// fork extension: the visuals config's path (LoadConfig), for the other road styles' configs (RoadLooks)
         public string? ConfigPath { get; private set; }
@@ -67,7 +70,8 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             named.GetValueOrDefault("visuals-ground-bake") is { Length: > 0 } gb ? gb : null,
             named.GetValueOrDefault("visuals-style") is { Length: > 0 } st ? st.ToLowerInvariant() : null,
             named.GetValueOrDefault("visuals-road-styles") is { Length: > 0 } rs ? rs : null,   // fork extension
-            named.GetValueOrDefault("visuals-native-ground") is { Length: > 0 } ng ? ng : null);   // fork extension
+            named.GetValueOrDefault("visuals-native-ground") is { Length: > 0 } ng ? ng : null,   // fork extension
+            named.GetValueOrDefault("visuals-edge-posts", "1") != "0");   // fork extension
 
         /// fork extension: the options into the report's `options` (visuals_*; a default left out), as stage-check reads
         /// them back (FromReport). Checks --visuals-dr2-revert too (Dr2On throws on an unknown section) before anything is built.
@@ -88,6 +92,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             if (Style is not null) options["visuals_style"] = Style;
             if (RoadStyles is not null) options["visuals_road_styles"] = RoadStyles;   // fork extension (RoadLooks)
             if (NativeGround is not null) options["visuals_native_ground"] = NativeGround;   // fork extension (NativeGround)
+            if (!EdgePosts) options["visuals_edge_posts"] = false;   // fork extension
         }
 
         /// fork extension: the options a build ran with, from its report's `options` (ToReport), for stage-check; every
@@ -101,7 +106,8 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             options["visuals_terrain_uv"]?.GetValue<string>() ?? "planar", options["visuals_ground"]?.GetValue<string>() ?? "collision",
             options["visuals_ground_lod"]?.GetValue<bool>() ?? false, options["visuals_ground_bake"]?.GetValue<string>(),
             options["visuals_style"]?.GetValue<string>(),
-            options["visuals_road_styles"]?.GetValue<string>(), options["visuals_native_ground"]?.GetValue<string>());
+            options["visuals_road_styles"]?.GetValue<string>(), options["visuals_native_ground"]?.GetValue<string>(),
+            options["visuals_edge_posts"]?.GetValue<bool>() ?? true);   // fork extension
 
         public static readonly string[] Dr2Sections = ["terrain", "road", "vista", "objects"];
 
@@ -208,7 +214,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
         var posts = new ProcMesh.Section(); var gates = new ProcMesh.Section();
         double next = 0; int postCount = 0;
         var postCentres = new JsonArray();
-        foreach (var g in ir.Gates)
+        foreach (var g in opt.EdgePosts ? ir.Gates : [])   // fork extension: none without EdgePosts (the section stays, empty)
         {
             if (g.distance < next) continue;
             next = g.distance + spacing;
@@ -771,7 +777,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
         // posts: 20 vertices each, centred on a gate edge point
         double spacing = PostSpacing(cfg, opt);
         var edges = new List<Vector2>(); double next = 0;
-        foreach (var g in ir.Gates)
+        foreach (var g in opt.EdgePosts ? ir.Gates : [])   // fork extension: none expected without EdgePosts
         {
             if (g.distance < next) continue;
             next = g.distance + spacing;
