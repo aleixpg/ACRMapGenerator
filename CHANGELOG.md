@@ -73,6 +73,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **No scattered triangles of tarmac in the verge and the ditches.** The verge is tarmac only where a side road or a
+  widening crosses it, not wherever the road found in the LiDAR frays a little over its edge. By @aleixpg (from #184).
 - A stage whose line runs on past the stop no longer has all of it built: at most 150 m past the stop, as past the
   finish without one (Perafort SS7 meshed 11 km of road beyond it). By @aleixpg (from #161).
 - A long stage's Stage IR no longer fails on the distant terrain's triangle cap (Perafort SS7, 34.8 km: 602,893 of

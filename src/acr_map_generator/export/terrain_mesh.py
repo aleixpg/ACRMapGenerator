@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import binary_closing, binary_opening, distance_transform_edt
 from scipy.spatial import Delaunay, cKDTree
 
 from ..core.curve import arc_length, left_normals, resample
@@ -75,6 +75,8 @@ ROAD_Z_SIGMA = 2.0  # m smoothing of road-band heights along the road
 # sample jumps from one to the next.
 DECK_BLEND = 2.0
 DECK_SIGMA = 0.7
+MOUTH_OUT = 0.25  # m past the verge's outer side where road beyond it is looked for (_mouths)
+MOUTH_M = 2.0  # m along the road: a mouth at least this long, a gap in one closed up to it
 EDGE_CLEAR = 0.5  # m: ribbon points closer than this to a tile edge are dropped
 
 
@@ -269,6 +271,23 @@ def _smooth_rows(z: np.ndarray, sigma: float) -> np.ndarray:
     return np.where(den > 0, num / np.maximum(den, 1e-9), np.nan)
 
 
+def _mouths(extra_road, cl: np.ndarray, out: np.ndarray, half: np.ndarray) -> np.ndarray:
+    """Per dense centreline sample: the road surface that crosses the verge on one side (out: unit vectors to it), or
+    None. Road crosses it where the road area goes on past its outer side (a side road's mouth, a widening) along
+    MOUTH_M at least; where it only frays into the verge (the area's 0.5 m cells along the tarmac's edge), the verge is
+    verge, not scattered triangles of tarmac in the ditch."""
+    p = cl + out * (half + VERGE + MOUTH_OUT)[:, None]
+    name = extra_road(p[:, 0], p[:, 1])
+    on = name != None  # noqa: E711 (object array)
+    n = 2 * int(round(MOUTH_M / 2 / 0.5)) + 1
+    open_ = binary_opening(np.pad(binary_closing(np.pad(on, n), np.ones(n))[n:-n], n, mode="edge"), np.ones(n))[n:-n]
+    if not open_.any():
+        return np.full(len(cl), None, dtype=object)
+    # a short gap closed takes the nearest sample's surface
+    k = distance_transform_edt(~on, return_distances=False, return_indices=True)[0]
+    return np.where(open_, name[k], None)
+
+
 def build_tiles(
     ground: Ground,
     frame: Frame,
@@ -371,6 +390,10 @@ def build_tiles(
         k_d = nearest_vertex(s, t)
         bank_d = tuple(BANK_REACH * np.asarray(b, dtype=bool)[k_d] for b in banks)
         band_max += BANK_REACH
+
+    mouth_d = None  # the road surface across the verge per dense sample (left, right), or None: verge there
+    if extra_road is not None:
+        mouth_d = tuple(_mouths(extra_road, cl, cl_left * sign, h) for sign, h in ((1.0, hl_d), (-1.0, hr_d)))
 
     def bank_at(p: np.ndarray, j: np.ndarray) -> np.ndarray:
         """How far beyond the verge the bank rows reach on the side of points p whose nearest dense index is j."""
@@ -567,6 +590,8 @@ def build_tiles(
             if extra_road is not None and off.any():  # road areas beyond the band: side roads, corners, widenings
                 ex = np.full(len(tri), None, dtype=object)
                 ex[off] = extra_road(cen[off, 0], cen[off, 1])
+                vg = off & (dc < hc + VERGE)  # the verge: road all the way across it or not at all
+                ex[vg] = np.where(on_left[vg], mouth_d[0][jc[vg]], mouth_d[1][jc[vg]])
                 for name in {n for n in ex[off] if n is not None}:
                     k = off & (ex == name)
                     mats[f"road_{name}"] = (
