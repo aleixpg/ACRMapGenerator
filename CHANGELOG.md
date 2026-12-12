@@ -9,11 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Sharp corners of the line shown** (1 · Route, L): a point where the line turns at an angle (more than 30°, as a
-  line drawn or imported from a KML often does) is drawn as a diamond, not a square, and the mouse over any point
-  says at once what it does: a double-click rounds the line there (the diamond then becomes a square), drag moves
-  it, right-click deletes it. Before, the double-click was only in the status line and the browser's slow tooltip
-  (#219).
+- **What is left to refine on the line** (1 · Route, L): the points not refined yet (neither dragged nor
+  double-clicked: as drawn or imported) are filled light red, those refined white, and the mouse over a point says
+  at once what it does: a double-click rounds the line there, drag moves it, right-click deletes it. Before, the
+  double-click was only in the status line and the browser's slow tooltip (#219).
 
 ## [0.7.2] - 2026-12-13
 
