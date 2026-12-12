@@ -20,7 +20,7 @@ function toggleLine(on) {
   drawLineHandles();
   setStatus(
     want
-      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, double-click one to round the line through it (light red: not refined yet), drag a faint middle point to add one, right-click a point to delete it · to extend it: click its start or end (the larger points), then Shift+click the map (${drawing.follow ? "along the roads" : "straight"}, F; ${fmtM(EXTEND_MAX_M)} at a time) · Ctrl+Z undo · L done`
+      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, double-click one to round the line through it (light red: a corner, not rounded yet), drag a faint middle point to add one, right-click a point to delete it · to extend it: click its start or end (the larger points), then Shift+click the map (${drawing.follow ? "along the roads" : "straight"}, F; ${fmtM(EXTEND_MAX_M)} at a time) · Ctrl+Z undo · L done`
       : ""
   );
 }
@@ -31,6 +31,18 @@ function toggleLine(on) {
 // stage), they are taken from it again.
 const lineVerts = { label: null, base: null, verts: null, line: null };
 const sameLine = (a, b) => a && b && a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 2e-7 && Math.abs(p[1] - b[i][1]) < 2e-7);
+// whether the line at its point i is a curve as a refined line is kept (#219): a double-click or a drag makes a curve,
+// written as points ~2 m apart with those within KEEP_M of it dropped, so a point there turns about 8 KEEP_M / its
+// spacing (radians) and no more; a line as drawn or imported turns at its points far more for their spacing. Saved
+// lines are only points: this tells what was refined without keeping any record of it
+function curveAt(line, i) {
+  if (i === undefined || i <= 0 || i >= line.length - 1) return true;
+  const m = metres(line[i][1]);
+  const [a, b, c] = [line[i - 1], line[i], line[i + 1]].map(([lon, lat]) => m({ lat, lon }));
+  const s = (Math.hypot(b[0] - a[0], b[1] - a[1]) + Math.hypot(c[0] - b[0], c[1] - b[1])) / 2;
+  const turn = Math.abs(((Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+  return turn <= (1.5 * 8 * KEEP_M) / Math.max(s, 0.5) + Math.PI / 180;
+}
 function drawLineHandles() {
   lineLayer.clearLayers();
   const o = state.stage;
@@ -65,16 +77,17 @@ function drawLineHandles() {
   const insertAt = (i, q) => (vs) => vs.splice(i + 1, 0, { lat: q.lat, lon: q.lng, touched: true });
   verts.forEach((p, i) => {
     const end = i === 0 ? "start" : i === verts.length - 1 ? "end" : null;
-    // refined: dragged or double-clicked, or beside one (the curve through it goes through its neighbours too: lineOf)
-    const refined = p.touched || !!(verts[i - 1] && verts[i - 1].touched) || !!(verts[i + 1] && verts[i + 1].touched);
+    // refined: dragged or double-clicked, or beside one (the curve through it goes through its neighbours too: lineOf),
+    // or where the line is a curve already (refined before, or straight): curveAt
+    const refined = p.touched || !!(verts[i - 1] && verts[i - 1].touched) || !!(verts[i + 1] && verts[i + 1].touched) || curveAt(base, p.i);
     const v = end
       ? L.marker([p.lat, p.lon], { icon: endIcon(extendFrom === end), draggable: true, zIndexOffset: 2100, title: `the line's ${end}: click to extend it from here (then Shift+click the map) · drag to move · right-click to delete` })
       : L.marker([p.lat, p.lon], { icon: refined ? vIcon : rawIcon, draggable: true, zIndexOffset: 2000 });
     if (!end) // at once on mouse over, not the browser's slow title
       v.bindTooltip(
         refined
-          ? "refined: the line is a curve through here · drag to move · right-click to delete"
-          : "not refined yet: double-click to round the line here, or drag it onto the road · right-click to delete",
+          ? "smooth here: drag to move · right-click to delete"
+          : "a corner: double-click to round the line here, or drag it onto the road · right-click to delete",
         { direction: "top", offset: [0, -8], className: "vtx-tip" }
       );
     if (end)

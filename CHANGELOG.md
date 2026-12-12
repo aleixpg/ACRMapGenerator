@@ -9,11 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **What is left to refine on the line** (1 · Route, L): the points not refined yet (neither dragged nor
-  double-clicked: as drawn or imported) are filled light red, those refined white (with the points beside one,
-  which the curve through it rounds too), and the mouse over a point says
-  at once what it does: a double-click rounds the line there, drag moves it, right-click deletes it. Before, the
-  double-click was only in the status line and the browser's slow tooltip (#219).
+- **The corners left on the line** (1 · Route, L): a point where the line turns more than a refined curve does
+  for its spacing (as a line drawn or imported does) is filled light red; where the line is a curve already, or
+  straight, the point is white. Rounding one (a double-click, or a drag) turns it and the points beside it white,
+  and the line is judged as it is saved, so a project opened again shows what is still to round (Perafort SS8 as
+  imported: 815 of 1,267 points; Vissi SS1, refined: 1 of 624). The mouse over a point says at once what it does:
+  a double-click rounds the line there, drag moves it, right-click deletes it. Before, the double-click was only in
+  the status line and the browser's slow tooltip (#219).
 
 ## [0.7.2] - 2026-12-13
 
