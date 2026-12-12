@@ -12,11 +12,11 @@ Heights: the base DTM where it exists, the coarse terrain_vista layer beyond.
 from __future__ import annotations
 
 import numpy as np
-from scipy.spatial import Delaunay, cKDTree
+from scipy.spatial import cKDTree
 
 from ..core import manifest
 from ..core.raster import LayeredRaster, Raster
-from .terrain_mesh import Frame
+from .terrain_mesh import Frame, triangulate
 
 ZONES = ((750.0, 16), (3000.0, 32), (float("inf"), 64))  # (max distance from route, grid spacing m)
 SKIRT = 300.0  # m
@@ -61,12 +61,7 @@ def build_vista(area, frame: Frame, route_xy: np.ndarray) -> tuple[np.ndarray, n
     ok = ~np.isnan(pz)
     pts = np.column_stack([px[ok], py[ok], pz[ok]])
 
-    tri = Delaunay(pts[:, :2], qhull_options="QJ Qbb").simplices
-    # counter-clockwise from above in (E, N) = (X, -Y)
-    a, b, c = pts[tri[:, 0], :2], pts[tri[:, 1], :2], pts[tri[:, 2], :2]
-    cross = (b[:, 0] - a[:, 0]) * (-(c[:, 1] - a[:, 1])) - (-(b[:, 1] - a[:, 1])) * (c[:, 0] - a[:, 0])
-    tri[cross < 0] = tri[cross < 0][:, [0, 2, 1]]
-    tri = tri[np.abs(cross) > 1e-9]
+    tri = triangulate(pts[:, :2])
 
     # Skirt: hang every outer boundary edge down by SKIRT m, facing outward
     ed = np.sort(np.vstack([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1)

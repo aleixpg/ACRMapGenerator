@@ -120,13 +120,19 @@ Vertices:
 - **Road band** (road + 1.5 m verge each side): 7 rows parallel to the centreline every 1 m, at offsets
   scaled by the local half width, so road edges are real mesh edges. Road rows take the deck height. Verge rows
   take the terrain height, so the verge blends from the deck edge into the terrain.
+- **Banks** (Stage IR): where the ground just beyond the verge is steep or has a ditch, 7 more rows parallel to the
+  centreline, 2 to 6 m beyond the road edge, in place of the grid, so a cut's face and crest follow the road instead
+  of stepping along the grid. The terrain beside the road is averaged along it (1.5 m, never across it), all of it
+  up to 6 m beyond the edge and none from 9 m; the trees and roadside objects stand on the same ground
+  (`export/banks.py`).
 - **Elsewhere:** a global integer grid whose spacing grows with distance from the road. Package: 1 m within 40 m,
   4 m to 200 m, 16 m beyond. Stage IR (lighter, see below): 1 m to 15 m, 2 m to 60 m, 4 m to 200 m, 16 m beyond.
 
 The grid is global and tiles are 1024 m (a multiple of every spacing), so neighbouring tiles produce identical
 edge vertices and the mesh is crack-free. Normals of shared edge vertices are summed across tiles, so there are no
-shading seams. Each tile is Delaunay-triangulated (joggled so every point is used). Triangles are classified by
-centroid distance to the centreline: `road_<surface>` (per surface stretch), `verge`, `terrain`.
+shading seams. Each tile is Delaunay-triangulated, not with qhull's joggle (QJ): in a big tile that left gaps.
+Triangles are classified by centroid distance to the centreline: `road_<surface>` (per surface stretch), `verge`,
+`terrain`. Road found as an area takes the verge only where it goes on past its outer side (a side road's mouth).
 
 SS8 package: 56 tiles, 1.75 M vertices, 3.47 M triangles. Road |mesh − DTM| median 1.5 cm, p95 7 cm.
 

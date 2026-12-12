@@ -34,6 +34,7 @@ from ..core.stage import Stage, ir_dir
 from ..core.surfaces import SURFACES, code_materials, look_style, mesh_codes
 from ..process.scenery import rock_at as rock_at_of
 from . import menu_images
+from .banks import BankGround, bank_rows
 from .gltf import write_glb
 from .ground_bake import write_ground_bake
 from .pacenotes import make_pacenotes
@@ -334,8 +335,9 @@ def _triggers(road: _Road, sec: _Section, g: _Gates, st: np.ndarray) -> list[dic
 
 def _roadside_and_ground(stage: Stage, road: _Road, dtm, rock_at):
     """The procedural roadside ([roadside]: ditches shape the verge in the mesh; guardrails, parapets, walls and
-    rockfaces become objects), or None; and the ground beside the road as the mesh draws it: the ditches' lips held
-    down (terrain_mesh.HeldGround). The mesh, the roadside objects and the scenery all stand on it."""
+    rockfaces become objects), or None; and the ground beside the road as the mesh draws it: smooth along the road
+    (banks.BankGround), the ditches' lips held down (terrain_mesh.HeldGround). The mesh, the roadside objects and the
+    scenery all stand on it."""
     cl, s = road.cl, road.s
     rs_plan = None
     if stage.config.roadside.built:  # turned on, or runs placed (built whatever kind is ticked)
@@ -361,12 +363,12 @@ def _roadside_and_ground(stage: Stage, road: _Road, dtm, rock_at):
             rock_at=rock_at,
         )
         print(f"  roadside (m): {rs_plan.summary() or 'nothing placed'}")
-    ground = dtm
+    ground = BankGround(dtm, cl, (road.hl, road.hr))
     if rs_plan is not None:
         from .terrain_mesh import DITCH_RISE, HeldGround
 
         hold, grade = rs_plan.lip_hold()
-        held = HeldGround(dtm, cl, (road.hl, road.hr), road.cf, hold, grade)
+        held = HeldGround(ground, cl, (road.hl, road.hr), road.cf, hold, grade)
         if held.held:
             ground = held
             step = float(np.median(np.diff(rs_plan.s)))
@@ -392,6 +394,9 @@ def _terrain_tiles(stage: Stage, road: _Road, ground, frame: Frame, st: np.ndarr
 
         paint = plan_lines(road.cl, (road.hl, road.hr), surface, stage.config.road_lines, side_road_lines(stage))
         print(f"  road lines: {lines_summary(paint, road.cl)}")
+    banks = bank_rows(ground, road.cl, (road.hl, road.hr))
+    ds = np.gradient(road.s)
+    print(f"  banks meshed along the road: {ds[banks[0]].sum():.0f} m left, {ds[banks[1]].sum():.0f} m right")
     return build_tiles(
         ground,
         frame,
@@ -408,6 +413,7 @@ def _terrain_tiles(stage: Stage, road: _Road, ground, frame: Frame, st: np.ndarr
         verge_look=rs_plan.verge_look() if rs_plan is not None else None,
         edge_strip=rs_plan.edge_strip_widths() if rs_plan is not None else None,
         road_lines=paint,
+        banks=banks,
     )
 
 
