@@ -58,11 +58,13 @@ const MAX_ZOOM = 22; // closer than the tiles go (19): to place points on a hair
 const map = L.map("map", { zoomControl: true, minZoom: 0, maxZoom: MAX_ZOOM, doubleClickZoom: false }).setView([46.5, 2.5], 6);
 // a tile that failed (the server busy a moment, the connection dropped) is asked for again, up to 3 times, 1, 2 and
 // 3 s later: Leaflet leaves it grey otherwise until the map moves
+const TILE_RETRIES = 3;
 L.TileLayer.addInitHook(function () {
   this.on("tileerror", (e) => {
     const tile = e.tile,
       n = (tile._retries || 0) + 1;
-    if (n > 3) return;
+    if (tile.tagName !== "IMG") return; // a tile drawn on a canvas (clipped: a national layer) retries in createTile
+    if (n > TILE_RETRIES) return;
     tile._retries = n;
     setTimeout(() => {
       if (!tile.isConnected) return; // gone from the map meanwhile
@@ -141,6 +143,15 @@ function clipped(Base) {
         if (p.box.intersects(tile))
           for (const ring of p.rings) rings.push(ring.map(([lng, lat]) => this._map.project([lat, lng], coords.z).subtract(origin)));
       const img = new Image();
+      let tries = 0;
+      img.onerror = (e) => {
+        // asked for again 1, 2 and 3 s later, as the plain tiles (the hook above), then left grey: the canvas has no
+        // src to set again, so before, a national tile that failed once (IGN busy a moment) stayed grey
+        if (++tries > TILE_RETRIES) return done(e, canvas);
+        setTimeout(() => {
+          if (canvas.isConnected) img.src = this.getTileUrl(coords); // not when the tile left the map meanwhile
+        }, 1000 * tries);
+      };
       img.onload = () => {
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0, size.x, size.y);
@@ -150,7 +161,6 @@ function clipped(Base) {
         ctx.fill("evenodd");
         done(null, canvas);
       };
-      img.onerror = (e) => done(e, canvas);
       img.src = this.getTileUrl(coords);
       return canvas;
     },

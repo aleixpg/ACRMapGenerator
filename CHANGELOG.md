@@ -17,6 +17,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   a double-click rounds the line there, drag moves it, right-click deletes it. Before, the double-click was only in
   the status line and the browser's slow tooltip (#219).
 
+### Fixed
+
+- **Aerial tiles of a country's own imagery no longer stay grey** (IGN in France, PNOA in Spain, and the others
+  cut to their border): a tile the server failed once (busy a moment) was never asked for again, so blocks of the map
+  stayed grey until it moved. They are now asked for again 1, 2 and 3 s later, as the other tiles were.
+
 ## [0.7.2] - 2026-12-13
 
 ### Added
