@@ -9,10 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **A warning said after the corner, early for the next one** (4 · Pacenotes): caution, brake, heavy brake and
-  handbrake were always said before their corner. A click on one in the call's box now moves it after the corner
-  (`▸ Brake`, said last), as the game's own stages warn of a tight corner coming straight on: "right 4, brake, into
-  left 3". Another click moves it back; its × removes it. Saved in the edit as `said_after` (from #202).
+- **A call's words before and after its corner** (4 · Pacenotes): the call's box is now laid out as it is said:
+  the words before the corner | the corner (grade, side, ±, its shape) | the words after it. A word clicked in the
+  list goes to the side the game mostly says it on (caution, brake before; the others after); drag it to put it on
+  the other side or in another place, click it to send it across, × removes it. A brake after a corner is an early
+  call for the next one, as the game's own stages do: "right 4, brake, into left 3". Edits keep the two sides
+  (`pre`, `extras`); edits saved before read as they were said (from #202).
 - **The weather of the place's region**: the stages no longer all get Wales' weather (rain almost half the time,
   clear skies hardly ever). The Location panel (1 · Route) picks one of the game's regions for every stage of the
   location (Wales, Greece, Alsace, Monte Carlo, Sweden, Livigno), each shown with how often it is clear, cloudy,

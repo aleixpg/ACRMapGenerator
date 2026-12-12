@@ -195,10 +195,11 @@ class PacenoteEdit(_Strict):
     # how the next corner follows this one: in the same call with "into" / "and", or a call of its own ("none");
     # not set: by the distance between them (export/pacenotes.py)
     link_next: Literal["into", "and", "none"] | None = None
-    extras: list[str] = []  # more of the co-driver's words after the corner, in order (core/pacenote_words.py)
-    # of the extras, words said before the corner unless asked (PRE_WORDS: caution, brake) that go after it instead:
-    # an early call for the corner after ("right 4, brake, into left 3", as the game's own stages do)
-    said_after: list[str] = []
+    # the co-driver's words before the corner, in order ("caution, brake, right 4"), and after it ("right 4, over
+    # crest"; a warning there is an early call for the corner after: "right 4, brake, into left 3"). Edits written
+    # before words had a side: every word in extras, the warnings (PRE_WORDS) said before (moved to pre on reading)
+    pre: list[str] = []
+    extras: list[str] = []
     delete: bool = False
     # a call where the detection found no corner: a corner (severity, and direction when the grade has a side), or
     # words alone with no corner (no severity, extras: "caution, jump", "keep middle", "over crest")
@@ -211,7 +212,7 @@ class PacenoteEdit(_Strict):
         the lists go."""
         if not isinstance(v, dict):
             return v
-        from .pacenote_words import CHANGE_WORDS, DROPPED_WORDS, LENGTH_WORDS, MOVED_WORDS
+        from .pacenote_words import CHANGE_WORDS, DROPPED_WORDS, LENGTH_WORDS, MOVED_WORDS, PRE_WORDS
 
         v = dict(v)
         if v.pop("dont_cut", None) and not v.get("cut"):
@@ -232,10 +233,9 @@ class PacenoteEdit(_Strict):
                 extras.append(w)
         if "extras" in v:
             v["extras"] = extras
-        if v.get("said_after"):  # only words of its own that would go before the corner
-            from .pacenote_words import PRE_WORDS
-
-            v["said_after"] = [w for w in dict.fromkeys(v["said_after"]) if w in PRE_WORDS and w in extras]
+        if "pre" not in v and any(w in PRE_WORDS for w in extras):  # before words had a side: as they were said
+            v["pre"] = sorted((w for w in extras if w in PRE_WORDS), key=PRE_WORDS.index)
+            v["extras"] = [w for w in extras if w not in PRE_WORDS]
         return v
 
     @field_validator("length", "change")
@@ -257,7 +257,7 @@ class PacenoteEdit(_Strict):
             raise ValueError(f"not a grade: {v!r} (one of {', '.join(GRADES)})")
         return v
 
-    @field_validator("extras")
+    @field_validator("pre", "extras")
     @classmethod
     def _known_words(cls, v):
         from .pacenote_words import ALL_WORDS
@@ -271,7 +271,7 @@ class PacenoteEdit(_Strict):
     def _added_is_whole(self) -> PacenoteEdit:
         from .pacenote_words import GRADES
 
-        if self.add and self.severity is None and not self.extras:
+        if self.add and self.severity is None and not self.extras and not self.pre:
             raise ValueError("an added call needs a corner (its severity) or words")
         if self.add and self.severity is not None and GRADES[self.severity][3] and self.direction is None:
             raise ValueError("an added corner needs its direction")
