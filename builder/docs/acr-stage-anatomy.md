@@ -71,8 +71,13 @@ Forward set in cell `22VG0QIP9ATUQI633K86KWPFP`; reverse set in `7FF9A0XR2HIRJVF
   - The reparam table (10 steps per segment, Legendre-Gauss lengths) is reproduced to within 0.25 cm by
     `acr-ref stage-selftest`.
 - Each start/sector/finish actor has a `SplineLocationsComponent`. Its only data is a runtime map of
-  actor-space locations, with no baked spline distance. The 4 `RaceSector` trigger boxes are default-sized,
-  so [I] sector detection is by spline distance.
+  actor-space locations, with no baked spline distance. The 4 `RaceSector` trigger boxes are default-sized.
+- Each `RaceSector` carries its number, `Index` 0..N (0, the start's, is the default and not written); a level of
+  N sectors holds N+1 of them, labelled `Sector0`..`SectorN`. Bollène's variant cells hold 3, 4, 5 and 7 (2 to 6
+  sectors), Hafren South's forward cell 4. [V] (#209; the earlier guess was sector detection by spline distance)
+- `acr-ref stage-build` copies the host's last split actor, with its `Trigger` and `SplineLocations`, for each split
+  past two, gives the copies the next indices and the finish the last, and adds them to the level's actor list
+  (`RaceSectors.cs`, fork extension).
 - `BC_StartSequenceTrigger_C` (box; UE (-96992, 93576, 47829), yaw 84.3) and `BC_EndSequenceTrigger_C`
   (UE (29534, -79891, 39912)); `BC_CompleStartTargetPoint_C` is the car start.
 - `PacenoteSetupActor` → `DT_PacenoteHafrenSouthForward`.

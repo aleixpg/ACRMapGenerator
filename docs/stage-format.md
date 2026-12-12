@@ -21,8 +21,8 @@ modelled on rally-maps.com stage pages (see [From the deprecated format](#from-t
 | `[location]` (in the project file) | `DT_TracksLocations` row: menu location, country, surface category; the weather's region |
 | `[stage]` | `DT_Tracks` / `DT_TracksVariants` row: the stage's menu name |
 | `[timing] start` | `RaceSector0`: start line; the car waits and the start trigger stands just before it |
-| `[timing] splits` | `RaceSector1`, `RaceSector2`: ACR always has three sectors, so two splits |
-| `[timing] finish` | `RaceSector3`: flying finish |
+| `[timing] splits` | `RaceSector1` .. `RaceSectorN-1`: none (two at 1/3 and 2/3), or two or more, a sector more than splits; the game's own stages have 2 to 5 (#209) |
+| `[timing] finish` | `RaceSectorN`: flying finish |
 | `[timing] stop` | `BC_EndSequenceTrigger`: stop zone, stop marshal, post-race camera |
 | `route.surface`, `[[route.surfaces]]` | physical materials `PM_SurfaceTarmacSmooth`, `PM_SurfaceGravelHard`, `PM_SurfaceGravelFine` |
 | (computed) | `Length`, `Elevation`, `ElevationAtStart`, `AverageRoadWidness`, `StartLocation`, the surface mix and the three `Sectors[]` |

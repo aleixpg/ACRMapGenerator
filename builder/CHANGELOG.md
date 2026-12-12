@@ -9,6 +9,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- More race sectors than the host level has (fork extension, #209): an IR of three splits or more keeps them all.
+  `acr-ref stage-build` copies the host's last split `RaceSector` actor (with its `Trigger` and `SplineLocations`)
+  for each split past two, numbers the copies (`RaceSector.Index`, which is how the game tells sectors apart) and the
+  finish after them, and adds them to the level's actor list (`RaceSectors.cs`); the report lists the copies and
+  every sector's index. `acr-additive registry` grows the variant's `Sectors[]` to match. An IR of two splits or
+  none builds byte for byte as before.
 - The weather of a game region (fork extension): a spec with `Weather` (`gen-ir-spec.ps1 -Weather`: Wales, Greece,
   Alsace, MonteCarlo, Sweden, Livigno; `acr-additive Weather.cs`) gets that region's weather in place of its
   templates' (Wales): the track row's `WeatherTypesDistribution` and `OptimalAirTemperature` and each variant's

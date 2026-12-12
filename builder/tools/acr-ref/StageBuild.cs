@@ -693,8 +693,24 @@ internal static class StageBuild
             : splits.OrderBy(t => Math.Abs(SGate(t.gate) - SGate(start.gate) - frac * compLen)).First().gate;
         int splitA = SplitNear(1 / 3.0), splitB = SplitNear(2 / 3.0);
         if (splitB == splitA) splitB = splits.Count > 1 ? splits[^1].gate : (int)Math.Round(start.gate + 2 / 3.0 * (finish.gate - start.gate));
+        // fork extension (#209): three splits or more are all kept, with a RaceSector actor copied for each past the
+        // host's two (RaceSectors.cs); fewer keep the two above, as before
+        var splitGates = splits.Count >= 3 ? splits.Select(t => t.gate).ToList() : [splitA, splitB];
+        var hostOf = sectors.ToDictionary(c => c);   // a sector's Trigger -> the host Trigger its transform is read from
+        if (splitGates.Count > 2)
+        {
+            var mappings = new CUE4Parse.MappingsProvider.Usmap.FileUsmapTypeMappingsProvider(o.Usmap, StringComparer.OrdinalIgnoreCase).MappingsForGame
+                ?? throw new InvalidDataException("more than two splits need the usmap (--usmap)");
+            int ActorOf(int comp) => cell.ExportOuter(comp) - 1;
+            var copies = RaceSectors.Grow(cell, mappings, ActorOf(sectors[2]), ActorOf(sectors[3]), sectors.Count, splitGates.Count + 2);
+            var triggers = copies.Select(a => Comp(a, "Trigger")).ToList();
+            foreach (var t in triggers) hostOf[t] = sectors[2];
+            sectors = [.. sectors.Take(3), .. triggers, sectors[3]];
+            r["race_sectors_added"] = new JsonArray(copies.Select(a => (JsonNode)cell.ExportName(a)).ToArray());
+            r["race_sector_indices"] = new JsonArray(RaceSectors.Indices(cell, mappings).Select(x => (JsonNode)x).ToArray());
+        }
 
-        double hostStart = hostLine.Project(Loc(objs[sectors[0]])).s, hostFinish = hostLine.Project(Loc(objs[sectors[3]])).s;
+        double hostStart = hostLine.Project(Loc(objs[sectors[0]])).s, hostFinish = hostLine.Project(Loc(objs[sectors[^1]])).s;
         double hostEnd = hostLine.Project(Loc(objs[endTrigger])).s;
         double newEnd = SGate(finish.gate) + (hostEnd - hostFinish);
         var dr2Stop = ir.Triggers.FirstOrDefault(t => t.type == "VehicleBox" && t.name.StartsWith("EndSequenceTrigger", StringComparison.OrdinalIgnoreCase));
@@ -706,17 +722,16 @@ internal static class StageBuild
             ("CompleStart (car start point)", completStart, SGate(start.gate) + hostLine.Project(Loc(objs[completStart])).s - hostStart),
             ("StartSequenceTrigger", startTrigger, SGate(start.gate) + hostLine.Project(Loc(objs[startTrigger])).s - hostStart),
             ("RaceSector0 (start line)", sectors[0], SGate(start.gate)),
-            ($"RaceSector1 (split, DR2 gate {splitA})", sectors[1], SGate(splitA)),
-            ($"RaceSector2 (split, DR2 gate {splitB})", sectors[2], SGate(splitB)),
-            ($"RaceSector3 (finish, DR2 gate {finish.gate})", sectors[3], SGate(finish.gate)),
-            ("EndSequenceTrigger (stop zone)", endTrigger, newEnd),
-            ("PostRaceCamera", postCam, newEnd + hostLine.Project(Loc(objs[postCam])).s - hostEnd),
         };
+        plan.AddRange(splitGates.Select((g, k) => ($"RaceSector{k + 1} (split, DR2 gate {g})", sectors[k + 1], SGate(g))));
+        plan.Add(($"RaceSector{sectors.Count - 1} (finish, DR2 gate {finish.gate})", sectors[^1], SGate(finish.gate)));
+        plan.Add(("EndSequenceTrigger (stop zone)", endTrigger, newEnd));
+        plan.Add(("PostRaceCamera", postCam, newEnd + hostLine.Project(Loc(objs[postCam])).s - hostEnd));
         var actors = new JsonArray();
         foreach (var (role, comp, s0) in plan)
         {
             double s = Math.Clamp(s0, minS, maxS);
-            var obj = objs[comp];
+            var obj = objs[hostOf.GetValueOrDefault(comp, comp)];
             var hostLoc = Loc(obj);
             var (_, lat, upOff, hHead) = hostLine.Project(hostLoc);
             var data = cell.GetExportData(comp);

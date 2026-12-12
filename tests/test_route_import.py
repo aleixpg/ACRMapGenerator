@@ -158,8 +158,12 @@ def test_check_marks():
     assert any("before the start" in e and "move the start" in e for e in errors)
     errors, _ = check_marks([*ok[:5], _mark("stop", "stop", s=4739)], 4740)
     assert any("after the stop" in e and "move the stop" in e for e in errors)
-    errors, _ = check_marks([*ok, _mark("split", "split", s=4000)], 4740)
-    assert any("3 split" in e for e in errors)
+    # three splits or more are kept (#209); more than the game's own stages have (5) is a warning, not an error
+    three = [*ok[:3], _mark("split", "split", s=2600), *ok[3:]]
+    assert check_marks(three, 4740) == ([], [])
+    six = [*ok[:2], *(_mark("split", "split", s=600 + 600 * k) for k in range(6)), *ok[4:]]
+    errors, warnings = check_marks(six, 4740)
+    assert errors == [] and any("6 split placemarks" in w and "at most 5" in w for w in warnings)
     errors, _ = check_marks([*ok, _mark("start2", "start", s=300)], 4740)
     assert any("2 start" in e for e in errors)
     errors, _ = check_marks([_mark("finish", "finish", s=500), _mark("start", "start", s=900)], 3000)

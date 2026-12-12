@@ -143,6 +143,8 @@ First stage: `new_zealand_rally_01_route_5` → `zz_acrxs_nz01r5_P`. Built by `a
     - The start group is anchored on the DR2 start gate. CompleStart is clamped into the run-up.
     - Sectors 1/2 go to the DR2 splits nearest 1/3 and 2/3 of the stage.
     - Sector 3 goes to the finish gate.
+    - (fork extension, #209) An IR of three splits or more keeps them all: a `RaceSector` is copied for each past
+      two, and the finish takes the last index.
     - The stop zone goes to DR2's own `EndSequenceTriggerBox`, and the post-race camera follows it.
   - Respawn walls are moved 1 km down.
   - Transforms are patched in place by locating the doubles whose float casts equal CUE4Parse's values

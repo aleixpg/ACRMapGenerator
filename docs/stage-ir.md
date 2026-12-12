@@ -35,7 +35,7 @@ per point, `timing` (type, gate, distance), optional `triggers`, and `collision`
 |---|---|
 | frame | stage frame converted to x east, y up, z south (right-handed, metres, glTF convention), absolute elevation |
 | `centreline`, `gates[]` | LiDAR centreline every 10 m (plus exact timing points). `left`/`right` from the measured width and crossfall; `right` = cross(forward, +Y), checked on export |
-| `timing[]` | start (moved to a plain stretch, see below), two splits at thirds, finish |
+| `timing[]` | start (moved to a plain stretch, see below), the splits (`type` `time`: the stage's, or two at thirds when it gives none), finish |
 | `respawn` | gate based (`method: gates`; `median_gate_spacing_m`: the gates' median spacing, about 10 m) |
 | `collision.glb` | the terrain mesh (light spacing) within 250 m of the exported centreline, positions only, one primitive per surface code. Road is the route's band plus the road found as an area (side roads, junction corners, widenings: the surface step), each with its surface. With `[scenery]` ground cover, terrain triangles on bare rock are `GroundRock` (`PM_SurfaceRock`). With `[road_lines]` (on by default), the painted lines on the tarmac are `RoadLine` (`PM_SurfaceTarmacSmooth`); with `[roadside]`, the gravel strip along the road's edge is `VergeEdge` (`PM_SurfaceGravelHard`) and a concrete-lined ditch `DitchConcreteHard` (`PM_SurfaceTarmacSmooth`; `DitchConcrete`, `PM_SurfaceGravelHard`, with `ditch_concrete_hard = false`) |
 | `render/vista.glb` | distant scenery ring (when the `vista` step has run), listed in `render[]` as kind `vista` |
