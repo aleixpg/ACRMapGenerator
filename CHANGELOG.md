@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-13
+
 ### Added
 
 - **Export this project** (Settings, This project): the project as saved in one zip to send to someone, without
@@ -47,84 +49,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   opens a cut through a hillside, each piece coloured by its slope at its true angle, and 200 m of ground with two
   grasses mixed by Patch size and the seed: the pattern the build places for that seed (the builder's noise, checked
   against its C# by a test).
-
-### Changed
-
-- **Grass, soil and rock on banks in larger patches** instead of a patchwork of single triangles (game ground
-  textures): each takes its texture by the slope smoothed over its neighbours. By @aleixpg (from #184).
-- **Smoother ditches and banks.** Where the ground beside the road is steep or has a ditch, the mesh now has rows along
-  the road out to 6 m beyond its edge instead of a square grid, and the terrain there is averaged along the road
-  (`export/banks.py`), so a cutting's face no longer zigzags in jagged triangles. Creases over 30 degrees across steep
-  ground 1.5-6 m beyond the edge, SS7: 12.0 km -> 2.1 km. 4-7 % more triangles, and the mesh is made a little faster.
-  The trees, fences and grass stand on the same ground. Merged before it was seen in the game (#197's label, "needs
-  review"). By @aleixpg (from #184).
-- **No more white posts along the road's edges.** The posts every 50 m on both edges were a check of the road's width
-  from the first tests, not real roadside posts, but read as such. They are now off; Install (7) has a box, "Edge
-  posts (check the road's width)", to draw them again, kept in the project file (`[install] edge_posts`).
-  Installed stages show as out of date until installed again.
-- **A stage built again with the same result no longer needs installing again.** Install now compares what the
-  stage's Stage IR holds with what its installed copy was built from, not their dates, so building again after an
-  update that changes nothing for that stage leaves it installed (a few minutes a stage saved). A stage installed
-  before this still goes by the dates until it is installed once more. By @aleixpg (#164).
-- **Installing is about a minute faster**: the game's menu tables are made and checked in 12 s instead of 89 s
-  (eight stages), reading each stage's file without its trees and other objects, which the menu does not use.
-  By @aleixpg (#163).
-- **A long stage's Stage IR terrain is lighter from 60 to 200 m off the road**: when its terrain would exceed 3 M
-  triangles (the builder's budget), it is built again 8 m apart there instead of 4 m (about 9,000 triangles a km
-  instead of 34,000), and the log says so. Other stages keep the 4 m ground. With the road no longer built past the
-  stop, Perafort SS7: 6.19 M collision triangles -> 3.79 M. By @aleixpg (from #161).
-- **Building the Stage IR again is faster**: the ground's colour tiles are kept encoded between builds and encoded
-  again only when their image changes (Perafort SS4's ground bake: 48 s the first time, about a second after).
-  By @aleixpg (from #159).
-- **Building a stage again reads the LiDAR far faster** (whole-file point clouds: Catalonia, Estonia). The points
-  near the road are kept between builds in the project's `_lidar/near/`, so building again after a change reads
-  them from there instead of the whole point cloud files (Perafort SS4's scenery step: 200 s the first time, then
-  about 80 s; 2.4 GB kept for that stage). Fetch now also downloads the files the trees and buildings will be read
-  from, so a build downloads nothing. By @aleixpg (from #159).
-- Building the Stage IR's terrain looks the fine terrain tiles and the road surface up faster (the tiles none of the
-  points are on skipped, the surface labels in one array), with the same result. By @aleixpg (from #184).
-- The scenery step sorts the point cloud into tiles and cells about twice as fast (Perafort SS5, 70 million points: 21 s
-  to 9 s of the step), with the same result. By @aleixpg (#183).
-- **Terrain, Trees and buildings: "Max. distance from the road" is now "Near trees and buildings out to"**, beside
-  "Far trees out to". Since the far trees, it says where the trees are solid (the car hits their trunks, kept clear
-  of the road) and where buildings go, not how far the trees go. The settings' hints say so, and
-  `docs/stage-format.md` has a table of the near and far trees and the caps on how many.
-- Side roads drawn in the route file find the side road they branch off much faster: each end is measured only
-  against the side roads near it (Perafort, 1,212 drawn side roads: 24 s -> 0.4 s; the same side roads as before).
-  By @aleixpg (#160).
-
-### Fixed
-
-- **A corner's box in 3D and Drive is shown whole** (4 · Pacenotes): the box with the words before | the corner |
-  after stood in the view's right corner and ran off its edge; it is now centred above the play bar, under the drive's
-  call cards.
-- **Trees on Estonian stages again.** Along Vissi SS1's road the point cloud has 3.7 points/m², under the 4 the
-  scenery step asked for (set on France's far denser LiDAR), so no tree was placed. Each point cloud provider may now
-  state its own least density; Estonia's is 3.0, at which Vissi SS1 gets 18,775 trees, 6.5-28 m tall, as its forest
-  is. The stage needs building again (#207).
-- **A call found by the app can be removed and moved again when a call added by hand is beside it** (4 ·
-  Pacenotes). Its removal went to the added call instead, which silently went away, and the found call stayed: Remove
-  did nothing and dragging it left a copy behind. A removal or change now only looks at the calls the app found
-  (#203).
-- **No scattered triangles of tarmac in the verge and the ditches.** The verge is tarmac only where a side road or a
-  widening crosses it, not wherever the road found in the LiDAR frays a little over its edge. By @aleixpg (from #184).
-- A stage whose line runs on past the stop no longer has all of it built: at most 150 m past the stop, as past the
-  finish without one (Perafort SS7 meshed 11 km of road beyond it). By @aleixpg (from #161).
-- A long stage's Stage IR no longer fails on the distant terrain's triangle cap (Perafort SS7, 34.8 km: 602,893 of
-  600,000). Under the drawn corridor, where the builder leaves the distant terrain out, its grid is the coarsest
-  (64 m): 516,471 triangles, the part seen unchanged. A stage longer still takes a coarser grid step by step, the
-  fine band first, and says which. By @aleixpg (from #161).
-- **No more gaps through the ground beside the road.** On long stages the verge, the ditches and the road's edge had
-  gaps you could see through from the car, and torn painted lines: the triangulation moved its points at random to
-  tell them apart and, in a big tile, left some out, so neighbouring triangles no longer met (Perafort SS7: 94,706
-  edges not joined, 2,860 of them with a step of over 10 cm, up to 2.3 m; now none). Thin cracks along the 1 km tiles'
-  edges near side roads are closed too (Perafort SS1: 144 edges, now none). The stages need building and installing
-  again. By @aleixpg (from #184).
-
-## [0.7.2] - 2026-12-12
-
-### Added
-
 - **Ground look: relief.** Each of the game's ground textures now comes with its own normal map and roughness, as on
   the game's own stages, so grass, stones and rock catch the light instead of looking painted flat.
 - **The grass fades out 100-150 m from the camera**, as the game's own small ground cover does (the builder's
@@ -172,6 +96,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Grass, soil and rock on banks in larger patches** instead of a patchwork of single triangles (game ground
+  textures): each takes its texture by the slope smoothed over its neighbours. By @aleixpg (from #184).
+- **Smoother ditches and banks.** Where the ground beside the road is steep or has a ditch, the mesh now has rows along
+  the road out to 6 m beyond its edge instead of a square grid, and the terrain there is averaged along the road
+  (`export/banks.py`), so a cutting's face no longer zigzags in jagged triangles. Creases over 30 degrees across steep
+  ground 1.5-6 m beyond the edge, SS7: 12.0 km -> 2.1 km. 4-7 % more triangles, and the mesh is made a little faster.
+  The trees, fences and grass stand on the same ground. Merged before it was seen in the game (#197's label, "needs
+  review"). By @aleixpg (from #184).
+- **No more white posts along the road's edges.** The posts every 50 m on both edges were a check of the road's width
+  from the first tests, not real roadside posts, but read as such. They are now off; Install (7) has a box, "Edge
+  posts (check the road's width)", to draw them again, kept in the project file (`[install] edge_posts`).
+  Installed stages show as out of date until installed again.
+- **A stage built again with the same result no longer needs installing again.** Install now compares what the
+  stage's Stage IR holds with what its installed copy was built from, not their dates, so building again after an
+  update that changes nothing for that stage leaves it installed (a few minutes a stage saved). A stage installed
+  before this still goes by the dates until it is installed once more. By @aleixpg (#164).
+- **Installing is about a minute faster**: the game's menu tables are made and checked in 12 s instead of 89 s
+  (eight stages), reading each stage's file without its trees and other objects, which the menu does not use.
+  By @aleixpg (#163).
+- **A long stage's Stage IR terrain is lighter from 60 to 200 m off the road**: when its terrain would exceed 3 M
+  triangles (the builder's budget), it is built again 8 m apart there instead of 4 m (about 9,000 triangles a km
+  instead of 34,000), and the log says so. Other stages keep the 4 m ground. With the road no longer built past the
+  stop, Perafort SS7: 6.19 M collision triangles -> 3.79 M. By @aleixpg (from #161).
+- **Building the Stage IR again is faster**: the ground's colour tiles are kept encoded between builds and encoded
+  again only when their image changes (Perafort SS4's ground bake: 48 s the first time, about a second after).
+  By @aleixpg (from #159).
+- **Building a stage again reads the LiDAR far faster** (whole-file point clouds: Catalonia, Estonia). The points
+  near the road are kept between builds in the project's `_lidar/near/`, so building again after a change reads
+  them from there instead of the whole point cloud files (Perafort SS4's scenery step: 200 s the first time, then
+  about 80 s; 2.4 GB kept for that stage). Fetch now also downloads the files the trees and buildings will be read
+  from, so a build downloads nothing. By @aleixpg (from #159).
+- Building the Stage IR's terrain looks the fine terrain tiles and the road surface up faster (the tiles none of the
+  points are on skipped, the surface labels in one array), with the same result. By @aleixpg (from #184).
+- The scenery step sorts the point cloud into tiles and cells about twice as fast (Perafort SS5, 70 million points: 21 s
+  to 9 s of the step), with the same result. By @aleixpg (#183).
+- **Terrain, Trees and buildings: "Max. distance from the road" is now "Near trees and buildings out to"**, beside
+  "Far trees out to". Since the far trees, it says where the trees are solid (the car hits their trunks, kept clear
+  of the road) and where buildings go, not how far the trees go. The settings' hints say so, and
+  `docs/stage-format.md` has a table of the near and far trees and the caps on how many.
+- Side roads drawn in the route file find the side road they branch off much faster: each end is measured only
+  against the side roads near it (Perafort, 1,212 drawn side roads: 24 s -> 0.4 s; the same side roads as before).
+  By @aleixpg (#160).
 - The fine terrain corridor says when the terrain provider's own model is coarser than its 0.5 m grid (Copernicus
   DEM 30 m, Wales and Estonia 1 m): its log warns that the corridor interpolates that model and adds no detail.
   Each terrain provider now states its model's cell size (`SourceInfo.res`). What is fetched does not change.
@@ -252,8 +218,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   trees and houses of those regions are (`game_assets.MORE_PALETTES`, `MORE_HOUSE_STYLES`); the first versions
   beside the Mediterranean ones were overwritten at import, so tuning them did nothing. The tables in use are the
   same.
+
 ### Fixed
 
+- **A corner's box in 3D and Drive is shown whole** (4 · Pacenotes): the box with the words before | the corner |
+  after stood in the view's right corner and ran off its edge; it is now centred above the play bar, under the drive's
+  call cards.
+- **Trees on Estonian stages again.** Along Vissi SS1's road the point cloud has 3.7 points/m², under the 4 the
+  scenery step asked for (set on France's far denser LiDAR), so no tree was placed. Each point cloud provider may now
+  state its own least density; Estonia's is 3.0, at which Vissi SS1 gets 18,775 trees, 6.5-28 m tall, as its forest
+  is. The stage needs building again (#207).
+- **A call found by the app can be removed and moved again when a call added by hand is beside it** (4 ·
+  Pacenotes). Its removal went to the added call instead, which silently went away, and the found call stayed: Remove
+  did nothing and dragging it left a copy behind. A removal or change now only looks at the calls the app found
+  (#203).
+- **No scattered triangles of tarmac in the verge and the ditches.** The verge is tarmac only where a side road or a
+  widening crosses it, not wherever the road found in the LiDAR frays a little over its edge. By @aleixpg (from #184).
+- A stage whose line runs on past the stop no longer has all of it built: at most 150 m past the stop, as past the
+  finish without one (Perafort SS7 meshed 11 km of road beyond it). By @aleixpg (from #161).
+- A long stage's Stage IR no longer fails on the distant terrain's triangle cap (Perafort SS7, 34.8 km: 602,893 of
+  600,000). Under the drawn corridor, where the builder leaves the distant terrain out, its grid is the coarsest
+  (64 m): 516,471 triangles, the part seen unchanged. A stage longer still takes a coarser grid step by step, the
+  fine band first, and says which. By @aleixpg (from #161).
+- **No more gaps through the ground beside the road.** On long stages the verge, the ditches and the road's edge had
+  gaps you could see through from the car, and torn painted lines: the triangulation moved its points at random to
+  tell them apart and, in a big tile, left some out, so neighbouring triangles no longer met (Perafort SS7: 94,706
+  edges not joined, 2,860 of them with a step of over 10 cm, up to 2.3 m; now none). Thin cracks along the 1 km tiles'
+  edges near side roads are closed too (Perafort SS1: 144 edges, now none). The stages need building and installing
+  again. By @aleixpg (from #184).
 - Terrain: the Far trees slider is turned off where the stage's point cloud gives no trees, as the Trees box is;
   it stayed on there before.
 - Stage IR: `respawn.median_gate_spacing_m` is the gates' median spacing, as its name says, instead of the 10 m they
