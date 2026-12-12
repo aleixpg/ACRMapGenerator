@@ -9,7 +9,8 @@ namespace AcrRef;
 /// Only how the ground is drawn: positions, heights, triangles and every triangle's surface code (what the car drives
 /// on) stay as the Stage IR has them. Each terrain triangle gets a class:
 ///   - by its surface code (codes_<class> = [...]: e.g. the verge, DB0+), taken as the collision mesh is read,
-///   - else by its slope (slope_<class>_deg: the steepest threshold it reaches; face normal, degrees from level),
+///   - else by its slope (slope_<class>_deg: the steepest threshold it reaches; degrees from level, of its vertices'
+///     smooth normals together: by each face's own normal a bank near a threshold was a patchwork of single triangles),
 ///   - else the default class;
 /// then one of the class's textures (class_<class> = [...], "variants") by patches about patch_m across (seeded value
 /// noise on the triangle's plan centroid), so one texture does not repeat over the whole stage. Each class and variant
@@ -86,13 +87,13 @@ internal static partial class NativeGround   // partial: NativeGround.Relief.cs
         }
     }
 
-    /// A terrain triangle's class by slope (cross: the face's un-normalised normal, UE: Z up), else the default.
-    public static Class BySlope(Config cfg, Vector3 cross)
+    /// A terrain triangle's class by slope (normal: any length, UE: Z up), else the default.
+    public static Class BySlope(Config cfg, Vector3 normal)
     {
-        float len = cross.Length();
+        float len = normal.Length();
         if (len > 0)
         {
-            double deg = Math.Acos(Math.Clamp(Math.Abs(cross.Z) / len, 0, 1)) * 180 / Math.PI;
+            double deg = Math.Acos(Math.Clamp(Math.Abs(normal.Z) / len, 0, 1)) * 180 / Math.PI;
             foreach (var c in cfg.BySlope) if (deg >= c.SlopeDeg) return c;
         }
         return cfg.Classes[cfg.Default];
@@ -126,15 +127,16 @@ internal static partial class NativeGround   // partial: NativeGround.Relief.cs
         }
     }
 
-    /// Splits a section by a key per triangle (positions, normals and UV0 copied; indices renumbered per part).
+    /// Splits a section by a key per triangle, from its three vertex indices (positions, normals and UV0 copied;
+    /// indices renumbered per part).
     public static SortedDictionary<(string cls, int variant), ProcMesh.Section> Split(ProcMesh.Section s,
-        Func<Vector3, Vector3, Vector3, (string cls, int variant)> key)
+        Func<int, int, int, (string cls, int variant)> key)
     {
         var parts = new SortedDictionary<(string, int), ProcMesh.Section>();
         var maps = new Dictionary<(string, int), Dictionary<uint, uint>>();
         for (int t = 0; t + 2 < s.Idx.Count; t += 3)
         {
-            var k = key(s.Pos[(int)s.Idx[t]], s.Pos[(int)s.Idx[t + 1]], s.Pos[(int)s.Idx[t + 2]]);
+            var k = key((int)s.Idx[t], (int)s.Idx[t + 1], (int)s.Idx[t + 2]);
             if (!parts.TryGetValue(k, out var dst)) { parts[k] = dst = new ProcMesh.Section(); maps[k] = new(); }
             var map = maps[k];
             for (int j = 0; j < 3; j++)
@@ -153,13 +155,20 @@ internal static partial class NativeGround   // partial: NativeGround.Relief.cs
 
     /// Splits a section into its class's variants (all triangles in class c).
     public static SortedDictionary<(string cls, int variant), ProcMesh.Section> ByVariant(Config cfg, Class c, ProcMesh.Section s) =>
-        Split(s, (a, b, d) => (c.Name, Variant(cfg, c, (a.X + b.X + d.X) / 3, (a.Y + b.Y + d.Y) / 3)));
+        Split(s, (a, b, d) => (c.Name, VariantAt(cfg, c, s, a, b, d)));
 
-    /// Splits terrain triangles into class (by slope) and variant.
+    static int VariantAt(Config cfg, Class c, ProcMesh.Section s, int a, int b, int d)
+    {
+        var sum = s.Pos[a] + s.Pos[b] + s.Pos[d];
+        return Variant(cfg, c, sum.X / 3, sum.Y / 3);
+    }
+
+    /// Splits terrain triangles into class (by the slope of their vertices' normals: the section's, smooth and
+    /// normalised) and variant.
     public static SortedDictionary<(string cls, int variant), ProcMesh.Section> Classify(Config cfg, ProcMesh.Section s) =>
         Split(s, (a, b, d) =>
         {
-            var c = BySlope(cfg, Vector3.Cross(b - a, d - a));
-            return (c.Name, Variant(cfg, c, (a.X + b.X + d.X) / 3, (a.Y + b.Y + d.Y) / 3));
+            var c = BySlope(cfg, s.Nrm[a] + s.Nrm[b] + s.Nrm[d]);
+            return (c.Name, VariantAt(cfg, c, s, a, b, d));
         });
 }

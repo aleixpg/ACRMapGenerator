@@ -78,6 +78,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- IR stages (fork extension): the native ground's class by slope (grass, dirt, rock) is taken from the triangle's
+  vertices' smooth normals, not its own face's (`NativeGround.Classify`), so a bank near a threshold is no longer a
+  patchwork of single triangles (ACRMapGenerator's Perafort SS7, within 15 m of the road: 13,700 patches of 1-4
+  triangles -> 5,200). Only which texture a triangle gets changes.
 - IR stages (fork extension): no edge posts by default. The white posts on both gate edges (a check of the road's
   width from the first tests) are drawn only when the spec has `EdgePosts` true (`gen-ir-spec.ps1 -EdgePosts`,
   `stage-build --visuals-edge-posts`, default 1, so DR2 stages keep them); the posts section stays, empty, and

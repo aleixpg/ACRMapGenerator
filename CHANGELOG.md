@@ -30,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Grass, soil and rock on banks in larger patches** instead of a patchwork of single triangles (game ground
+  textures): each takes its texture by the slope smoothed over its neighbours. By @aleixpg (from #184).
 - **Smoother ditches and banks.** Where the ground beside the road is steep or has a ditch, the mesh now has rows along
   the road out to 6 m beyond its edge instead of a square grid, and the terrain there is averaged along the road
   (`export/banks.py`), so a cutting's face no longer zigzags in jagged triangles. Creases over 30 degrees across steep
