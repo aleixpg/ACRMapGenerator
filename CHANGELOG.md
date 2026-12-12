@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Four times the trees on a long stage.** When the builder places the game's meshes by reference, the trees more
+  than 30 m from the road have a cap of their own (100,000): the game draws them as its low-poly impostors from about
+  35-55 m, so they cost little. The near ones keep their 30,000, and so do the trunks the car can hit. Perafort SS7:
+  117,842 trees instead of 29,919; SS6: every tree found (42,822) instead of the nearest 29,937. By @aleixpg (#162).
 - **Ground look: what the slopes and the patches do, drawn.** Under Rock from, a 0-90° bar shows which slopes are
   drawn as grass, banks and steep faces; it follows Dirt from and Rock from while they are dragged. The ⓘ beside it
   opens a cut through a hillside, each piece coloured by its slope at its true angle, and 200 m of ground with two

@@ -485,8 +485,11 @@ enabled = true
   palette (mediterranean: Aleppo pine, olive, fig, cypress, smoke tree, boxthorn; temperate: the French, Welsh and
   Italian stages' broadleaves and conifers; boreal: the Swedish stages' spruces, pines and birches), the one of its
   kind nearest in height, scaled to it, turned at random; a trunk collider. At most 800 per stage, the nearest the
-  road (each adds 0.1-1.4 MB to the visuals export), or 10,000 when the builder places the game's meshes by
-  reference (its default, `[objects] game_mesh_by_reference`: about 200 bytes each).
+  road (each adds 0.1-1.4 MB to the visuals export), or 30,000 when the builder places the game's meshes by
+  reference (its default, `[objects] game_mesh_by_reference`: about 200 bytes each). Placed by reference, the trees
+  more than 30 m from the road's edge have a cap of their own, 100,000: the game draws them with their own LODs, as
+  its impostor (7-8 triangles instead of 3,000-7,000) from about 33-57 m, so they cost it far less; the trunk colliders
+  stay the nearest 30,000 within `max_distance_m` (`export/scenery.py` `DISTANT_M`, `CAPS_BY_REFERENCE`).
 - **Buildings**: footprints of points of the building class (or flat-topped surfaces with few vegetation points)
   at least 2.5 m high and 20 m², as oriented boxes as high as found (an L-shaped one is split). Each is drawn as
   the game's own house of the palette's style (the houses of Monte Carlo, Greece, France, Wales, Livigno, Sweden:
