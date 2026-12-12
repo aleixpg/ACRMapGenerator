@@ -710,6 +710,31 @@ class Api:
         return {"path": str(out), "stages": len(s.stages)}
 
     @_safe
+    def pack_project(self, author: bool = True) -> dict | None:
+        """The project as saved, as one zip where the user chooses: its files without the downloads and the builds
+        (core/pack.py), to send to someone (a bug report, a stage to build elsewhere). `author` False leaves out
+        the name, email and website of who made it."""
+        import webview
+
+        from ..core import stage as stage_mod
+
+        s = self._session
+        if not stage_mod.is_project(s.save_path.parent):
+            return {"error": "Not a project yet: Save first (New project makes one)."}
+        chosen = self._window.create_file_dialog(
+            webview.FileDialog.SAVE,
+            directory=str(Path.home()),
+            save_filename=f"{s.location['id']}.zip",
+            file_types=("ZIP (*.zip)",),
+        )
+        if not chosen:
+            return None
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        if not path.lower().endswith(".zip"):
+            path += ".zip"
+        return s.pack(path, author=author)
+
+    @_safe
     def preview(self, key: str, opts: dict | None = None) -> dict:
         return self._session.preview(key, **self._opts(opts))
 

@@ -1607,4 +1607,28 @@ window.addEventListener("pywebviewready", () => {
       reportError(e.message);
     }
   };
+  $("pack-project").onclick = async () => {
+    // the zip is the project as saved: edits not saved are saved first
+    if (anyEdits()) {
+      if (!confirm("There are edits not saved. The zip holds the project as saved.\n\nSave now, then make the zip?")) return;
+      await saveFile();
+      if (anyEdits()) return; // not saved (cancelled or failed)
+    }
+    try {
+      const who = state.file.author || {};
+      const keep =
+        !who.name ||
+        confirm(
+          `Put who made it in the zip: ${[who.name, who.email, who.url].filter(Boolean).join(", ")}?\n\nOK: keep it. Cancel: leave the name, email and website out (the project itself keeps them).`,
+        );
+      const r = await api("pack_project", keep);
+      if (r && r.error) return reportError(r.error);
+      if (!r) return;
+      const mb = (r.bytes / 1048576).toFixed(1);
+      const out = r.left_out.length ? ` Left out: ${r.left_out.join(", ")}` : "";
+      setStatus(`${r.files.length} file${r.files.length > 1 ? "s" : ""} (${mb} MB) zipped to ${r.path}.${out}`);
+    } catch (e) {
+      reportError(e.message);
+    }
+  };
 });

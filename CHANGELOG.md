@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Share project** (project bar, beside Export KML): the project as saved in one zip to send to someone, without
+  what Fetch and Build get again (`_lidar/`, `_draw/`, `.manifest.json`, each stage's `build/` and `stage_ir/`),
+  pacenote drafts not saved or backups: a project of 2 GB is a zip of a few hundred kB. When the project names who
+  made it, the name, email and website can be left out of the zip; the project keeps them. Unzipped into the projects
+  folder, it opens as it was (docs/projects.md).
 - **The props on the Pacenotes map** (4 · Pacenotes): a box in the map's legend shows the guardrails, parapets,
   fences and crowd barriers placed in Props (3) beside the calls, to see them while calling the road (`props: N`;
   kept on or off); the mouse over one names it, its side and where it runs. They are only shown here: Props changes them.
