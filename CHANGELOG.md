@@ -32,6 +32,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Grass, soil and rock on banks in larger patches** instead of a patchwork of single triangles (game ground
   textures): each takes its texture by the slope smoothed over its neighbours. By @aleixpg (from #184).
+- **Smoother ditches and banks.** Where the ground beside the road is steep or has a ditch, the mesh now has rows along
+  the road out to 6 m beyond its edge instead of a square grid, and the terrain there is averaged along the road
+  (`export/banks.py`), so a cutting's face no longer zigzags in jagged triangles. Creases over 30 degrees across steep
+  ground 1.5-6 m beyond the edge, SS7: 12.0 km -> 2.1 km. 4-7 % more triangles, and the mesh is made a little faster.
+  The trees, fences and grass stand on the same ground. Merged before it was seen in the game (#197's label, "needs
+  review"). By @aleixpg (from #184).
 - **No more white posts along the road's edges.** The posts every 50 m on both edges were a check of the road's width
   from the first tests, not real roadside posts, but read as such. They are now off; Install (7) has a box, "Edge
   posts (check the road's width)", to draw them again, kept in the project file (`[install] edge_posts`).
@@ -69,6 +75,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **No scattered triangles of tarmac in the verge and the ditches.** The verge is tarmac only where a side road or a
+  widening crosses it, not wherever the road found in the LiDAR frays a little over its edge. By @aleixpg (from #184).
 - A stage whose line runs on past the stop no longer has all of it built: at most 150 m past the stop, as past the
   finish without one (Perafort SS7 meshed 11 km of road beyond it). By @aleixpg (from #161).
 - A long stage's Stage IR no longer fails on the distant terrain's triangle cap (Perafort SS7, 34.8 km: 602,893 of

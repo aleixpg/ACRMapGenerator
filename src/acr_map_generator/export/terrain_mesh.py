@@ -3,6 +3,8 @@
 Vertices:
 - Road band (|d| <= road half width + verge): rows parallel to the centreline every RIBBON_STEP m,
   at lateral offsets scaled by the local road half width, so road edges are real mesh edges.
+- Along a bank (banks: steep ground or a ditch just beyond the verge): rows parallel to the centreline there too, as
+  far as BANK_OFFS, so its face and crest follow the road instead of stepping along the grid.
 - Elsewhere: points of a global integer grid whose spacing grows with distance from the road
   (ZONES). Since the grid is global and the spacing rule depends only on position, two tiles
   produce identical vertices on their shared edge, so the mesh is crack-free across tiles.
@@ -20,7 +22,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import binary_closing, binary_opening, distance_transform_edt
 from scipy.spatial import Delaunay, cKDTree
 
 from ..core.curve import arc_length, left_normals, resample
@@ -37,6 +39,10 @@ ZONES_LIGHT = ((15.0, 1), (60.0, 2), (200.0, 4), (float("inf"), 16))
 ZONES_LONG = ((15.0, 1), (60.0, 2), (200.0, 8), (float("inf"), 16))
 RIBBON_STEP = 1.0  # m between cross rows in the road band
 VERGE = 1.5  # m of verge on each side of the road
+# m beyond the road edge of the rows along a bank (build_tiles, banks): from the verge's outer row as close as the
+# terrain model's cells (0.5 m), wider further up
+BANK_OFFS = (2.0, 2.5, 3.0, 3.6, 4.3, 5.1, 6.0)
+BANK_REACH = BANK_OFFS[-1] - VERGE  # m beyond the verge
 VERGE_MID = 0.6  # m beyond the road edge: the verge's middle point (ditch bottom, shoulder) unless a profile says
 # a verge profile dz at or below this (m) is a ditch bottom (ditches are 0.05 m or deeper), above it a shoulder
 # (SHOULDER_DZ -0.03 under guardrails)
@@ -69,6 +75,8 @@ ROAD_Z_SIGMA = 2.0  # m smoothing of road-band heights along the road
 # sample jumps from one to the next.
 DECK_BLEND = 2.0
 DECK_SIGMA = 0.7
+MOUTH_OUT = 0.25  # m past the verge's outer side where road beyond it is looked for (_mouths)
+MOUTH_M = 2.0  # m along the road: a mouth at least this long, a gap in one closed up to it
 EDGE_CLEAR = 0.5  # m: ribbon points closer than this to a tile edge are dropped
 
 
@@ -263,6 +271,23 @@ def _smooth_rows(z: np.ndarray, sigma: float) -> np.ndarray:
     return np.where(den > 0, num / np.maximum(den, 1e-9), np.nan)
 
 
+def _mouths(extra_road, cl: np.ndarray, out: np.ndarray, half: np.ndarray) -> np.ndarray:
+    """Per dense centreline sample: the road surface that crosses the verge on one side (out: unit vectors to it), or
+    None. Road crosses it where the road area goes on past its outer side (a side road's mouth, a widening) along
+    MOUTH_M at least; where it only frays into the verge (the area's 0.5 m cells along the tarmac's edge), the verge is
+    verge, not scattered triangles of tarmac in the ditch."""
+    p = cl + out * (half + VERGE + MOUTH_OUT)[:, None]
+    name = extra_road(p[:, 0], p[:, 1])
+    on = name != None  # noqa: E711 (object array)
+    n = 2 * int(round(MOUTH_M / 2 / 0.5)) + 1
+    open_ = binary_opening(np.pad(binary_closing(np.pad(on, n), np.ones(n))[n:-n], n, mode="edge"), np.ones(n))[n:-n]
+    if not open_.any():
+        return np.full(len(cl), None, dtype=object)
+    # a short gap closed takes the nearest sample's surface
+    k = distance_transform_edt(~on, return_distances=False, return_indices=True)[0]
+    return np.where(open_, name[k], None)
+
+
 def build_tiles(
     ground: Ground,
     frame: Frame,
@@ -279,6 +304,7 @@ def build_tiles(
     verge_look: tuple[np.ndarray, np.ndarray] | None = None,
     edge_strip: tuple[np.ndarray, np.ndarray] | None = None,
     road_lines: RoadLines | None = None,
+    banks: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> list[Tile]:
     """centre_xy: centreline in the stage frame (X, Y). half_width: road half width per centreline
     vertex (or one value), or (left, right): m from the line to each edge, left and right of travel. Per-centreline-
@@ -300,6 +326,8 @@ def build_tiles(
     triangles are verge_edge (a gravel strip), a ribbon row along its outer side; a lined ditch's own material wins.
     None: no strip.
     road_lines: the painted lines (RoadLines): ribbon columns along their sides, their road triangles road_line.
+    banks: (left, right) bool per centreline vertex: rows along the road beyond the verge there (BANK_OFFS) in place of
+    the grid (export/banks.py bank_rows). None: the grid begins at the verge.
     """
     # Dense centreline for distances
     s = arc_length(centre_xy)
@@ -356,6 +384,22 @@ def build_tiles(
     def half_at(p: np.ndarray, j: np.ndarray) -> np.ndarray:
         """The road's half width on the side of points p (n, 2) whose nearest dense centreline index is j."""
         return np.where(((p - cl[j]) * cl_left[j]).sum(axis=1) >= 0, hl_d[j], hr_d[j])
+
+    bank_d = None  # m beyond the verge the bank rows reach, per dense centreline sample (left, right), nearest vertex
+    if banks is not None:
+        k_d = nearest_vertex(s, t)
+        bank_d = tuple(BANK_REACH * np.asarray(b, dtype=bool)[k_d] for b in banks)
+        band_max += BANK_REACH
+
+    mouth_d = None  # the road surface across the verge per dense sample (left, right), or None: verge there
+    if extra_road is not None:
+        mouth_d = tuple(_mouths(extra_road, cl, cl_left * sign, h) for sign, h in ((1.0, hl_d), (-1.0, hr_d)))
+
+    def bank_at(p: np.ndarray, j: np.ndarray) -> np.ndarray:
+        """How far beyond the verge the bank rows reach on the side of points p whose nearest dense index is j."""
+        if bank_d is None:
+            return np.zeros(len(p))
+        return np.where(((p - cl[j]) * cl_left[j]).sum(axis=1) >= 0, bank_d[0][j], bank_d[1][j])
 
     def height(x: np.ndarray, y: np.ndarray) -> np.ndarray:
         e, n = frame.to_proj(x, y)
@@ -429,7 +473,18 @@ def build_tiles(
             for c in cols:
                 z2[:, c] = verge_height(np.abs(verge[:, c]), z2[:, c_edge], z2[:, c_out], dz, om, w)
         rib[:, 2] = z2.ravel()
-    ok = (np.abs(dist_rib - np.abs(offs.ravel())) < 0.25) & ~np.isnan(rib[:, 2])
+    off_rib = np.abs(offs.ravel())
+    if banks is not None:  # the rows along the banks: the ground as it is (export/banks.py smooths it)
+        k_row = nearest_vertex(s, st)
+        for b, h, sign in ((banks[0], hl_st, -1.0), (banks[1], hr_st, 1.0)):
+            i = np.where(np.asarray(b, dtype=bool)[k_row])[0]
+            o = h[i] + np.array(BANK_OFFS)
+            bx, by = rxy[i, 0:1] + sign * nrm[i, 0:1] * o, rxy[i, 1:2] + sign * nrm[i, 1:2] * o
+            rows = np.column_stack([bx.ravel(), by.ravel(), height(bx, by).ravel()])
+            rib = np.vstack([rib, rows])
+            dist_rib = np.r_[dist_rib, tree.query(rows[:, :2])[0]]
+            off_rib = np.r_[off_rib, o.ravel()]
+    ok = (np.abs(dist_rib - off_rib) < 0.25) & ~np.isnan(rib[:, 2])
     ok &= (rib[:, 0] > x_lo) & (rib[:, 0] < x_hi) & (rib[:, 1] > y_lo) & (rib[:, 1] < y_hi)
     rib = rib[ok]
     fx, fy = rib[:, 0] / TILE, rib[:, 1] / TILE
@@ -474,12 +529,12 @@ def build_tiles(
             else:
                 sp = _spacing(dd, zones)
             on_edge = (gx % TILE == 0) | (gy % TILE == 0) | (gx == x_lo) | (gx == x_hi) | (gy == y_lo) | (gy == y_hi)
-            band_here = np.zeros(dd.shape)
+            band_here, bank_here = np.zeros(dd.shape), np.zeros(dd.shape)
             if near.any():
-                band_here[near] = (
-                    half_at(np.column_stack([gx[near], gy[near]]).astype(np.float64), near_i[near]) + VERGE
-                )
-            keep = (gx % sp == 0) & (gy % sp == 0) & ((dd > band_here + 0.5) | on_edge)
+                p = np.column_stack([gx[near], gy[near]]).astype(np.float64)
+                band_here[near] = half_at(p, near_i[near]) + VERGE
+                bank_here[near] = bank_at(p, near_i[near])
+            keep = (gx % sp == 0) & (gy % sp == 0) & ((dd > band_here + bank_here + 0.5) | on_edge)
             # tile corners always present so the hull is the full rectangle
             keep[[0, 0, -1, -1], [0, -1, 0, -1]] = True
             gpts = np.column_stack([gx[keep], gy[keep]]).astype(np.float64)
@@ -508,7 +563,6 @@ def build_tiles(
             pts = pts[~np.isnan(pts[:, 2])]
 
             tri = triangulate(pts[:, :2])
-
             cen = pts[tri].mean(axis=1)
             dc, jc = tree.query(cen[:, :2], workers=-1)
             hc = half_at(cen[:, :2], jc)
@@ -536,6 +590,8 @@ def build_tiles(
             if extra_road is not None and off.any():  # road areas beyond the band: side roads, corners, widenings
                 ex = np.full(len(tri), None, dtype=object)
                 ex[off] = extra_road(cen[off, 0], cen[off, 1])
+                vg = off & (dc < hc + VERGE)  # the verge: road all the way across it or not at all
+                ex[vg] = np.where(on_left[vg], mouth_d[0][jc[vg]], mouth_d[1][jc[vg]])
                 for name in {n for n in ex[off] if n is not None}:
                     k = off & (ex == name)
                     mats[f"road_{name}"] = (
