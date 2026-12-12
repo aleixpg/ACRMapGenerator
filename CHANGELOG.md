@@ -31,6 +31,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   against the side roads near it (Perafort, 1,212 drawn side roads: 24 s -> 0.4 s; the same side roads as before).
   By @aleixpg (#160).
 
+### Fixed
+
+- **No more gaps through the ground beside the road.** On long stages the verge, the ditches and the road's edge had
+  gaps you could see through from the car, and torn painted lines: the triangulation moved its points at random to
+  tell them apart and, in a big tile, left some out, so neighbouring triangles no longer met (Perafort SS7: 94,706
+  edges not joined, 2,860 of them with a step of over 10 cm, up to 2.3 m; now none). Thin cracks along the 1 km tiles'
+  edges near side roads are closed too (Perafort SS1: 144 edges, now none). The stages need building and installing
+  again. By @aleixpg (from #184).
+
 ## [0.7.2] - 2026-12-12
 
 ### Added
