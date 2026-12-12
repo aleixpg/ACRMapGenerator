@@ -197,6 +197,7 @@ function renderInstallStages(r) {
       el("td", {}, el("code", { textContent: s.acr_id || "" })),
       el("td", { className: cls, textContent: s.error ? "! stage file" : text, title: s.error || why }),
       el("td", { className: "muted", textContent: skyText(s.sky), title: skyTitle(s.sky) }),
+      el("td", {}, wxCell(s.weather)), // weather.js
       el("td", { className: "muted", textContent: s.installed_at ? new Date(s.installed_at * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "" }),
       el("td", { className: "inst-acts" }, ...rowActions(o, s))
     );

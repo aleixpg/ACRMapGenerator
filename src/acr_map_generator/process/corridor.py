@@ -34,6 +34,29 @@ def route_tiles(line: np.ndarray, buffer: float, tile: float) -> list[tuple[int,
     return sorted({(int(k[0]), int(k[1])) for k in np.floor(cloud / tile)})
 
 
+def coarse_note(info: registry.SourceInfo, res: float) -> str | None:
+    """A warning when the terrain provider's own model is coarser than the corridor's grid: the corridor is then that
+    model interpolated, no finer (e.g. Copernicus DEM's 30 m at 0.5 m). None: as fine, or not stated."""
+    if info.res > res:
+        return f"{info.title} is a {info.res:g} m model: the corridor at {res:g} m interpolates it and adds no detail"
+    return None
+
+
+def tile_fits(f: Path, res: float, size_m: float) -> bool:
+    """Whether a tile fetched before is still the one asked for: there, at res metres a cell and size_m across. A tile
+    from before a change of the cell size or the overlap is fetched again, not taken by its name."""
+    if not f.exists():
+        return False
+    import rasterio
+
+    try:
+        with rasterio.open(f) as r:
+            a = abs(r.transform.a)
+            return abs(a - res) < 1e-6 and abs(r.width * a - size_m) <= a and abs(r.height * a - size_m) <= a
+    except rasterio.errors.RasterioIOError:  # cut short (a fetch stopped half way): fetched again
+        return False
+
+
 def kept_tiles(out_dir: Path, prefix: str, current: list[dict]) -> list[dict]:
     """The tiles fetched around an earlier line (`<prefix><ix>_<iy>.tif` in out_dir) that the line now does not
     reach: listed apart in the index ("kept"), for the map only; the build reads "tiles"."""
@@ -73,10 +96,12 @@ def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
     out_dir = area.kind_dir("terrain_fine")
     manifest.drop_other_source(area, "terrain_fine", provider.info.id, list(out_dir.glob("*tile_*.tif")))
     tiles = []
+    if note := coarse_note(provider.info, res):
+        print(f"  warning: {note}")
     print(f"  {len(keys)} tiles of {TILE:.0f} m at {res} m ({len(keys) * (TILE / res) ** 2 / 1e6:.0f} M cells)")
     for n, (ix, iy) in enumerate(keys, 1):
         f = out_dir / f"tile_{ix}_{iy}.tif"
-        if not f.exists():
+        if not tile_fits(f, res, TILE + 2 * OVERLAP):
             bbox = (ix * TILE - OVERLAP, iy * TILE - OVERLAP, (ix + 1) * TILE + OVERLAP, (iy + 1) * TILE + OVERLAP)
             provider.fetch_bbox(bbox, res, f, area.crs)
         tiles.append({"file": f.name, "ix": ix, "iy": iy})

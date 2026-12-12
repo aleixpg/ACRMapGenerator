@@ -902,6 +902,82 @@ class Session:
             "edited": st.label in self.edited,
         }
 
+    def route_changed(self, key: str, **opts) -> bool | None:
+        """The route or placemarks were edited since the stage file was written (None: cannot tell, e.g. the route
+        has errors). [source] (the route file's name, the import date, the author) and comment lines are left out of
+        the comparison: the build uses neither, and the file's name changes when the app saves into the project."""
+        from .process.route_import import replace_blocks
+
+        path = stage_mod.stage_path(self.stage(key).stage_id)
+        if path is None:
+            return None
+        try:
+            now = self.stage_text(key, **opts)
+        except Exception:  # noqa: BLE001 - an analysis error shows in Route
+            return None
+
+        def norm(text: str) -> str:
+            kept = replace_blocks(text, {"source": ""}).splitlines()
+            return "\n".join(ln for ln in kept if ln.strip() and not ln.lstrip().startswith("#"))
+
+        return norm(now) != norm(path.read_text(encoding="utf-8"))
+
+    def build_states(self, **opts) -> dict:
+        """Per stage (label): its stage id, whether its stage file is there, how far it is built (none / stale / built,
+        error when its stage file does not load), the steps a build would run, and route_changed."""
+        from . import pipeline
+
+        out = {}
+        for st in self.stages:
+            row = {"stage_id": st.stage_id, "file": stage_exists(st.stage_id)}
+            if row["file"]:
+                try:
+                    steps = {r["step"]: r["state"] for r in pipeline.status(st.stage_id)}
+                    built = [v for v in steps.values() if v != "n/a"]
+                    row["state"] = (
+                        "built"
+                        if all(v == "ok" for v in built)
+                        else "none"
+                        if all(v == "missing" for v in built)
+                        else "stale"
+                    )
+                    row["centreline"] = steps.get("centreline")
+                    row["stage_ir"] = steps.get("stage_ir")  # the 3D view's terrain (Pacenotes builds it when missing)
+                    row["todo"] = [k for k, v in steps.items() if v not in ("ok", "n/a")]  # what a build would run
+                except Exception as e:  # noqa: BLE001 - a stage file that does not load
+                    row["state"], row["error"] = "error", str(e)
+            else:
+                row["state"] = "none"
+            row["route_changed"] = self.route_changed(st.label, **opts)
+            out[st.label] = row
+        return out
+
+    def save_all(self, overwrite: bool = False, move: bool = False) -> dict:
+        """Everything not saved yet: the edits into the project (save), the pacenote edits (over the named version in
+        use, builds.save_pacenote_drafts) and the Terrain edits (each stage's draft into its stage file,
+        core.stage.save_terrain). A renamed location or stage moves first; without `move`, {"confirm_move": plan} and
+        nothing changes. A route file opened from elsewhere onto a project's stages: without `overwrite`,
+        {"confirm_overwrite": path}. Else {"path": the project file written or None, "from": the route file it was
+        opened from, "pacenotes", "terrain": the stages saved}."""
+        from .builds import save_pacenote_drafts
+        from .core.route_store import stage_folders
+
+        plan = self.planned_moves()
+        if plan:
+            if not move:
+                return {"confirm_move": plan}
+            self.apply_moves()
+        out = self.save_path
+        first = out.resolve() != self.trace_file.resolve()
+        if stage_folders(out.parent) and first and not overwrite:
+            return {"confirm_overwrite": str(out)}
+        path = str(self.save()) if first or self.edited or self.location_edited else None
+        notes = save_pacenote_drafts([st.stage_id for st in self.stages])
+        terrain = [
+            st.stage_id for st in self.stages if stage_exists(st.stage_id) and stage_mod.save_terrain(st.stage_id)
+        ]
+        return {"path": path, "from": str(self.trace_file) if first else None, "pacenotes": notes, "terrain": terrain}
+
     def stage_text(self, key: str, **opts) -> str:
         """The stage file as it would be written (no check views; raises on the analysis' errors)."""
         st = self.stage(key)
@@ -1065,7 +1141,8 @@ class Session:
         """A stage's [scenery] choices (stage_mod.read_scenery, every key; or as chosen before it had a stage file),
         whether its data can place trees and buildings (`support`: process.scenery.data_support), the app's choices of
         max_distance_m (`distances`), far_trees_m's slider (`far_trees`: min, max, step), cover_band_m (`cover_bands`), grass_density (`grass_densities`) and palette
-        (`palettes`; `auto_palette`: the one auto picks for the stage's country), the least clearance_m
+        (`palettes`; `auto_palette`: the one auto picks for the stage's country, `auto_palette_known`: False when the
+        country has none and auto falls back to export.scenery.DEFAULT_PALETTE), the least clearance_m
         (`clearance_min`, the rule); `file`: it has one."""
         st = self.stage(key)
         has = stage_exists(st.stage_id)
@@ -1073,6 +1150,9 @@ class Session:
         with self._lock:
             config |= self._scenery.get(st.label, {})
         support = self._scenery_support(st.stage_id, has)
+        from .export.scenery import auto_palette  # the export's tables: loaded when the Terrain step asks
+
+        auto, known = auto_palette(support.get("country"))
         return {
             "config": config,
             "support": {k: v for k, v in support.items() if k != "country"},
@@ -1081,7 +1161,8 @@ class Session:
             "cover_bands": list(stage_mod.SCENERY_COVER_BANDS),
             "grass_densities": list(stage_mod.SCENERY_GRASS_DENSITIES),
             "palettes": list(stage_mod.SCENERY_PALETTES),
-            "auto_palette": self._auto_palette(support.get("country")),
+            "auto_palette": auto,
+            "auto_palette_known": known,
             "clearance_min": stage_mod.SCENERY_CLEARANCE_M,
             "file": has,
             "data": self._scenery_data(st.stage_id) if has else None,
@@ -1147,13 +1228,6 @@ class Session:
             if d.is_dir():
                 shutil.rmtree(d)
         return self.scenery(key)
-
-    @staticmethod
-    def _auto_palette(country: str | None) -> str:
-        """The palette [scenery] palette = "auto" draws with for a country (export.scenery.COUNTRY_PALETTE)."""
-        from .export.scenery import COUNTRY_PALETTE
-
-        return COUNTRY_PALETTE.get(country or "", "mediterranean")
 
     @staticmethod
     def _scenery_support(stage_id: str, has: bool) -> dict:

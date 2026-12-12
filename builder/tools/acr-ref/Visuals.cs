@@ -69,6 +69,40 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             named.GetValueOrDefault("visuals-road-styles") is { Length: > 0 } rs ? rs : null,   // fork extension
             named.GetValueOrDefault("visuals-native-ground") is { Length: > 0 } ng ? ng : null);   // fork extension
 
+        /// fork extension: the options into the report's `options` (visuals_*; a default left out), as stage-check reads
+        /// them back (FromReport). Checks --visuals-dr2-revert too (Dr2On throws on an unknown section) before anything is built.
+        public void ToReport(JsonNode options)
+        {
+            options["visuals_host"] = Host;
+            options["visuals_retarget"] = Retarget;
+            options["visuals_owner"] = Owner;
+            options["visuals_vegetation"] = Vegetation;
+            options["visuals_canopies"] = Canopies;
+            if (Vista) options["visuals_vista"] = true;
+            if (Textured) options["visuals_textured"] = true;
+            if (Dr2) { options["visuals_dr2"] = true; options["visuals_dr2_revert"] = Dr2Revert; Dr2On("terrain"); }
+            if (TerrainUv != "planar") options["visuals_terrain_uv"] = TerrainUv;
+            if (Ground != "collision") options["visuals_ground"] = Ground;
+            if (GroundLod) options["visuals_ground_lod"] = true;
+            if (GroundBake is not null) options["visuals_ground_bake"] = GroundBake;
+            if (Style is not null) options["visuals_style"] = Style;
+            if (RoadStyles is not null) options["visuals_road_styles"] = RoadStyles;   // fork extension (RoadLooks)
+            if (NativeGround is not null) options["visuals_native_ground"] = NativeGround;   // fork extension (NativeGround)
+        }
+
+        /// fork extension: the options a build ran with, from its report's `options` (ToReport), for stage-check; every
+        /// option ToReport writes (the road styles and the native ground were left out before)
+        public static Options FromReport(JsonNode options) => new(
+            options["visuals_host"]?.GetValue<string>() ?? "start",
+            options["visuals_retarget"]?.GetValue<bool>() ?? false, options["visuals_owner"]?.GetValue<string>(),
+            options["visuals_vegetation"]?.GetValue<string>() ?? "none", options["visuals_canopies"]?.GetValue<string>(),
+            options["visuals_vista"]?.GetValue<bool>() ?? false, options["visuals_textured"]?.GetValue<bool>() ?? false,
+            options["visuals_dr2"]?.GetValue<bool>() ?? false, options["visuals_dr2_revert"]?.GetValue<string>() ?? "",
+            options["visuals_terrain_uv"]?.GetValue<string>() ?? "planar", options["visuals_ground"]?.GetValue<string>() ?? "collision",
+            options["visuals_ground_lod"]?.GetValue<bool>() ?? false, options["visuals_ground_bake"]?.GetValue<string>(),
+            options["visuals_style"]?.GetValue<string>(),
+            options["visuals_road_styles"]?.GetValue<string>(), options["visuals_native_ground"]?.GetValue<string>());
+
         public static readonly string[] Dr2Sections = ["terrain", "road", "vista", "objects"];
 
         /// The visuals config with this style applied ([textured.<style>] over [textured]). Build and check both load it here.

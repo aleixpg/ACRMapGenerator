@@ -589,6 +589,32 @@ function lookText(surface, look) {
   const by = state.info && state.info.road_looks && state.info.road_looks[look];
   return (s && by && by[s.category] && by[s.category][1]) || look;
 }
+// a stretch's look: one of the game's stages of its surface's kind (core/surfaces.py looks_for), or its kind's own;
+// none for a surface that is not a road's (Concrete, Rock, ...). Terrain's stretches and Route's surface placemarks
+// (prefix: "look: ") use it alike.
+function roadLookSelect(surface, value, prefix = "") {
+  const info = state.info || {};
+  const s = (info.surfaces || []).find((x) => x.name === surface);
+  const looks = (s && s.looks) || [];
+  const kind = s ? s.category : "";
+  const own = (info.road_auto || {})[kind];
+  const sel = el("select", {
+    title: looks.length
+      ? `This stretch's look: which of the game's stages its road is drawn like (how it drives is its surface's). The ${kind.toLowerCase()}'s own: ${own || "the builder's"}`
+      : `${surface} is not a road's surface: drawn like the road around it`,
+  });
+  // the option shows what the look is like, not only its name ("Alsace dark · the darkest, newer, ..."); Auto the
+  // kind's own by name ("Auto (Monte Carlo)")
+  const text = (k) => info.road_looks[k][kind][1];
+  const auto = looks.length ? (own ? `Auto (${own.split(",")[0]})` : "Auto") : "—";
+  sel.append(el("option", { value: "", textContent: prefix + auto, title: own ? `${kind}'s own: ${own}` : "" }));
+  for (const k of looks) sel.append(el("option", { value: k, textContent: prefix + text(k).replace(": ", " · "), title: text(k) }));
+  sel.value = looks.includes(value) ? value : "";
+  sel.disabled = !looks.length;
+  if (looks.length) sel.title = `${sel.value ? text(sel.value) : `Auto: the ${kind.toLowerCase()}'s own, ${own || "the builder's"}`}
+${sel.title}`;
+  return sel;
+}
 function markTitle(m, k) {
   const what = [m.timing, m.surface, m.look].filter(Boolean).join(" + ");
   return `${m.name}${what && what !== m.name ? ` (${what})` : ""}${k != null ? ` · ${km(k)}` : ""}`;

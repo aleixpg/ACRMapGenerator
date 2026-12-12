@@ -1016,8 +1016,8 @@ def stage_text(
         new_text = set_stage_names(new_text, name, place if place is not None else (None if title else a.trace.place))
     if re.search(r'(?m)^\[export\.package\]\s*\nid = "TODO"', new_text):  # the template's: named after the stage
         new_text = set_keys(new_text, "export.package", {"id": package_id(a.stage_id)})
-    if created and a.crs != "EPSG:2154":
-        new_text = re.sub(r'(?m)^crs = "EPSG:2154"', f'crs = "{a.crs}"', new_text, count=1)
+    if created:  # the stage's working CRS (its country's, core.crs), whatever the template says
+        new_text = set_keys(new_text, "terrain", {"crs": a.crs})
 
     # checks: the result parses and the written tables are valid
     new_raw = tomllib.loads(new_text)

@@ -30,7 +30,10 @@ src/acr_map_generator/
     registry.py    data kinds, Provider protocol and each kind's (GridProvider, PointCloudProvider, ImageryProvider),
                    provider selection
     copc.py        reading COPC point clouds over HTTP near a line (any provider that serves COPC.LAZ)
-    laz.py         reading a whole LAZ/LAS file from the disk (point clouds without an index)
+    laz.py         reading a whole LAZ/LAS file from the disk (point clouds without an index); near_kept: the points
+                   near a line kept in <project>/_lidar/near/, so a later build whose line moved less than
+                   KEEP_MARGIN m reads them instead of the whole file (the same points), and one with the
+                   same line and band takes the last read's selection of them (<file>.<n>.sel)
     warp.py        grids from rasters in any CRS (write_grid), canopy as surface minus terrain (difference)
     manifest.py    <stage>/build/manifest.json: layers, licences, attribution, step fingerprints
     raster.py      bilinear DTM sampling, LayeredRaster, load_terrain()
@@ -75,13 +78,15 @@ src/acr_map_generator/
   pipeline.py      ordered build steps with fingerprints (the API for the CLI and a future web UI)
   native_terrain_texturing.py  [native_ground]: the ground in the game's own textures instead of the aerial imagery
                    (the choices of game textures, the stage file's table, Install's -NativeGround for the builder)
+  weather.py       the weather in the game: the region whose weather the stages draw from ([location] weather in the
+                   project file, auto by the climate; Install's -Weather for the builder)
   builds/          the GUI's builds and views of a built stage: build_job.py (BuildJob: pipeline.build in a
                    background thread, progress, cancel), view_cache.py (Viewer: an image remade only when its step
                    was built again; map overlays), map_views.py (built_view: LiDAR centre line, width, grade,
                    timing, where the start goes; the IR, point cloud, terrain, surface, canopy, road edges),
                    scene3d.py (the 3D view's scene), pacenotes.py (the calls for the map, their edits and versions)
   install/         7 · Install: the ACR mod built by builder/ and installed in the game; folders.py (the game, the
-                   builder's work folder, ~mods), stage_spec.py (a stage's ACR id, sky, road look, the spec's
+                   builder's work folder, ~mods), stage_spec.py (a stage's ACR id, sky, weather, road look, the spec's
                    arguments), needs.py (what the builder needs), status.py (what is installed; out of date when its
                    Stage IR's content is not the one built, acr/install/ir-content/),
                    jobs.py (InstallJob: the builder's scripts one after the other)
@@ -174,7 +179,7 @@ file with `import-route --all <file>` ([route-import.md](route-import.md)) or fr
 
 | Section | Contents |
 |---|---|
-| `[location]` | menu location (ACR `DT_TracksLocations`): id, name, country, optional surface category |
+| `[location]` | menu location (ACR `DT_TracksLocations`): id, name, country, optional surface category, optional weather region |
 | `[stage]` | menu name (no event trademarks), internal title |
 | `[event]`, `[source]` | the real event; where the route came from |
 | `[route]` | road refs, published timed length, surface at the line start, `[[route.surfaces]]` changes (the line itself is in the stage's route file) |
@@ -202,14 +207,14 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 | canopy | reach, side_candidates | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) and 25 m around the side roads |
 | junctions | terrain, reach, side_candidates, canopy | the side roads kept: the route file's as drawn; OSM's from 40 m on cut where they go into the woods (canopy) or out of sight of the junction (terrain) |
 | corridor | reach, junctions | 0.5 m DTM tiles within 60 m of the route and 25 m around the side roads |
-| pointcloud | reach, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open) |
+| pointcloud | reach, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open); with `[scenery]` on, the whole files the scenery step will read (out to `max_distance_m`, or `far_trees_m` where the trees go on past it) are downloaded here too (a prefetch: not in the step's fingerprint, so a change to those distances alone downloads at the next build), so a build downloads nothing |
 | surface | route, junctions, pointcloud | road surface as an area (0.5 m mask tiles): grown from the route and side roads over the ground intensity; a band along the line where there are few ground points |
 | vista | reach | 25 m DTM ~5 km around the route |
 | imagery | reach | aerial imagery around the route |
 | centreline | terrain, route, corridor, canopy, pointcloud | the line every 2 m with heights, width, crossfall, bridges from LiDAR; the LiDAR search as a suggestion |
 | scenery | centreline, pointcloud, junctions | trees and buildings within `[scenery] max_distance_m` of the road from a classified point cloud (only with `[scenery]` enabled and a point cloud provider): tree tops, heights, crowns and kinds (land cover), building footprints, grass, shrub and stone samples and bare-rock masks (`cover.json`, `rock_*.npz`); `build/scenery/` |
 | package | terrain, corridor, centreline | stage package |
-| stage_ir | terrain, corridor, vista, imagery, centreline, surface, junctions, scenery | Stage IR, one folder per variant |
+| stage_ir | terrain, corridor, vista, imagery, centreline, surface, junctions, scenery | Stage IR, one folder per variant (the ground bake's encoded tiles kept in `build/ground_bake/`, encoded again only when their image or the encoder changes) |
 
 Each step's **fingerprint** hashes its parameters (stage-file sections and module constants), the fingerprints
 of its dependencies, and, for processing steps, the source of the modules that compute it. A step is skipped

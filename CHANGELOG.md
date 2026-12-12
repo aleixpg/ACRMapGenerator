@@ -9,6 +9,77 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **The weather of the place's region**: the stages no longer all get Wales' weather (rain almost half the time,
+  clear skies hardly ever). The Location panel (1 · Route) picks one of the game's regions for every stage of the
+  location (Wales, Greece, Alsace, Monte Carlo, Sweden, Livigno), each shown with how often it is clear, cloudy,
+  rainy, foggy or snowy and how warm a clear midday is, as the game's tables have them. Auto, the default, goes by
+  the climate, as the scenery's palette does: Greece by the Mediterranean, Alsace in temperate Europe (Wales in
+  Britain and Ireland), Sweden up north. The choice is kept in the project file (`[location] weather`); Install
+  shows each stage's in a Weather column, its figures on hover, and marks installed stages out of date when it
+  changes. The builder copies the region's weather from one of its vanilla stages (`builder/` `Weather.cs`).
+  By @aleixpg (#153).
+- **Four times the trees on a long stage.** When the builder places the game's meshes by reference, the trees more
+  than 30 m from the road have a cap of their own (100,000): the game draws them as its low-poly impostors from about
+  35-55 m, so they cost little. The near ones keep their 30,000, and so do the trunks the car can hit. Perafort SS7:
+  117,842 trees instead of 29,919; SS6: every tree found (42,822) instead of the nearest 29,937. By @aleixpg (#162).
+- **Ground look: what the slopes and the patches do, drawn.** Under Rock from, a 0-90° bar shows which slopes are
+  drawn as grass, banks and steep faces; it follows Dirt from and Rock from while they are dragged. The ⓘ beside it
+  opens a cut through a hillside, each piece coloured by its slope at its true angle, and 200 m of ground with two
+  grasses mixed by Patch size and the seed: the pattern the build places for that seed (the builder's noise, checked
+  against its C# by a test).
+
+### Changed
+
+- **A stage built again with the same result no longer needs installing again.** Install now compares what the
+  stage's Stage IR holds with what its installed copy was built from, not their dates, so building again after an
+  update that changes nothing for that stage leaves it installed (a few minutes a stage saved). A stage installed
+  before this still goes by the dates until it is installed once more. By @aleixpg (#164).
+- **Installing is about a minute faster**: the game's menu tables are made and checked in 12 s instead of 89 s
+  (eight stages), reading each stage's file without its trees and other objects, which the menu does not use.
+  By @aleixpg (#163).
+- **A long stage's Stage IR terrain is lighter from 60 to 200 m off the road**: when its terrain would exceed 3 M
+  triangles (the builder's budget), it is built again 8 m apart there instead of 4 m (about 9,000 triangles a km
+  instead of 34,000), and the log says so. Other stages keep the 4 m ground. With the road no longer built past the
+  stop, Perafort SS7: 6.19 M collision triangles -> 3.79 M. By @aleixpg (from #161).
+- **Building the Stage IR again is faster**: the ground's colour tiles are kept encoded between builds and encoded
+  again only when their image changes (Perafort SS4's ground bake: 48 s the first time, about a second after).
+  By @aleixpg (from #159).
+- **Building a stage again reads the LiDAR far faster** (whole-file point clouds: Catalonia, Estonia). The points
+  near the road are kept between builds in the project's `_lidar/near/`, so building again after a change reads
+  them from there instead of the whole point cloud files (Perafort SS4's scenery step: 200 s the first time, then
+  about 80 s; 2.4 GB kept for that stage). Fetch now also downloads the files the trees and buildings will be read
+  from, so a build downloads nothing. By @aleixpg (from #159).
+- Building the Stage IR's terrain looks the fine terrain tiles and the road surface up faster (the tiles none of the
+  points are on skipped, the surface labels in one array), with the same result. By @aleixpg (from #184).
+- The scenery step sorts the point cloud into tiles and cells about twice as fast (Perafort SS5, 70 million points: 21 s
+  to 9 s of the step), with the same result. By @aleixpg (#183).
+- **Terrain, Trees and buildings: "Max. distance from the road" is now "Near trees and buildings out to"**, beside
+  "Far trees out to". Since the far trees, it says where the trees are solid (the car hits their trunks, kept clear
+  of the road) and where buildings go, not how far the trees go. The settings' hints say so, and
+  `docs/stage-format.md` has a table of the near and far trees and the caps on how many.
+- Side roads drawn in the route file find the side road they branch off much faster: each end is measured only
+  against the side roads near it (Perafort, 1,212 drawn side roads: 24 s -> 0.4 s; the same side roads as before).
+  By @aleixpg (#160).
+
+### Fixed
+
+- A stage whose line runs on past the stop no longer has all of it built: at most 150 m past the stop, as past the
+  finish without one (Perafort SS7 meshed 11 km of road beyond it). By @aleixpg (from #161).
+- A long stage's Stage IR no longer fails on the distant terrain's triangle cap (Perafort SS7, 34.8 km: 602,893 of
+  600,000). Under the drawn corridor, where the builder leaves the distant terrain out, its grid is the coarsest
+  (64 m): 516,471 triangles, the part seen unchanged. A stage longer still takes a coarser grid step by step, the
+  fine band first, and says which. By @aleixpg (from #161).
+- **No more gaps through the ground beside the road.** On long stages the verge, the ditches and the road's edge had
+  gaps you could see through from the car, and torn painted lines: the triangulation moved its points at random to
+  tell them apart and, in a big tile, left some out, so neighbouring triangles no longer met (Perafort SS7: 94,706
+  edges not joined, 2,860 of them with a step of over 10 cm, up to 2.3 m; now none). Thin cracks along the 1 km tiles'
+  edges near side roads are closed too (Perafort SS1: 144 edges, now none). The stages need building and installing
+  again. By @aleixpg (from #184).
+
+## [0.7.2] - 2026-12-12
+
+### Added
+
 - **Ground look: relief.** Each of the game's ground textures now comes with its own normal map and roughness, as on
   the game's own stages, so grass, stones and rock catch the light instead of looking painted flat.
 - **The grass fades out 100-150 m from the camera**, as the game's own small ground cover does (the builder's
@@ -56,10 +127,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- **A stage built again with the same result no longer needs installing again.** Install now compares what the
-  stage's Stage IR holds with what its installed copy was built from, not their dates, so building again after an
-  update that changes nothing for that stage leaves it installed (a few minutes a stage saved). A stage installed
-  before this still goes by the dates until it is installed once more.
+- The fine terrain corridor says when the terrain provider's own model is coarser than its 0.5 m grid (Copernicus
+  DEM 30 m, Wales and Estonia 1 m): its log warns that the corridor interpolates that model and adds no detail.
+  Each terrain provider now states its model's cell size (`SourceInfo.res`). What is fetched does not change.
+- Scenery: where the stage's country has no palette of its own yet, the Terrain step's palette menu says that "Auto"
+  draws it with Mediterranean as a guess ("Auto (Mediterranean: no palette for this country yet)"); it fell back to
+  Mediterranean without a word before. The fallback is one constant (`export.scenery.DEFAULT_PALETTE`) and one
+  function (`auto_palette`), used by the export and the app alike.
 - Exporting a stage with ground cover is faster: the grass, bushes and stones are placed and set on the ground all at
   once instead of one by one (Perafort SS4: 195 s before, 121 s now with four and a half times the grass). Which mesh,
   turn and size each clump gets is drawn anew, so a rebuilt stage's grass is not where it was. The trees are cleared
@@ -115,9 +189,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (app, helpers, map_tools, view, project, fetch, stage, sideroads, marks, line, steps, wiring), the code as it was.
   A new test loads the page in a headless Chrome or Edge and fails on any script error, such as a file calling at
   load a function of a file loaded after it.
+- Internal: the GUI's `api.py` keeps to what the page needs: the build states, the check of the route against the
+  stage file and Save's steps are the Session's (`build_states`, `route_changed`, `save_all`), the work folder's
+  change is `core.relocate.change_work_dir`; the four map overlays go through one `_tiles`, Build and Fetch start
+  through one `_start_build`, and one check says what is running. A new test checks that every name the Api uses
+  is one it has. The messages when something is running now say "a build or a fetch" throughout.
+- Internal: the page keeps one cache of the built stage's views for Route and Build alike (a view seen in one is not
+  asked for again in the other), one road-look menu for Route's surface placemarks and Terrain's stretches, and one
+  legend row and legend helper in place of six and ten copies. The Terrain step's sliders take their ranges from
+  Python (`core.stage.ADVANCED_RANGES`, next to the settings), and a test keeps each within what the stage file takes
+  and around its default.
+- Internal: a new stage file gets its working CRS (`[terrain] crs`, its country's) written as any other key,
+  not by finding the template's `crs = "EPSG:2154"` line, which a change to that line would have broken silently
+  (outside France the stage would then have worked in Lambert-93). A test writes a stage in another CRS.
 
+- Internal: the scenery's temperate and boreal palettes and house styles are written once, where the game's own
+  trees and houses of those regions are (`game_assets.MORE_PALETTES`, `MORE_HOUSE_STYLES`); the first versions
+  beside the Mediterranean ones were overwritten at import, so tuning them did nothing. The tables in use are the
+  same.
 ### Fixed
 
+- Terrain: the Far trees slider is turned off where the stage's point cloud gives no trees, as the Trees box is;
+  it stayed on there before.
+- Stage IR: `respawn.median_gate_spacing_m` is the gates' median spacing, as its name says, instead of the 10 m they
+  are laid at (the timing points come between). The same on the stages built here (SS2: 10.0).
+- Scenery: where the point cloud can give neither trees nor buildings (too thin, or without those classes) and
+  no ground cover is asked for, the step no longer reads the whole point cloud for nothing; it writes no
+  trees, buildings or cover and says why.
+- Install: an install record (`work/acr/install/state.json`) that cannot be read is listed under "What the builder
+  needs" with its path and what to do (delete it, then install again). Before, every stage just showed as not
+  installed, and the install script stopped on the file with PowerShell's JSON error.
+- The fine terrain corridor and the canopy reuse a tile fetched before only when it is at the cell size and size
+  asked for; a tile from before a change of either, or one cut short by a stopped fetch, is fetched again. They
+  were taken by their file name alone. The tiles already fetched all pass (437 corridor and 235 canopy tiles
+  checked here), so nothing is fetched again after updating.
+- Point cloud: the road's intensity now takes the ground points of class 8 too (LAS 1.2's model key points, as the
+  ICGC's Catalan point clouds class part of the ground), as the scenery already did; it took class 2 only. Both
+  read one list (`core.laz.GROUND_CLASSES`). Only Catalan stages change: IGN's and Estonia's point clouds have no
+  class 8 (checked on Vissi's tiles). The point cloud step runs again once.
+- Roadside: two runs of one kind on one side that start in the same metre (overlapping, or both just before the
+  line's start) no longer give their pieces the same instance id; the repeats get `-2`, `-3`, .... The builder keys
+  the instances by id, and its stage-check stopped on a repeat. Stages without such runs are unchanged (none of
+  the ten built here had one).
 - The road's edges work again in 1 · Route: since the left-normals change above, selecting a stage said an error
   and W (editing the road's edges) did not open, as the edges asked for a function that had gone. A test now checks
   every import inside the package's functions.

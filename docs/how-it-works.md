@@ -110,6 +110,10 @@ The base DTM (1 m) covers the stage area. The corridor step fetches 0.5 m DTM ti
 60 m of the route; `load_terrain()` layers them over the base. Centreline, width and mesh heights all sample
 through it. SS8: 105 tiles, 28 M cells, ~6 min to fetch, cached afterwards.
 
+The grid is 0.5 m whatever the provider. Where its own model is coarser (Wales and Estonia 1 m, Copernicus DEM
+30 m: each terrain provider states it, `SourceInfo.res`) the corridor is that model interpolated, with no finer
+detail, and the step's log says so (`warning: ... is a 30 m model: the corridor at 0.5 m interpolates it`).
+
 ## Terrain mesh
 
 Vertices:
@@ -117,12 +121,14 @@ Vertices:
   scaled by the local half width, so road edges are real mesh edges. Road rows take the deck height. Verge rows
   take the terrain height, so the verge blends from the deck edge into the terrain.
 - **Elsewhere:** a global integer grid whose spacing grows with distance from the road. Package: 1 m within 40 m,
-  4 m to 200 m, 16 m beyond. Stage IR (lighter, see below): 1 m to 15 m, 2 m to 60 m, 4 m to 200 m, 16 m beyond.
+  4 m to 200 m, 16 m beyond. Stage IR (lighter, see below): 1 m to 15 m, 2 m to 60 m, 4 m to 200 m, 16 m beyond;
+  a stage whose terrain would exceed 3 M triangles (a long one) takes 8 m from 60 to 200 m, and its log says so.
 
 The grid is global and tiles are 1024 m (a multiple of every spacing), so neighbouring tiles produce identical
 edge vertices and the mesh is crack-free. Normals of shared edge vertices are summed across tiles, so there are no
-shading seams. Each tile is Delaunay-triangulated (joggled so every point is used). Triangles are classified by
-centroid distance to the centreline: `road_<surface>` (per surface stretch), `verge`, `terrain`.
+shading seams. Each tile is Delaunay-triangulated, not with qhull's joggle (QJ): in a big tile that left gaps.
+Triangles are classified by centroid distance to the centreline: `road_<surface>` (per surface stretch), `verge`,
+`terrain`.
 
 SS8 package: 56 tiles, 1.75 M vertices, 3.47 M triangles. Road |mesh − DTM| median 1.5 cm, p95 7 cm.
 
@@ -131,7 +137,11 @@ SS8 package: 56 tiles, 1.75 M vertices, 3.47 M triangles. Road |mesh − DTM| me
 A 25 m DTM ~5 km around the route (one WMS request) feeds one mesh. It uses a global grid of 16 m within 750 m of
 the route, 32 m to 3 km and 64 m beyond, the base DTM where it exists, one Delaunay piece, and a 300 m
 outward-facing skirt on the outer edge so its underside never shows sky. SS8: 15 × 13 km, ~318 k triangles,
-peaks up to 2,196 m. The builder drops it where the drawn corridor is.
+peaks up to 2,196 m. The builder drops it where the drawn corridor is, so under the corridor (within 250 m less the
+coarsest spacing of the exported part) the grid is 64 m: those triangles are never seen. The mesh is capped at
+600,000 triangles; a route long enough to exceed it all the same takes the next step of a ladder (the 16 m band
+narrowed to 500 m, then 350 m, then coarser grids), and the export says which. Perafort SS7 (34.8 km): 516,471
+triangles on the usual grid, 602,893 before the corridor was made coarse.
 
 ## Start line
 

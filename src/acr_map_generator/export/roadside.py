@@ -48,7 +48,7 @@ from scipy.spatial import cKDTree
 
 from ..core.curve import arc_length, left_normals, resample
 from .game_assets import GameMesh
-from .ir_objects import box, collider, game_mesh, quads, quat, template, yaw_quat
+from .ir_objects import box, collider, game_mesh, quads, quat, template, unique_ids, yaw_quat
 from .terrain_mesh import DITCH_RISE, GRADE_REACH, GRADE_SLOPE, LIP_FULL, LIP_NONE, VERGE, VERGE_MID, VergeProfile
 
 STEP = 2.0  # m between the samples the rules read (the centreline's spacing)
@@ -1039,6 +1039,7 @@ def build_objects(
             meshes[ROCK_TEMPLATE + n] = (*rock_mesh(n), "rockface_rock")
     if not instances:
         return None, {}, lines
+    unique_ids(instances)  # two runs of a kind on a side starting in the same metre name their pieces alike
     tpls = {k: v for k, v in templates().items() if k in used}
     obj = {
         "sources": {"producer": "acr-map-generator roadside (procedural: rules on the terrain model, not surveyed)"},

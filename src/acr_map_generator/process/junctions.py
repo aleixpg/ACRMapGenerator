@@ -189,10 +189,11 @@ def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0
     # both ends of every line against the guide at once: distance and index of the nearest dense point
     end_d, end_k = cKDTree(dense).query(np.array([[c[0], c[-1]] for c in arrays]).reshape(-1, 2))
     end_d, end_k = end_d.reshape(-1, 2), end_k.reshape(-1, 2)
-    all_a, all_b, all_own = _segments(arrays)
+    boxes = _boxes(arrays)
 
     def on_other(p: np.ndarray, me: int) -> bool:  # an end on another drawn side road: a branch of it
-        return bool((_seg_dist(p[None], all_a, all_b)[0][0][all_own != me] <= BRANCH_M).any())
+        near = [j for j in _near_boxes(boxes, p[None]) if j != me and len(arrays[j]) > 1]
+        return bool(near) and bool((_seg_dist(p[None], *_segments([arrays[j] for j in near])[:2])[0] <= BRANCH_M).any())
 
     for n, (name, _pts, *more) in enumerate(lines):
         surface = more[0] if more else None
@@ -208,18 +209,20 @@ def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0
             pts = np.vstack([dense[k0], pts])
         rows.append(row(name, pts, surface, float(dense_s[k0]), k0))
     # branches: a line starting (or ending) on a side road already placed, joined to it there
-    seg = None  # the placed side roads' segments, again after each one placed
+    placed = [np.asarray(r["coords"], dtype=float) for r in rows]  # as placed (coords is their list)
+    pboxes = _boxes(placed)
     while rest:
         left = []  # not by rest.remove: == on these tuples compares the point arrays (fails on two of one name)
         for item in rest:
             name, pts, surface = item
-            if seg is None:
-                seg = _segments([np.asarray(r["coords"], dtype=float) for r in rows])
-            a, b, own = seg
+            ends = np.array([pts[0], pts[-1]])
+            cand = _near_boxes(pboxes, ends)  # only these can be within BRANCH_M; in placement order
+            a, b, own = _segments([placed[j] for j in cand])
             if not len(own):
                 left.append(item)
                 continue
-            d, q = _seg_dist(np.array([pts[0], pts[-1]]), a, b)
+            own = cand[own]
+            d, q = _seg_dist(ends, a, b)
             j = d.argmin(axis=1)  # per end, its nearest segment (ties: the first side road placed)
             d0, d1 = d[0, j[0]], d[1, j[1]]
             e = 0 if d0 < d1 or (d0 == d1 and own[j[0]] <= own[j[1]]) else 1  # ties: the first road, then pts[0]
@@ -231,7 +234,8 @@ def drawn_side_roads(lines: list[tuple], guide: np.ndarray, join_m: float = 30.0
             if d[e, j[e]] > 0.25:
                 p2 = np.vstack([q[e, j[e]], p2])
             rows.append(row(name, p2, surface, parent["m"], parent["_k"]))
-            seg = None
+            placed.append(p2)
+            pboxes = np.vstack([pboxes, _boxes([p2])])
         if len(left) == len(rest):
             break
         rest = left
@@ -262,6 +266,19 @@ def _segments(lines: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray, np.ndarr
         return np.empty((0, 2)), np.empty((0, 2)), np.empty(0, dtype=int)
     own = np.repeat(np.arange(len(lines)), [max(len(c) - 1, 0) for c in lines])
     return np.concatenate(a), np.concatenate([c[1:] for c in lines if len(c) > 1]), own
+
+
+def _boxes(lines: list[np.ndarray]) -> np.ndarray:
+    """Each polyline's extent (n, 4: x0, y0, x1, y1)."""
+    if not lines:
+        return np.empty((0, 4))
+    return np.array([[*c.min(axis=0), *c.max(axis=0)] for c in lines])
+
+
+def _near_boxes(boxes: np.ndarray, p: np.ndarray) -> np.ndarray:
+    """The lines (in order) whose extent comes within BRANCH_M of any point p (P, 2): the only ones that can."""
+    lo, hi = boxes[:, :2] - BRANCH_M, boxes[:, 2:] + BRANCH_M
+    return np.flatnonzero(((p[:, None] >= lo) & (p[:, None] <= hi)).all(axis=2).any(axis=0))
 
 
 def _seg_dist(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

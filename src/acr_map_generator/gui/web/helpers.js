@@ -64,6 +64,15 @@ function flagOf(code) {
   if (!/^[A-Za-z]{2}$/.test(code || "")) return "";
   return String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
 }
+// a legend row: a colour swatch (or a dashed line: dash) and what it stands for
+function legendRow(color, text, dash = false) {
+  return el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
+}
+// the map's legend with these rows, shown
+function showLegend(...rows) {
+  $("legend").replaceChildren(...rows);
+  $("legend").hidden = false;
+}
 function countryName(code) {
   try {
     return new Intl.DisplayNames("en", { type: "region" }).of(code.toUpperCase()) || code;

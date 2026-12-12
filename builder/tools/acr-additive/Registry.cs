@@ -14,6 +14,7 @@ internal sealed class StageSpec
     public TrackSpec Track = new();
     public List<VariantSpec> Variants = new();
     public MenuSpec? Menu;                 // generated menu images (docs/menu-images.md); null = the template's
+    public string? Weather = null;         // fork extension: the game region whose weather the stage draws from (Weather.cs); null = the template's
 
     public sealed class MenuSpec
     {
@@ -93,7 +94,7 @@ internal sealed class StageSpec
         if (!File.Exists(json))
             throw new FileNotFoundException(IrDir is not null ? $"{Id}: no stage.json in IrDir {IrDir}"
                 : $"{Id}: stage names come from the DR2 localisation in {json} (run scripts\\prepare-stage-data.ps1)");
-        var name = ((string?)Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(json))["name"])?.Trim();
+        var name = ((string?)IrJson.Load(json)["name"])?.Trim();   // fork extension: without the scenery's objects, read once (IrJson.cs)
         if (string.IsNullOrEmpty(name))
             throw new InvalidDataException(IrDir is not null ? $"{json}: no stage name"
                 : $"{json}: no stage name (DR2 language_eng.lng has no lng_<location>_route_<n> entry)");
@@ -172,6 +173,7 @@ internal static class Registry
         foreach (var s in specs) Add(s, t, schema, vanillaKeys);
         foreach (var s in specs.Where(s => s.Menu is not null)) AddMenu(s, t, schema, vanillaKeys, irRoot);
         MenuSurfaces.Apply(specs, t, schema, irRoot);   // fork extension: a mixed IR stage's surface split (MenuSurfaces.cs)
+        Weather.Apply(specs, t, schema);                // fork extension: the weather of the stage's region (Weather.cs)
 
         foreach (var (table, file, _) in tables)
         {

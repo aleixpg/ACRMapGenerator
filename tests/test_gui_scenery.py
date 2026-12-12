@@ -87,6 +87,7 @@ def test_scenery_look_and_grass_choices(tmp_path, monkeypatch):
     assert sc["palettes"] == ["auto", "mediterranean", "temperate", "boreal"]
     assert sc["cover_bands"] == [6, 12, 25, 50] and sc["grass_densities"] == ["sparse", "normal", "dense"]
     assert sc["auto_palette"] in ("mediterranean", "temperate", "boreal") and "country" not in sc["support"]
+    assert isinstance(sc["auto_palette_known"], bool)
     res = s.write("SS1 Test")
     sc = s.set_scenery("SS1 Test", {"palette": "boreal", "cover_band_m": 25, "grass_density": "dense"})
     assert (sc["config"]["palette"], sc["config"]["cover_band_m"], sc["config"]["grass_density"]) == (

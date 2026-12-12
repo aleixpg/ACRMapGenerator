@@ -97,6 +97,8 @@ class SourceInfo:
     classes: tuple[int, ...] = ()
     # Imagery: metres per pixel of the source's images (e.g. 0.2 for IGN BD ORTHO, 10 for Sentinel-2): it is not
     # fetched finer than that (process/imagery.tiers_for). 0: unknown, fetched as fine as the build asks.
+    # Terrain: the cell size of the provider's own model (0.5 for IGN LiDAR HD, 30 for Copernicus DEM): a finer grid
+    # is that model interpolated, and the fine corridor says so (process/corridor.coarse_note). 0: unknown.
     res: float = 0.0
     # Imagery: the provider's own backgrounds for the app's map (gui/api.backgrounds), listed while the map is over
     # its envelope.
@@ -163,7 +165,12 @@ class PointCloudProvider(Provider, Protocol):
 
     def read_near(self, tile_url: str, pts: np.ndarray, band: float, cache: Path) -> tuple[Points, dict]:
         """A file's points within about `band` m of pts (n x 2, the line sampled every few metres), and what it cost
-        ({"chunks", "requests", "bytes", "cached"}). COPC files: core/copc.Reader.read_near."""
+        ({"chunks", "requests", "bytes", "cached"}). COPC files: core/copc.Reader.read_near. Whole files (LAZ):
+        core/laz.near_kept, which keeps the points near the line for the next build.
+
+        Optional, for a provider that downloads whole files: download(tile_url, pts, band, cache) -> bool, the file
+        into the cache when pts come within `band` m of it, without reading it (process/pointcloud.fetch_for_scenery).
+        """
         ...
 
 
