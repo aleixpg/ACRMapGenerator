@@ -274,8 +274,9 @@ A `start` is used where it is; the build warns when the road there is not straig
 (≥ 4.5 m) for 30 m on both sides (in a first test ACR's start procedure did not trigger on a bend; a start
 narrower than 4.5 m did not start either: the app shows it as an error and Install asks first, #90). Without a
 `start`, the build moves it forward to the first such spot, which changes the timed length.
-With a `start`, the whole road from the line start is kept. Without one, 80 m of run-up are kept. With a `stop`, the
-whole road to the line end is kept; without one, 150 m after the finish.
+With a `start`, the whole road from the line start is kept. Without one, 80 m of run-up are kept. After the `stop`,
+at most 150 m of road are kept (the line may run on past it: the rest is not built); without a `stop`, 150 m after
+the finish.
 
 ### The road's edges: measured, or drawn in the route file (optional, written by the app)
 
