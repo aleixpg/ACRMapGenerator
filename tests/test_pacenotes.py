@@ -171,6 +171,27 @@ def test_words_after_a_corner_and_a_moved_call():
     assert [(t["severity"], round(t["corner_start_m"])) for t in toks] == [("3", 190)]
 
 
+def test_a_warning_said_after_the_corner_is_an_early_call_for_the_next():
+    from acr_map_generator.core.stage import PacenoteEdit
+
+    plan, s = _bend_road()
+    bend = (421.0, 9.0)
+
+    def words(ed):
+        tok = next(t for t in make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=[ed])["tokens"] if t["kind"] == "corner")
+        return tok.get("pre", []), tok.get("extras", [])
+
+    both = {"xy": bend, "extras": ["Brake", "OverCrest", "Caution"]}
+    assert words(both) == (["Caution", "Brake"], ["OverCrest"])  # the game's way: warnings before the corner
+    # brake asked after it: "caution, left 3, over crest, brake" (the game's "Right4 Brake | Into Left3")
+    assert words({**both, "said_after": ["Brake"]}) == (["Caution"], ["OverCrest", "Brake"])
+    # the edit keeps only warnings of its own words
+    e = PacenoteEdit(
+        at=(3.0, 44.0), extras=["Brake", "OverCrest"], said_after=["Brake", "OverCrest", "Caution", "Brake"]
+    )
+    assert e.said_after == ["Brake"]
+
+
 def test_a_call_added_by_hand_gets_the_bend_there():
     from acr_map_generator.export.pacenotes import guess_corner
 

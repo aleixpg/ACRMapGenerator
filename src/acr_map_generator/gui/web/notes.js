@@ -48,6 +48,9 @@ const cutLabel = (c) => {
 // as the game says it: the warnings before the corner (pre), its shape after it, then the cut, then the other words
 // all the words of a corner, as chosen: the edit's own list, else the call's (said before it, and after it)
 const wordsOf = (c, mine) => (mine ? [...(mine.extras || [])] : [...(c.pre || []), ...(c.extras || [])]);
+// the words said before a corner unless asked (caution, brake) that go after it: an early call for the next corner
+const isPreWord = (w) => ((notes.view && notes.view.pre_words) || []).includes(w);
+const afterOf = (c, mine) => (mine ? [...(mine.said_after || [])] : (c.extras || []).filter(isPreWord));
 // a place on the road with a call: a corner, or words alone with no corner (kind "note": "caution, jump")
 const isSpot = (c) => c.kind === "corner" || c.kind === "note";
 const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words.TurnDetails || []).includes(w));
@@ -629,7 +632,7 @@ notes.editBox = function (c, close, reopen) {
   for (const [val, text] of [["", "next: auto"], ["into", "→ into next"], ["and", "→ and next"], ["none", "next: own call"]]) next.append(el("option", { value: val, textContent: text, selected: val === ((mine && mine.link_next) || "") }));
   next.onchange = () => change({ link_next: next.value || null });
   cut.onchange = () => change({ cut: cut.value || null });
-  const words = wordsPicker(wordsOf(c, mine), (extras) => change({ extras }, true));
+  const words = wordsPicker(wordsOf(c, mine), (extras, after) => change({ extras, said_after: after }, true), undefined, afterOf(c, mine));
   // the road's radius says this hairpin may be an open (or acute) one: one click makes it so
   let suggest = "";
   if (c.suggest) {
@@ -739,24 +742,45 @@ notes.move = function (c, latlng) {
   if (mine && mine.link_next) moved.link_next = mine.link_next;
   const all = wordsOf(c, mine);
   if (all.length) moved.extras = all;
+  const after = afterOf(c, mine);
+  if (after.length) moved.said_after = after;
   notes.setEdits([...rest, { at: c.mid, delete: true }, moved]); // the removal first: it goes to the found corner
 };
 
 // the game's words to add after a corner, one tab per category (and a filter over all of them); a click adds one,
 // the chosen ones show above in order (a click removes one). The game reads them after the corner, in that order.
+// after: the warnings (caution, brake) said after the corner instead of before it, for a corner (null: words alone,
+// no corner to be before or after); a click on such a word moves it, its × removes it. onChange(words, after)
 const WORD_TABS = { Warnings: "Warnings", TurnDetails: "Turn", RoadDetails: "Road", Landmarks: "Landmarks", Directions: "Go" };
 let wordTab = "Warnings"; // the tab last used
 const wordLabel = (w) => w.replace(/([a-z])([A-Z0-9])/g, "$1 $2");
-function wordsPicker(chosen, onChange, none = "no words after the corner") {
+function wordsPicker(chosen, onChange, none = "no words after the corner", after = null) {
   const words = (notes.view && notes.view.words) || {};
+  const keep = (ws, aft) => onChange(ws, after === null ? undefined : aft.filter((w) => ws.includes(w)));
   const picked = el(
     "div",
     { className: "note-words" },
     ...(chosen.length
       ? chosen.map((w, i) => {
-          const x = el("button", { className: "chip on", textContent: `${wordLabel(w)} ×`, title: "Remove this word" });
-          x.onclick = () => onChange(chosen.filter((_, j) => j !== i));
-          return x;
+          const drop = () => keep(chosen.filter((_, j) => j !== i), after || []);
+          if (after === null || !isPreWord(w)) {
+            const x = el("button", { className: "chip on", textContent: `${wordLabel(w)} ×`, title: "Remove this word" });
+            x.onclick = drop;
+            return x;
+          }
+          // a warning: before the corner ("caution, right 4"), or after it, early for the next one ("right 4, caution")
+          const late = after.includes(w);
+          const move = el("button", {
+            className: `chip on${late ? " after" : ""}`,
+            textContent: late ? `▸ ${wordLabel(w)}` : `${wordLabel(w)} ◂`,
+            title: late
+              ? `Said after the corner: an early call for the next one. Click to say it before the corner`
+              : `Said before the corner. Click to say it after it instead: an early call for the next corner ("right 4, ${wordLabel(w).toLowerCase()}")`,
+          });
+          move.onclick = () => keep(chosen, late ? after.filter((x) => x !== w) : [...after, w]);
+          const x = el("button", { className: "chip on", textContent: "×", title: "Remove this word" });
+          x.onclick = drop;
+          return el("span", { className: "chip-pair" }, move, x);
         })
       : [el("span", { className: "muted", textContent: none })])
   );
@@ -780,7 +804,7 @@ function wordsPicker(chosen, onChange, none = "no words after the corner") {
     grid.replaceChildren(
       ...list.map((w) => {
         const b = el("button", { className: "chip", textContent: wordLabel(w), title: `Add "${wordLabel(w)}" after the corner` });
-        b.onclick = () => onChange([...chosen, w]);
+        b.onclick = () => keep([...chosen, w], after || []);
         return b;
       })
     );

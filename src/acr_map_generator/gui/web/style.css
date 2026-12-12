@@ -699,6 +699,11 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 .note-words { display: flex; flex-wrap: wrap; gap: 4px; }
 .note-words .chip, .word-grid .chip { font-size: 11px; padding: 1px 7px; border-radius: 10px; }
 .note-words .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+/* a warning chip: the word (click: before / after the corner) and its ×, as one */
+.note-words .chip-pair { display: inline-flex; }
+.note-words .chip-pair .chip:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.note-words .chip-pair .chip:last-child { border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 1px 5px; margin-left: 1px; }
+.note-words .chip.on.after { background: var(--warn); border-color: var(--warn); color: var(--panel); }
 .word-tabs { display: flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
 .word-tabs button { border: none; border-radius: 0; padding: 2px 8px; font-size: 12px; }
 .word-tabs button + button { border-left: 1px solid var(--line); }

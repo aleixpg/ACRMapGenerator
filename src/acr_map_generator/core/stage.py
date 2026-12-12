@@ -196,6 +196,9 @@ class PacenoteEdit(_Strict):
     # not set: by the distance between them (export/pacenotes.py)
     link_next: Literal["into", "and", "none"] | None = None
     extras: list[str] = []  # more of the co-driver's words after the corner, in order (core/pacenote_words.py)
+    # of the extras, words said before the corner unless asked (PRE_WORDS: caution, brake) that go after it instead:
+    # an early call for the corner after ("right 4, brake, into left 3", as the game's own stages do)
+    said_after: list[str] = []
     delete: bool = False
     # a call where the detection found no corner: a corner (severity, and direction when the grade has a side), or
     # words alone with no corner (no severity, extras: "caution, jump", "keep middle", "over crest")
@@ -229,6 +232,10 @@ class PacenoteEdit(_Strict):
                 extras.append(w)
         if "extras" in v:
             v["extras"] = extras
+        if v.get("said_after"):  # only words of its own that would go before the corner
+            from .pacenote_words import PRE_WORDS
+
+            v["said_after"] = [w for w in dict.fromkeys(v["said_after"]) if w in PRE_WORDS and w in extras]
         return v
 
     @field_validator("length", "change")

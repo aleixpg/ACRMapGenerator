@@ -249,13 +249,17 @@ ALL_WORDS: frozenset[str] = frozenset(w for ws in PACENOTE_WORDS.values() for w 
 PRE_WORDS = ("Caution", "Brake", "HeavyBrake", "Handbrake")
 
 
-def order_words(words: list[str]) -> tuple[list[str], list[str], list[str]]:
-    """The words of a corner as the game says them: (before it, its shape after it, the others after the cut)."""
+def order_words(words: list[str], after: list[str] = ()) -> tuple[list[str], list[str], list[str]]:
+    """The words of a corner as the game says them: (before it, its shape after it, the others after the cut).
+    after: words of PRE_WORDS said after the corner instead (an early call for the next one: "right 4, brake"); they
+    come last, as in the game's own stages ("Left5 Tighten4 Brake", "And Right5 Pause1.5s Brake")."""
     turn = set(PACENOTE_WORDS["TurnDetails"])
+    pre = [w for w in words if w in PRE_WORDS]
+    late = [w for w in pre if w in after]
     return (
-        sorted((w for w in words if w in PRE_WORDS), key=PRE_WORDS.index),  # "caution, brake" (18 times in the game)
+        sorted((w for w in pre if w not in late), key=PRE_WORDS.index),  # "caution, brake" (18 times in the game)
         [w for w in words if w in turn],
-        [w for w in words if w not in PRE_WORDS and w not in turn],
+        [w for w in words if w not in PRE_WORDS and w not in turn] + sorted(late, key=PRE_WORDS.index),
     )
 
 

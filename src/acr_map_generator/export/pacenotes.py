@@ -265,8 +265,9 @@ def make_pacenotes(
                     ),
                     # after the corner, in the game's order: plus / minus, its length, how it changes, the cut
                     "modifiers": _modifiers(ed),
-                    # the words: "pre" said before the corner, "extras" after it (its shape first), as the game does
-                    **_words(ed.get("extras") or []),
+                    # the words: "pre" said before the corner, "extras" after it (its shape first), as the game does;
+                    # a warning asked after it (said_after) is an early call for the corner after
+                    **_words(ed.get("extras") or [], ed.get("said_after") or []),
                     # the conjunction chosen on the corner before (the builder says it instead of its own rule)
                     **({"link": asked_link} if asked_link in ("into", "and") else {}),
                     "edited": bool(ed),
@@ -311,10 +312,10 @@ def _modifiers(ed: dict) -> list[str]:
     return [m for m in (ed.get("plus_minus"), ed.get("length"), *change_mods, ed.get("cut")) if m]
 
 
-def _words(extras: list[str]) -> dict:
+def _words(extras: list[str], after: list[str] = ()) -> dict:
     from ..core.pacenote_words import order_words
 
-    pre, turn, rest = order_words(extras)
+    pre, turn, rest = order_words(extras, after)
     return {**({"pre": pre} if pre else {}), **({"extras": turn + rest} if turn or rest else {})}
 
 
