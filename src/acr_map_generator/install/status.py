@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from .. import native_terrain_texturing as ntt
+from .. import weather
 from . import folders, stage_spec
 
 
@@ -42,6 +43,7 @@ def menu_location(location: dict, options: dict, rows: dict) -> dict:
         "row": options.get("location_row") or "",
         "country": options.get("country") or "",
         "surfaces": sorted({r["surface"] for r in rows.values() if r.get("surface")}),
+        "weather": options.get("weather") or "",
     }
 
 
@@ -98,6 +100,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
         sky = stage_spec.stage_sky(ir, options.get("country")) if ir is not None else None
         if sky:
             row["sky"] = sky
+        if options.get("weather"):
+            row["weather"] = options["weather"]
         installed = mods is not None and acr in ids and folders.container(acr, mods).is_file()
         if installed:
             at = folders.container(acr, mods).stat().st_mtime
@@ -120,6 +124,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                     why.append("the road's look changed")
                 if not error and not ntt.spec_matches(s, native):
                     why.append("the ground's look changed")
+                if options.get("weather") and (s.get("Weather") or weather.TEMPLATE) != options["weather"]:
+                    why.append("the weather changed")
                 if "Sky" not in s:  # a country's sky section or the host's: before the sky followed the stage
                     why.append("the sky now follows the stage's place")
                 if "ServicePark" not in s:  # built before the service park stood at the start of the road

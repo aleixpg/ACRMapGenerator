@@ -18,7 +18,7 @@ modelled on rally-maps.com stage pages (see [From the deprecated format](#from-t
 
 | Stage file | ACR |
 |---|---|
-| `[location]` (in the project file) | `DT_TracksLocations` row: menu location, country, surface category |
+| `[location]` (in the project file) | `DT_TracksLocations` row: menu location, country, surface category; the weather's region |
 | `[stage]` | `DT_Tracks` / `DT_TracksVariants` row: the stage's menu name |
 | `[timing] start` | `RaceSector0`: start line; the car waits and the start trigger stands just before it |
 | `[timing] splits` | `RaceSector1`, `RaceSector2`: ACR always has three sectors, so two splits |
@@ -66,6 +66,8 @@ app_version = "0.4.0"              # the app that saved the project last
 id = "la_fauge"
 name = "La Fauge"
 country = "FR"                     # import: from the position
+weather = "Alsace"                 # optional, the app's Location panel: the game region whose weather the
+                                   # stages draw from (Wales, Greece, Alsace, MonteCarlo, Sweden, Livigno); none: auto
 
 [author]                           # import, and the app's Save: the route file's author (KML atom:author)
 name = "Yi donghoon"

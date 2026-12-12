@@ -119,6 +119,7 @@ class LocationInfo(_Strict):
     name: str  # menu name, e.g. "Lozère"
     country: str = Field(pattern=r"^[A-Z]{2}$")  # ISO 3166-1 alpha-2
     surface: Category | None = None  # menu category; default: the longer of Gravel / Tarmac along the route
+    weather: str = "auto"  # the game region whose weather the stages draw from (weather.py); auto: by the climate
 
 
 class StageInfo(_Strict):

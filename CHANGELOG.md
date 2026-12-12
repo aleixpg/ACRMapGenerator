@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **The weather of the place's region**: the stages no longer all get Wales' weather (rain almost half the time,
+  clear skies hardly ever). The Location panel (1 · Route) picks one of the game's regions for every stage of the
+  location (Wales, Greece, Alsace, Monte Carlo, Sweden, Livigno), each shown with how often it is clear, cloudy,
+  rainy, foggy or snowy and how warm a clear midday is, as the game's tables have them. Auto, the default, goes by
+  the climate, as the scenery's palette does: Greece by the Mediterranean, Alsace in temperate Europe (Wales in
+  Britain and Ireland), Sweden up north. The choice is kept in the project file (`[location] weather`); Install
+  shows each stage's in a Weather column, its figures on hover, and marks installed stages out of date when it
+  changes. The builder copies the region's weather from one of its vanilla stages (`builder/` `Weather.cs`).
+  By @aleixpg (#153).
 - **Four times the trees on a long stage.** When the builder places the game's meshes by reference, the trees more
   than 30 m from the road have a cap of their own (100,000): the game draws them as its low-poly impostors from about
   35-55 m, so they cost little. The near ones keep their 30,000, and so do the trunks the car can hit. Perafort SS7:

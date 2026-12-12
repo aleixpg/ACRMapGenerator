@@ -75,13 +75,15 @@ src/acr_map_generator/
   pipeline.py      ordered build steps with fingerprints (the API for the CLI and a future web UI)
   native_terrain_texturing.py  [native_ground]: the ground in the game's own textures instead of the aerial imagery
                    (the choices of game textures, the stage file's table, Install's -NativeGround for the builder)
+  weather.py       the weather in the game: the region whose weather the stages draw from ([location] weather in the
+                   project file, auto by the climate; Install's -Weather for the builder)
   builds/          the GUI's builds and views of a built stage: build_job.py (BuildJob: pipeline.build in a
                    background thread, progress, cancel), view_cache.py (Viewer: an image remade only when its step
                    was built again; map overlays), map_views.py (built_view: LiDAR centre line, width, grade,
                    timing, where the start goes; the IR, point cloud, terrain, surface, canopy, road edges),
                    scene3d.py (the 3D view's scene), pacenotes.py (the calls for the map, their edits and versions)
   install/         7 · Install: the ACR mod built by builder/ and installed in the game; folders.py (the game, the
-                   builder's work folder, ~mods), stage_spec.py (a stage's ACR id, sky, road look, the spec's
+                   builder's work folder, ~mods), stage_spec.py (a stage's ACR id, sky, weather, road look, the spec's
                    arguments), needs.py (what the builder needs), status.py (what is installed, out of date),
                    jobs.py (InstallJob: the builder's scripts one after the other)
   job.py           Job, the background job BuildJob and InstallJob share (state, step, cancel, snapshot)
@@ -173,7 +175,7 @@ file with `import-route --all <file>` ([route-import.md](route-import.md)) or fr
 
 | Section | Contents |
 |---|---|
-| `[location]` | menu location (ACR `DT_TracksLocations`): id, name, country, optional surface category |
+| `[location]` | menu location (ACR `DT_TracksLocations`): id, name, country, optional surface category, optional weather region |
 | `[stage]` | menu name (no event trademarks), internal title |
 | `[event]`, `[source]` | the real event; where the route came from |
 | `[route]` | road refs, published timed length, surface at the line start, `[[route.surfaces]]` changes (the line itself is in the stage's route file) |

@@ -24,7 +24,9 @@ def test_spec_options_from_the_location():
     assert install.spec_options({"id": "perafort", "name": "Perafort", "country": "ES"}) == {
         "location_row": "Perafort",
         "country": "ES",
+        "weather": "Greece",  # auto: by the Mediterranean
     }
+    assert install.spec_options({"id": "x", "name": "X", "country": "ES", "weather": "Sweden"})["weather"] == "Sweden"
     assert install.spec_options({"id": "x", "name": "Côte d'Or"})["location_row"] == "CoteDOr"
 
 
@@ -63,6 +65,9 @@ def test_spec_arguments(tmp_path, monkeypatch):
     assert "-SkySection" not in args  # the builder takes the sun of the stage's own place
     assert "-SkyTimeZone:-3" in install.spec_args(Path("ir"), "X", {}, -3.0)  # one argument: not read as a parameter
     assert "-Template" not in args
+    assert "-Weather" not in args  # the template's
+    args = install.spec_args(Path("ir"), "X", {"weather": "Greece"})
+    assert args[args.index("-Weather") + 1] == "Greece"
 
 
 def test_the_work_folder_is_chosen_in_the_settings(tmp_path, monkeypatch):
@@ -401,7 +406,9 @@ def test_what_the_menu_shows(builder):
         "row": "Perafort",  # up to the comma, as the menu name
         "country": "ES",
         "surfaces": ["Tarmac"],
+        "weather": "Greece",
     }
+    assert rows["SS1"]["weather"] == "Greece"
 
 
 @pytest.mark.parametrize(("width", "narrow"), [(4.2, True), (4.5, False), (4.72, False)])
@@ -526,6 +533,16 @@ def test_a_stage_installed_with_another_road_look_is_out_of_date(builder):
     got = install.stage_states([("SS1", "perafort_ss1")], "perafort", {"location_row": "Perafort"})
     assert got["SS1"]["road_style"] == "gravel_fine"
     assert got["SS1"]["why"] == ["the road's look changed"]
+
+
+def test_a_stage_installed_with_another_weather_is_out_of_date(builder):
+    now = time.time()
+    ir = _ir(builder, "perafort_ss1", now - 100)
+    _installed(builder, "PerafortSS1", ir, now - 50)  # no Weather in its spec: its template's, Wales'
+    stages, opts = [("SS1", "perafort_ss1")], {"location_row": "Perafort"}
+    assert install.stage_states(stages, "perafort", {**opts, "weather": "Wales"})["SS1"]["state"] == "installed"
+    got = install.stage_states(stages, "perafort", {**opts, "weather": "Greece"})
+    assert got["SS1"]["why"] == ["the weather changed"]
 
 
 def test_the_work_folder_is_not_in_the_apps_folder(tmp_path, monkeypatch):

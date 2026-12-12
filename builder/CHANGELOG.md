@@ -9,6 +9,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- The weather of a game region (fork extension): a spec with `Weather` (`gen-ir-spec.ps1 -Weather`: Wales, Greece,
+  Alsace, MonteCarlo, Sweden, Livigno; `acr-additive Weather.cs`) gets that region's weather in place of its
+  templates' (Wales): the track row's `WeatherTypesDistribution` and `OptimalAirTemperature` and each variant's
+  `WeatherConfig`, copied from a vanilla stage of the region. `verify` checks them against the vanilla rows.
 - IR stages (fork extension): ACRMapGenerator's earth ditches, `DitchEarth` (unlined, physics `PM_SurfaceGrass`), drawn
   in Greece's trampled soil (`T_TrampledSoil_BC`, every 3 m): `ground_look_DitchEarth` in `config/visuals.toml`.
 

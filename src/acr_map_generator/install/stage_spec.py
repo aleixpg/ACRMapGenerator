@@ -1,5 +1,5 @@
 """A stage's spec for the builder (gen-ir-spec.ps1's arguments): its ACR id and menu row, the sky of its own place,
-its road's look, from its Stage IR."""
+the weather of its region, its road's look, from its Stage IR."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import re
 import unicodedata
 from pathlib import Path
 
+from .. import weather
 from . import folders
 
 # --- names ---
@@ -36,11 +37,13 @@ def menu_name(location: dict) -> str:
 
 
 def spec_options(location: dict) -> dict:
-    """The spec options for a project, from its location: the menu row from its name, and its country (the legal time
-    of the sky's sun, sky_time_zone)."""
+    """The spec options for a project, from its location: the menu row from its name, its country (the legal time
+    of the sky's sun, sky_time_zone) and the game region whose weather its stages draw from (weather.region: its
+    [location] weather, else by its climate)."""
     return {
         "location_row": _pascal(menu_name(location)),
         "country": (location.get("country") or "").upper(),
+        "weather": weather.region(location),
     }
 
 
@@ -310,4 +313,6 @@ def spec_args(
         args += ["-VisualStyles", styles]
     if native:
         args += ["-NativeGround", native]
+    if options.get("weather"):
+        args += ["-Weather", options["weather"]]
     return args
