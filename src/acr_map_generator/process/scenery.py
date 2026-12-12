@@ -154,6 +154,14 @@ def _cell(stage: Stage) -> float:
         return 1.0
 
 
+def _of(c: np.ndarray, classes: tuple[int, ...]) -> np.ndarray:
+    """Which points are of one of these few classes: np.isin, about ten times as fast on a file's class bytes."""
+    out = c == classes[0]
+    for k in classes[1:]:
+        out |= c == k
+    return out
+
+
 class _Acc:
     """Points gathered on one TILE m tile at res m: the highest return, the ground's mean height and counts."""
 
@@ -172,15 +180,15 @@ class _Acc:
         k = (col >= 0) & (col < self.n) & (row >= 0) & (row < self.n)
         if not k.any():
             return
-        idx, z, c = row[k] * self.n + col[k], z[k].astype(np.float32), c[k]
-        top = self.top.reshape(-1)
-        o = np.argsort(z, kind="stable")
-        top[idx[o]] = np.maximum(top[idx[o]], z[o])  # the last write of a cell is its highest point
-        g = np.isin(c, GROUND_CLASSES)
+        idx, z = row * self.n + col, z.astype(np.float32)
+        if not k.all():
+            idx, z, c = idx[k], z[k], c[k]
+        np.maximum.at(self.top.reshape(-1), idx, z)  # each cell's highest point
+        g = _of(c, GROUND_CLASSES)
         self.gsum.reshape(-1)[:] += np.bincount(idx[g], z[g], minlength=self.n * self.n).astype(np.float32)
         cnt = self.cnt.reshape(5, -1)
-        stated = ~np.isin(c, UNSTATED_CLASSES) & (c < OWN_CLASSES)  # else "off the ground" (off) would count them
-        for j, sel in enumerate((stated, g, c == 3, np.isin(c, TREE_CLASSES), c == BUILDING_CLASS)):
+        stated = ~_of(c, UNSTATED_CLASSES) & (c < OWN_CLASSES)  # else "off the ground" (off) would count them
+        for j, sel in enumerate((stated, g, c == 3, _of(c, TREE_CLASSES), c == BUILDING_CLASS)):
             add = np.bincount(idx[sel], minlength=self.n * self.n)
             cnt[j] = np.minimum(cnt[j].astype(np.int64) + add, 65535).astype(np.uint16)
 
@@ -388,24 +396,29 @@ def gather(p, accs: dict, far_accs: dict, hist: dict[int, int]) -> None:
     tiles' cells (seen_m2), so the far tiles read for the far trees do not raise the density."""
     if not len(p.x):
         return
-    ok = ~np.isin(p.classification, NOISE_CLASSES)
+    ok = ~_of(p.classification, NOISE_CLASSES)
     tx, ty = np.floor(p.x / TILE).astype(np.int64), np.floor(p.y / TILE).astype(np.int64)
     tx0, ty0 = int(tx.min()), int(ty.min())
     w = int(ty.max()) - ty0 + 1
-    code = (tx - tx0) * w + (ty - ty0)  # one number per tile: its points found with one comparison
+    code = (tx - tx0) * w + (ty - ty0)  # one number per tile
     del tx, ty
-    for cd in np.unique(code).tolist():
+    # The points sorted by tile once, each tile's then a run of `order`. Stable: they keep the file's order, so the sums
+    # round the same. In the smallest type that holds the codes (a byte or two), where numpy's stable sort is a radix sort.
+    ends = np.cumsum(np.bincount(code)).tolist()
+    order = np.argsort(code.astype(np.min_scalar_type(len(ends))), kind="stable")
+    del code
+    for cd, (start, end) in enumerate(zip([0, *ends], ends)):
         key = (tx0 + cd // w, ty0 + cd % w)
         near, far = accs.get(key), far_accs.get(key)
-        if near is None and far is None:
+        if start == end or (near is None and far is None):
             continue
-        sel = code == cd
+        sel = order[start:end]
         if near is not None:
-            u, c = np.unique(p.classification[sel], return_counts=True)
-            for a, b in zip(u.tolist(), c.tolist()):
-                hist[a] = hist.get(a, 0) + b
-        sel &= ok
-        if not sel.any():  # only noise in this tile
+            n = np.bincount(p.classification[sel])
+            for c in np.flatnonzero(n).tolist():
+                hist[c] = hist.get(c, 0) + int(n[c])
+        sel = sel[ok[sel]]
+        if not len(sel):  # only noise in this tile
             continue
         x, y, z, cl = p.x[sel], p.y[sel], p.z[sel], p.classification[sel]
         for acc in (near, far):

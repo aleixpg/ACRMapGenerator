@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The scenery step sorts the point cloud into tiles and cells about twice as fast (Perafort SS5, 70 million points: 21 s
+  to 9 s of the step), with the same result. By @aleixpg (#183).
 - **Terrain, Trees and buildings: "Max. distance from the road" is now "Near trees and buildings out to"**, beside
   "Far trees out to". Since the far trees, it says where the trees are solid (the car hits their trunks, kept clear
   of the road) and where buildings go, not how far the trees go. The settings' hints say so, and

@@ -571,6 +571,40 @@ def test_gather_counts_the_near_tiles_and_leaves_noise_out():
     sc.gather(pts([], []), near, far, hist)
 
 
+def test_gather_matches_the_points_put_in_one_by_one():
+    """Points of several tiles in any order, some on a tile's edge, noise among them: each cell's highest point, ground
+    sum and counts, and the counts by class, are those of the points taken one at a time."""
+    rng = np.random.default_rng(3)
+    n, t = 4000, sc.TILE
+    x, y = rng.uniform(-t, 2 * t, n), rng.uniform(-t, t, n)
+    x[:40], y[20:60] = 0.0, 0.0
+    few = rng.random(n) < 0.7  # most of them in a few cells, so cells hold many
+    x[few], y[few] = np.floor(x[few] / t) * t + rng.uniform(0, 6, few.sum()), np.floor(y[few] / t) * t + 3.0
+    z = rng.uniform(100, 130, n)
+    cls = rng.choice(np.array([1, 2, 3, 4, 5, 6, 7, 8, 12, 18, 75], np.uint8), n)
+    near_keys, far_keys = [(-1, -1), (0, 0), (1, -1)], [(0, 0), (0, -1)]  # (-1, 0) and (1, 0) in neither
+    near, far = {k: sc._Acc(*k, 2.0) for k in near_keys}, {k: sc._Acc(*k, 4.0) for k in far_keys}
+    hist: dict[int, int] = {}
+    sc.gather(SimpleNamespace(x=x, y=y, z=z, classification=cls), near, far, hist)
+
+    tile = list(zip(np.floor(x / t).astype(int).tolist(), np.floor(y / t).astype(int).tolist()))
+    in_near = [int(c) for k, c in zip(tile, cls) if k in near]
+    assert hist == {c: in_near.count(c) for c in set(in_near)}
+    for accs, res in ((near, 2.0), (far, 4.0)):
+        for key, acc in accs.items():
+            top, gsum, cnt = np.full(acc.top.shape, -np.inf), np.zeros(acc.top.shape), np.zeros(acc.cnt.shape, int)
+            for i in range(n):
+                c, r = int((x[i] - acc.x0) // res), int((acc.y1 - y[i]) // res)
+                if tile[i] != key or cls[i] in (7, 18) or r >= acc.n:  # a point on the south edge is in no row
+                    continue
+                top[r, c] = max(top[r, c], np.float32(z[i]))
+                gsum[r, c] += np.float32(z[i]) * (cls[i] in (2, 8))
+                kinds = (cls[i] not in (12, 75), cls[i] in (2, 8), cls[i] == 3, cls[i] in (4, 5), cls[i] == 6)
+                cnt[:, r, c] += np.array(kinds, int)
+            assert np.array_equal(acc.top, top) and np.array_equal(acc.cnt, cnt) and cnt.any()
+            assert np.array_equal(acc.gsum, gsum.astype(np.float32))
+
+
 def test_the_far_trees_reach_makes_the_scenery_step_read_again(monkeypatch):
     from acr_map_generator import pipeline
     from acr_map_generator.core import road_edges
