@@ -885,3 +885,8 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 .wx-track span { display: block; height: 100%; }
 .wx-pct { text-align: right; font-variant-numeric: tabular-nums; }
 #st-pack-result { overflow-wrap: anywhere; } /* a long path in the Settings column */
+/* the OSM roads being downloaded (#220): over the map, at the top, out of the way of the mode banner */
+#download-notice { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 665; max-width: min(760px, 90%);
+  background: rgba(29, 34, 40, 0.92); color: #fff; border-left: 4px solid #f5a623; border-radius: 6px; padding: 6px 12px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+#download-notice[hidden] { display: none; }
+#download-notice .muted { color: #c9d1d9; margin-top: 2px; }

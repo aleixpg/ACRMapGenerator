@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **The app says when it waits for the OSM roads, and the edits go on meanwhile.** Selecting a stage downloads its
+  OSM roads from Overpass when they are not there yet, which can take minutes when the servers are busy. A band over
+  the map now says so (which stage, for how long, the server's last word) and goes when they are here. The download
+  no longer holds the app's other work: a point dragged or double-clicked while it runs was not drawn until the
+  download ended, as if the editor did nothing (#220).
+
 ## [0.7.2] - 2026-12-13
 
 ### Added
