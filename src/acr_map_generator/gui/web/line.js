@@ -20,7 +20,7 @@ function toggleLine(on) {
   drawLineHandles();
   setStatus(
     want
-      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, double-click one to round the line through it, drag a faint middle point to add one, right-click a point to delete it · to extend it: click its start or end (the larger points), then Shift+click the map (${drawing.follow ? "along the roads" : "straight"}, F; ${fmtM(EXTEND_MAX_M)} at a time) · Ctrl+Z undo · L done`
+      ? `Editing the line of ${shown(state.stage)}: drag a point to move it, double-click one to round the line through it (the diamonds: sharp corners), drag a faint middle point to add one, right-click a point to delete it · to extend it: click its start or end (the larger points), then Shift+click the map (${drawing.follow ? "along the roads" : "straight"}, F; ${fmtM(EXTEND_MAX_M)} at a time) · Ctrl+Z undo · L done`
       : ""
   );
 }
@@ -30,6 +30,19 @@ function toggleLine(on) {
 // stay while the line is what they made (as in Build); the line changed otherwise (undo, extended, rounded, another
 // stage), they are taken from it again.
 const lineVerts = { label: null, base: null, verts: null, line: null };
+// a point where the line turns at an angle (a corner, not a curve): drawn as a diamond, a double-click rounds it. A
+// curve kept as the project keeps it (KEEP_M) turns ~16-23° a point in a tight hairpin, a corner of a line drawn or
+// imported far more (#219)
+const SHARP_DEG = 30;
+function turnAt(line, i) {
+  if (i === undefined || i <= 0 || i >= line.length - 1) return 0;
+  const m = metres(line[i][1]);
+  const [a, b, c] = [line[i - 1], line[i], line[i + 1]].map(([lon, lat]) => m({ lat, lon }));
+  const h1 = Math.atan2(b[1] - a[1], b[0] - a[0]),
+    h2 = Math.atan2(c[1] - b[1], c[0] - b[0]);
+  const d = Math.abs(((h2 - h1 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+  return (d * 180) / Math.PI;
+}
 const sameLine = (a, b) => a && b && a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 2e-7 && Math.abs(p[1] - b[i][1]) < 2e-7);
 function drawLineHandles() {
   lineLayer.clearLayers();
@@ -44,6 +57,7 @@ function drawLineHandles() {
   // the line now (the vertices kept may have made it from `base`, the line when editing started)
   const poly = L.polyline(o.trace.map(ll), { pane: "lineEdit", color: "#d93025", weight: 3, dashArray: "6 5", interactive: false }).addTo(lineLayer);
   const vIcon = L.divIcon({ className: "", html: '<div class="vtx"></div>', iconSize: [12, 12], iconAnchor: [6, 6] });
+  const sharpIcon = L.divIcon({ className: "", html: '<div class="vtx sharp"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
   // the line's start and end: larger, and a click (not a drag) chooses one to extend from
   const endIcon = (sel) => L.divIcon({ className: "", html: `<div class="vtx end${sel ? " sel" : ""}"></div>`, iconSize: [18, 18], iconAnchor: [9, 9] });
   const mIcon = L.divIcon({ className: "", html: '<div class="mid"></div>', iconSize: [10, 10], iconAnchor: [5, 5] });
@@ -63,9 +77,21 @@ function drawLineHandles() {
   const insertAt = (i, q) => (vs) => vs.splice(i + 1, 0, { lat: q.lat, lon: q.lng, touched: true });
   verts.forEach((p, i) => {
     const end = i === 0 ? "start" : i === verts.length - 1 ? "end" : null;
+    // beside a moved point the curve goes through it (lineOf): only where the line is still as it was
+    const turn = end || p.touched || verts[i - 1].touched || verts[i + 1].touched ? 0 : turnAt(base, p.i);
+    const sharp = turn > SHARP_DEG;
     const v = end
       ? L.marker([p.lat, p.lon], { icon: endIcon(extendFrom === end), draggable: true, zIndexOffset: 2100, title: `the line's ${end}: click to extend it from here (then Shift+click the map) · drag to move · right-click to delete` })
-      : L.marker([p.lat, p.lon], { icon: vIcon, draggable: true, zIndexOffset: 2000, title: "drag to move · double-click to round the line through it · right-click to delete" });
+      : L.marker([p.lat, p.lon], { icon: sharp ? sharpIcon : vIcon, draggable: true, zIndexOffset: 2000 });
+    if (!end) // at once on mouse over, not the browser's slow title
+      v.bindTooltip(
+        sharp
+          ? `a sharp corner (${Math.round(turn)}°): double-click to round it · drag to move · right-click to delete`
+          : p.touched
+            ? "the line is rounded through here · drag to move · right-click to delete"
+            : "double-click: round the line here · drag to move · right-click to delete",
+        { direction: "top", offset: [0, -8], className: "vtx-tip" }
+      );
     if (end)
       v.on("click", () => {
         extendFrom = extendFrom === end ? null : end; // a second click lets go of it
