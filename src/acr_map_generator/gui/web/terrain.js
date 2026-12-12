@@ -20,7 +20,7 @@
 //   them out.
 // Every change but the surfaces goes into the stage's Terrain draft (<stage>.terrain.~draft.toml, core.stage
 // edit_terrain); the one Save (Ctrl+S), with the rest of the project, puts it into the stage file.
-// Ctrl+Z undoes a surface or roadside edit. Uses app.js's globals (map, state, api, el, ...).
+// Ctrl+Z undoes a surface or roadside edit. Uses the globals of app.js and the files loaded after it (map, state, api, el, ...).
 "use strict";
 
 const ROADSIDE = {
@@ -37,7 +37,7 @@ const ROADSIDE = {
 // the panel's rows: the ground's kinds (Terrain), then what stands beside the road (Props)
 const ROADSIDE_ORDER = ["ditch", "wall", "rockface", "guardrail", "parapet"];
 const PART_KINDS = { terrain: ["ditch", "wall", "rockface"], props: ["guardrail", "parapet", "wire_fence", "wooden_fence", "crowd_barrier"] };
-// Props' rally-day kinds (app.js PROP_SETS: Rally lines, Rally day), under their own heading in the panel
+// Props' rally-day kinds (view.js PROP_SETS: Rally lines, Rally day), under their own heading in the panel
 const RALLY_KINDS = PROP_SETS.filter((s) => s.id.startsWith("rally")).flatMap((s) => s.kinds);
 // the kinds the rules can place (Place by terrain); the others are placed by hand only
 const byRule = (kind) => ROADSIDE_ORDER.includes(kind);
@@ -340,31 +340,7 @@ terrain.surfacePick = function (value) {
   sel.value = value;
   return sel;
 };
-// a stretch's look: one of the game's stages of its surface's kind (core/surfaces.py looks_for), or its kind's own;
-// none for a surface that is not a road's (Concrete, Rock, ...)
-terrain.lookPick = function (surface, value) {
-  const info = state.info || {};
-  const s = (info.surfaces || []).find((x) => x.name === surface);
-  const looks = (s && s.looks) || [];
-  const kind = s ? s.category : "";
-  const own = (info.road_auto || {})[kind];
-  const sel = el("select", {
-    title: looks.length
-      ? `This stretch's look: which of the game's stages its road is drawn like (how it drives is its surface's). The ${kind.toLowerCase()}'s own: ${own || "the builder's"}`
-      : `${surface} is not a road's surface: drawn like the road around it`,
-  });
-  // the option shows what the look is like, not only its name ("Alsace dark · the darkest, newer, ..."); Auto the
-  // kind's own by name ("Auto (Monte Carlo)")
-  const text = (k) => info.road_looks[k][kind][1];
-  const auto = looks.length ? (own ? `Auto (${own.split(",")[0]})` : "Auto") : "—";
-  sel.append(el("option", { value: "", textContent: auto, title: own ? `${kind}'s own: ${own}` : "" }));
-  for (const k of looks) sel.append(el("option", { value: k, textContent: text(k).replace(": ", " · "), title: text(k) }));
-  sel.value = looks.includes(value) ? value : "";
-  sel.disabled = !looks.length;
-  if (looks.length) sel.title = `${sel.value ? text(sel.value) : `Auto: the ${kind.toLowerCase()}'s own, ${own || "the builder's"}`}
-${sel.title}`;
-  return sel;
-};
+terrain.lookPick = roadLookSelect; // view.js
 terrain.stretchName = (s) => [s.surface, s.look].filter(Boolean).join(" ");
 terrain.renderSurfaces = function () {
   const p = terrain.preview;
@@ -605,7 +581,7 @@ terrain.drawSurfaces = function () {
   });
 };
 
-// the map's Roadside tools (app.js), one per kind, with a picture of it on the mouse over
+// the map's Roadside tools (view.js), one per kind, with a picture of it on the mouse over
 terrain.addButtons = () => [...document.querySelectorAll(".map-tools a[data-add]")];
 // Drawn to one scale, 1 m = 20 px: the road's top at y 58 (its edge at x 72, the ground beyond from y 62), and a
 // person 1.75 m tall standing on the road beside it (PERSON). Ditches, walls, parapets, guardrails and rockfaces in
@@ -667,7 +643,7 @@ terrain.showRowCard = function (kind, at) {
   card.style.top = `${Math.max(6, Math.min(r.top - 6, innerHeight - card.offsetHeight - 6))}px`;
 };
 
-// --- Props' split buttons (app.js PROP_SETS): the button places the kind used last (kept from session to session),
+// --- Props' split buttons (view.js PROP_SETS): the button places the kind used last (kept from session to session),
 // ▾ opens the set's picker: its kinds (the recent ones first), each with its picture on the mouse over ---
 const PROP_LAST = "acrmg.props.last.";
 const PROP_RECENT = "acrmg.props.recent.";
@@ -1177,7 +1153,10 @@ terrain.advancedShown = function (i) {
 };
 terrain.renderAdvanced = function (look) {
   const adv = look.advanced || {};
+  const ranges = (state.info && state.info.advanced_ranges) || {}; // core.stage.ADVANCED_RANGES
   for (const i of ADVANCED_INPUTS()) {
+    const r = (ranges[i.dataset.table] || {})[i.dataset.key];
+    if (r) [i.min, i.max, i.step] = r; // before the value: a range input clamps it to its bounds
     const v = (adv[i.dataset.table] || {})[i.dataset.key];
     if (i.type === "checkbox") i.checked = !!v;
     else if (v !== undefined) i.value = v;
@@ -1348,10 +1327,10 @@ terrain.renderScenery = function () {
   far.max = fr.max;
   far.step = fr.step;
   far.value = String(Math.max(c.far_trees_m, fr.min));
-  far.disabled = !c.enabled || !c.trees;
+  far.disabled = trees.disabled || !c.trees; // as the Trees box: off where the data gives no trees
   terrain.farLabel(c.far_trees_m, c.max_distance_m);
   pal.replaceChildren(...s.palettes.map((p) =>
-    el("option", { value: p, textContent: p === "auto" ? `Auto (${PALETTE_NAMES[s.auto_palette] || s.auto_palette})` : PALETTE_NAMES[p] || p })));
+    el("option", { value: p, textContent: p === "auto" ? terrain.autoPaletteLabel(s) : PALETTE_NAMES[p] || p })));
   pal.value = c.palette;
   pal.disabled = !c.enabled;
   const bs = [...s.cover_bands];
@@ -1405,13 +1384,18 @@ $("scenery-palette").onchange = (e) =>
   terrain.setScenery({ palette: e.target.value }, `trees, grass and houses: ${e.target.selectedOptions[0]?.textContent || e.target.value}`);
 $("scenery-cover-band").onchange = (e) => terrain.setScenery({ cover_band_m: Number(e.target.value) }, `grass out to ${e.target.value} m from the road`);
 $("scenery-grass-density").onchange = (e) => terrain.setScenery({ grass_density: e.target.value }, `grass density ${e.target.value}`);
-// the far trees' slider: its value, or why there are none (0 in the stage file; within the max. distance)
+// the far trees' slider: its value, or why there are none (0 in the stage file; within the near trees' distance)
+// The "auto" option: the palette auto draws with here, said to be a guess where the country has none of its own
+terrain.autoPaletteLabel = function (s) {
+  const name = PALETTE_NAMES[s.auto_palette] || s.auto_palette;
+  return s.auto_palette_known === false ? `Auto (${name}: no palette for this country yet)` : `Auto (${name})`;
+};
 terrain.farLabel = function (m, near) {
-  $("scenery-far-out").textContent = !m ? "off" : m <= near ? `${m} m (none: within the max. distance)` : `${m} m`;
+  $("scenery-far-out").textContent = !m ? "off" : m <= near ? `${m} m (none: within the near trees' distance)` : `${m} m`;
 };
 $("scenery-far").oninput = (e) => terrain.farLabel(Number(e.target.value), terrain.scenery?.config.max_distance_m ?? 0);
 $("scenery-far").onchange = (e) => terrain.setScenery({ far_trees_m: Number(e.target.value) }, `far trees out to ${e.target.value} m from the road`);
-$("scenery-distance").onchange = (e) => terrain.setScenery({ max_distance_m: Number(e.target.value) }, `trees and buildings out to ${e.target.value} m from the road`);
+$("scenery-distance").onchange = (e) => terrain.setScenery({ max_distance_m: Number(e.target.value) }, `near trees and buildings out to ${e.target.value} m from the road`);
 $("scenery-clearance").onchange = (e) => {
   const s = terrain.scenery;
   if (!s) return;

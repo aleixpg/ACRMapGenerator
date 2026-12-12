@@ -649,7 +649,7 @@ def export_stage_ir(
         "respawn": {
             "method": "gates",
             "notes": "use gate crossing / left / right; gates every ~10 m",
-            "median_gate_spacing_m": GATE_STEP,
+            "median_gate_spacing_m": round(float(np.median(np.diff(g.d))), 2),  # GATE_STEP, the timing points between
             "resetlines": None,
         },
         "collision": {

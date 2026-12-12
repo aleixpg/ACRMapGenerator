@@ -29,3 +29,12 @@ def test_module_file():
     assert (
         registry.module_file(registry.get("pointcloud", "ign_lidarhd_copc")) == "sources/pointcloud/ign_lidarhd_copc.py"
     )
+
+
+def test_every_terrain_provider_states_its_models_cell_size():
+    from acr_map_generator.process.corridor import FINE_RES, coarse_note
+
+    infos = {p.info.id: p.info for p in registry.providers("terrain")}
+    assert infos and all(i.res > 0 for i in infos.values()), {k: i.res for k, i in infos.items()}
+    assert coarse_note(infos["ign_lidarhd"], FINE_RES) is None  # 50 cm: the corridor is the model itself
+    assert "30 m model" in coarse_note(infos["copernicus_dem30"], FINE_RES)  # interpolated 60 times finer: said so

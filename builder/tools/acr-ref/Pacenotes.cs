@@ -292,9 +292,9 @@ internal static class Pacenotes
                                   double? CornerStartGate = null, double? CornerEndGate = null, string? Link = null,
                                   string[]? Pre = null, string[]? Extras = null);
 
-    public static List<Dr2Token> LoadTokens(string stageJson)
+    public static List<Dr2Token> LoadTokens(System.Text.Json.Nodes.JsonNode stage)   // fork extension: stage.json as read once
     {
-        var j = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(stageJson))!["pacenotes"]!;
+        var j = stage["pacenotes"]!;
         return j["tokens"]!.AsArray().Select(t => new Dr2Token(
             t!["call"]!.GetValue<int>(), t["subcall"]!.GetValue<int>(), t["gate_distance"]!.GetValue<double>(),
             t["kind"]!.GetValue<string>(), t["direction"]?.GetValue<string>(), t["severity"]?.GetValue<string>(),

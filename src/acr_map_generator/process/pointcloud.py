@@ -27,6 +27,7 @@ from scipy.spatial import cKDTree
 from ..core import manifest, registry
 from ..core.curve import left_normals, resample
 from ..core.files import read_line
+from ..core.laz import GROUND_CLASSES
 from ..core.stage import Stage, pointcloud_cache
 from .canopy import covered_along
 from .corridor import kept_tiles, route_tiles
@@ -104,7 +105,7 @@ def fetch_pointcloud(stage: Stage) -> Path:
             if c.get("sheet"):  # a provider that downloads whole files: the whole file's intensity, for the map
                 _copy_newer(cache / c["sheet"]["file"], out_dir)  # beside the index (the map reads it from there)
                 sheets.append(c["sheet"])
-            g = (p.classification == 2) & p.last_return
+            g = np.isin(p.classification, GROUND_CLASSES) & p.last_return
             if g.any():
                 d, _ = cKDTree(near).query(np.column_stack([p.x[g], p.y[g]]), distance_upper_bound=BAND)
                 k_ = np.isfinite(d)

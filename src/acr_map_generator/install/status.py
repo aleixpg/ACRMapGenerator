@@ -10,6 +10,21 @@ from .. import weather
 from . import folders, stage_spec
 
 
+def state_problem(work: Path | None = None) -> str | None:
+    """Why the install record (state.json) cannot be read, or None (read, or none yet). read_state then gives {} and
+    every stage shows as not installed, and the install script stops on it: the Install step lists it as missing."""
+    if work is None and folders.work_dir() is None:
+        return None
+    p = folders.state_path(work)
+    if not p.is_file():
+        return None
+    try:
+        json.loads(p.read_text(encoding="utf-8-sig"))
+    except (ValueError, OSError) as e:
+        return f"{p} cannot be read ({e}): delete it, then install again (the app takes the stages as not installed)"
+    return None
+
+
 def read_state(work: Path | None = None) -> dict:
     if work is None and folders.work_dir() is None:
         return {}  # nothing installed by the app on this PC yet

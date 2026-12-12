@@ -575,3 +575,20 @@ def test_the_road_look_from_the_stretches(tmp_path):
     assert install.road_style(ir) == "gravel_elatia"
     assert install.road_style(ir, {"Gravel": "wales"}) == "gravel_elatia"  # the stretches decide
     assert install.road_styles(ir, {"Tarmac": "montecarlo"}) == "Tarmac=tarmac"  # the kind's own, for none set
+
+
+def test_an_install_record_that_cannot_be_read_is_listed_as_missing(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    monkeypatch.setattr(install.folders, "work_dir", lambda: work)
+    monkeypatch.setattr(install.folders, "game_dir", lambda: None)
+    monkeypatch.setattr(install.needs, "game_running", lambda: False)
+    monkeypatch.setattr(install.needs, "dotnet_sdk", lambda: None)
+    state = install.state_path(work)
+    assert install.status.state_problem(work) is None  # none yet: nothing to say
+    state.parent.mkdir(parents=True)
+    state.write_text('{"ids": ["A"]}', encoding="utf-8")
+    assert install.status.state_problem(work) is None and "state" not in {r["key"] for r in install.requirements()}
+    state.write_text('{"ids": ["A"', encoding="utf-8")  # cut short
+    assert install.read_state(work) == {}  # every stage shows as not installed...
+    reqs = {r["key"]: r for r in install.requirements()}
+    assert not reqs["state"]["ok"] and str(state) in reqs["state"]["detail"]  # ...and the Install step says why

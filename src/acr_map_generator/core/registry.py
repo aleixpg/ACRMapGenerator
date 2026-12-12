@@ -97,6 +97,8 @@ class SourceInfo:
     classes: tuple[int, ...] = ()
     # Imagery: metres per pixel of the source's images (e.g. 0.2 for IGN BD ORTHO, 10 for Sentinel-2): it is not
     # fetched finer than that (process/imagery.tiers_for). 0: unknown, fetched as fine as the build asks.
+    # Terrain: the cell size of the provider's own model (0.5 for IGN LiDAR HD, 30 for Copernicus DEM): a finer grid
+    # is that model interpolated, and the fine corridor says so (process/corridor.coarse_note). 0: unknown.
     res: float = 0.0
     # Imagery: the provider's own backgrounds for the app's map (gui/api.backgrounds), listed while the map is over
     # its envelope.

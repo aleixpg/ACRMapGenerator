@@ -8,7 +8,7 @@ Vertices:
   produce identical vertices on their shared edge, so the mesh is crack-free across tiles.
 - Grid points lying on a tile edge are kept even inside the road band, so the edge is closed there too.
 
-Triangles: 2D Delaunay per tile (joggled so every point is used). Material per triangle by centroid
+Triangles: 2D Delaunay per tile (triangulate: no gaps between them). Material per triangle by centroid
 distance to the centreline: road_<surface> / verge / terrain. The road surface can vary along the stage.
 Beyond the route's band, road found as an area (side roads, junction corners, widenings: extra_road) is road too,
 and the fine grid spacing reaches around it.
@@ -234,6 +234,20 @@ def _spacing(d: np.ndarray, zones=ZONES) -> np.ndarray:
     return sp
 
 
+def triangulate(xy: np.ndarray) -> np.ndarray:
+    """Delaunay triangles (m, 3) of points in the stage frame (X east, Y south), counter-clockwise from above.
+
+    Never with qhull's joggle (QJ): it moves the points at random, further on every retry, so in a big tile the points
+    across a road row (on one line) come out in another order: triangles overlap, points are left out, and the mesh has
+    see-through gaps, steps between triangles no longer joined (Perafort SS7: up to 2.3 m)."""
+    tri = Delaunay(xy, qhull_options="Qbb Qc Qz Q12").simplices
+    a, b, c = xy[tri[:, 0]], xy[tri[:, 1]], xy[tri[:, 2]]
+    # (E, N) = (X, -Y)
+    cross = (b[:, 0] - a[:, 0]) * (-(c[:, 1] - a[:, 1])) - (-(b[:, 1] - a[:, 1])) * (c[:, 0] - a[:, 0])
+    tri[cross < 0] = tri[cross < 0][:, [0, 2, 1]]
+    return tri[np.abs(cross) > 1e-9]
+
+
 def _smooth_rows(z: np.ndarray, sigma: float) -> np.ndarray:
     """Gaussian smoothing along axis 0 (along the road) with edge padding, NaN-safe."""
     r = int(np.ceil(3 * sigma))
@@ -449,9 +463,9 @@ def build_tiles(
             if near.any():
                 dd[near], near_i[near] = tree.query(np.column_stack([gx[near], gy[near]]).astype(np.float64))
             if extra_road is not None:  # the grid as fine around road areas as along the route
-                ex = extra_road(gx.astype(np.float64), gy.astype(np.float64))
-                ex_mask = np.zeros((H, W), dtype=bool)
-                ex_mask[gy - oy, gx - ox] = ex != None  # noqa: E711 (object array)
+                # over the margin too, as the route's distance: the neighbour's grid must be the same along their edge
+                wx, wy = np.meshgrid(np.arange(ox, ox + W, dtype=np.float64), np.arange(oy, oy + H, dtype=np.float64))
+                ex_mask = extra_road(wx, wy) != None  # noqa: E711 (object array)
                 d_ex = distance_transform_edt(~ex_mask) if ex_mask.any() else np.full((H, W), np.inf)
                 sp = _spacing(np.minimum(dd, d_ex[gy - oy, gx - ox]), zones)
             else:
@@ -490,15 +504,10 @@ def build_tiles(
             pts = np.vstack([np.column_stack([gpts, gz]), r])
             pts = pts[~np.isnan(pts[:, 2])]
 
-            tri = Delaunay(pts[:, :2], qhull_options="QJ Qbb").simplices
-            # counter-clockwise in (E, N) = (X, -Y), i.e. upward-facing
-            a, b, cc = pts[tri[:, 0], :2], pts[tri[:, 1], :2], pts[tri[:, 2], :2]
-            cross = (b[:, 0] - a[:, 0]) * (-(cc[:, 1] - a[:, 1])) - (-(b[:, 1] - a[:, 1])) * (cc[:, 0] - a[:, 0])
-            tri[cross < 0] = tri[cross < 0][:, [0, 2, 1]]
-            tri = tri[np.abs(cross) > 1e-9]
+            tri = triangulate(pts[:, :2])
 
             cen = pts[tri].mean(axis=1)
-            dc, jc = tree.query(cen[:, :2])
+            dc, jc = tree.query(cen[:, :2], workers=-1)
             hc = half_at(cen[:, :2], jc)
             on_road = dc < hc
             lat = ((cen[:, :2] - cl[jc]) * cl_left[jc]).sum(axis=1)  # m to the left of the line
