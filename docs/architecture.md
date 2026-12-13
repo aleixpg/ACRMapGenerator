@@ -38,6 +38,7 @@ src/acr_map_generator/
     rock_slopes.py [rock_slopes]: its keys and the Terrain step's edits of them
     manifest.py    <stage>/build/manifest.json: layers, licences, attribution, step fingerprints
     raster.py      bilinear DTM sampling, LayeredRaster, load_terrain()
+    tiles.py       a tile of a grid with its neighbours round it
     borders.py     the borders of the countries and states providers serve (borders.geojson, from Natural Earth)
   sources/<kind>/<provider>.py   one module per data provider, self-registering
     terrain/ign_lidarhd.py       IGN LiDAR HD MNT via Géoplateforme WMS-R
@@ -59,6 +60,7 @@ src/acr_map_generator/
                      analyse_route() computes (RouteAnalysis), report() / stage_text() / write_views() print and
                      write; surfaces from OSM tags when the file has no surface placemark
     corridor.py    0.5 m DTM tiles around the route
+    shafts.py      the false shafts in the terrain data, filled (end of the terrain and corridor steps)
     junctions.py   junctions along the route: the side roads that leave it, their first 40 m (OSM)
     canopy.py      canopy height tiles along the route (road under trees)
     pointcloud.py  ground intensity of the LiDAR point cloud along the route (0.5 m tiles)
@@ -206,14 +208,14 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 
 | Step | Depends on | Output |
 |---|---|---|
-| terrain | – | base DTM for the stage area |
+| terrain | – | base DTM for the stage area, its false shafts filled |
 | roads | – | OSM roads for the stage area |
 | route | – | the stage's line from its route file (`route/guide.geojson`): the road the build follows |
 | reach | – | the line the data is fetched around (`reach/reach.geojson`): the line when it was last fetched, kept while the line stays within 10 m of it, so refining the line downloads nothing again |
 | side_candidates | roads, reach | side roads that may be kept: the route file's sideRoads folder, else OSM's to 200 m, cut at forks; paths off |
 | canopy | reach, side_candidates | canopy height tiles within 25 m of the route (IGN LiDAR HD MNH, 1 m) and 25 m around the side roads |
 | junctions | terrain, reach, side_candidates, canopy | the side roads kept: the route file's as drawn; OSM's from 40 m on cut where they go into the woods (canopy) or out of sight of the junction (terrain) |
-| corridor | reach, junctions | 0.5 m DTM tiles within 60 m of the route and 25 m around the side roads |
+| corridor | reach, junctions | 0.5 m DTM tiles within 60 m of the route and 25 m around the side roads; the false shafts in them and in the base DTM filled |
 | pointcloud | reach, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open); with `[scenery]` on, the whole files the scenery step will read (out to `max_distance_m`, or `far_trees_m` where the trees go on past it) are downloaded here too (a prefetch: not in the step's fingerprint, so a change to those distances alone downloads at the next build), so a build downloads nothing |
 | surface | route, junctions, pointcloud | road surface as an area (0.5 m mask tiles): grown from the route and side roads over the ground intensity; a band along the line where there are few ground points |
 | vista | reach | 25 m DTM ~5 km around the route |
@@ -226,7 +228,7 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 Each step's **fingerprint** hashes its parameters (stage-file sections and module constants), the fingerprints
 of its dependencies, and, for processing steps, the source of the modules that compute it. A step is skipped
 when its fingerprint and outputs are unchanged. Download steps leave the code out, so code edits never trigger
-re-downloads. Fingerprints live in `manifest.json` under `steps`.
+re-downloads; the corridor step lists only what it does to the tiles once here (`shafts.py`), and keeps those fetched. Fingerprints live in `manifest.json` under `steps`.
 
 API: `pipeline.build(stage_id, targets=None, force=False, on_event=callback)`, `pipeline.status(stage_id)`.
 Results are plain dicts and progress is reported through `on_event`, so a web front end can call the same functions.

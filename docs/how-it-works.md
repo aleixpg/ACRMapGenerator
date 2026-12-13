@@ -114,6 +114,23 @@ The grid is 0.5 m whatever the provider. Where its own model is coarser (Wales a
 30 m: each terrain provider states it, `SourceInfo.res`) the corridor is that model interpolated, with no finer
 detail, and the step's log says so (`warning: ... is a 30 m model: the corridor at 0.5 m interpolates it`).
 
+### False shafts
+
+A LiDAR terrain model can hold points far under the ground. ICGC's has them in clusters: cells tens to hundreds of
+metres down on a wooded slope, and one cone 10 m across and 130 m deep (SS8). `process/shafts.py` fills them in the
+files once fetched, the base DTM's and the corridor's. A shaft is a hollow narrower than 12 m, closed all round (water
+would stand in it) and at least 1.5 times as deep as it is wide. The foot of a cliff or a gorge is open at an end, and a
+pond or a quarry is wider than deep, so they stay. In a hollow whose lower half is a small part of it, only that half
+is looked at: a shaft in the bottom of a real hollow. The cells, and 1 m round them, take the height of the ground
+beyond, interpolated. Each file is gone through once (`build/terrain/shafts.json` lists them as they were left).
+
+| Stage | Shafts filled | Deepest | Nearest to the road | Time, once |
+|---|---|---|---|---|
+| SS4 | 5 | 11 m | 13 m | 3 s |
+| SS6 | 105 | 28 m | 143 m | 3 s |
+| SS7 | 31 | 34 m | 177 m | 13 s |
+| SS8 | 407 | 761 m | 23 m | 7 s |
+
 ## Terrain mesh
 
 Vertices:
