@@ -1,8 +1,9 @@
 """Rocky slopes: where the steep ground beside the road is rock ([rock_slopes] in the stage file).
 
-One answer to "is this slope rock?" for whatever will draw, shape or plant it, worked out from what the fetch and the
-build already left, on the corridor's 0.5 m terrain. So far only the app's map shows it (2 · Terrain, Rocky slopes):
-nothing the build makes reads it, and changing it makes no step out of date.
+One answer to "is this slope rock?" for whatever draws, shapes or plants it, worked out from what the fetch and the
+build already left, on the corridor's 0.5 m terrain: the app's map shows it (2 · Terrain, Rocky slopes), and with
+`enabled` the Stage IR is built by it (rock_at: the ground's material, rockfaces or walls, the ground cover, the loose
+rocks under it: export/foot_rocks.py).
 
 A cell of ground is a candidate when it is at least min_slope_deg steep and clear of the road, its verge and ditches,
 the side roads and the buildings (_free). Each candidate belongs to a face: the steep ground above and below it along
@@ -31,7 +32,7 @@ import numpy as np
 from scipy import ndimage as ndi
 
 from ..core import manifest
-from ..core.rock_slopes import RockSlopesConfig
+from ..core.rock_slopes import LOOKS, RockSlopesConfig
 from ..core.tiles import with_neighbours
 
 PAD = 32.0  # m read round a tile, so that a face across its edge has its whole height on both
@@ -48,6 +49,9 @@ SMOOTH_SHARE = 0.15  # the most of a face as smooth as an engineered one that is
 ROUGH = (0.03, 0.08)  # m, how far the ground bends along the face (_bend): engineered, natural
 PATCH = ((14.0, 1.0), (4.0, 0.35))  # the noise: (m between its points, how much it counts)
 MIN_AREA = 6.0  # m²: a smaller patch of rock is left out
+RULED = 1.0  # m round the steep ground that is ruled on too (RockGround): its ragged edge
+LOOK_PATCH = 35.0  # m: the textures of one look mixed in patches about this wide
+LOOK_SEED = 1_000_003  # added to the seed: a noise of their own
 
 
 # --- the noise ---
@@ -178,19 +182,24 @@ def _discs(shape: tuple[int, int], r: np.ndarray, c: np.ndarray, radius: np.ndar
 
 class Faces:
     """A tile's steep ground beside the road: its cells (row, col), each with its face's height, its weight and how
-    natural it looks (probability's), how far it is from the road's edge, and the noise there. Kept between changes of everything but the slope (Slopes)."""
+    natural it looks (probability's), how far it is from the road's edge, the way straight down (east, north), whether
+    the face ends right below it (foot), and the noise there. Kept between changes of everything but the slope
+    (Slopes)."""
 
-    def __init__(self, shape, origin, res, row, col, height, weight, natural, edge_m):
+    def __init__(self, shape, origin, res, row, col, height, weight, natural, edge_m, down, foot):
         self.shape, self.origin, self.res = shape, origin, res  # the tile's grid: north at the top from (x0, y1)
         self.row, self.col = row, col
         self.height, self.weight, self.natural, self.edge_m = height, weight, natural, edge_m
+        self.down, self.foot = down, foot
         self._noise: tuple[int, np.ndarray] | None = None
+
+    def points(self) -> tuple[np.ndarray, np.ndarray]:
+        """The cells' centres (working CRS)."""
+        return self.origin[0] + (self.col + 0.5) * self.res, self.origin[1] - (self.row + 0.5) * self.res
 
     def noise(self, seed: int) -> np.ndarray:
         if self._noise is None or self._noise[0] != seed:
-            x = self.origin[0] + (self.col + 0.5) * self.res
-            y = self.origin[1] - (self.row + 0.5) * self.res
-            self._noise = (seed, even_noise(x, y, seed).astype(np.float32))
+            self._noise = (seed, even_noise(*self.points(), seed).astype(np.float32))
         return self._noise[1]
 
     def steep(self) -> np.ndarray:
@@ -239,7 +248,7 @@ class Slopes:
         another slope is asked for."""
         if self._found is None or self._found[0] != min_slope_deg:
             if self.tiles:  # read here, once, not by each thread
-                _ = self._edge, self._side_roads, self._trees, self._buildings, self._rock_cover
+                _ = self.edge, self._side_roads, self._trees, self._buildings, self._rock_cover
             with ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
                 grids = dict(zip(self.tiles, pool.map(self._read, self.tiles.values()), strict=True))
                 found = pool.map(lambda tile: self._find(tile, grids, min_slope_deg), self.tiles)
@@ -249,7 +258,7 @@ class Slopes:
     # --- what the stage has ---
 
     @cached_property
-    def _edge(self):
+    def edge(self):
         from .scenery import EdgeDistance
 
         return EdgeDistance(self.line["cl"], self.line["hw"], self.line["s"])
@@ -323,7 +332,7 @@ class Slopes:
         inner = slice(pad, len(z) - pad)
         shape, origin = (len(z) - 2 * pad,) * 2, (x0 + pad * res, y1 - pad * res)
         none = np.empty(0, int)
-        nothing = Faces(shape, origin, res, none, none, *[np.empty(0)] * 4)
+        nothing = Faces(shape, origin, res, none, none, *[np.empty(0)] * 4, np.empty((0, 2)), np.empty(0, bool))
         ok = np.isfinite(z)
         if not ok[inner, inner].any():
             return nothing
@@ -338,8 +347,8 @@ class Slopes:
         if not len(row):
             return nothing
         x, y = origin[0] + (col + 0.5) * res, origin[1] - (row + 0.5) * res
-        edge_m = self._edge(np.column_stack([x, y]))
-        free = self._free(x, y, edge_m)
+        edge_m = self.edge(np.column_stack([x, y]))
+        free = self.free(x, y, edge_m)
         if not free.any():
             return nothing
         height = np.zeros(z.shape)
@@ -352,22 +361,33 @@ class Slopes:
         bend = _bend(z[near, near], tuple(a[near, near] for a in uphill))[8:-8, 8:-8][row, col]
         natural = SMOOTH_SHARE + (1 - SMOOTH_SHARE) * np.clip((bend - ROUGH[0]) / (ROUGH[1] - ROUGH[0]), 0, 1)
         weight = self._weight(tile, shape, origin, row, col)
-        return Faces(shape, origin, res, *(a[free] for a in (row, col, height, weight, natural, edge_m)))
+        up = np.column_stack([a[inner, inner][row, col] for a in uphill])
+        foot = np.ones(len(row), bool)  # nothing steep for a ledge's width and a cell more, straight down
+        for step in range(1, round(LEDGE / res) + 2):
+            at = np.rint(np.column_stack([row, col]) + pad - step * up).astype(int)  # within the pad
+            foot &= ~steep[at[:, 0], at[:, 1]]
+        down = np.column_stack([-up[:, 1], up[:, 0]]).astype(np.float32)  # rows go south: up the rows is north
+        return Faces(shape, origin, res, *(a[free] for a in (row, col, height, weight, natural, edge_m, down, foot)))
 
-    def _free(self, x: np.ndarray, y: np.ndarray, edge_m: np.ndarray) -> np.ndarray:
-        """The points clear of the road (edge_m beyond its edge), its verge and ditches, the side roads and the buildings."""
-        free = edge_m > ROAD_CLEAR
+    def free(self, x: np.ndarray, y: np.ndarray, edge_m: np.ndarray, room: float | np.ndarray = 0.0) -> np.ndarray:
+        """The points clear of the road (edge_m beyond its edge), its verge and ditches, the side roads and the
+        buildings, with room (m) to spare."""
+        room = np.broadcast_to(room, x.shape)
+        free = edge_m > ROAD_CLEAR + room
+        if not free.any():
+            return free
+        most = float(room.max())
         if self._side_roads is not None:
             pts = np.column_stack([x, y])
-            free &= np.isinf(self._side_roads.query(pts, distance_upper_bound=SIDE_ROAD_CLEAR)[0])
+            free &= self._side_roads.query(pts, distance_upper_bound=SIDE_ROAD_CLEAR + most)[0] > SIDE_ROAD_CLEAR + room
         b = self._buildings
-        reach = np.hypot(b[:, 2], b[:, 3]) / 2 + BUILDING_CLEAR
+        reach = np.hypot(b[:, 2], b[:, 3]) / 2 + BUILDING_CLEAR + most
         near = (b[:, 0] > x.min() - reach) & (b[:, 0] < x.max() + reach)
         near &= (b[:, 1] > y.min() - reach) & (b[:, 1] < y.max() + reach)
         for bx, by, length, width, angle in b[near]:
             dx, dy, ca, sa = x - bx, y - by, np.cos(angle), np.sin(angle)
-            free &= (np.abs(dx * ca + dy * sa) > length / 2 + BUILDING_CLEAR) | (
-                np.abs(dy * ca - dx * sa) > width / 2 + BUILDING_CLEAR
+            free &= (np.abs(dx * ca + dy * sa) > length / 2 + BUILDING_CLEAR + room) | (
+                np.abs(dy * ca - dx * sa) > width / 2 + BUILDING_CLEAR + room
             )
         return free
 
@@ -389,3 +409,103 @@ class Slopes:
             # the land cover's word over the crowns': an outcrop with trees is mapped as an outcrop
             weight = np.where(np.isin(code, codes), ROCK_COVER_WEIGHT, weight)
         return weight
+
+
+# --- for the build ---
+
+
+class RockGround:
+    """Where a stage's ground is rock, for everything the Stage IR makes of it: (E, N arrays) -> bool array.
+
+    The steep ground beside the road (and RULED m round it) as the stage's Faces have it. On gentler ground, the bare
+    rock the scenery step found in the point cloud (found: process/scenery.rock_at's answer, or None). Beyond the
+    corridor's tiles, where a face's height is not known, whatever is min_slope_deg steep on the coarser terrain."""
+
+    decides = True  # no other rule makes a slope rock (export/roadside.py's by its slope alone)
+
+    def __init__(self, stage, cfg: RockSlopesConfig, found=None):
+        self.stage, self.cfg, self.found = stage, cfg, found
+
+    # found when first asked for: a plan of guardrails alone never does
+
+    @cached_property
+    def slopes(self) -> Slopes:
+        return Slopes(self.stage)
+
+    @cached_property
+    def faces(self) -> dict[tuple[int, int], Faces]:
+        return self.slopes.faces(self.cfg.min_slope_deg)
+
+    @cached_property
+    def _says(self) -> dict[tuple[int, int], np.ndarray | None]:
+        with ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
+            return dict(zip(self.faces, pool.map(self._tile, self.faces.values()), strict=True))
+
+    def _tile(self, faces: Faces) -> np.ndarray | None:
+        """A tile's cells: 0 not ruled on, 1 not rock, 2 rock; None without steep ground."""
+        if not len(faces.row):
+            return None
+        ruled = ndi.binary_dilation(faces.steep(), iterations=round(RULED / faces.res))
+        return ruled.astype(np.uint8) + faces.rock(self.cfg)
+
+    @cached_property
+    def _terrain(self):
+        from ..core.raster import load_terrain
+
+        return load_terrain(self.stage.area)
+
+    def _steep_beyond(self, e: np.ndarray, n: np.ndarray) -> np.ndarray:
+        z, h = self._terrain.sample, max(self._terrain.res, 1.0)
+        east, north = z(e + h, n) - z(e - h, n), z(e, n + h) - z(e, n - h)
+        return np.hypot(east, north) / (2 * h) >= np.tan(np.radians(self.cfg.min_slope_deg))  # NaN: no
+
+    def __call__(self, e, n) -> np.ndarray:
+        e, n = np.asarray(e, float), np.asarray(n, float)
+        shape, e, n = e.shape, e.ravel(), n.ravel()
+        out = np.zeros(e.shape, bool) if self.found is None else np.array(self.found(e, n), bool)
+        beyond = np.ones(e.shape, bool)
+        if self.faces and e.size:
+            tile_m, res = self.slopes.tile_m, self.slopes.res
+            ix, iy = np.floor(e / tile_m).astype(int), np.floor(n / tile_m).astype(int)
+            for key in set(zip(ix.tolist(), iy.tolist())) & self._says.keys():
+                at = np.flatnonzero((ix == key[0]) & (iy == key[1]))
+                beyond[at] = False
+                says = self._says[key]
+                if says is None:
+                    continue
+                r = np.clip((((key[1] + 1) * tile_m - n[at]) / res).astype(int), 0, says.shape[0] - 1)
+                c = np.clip(((e[at] - key[0] * tile_m) / res).astype(int), 0, says.shape[1] - 1)
+                v = says[r, c]
+                out[at] = np.where(v > 0, v == 2, out[at])
+        if beyond.any():
+            out[beyond] |= self._steep_beyond(e[beyond], n[beyond])
+        return out.reshape(shape)
+
+    def materials(self, e: np.ndarray, n: np.ndarray) -> np.ndarray:
+        """The terrain mesh's material (core/rock_slopes.LOOKS) of points on the rock: the look's, in patches."""
+        names = np.array(LOOKS[self.cfg.look])
+        if len(names) == 1:
+            return np.full(np.shape(e), names[0])
+        k = PATCH[0][0] / LOOK_PATCH
+        u = even_noise(np.asarray(e) * k, np.asarray(n) * k, self.cfg.seed + LOOK_SEED)
+        return names[np.minimum((u * len(names)).astype(int), len(names) - 1)]
+
+    def feet(self) -> np.ndarray:
+        """The rock's lower edges, a row per cell: where (E, N), the way straight down (east, north), the face's height
+        and how far (m) it is from the road's edge."""
+        out = [np.empty((0, 6))]
+        for key, f in self.faces.items():
+            if f.foot.any():
+                k = np.flatnonzero(f.foot & (self._says[key][f.row, f.col] == 2))
+                x, y = f.points()
+                out.append(np.column_stack([x[k], y[k], f.down[k], f.height[k], f.edge_m[k]]))
+        return np.vstack(out)
+
+
+def rock_at(stage):
+    """Where the ground is rock, (E, N) -> bool: by [rock_slopes] when the build uses it (RockGround), else the bare
+    rock the scenery step found; None: no rock."""
+    from .scenery import rock_at as found
+
+    cfg = stage.config.rock_slopes
+    return RockGround(stage, cfg, found(stage)) if cfg is not None and cfg.enabled else found(stage)

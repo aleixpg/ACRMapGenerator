@@ -46,11 +46,11 @@ def rock_slopes_view(stage_id: str) -> dict:
         made = {"stage_id": stage_id, "exists": False}
         if any(manifest.layer_path(st.area, k) is None for k in ("terrain_fine", "centreline")):
             return made
-        from ..core.rock_slopes import RockSlopesConfig
+        from ..core.rock_slopes import WHERE, RockSlopesConfig
 
         cfg = st.config.rock_slopes or RockSlopesConfig()
         sources = _sources(st)
-        version = hashlib.sha256(f"{VERSION}|{sources}|{cfg.model_dump_json()}".encode()).hexdigest()[:12]
+        version = hashlib.sha256(f"{VERSION}|{sources}|{cfg.model_dump_json(include=WHERE)}".encode()).hexdigest()[:12]
         folder = st.area.data_dir / "viewer"
         folder.mkdir(parents=True, exist_ok=True)
         index = folder / "rock_slopes.json"

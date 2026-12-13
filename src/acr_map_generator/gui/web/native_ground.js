@@ -168,7 +168,9 @@ nativeGround.draw = function () {
   const rows = [head];
   if (!d.file) rows.push(el("p", { className: "muted small", textContent: "No stage file yet: fetch the stage first (1 · Route)." }));
   if (c.enabled) {
+    const ruled = rockSlopes.used(); // Rocky slopes says what is rock, and how it looks: no rock by the slope alone
     for (const [cls, [name, title]] of Object.entries(NG_CLASSES)) {
+      if (cls === "rock" && ruled) continue;
       const sel = el("select", { title });
       for (const [value, text] of Object.entries(d.choices[cls])) sel.append(el("option", { value, textContent: text }));
       sel.value = c[cls];
@@ -184,7 +186,7 @@ nativeGround.draw = function () {
     // rock must be steeper than dirt (the stage file refuses it otherwise): each stops a degree short of the other
     const [dLo, dHi] = d.ranges.dirt_slope_deg, [rLo, rHi] = d.ranges.rock_slope_deg;
     // the preview follows the sliders while they are dragged: the bar always, the drawing when it is open
-    const v = { dirt: c.dirt_slope_deg, rock: c.rock_slope_deg, patch: c.patch_m };
+    const v = { dirt: c.dirt_slope_deg, rock: ruled ? 90 : c.rock_slope_deg, patch: c.patch_m };
     const strip = el("div", { className: "ng-strip-box" });
     const section = el("div", { className: "ng-section-box" });
     const canvas = el("canvas", { className: "ng-patches", width: 270, height: 54 });
@@ -196,7 +198,8 @@ nativeGround.draw = function () {
       }
     };
     rows.push(ngRange("dirt_slope_deg", "Dirt from", "Ground at least this steep (degrees from level) is drawn as dirt", dLo, Math.min(dHi, c.rock_slope_deg - 1), 1, c.dirt_slope_deg, "°", (x) => ((v.dirt = x), redraw())));
-    rows.push(ngRange("rock_slope_deg", "Rock from", "Ground at least this steep is drawn as rock (steeper than Dirt from)", Math.max(rLo, c.dirt_slope_deg + 1), rHi, 1, c.rock_slope_deg, "°", (x) => ((v.rock = x), redraw())));
+    if (ruled) rows.push(el("p", { className: "muted small", textContent: "The rock: as Rocky slopes (below) has it." }));
+    else rows.push(ngRange("rock_slope_deg", "Rock from", "Ground at least this steep is drawn as rock (steeper than Dirt from)", Math.max(rLo, c.dirt_slope_deg + 1), rHi, 1, c.rock_slope_deg, "°", (x) => ((v.rock = x), redraw())));
     const info = el("button", { type: "button", className: "ng-info", textContent: "ⓘ", title: "What the slopes and the patch size do" });
     info.onclick = () => {
       nativeGround.explain = !nativeGround.explain;
@@ -212,7 +215,7 @@ nativeGround.draw = function () {
           el("p", { className: "muted small", textContent: "A cut through a hillside beside the road: each piece of ground is drawn with the texture of its slope." }),
           section,
           el("div", { className: "ng-key small" },
-            ...["grass", "dirt", "rock"].map((k) =>
+            ...["grass", "dirt", ...(ruled ? [] : ["rock"])].map((k) =>
               el("span", {}, el("i", { style: `background:${NG_COLOURS[k]}` }), NG_CLASSES[k][0]))),
           el("p", { className: "muted small", textContent: "Patch size: a class's textures (e.g. two grasses) are mixed in patches about this wide; the seed moves them. 200 m of ground:" }),
           canvas

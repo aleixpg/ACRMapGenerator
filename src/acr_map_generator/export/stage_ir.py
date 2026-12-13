@@ -30,9 +30,10 @@ from ..core.curve import arc_length
 from ..core.files import read_feature
 from ..core.placement import TimingPlan, place_timing
 from ..core.raster import load_terrain
+from ..core.rock_slopes import MATERIALS as ROCK_MATERIALS
 from ..core.stage import Stage, ir_dir
 from ..core.surfaces import SURFACES, code_materials, look_style, mesh_codes
-from ..process.scenery import rock_at as rock_at_of
+from ..process.rock_slopes import rock_at as rock_at_of
 from . import menu_images
 from .banks import BankGround, bank_rows
 from .gltf import write_glb
@@ -65,8 +66,10 @@ START_SEARCH = 1000.0  # m searched forward from the requested start
 PM = "/Game/Data/Gameplay/PhysicalMaterials/"
 # Mesh material -> IR surface code -> ACR physical material. Codes and materials as in acr-extrastages
 # config/surface-map.toml (the builder accepts only materials registered in DA_PhysMaterialsMappingCommon).
-DEFAULT_SURFACES = mesh_codes()  # terrain-mesh material -> IR surface code (core/surfaces.py)
-CODE_TO_PM = code_materials()  # IR surface code -> ACR physical material
+# terrain-mesh material -> IR surface code (core/surfaces.py, and the looks of [rock_slopes])
+DEFAULT_SURFACES = mesh_codes() | {m: code for m, (code, _) in ROCK_MATERIALS.items()}
+CODE_TO_PM = code_materials() | dict(ROCK_MATERIALS.values())  # IR surface code -> ACR physical material
+ROCKS = {"ground_rock", *ROCK_MATERIALS}  # the materials of rock
 
 
 def _source(area, what: str, kinds: tuple[str, ...]) -> str:
@@ -104,20 +107,24 @@ def _pacenote_edits(stage: Stage, frame) -> list[dict]:
 
 def _rock_split(materials: dict, positions: np.ndarray, to_proj, at) -> dict:
     """A terrain tile's materials with the plain terrain's triangles whose centroid is on bare rock moved to
-    "ground_rock" (the road, verge and ditches stay as they are). positions: the tile's (n, 3) stage frame; to_proj:
-    stage (X, Y) -> working CRS (E, N); at: (E, N) -> bool, process.scenery.rock_lookup's answer."""
+    "ground_rock", or to at.materials' (the road, verge and ditches stay as they are). positions: the tile's (n, 3)
+    stage frame; to_proj: stage (X, Y) -> working CRS (E, N); at: (E, N) -> bool, process.rock_slopes.rock_at's."""
     tri = materials.get("terrain")
     if tri is None or len(tri) == 0:
         return materials
     cen = positions[tri].mean(axis=1)
-    on = np.asarray(at(*to_proj(cen[:, 0], cen[:, 1])), dtype=bool)
+    e, n = to_proj(cen[:, 0], cen[:, 1])
+    on = np.asarray(at(e, n), dtype=bool)
     if not on.any():
         return materials
     out = dict(materials)
     out["terrain"] = tri[~on]
     rock = tri[on]
-    out["ground_rock"] = np.vstack([out["ground_rock"], rock]) if "ground_rock" in out else rock
-    return out
+    if not hasattr(at, "materials"):
+        out["ground_rock"] = rock
+        return out
+    kind = at.materials(e[on], n[on])
+    return out | {str(k): rock[kind == k] for k in np.unique(kind)}
 
 
 def export_variant(stage: Stage, variant) -> Path:
@@ -447,8 +454,8 @@ def _collision(tiles, tree: cKDTree, frame: Frame, rock_at, surfaces: dict) -> t
             if code is None:
                 raise KeyError(f"no surface code for mesh material {mat!r}")
             prims.setdefault(code, []).append(remap[tri])
-        if "ground_rock" in sel and len(sel["ground_rock"]):
-            p = t.positions[sel["ground_rock"]]
+        for mat in ROCKS & sel.keys():
+            p = t.positions[sel[mat]]
             rock_n += len(p)
             rock_m2 += float(0.5 * np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1).sum())
     if rock_at is not None:
@@ -489,9 +496,10 @@ def _vista(area, out: Path, frame: Frame, st: np.ndarray, tree: cKDTree, c3: np.
     ]
 
 
-def _objects(stage: Stage, out: Path, road: _Road, sec: _Section, dtm, ground, rs_plan, origin) -> dict | None:
-    """The IR's objects: the roadside's (guardrails, parapets, walls, rockfaces) and the scenery's (trees, buildings,
-    ground cover found in the point cloud); their prototypes written once to render/objects.glb."""
+def _objects(stage: Stage, out: Path, road: _Road, sec: _Section, dtm, ground, rs_plan, origin, rock_at) -> dict | None:
+    """The IR's objects: the roadside's (guardrails, parapets, walls, rockfaces), the scenery's (trees, buildings,
+    ground cover found in the point cloud) and the loose rocks under the rocky slopes; their prototypes written once to
+    render/objects.glb."""
     cl, hw = road.cl, (road.hl, road.hr)
     objects, proto, glb = None, None, None
     if rs_plan is not None:
@@ -508,7 +516,7 @@ def _objects(stage: Stage, out: Path, road: _Road, sec: _Section, dtm, ground, r
         from .scenery import build_objects as scenery_objects
         from .scenery import merge
 
-        sc_obj, sc_proto, sc_placed = scenery_objects(stage, ground, cl, hw, origin, sec.s0, sec.s1, rs_plan)
+        sc_obj, sc_proto, sc_placed = scenery_objects(stage, ground, cl, hw, origin, sec.s0, sec.s1, rs_plan, rock_at)
         if sc_placed is None:
             print(
                 "  WARNING: [scenery] is on but nothing was found (build the scenery step: it needs a LiDAR point cloud)"
@@ -533,6 +541,13 @@ def _objects(stage: Stage, out: Path, road: _Road, sec: _Section, dtm, ground, r
                 print(
                     f"  facades: {sc_obj['scenery']['facades']} building pieces, atlas render/facades.dds ({kb:.0f} KB)"
                 )
+    if getattr(rock_at, "decides", False):  # [rock_slopes]
+        from .foot_rocks import build_objects as foot_rocks
+        from .scenery import by_reference, merge
+
+        stones = ((objects or {}).get("scenery") or {}).get("stones", 0)
+        fr_obj, fr_proto = foot_rocks(rock_at, ground, (sec.s0, sec.s1), rs_plan, origin, by_reference(), stones)
+        objects, glb = merge(objects, fr_obj), {**(glb or {}), **fr_proto} or None
     if glb is not None:
         from .gltf import write_glb_meshes
 
@@ -579,7 +594,7 @@ def export_stage_ir(
 
     # Physics ground: the terrain mesh, cropped to the corridor around the exported centreline
     dtm = load_terrain(area)
-    rock_at = rock_at_of(stage)  # bare rock the scenery step found (None: none): drawn as rock, rockfaces on it
+    rock_at = rock_at_of(stage)  # where the ground is rock (None: nowhere): drawn as rock, rockfaces on it
     rs_plan, ground = _roadside_and_ground(stage, road, dtm, rock_at)
     runs = stage.surface_runs(s0, s1, cl[:, :2], s)
     timed = [
@@ -603,7 +618,7 @@ def export_stage_ir(
     out.mkdir(parents=True)
     write_glb(out / "collision.glb", pos, None, None, prims, mesh_name="collision")
     render = _vista(area, out, frame, st, tree, g.c3)
-    objects = _objects(stage, out, road, sec, dtm, ground, rs_plan, (ox, oy))
+    objects = _objects(stage, out, road, sec, dtm, ground, rs_plan, (ox, oy), rock_at)
     # Ground colour from aerial imagery (optional: needs the imagery layer)
     ge, gn = frame.to_proj(g.c3[:, 0], g.c3[:, 1])
     ground_bake = write_ground_bake(area, out, ox, oy, np.column_stack([ge, gn]))

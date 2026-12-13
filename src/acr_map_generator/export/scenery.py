@@ -252,6 +252,7 @@ EDGE_KEEP = {"sparse": 0.45, "normal": 0.85, "dense": 1.0}  # a third of them to
 EDGE_FILL = 0.5  # m: each sample within EDGE_M gets a second this far off it on both axes (the 1 m lattice's gap),
 # as the game plants its edge band denser than the ground beyond (0.6-0.7 a m² at Loutraki and Bollène)
 FAR_KEEP = {"sparse": 0.15, "normal": 0.3, "dense": 0.5}
+ROCK_PLANTS = 0.04  # of the grass, low plants and bushes on a rocky slope ([rock_slopes]) kept, in its cracks
 DITCH_KEEP = 0.2  # m beyond a ditch (the whole verge, VERGE m) kept bare as well
 # Low plants among the grass: herbs, flowers and creepers on open ground; where the sample's canopy height is FLOOR_CHM
 # or more (under a crown: the forest floor) mostly the litter of leaves and twigs. Drawn on LOW_KEEP of the grass
@@ -914,6 +915,7 @@ def place_cover(
     by_ref: bool = False,
     keep_out=None,
     on_road=None,
+    rock_at=None,
 ) -> dict:
     """Grass clumps, low plants, bushes and stones (plan): {"grass" | "shrub" | "stone": [{x, y, ground, mesh, yaw,
     scale}], "zones": {zone: clumps}, "left_out": {reason: n}}. The grass by its zone (GRASS_MIX, FAR_GRASS), each
@@ -922,13 +924,14 @@ def place_cover(
     that does not is made smaller (down to MIN_FIT of its smallest scale), a bush turned or made smaller as a tree,
     else left out. on_road(points) -> bool: the road found as an area (side roads, junction corners, widenings),
     which the mesh draws as road too; a box that comes within the clearance of it is left out. by_ref: the builder
-    places them by reference (caps)."""
+    places them by reference (caps). rock_at(E, N) -> bool: the slopes that are rock ([rock_slopes]), where only
+    ROCK_PLANTS of the plants grow, or None."""
     cfg = stage.config.scenery
     clearance = max(cfg.clearance_m, SCENERY_CLEARANCE_M) + SAFETY
     style = palette_name(stage)
     zones = ("edge", "near", "mid", "far")
     out = {"grass": [], "shrub": [], "stone": [], "zones": dict.fromkeys(zones, 0),
-           "left_out": {"too close": 0, "on a side road": 0, "over the limit": 0}}  # fmt: skip
+           "left_out": {"too close": 0, "on a side road": 0, "over the limit": 0, "on rock": 0}}  # fmt: skip
     if not cfg.ground_cover or not cover:
         return out
     band = min(cfg.max_distance_m, cfg.cover_band_m)
@@ -953,6 +956,11 @@ def place_cover(
         if kind == "grass":  # thinned: grass_density, per zone
             keep = np.array([EDGE_KEEP[dens], GRASS_KEEP[dens], GRASS_KEEP[dens], FAR_KEEP[dens]])[zone]
             ok &= _unit(q[:, 0], q[:, 1], 99) < keep
+        if rock_at is not None and kind != "stone":
+            k = np.flatnonzero(ok)
+            bare = rock_at(q[k, 0], q[k, 1]) & (_unit(q[k, 0], q[k, 1], 96) >= ROCK_PLANTS)
+            ok[k[bare]] = False
+            out["left_out"]["on rock"] += int(bare.sum())
         q, d, need, zone = q[ok], d[ok], need[ok], zone[ok]
         x, y = q[:, 0], q[:, 1]
         salt = len(kind)
@@ -1081,10 +1089,12 @@ def _low_points(grass: list, share: float) -> np.ndarray:
 
 
 def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tuple[float, float], s0: float, s1: float,
-                  roadside=None):  # fmt: skip
+                  roadside=None, rock_at=None):  # fmt: skip
     """The IR `objects` block of the trees and buildings (None when there are none), the render prototypes
     (template -> (positions, normals, triangles, material)) and what was placed (plan; for the preview). roadside:
-    the roadside plan (export/roadside.py), whose ditches the ground cover keeps out of."""
+    the roadside plan (export/roadside.py), whose ditches the ground cover keeps out of. rock_at: where the ground is
+    rock (process/rock_slopes.rock_at); the plants keep off it when it is [rock_slopes]' (the scenery step's own has
+    none on it)."""
     trees, blds = load(stage)
     cover_pts = load_cover(stage)
     if not trees and not blds and not any(cover_pts.get(k) for k in ("grass", "shrub", "stone")):
@@ -1094,7 +1104,8 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
     along = (s0 - cfg.max_distance_m, s1 + cfg.max_distance_m)
     by_ref = by_reference()
     placed = place(stage, trees, blds, edge, along, by_ref, town_lookup(stage))
-    cover = place_cover(stage, cover_pts, edge, along, by_ref, _ditch_keep_out(roadside), _road_areas(stage))
+    rock_at = rock_at if getattr(rock_at, "decides", False) else None
+    cover = place_cover(stage, cover_pts, edge, along, by_ref, _ditch_keep_out(roadside), _road_areas(stage), rock_at)
     placed["cover"] = {k: cover[k] for k in ("grass", "shrub", "stone")}
     placed["grass_zones"] = cover["zones"]
     for k, v in cover["left_out"].items():

@@ -35,7 +35,7 @@ src/acr_map_generator/
                    KEEP_MARGIN m reads them instead of the whole file (the same points), and one with the
                    same line and band takes the last read's selection of them (<file>.<n>.sel)
     warp.py        grids from rasters in any CRS (write_grid), canopy as surface minus terrain (difference)
-    rock_slopes.py [rock_slopes]: its keys and the Terrain step's edits of them
+    rock_slopes.py [rock_slopes]: its keys, the Terrain step's edits of them, the rock's surface codes by its look
     manifest.py    <stage>/build/manifest.json: layers, licences, attribution, step fingerprints
     raster.py      bilinear DTM sampling, LayeredRaster, load_terrain()
     tiles.py       a tile of a grid with its neighbours round it
@@ -68,8 +68,8 @@ src/acr_map_generator/
     vista.py       25 m DTM ~5 km around the route
     imagery.py     aerial imagery tiles around the route (two tiers, no finer than the source; projected grid, cached JPEG)
     centreline.py  LiDAR road centreline, width, crossfall, bridges
-    rock_slopes.py which steep slopes beside the road are rock (no step: worked out when the map asks; nothing built
-                   reads it yet)
+    rock_slopes.py which steep slopes beside the road are rock (no step: worked out when the map or the Stage IR asks);
+                   rock_at(): the one answer to "is this ground rock?" for all the export makes of it
   export/
     terrain_mesh.py  road-adaptive, tiled, crack-free terrain mesh
     banks.py         the ground beside the road averaged along it (BankGround), and where the mesh takes rows along a bank
@@ -78,6 +78,7 @@ src/acr_map_generator/
     ground_bake.py   ground colour tiles for the IR (render/ground_bake, schema ground_bake/1); dds.py BC1 writer
     ir_objects.py    what the IR's objects are made of, roadside and scenery alike: quaternions, templates and their
                      colliders, the game's meshes (acr_render), boxes for the previews
+    foot_rocks.py    the loose rocks at the foot of the rocky slopes, as objects
     facades.py       the building boxes' façade atlas (render/facades.dds, procedural) and their acr_facade
     package.py       stage package; images.py menu images; gltf.py minimal glb writer
     kml.py           the built stages out to a clean KML (refined centre lines, start, finish, stop) to share

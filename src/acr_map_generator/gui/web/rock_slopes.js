@@ -1,15 +1,20 @@
 // Terrain: Rocky slopes ([rock_slopes] in the stage file; core/rock_slopes.py, process/rock_slopes.py). Which of the
 // steep slopes beside the road are rock: how steep and how high a face has to be, and the seed that picks among them,
-// seen on the map as the view "Rock" (the switch over it: builds/rock_slopes.py). Each change goes into the
-// stage's Terrain draft (the stage file on Save) and the view is made again. Only the map so far: the build does not
-// use it. terrain.render calls rockSlopes.render, the view's fillLidar rockSlopes.shown. Uses the globals of app.js
-// and the files loaded after it (api, el, $, state, terrain, viewCache, ...).
+// seen on the map as the view "Rock" (the switch over it: builds/rock_slopes.py); and whether the build uses it, how the
+// rock looks and the loose rocks under it. Each change goes into the stage's Terrain draft (the stage file on Save)
+// and the view is made again. terrain.render calls rockSlopes.render, the view's fillLidar rockSlopes.shown, Ground look
+// rockSlopes.used. Uses the globals of app.js and the files loaded after it (api, el, $, state, terrain, viewCache, ...).
 "use strict";
 
 const rockSlopes = { label: null, data: null, view: null, asked: 0 };
 const ROCK_COLOURS = { rock: "rgb(224,72,40)", steep: "rgb(64,120,255)" }; // builds/rock_slopes.py's
 
+const ROCK_VIEW_KEYS = ["min_slope_deg", "min_height_m", "half_height_m", "seed"]; // core/rock_slopes.WHERE: the map's view follows them
+
 rockSlopes.on = () => terrain.show === "rock" && terrain.canShow("rock");
+
+// the build makes the rock where the map shows it (native_ground.js draws its choices by this)
+rockSlopes.used = () => !!(rockSlopes.data && rockSlopes.data.config.enabled);
 
 rockSlopes.render = function (o) {
   if (!o) return;
@@ -25,6 +30,7 @@ rockSlopes.load = async function (o) {
     const d = await api("rock_slopes", o.label);
     if (rockSlopes.label !== o.label) return;
     rockSlopes.data = d;
+    nativeGround.draw();
   } catch (e) {
     if (rockSlopes.label === o.label) $("terrain-rock").replaceChildren(el("div", { className: "warning small", textContent: e.message }));
     return;
@@ -46,6 +52,8 @@ rockSlopes.set = async function (change) {
     return;
   }
   rockSlopes.draw();
+  if ("enabled" in change) nativeGround.draw();
+  if (!Object.keys(change).some((k) => ROCK_VIEW_KEYS.includes(k))) return setStatus(`${shown(o)}: rocky slopes · Save (Ctrl+S) keeps it`);
   delete viewCache.got[`rock_slopes_view|${o.label}`];
   if (rockSlopes.on()) {
     // the new pictures asked for before the old ones go, so the map does not flash; the last change's only
@@ -118,9 +126,24 @@ rockSlopes.draw = function () {
   seed.onchange = () => seed.checkValidity() && rockSlopes.set({ seed: Number(seed.value) });
   const shuffle = el("button", { type: "button", textContent: "Shuffle", title: "Another seed: other slopes" });
   shuffle.onclick = () => rockSlopes.set({ seed: Math.floor(Math.random() * 1000000) });
-  const defaults = el("button", { type: "button", textContent: "Defaults", title: "Every rocky slopes setting back to its default" });
-  defaults.onclick = () => rockSlopes.set(Object.fromEntries(Object.keys(d.defaults).map((k) => [k, null])));
+  const defaults = el("button", { type: "button", textContent: "Defaults", title: "Every rocky slopes setting back to its default (used in the build or not, as it is)" });
+  defaults.onclick = () => rockSlopes.set(Object.fromEntries(Object.keys(d.defaults).filter((k) => k !== "enabled").map((k) => [k, null])));
   rows.push(el("div", { className: "row tight" }, el("span", { className: "adv-label", textContent: "Seed" }), seed, shuffle, defaults));
-  rows.push(el("p", { className: "muted small", textContent: "Only on the map for now: the build does not use it yet." }));
+  const use = el("input", { type: "checkbox", checked: c.enabled });
+  use.onchange = () => rockSlopes.set({ enabled: use.checked });
+  const useTitle = "The build makes these slopes rock: a rock texture, hardly any grass or bushes (the trees stay), boulders instead of walls, loose rocks at their foot. Off: rock only where the LiDAR shows it bare, as before";
+  rows.push(el("div", { className: "row tight", title: useTitle }, el("label", {}, use, " Use it in the build")));
+  if (c.enabled) {
+    const pick = (key, label, title) => {
+      const s = el("select", { title });
+      for (const [value, text] of Object.entries(d.choices[key])) s.append(el("option", { value, textContent: text }));
+      s.value = c[key];
+      s.onchange = () => rockSlopes.set({ [key]: s.value });
+      rows.push(el("label", { className: "field", title }, label, s));
+    };
+    pick("look", "Rock", "The game's rock textures it is drawn with");
+    pick("foot_rocks", "Loose rocks", "Stones and boulders at the foot of the rock, clear of the road; the big ones (from 0.9 m) are solid");
+    rows.push(el("p", { className: "muted small", textContent: "Build (6) and Install (7) the stage again to see it in the game." }));
+  }
   box.replaceChildren(...rows);
 };

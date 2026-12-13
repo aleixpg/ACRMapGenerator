@@ -2,7 +2,9 @@
 file's table and the Terrain step's draft, and the map's view of it. No network, no game."""
 
 import json
+import re
 import tomllib
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -251,10 +253,152 @@ def test_refused_as_the_stage_file_would(stage_file, change):
         settings.set_settings("ss1", change)
 
 
-def test_no_step_of_the_build_reads_it():
-    """Only the map uses it so far: a change must not ask for a new build."""
-    for step in pipeline.STEPS:
-        assert not [f for f in step.code if "rock_slopes" in f], step.name
-    c = stage_mod.StageConfig.model_validate(tomllib.loads(STAGE))
-    of = lambda cfg: pipeline._stage_params(SimpleNamespace(config=cfg, path=stage_mod.Path("none/x.toml")))  # noqa: E731
-    assert of(c) == of(c.model_copy(update={"rock_slopes": RockSlopesConfig(seed=9)}))
+def test_only_the_stage_ir_follows_it_and_only_when_used():
+    assert [step.name for step in pipeline.STEPS if "process/rock_slopes.py" in step.code] == ["stage_ir"]
+    of = lambda rock: pipeline._rock_params(SimpleNamespace(config=SimpleNamespace(rock_slopes=rock)))  # noqa: E731
+    assert of(None) == of(RockSlopesConfig(seed=9)) == {}  # on the map only: no new build
+    on = RockSlopesConfig(enabled=True)
+    assert of(on)["rock_slopes"]["seed"] == 1 and of(on) != of(on.model_copy(update={"foot_rocks": "many"}))
+
+
+def test_the_words_and_switches_of_the_table(stage_file):
+    settings.set_settings("ss1", {"enabled": True, "look": "lichen"})
+    stage_mod.save_terrain("ss1")
+    table = tomllib.loads(stage_file.read_text(encoding="utf-8"))["rock_slopes"]
+    assert table == {"enabled": True, "look": "lichen"}
+    got = settings.settings("ss1")
+    assert set(got["choices"]["look"]) == set(settings.LOOKS) and "normal" in got["choices"]["foot_rocks"]
+    assert set(got["ranges"]) == settings.WHERE
+
+
+# --- what the build makes of it ---
+
+
+def _ground_of(st, cfg, found=None):
+    return rock_slopes.RockGround(st, cfg, found)
+
+
+def test_one_answer_for_the_steep_ground_the_scenerys_for_the_rest(made_stage, monkeypatch):
+    st, cfg = made_stage(65, 4), RockSlopesConfig(enabled=True)
+    rock, steep = _all(Slopes(st), cfg)
+    x, y = np.meshgrid((np.arange(rock.shape[1]) + 0.5) * RES, TILE - (np.arange(rock.shape[0]) + 0.5) * RES)
+    everywhere = lambda e, n: np.ones(np.shape(e), bool)  # noqa: E731
+    assert np.array_equal(_ground_of(st, cfg)(x, y), rock)
+    got = _ground_of(st, cfg, everywhere)(x, y)
+    assert np.array_equal(got[steep], rock[steep])  # whatever the scenery step found there
+    assert got[y < ROAD_N].all()  # the level ground over the road: the scenery's
+    # beyond the corridor's tiles: by the slope of the coarser terrain
+    from acr_map_generator.core import raster
+
+    plane = SimpleNamespace(res=5.0, sample=lambda e, n: np.asarray(n) * np.where(np.asarray(e) > 1000, 2.0, 0.5))
+    monkeypatch.setattr(raster, "load_terrain", lambda area: plane)
+    assert _ground_of(st, cfg)([900.0, 1100.0], [500.0, 500.0]).tolist() == [False, True]
+
+
+def test_rock_at_is_the_stages_one_answer(made_stage, monkeypatch):
+    from acr_map_generator.process import scenery
+
+    monkeypatch.setattr(scenery, "rock_at", lambda stage: "the scenery's")
+    st = made_stage()
+    assert rock_slopes.rock_at(st) == "the scenery's"
+    st.config.rock_slopes = RockSlopesConfig()
+    assert rock_slopes.rock_at(st) == "the scenery's"
+    st.config.rock_slopes = RockSlopesConfig(enabled=True)
+    assert rock_slopes.rock_at(st).found == "the scenery's"
+
+
+def test_the_looks_textures_in_patches_each_with_its_code(made_stage):
+    from acr_map_generator.export.stage_ir import CODE_TO_PM, DEFAULT_SURFACES, ROCKS, _rock_split
+
+    ground = _ground_of(made_stage(), RockSlopesConfig(enabled=True))
+    x, y = np.meshgrid(np.arange(0, 1500, 3.0), np.arange(0, 1500, 3.0))
+    kinds = ground.materials(x, y)
+    share = {k: float((kinds == k).mean()) for k in settings.LOOKS["warm"]}
+    assert sum(share.values()) == 1 and min(share.values()) > 0.25
+    assert (kinds[:, 1:] == kinds[:, :-1]).mean() > 0.85  # in patches
+    toml = (Path(__file__).parents[1] / "builder" / "config" / "visuals.toml").read_text(encoding="utf-8")
+    for kind in ROCKS:
+        code = DEFAULT_SURFACES[kind]
+        assert CODE_TO_PM[code] == "PM_SurfaceRock"
+        look = re.search(rf'^ground_look_{code} = "(\w+)"', toml, re.M).group(1)
+        assert re.search(rf'^ground_{look}_texture = "/Game/', toml, re.M) and f"\nground_{look}_tile_m = " in toml
+    # the terrain's triangles on rock shared among them, none lost
+    tri = np.arange(900).reshape(-1, 3)
+    pos = np.column_stack([np.repeat(np.arange(300) * 5.0, 3), np.zeros(900), np.zeros(900)])
+    at = type("At", (), {"__call__": lambda self, e, n: e < 750, "materials": staticmethod(ground.materials)})()
+    out = _rock_split({"terrain": tri}, pos, lambda a, b: (a, b), at)
+    assert len(out["terrain"]) == 150 and len(out) > 2
+    assert sorted(np.vstack(list(out.values()))[:, 0].tolist()) == tri[:, 0].tolist()
+
+
+@pytest.fixture
+def rocky(made_stage):
+    """A made-up stage with a high slope, its rock and the ground as a surface."""
+    from acr_map_generator.core.raster import load_terrain
+
+    st = made_stage(60, 15, rough=0.03)
+    st.area.file = None
+    (st.area.data_dir / "terrain").mkdir(exist_ok=True)
+    f = st.area.data_dir / "terrain" / "base.tif"
+    t = from_origin(0, TILE, 4.0, 4.0)
+    with rasterio.open(f, "w", driver="GTiff", width=48, height=16, count=1, dtype="float32", crs="EPSG:25831", transform=t) as w:  # fmt: skip
+        w.write(np.zeros((16, 48), np.float32), 1)
+    m = json.loads((st.area.data_dir / "manifest.json").read_text(encoding="utf-8"))
+    m["layers"]["terrain"] = {"file": "terrain/base.tif"}
+    (st.area.data_dir / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    return lambda **cfg: (_ground_of(st, RockSlopesConfig(enabled=True, **cfg)), load_terrain(st.area))
+
+
+def test_loose_rocks_lie_at_the_foot_clear_of_the_road(rocky):
+    from acr_map_generator.export import foot_rocks
+
+    ground, dtm = rocky(foot_rocks="many", half_height_m=1.6)
+    feet = ground.feet()
+    assert (
+        np.abs(feet[:, 1] - (ROAD_N + 7)).max() < 2.5 and (feet[:, 3] < -0.8).all()
+    )  # the slope's foot, down to the road
+    got = foot_rocks.place(ground, dtm, (0, 1000))
+    assert len(got["x"]) > 10
+    edge = got["y"] - ROAD_N - 3
+    assert (edge - got["size"] / 2 >= rock_slopes.ROAD_CLEAR - 1e-6).all()
+    assert (got["y"] < ROAD_N + 9).all() and not ground(got["x"], got["y"]).any()
+    solid = got["size"] >= foot_rocks.SOLID
+    assert (edge[solid] - got["size"][solid] / 2 >= rock_slopes.ROAD_CLEAR + foot_rocks.SOLID_CLEAR - 1e-6).all()
+    again = foot_rocks.place(ground, dtm, (0, 1000))
+    assert all(np.array_equal(got[k], again[k]) for k in got)
+    few = foot_rocks.place(rocky(foot_rocks="few", half_height_m=1.6)[0], dtm, (0, 1000))
+    assert len(few["x"]) < len(got["x"]) / 2
+    assert not len(foot_rocks.place(rocky(foot_rocks="none")[0], dtm, (0, 1000))["x"])
+    assert foot_rocks.place(ground, dtm, (60, 90))["x"].min() >= 58  # the part that is exported
+    plan = SimpleNamespace(  # boulders along the road's left side: none added there
+        s=np.arange(0, 193, 2.0), wall_height={k: np.zeros(97) for k in ("left", "right")},
+        rockface={"left": np.ones(97), "right": np.zeros(97)},
+    )  # fmt: skip
+    assert not len(foot_rocks.place(ground, dtm, (0, 1000), plan)["x"])
+
+
+def test_the_loose_rocks_as_objects(rocky, monkeypatch):
+    from acr_map_generator.export import foot_rocks
+
+    monkeypatch.setattr(foot_rocks, "SOLID", 0.5)
+    ground, dtm = rocky(foot_rocks="many", half_height_m=1.6)
+    obj, meshes = foot_rocks.build_objects(ground, dtm, (0, 1000), None, (100, 0), True)
+    ids = [i["id"] for i in obj["instances"]]
+    assert len(set(ids)) == len(ids) == obj["instances_total"] and {i["template"] for i in obj["instances"]} == set(
+        meshes
+    )
+    small = [t for t in obj["templates"].values() if t.get("decor")]
+    big = [t for t in obj["templates"].values() if not t.get("decor")]
+    assert small and big
+    assert all(not t["bodies"][0]["shapes"] for t in small) and all(t["bodies"][0]["shapes"] for t in big)
+    full = foot_rocks.build_objects(ground, dtm, (0, 1000), None, (100, 0), True, scattered=10**6)
+    assert full == (None, {})  # the scenery's stones have taken them all
+
+
+def test_the_native_grounds_steep_rock_gives_way():
+    from acr_map_generator import native_terrain_texturing as ng
+
+    on = {"enabled": True, "rock_slope_deg": 60}
+    assert "slope_rock_deg=60" in ng.builder_value(on).split(";")
+    assert "slope_rock_deg=90" in ng.builder_value(on, rock_ruled=True).split(";")
+    assert ng.builder_value(None, rock_ruled=True) is None

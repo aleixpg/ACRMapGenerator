@@ -542,7 +542,7 @@ class StageConfig(_Strict):
     install: InstallConfig = InstallConfig()  # how 7 · Install builds the mod (the road's look)
     # the ground in the game's own textures, not the aerial imagery (off by default; native_terrain_texturing.py)
     native_ground: NativeGroundConfig | None = None
-    rock_slopes: RockSlopesConfig | None = None  # which steep slopes are rock (process/rock_slopes.py; the map only)
+    rock_slopes: RockSlopesConfig | None = None  # which steep slopes are rock (process/rock_slopes.py)
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 

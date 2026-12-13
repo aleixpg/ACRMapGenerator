@@ -325,6 +325,14 @@ def _stage_ir_outputs(st: Stage) -> list[Path | None]:
     return [ir_dir(st, irc.variant_id(v)) / "stage.json" for v in irc.variants] if irc else []
 
 
+def _rock_params(st: Stage) -> dict:
+    """[rock_slopes] as the Stage IR uses it (not asked for a new one while the build does not use it)."""
+    from .core.rock_slopes import build_params
+
+    rock = build_params(st.config.rock_slopes)
+    return {"rock_slopes": rock} if rock else {}
+
+
 def _stage_params(st: Stage) -> dict:
     """Stage-file content the exports depend on (not the route geometry, which the route step covers), and the road's
     edges drawn by hand (the route file's)."""
@@ -507,6 +515,7 @@ STEPS: list[Step] = [
             "roadside": st.config.roadside.model_dump(),
             "road_lines": st.config.road_lines.model_dump(),
             "scenery": st.config.scenery.model_dump(),
+            **_rock_params(st),
             # the builder places the game's meshes by reference: the scenery's caps (export/scenery.caps)
             "game_mesh_by_reference": _by_reference(),
         },
@@ -522,6 +531,10 @@ STEPS: list[Step] = [
                 "export/ir_objects.py",
                 "export/road_lines.py",
                 "export/scenery.py",
+                "export/foot_rocks.py",
+                "process/rock_slopes.py",
+                "core/rock_slopes.py",
+                "core/tiles.py",
                 "export/facades.py",
                 "process/scenery.py",
                 "process/pointcloud.py",

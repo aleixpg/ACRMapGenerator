@@ -20,8 +20,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Rocky slopes on the map** (2 · Terrain, the view Rock): which of the steep slopes beside the road are rock, found
   on the LiDAR terrain by how steep and how high they are, the trees over them and the land cover, clear of the road,
   its ditches, the side roads and the buildings. Rocky slopes in the panel sets from what steepness, from what height
-  and which ones (a seed), and the map follows; kept in the stage file's `[rock_slopes]`. Only on the map so far: the
-  build does not use it yet. Perafort SS8: 4.1 ha of steep ground within 60 m of the road, 1.3 ha of it rock.
+  and which ones (a seed), and the map follows; kept in the stage file's `[rock_slopes]`. Perafort SS8: 4.1 ha of
+  steep ground within 60 m of the road, 1.3 ha of it rock.
+- **Rocky slopes in the game** (2 · Terrain, Rocky slopes, Use it in the build; off by default, and a stage without it
+  is built as before): the slopes the map shows as rock are rock in the stage, by that one answer instead of three
+  rules that did not agree (the point cloud's, the rockfaces' and the game ground's). They are drawn with the game's
+  rock textures (three of one colour mixed in patches, or a darker one), drive as rock and keep 4 % of their grass and
+  bushes, and all the trees; a steep cut gets boulders where it is rock and a wall where it is not, never both; and
+  loose rocks lie at their foot (none, few, normal or many), clear of the road and the ditches, the big ones solid.
+  Perafort SS8: 643 loose rocks, 102 of them solid; its Stage IR takes 109 s to build instead of 103.
 
 ### Changed
 
