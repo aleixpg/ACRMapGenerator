@@ -21,6 +21,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `WeatherConfig`, copied from a vanilla stage of the region. `verify` checks them against the vanilla rows.
 - IR stages (fork extension): ACRMapGenerator's earth ditches, `DitchEarth` (unlined, physics `PM_SurfaceGrass`), drawn
   in Greece's trampled soil (`T_TrampledSoil_BC`, every 3 m): `ground_look_DitchEarth` in `config/visuals.toml`.
+- IR stages (fork extension): the rock of ACRMapGenerator's rocky slopes, `GroundRockCliff`, `GroundRockSurface` and
+  `GroundRockLichen` (physics `PM_SurfaceRock`, as `GroundRock`), each in a rock texture of the game's (Monte Carlo's
+  `T_RockCliffOmfpv0_B` and `T_RockSurfaceSbcjgap0_B`, the shared `T_LichenedRockVclkdculw_B`, every 4 m):
+  `ground_look_<code>` in `config/visuals.toml`. A stage without those codes builds as before.
 
 - IR stages (fork extension): the ground in the game's own tiling textures instead of the aerial imagery, when the
   spec has `NativeGround` (`gen-ir-spec.ps1 -NativeGround`; `stage-build --visuals-native-ground`,
