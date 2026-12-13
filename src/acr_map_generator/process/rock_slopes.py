@@ -32,6 +32,7 @@ from scipy import ndimage as ndi
 
 from ..core import manifest
 from ..core.rock_slopes import RockSlopesConfig
+from ..core.tiles import with_neighbours
 
 PAD = 32.0  # m read round a tile, so that a face across its edge has its whole height on both
 SMOOTH = 0.5  # m (sigma): the terrain's noise taken out before its slope is measured
@@ -45,7 +46,6 @@ CROWN_WEIGHT = 0.5  # ground under a tree's crown
 ROCK_COVER_WEIGHT = 2.5  # ground the land cover has as rock
 SMOOTH_SHARE = 0.15  # the most of a face as smooth as an engineered one that is rock; 1 of a natural one
 ROUGH = (0.03, 0.08)  # m, how far the ground bends along the face (_bend): engineered, natural
-SPIKE = (12.0, 15.0)  # m: a hole or a peak this narrow and this deep is a fault of the terrain data, not a cliff
 PATCH = ((14.0, 1.0), (4.0, 0.35))  # the noise: (m between its points, how much it counts)
 MIN_AREA = 6.0  # m²: a smaller patch of rock is left out
 
@@ -141,14 +141,6 @@ def _bend(z: np.ndarray, uphill: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
     rr, cc = (ndi.correlate1d(z, (1, -2, 1), axis) for axis in (0, 1))
     rc = ndi.correlate1d(ndi.correlate1d(z, (-0.5, 0, 0.5), 0), (-0.5, 0, 0.5), 1)
     return ndi.uniform_filter(np.abs(gc**2 * rr + gr**2 * cc - 2 * gr * gc * rc), 7)
-
-
-def _faults(z: np.ndarray, res: float) -> np.ndarray:
-    """Where the terrain data is wrong: narrow shafts and needles (SPIKE; the ICGC's 0.5 m grid has some, hundreds of
-    metres deep), with the cells they touch."""
-    size = round(SPIKE[0] / res)
-    bad = (ndi.grey_closing(z, size) - z > SPIKE[1]) | (z - ndi.grey_opening(z, size) > SPIKE[1])
-    return ndi.binary_dilation(bad, iterations=2) if bad.any() else bad
 
 
 def _filled(z: np.ndarray, ok: np.ndarray) -> np.ndarray:
@@ -313,8 +305,8 @@ class Slopes:
 
     # --- one tile ---
 
-    def _read(self, f: Path) -> tuple[np.ndarray, float, float] | None:
-        """A corridor tile's heights (NaN where there is none) and its corner (x0, y1); None when it is not there."""
+    def _read(self, f: Path) -> np.ndarray | None:
+        """A corridor tile's heights (NaN where there is none); None when it is not there."""
         import rasterio
 
         if not f.exists():
@@ -323,31 +315,11 @@ class Slopes:
             z = r.read(1).astype(np.float32)
             if r.nodata is not None:
                 z[z == np.float32(r.nodata)] = np.nan
-            return z, r.bounds.left, r.bounds.top
-
-    def _terrain(self, tile: tuple[int, int], grids: dict) -> tuple[np.ndarray, tuple[float, float], int]:
-        """The terrain of a tile and PAD m round it (NaN where there is none), the grid's corner (x0, y1) and how many
-        cells the pad is."""
-        res, pad = self.res, round(PAD / self.res)
-        n = round(self.tile_m / res)
-        x0, y1 = tile[0] * self.tile_m - pad * res, (tile[1] + 1) * self.tile_m + pad * res
-        z = np.full((n + 2 * pad, n + 2 * pad), np.nan, np.float32)
-        around = [(tile[0] + i, tile[1] + j) for i in (-1, 0, 1) for j in (-1, 0, 1) if i or j]
-        for key in [*around, tile]:  # its own last, over the neighbours' overlap
-            if grids.get(key) is None:
-                continue
-            a, left, top = grids[key]
-            row, col = round((y1 - top) / res), round((left - x0) / res)
-            r0, r1 = max(row, 0), min(row + a.shape[0], len(z))
-            c0, c1 = max(col, 0), min(col + a.shape[1], len(z))
-            if r0 < r1 and c0 < c1:
-                part = a[r0 - row : r1 - row, c0 - col : c1 - col]
-                np.copyto(z[r0:r1, c0:c1], part, where=np.isfinite(part))
-        return z, (x0, y1), pad
+            return z
 
     def _find(self, tile: tuple[int, int], grids: dict, min_slope_deg: float) -> Faces:
-        z, (x0, y1), pad = self._terrain(tile, grids)
-        res = self.res
+        res, pad = self.res, round(PAD / self.res)
+        z, (x0, y1) = with_neighbours(tile, grids, self.tile_m, res, pad)
         inner = slice(pad, len(z) - pad)
         shape, origin = (len(z) - 2 * pad,) * 2, (x0 + pad * res, y1 - pad * res)
         none = np.empty(0, int)
@@ -357,11 +329,7 @@ class Slopes:
             return nothing
         if not ok.all():
             z = _filled(z, ok)
-        bad = _faults(z, res)
-        if bad.any():
-            ok &= ~bad
-            z = _filled(z, ok)
-        if not ok.all():  # no slope read off what was filled
+            # no slope read off what was filled
             ok = ndi.binary_erosion(ok, iterations=round(3 * SMOOTH / res), border_value=1)
         zs = ndi.gaussian_filter(z, SMOOTH / res)
         gr, gc = np.gradient(zs, res)

@@ -18,7 +18,6 @@ from acr_map_generator.process import centreline, junctions, rock_slopes
 from acr_map_generator.process.rock_slopes import (
     Slopes,
     _face_height,
-    _faults,
     _filled,
     _uphill,
     even_noise,
@@ -67,13 +66,10 @@ def test_the_higher_the_likelier():
     assert probability(np.array([100.0]), 1.0, 0.2, cfg) == pytest.approx(0.2)  # too smooth to be natural, however high
 
 
-def test_a_shaft_in_the_data_is_no_cliff():
-    z = _ground(np.r_[np.zeros(50), np.full(50, 40.0)], 100)  # a real cliff, 40 m
-    z[20:23, 30:34] = -300
-    bad = _faults(z, RES)
-    assert bad[20:23, 30:34].all() and bad.sum() < 100
-    assert not bad[45:55].any()
-    ok = ~bad
+def test_where_there_is_no_height_the_ground_beside_it():
+    z = _ground(np.r_[np.zeros(50), np.full(50, 40.0)], 100)
+    z[20:23, 30:34] = np.nan
+    ok = np.isfinite(z)
     ok[60:62] = False  # rows without any
     ok[:, :3] = False
     assert set(np.unique(_filled(z, ok))) == {0.0, 40.0}
