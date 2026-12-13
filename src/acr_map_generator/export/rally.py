@@ -71,6 +71,7 @@ CAR_LEVEL = 0.5  # m its footprint may rise or fall
 GROUP = (4, 15)  # spectators in a group
 STEEP = 0.5  # m per m: the steepest ground they stand on
 GROUP_GAP = 50.0  # m along the road between groups
+LOOK_SPREAD = 10.0  # degrees either way a spectator may look off straight at the road
 SAFE = ((2.0, 3.0), (1.0, 10.0), (-0.3, 25.0))  # (m above the road, m from its edge at least), the first that fits
 
 
@@ -511,7 +512,8 @@ class _Placer:
             if fine.sum() < min(3, n):
                 continue
             look = t.heading(at) + (90 if side == "left" else -90)
-            for a, h in zip(q[fine], (look + rng.uniform(-30, 30, n))[fine]):
+            # a little apart from each other; little, as the game's poses turn the body up to some 40 degrees by themselves
+            for a, h in zip(q[fine], (look + rng.uniform(-LOOK_SPREAD, LOOK_SPREAD, n))[fine]):
                 self.put("spectator", a, h)
             left -= int(fine.sum())
             lo, hi = at[fine].min() - 1.2, at[fine].max() + 1.2

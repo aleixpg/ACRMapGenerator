@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   when it was seen before. The tiles are in the app data folder's `tiles/`, fetched again after 90 days; 2 GB at
   most, the oldest go first.
 
+### Fixed
+
+- **Rally day: spectators look more squarely at the road** ([#232](https://github.com/icq4ever/ACRMapGenerator/issues/232)):
+  each was turned up to 30° off it at random, on top of the turns in the game's own poses, so some looked along the
+  road. Now 10° at most.
+
 ## [0.8.0] - 2026-12-14
 
 0.7.3 was never released: what it named is here.

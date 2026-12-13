@@ -149,6 +149,10 @@ def test_spectators_stand_high_or_far_behind_a_tape():
     edge, up = t.locate(people)[2], t.height(people) - 100
     need = np.where(up >= 2, 3.0, np.where(up >= 1, 10.0, 25.0))
     assert (edge >= need - 0.01).all()
+    # facing the road: south (180) from its north side, north (0) from its south side
+    look = np.array([o["heading"] for o in of(objs, "spectator")])
+    off = (look - np.where(people[:, 1] > 0, 180.0, 0.0) + 180) % 360 - 180
+    assert np.abs(off).max() <= 10
     tapes = np.vstack([o["line"] for o in of(objs, "tape")])
     d = np.hypot(*(people[:, None] - tapes).transpose(2, 0, 1)).min(1)
     assert d.max() < 8
