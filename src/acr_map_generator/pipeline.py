@@ -104,10 +104,21 @@ def _reach(st: Stage):
     return build_reach(st)
 
 
+def _terrain(st: Stage) -> Path:
+    from .process.shafts import fill_shafts
+
+    out = _fetch("terrain")(st)
+    fill_shafts(st, tiles_too=False)  # the corridor's are fetched later
+    return out
+
+
 def _corridor(st: Stage):
     from .process.corridor import fetch_corridor
+    from .process.shafts import fill_shafts
 
-    return fetch_corridor(st)
+    out = fetch_corridor(st)
+    fill_shafts(st)
+    return out
 
 
 def _corridor_params(st: Stage) -> dict:
@@ -349,9 +360,8 @@ CENTRELINE_CODE = _code(
 )
 
 STEPS: list[Step] = [
-    Step(
-        "terrain", (), _area_params("terrain"), _fetch("terrain"), _layer("terrain"), doc="base DTM for the stage area"
-    ),
+    # no code= for the shafts filled in it: that would download it again, and the corridor step fills them too
+    Step("terrain", (), _area_params("terrain"), _terrain, _layer("terrain"), doc="base DTM for the stage area"),
     Step("roads", (), _area_params("roads"), _fetch("roads"), _layer("roads"), doc="OSM roads for the stage area"),
     Step(
         "route",
@@ -405,6 +415,7 @@ STEPS: list[Step] = [
         _corridor,
         _layer("terrain_fine"),
         source=("terrain_fine", "terrain"),
+        code=("process/shafts.py", "core/tiles.py", "core/raster.py"),
         doc="0.5 m DTM around the route and its side roads",
     ),
     Step(

@@ -30,6 +30,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Aerial tiles of a country's own imagery no longer stay grey** (IGN in France, PNOA in Spain, and the others
   cut to their border): a tile the server failed once (busy a moment) was never asked for again, so blocks of the map
   stayed grey until it moved. They are now asked for again 1, 2 and 3 s later, as the other tiles were.
+- **The false holes in the terrain data are filled.** Catalonia's LiDAR terrain (ICGC) has points far under the ground:
+  single cells over 700 m down and, on Perafort SS8, a shaft 10 m wide and 130 m deep 24 m from the road, where the
+  aerial photo shows whole ground. They were built as they were, in what is seen and in what the car hits. A hole closed
+  all round and far deeper than it is wide is now filled from the ground round it; cliffs, gorges, hollows and ditches
+  are left as they are. The next build of a stage already fetched does it with no download (SS8: 7 s, once) and
+  makes the steps that use the terrain again; a stage with such holes has to be installed again.
 
 ## [0.7.2] - 2026-12-13
 
