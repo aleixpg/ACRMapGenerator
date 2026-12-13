@@ -26,6 +26,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `T_RockCliffOmfpv0_B` and `T_RockSurfaceSbcjgap0_B`, the shared `T_LichenedRockVclkdculw_B`, every 4 m):
   `ground_look_<code>` in `config/visuals.toml`. A stage without those codes builds as before.
 
+- IR stages (fork extension): colliders in the shape of the game's own meshes, a shape of `kind` `mesh` with `acr_mesh`
+  {`mesh`, `lod`} (`ObjectMeshColliders.cs`), and game meshes drawn with a ground look, `acr_render.look`
+  (`Visuals.ObjectLooks.cs`): ACRMapGenerator's big rocks, which the car hits as they look and which have the rock of
+  their slope. A stage without either builds byte for byte as before.
+
 - IR stages (fork extension): the ground in the game's own tiling textures instead of the aerial imagery, when the
   spec has `NativeGround` (`gen-ir-spec.ps1 -NativeGround`; `stage-build --visuals-native-ground`,
   `config/native-ground.toml`, `NativeGround.cs`, `Visuals.NativeGround.cs`): terrain triangles classed by surface code
@@ -150,6 +155,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The native ground's relief on much broken rock (fork extension): `stage-check` failed a stage with ACRMapGenerator's
+  rocky slopes (Perafort SS8: 383 triangles of 2.83 M with a corner's tangent the wrong way, 282 allowed), so it could
+  not be built. Where a section has more of those creases than the check allows, each such corner is now a vertex of
+  its own with its triangle's tangent (`NativeGround.CreasedTangents`). Other stages build byte for byte as before.
 - Installing IR stages (fork extension): a stage mod whose container retoc cannot list is now named in a warning.
   Before, it was taken for one without menu tables, so its stages could vanish from the menu without a word. When
   another mod's DT_Levels cannot be read, the warning now says the stacking check was skipped, and the folder it
