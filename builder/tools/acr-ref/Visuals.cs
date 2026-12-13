@@ -358,6 +358,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
                 };
             r["objects"] = objRep;
         }
+        AddKerbs(ir, pl, cfg, opt, sections, mats, sectionNames, MatPath, r);   // fork extension: roundabouts' kerbs (Visuals.Kerbs.cs)
         if (vistaBuilt is (var vista, var vr))   // fork extension: made above, before the objects
         {
             int vistaMat;

@@ -524,6 +524,30 @@ section as one hidden triangle. Render only, as the posts were. `stage-check` ch
 gates instead of `stage.json` (the feet at the report's `foot_z_cm`, within the sink limit), without the road corridor test (they span the road by design). Without `gate_game_mesh`,
 for DR2 stages, or for an IR without objects, the posts and banner are drawn as before.
 
+### kerbs (fork extension)
+
+`stage.json` `kerbs` (optional; ACRMapGenerator's roundabouts): `{"lines": [{"points": [[x, y, z], ...], "closed":
+true}], "height_m": 0.13}`, each line along a kerb's face to the road, IR frame, at the road's height just outside
+it, the island inside (its turning side). With textured visuals, `Visuals.Kerbs.cs` sweeps the game's island kerb
+along each line: its cross-section (measured on `SM_AlsaceS4SaverneTrack0406islands`: the face to the road, the top,
+the face to the island, each with its V on the trim sheet) in its material (`MI_AlsaceTrim1Intersection0406`), U
+along the kerb every 2.19 m; one section `road:kerbs`, reported in `visuals.kerbs`
+(the stage check's road corridor passes it like the `road:<style>` sections: the islands at a ring's mouth stand
+inside the gates' measured width, and the car meets their raised ground right under the kerb). Those are constants in that file; a
+`[kerbs]` table in `config/visuals.toml` overrides them (`material`, `profile`: 6 numbers a face, `u_m`;
+`material = ""` for none). Render only: the island's raised ground (in `collision.glb`, surface code `Island`, drawn
+as the ground round it) is what the car meets. Without `kerbs` or for DR2 stages nothing is added. stage.json's own
+keys for these extensions are read through `IrJson.cs` (the file parsed once for them all).
+
+### contour (fork extension)
+
+`stage.json` `contour` (optional; ACRMapGenerator writes it where the stage has roundabouts): `{"points": [[x, y, z],
+...], "closed": true, "note": ...}`, the stage's limit, IR frame. When present, `StageBuild.IrContour.cs` uses it
+instead of the gates' edges pushed `ContourPush` (20 m) out, for the ContourSpline and for the respawn walls laid
+along it (`Respawn.Relay`; walls within 3 m of the gates' road are still sunk), reported in `cell.ir_contour`. ACRMapGenerator's is
+its own limit joined with each ring and its arms, so the far side of a ring and the first metres of its arms are
+not off the stage. Without it the builder's own contour is used, as before.
+
 ### pacenotes for non-DR2 IRs
 
 `stage-build --pacenote-map` reads only `pacenotes.tokens`, one object per call, in driving order:

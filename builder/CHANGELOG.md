@@ -9,6 +9,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- IR stages (fork extension): kerbs round ACRMapGenerator's roundabout islands (`stage.json` `kerbs`), the game's own
+  island kerb (its profile measured on `SM_AlsaceS4SaverneTrack0406islands`, `MI_AlsaceTrim1Intersection0406`) swept
+  along each line (`Visuals.Kerbs.cs`, its profile and material constants there; a `[kerbs]` table in
+  `config/visuals.toml` overrides them). Their section is `road:kerbs`, which the road-corridor check passes like
+  the `road:<style>` sections (an island at a ring's mouth stands inside the gates' width, its raised ground in
+  `collision.glb` right under the kerb). Without `kerbs` nothing changes.
+- IR stages (fork extension): the stage's limit from the IR when it has one (`stage.json` `contour`,
+  `StageBuild.IrContour.cs`): the ContourSpline and the respawn walls follow it instead of the gates' edges 20 m out.
+  ACRMapGenerator writes it round its roundabouts and their arms. Without it nothing changes.
 - IR stages (fork extension): the ground in the game's own tiling textures instead of the aerial imagery, when the
   spec has `NativeGround` (`gen-ir-spec.ps1 -NativeGround`; `stage-build --visuals-native-ground`,
   `config/native-ground.toml`, `NativeGround.cs`, `Visuals.NativeGround.cs`): terrain triangles classed by surface code

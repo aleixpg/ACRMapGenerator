@@ -633,6 +633,7 @@ internal static class StageBuild
         }
         for (int i = 0; i < centre.Count; i++) contour.Add(Push(left[i], centre[i]));
         for (int i = centre.Count - 1; i >= 0; i--) contour.Add(Push(right[i], centre[i]));
+        contour = IrContour.From(ir, pl, r) ?? contour;   // fork extension: the IR's own limit round its roundabouts (StageBuild.IrContour.cs)
 
         var hostCentre = Splines.SplitComponent(cell.GetExportData(cell.FindExport("CenterSpline", "DMSplineComponent"))).Curves;
         var hostLine = new Polyline(hostCentre.Position.Points.Select(p => V3.From(p.Out)).ToList());
