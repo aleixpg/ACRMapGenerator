@@ -439,19 +439,30 @@ def _terrain_tiles(stage: Stage, road: _Road, ground, frame: Frame, st: np.ndarr
     )
 
 
-def _collision(tiles, tree: cKDTree, frame: Frame, rock_at, surfaces: dict, relief=None) -> tuple[np.ndarray, dict]:
+def _cropped(t, tree: cKDTree) -> dict[str, np.ndarray]:
+    """A terrain tile's triangles within CORRIDOR m of the exported line, by material."""
+    sel = {}
+    for mat, tri in t.materials.items():
+        if len(tri) == 0:
+            continue
+        cen = t.positions[tri].mean(axis=1)
+        dist, _ = tree.query(cen[:, :2], distance_upper_bound=CORRIDOR + GATE_STEP)
+        sel[mat] = tri[dist <= CORRIDOR]
+    return sel
+
+
+def _collision(
+    tiles, tree: cKDTree, frame: Frame, rock_at, surfaces: dict, relief=None, most: int | None = None
+) -> tuple[np.ndarray, dict]:
     """The terrain mesh cropped to triangles within CORRIDOR m of the exported line, one primitive per surface code
-    (IR frame); terrain on bare rock as rock, fine enough for its relief (a ReliefGround, or None: none)."""
+    (IR frame); terrain on bare rock as rock, fine enough for its relief (a ReliefGround, or None: none). most: with
+    more triangles than this the mesh is made again (fit_terrain), so its rock is not looked for."""
     verts, prims, offset = [], {}, 0
     rock_n, rock_m2 = 0, 0.0
-    for t in tiles:
-        sel, positions = {}, t.positions
-        for mat, tri in t.materials.items():
-            if len(tri) == 0:
-                continue
-            cen = positions[tri].mean(axis=1)
-            dist, _ = tree.query(cen[:, :2], distance_upper_bound=CORRIDOR + GATE_STEP)
-            sel[mat] = tri[dist <= CORRIDOR]
+    cropped = [(t.positions, _cropped(t, tree)) for t in tiles]
+    if most is not None and sum(len(tri) for _, sel in cropped for tri in sel.values()) > most:
+        rock_at = None  # (the rock only adds to them)
+    for positions, sel in cropped:
         if rock_at is not None:
             sel, positions = _rock_split(sel, positions, frame.to_proj, rock_at, relief)
         keep_v = np.zeros(len(positions), dtype=bool)
@@ -566,12 +577,16 @@ def _objects(stage: Stage, out: Path, road: _Road, sec: _Section, dtm, ground, r
                     f"  facades: {sc_obj['scenery']['facades']} building pieces, atlas render/facades.dds ({kb:.0f} KB)"
                 )
     if getattr(rock_at, "decides", False):  # [rock_slopes]
+        from . import big_rocks
         from .foot_rocks import build_objects as foot_rocks
         from .scenery import by_reference, merge
 
         stones = ((objects or {}).get("scenery") or {}).get("stones", 0)
         fr_obj, fr_proto = foot_rocks(rock_at, ground, (sec.s0, sec.s1), rs_plan, origin, by_reference(), stones)
         objects, glb = merge(objects, fr_obj), {**(glb or {}), **fr_proto} or None
+        big_rocks.boulders_as_meshes(objects)
+        br_obj, br_proto = big_rocks.build_objects(rock_at, ground, (sec.s0, sec.s1), rs_plan, origin)
+        objects, glb = merge(objects, br_obj), {**(glb or {}), **br_proto} or None
     if glb is not None:
         from .gltf import write_glb_meshes
 
@@ -640,6 +655,7 @@ def export_stage_ir(
             rock_at,
             surfaces,
             relief,
+            None if zones is ZONES_LONG else TERRAIN_BUDGET,
         )
     )
     if relief is not None:

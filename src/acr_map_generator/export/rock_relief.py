@@ -12,14 +12,12 @@ ReliefGround: the ground for what stands on it (the plants, the loose rocks): th
 
 from __future__ import annotations
 
-import os
-from concurrent.futures import ThreadPoolExecutor
 from itertools import count
 
 import numpy as np
 
 from ..core.raster import Ground
-from ..process.rock_slopes import ROAD_CLEAR, Cells
+from ..process.rock_slopes import ROAD_CLEAR, Cells, on_cores
 from .rock_edge import sides, split
 
 # how deep it goes across the face, in or out: (m at the most, share of the face's height at the most), and how wide its
@@ -38,7 +36,7 @@ SIDE_PLAN = 0.3  # m in plan: none is split shorter, however steep
 ROUNDS = 4  # of splitting, each halving the sides too long
 LESS, LESS_TIMES = 0.8, 24  # a triangle's corners moved so much less, so often, until it does not hang over; then not
 UPRIGHT = 0.06  # the least of a triangle's area seen from above: 3 degrees off a wall
-SQUARE = 1.0  # m: the squares the moved triangles are kept by, to find the one over a point
+SQUARE = 0.35  # m: the squares the moved triangles are kept by, to find the one over a point
 CHUNK = 10_000  # points worked out at a time, on each core
 SALT = 5000  # of its random numbers
 
@@ -100,13 +98,9 @@ class ReliefGround:
         solid = {k: (says[k] == 2).astype(np.float32) for k in faces}
         tall = {k: self._heights(f) * solid[k] for k, f in faces.items()}
 
-        def depth(key) -> np.ndarray | None:
-            return self._depth(key, solid, tall, most)
-
-        with ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
-            made = dict(zip(faces, pool.map(depth, faces), strict=True))
+        made = zip(faces, on_cores(lambda key: self._depth(key, solid, tall, most), faces), strict=True)
         # how deep it goes at points (E, N), m across the face
-        self.depth = Cells({k: d for k, d in made.items() if d is not None}, rock.slopes.tile_m, rock.slopes.res)
+        self.depth = Cells({k: d for k, d in made if d is not None}, rock.slopes.tile_m, rock.slopes.res)
 
     @property
     def bounds(self) -> tuple[float, float, float, float]:
@@ -196,8 +190,7 @@ class ReliefGround:
         def part(q: np.ndarray) -> np.ndarray:
             return sum(share * lumps(q, size * wide, sharp, seed + i) for i, (size, share, sharp) in enumerate(LUMPS))
 
-        with ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:  # (numpy lets go of the interpreter)
-            parts = list(pool.map(part, np.array_split(p, len(p) // CHUNK + 1)))
+        parts = on_cores(part, np.array_split(p, len(p) // CHUNK + 1))
         return depth * np.clip(np.concatenate(parts), -1.0, 1.0)
 
 
@@ -262,15 +255,21 @@ def shape(pos: np.ndarray, tri: np.ndarray, rest: np.ndarray, ground: ReliefGrou
     corners, plan = which[t], _plan(pos[t])
     turn, least = np.sign(plan), abs(plan) / 2  # (one that is as steep already may stay so)
     out = pos.copy()
+    out[k] = pos[k] + move[same] * much[same][:, None]
+    look = np.arange(len(t))  # the triangles to look at: all, then those whose corners have just been moved
     for go in count():  # (it ends: past LESS_TIMES each round leaves some corner where it was)
-        out[k] = pos[k] + (move * much[:, None])[same]
-        q = out[t]
+        q = out[t[look]]
         area = np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1)
-        over = np.unique(corners[turn * _plan(q) < np.minimum(UPRIGHT * area, least)])
+        over = np.unique(corners[look][turn[look] * _plan(q) < np.minimum(UPRIGHT * area, least[look])])
         over = over[over >= 0]
         over = over[much[over] > 0]
         if not len(over):
             break
         much[over] = much[over] * LESS if go < LESS_TIMES else 0.0
+        moved = np.zeros(len(much) + 1, bool)  # (the last one: the corners that never move, -1)
+        moved[over] = True
+        here = np.flatnonzero(moved[same])
+        out[k[here]] = pos[k[here]] + move[same[here]] * much[same[here]][:, None]
+        look = np.flatnonzero(moved[corners].any(axis=1))
     ground.stand_on(np.column_stack([*to_proj(out[:, 0], out[:, 1]), out[:, 2]]), t)
     return out

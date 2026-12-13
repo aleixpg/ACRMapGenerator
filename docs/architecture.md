@@ -79,6 +79,8 @@ src/acr_map_generator/
     ir_objects.py    what the IR's objects are made of, roadside and scenery alike: quaternions, templates and their
                      colliders, the game's meshes (acr_render), boxes for the previews
     foot_rocks.py    the loose rocks at the foot of the rocky slopes, as objects
+    big_rocks.py     the big rocks on the rocky slopes and under them: the game's own, sunk into the slope; and the
+                     colliders in the shape of the mesh, theirs and the boulders'
     rock_edge.py     the terrain mesh cut along the edge of the rocky slopes
     rock_relief.py   the rocky slopes' relief near the road: the mesh finer there, its points in and out of the slope, and
                      the same ground for what stands on it (ReliefGround)

@@ -34,6 +34,7 @@ from scipy import ndimage as ndi
 from ..core import manifest
 from ..core.rock_slopes import LOOKS, RockSlopesConfig
 from ..core.tiles import with_neighbours
+from .shafts import _read
 
 PAD = 32.0  # m read round a tile, so that a face across its edge has its whole height on both
 SMOOTH = 0.5  # m (sigma): the terrain's noise taken out before its slope is measured
@@ -53,6 +54,12 @@ EDGE_BLUR = 0.5  # m (sigma): the cells' steps taken out of the rock's edge (Roc
 RULED = 1.0  # m round the steep ground that is ruled on too (RockGround): its ragged edge
 LOOK_PATCH = 35.0  # m: the textures of one look mixed in patches about this wide
 LOOK_SEED = 1_000_003  # added to the seed: a noise of their own
+
+
+def on_cores(f, items) -> list:
+    """f of each item, on all cores (numpy and scipy let go of the interpreter)."""
+    with ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
+        return list(pool.map(f, items))
 
 
 # --- the noise ---
@@ -245,15 +252,14 @@ class Slopes:
         self._found: tuple[float, dict[tuple[int, int], Faces]] | None = None
 
     def faces(self, min_slope_deg: float) -> dict[tuple[int, int], Faces]:
-        """Each tile's steep ground, the tiles on all cores (numpy and scipy let go of the interpreter); kept until
-        another slope is asked for."""
+        """Each tile's steep ground; kept until another slope is asked for."""
         if self._found is None or self._found[0] != min_slope_deg:
             if self.tiles:  # read here, once, not by each thread
                 _ = self.edge, self._side_roads, self._trees, self._buildings, self._rock_cover
-            with ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
-                grids = dict(zip(self.tiles, pool.map(self._read, self.tiles.values()), strict=True))
-                found = pool.map(lambda tile: self._find(tile, grids, min_slope_deg), self.tiles)
-                self._found = (min_slope_deg, dict(zip(self.tiles, found, strict=True)))
+            there = [k for k, f in self.tiles.items() if f.exists()]
+            grids = dict(zip(there, on_cores(lambda k: _read(self.tiles[k]), there), strict=True))
+            found = on_cores(lambda tile: self._find(tile, grids, min_slope_deg), self.tiles)
+            self._found = (min_slope_deg, dict(zip(self.tiles, found, strict=True)))
         return self._found[1]
 
     # --- what the stage has ---
@@ -314,18 +320,6 @@ class Slopes:
         return {k: f for k, (_, f) in files.items()}, codes
 
     # --- one tile ---
-
-    def _read(self, f: Path) -> np.ndarray | None:
-        """A corridor tile's heights (NaN where there is none); None when it is not there."""
-        import rasterio
-
-        if not f.exists():
-            return None
-        with rasterio.open(f) as r:
-            z = r.read(1).astype(np.float32)
-            if r.nodata is not None:
-                z[z == np.float32(r.nodata)] = np.nan
-            return z
 
     def _find(self, tile: tuple[int, int], grids: dict, min_slope_deg: float) -> Faces:
         res, pad = self.res, round(PAD / self.res)
@@ -392,6 +386,14 @@ class Slopes:
             )
         return free
 
+    def trunk(self, x: np.ndarray, y: np.ndarray, radius: np.ndarray) -> np.ndarray:
+        """Whether a tree of the scenery stands within radius (m) of each point."""
+        from scipy.spatial import cKDTree
+
+        if not len(self._trees):
+            return np.zeros(len(x), bool)
+        return cKDTree(self._trees[:, :2]).query(np.column_stack([x, y]))[0] <= radius
+
     def _weight(self, tile, shape, origin, row, col) -> np.ndarray:
         """How much the place speaks for rock (1: nothing known against or for it)."""
         res, t = self.res, self._trees
@@ -428,18 +430,26 @@ class Cells:
         self._at = np.full(np.ptp(key, axis=0) + 3 if len(key) else (2, 2), -1)
         self._at[tuple((key - self._first).T)] = np.arange(len(key))
 
-    def __call__(self, e: np.ndarray, n: np.ndarray) -> np.ndarray:
-        """At points (flat arrays)."""
+    def find(self, e: np.ndarray, n: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """The points (flat arrays) on these tiles: which they are, each one's grid, and how many cells it is down and
+        along the tile."""
         ix, iy = np.floor(e / self.tile_m).astype(np.int64), np.floor(n / self.tile_m).astype(np.int64)
         i, j = ix - self._first[0], iy - self._first[1]
         off = (i < 0) | (j < 0) | (i >= self._at.shape[0]) | (j >= self._at.shape[1])
         tile = self._at[np.where(off, -1, i), np.where(off, -1, j)]  # the last row and column have none
         k = np.flatnonzero(tile >= 0)
+        down, along = (iy[k] + 1) * self.tile_m - n[k], e[k] - ix[k] * self.tile_m
+        return k, tile[k], down / self.res, along / self.res
+
+    def nearest(self, k: np.ndarray, tile: np.ndarray, down: np.ndarray, along: np.ndarray) -> np.ndarray:
+        """The number of the very cell each point (find's) is in."""
+        return self._z[tile, down.astype(np.int64) + 1, along.astype(np.int64) + 1]
+
+    def __call__(self, e: np.ndarray, n: np.ndarray) -> np.ndarray:
+        """At points (flat arrays)."""
+        k, tile, row, col = self.find(e, n)
         out = np.zeros(len(e))
-        tile = tile[k]
-        # the first cell's middle is at 1: there is one before it
-        col = (e[k] - ix[k] * self.tile_m) / self.res + 0.5
-        row = ((iy[k] + 1) * self.tile_m - n[k]) / self.res + 0.5
+        row, col = row + 0.5, col + 0.5  # the first cell's middle is at 1: there is one before it
         c, r = col.astype(np.int64), row.astype(np.int64)
         fc, fr, z = col - c, row - r, self._z
         out[k] = (z[tile, r, c] * (1 - fc) + z[tile, r, c + 1] * fc) * (1 - fr)
@@ -471,8 +481,13 @@ class RockGround:
 
     @cached_property
     def says(self) -> dict[tuple[int, int], np.ndarray | None]:
-        with ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
-            return dict(zip(self.faces, pool.map(self._tile, self.faces.values()), strict=True))
+        return dict(zip(self.faces, on_cores(self._tile, self.faces.values()), strict=True))
+
+    @cached_property
+    def _ruled(self) -> Cells:
+        """says, for points anywhere."""
+        grids = {k: np.zeros(self.faces[k].shape, np.uint8) if v is None else v for k, v in self.says.items()}
+        return Cells({k: np.pad(v, 1, "edge") for k, v in grids.items()}, self.slopes.tile_m, self.slopes.res)
 
     def _tile(self, faces: Faces) -> np.ndarray | None:
         """A tile's cells: 0 not ruled on, 1 not rock, 2 rock; None without steep ground."""
@@ -493,9 +508,8 @@ class RockGround:
     def _share(self) -> Cells:
         """How much of the ground round each cell is rock: over half of it, inside the rock's edge."""
         rock = {k: (v == 2).astype(np.float32) for k, v in self.says.items() if v is not None}
-        with ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
-            grids = dict(zip(rock, pool.map(lambda k: self.blurred(rock, k, EDGE_BLUR), rock), strict=True))
-        return Cells(grids, self.slopes.tile_m, self.slopes.res)
+        grids = on_cores(lambda k: self.blurred(rock, k, EDGE_BLUR), rock)
+        return Cells(dict(zip(rock, grids, strict=True)), self.slopes.tile_m, self.slopes.res)
 
     @cached_property
     def _terrain(self):
@@ -514,18 +528,10 @@ class RockGround:
         out = np.zeros(e.shape, bool) if self.found is None else np.array(self.found(e, n), bool)
         beyond = np.ones(e.shape, bool)
         if self.faces and e.size:
-            tile_m, res = self.slopes.tile_m, self.slopes.res
-            ix, iy = np.floor(e / tile_m).astype(int), np.floor(n / tile_m).astype(int)
-            for key in set(zip(ix.tolist(), iy.tolist())) & self.says.keys():
-                at = np.flatnonzero((ix == key[0]) & (iy == key[1]))
-                beyond[at] = False
-                says = self.says[key]
-                if says is None:
-                    continue
-                r = np.clip((((key[1] + 1) * tile_m - n[at]) / res).astype(int), 0, says.shape[0] - 1)
-                c = np.clip(((e[at] - key[0] * tile_m) / res).astype(int), 0, says.shape[1] - 1)
-                ruled = at[says[r, c] > 0]
-                out[ruled] = self._share(e[ruled], n[ruled]) > 0.5
+            at = self._ruled.find(e, n)
+            beyond[at[0]] = False
+            ruled = at[0][self._ruled.nearest(*at) > 0]
+            out[ruled] = self._share(e[ruled], n[ruled]) > 0.5
         if beyond.any():
             out[beyond] |= self._steep_beyond(e[beyond], n[beyond])
         return out.reshape(shape)

@@ -592,6 +592,7 @@ seed = 1                   # which of them: another number, others
 look = "warm"              # the rock's textures: warm (grey-tan, three mixed in patches), lichen (darker, grey-brown)
 relief = "normal"          # how broken up the rock near the road is: none, low, normal, high
 foot_rocks = "normal"      # loose rocks at the foot of the rock: none, few, normal, many
+big_rocks = "normal"       # big rocks standing out of it and under it: none, few, normal, many
 ```
 
 The values above are the defaults; only the others are written. A slope's height is that of the steep ground above and
@@ -620,7 +621,13 @@ the point cloud stays; beyond the corridor's 0.5 m terrain (60 m from the road) 
 - **The plants** (`[scenery]` ground cover): 4 % of the grass, low plants and bushes are left on it. The trees stay.
 - **Loose rocks** at its foot (`export/foot_rocks.py`): 0.3-2 m, mostly small, more under the higher faces, within 60 m
   of the road, on ground under 38°. Clear of the road's edge by 2 m, of the side roads and the buildings. From 0.9 m on
-  (800 at most) they have a collider and lie 3 m or more from the edge; the others are driven through.
+  (800 at most) they have a collider in their own shape and lie 3 m or more from the edge; the others are driven through.
+- **Big rocks** (`big_rocks`, `export/big_rocks.py`): boulders of the game's Sisteron stage, 3 to 10 m across, up to 50 m
+  from the road's edge. Most stand out of the rock, in groups, the bigger on the higher faces; some have come down to its
+  foot (on ground under 35°). Each is laid along the slope and sunk until its rim, which is open underneath, is in the
+  ground all round; where the ground is too uneven for that there is none. They have the rock texture of the slope round
+  them and a collider in their own shape (`PM_WallRock`). Clear by their whole size of the road, its verge and
+  ditches (2.5 m beyond the edge), the side roads, the buildings and the walls, and of the trees' trunks.
 
 ### `[terrain]`, `[[links]]`, `[export]`, `[install]`
 

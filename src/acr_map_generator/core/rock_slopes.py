@@ -43,6 +43,7 @@ class RockSlopesConfig(BaseModel):
     look: Literal["warm", "lichen"] = "warm"  # LOOKS
     relief: Literal["none", "low", "normal", "high"] = "normal"  # how broken up the rock near the road is
     foot_rocks: Literal["none", "few", "normal", "many"] = "normal"  # loose rocks at the foot of the rock
+    big_rocks: Literal["none", "few", "normal", "many"] = "normal"  # big rocks standing out of it and under it
 
     @model_validator(mode="after")
     def _heights(self) -> RockSlopesConfig:
@@ -56,6 +57,7 @@ class RockSlopesConfig(BaseModel):
 DEFAULTS = RockSlopesConfig().model_dump()
 WHERE = {"min_slope_deg", "min_height_m", "half_height_m", "seed"}  # the keys that say which slopes are rock
 FOOT_ROCKS: tuple[str, ...] = RockSlopesConfig.model_fields["foot_rocks"].annotation.__args__
+BIG_ROCKS: tuple[str, ...] = RockSlopesConfig.model_fields["big_rocks"].annotation.__args__
 RELIEF: tuple[str, ...] = RockSlopesConfig.model_fields["relief"].annotation.__args__
 
 
@@ -118,6 +120,7 @@ def settings(stage_id: str) -> dict:
             "look": dict(LOOK_TEXTS),
             "relief": {k: k.capitalize() for k in RELIEF},
             "foot_rocks": {k: k.capitalize() for k in FOOT_ROCKS},
+            "big_rocks": {k: k.capitalize() for k in BIG_ROCKS},
         },
         "file": has,
     }

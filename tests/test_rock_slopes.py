@@ -269,6 +269,7 @@ def test_the_words_and_switches_of_the_table(stage_file):
     assert table == {"enabled": True, "look": "lichen"}
     got = settings.settings("ss1")
     assert set(got["choices"]["look"]) == set(settings.LOOKS) and "normal" in got["choices"]["foot_rocks"]
+    assert got["choices"]["big_rocks"].keys() == got["choices"]["foot_rocks"].keys()
     assert set(got["ranges"]) == settings.WHERE
 
 
@@ -516,3 +517,83 @@ def test_the_native_grounds_steep_rock_gives_way():
     assert "slope_rock_deg=60" in ng.builder_value(on).split(";")
     assert "slope_rock_deg=90" in ng.builder_value(on, rock_ruled=True).split(";")
     assert ng.builder_value(None, rock_ruled=True) is None
+
+
+def _big(rocky, **cfg):
+    from acr_map_generator.export import big_rocks
+
+    ground, dtm = rocky(**{"big_rocks": "many", "half_height_m": 1.6, **cfg})
+    return big_rocks, ground, dtm, big_rocks.place(ground, dtm, (0, 1000))
+
+
+def test_the_big_rocks_stand_out_with_their_rims_in_the_ground(rocky):
+    big_rocks, ground, dtm, got = _big(rocky)
+    rocks = [big_rocks.ROCKS[n] for n in big_rocks.ROCKS]
+    assert len(got["x"]) > 5
+    turn = np.arange(0, 2 * np.pi, 0.1)
+    for x, y, z, out, which, scale in zip(*(got[k] for k in ("x", "y", "z", "out", "which", "scale")), strict=True):
+        r = rocks[which]
+        u = np.cross(out, [1.0, 0, 0])
+        u /= np.linalg.norm(u)
+        v = np.cross(out, u)
+        for far in (*r.reach, sum(r.reach) / 2):  # the highest of the rim, all the way round
+            p = [x, y, z] + scale * (r.rim * out + far * (np.cos(turn)[:, None] * u + np.sin(turn)[:, None] * v))
+            assert (p[:, 2] < dtm.sample(p[:, 0], p[:, 1])).all()
+        top = np.array([x, y, z]) + scale * r.top * out
+        assert (top[2] - dtm.sample(top[0], top[1])) * out[2] > 0.5
+        edge = y - ROAD_N - 3
+        assert edge - scale * r.radius > rock_slopes.ROAD_CLEAR
+    feet = got["out"][:, 2] > 0.9  # blocks come down to the level ground; the others stand out of the slope
+    assert (~feet).any() and ground(got["x"][~feet], got["y"][~feet]).mean() > 0.8
+
+
+def test_the_big_rocks_by_the_seed_the_amount_and_what_is_there(rocky, monkeypatch):
+    big_rocks, ground, dtm, got = _big(rocky)
+    again = big_rocks.place(ground, dtm, (0, 1000))
+    assert all(np.array_equal(got[k], again[k]) for k in got)
+    assert len(_big(rocky, big_rocks="few")[3]["x"]) < len(got["x"]) and not len(_big(rocky, big_rocks="none")[3]["x"])
+    assert not np.array_equal(_big(rocky, seed=2)[3]["x"], got["x"])
+    part = big_rocks.place(ground, dtm, (60, 120))["x"]
+    assert not len(part) or (part.min() > 57 and part.max() < 123)
+    monkeypatch.setattr(big_rocks, "CAP", 2)
+    nearest = big_rocks.place(ground, dtm, (0, 1000))["y"]
+    assert len(nearest) == 2 and nearest.max() <= np.sort(got["y"])[4]
+    # a wood as thick as the rocks are wide leaves no room
+    x, y = (a.ravel() for a in np.meshgrid(np.arange(0, 192, 1.0), np.arange(0, 64, 1.0)))
+    ground.slopes._trees = np.column_stack([x, y, np.ones(len(x))])
+    assert not len(big_rocks.place(ground, dtm, (0, 1000))["x"])
+
+
+def test_the_big_rocks_as_objects_hit_by_their_shape(rocky):
+    from acr_map_generator.export import foot_rocks
+
+    big_rocks, ground, dtm, got = _big(rocky)
+    obj, meshes = big_rocks.build_objects(ground, dtm, (0, 1000), None, (100, 0))
+    assert obj["instances_total"] == len(got["x"]) == len({i["id"] for i in obj["instances"]})
+    assert {i["template"] for i in obj["instances"]} == set(obj["templates"]) == set(meshes)
+    looks = {m.removeprefix("ground_") for m in settings.LOOKS["warm"]}
+
+    def turned(q, v):
+        u = np.array(q[:3])
+        return v + 2 * np.cross(u, np.cross(u, v) + q[3] * v)
+
+    for tpl in obj["templates"].values():
+        game, (shape,) = tpl["acr_render"], tpl["bodies"][0]["shapes"]
+        assert game["look"] in looks and game["material"] is None
+        assert shape["kind"] == "mesh" and shape["acr_mesh"] == {"mesh": game["mesh"], "lod": game["lod"]}
+        assert shape["transform"] == game["transform"] and shape["acr_wall"] == "PM_WallRock"
+        (rock,) = (r for r in big_rocks.ROCKS.values() if r.mesh == game["mesh"])
+        at, q = np.array(game["transform"]["position"]), game["transform"]["rotation"]
+        assert np.allclose(turned(q, np.array(rock.middle)) + at, 0, atol=1e-3)  # its rim's middle at the origin
+        assert np.allclose(turned(q, np.array(rock.out) / np.linalg.norm(rock.out)), [0, 1, 0], atol=1e-3)
+    for inst, out in zip(obj["instances"], got["out"], strict=True):  # y straight out of the ground
+        up = turned(inst["transform"]["rotation"], np.array([0.0, 1.0, 0.0]))
+        assert np.allclose(up, [out[0], out[2], -out[1]], atol=1e-4)
+    assert big_rocks.build_objects(rocky(big_rocks="none")[0], dtm, (0, 1000), None, (100, 0)) == (None, {})
+    # the solid boulders at the foot too, not those that are driven through
+    ground, dtm = rocky(foot_rocks="many", half_height_m=1.6)
+    loose = foot_rocks.build_objects(ground, dtm, (0, 1000), None, (100, 0), True)[0]
+    big_rocks.boulders_as_meshes(loose)
+    kinds = [[s["kind"] for s in t["bodies"][0]["shapes"]] for t in loose["templates"].values()]
+    assert [] in kinds and ["mesh"] in kinds and ["box"] not in kinds
+    big_rocks.boulders_as_meshes(None)

@@ -5,9 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -71,6 +69,8 @@ def _draw(slopes, cfg, folder: Path, crs: str) -> dict:
     """The tiles' pictures and the areas."""
     from PIL import Image
 
+    from ..process.rock_slopes import on_cores
+
     tiles = [(t, f) for t, f in slopes.faces(cfg.min_slope_deg).items() if len(f.row)]
     if not tiles:
         return {"tiles": [], "steep_m2": 0, "rock_m2": 0}
@@ -108,8 +108,7 @@ def _draw(slopes, cfg, folder: Path, crs: str) -> dict:
         near = faces.edge_m <= NEAR_M
         return name, (west, south, east, north), near.sum(), rock[faces.row, faces.col][near].sum()
 
-    with ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
-        made = list(pool.map(one, range(len(tiles))))
+    made = on_cores(one, range(len(tiles)))
     west, south, east, north = np.array([m[1] for m in made]).T
     to_lonlat = Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True)
     (lon0, lat0), (lon1, lat1) = to_lonlat.transform(west, south), to_lonlat.transform(east, north)

@@ -1,5 +1,7 @@
 """The terrain mesh cut along the rock's edge (export/rock_edge.py)."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -110,3 +112,24 @@ def test_only_the_rocky_slopes_cut_the_mesh():
     assert len(p) > len(pos) and len(out["ground_rock"]) and out["verge"] is mats["verge"]
     out, p = _rock_split(mats, pos, same, disc)  # the rock the scenery step found: whole triangles, as ever
     assert p is pos and len(out["terrain"]) + len(out["ground_rock"]) == len(tri) - 10
+
+
+def test_no_rock_is_looked_for_in_a_mesh_that_will_be_made_again():
+    from scipy.spatial import cKDTree
+
+    from acr_map_generator.export.stage_ir import DEFAULT_SURFACES, _collision
+
+    pos = np.array([[0.0, 0, 0], [4, 0, 0], [0, 4, 0], [4, 4, 0]])
+    tile = SimpleNamespace(positions=pos, materials={"terrain": np.array([[0, 1, 2], [1, 3, 2]])})
+    frame = SimpleNamespace(to_proj=lambda x, y: (x, y))
+    asked = []
+
+    def rock(e, n):
+        asked.append(len(e))
+        return np.ones(len(e), bool)
+
+    def made(most):
+        return _collision([tile], cKDTree([[0.0, 0.0]]), frame, rock, DEFAULT_SURFACES, None, most)[1]
+
+    assert sum(map(len, made(1).values())) == 2 and not asked  # over it: fit_terrain makes it again
+    assert set(made(2)) == set(made(None)) == {"GroundRock"} and len(asked) == 2

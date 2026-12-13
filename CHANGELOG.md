@@ -30,8 +30,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   loose rocks lie at their foot (none, few, normal or many), clear of the road and the ditches, the big ones solid.
   The terrain mesh is cut along the rock's edge, which follows the slope instead of ending in spikes at the triangles.
   Near the road the rock has relief (none, low, normal or high): it stands in and out of the slope in lumps, solid as it
-  looks, with no ledges, none within 2 m of the road. Perafort SS8: 638 loose rocks, 103 of them solid, 14 % more
-  triangles in its terrain; its Stage IR takes 121 s to build instead of 102.
+  looks, with no ledges, none within 2 m of the road. Big rocks (none, few, normal or many), the game's own from its
+  Sisteron stage and 3 to 10 m across, stand out of the slopes and lie under them, sunk into the ground and in the same
+  rock. The car hits them and the solid boulders by their very shape, not by a box round them. Perafort SS8: 639 loose
+  rocks, 103 of them solid, 108 big ones, 14 % more triangles in its terrain; its Stage IR takes 15 % longer to build.
 
 ### Changed
 

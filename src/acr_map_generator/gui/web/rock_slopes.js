@@ -144,6 +144,7 @@ rockSlopes.draw = function () {
     pick("look", "Rock", "The game's rock textures it is drawn with");
     pick("relief", "Relief", "How broken up the rock is near the road (up to 50 m away): in and out of the slope by up to 0.7 m (low), 1.3 m (normal) or 2 m (high), less on low slopes. The car hits it as it looks; none within 2 m of the road");
     pick("foot_rocks", "Loose rocks", "Stones and boulders at the foot of the rock, clear of the road; the big ones (from 0.9 m) are solid");
+    pick("big_rocks", "Big rocks", "Outcrops 3 to 10 m across standing out of the rock, and blocks at its foot, up to 50 m from the road and clear of it: the game's own, in the rock of the slope. The car hits their very shape");
     rows.push(el("p", { className: "muted small", textContent: "Build (6) and Install (7) the stage again to see it in the game." }));
   }
   box.replaceChildren(...rows);
