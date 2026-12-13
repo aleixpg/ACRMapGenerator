@@ -44,6 +44,7 @@ from . import paths
 from .area import Area
 from .curve import arc_length
 from .files import read_line
+from .rock_slopes import RockSlopesConfig
 from .surfaces import (  # noqa: F401  ROAD_AUTO: re-exported (the app reads it from here)
     CATEGORIES,
     LOOK_SURFACES,
@@ -541,6 +542,7 @@ class StageConfig(_Strict):
     install: InstallConfig = InstallConfig()  # how 7 · Install builds the mod (the road's look)
     # the ground in the game's own textures, not the aerial imagery (off by default; native_terrain_texturing.py)
     native_ground: NativeGroundConfig | None = None
+    rock_slopes: RockSlopesConfig | None = None  # which steep slopes are rock (process/rock_slopes.py; the map only)
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -1490,6 +1492,7 @@ TERRAIN_TABLES = (
     "road_lines",
     "scenery",
     "native_ground",
+    "rock_slopes",
 )  # the stage file's tables the Terrain step edits
 
 

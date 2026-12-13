@@ -35,6 +35,7 @@ src/acr_map_generator/
                    KEEP_MARGIN m reads them instead of the whole file (the same points), and one with the
                    same line and band takes the last read's selection of them (<file>.<n>.sel)
     warp.py        grids from rasters in any CRS (write_grid), canopy as surface minus terrain (difference)
+    rock_slopes.py [rock_slopes]: its keys and the Terrain step's edits of them
     manifest.py    <stage>/build/manifest.json: layers, licences, attribution, step fingerprints
     raster.py      bilinear DTM sampling, LayeredRaster, load_terrain()
     borders.py     the borders of the countries and states providers serve (borders.geojson, from Natural Earth)
@@ -65,6 +66,8 @@ src/acr_map_generator/
     vista.py       25 m DTM ~5 km around the route
     imagery.py     aerial imagery tiles around the route (two tiers, no finer than the source; projected grid, cached JPEG)
     centreline.py  LiDAR road centreline, width, crossfall, bridges
+    rock_slopes.py which steep slopes beside the road are rock (no step: worked out when the map asks; nothing built
+                   reads it yet)
   export/
     terrain_mesh.py  road-adaptive, tiled, crack-free terrain mesh
     banks.py         the ground beside the road averaged along it (BankGround), and where the mesh takes rows along a bank
@@ -85,6 +88,7 @@ src/acr_map_generator/
                    background thread, progress, cancel), view_cache.py (Viewer: an image remade only when its step
                    was built again; map overlays), map_views.py (built_view: LiDAR centre line, width, grade,
                    timing, where the start goes; the IR, point cloud, terrain, surface, canopy, road edges),
+                   rock_slopes.py (the map's view of the rocky slopes),
                    scene3d.py (the 3D view's scene), pacenotes.py (the calls for the map, their edits and versions)
   install/         7 · Install: the ACR mod built by builder/ and installed in the game; folders.py (the game, the
                    builder's work folder, ~mods), stage_spec.py (a stage's ACR id, sky, weather, road look, the spec's

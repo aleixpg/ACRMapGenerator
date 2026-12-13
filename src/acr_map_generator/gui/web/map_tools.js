@@ -104,6 +104,7 @@ const LIDAR = {
   canopy: { title: "Vegetation (canopy height)", api: "canopy_view", opacity: 1 },
   pointcloud: { title: "Point cloud (ground intensity)", api: "pointcloud_view", opacity: 0.9 },
   surface: { title: "Road surface (from the point cloud)", api: "surface_view", opacity: 1 },
+  rock: { title: "Rocky slopes", api: "rock_slopes_view", opacity: 1 },
   ir: { title: "Stage IR (the last build)", api: "ir_view", opacity: 1 },
 };
 const lidarLayers = Object.fromEntries(Object.keys(LIDAR).map((k) => [k, L.layerGroup()]));
@@ -141,8 +142,10 @@ async function fillLidar(kind) {
   }
   if (state.stage !== o || !map.hasLayer(g)) return;
   if (!v.exists) return setStatus(`${shown(o)}: no ${LIDAR[kind].title.toLowerCase()} yet. ${VIEW_BUILT.includes(kind) ? "Build the stage" : "Fetch the stage"} first`);
+  g.clearLayers(); // asked for twice at once (shown on the map, then filled): the pictures once
   if (kind === "ir") return drawIr(v, g);
-  for (const t of v.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: LIDAR[kind].opacity, interactive: false, pane: "lidar" }).addTo(g);
+  if (kind === "rock") rockSlopes.shown(o, v); // its legend and figures
+  for (const t of v.tiles) L.imageOverlay(v.version ? `${t.url}?v=${v.version}` : t.url, [t.south_west, t.north_east], { opacity: LIDAR[kind].opacity, interactive: false, pane: "lidar" }).addTo(g);
 }
 function fillAllLidar() {
   for (const k of Object.keys(LIDAR)) if (map.hasLayer(lidarLayers[k])) fillLidar(k);

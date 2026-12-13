@@ -17,6 +17,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   a double-click rounds the line there, drag moves it, right-click deletes it. Before, the double-click was only in
   the status line and the browser's slow tooltip (#219).
 
+- **Rocky slopes on the map** (2 · Terrain, the view Rock): which of the steep slopes beside the road are rock, found
+  on the LiDAR terrain by how steep and how high they are, the trees over them and the land cover, clear of the road,
+  its ditches, the side roads and the buildings. Rocky slopes in the panel sets from what steepness, from what height
+  and which ones (a seed), and the map follows; kept in the stage file's `[rock_slopes]`. Only on the map so far: the
+  build does not use it yet. Perafort SS8: 4.1 ha of steep ground within 60 m of the road, 1.3 ha of it rock.
+
 ### Changed
 
 - **The app says when it waits for the OSM roads, and the edits go on meanwhile.** Selecting a stage downloads its
@@ -27,6 +33,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **The LiDAR pictures under the route are drawn once**: the first time a view was shown in 2 · Terrain each of its
+  pictures went on the map twice, one over the other.
 - **Aerial tiles of a country's own imagery no longer stay grey** (IGN in France, PNOA in Spain, and the others
   cut to their border): a tile the server failed once (busy a moment) was never asked for again, so blocks of the map
   stayed grey until it moved. They are now asked for again 1, 2 and 3 s later, as the other tiles were.

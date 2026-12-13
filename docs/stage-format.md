@@ -368,8 +368,8 @@ is on); its
 Advanced settings set `ditch_finish`, `ditch_concrete_hard`, `guardrail_bend_radius_m`, `guardrail_bend_drop_m`, `guardrail_sea`,
 `rockface_min_slope_deg` and `edge_strip_m` (Defaults takes them out of the file). A choice made before the stage has
 a stage file is written with it. The Terrain step's changes wait for Save in `<stage>.terrain.~draft.toml` beside the
-stage file (the build does not read it); Save puts its `[roadside]`, `[road_lines]`, `[scenery]` and `[native_ground]`
-into the stage file.
+stage file (the build does not read it); Save puts its `[roadside]`, `[road_lines]`, `[scenery]`,
+`[native_ground]` and `[rock_slopes]` into the stage file.
 There, each kind's Place by terrain places that kind by the rules (keeping clear of the other kinds as placed: a ditch
 leaves a guardrail's shoulder alone, a parapet a guardrail's place) and writes where they go as `runs`, replacing that
 kind's runs and keeping the others'; on the map they are then moved (an end dragged along the road), added (the map's tools: Terrain's Roadside, Props' sets) or
@@ -573,6 +573,27 @@ Install passes it to the builder (`gen-ir-spec.ps1 -NativeGround`, the builder's
 code (the verge), its slope or as grass, with box-projected UVs (no stretching on banks or cuttings). The aerial
 imagery is still fetched and baked (the menu's top-down view, the app's 3D view); the game's ground no longer shows it.
 The lined ditches, rock found by the scenery, the gravel edge strip and the painted lines keep their own textures.
+
+### `[rock_slopes]` (optional)
+
+Which of the steep slopes beside the road are rock (the app's 2 · Terrain, Rocky slopes; `process/rock_slopes.py`).
+**Only the app's map shows it so far** (the view Rock): the build and the install do not read it, so a change needs
+neither again.
+
+```toml
+[rock_slopes]
+min_slope_deg = 50         # ground at least this steep can be rock (35-80)
+min_height_m = 1.5         # no rock on a slope lower than this, from its foot to its top (0.5-10)
+half_height_m = 4          # half of the slopes this high are rock; nearly all the much higher ones (1-40)
+seed = 1                   # which of them: another number, others
+```
+
+The values above are the defaults; only the others are written. A slope's height is that of the steep ground above and
+below each spot along the fall line, ledges up to 1.5 m wide included, on the corridor's 0.5 m terrain. Its chance of
+being rock is 1 − 2^−((height − `min_height_m`) / (`half_height_m` − `min_height_m`)); under tree crowns it grows half
+as fast with the height, where the land cover has rock (Catalonia's map) two and a half times as fast, and a face as
+even as a dam or a wall is hardly ever rock. Left out: the road with 2 m beyond its edge (the verge and its ditches),
+2.5 m either side of the side roads' lines, the buildings with 2 m around them.
 
 ### `[terrain]`, `[[links]]`, `[export]`, `[install]`
 

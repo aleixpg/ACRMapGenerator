@@ -25,8 +25,8 @@ async function refreshFetch(tries = 3) {
 }
 // the selected stage's data steps (Route), live while a fetch runs
 // Route's views: each once the stage has what it is made from (Fetch; the road surface and the Stage IR: Build)
-const VIEW_NEEDS = { terrain: "corridor", canopy: "canopy", pointcloud: "pointcloud", surface: "surface", ir: "stage_ir", "3d": "stage_ir" };
-const VIEW_BUILT = ["surface", "ir", "3d"];
+const VIEW_NEEDS = { terrain: "corridor", canopy: "canopy", pointcloud: "pointcloud", surface: "surface", rock: "centreline", ir: "stage_ir", "3d": "stage_ir" };
+const VIEW_BUILT = ["surface", "rock", "ir", "3d"];
 function updateRouteViews() {
   const o = state.stage;
   const f = o && state.fetch[o.label];

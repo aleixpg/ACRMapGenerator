@@ -182,6 +182,8 @@ terrain.applyShow = function () {
   if (k === "3d") terrain.cancelAdd(true); // adding is on the map
   if (k === "3d" || terrain.on3d) set3d(k === "3d");
   terrain.on3d = k === "3d";
+  terrain.legend();
+  rockSlopes.draw();
   const built = terrain.view && terrain.view.built;
   terrain.addButtons().forEach((b) => b.classList.toggle("disabled", !built || k === "3d"));
 };
@@ -295,6 +297,7 @@ terrain.render = function (fit = false) {
   terrain.renderDitch();
   terrain.renderScenery();
   nativeGround.render(o); // Ground look (native_ground.js)
+  rockSlopes.render(o); // Rocky slopes (rock_slopes.js)
   terrain.draw();
   if (fit) {
     const pts = built ? v.line.lat.map((la, i) => [la, v.line.lon[i]]) : (o.trace || []).map(ll);
@@ -902,7 +905,7 @@ terrain.drawSideRoads = function () {
 // the map's legend in Terrain and Props: the side roads' box and the trees and buildings' box, when there are any
 terrain.legend = function () {
   if (!onTerrainStep(state.stepNo)) return;
-  const rows = [terrain.sideLegend, terrain.sceneryLegend()].filter(Boolean);
+  const rows = [terrain.sideLegend, terrain.sceneryLegend(), ...rockSlopes.legend()].filter(Boolean);
   $("legend").replaceChildren(...rows);
   $("legend").hidden = !rows.length;
 };
