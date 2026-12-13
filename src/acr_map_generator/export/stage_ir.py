@@ -41,6 +41,7 @@ from .ground_bake import write_ground_bake
 from .pacenotes import make_pacenotes
 from .pacenotes import summary as pacenote_summary
 from .rock_edge import cut
+from .rock_relief import DEPTH, ReliefGround, refine, shape
 from .terrain_mesh import ZONES_LIGHT, ZONES_LONG, Frame, build_tiles
 from .vista import build_vista
 
@@ -106,10 +107,11 @@ def _pacenote_edits(stage: Stage, frame) -> list[dict]:
     return out
 
 
-def _rock_split(materials: dict, positions: np.ndarray, to_proj, at) -> tuple[dict, np.ndarray]:
+def _rock_split(materials: dict, positions: np.ndarray, to_proj, at, relief=None) -> tuple[dict, np.ndarray]:
     """A terrain tile's materials with the plain terrain's triangles on bare rock moved to "ground_rock", or to
     at.materials' (the road, verge and ditches stay as they are): those whose centroid is on it, or by [rock_slopes]
-    (at.decides) cut along its edge (rock_edge.cut); and the tile's positions, with the points of those cuts.
+    (at.decides) cut along its edge (rock_edge.cut), split finer first where its relief is (a ReliefGround); and the
+    tile's positions, with the points of those cuts.
     positions: the tile's (n, 3) stage frame; to_proj: stage (X, Y) -> working CRS (E, N); at: (E, N) -> bool,
     process.rock_slopes.rock_at's."""
     tri = materials.get("terrain")
@@ -117,6 +119,8 @@ def _rock_split(materials: dict, positions: np.ndarray, to_proj, at) -> tuple[di
         return materials, positions
     if getattr(at, "decides", False):
         rest = np.concatenate([np.zeros(0, int), *(v.ravel() for k, v in materials.items() if k != "terrain")])
+        if relief is not None:
+            positions, tri = refine(positions, tri, rest, relief, to_proj)
         positions, tri, on = cut(positions, tri, rest, lambda x, y: at(*to_proj(x, y)))
     else:
         on = None
@@ -435,9 +439,9 @@ def _terrain_tiles(stage: Stage, road: _Road, ground, frame: Frame, st: np.ndarr
     )
 
 
-def _collision(tiles, tree: cKDTree, frame: Frame, rock_at, surfaces: dict) -> tuple[np.ndarray, dict]:
+def _collision(tiles, tree: cKDTree, frame: Frame, rock_at, surfaces: dict, relief=None) -> tuple[np.ndarray, dict]:
     """The terrain mesh cropped to triangles within CORRIDOR m of the exported line, one primitive per surface code
-    (IR frame); terrain on bare rock as rock."""
+    (IR frame); terrain on bare rock as rock, fine enough for its relief (a ReliefGround, or None: none)."""
     verts, prims, offset = [], {}, 0
     rock_n, rock_m2 = 0, 0.0
     for t in tiles:
@@ -449,7 +453,7 @@ def _collision(tiles, tree: cKDTree, frame: Frame, rock_at, surfaces: dict) -> t
             dist, _ = tree.query(cen[:, :2], distance_upper_bound=CORRIDOR + GATE_STEP)
             sel[mat] = tri[dist <= CORRIDOR]
         if rock_at is not None:
-            sel, positions = _rock_split(sel, positions, frame.to_proj, rock_at)
+            sel, positions = _rock_split(sel, positions, frame.to_proj, rock_at, relief)
         keep_v = np.zeros(len(positions), dtype=bool)
         for tri in sel.values():
             keep_v[tri.ravel()] = True
@@ -477,6 +481,16 @@ def _collision(tiles, tree: cKDTree, frame: Frame, rock_at, surfaces: dict) -> t
     if unknown:
         raise KeyError(f"surface codes without an ACR material: {unknown}")
     return pos, prims
+
+
+def _with_relief(pos: np.ndarray, prims: dict, frame: Frame, surfaces: dict, relief) -> np.ndarray:
+    """_collision's positions with the rock's relief: only the plain terrain's and the rock's triangles move."""
+    plain = {surfaces[m] for m in ("terrain", *ROCKS) if m in surfaces} & prims.keys()
+    if not plain:
+        return pos
+    rest = np.concatenate([np.zeros(0, int), *(v.ravel() for code, v in prims.items() if code not in plain)])
+    tri = np.vstack([prims[code] for code in sorted(plain)])
+    return _to_ir(shape(_to_ir(pos), tri, rest, relief, frame.to_proj))  # _to_ir there is _to_ir back
 
 
 def _vista(area, out: Path, frame: Frame, st: np.ndarray, tree: cKDTree, c3: np.ndarray) -> list[dict]:
@@ -606,6 +620,9 @@ def export_stage_ir(
     dtm = load_terrain(area)
     rock_at = rock_at_of(stage)  # where the ground is rock (None: nowhere): drawn as rock, rockfaces on it
     rs_plan, ground = _roadside_and_ground(stage, road, dtm, rock_at)
+    relief = None  # the ground with the rock's relief: what stands on it takes it from there, the mesh is shaped by it
+    if getattr(rock_at, "decides", False) and DEPTH[rock_at.cfg.relief] and rock_at.faces:
+        relief = ReliefGround(ground, rock_at)
     runs = stage.surface_runs(s0, s1, cl[:, :2], s)
     timed = [
         {**r, "from_m": max(r["from_m"], start), "to_m": min(r["to_m"], finish)}
@@ -617,9 +634,16 @@ def export_stage_ir(
     tree = cKDTree(g.c3[:, :2])
     pos, prims = fit_terrain(
         lambda zones: _collision(
-            _terrain_tiles(stage, road, ground, frame, st, surface, rs_plan, zones), tree, frame, rock_at, surfaces
+            _terrain_tiles(stage, road, ground, frame, st, surface, rs_plan, zones),
+            tree,
+            frame,
+            rock_at,
+            surfaces,
+            relief,
         )
     )
+    if relief is not None:
+        pos = _with_relief(pos, prims, frame, surfaces, relief)
     tri_total = sum(len(v) for v in prims.values())
 
     out = ir_dir(stage, ir_id)  # <location>/<stage>/stage_ir/<IR id>/
@@ -628,7 +652,7 @@ def export_stage_ir(
     out.mkdir(parents=True)
     write_glb(out / "collision.glb", pos, None, None, prims, mesh_name="collision")
     render = _vista(area, out, frame, st, tree, g.c3)
-    objects = _objects(stage, out, road, sec, dtm, ground, rs_plan, (ox, oy), rock_at)
+    objects = _objects(stage, out, road, sec, dtm, relief or ground, rs_plan, (ox, oy), rock_at)
     # Ground colour from aerial imagery (optional: needs the imagery layer)
     ge, gn = frame.to_proj(g.c3[:, 0], g.c3[:, 1])
     ground_bake = write_ground_bake(area, out, ox, oy, np.column_stack([ge, gn]))

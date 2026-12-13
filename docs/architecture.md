@@ -80,6 +80,8 @@ src/acr_map_generator/
                      colliders, the game's meshes (acr_render), boxes for the previews
     foot_rocks.py    the loose rocks at the foot of the rocky slopes, as objects
     rock_edge.py     the terrain mesh cut along the edge of the rocky slopes
+    rock_relief.py   the rocky slopes' relief near the road: the mesh finer there, its points in and out of the slope, and
+                     the same ground for what stands on it (ReliefGround)
     facades.py       the building boxes' façade atlas (render/facades.dds, procedural) and their acr_facade
     package.py       stage package; images.py menu images; gltf.py minimal glb writer
     kml.py           the built stages out to a clean KML (refined centre lines, start, finish, stop) to share

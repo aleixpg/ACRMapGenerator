@@ -41,6 +41,7 @@ class RockSlopesConfig(BaseModel):
     half_height_m: float = Field(4.0, ge=1, le=40)  # half of the faces this high are rock, more of the higher ones
     seed: int = Field(1, ge=0, le=999_999)  # which of them
     look: Literal["warm", "lichen"] = "warm"  # LOOKS
+    relief: Literal["none", "low", "normal", "high"] = "normal"  # how broken up the rock near the road is
     foot_rocks: Literal["none", "few", "normal", "many"] = "normal"  # loose rocks at the foot of the rock
 
     @model_validator(mode="after")
@@ -55,6 +56,7 @@ class RockSlopesConfig(BaseModel):
 DEFAULTS = RockSlopesConfig().model_dump()
 WHERE = {"min_slope_deg", "min_height_m", "half_height_m", "seed"}  # the keys that say which slopes are rock
 FOOT_ROCKS: tuple[str, ...] = RockSlopesConfig.model_fields["foot_rocks"].annotation.__args__
+RELIEF: tuple[str, ...] = RockSlopesConfig.model_fields["relief"].annotation.__args__
 
 
 def build_params(cfg: RockSlopesConfig | None) -> dict | None:
@@ -112,7 +114,11 @@ def settings(stage_id: str) -> dict:
         "config": read(terrain_text(stage_id)) if has else dict(DEFAULTS),
         "defaults": dict(DEFAULTS),
         "ranges": {k: _bounds(k) for k, v in DEFAULTS.items() if type(v) in (int, float)},
-        "choices": {"look": dict(LOOK_TEXTS), "foot_rocks": {k: k.capitalize() for k in FOOT_ROCKS}},
+        "choices": {
+            "look": dict(LOOK_TEXTS),
+            "relief": {k: k.capitalize() for k in RELIEF},
+            "foot_rocks": {k: k.capitalize() for k in FOOT_ROCKS},
+        },
         "file": has,
     }
 

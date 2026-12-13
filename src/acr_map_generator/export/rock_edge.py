@@ -17,7 +17,7 @@ HALVINGS = 6  # how often a side is halved to find the rock's edge on it: to 1/6
 END = 0.15  # no cut nearer than this share of a side to its ends: no slivers
 
 
-def _sides(tri: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def sides(tri: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The triangles' sides, each once: its two ends, and for each triangle which side follows each corner. n: the
     number of points."""
     a, b = tri.astype(np.int64), np.roll(tri, -1, axis=1).astype(np.int64)  # both ends go in one number: 64 bits
@@ -25,7 +25,7 @@ def _sides(tri: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]
     return side // n, side % n, which.reshape(-1, 3)
 
 
-def _split(tri: np.ndarray, mid: np.ndarray) -> np.ndarray:
+def split(tri: np.ndarray, mid: np.ndarray) -> np.ndarray:
     """The triangles (m, 3) split at the points on their sides (m, 3; the side after each corner, -1: none). The parts
     of one triangle wind as it does."""
     has = mid >= 0
@@ -54,7 +54,7 @@ def cut(pos: np.ndarray, tri: np.ndarray, rest: np.ndarray, at) -> tuple[np.ndar
     k = k[~fixed[k]]
     rock[k] = at(pos[k, 0], pos[k, 1])
 
-    a, b, which = _sides(tri, len(pos))
+    a, b, which = sides(tri, len(pos))
     free = np.flatnonzero(~(fixed[a] & fixed[b]))
     middle = (pos[a[free]] + pos[b[free]]) / 2
     on = np.asarray(at(middle[:, 0], middle[:, 1]), bool)
@@ -65,11 +65,11 @@ def cut(pos: np.ndarray, tri: np.ndarray, rest: np.ndarray, at) -> tuple[np.ndar
     point[free[through]] = len(pos) + np.arange(through.sum())
     pos, rock = np.vstack([pos, middle[through]]), np.r_[rock, on[through]]
     part = (point[which] >= 0).any(axis=1) | (rock[tri].any(axis=1) & ~rock[tri].all(axis=1))
-    done, tri = tri[~part], _split(tri[part], point[which[part]])
+    done, tri = tri[~part], split(tri[part], point[which[part]])
     if not len(tri):
         return pos, done, rock[done].all(axis=1)
 
-    a, b, which = _sides(tri, len(pos))
+    a, b, which = sides(tri, len(pos))
     across = np.flatnonzero(rock[a] != rock[b])
     a, b = a[across], b[across]
     a, b = pos[np.where(rock[a], a, b)], pos[np.where(rock[a], b, a)]  # from the rock to the ground
@@ -84,5 +84,5 @@ def cut(pos: np.ndarray, tri: np.ndarray, rest: np.ndarray, at) -> tuple[np.ndar
     # a part's corners are on one side of the edge or on it
     ground = np.r_[~rock, np.zeros(len(across), bool)]
     pos = np.vstack([pos, a + (b - a) * np.clip((lo + hi) / 2, END, 1 - END)[:, None]])
-    tri = np.vstack([done, _split(tri, point[which])])
+    tri = np.vstack([done, split(tri, point[which])])
     return pos, tri, ~ground[tri].any(axis=1)

@@ -49,6 +49,7 @@ SMOOTH_SHARE = 0.15  # the most of a face as smooth as an engineered one that is
 ROUGH = (0.03, 0.08)  # m, how far the ground bends along the face (_bend): engineered, natural
 PATCH = ((14.0, 1.0), (4.0, 0.35))  # the noise: (m between its points, how much it counts)
 MIN_AREA = 6.0  # m²: a smaller patch of rock is left out
+EDGE_BLUR = 0.5  # m (sigma): the cells' steps taken out of the rock's edge (RockGround)
 RULED = 1.0  # m round the steep ground that is ruled on too (RockGround): its ragged edge
 LOOK_PATCH = 35.0  # m: the textures of one look mixed in patches about this wide
 LOOK_SEED = 1_000_003  # added to the seed: a noise of their own
@@ -414,6 +415,38 @@ class Slopes:
 # --- for the build ---
 
 
+class Cells:
+    """A number for each cell of some of the tiles, sampled between the cells. grids: tile (ix, iy) -> its cells, north
+    at the top, and one more all round; 0 off these tiles."""
+
+    def __init__(self, grids: dict[tuple[int, int], np.ndarray], tile_m: float, res: float):
+        self.tile_m, self.res = tile_m, res
+        self._z = np.stack(list(grids.values())) if grids else np.zeros((0, 3, 3), np.float32)
+        key = np.array(list(grids), int).reshape(-1, 2)
+        self._first = key.min(axis=0) if len(key) else np.zeros(2, int)
+        # which of the grids a tile's is (-1: none), with a tile more all round
+        self._at = np.full(np.ptp(key, axis=0) + 3 if len(key) else (2, 2), -1)
+        self._at[tuple((key - self._first).T)] = np.arange(len(key))
+
+    def __call__(self, e: np.ndarray, n: np.ndarray) -> np.ndarray:
+        """At points (flat arrays)."""
+        ix, iy = np.floor(e / self.tile_m).astype(np.int64), np.floor(n / self.tile_m).astype(np.int64)
+        i, j = ix - self._first[0], iy - self._first[1]
+        off = (i < 0) | (j < 0) | (i >= self._at.shape[0]) | (j >= self._at.shape[1])
+        tile = self._at[np.where(off, -1, i), np.where(off, -1, j)]  # the last row and column have none
+        k = np.flatnonzero(tile >= 0)
+        out = np.zeros(len(e))
+        tile = tile[k]
+        # the first cell's middle is at 1: there is one before it
+        col = (e[k] - ix[k] * self.tile_m) / self.res + 0.5
+        row = ((iy[k] + 1) * self.tile_m - n[k]) / self.res + 0.5
+        c, r = col.astype(np.int64), row.astype(np.int64)
+        fc, fr, z = col - c, row - r, self._z
+        out[k] = (z[tile, r, c] * (1 - fc) + z[tile, r, c + 1] * fc) * (1 - fr)
+        out[k] += (z[tile, r + 1, c] * (1 - fc) + z[tile, r + 1, c + 1] * fc) * fr
+        return out
+
+
 class RockGround:
     """Where a stage's ground is rock, for everything the Stage IR makes of it: (E, N arrays) -> bool array.
 
@@ -437,7 +470,7 @@ class RockGround:
         return self.slopes.faces(self.cfg.min_slope_deg)
 
     @cached_property
-    def _says(self) -> dict[tuple[int, int], np.ndarray | None]:
+    def says(self) -> dict[tuple[int, int], np.ndarray | None]:
         with ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
             return dict(zip(self.faces, pool.map(self._tile, self.faces.values()), strict=True))
 
@@ -447,6 +480,22 @@ class RockGround:
             return None
         ruled = ndi.binary_dilation(faces.steep(), iterations=round(RULED / faces.res))
         return ruled.astype(np.uint8) + faces.rock(self.cfg)
+
+    def blurred(self, grids: dict[tuple[int, int], np.ndarray], key, sigma: float) -> np.ndarray:
+        """A tile of grids (numbers per cell, 0 where there is no tile) blurred sigma m, and one cell more all round."""
+        res = self.slopes.res
+        pad = int(np.ceil(4 * sigma / res)) + 1
+        z = np.nan_to_num(with_neighbours(key, grids, self.slopes.tile_m, res, pad)[0])
+        inner = slice(pad - 1, len(z) - pad + 1)
+        return ndi.gaussian_filter(z, sigma / res)[inner, inner]
+
+    @cached_property
+    def _share(self) -> Cells:
+        """How much of the ground round each cell is rock: over half of it, inside the rock's edge."""
+        rock = {k: (v == 2).astype(np.float32) for k, v in self.says.items() if v is not None}
+        with ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
+            grids = dict(zip(rock, pool.map(lambda k: self.blurred(rock, k, EDGE_BLUR), rock), strict=True))
+        return Cells(grids, self.slopes.tile_m, self.slopes.res)
 
     @cached_property
     def _terrain(self):
@@ -467,16 +516,16 @@ class RockGround:
         if self.faces and e.size:
             tile_m, res = self.slopes.tile_m, self.slopes.res
             ix, iy = np.floor(e / tile_m).astype(int), np.floor(n / tile_m).astype(int)
-            for key in set(zip(ix.tolist(), iy.tolist())) & self._says.keys():
+            for key in set(zip(ix.tolist(), iy.tolist())) & self.says.keys():
                 at = np.flatnonzero((ix == key[0]) & (iy == key[1]))
                 beyond[at] = False
-                says = self._says[key]
+                says = self.says[key]
                 if says is None:
                     continue
                 r = np.clip((((key[1] + 1) * tile_m - n[at]) / res).astype(int), 0, says.shape[0] - 1)
                 c = np.clip(((e[at] - key[0] * tile_m) / res).astype(int), 0, says.shape[1] - 1)
-                v = says[r, c]
-                out[at] = np.where(v > 0, v == 2, out[at])
+                ruled = at[says[r, c] > 0]
+                out[ruled] = self._share(e[ruled], n[ruled]) > 0.5
         if beyond.any():
             out[beyond] |= self._steep_beyond(e[beyond], n[beyond])
         return out.reshape(shape)
@@ -496,7 +545,7 @@ class RockGround:
         out = [np.empty((0, 6))]
         for key, f in self.faces.items():
             if f.foot.any():
-                k = np.flatnonzero(f.foot & (self._says[key][f.row, f.col] == 2))
+                k = np.flatnonzero(f.foot & (self.says[key][f.row, f.col] == 2))
                 x, y = f.points()
                 out.append(np.column_stack([x[k], y[k], f.down[k], f.height[k], f.edge_m[k]]))
         return np.vstack(out)

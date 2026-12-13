@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 import rasterio
 from rasterio.transform import from_origin
+from scipy import ndimage
 
 from acr_map_generator import builds, pipeline
 from acr_map_generator.core import rock_slopes as settings
@@ -283,9 +284,11 @@ def test_one_answer_for_the_steep_ground_the_scenerys_for_the_rest(made_stage, m
     rock, steep = _all(Slopes(st), cfg)
     x, y = np.meshgrid((np.arange(rock.shape[1]) + 0.5) * RES, TILE - (np.arange(rock.shape[0]) + 0.5) * RES)
     everywhere = lambda e, n: np.ones(np.shape(e), bool)  # noqa: E731
-    assert np.array_equal(_ground_of(st, cfg)(x, y), rock)
+    whole, hole = (ndimage.binary_erosion(a, np.ones((5, 5))) for a in (rock, ~rock))
+    got = _ground_of(st, cfg)(x, y)  # (its edge is drawn smooth: the cells along it may differ)
+    assert got[whole].all() and not got[hole].any() and (got != rock).mean() < 0.02
     got = _ground_of(st, cfg, everywhere)(x, y)
-    assert np.array_equal(got[steep], rock[steep])  # whatever the scenery step found there
+    assert np.array_equal(got[steep], _ground_of(st, cfg)(x, y)[steep])  # whatever the scenery step found there
     assert got[y < ROAD_N].all()  # the level ground over the road: the scenery's
     # beyond the corridor's tiles: by the slope of the coarser terrain
     from acr_map_generator.core import raster
@@ -393,6 +396,117 @@ def test_the_loose_rocks_as_objects(rocky, monkeypatch):
     assert all(not t["bodies"][0]["shapes"] for t in small) and all(t["bodies"][0]["shapes"] for t in big)
     full = foot_rocks.build_objects(ground, dtm, (0, 1000), None, (100, 0), True, scattered=10**6)
     assert full == (None, {})  # the scenery's stones have taken them all
+
+
+def _in_two(ground, step=2.0):
+    """The ground's terrain as a mesh (E, N, height) in two parts side by side, each with its own points where they meet."""
+    pos, tri, count = [], [], 0
+    for x0, x1 in ((0.0, 96.0), (96.0, 192.0)):
+        x, y = np.meshgrid(np.arange(x0, x1 + 0.1, step), np.arange(12.0, 60.1, step))
+        i = count + np.arange(x.size).reshape(x.shape)
+        a, b, c, d = (g.ravel() for g in (i[:-1, :-1], i[:-1, 1:], i[1:, :-1], i[1:, 1:]))
+        pos.append(np.column_stack([x.ravel(), y.ravel(), ground.sample(x.ravel(), y.ravel())]))
+        tri += [np.column_stack([a, b, d]), np.column_stack([a, d, c])]
+        count += x.size
+    return np.vstack(pos), np.vstack(tri)
+
+
+def _relieved(rocky, rest=None, **cfg):
+    """(the ground with the relief, the fine mesh before it, after it, its triangles)"""
+    from acr_map_generator.export.rock_relief import ReliefGround, refine, shape
+
+    rock, fine = rocky(**cfg)[0], _made_ground()
+    ground = ReliefGround(fine, rock)
+    same = lambda x, y: (x, -y)  # noqa: E731  (the stage frame's Y is south)
+    pos, tri = _in_two(fine)
+    pos[:, 1] *= -1
+    rest = np.zeros(0, int) if rest is None else rest(pos)
+    pos, tri = refine(pos, tri, rest, ground, same)
+    return ground, pos, shape(pos, tri, rest, ground, same), tri
+
+
+def _made_ground():
+    """made_stage(60, 15)'s slope without its bumps."""
+    up = lambda n: np.clip((np.asarray(n) - (ROAD_N + 7)) * np.tan(np.radians(60)), 0, 15)  # noqa: E731
+    return SimpleNamespace(sample=lambda e, n: up(n) + 0.0 * np.asarray(e), res=RES, bounds=(0, 0, 192, 64))
+
+
+def _normals(p, tri):
+    return np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]])
+
+
+def test_the_relief_is_the_rocks_alone_clear_of_the_road(rocky):
+    ground, was, now, tri = _relieved(rocky)
+    far = np.linalg.norm(now - was, axis=1)
+    assert 0.1 < np.quantile(far[far > 0], 0.75) and far.max() <= 1.3 + 1e-6
+    moved = far > 0
+    assert moved.sum() > 1000 and (-now[moved, 1] - ROAD_N - 3).min() >= rock_slopes.ROAD_CLEAR
+    assert ground.rock(was[far > 0.02, 0], -was[far > 0.02, 1]).mean() > 0.95
+    # across the face, not up: the slope's foot and top stay where they were, its points go both in and out
+    out = (now - was) @ [0, np.sin(np.radians(60)), np.cos(np.radians(60))]
+    assert out.min() < -0.2 and out.max() > 0.2
+    # the corners of the road's, verge's and ditches' triangles are left alone, in either part of the mesh
+    held = lambda pos: np.flatnonzero(np.abs(pos[:, 0] - 96) < 0.1)[:25]  # noqa: E731
+    _, was, now, _ = _relieved(rocky, held)
+    line = np.isin(np.round(was[:, :2] * 1000).astype(int), np.round(was[held(was), :2] * 1000).astype(int)).all(axis=1)
+    here = line & (np.abs(was[:, 0] - 96) < 0.1)
+    assert here.sum() >= 50 and np.array_equal(now[here], was[here])
+
+
+def test_the_relief_leaves_no_crack_no_overhang_and_no_ledge(rocky):
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    for relief in ("low", "normal", "high"):
+        _, was, now, tri = _relieved(rocky, relief=relief)
+        _, first, same = np.unique(
+            np.round(was * 1000).astype(np.int64), axis=0, return_index=True, return_inverse=True
+        )
+        same = same.reshape(-1)
+        assert len(first) < len(was) and np.array_equal(now[first][same], now)  # a point of both parts moves as one
+        side = np.sort(same[tri][:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1)
+        one, times = np.unique(side, axis=0, return_counts=True)
+        assert times.max() == 2
+        rim = was[first][one[times == 1]]
+        edge = np.isin(np.round(rim[:, :, 0], 3), (0, 192)).all(1) | np.isin(np.round(rim[:, :, 1], 3), (-12, -60)).all(
+            1
+        )
+        assert edge.all()  # open on the mesh's rim only
+        n, n0 = _normals(now, tri), _normals(was, tri)
+        assert (np.sign(n[:, 2]) == np.sign(n0[:, 2])).all()
+        # no place to stand on: what is under 15 degrees on the moved rock, joined up, stays under 2 m2
+        area = np.linalg.norm(n, axis=1)
+        steep = np.abs(n0[:, 2]) < 0.6 * np.linalg.norm(n0, axis=1)
+        flat = np.flatnonzero(steep & (np.abs(n[:, 2]) > np.cos(np.radians(15)) * area))
+        if len(flat):
+            at = coo_matrix(
+                (np.ones(3 * len(flat)), (np.repeat(np.arange(len(flat)), 3), same[tri[flat]].ravel()))
+            ).tocsr()
+            spot = connected_components(at @ at.T)[1]
+            assert np.bincount(spot, area[flat] / 2).max() < 2.0, relief
+
+
+def test_the_relief_by_its_seed_and_its_depth(rocky):
+    _, was, now, _ = _relieved(rocky)
+    assert np.array_equal(_relieved(rocky)[2], now)
+    other = _relieved(rocky, seed=2)
+    assert len(other[2]) != len(now) or not np.array_equal(other[2], now)
+    mean = {}
+    for relief in ("low", "normal", "high"):
+        _, was, now, _ = _relieved(rocky, relief=relief)
+        mean[relief] = np.linalg.norm(now - was, axis=1).mean()
+    assert 1.2 * mean["low"] < mean["normal"] and 1.1 * mean["normal"] < mean["high"]
+
+
+def test_what_stands_on_the_rock_stands_on_its_relief(rocky):
+    ground, was, now, tri = _relieved(rocky)
+    moved = (np.linalg.norm(now - was, axis=1) > 0)[tri].any(axis=1)
+    w = np.random.default_rng(3).dirichlet([1, 1, 1], moved.sum())
+    p = (now[tri[moved]] * w[:, :, None]).sum(axis=1)
+    assert np.abs(ground.sample(p[:, 0], -p[:, 1]) - p[:, 2]).max() < 1e-3
+    e, n = np.array([50.0, 50.0]), np.array([ROAD_N, 58.0])  # off it: the ground as it was
+    assert np.array_equal(ground.sample(e, n), ground.raw.sample(e, n))
+    assert ground.sample(np.zeros((0, 2)), np.zeros((0, 2))).shape == (0, 2)
 
 
 def test_the_native_grounds_steep_rock_gives_way():

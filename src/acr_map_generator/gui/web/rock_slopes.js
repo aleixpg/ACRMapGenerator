@@ -131,7 +131,7 @@ rockSlopes.draw = function () {
   rows.push(el("div", { className: "row tight" }, el("span", { className: "adv-label", textContent: "Seed" }), seed, shuffle, defaults));
   const use = el("input", { type: "checkbox", checked: c.enabled });
   use.onchange = () => rockSlopes.set({ enabled: use.checked });
-  const useTitle = "The build makes these slopes rock: a rock texture, hardly any grass or bushes (the trees stay), boulders instead of walls, loose rocks at their foot. Off: rock only where the LiDAR shows it bare, as before";
+  const useTitle = "The build makes these slopes rock: a rock texture and relief, hardly any grass or bushes (the trees stay), boulders instead of walls, loose rocks at their foot. Off: rock only where the LiDAR shows it bare, as before";
   rows.push(el("div", { className: "row tight", title: useTitle }, el("label", {}, use, " Use it in the build")));
   if (c.enabled) {
     const pick = (key, label, title) => {
@@ -142,6 +142,7 @@ rockSlopes.draw = function () {
       rows.push(el("label", { className: "field", title }, label, s));
     };
     pick("look", "Rock", "The game's rock textures it is drawn with");
+    pick("relief", "Relief", "How broken up the rock is near the road (up to 50 m away): in and out of the slope by up to 0.7 m (low), 1.3 m (normal) or 2 m (high), less on low slopes. The car hits it as it looks; none within 2 m of the road");
     pick("foot_rocks", "Loose rocks", "Stones and boulders at the foot of the rock, clear of the road; the big ones (from 0.9 m) are solid");
     rows.push(el("p", { className: "muted small", textContent: "Build (6) and Install (7) the stage again to see it in the game." }));
   }

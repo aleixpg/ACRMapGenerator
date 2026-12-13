@@ -590,6 +590,7 @@ min_height_m = 1.5         # no rock on a slope lower than this, from its foot t
 half_height_m = 4          # half of the slopes this high are rock; nearly all the much higher ones (1-40)
 seed = 1                   # which of them: another number, others
 look = "warm"              # the rock's textures: warm (grey-tan, three mixed in patches), lichen (darker, grey-brown)
+relief = "normal"          # how broken up the rock near the road is: none, low, normal, high
 foot_rocks = "normal"      # loose rocks at the foot of the rock: none, few, normal, many
 ```
 
@@ -608,7 +609,12 @@ the point cloud stays; beyond the corridor's 0.5 m terrain (60 m from the road) 
 - **The ground**: its triangles are `GroundRock`, `GroundRockCliff` and `GroundRockSurface` (`warm`) or
   `GroundRockLichen` (`lichen`), all `PM_SurfaceRock`, each drawn with a rock texture of the game's.
   The mesh is cut along the rock's edge (`export/rock_edge.py`: about 7 % more triangles), so it follows the slope
-  instead of the triangles; the ground's shape stays as it is.
+  instead of the triangles.
+- **Its relief** (`relief`, `export/rock_relief.py`): the rock up to 35 m from the road's edge, running out at 50 m, in and
+  out of the slope in lumps of about 8, 3 and 1.5 m (smaller with `low`, larger with `high`), at right angles to it: by
+  up to 0.7 m (`low`), 1.3 m (`normal`) or 2 m (`high`), and by no more than 9, 16 or 25 % of the slope's height. None
+  within 2 m of the road's edge, none at the rock's edge, nothing that hangs over. It is in the collision mesh, so the
+  car hits it as it looks, and the plants and loose rocks stand on it. `none`: the ground's shape stays as it is.
 - **Beside the road** (`[roadside]`, placed by the rules): boulders along a steep cut that is rock, a wall along one
   that is not, never both. Runs placed on the map stay as they are: Place by terrain places them again.
 - **The plants** (`[scenery]` ground cover): 4 % of the grass, low plants and bushes are left on it. The trees stay.
