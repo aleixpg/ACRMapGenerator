@@ -1037,6 +1037,59 @@ class Session:
         self._edit_stage_file(st.name, lambda text: stage_mod.set_roadside_runs(text, clean))
         return self.roadside_view(key)
 
+    # --- roundabouts (GUI Terrain step): found from the OSM roads, then edited on the map ([roundabouts]) ---
+    _rb_found_cache: dict = {}  # stage id -> ((roads, route mtimes), process.roundabouts.detect_stage's result)
+
+    def _rb_found(self, st):
+        """process.roundabouts.detect_stage(st), kept until its roads or route layer changes."""
+        from .core import manifest
+        from .process.roundabouts import detect_stage
+
+        key = tuple(
+            (str(p), p.stat().st_mtime_ns) if p is not None and p.is_file() else None
+            for p in (manifest.layer_path(st.area, "roads"), manifest.layer_path(st.area, "route"))
+        )
+        cached = Session._rb_found_cache.get(st.name)
+        if cached is None or cached[0] != key:
+            cached = (key, detect_stage(st))
+            Session._rb_found_cache[st.name] = cached
+        return cached[1]
+
+    def roundabouts_view(self, key: str) -> dict:
+        """The stage's roundabouts for the map (export.roundabouts.stage_view): as its stage file has them, or as the
+        build finds them when it has none; their marks and kerbs drawn."""
+        from .export.roundabouts import stage_view
+
+        st = self._roadside_stage(key)
+        return stage_view(st, found=lambda: self._rb_found(st))
+
+    def set_roundabouts(self, key: str, change: dict) -> dict:
+        """Some of the stage's [roundabouts] into its stage file at once: `items` (a list of roundabouts, lon / lat, as
+        roundabouts_view gives them; None: none in the file, the build finds them) and / or `enabled`; the view
+        after."""
+        st = self._roadside_stage(key)
+        keys = ("centre", "radius_m", "width_m", "clockwise", "islands", "openings")
+        ikeys = ("nose", "entry", "exit", "kind", "hatch_m", "bend_m")
+
+        def clean(items):
+            return [
+                {
+                    k: ([{q: i[q] for q in ikeys if q in i} for i in r[k]] if k == "islands" else r[k])
+                    for k in keys
+                    if k in r
+                }
+                for r in items
+            ]
+
+        def edit(text: str) -> str:
+            items = clean(change["items"]) if "items" in change and change["items"] is not None else None
+            if "items" not in change:
+                items = stage_mod.read_roundabouts(text)["items"]
+            return stage_mod.set_roundabouts(text, items, change.get("enabled"))
+
+        self._edit_stage_file(st.name, edit)
+        return self.roundabouts_view(key)
+
     # --- trees and buildings from the LiDAR (GUI Terrain step): [scenery], kept like the roadside choices ---
     def scenery(self, key: str) -> dict:
         """A stage's [scenery] choices (stage_mod.read_scenery, every key; or as chosen before it had a stage file),

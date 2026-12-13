@@ -411,6 +411,68 @@ triangles between them have the surface code `RoadLine`, physical material `PM_S
 road's), drawn by the builder in a paint texture (`[textured] ground_look_RoadLine`, or as the road without it).
 Where the road crosses one of the mesh's 1,024 m tiles' edges, a line can have a gap about a metre long.
 
+### `[roundabouts]` (optional, on by default)
+
+The roundabouts on the route and the splitter islands before them, marked as on a Spanish road (Norma 8.2-IC), every
+island alike: the ring's inner edge line whole, its outer one broken at each arm, a dashed lane line on rings 8.5 m
+wide or more; at each entry a broken give-way line across the lane and the give-way triangle before it. A **painted**
+island is outlined and hatched (bars 0.4 m wide every 1.6 m at 45 degrees), its corners rounded; a **kerbed** one has
+its lines from the hatching's tip (`hatch_m` before its nose) to the ring, hatching between them, and the island
+0.4 m behind them raised 0.13 m with the game's own island kerb round it. The central island is raised too, with its
+kerb, grass inside. The route's own painted lines are left out on the ring and over the islands, and its centre line
+is solid for 40 m before an island. Traffic goes round anticlockwise (clockwise where it keeps left: GB, IE, MT, CY,
+JE, GG, IM), which side of an arm gets the give-way marks.
+
+Every arm has its lines, the ones the route does not take too: an edge line along each side that curves into the
+ring's outer edge line (a 10 m radius, less where the next arm is near; two arms so near that their lines meet start
+where they meet, as where two roads part) and a solid centre line out from the island's nose. On the route's own arms
+the lines are the route's, and an island's other carriageway's line bends onto the route's edge line. An island
+follows its road: where the road curves, its axis curves too (an arc from its middle at the ring to its nose, turned
+to the road's direction at the nose, then on round the same circle; `bend_m` sets it by hand, how far its axis bulges
+to the left looking out from the ring, negative to the right).
+
+The whole ring is road, and every arm, the ones the route does not take too, for 25 m out from the ring (the
+carriageways round an island, the road beyond its nose; an arm the route takes is the route's own road), along the
+line from the centre through the opening, or the island's (curved) axis. No tree, bush, grass clump or stone of the
+scenery stands on a ring or an arm, nor a guardrail or wall within 2 m of them. The terrain mesh lays each ring in
+concentric rows of vertices 1 m apart (a vertex every 0.5 m along them) and each arm on a 1 m grid along it, so the
+ring's surface is smooth and even; round them the ground's grid is 1 m too, and the road the surface step finds as an
+area (from the aerial imagery) is left out there, where the design draws the road, so no patches of road on the grass
+beside a roundabout. The stage's limit (the builder's respawn walls: elsewhere
+20 m outside the road's edges) goes round each ring and its arms 15 m out (`stage.json` `contour`), so a spin on the
+far side of a ring, or a few metres into an arm, is not off the stage.
+
+Without `items` the build finds them from the OSM roads (rings tagged `junction=roundabout` or `circular`, else
+round cycles of roads 4-50 m in radius on the route; an island where an arm splits into two one-way carriageways,
+kerbed where the LiDAR terrain shows one, painted otherwise). The app's Terrain step (4) shows them on the map
+(Roundabouts) and writes them all into the stage file at the first change: drag a ring's centre and the handle on
+its edge, an island's corners, the middle of a side or the island's middle; each one's width, direction, kind and
+hatching and an island's curve (blank: it follows its road) in the panel; Add, Remove, Find again (drops `items`). Only the stage IR uses it. Points are `[lon, lat]`.
+
+```toml
+[roundabouts]
+enabled = true
+
+[[roundabouts.items]]
+centre = [1.2110683, 41.1630935]
+radius_m = 39.1          # its outer edge (4-80)
+width_m = 9.5            # the ring's road (4-20; at least 1 m of central island left)
+clockwise = false
+openings = [[67.7, 94.0]]   # arms without an island: where the outer edge line is broken, compass bearings
+                            # from the centre, clockwise from the first to the second
+islands = [
+  { nose = [1.2108744, 41.1627193], entry = [1.2109323, 41.162753], exit = [1.2108584, 41.1627743], kind = "kerb", hatch_m = 9.8 },
+]
+# an island's optional bend_m (-20 to 20): its curve by hand; without it the island follows its road
+```
+
+An island's `nose` is its point out on the arm, `entry` and `exit` its corners at the ring on the side of the lane
+coming in and of the lane going out. The marks are part of the terrain mesh (their outlines are mesh vertices,
+surface code `RoadLine`, as the road lines), the ring is road all round; a raised island is the material `Island`
+(`PM_SurfaceTarmacSmooth`, drawn as the ground round it: the aerial imagery, or the game's ground), the central one
+terrain. The kerbs
+are in `stage.json` `kerbs` ([stage-ir.md](stage-ir.md)), drawn by the builder.
+
 ### `[scenery]` (optional, off unless enabled)
 
 Trees and buildings beside the road, found in a classified LiDAR point cloud: the real ones, where they really

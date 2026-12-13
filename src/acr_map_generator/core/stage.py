@@ -371,6 +371,53 @@ class RoadLinesConfig(_Strict):
     gap_m: float = Field(default=9.0, gt=0)  # ... then this long not
 
 
+class RoundaboutIsland(_Strict):
+    """A splitter island before a roundabout: a triangle (lon, lat each) with its nose away from the ring and its two
+    corners by the ring, the entry carriageway's side and the exit's. kerb: a kerbed island (the builder draws the
+    game's kerb round it; it stands up in the ground), its lines and hatch_m m of hatching before its nose painted;
+    painted: a painted outline with hatching inside, flat."""
+
+    nose: tuple[float, float]
+    entry: tuple[float, float]
+    exit: tuple[float, float]
+    kind: Literal["kerb", "painted"] = "painted"
+    hatch_m: float = Field(default=0.0, ge=0.0, le=40.0)  # kerb: m of hatching before the nose
+    # its axis bent along its road: an arc from its base to its nose bulging this many m to the left looking out from
+    # the ring (negative: right); none: along the road found there (OSM roads), else straight
+    bend_m: float | None = Field(default=None, ge=-20.0, le=20.0)
+
+
+class Roundabout(_Strict):
+    """A roundabout on the route (export/roundabouts.py): its ring (centre lon, lat; radius_m to its outer edge;
+    width_m of carriageway, so the central island's radius is radius_m - width_m), its direction of travel, its
+    splitter islands and its openings: the arms without an island, [from, to] compass bearings (degrees clockwise from
+    north, seen from the centre) where the ring's outer edge line is broken."""
+
+    centre: tuple[float, float]
+    radius_m: float = Field(ge=4.0, le=80.0)
+    width_m: float = Field(default=7.5, ge=4.0, le=20.0)
+    clockwise: bool = False  # traffic round it clockwise (where it keeps left)
+    islands: list[RoundaboutIsland] = []
+    openings: list[tuple[float, float]] = []
+
+    @model_validator(mode="after")
+    def _central(self):
+        if self.radius_m - self.width_m < 1.0:
+            raise ValueError(f"radius_m {self.radius_m} leaves no central island with width_m {self.width_m}")
+        return self
+
+
+class RoundaboutsConfig(_Strict):
+    """Roundabouts on the route (process/roundabouts.py finds them in the OSM roads, export/roundabouts.py draws them):
+    the ring painted (its edges, a lane line on wide rings) and given its central island and kerb, each splitter
+    island painted or kerbed, the give-way lines at the entries; the route's own painted lines left out there. `items`:
+    as found once and edited since (the app's Terrain step: Detect, then the ring's centre and radius and each island's
+    points and sides moved on the map); the build uses them as they are. Without `items` the build finds them itself."""
+
+    enabled: bool = True
+    items: list[Roundabout] | None = None  # found (Terrain: Detect), then edited; None: found at build
+
+
 # The app's choices for [scenery] max_distance_m: metres from the road's edge out to which trees and buildings are
 # placed (the nearer, the fewer objects for the game to draw)
 SCENERY_DISTANCES: tuple[int, ...] = (15, 30, 60, 100, 150, 250)
@@ -489,6 +536,7 @@ class StageConfig(_Strict):
     notes: str = ""  # free text about the real stage; never used for geometry
     roadside: RoadsideConfig = RoadsideConfig()  # procedural ditches, guardrails and walls (off by default)
     road_lines: RoadLinesConfig = RoadLinesConfig()  # painted lines on the tarmac (on by default)
+    roundabouts: RoundaboutsConfig = RoundaboutsConfig()  # rings and splitter islands on the route (on by default)
     scenery: SceneryConfig = SceneryConfig()  # trees and buildings from the LiDAR (off by default)
     export: ExportConfig = ExportConfig()
     install: InstallConfig = InstallConfig()  # how 6 · Install builds the mod (the road's look)
@@ -1036,6 +1084,66 @@ def set_roadside_runs(text: str, runs: list[dict] | None) -> str:
     if runs is not None:
         rs["runs"] = [RoadsideRun(**r).model_dump() for r in runs]
     return replace_blocks(text, {"roadside": roadside_block(rs)})
+
+
+def roundabouts_block(rb: dict) -> str:
+    """The [roundabouts] table's text from its keys (as RoundaboutsConfig dumps them): `items`, when there, one
+    [[roundabouts.items]] table each, its islands one a line."""
+
+    def pt(p) -> str:
+        return f"[{p[0]:.7f}, {p[1]:.7f}]"
+
+    def num(v) -> str:
+        return repr(round(float(v), 2))
+
+    block = "[roundabouts]  # the app's Terrain step: rings and splitter islands on the route (docs/stage-format.md)\n"
+    block += f"enabled = {'true' if rb.get('enabled', True) else 'false'}\n"
+    items = rb.get("items")
+    if items is not None and not items:
+        block += "items = []  # none: checked, none here\n"
+    if items:
+        block += "# where they are: found from the OSM roads, then edited on the map; the build uses them as they are\n"
+    for it in items or []:
+        block += "\n[[roundabouts.items]]\n"
+        block += f"centre = {pt(it['centre'])}\n"
+        block += f"radius_m = {num(it['radius_m'])}\n"
+        block += f"width_m = {num(it['width_m'])}\n"
+        block += f"clockwise = {'true' if it.get('clockwise') else 'false'}\n"
+        block += "openings = [" + ", ".join(f"[{num(a)}, {num(b)}]" for a, b in it.get("openings") or []) + "]\n"
+        isl = it.get("islands") or []
+        block += "islands = [\n" if isl else "islands = []\n"
+        for i in isl:
+            block += (
+                f"  {{ nose = {pt(i['nose'])}, entry = {pt(i['entry'])}, exit = {pt(i['exit'])}, "
+                f'kind = "{i.get("kind", "painted")}", hatch_m = {num(i.get("hatch_m", 0.0))} }},\n'
+            )
+        block += "]\n" if isl else ""
+    return block + "\n"
+
+
+def read_roundabouts(text: str) -> dict:
+    """A stage file's [roundabouts] as RoundaboutsConfig dumps it (its defaults when it has none)."""
+    try:
+        return RoundaboutsConfig(**(tomllib.loads(text).get("roundabouts") or {})).model_dump()
+    except ValueError as e:
+        raise StageError(f"[roundabouts]: {e}") from None
+
+
+def set_roundabouts(text: str, items: list[dict] | None, enabled: bool | None = None) -> str:
+    """Stage-file text with [roundabouts] items set (each a Roundabout: centre [lon, lat], radius_m, width_m,
+    clockwise, islands, openings), or dropped (None: the build finds them), and enabled when given. The other keys
+    stay; checked as the build checks them."""
+    from ..process.route_import import replace_blocks
+
+    rb = dict(tomllib.loads(text).get("roundabouts") or {})
+    if enabled is not None:
+        rb["enabled"] = bool(enabled)
+    rb["items"] = items
+    try:
+        clean = RoundaboutsConfig(**rb).model_dump()
+    except ValueError as e:
+        raise StageError(f"[roundabouts]: {e}") from None
+    return replace_blocks(text, {"roundabouts": roundabouts_block(clean)})
 
 
 def set_look(text: str, look: dict) -> str:

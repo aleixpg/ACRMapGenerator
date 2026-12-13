@@ -9,6 +9,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Roundabouts** (`[roundabouts]`, on by default; Terrain's Roundabouts): the roundabouts on the route found from
+  the OSM roads (the overpass layer now keeps `junction`) and marked as on a Spanish road: ring edge lines broken at
+  the arms, a lane line on wide rings, give-way lines and triangles at the entries, and the splitter islands before
+  them, painted (outlined, hatched, rounded corners) or kerbed (raised 0.13 m behind their lines, the hatching
+  before the nose); the route's own lines left out on the ring and solid before an island. The marks are mesh
+  vertices in the terrain mesh (`RoadLine`), the islands raised (`Island`, the central one terrain) and their kerbs
+  in `stage.json` `kerbs`, drawn by the builder with the game's own island kerb (`Visuals.Kerbs.cs`, fork extension).
+  On the map: drag a ring's centre or its edge (radius), an island's corners, sides or middle; Add, Remove, kind and
+  hatching in the panel, Ctrl+Z. The whole ring is road and every arm 25 m out, and the stage's limit (the respawn
+  walls, `stage.json` `contour`) goes round them 15 m out, so a spin on the far side of a ring is not off the stage.
+  Every arm has its lines (edge lines curving into the ring, a solid centre line; the route's own on its arms), an
+  island curves with its road (`bend_m` or the panel's curve sets it by hand), no tree, ground cover or barrier stands
+  on a ring or an arm, and the mesh lays each ring in even concentric rows, the ground round it on a 1 m grid without
+  the patches of road found in the aerial imagery. Build again to apply.
 - **Ground look** (`[native_ground]`, off by default; Terrain's Ground look): the ground in the game drawn with the
   game's own tiling textures instead of the aerial imagery stretched over it: grass, dirt on banks, rock on the
   steepest faces, gravel on the verge, each a choice of the game's textures, with their size, the slopes, the patches

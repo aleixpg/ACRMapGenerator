@@ -547,6 +547,18 @@ class Api:
         return self._session.set_roadside_runs(key, runs)
 
     @_safe
+    def roundabouts_view(self, key: str) -> dict:
+        """The Terrain step's roundabouts: the stage's [roundabouts] (or those the build finds when it has none), their
+        marks and kerbs drawn (Session.roundabouts_view)."""
+        return self._session.roundabouts_view(key)
+
+    @_safe
+    def set_roundabouts(self, key: str, change: dict) -> dict:
+        """The stage's roundabouts as moved, resized, added or removed on the map (items; None: found at build) and /
+        or whether the build draws them (enabled), into its stage file."""
+        return self._session.set_roundabouts(key, change)
+
+    @_safe
     def scenery(self, key: str) -> dict:
         """The Terrain step's trees and buildings from the LiDAR: the stage's [scenery] choices and whether its data
         can place them (Session.scenery)."""

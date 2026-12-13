@@ -8,6 +8,9 @@ Plausible, not surveyed (no open data maps road markings), in the manner of a Sp
   come and go with every bump of a measured edge): dashed (dash_m painted, gap_m not), solid through bends tighter than
   solid_radius_m and SOLID_EXTEND m before and after them (centre "auto"); or dashed, solid or none all along.
 
+At a roundabout ([roundabouts]: export/roundabouts.py draws its own marks) the lines are left out on the ring and over
+its islands, and the centre line is solid before each island (`clear`, `solid`).
+
 The lines are drawn into the terrain mesh (export/terrain_mesh.py RoadLines): ribbon columns along both sides of each
 line, the road triangles between them the road_line material, IR code RoadLine (core/surfaces.py), which drives as
 tarmac and which the builder draws in a paint texture ([textured] ground_look_RoadLine in its visuals.toml).
@@ -27,10 +30,10 @@ SOLID_EXTEND = 30.0  # m of solid centre line before and after a tight bend (no 
 STYLE = {"none": 0, "dashed": 1, "solid": 2}
 
 
-def plan_lines(cl: np.ndarray, hw, surface, cfg, side_roads=()) -> RoadLines | None:
+def plan_lines(cl: np.ndarray, hw, surface, cfg, side_roads=(), clear=None, solid=None) -> RoadLines | None:
     """The painted lines per centreline vertex (cl: E, N, ...; hw: (left, right) half widths per vertex, or one array;
     surface: the road surface name per vertex, or one), or None when there are none ([road_lines] off, or no
-    TarmacSmooth stretch)."""
+    TarmacSmooth stretch). clear, solid: per vertex, no lines there / a solid centre line there (roundabouts)."""
     n = len(cl)
     surf = np.broadcast_to(np.asarray(surface, dtype=object), (n,))
     tarmac = np.isin(surf, PAINTED)
@@ -53,7 +56,12 @@ def plan_lines(cl: np.ndarray, hw, surface, cfg, side_roads=()) -> RoadLines | N
             tight = np.abs(curvature(cl[:, :2], s, step=step)) >= 1.0 / cfg.solid_radius_m
             reach = 2 * int(round(SOLID_EXTEND / step)) + 1  # and SOLID_EXTEND m either side
             style[maximum_filter1d(tight.astype(np.int8), reach, mode="nearest") > 0] = STYLE["solid"]
+    if solid is not None:
+        style[np.asarray(solid, dtype=bool)] = STYLE["solid"]
     centre = np.where(tarmac & wide, style, 0)
+    if clear is not None:
+        off = np.asarray(clear, dtype=bool)
+        left, right, centre = left & ~off, right & ~off, np.where(off, 0, centre)
     return RoadLines(left, right, centre, cfg.width_m, cfg.edge_inset_m, cfg.dash_m, cfg.gap_m)
 
 

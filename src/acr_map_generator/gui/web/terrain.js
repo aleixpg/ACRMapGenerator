@@ -14,7 +14,7 @@
 //   (scenery().support); what the last build placed shows on the map when asked (scenery_view).
 // - Advanced settings: the rest of [roadside] and [road_lines] the app shows (core.stage.ADVANCED), into the stage
 //   file at once; Defaults takes them out of it.
-// Ctrl+Z undoes a surface or roadside edit. Uses app.js's globals (map, state, api, el, ...).
+// Ctrl+Z undoes a surface, roadside or roundabout edit. Uses app.js's globals (map, state, api, el, ...).
 "use strict";
 
 const ROADSIDE = {
@@ -68,6 +68,7 @@ terrain.enter = function () {
 
 terrain.leave = function () {
   terrain.cancelAdd(true);
+  roundabouts.clear();
   for (const id of ["tools-view", "tools-edit"]) {
     const b = document.getElementById(id);
     if (b) b.style.display = "";
@@ -126,6 +127,7 @@ for (const b of document.querySelectorAll("#terrain-views button")) b.onclick = 
 // no stage chosen: every stage's line, each one a click away
 terrain.none = function (keepView = true) {
   terrain.cancelAdd(true);
+  roundabouts.clear();
   terrain.view = null;
   terrain.look = null;
   terrain.preview = null;
@@ -216,6 +218,7 @@ terrain.render = function (fit = false) {
   terrain.renderDitch();
   terrain.renderScenery();
   nativeGround.render(o); // Ground look (native_ground.js)
+  roundabouts.render(o); // Roundabouts (roundabouts.js)
   terrain.draw();
   if (fit) {
     const pts = built ? v.line.lat.map((la, i) => [la, v.line.lon[i]]) : (o.trace || []).map(ll);
@@ -679,6 +682,7 @@ terrain.undoLast = async function () {
   if (!stack || !stack.length) return setStatus("Nothing to undo");
   const last = stack.pop();
   if (last.marks) return terrain.commitMarks(o, last.marks, null, "surfaces undone");
+  if (last.roundabouts) return roundabouts.restore(o, last.roundabouts, stack, last); // roundabouts.js
   try {
     terrain.view = await api("set_roadside_runs", o.label, last.runs);
     terrain.render();

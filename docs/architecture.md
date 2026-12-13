@@ -62,9 +62,13 @@ src/acr_map_generator/
     vista.py       25 m DTM ~5 km around the route
     imagery.py     aerial imagery tiles around the route (two tiers, no finer than the source; projected grid, cached JPEG)
     centreline.py  LiDAR road centreline, width, crossfall, bridges
+    roundabouts.py the roundabouts on the route from the OSM roads (junction=roundabout rings, else round cycles),
+                   their arms and the splitter islands on the split ones: the [roundabouts] suggestion
   export/
     terrain_mesh.py  road-adaptive, tiled, crack-free terrain mesh
     stage_ir.py      Stage IR (stage.json, collision.glb), sections, start rule
+    roundabouts.py   [roundabouts] drawn: ring lines, islands (painted / kerbed), give-way marks into the terrain mesh,
+                     the islands raised, their kerbs for the builder (stage.json kerbs); the app's map view
     vista.py         distant scenery mesh
     ground_bake.py   ground colour tiles for the IR (render/ground_bake, schema ground_bake/1); dds.py BC1 writer
     package.py       stage package; images.py menu images; gltf.py minimal glb writer

@@ -81,6 +81,9 @@ OTHER_MESH_MATERIALS = {
     "verge_edge": ("VergeEdge", "PM_SurfaceGravelHard"),
     # the painted lines on a tarmac road ([road_lines]: export/road_lines.py), drawn as paint (ground_look_RoadLine)
     "road_line": ("RoadLine", "PM_SurfaceTarmacSmooth"),
+    # a kerbed island's raised ground ([roundabouts]: export/roundabouts.py), drives hard; drawn as the ground round
+    # it (the builder has no look of its own for it)
+    "island": ("Island", "PM_SurfaceTarmacSmooth"),
 }
 
 

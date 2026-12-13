@@ -33,7 +33,8 @@ HIGHWAYS = (
     "primary|secondary|tertiary|unclassified|residential|track|service|primary_link|secondary_link|tertiary_link"
     "|path|bridleway"
 )
-KEEP_TAGS = ("highway", "name", "ref", "surface", "tracktype", "lanes", "width", "oneway")
+# junction: roundabouts (junction=roundabout | circular, process/roundabouts.py)
+KEEP_TAGS = ("highway", "name", "ref", "surface", "tracktype", "lanes", "width", "oneway", "junction")
 
 
 class Overpass:

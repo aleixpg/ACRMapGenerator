@@ -16,6 +16,8 @@ and the fine grid spacing reaches around it.
 
 from __future__ import annotations
 
+import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -121,6 +123,28 @@ class RoadLines:
 
 
 @dataclass
+class MeshMarks:
+    """Marks drawn into the mesh besides the route's painted lines (export/roundabouts.py: a roundabout's ring, islands
+    and their paint), in the stage frame: `points`, (n, 2) vertices along their outlines; and per point (n, 2) ->
+    `painted` (bool: a road triangle there is road_line), `road` (bool: road of `surface` there, e.g. the ring),
+    `lift` ((dz m, material or None): the ground raised by dz there, its triangles that material, e.g. a kerbed
+    island). Optionally their own even vertices (`fill`: (n, 2) points, `fill_any` (n,) bool: kept even in the road's
+    band) and the ground they mesh themselves (`owns`: per point 0 no, 1 no grid points there, 2 no road ribbon points
+    either, nor a verge profile: e.g. a ring meshed in concentric rows), and where the grid round them is as fine as
+    by the road (`fine`: boxes x0, x1, y0, y1; no long thin triangles between their dense outlines and a coarse grid)."""
+
+    points: np.ndarray
+    painted: Callable[[np.ndarray], np.ndarray]
+    road: Callable[[np.ndarray], np.ndarray]
+    lift: Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]
+    surface: str
+    fill: np.ndarray | None = None
+    fill_any: np.ndarray | None = None
+    owns: Callable[[np.ndarray], np.ndarray] | None = None
+    fine: list[tuple[float, float, float, float]] | None = None
+
+
+@dataclass
 class Frame:
     """Stage frame: X = E - ox, Y = -(N - oy), Z = H. ox, oy are integers so grids align."""
 
@@ -186,6 +210,7 @@ def build_tiles(
     verge_look: tuple[np.ndarray, np.ndarray] | None = None,
     edge_strip: tuple[np.ndarray, np.ndarray] | None = None,
     road_lines: RoadLines | None = None,
+    marks: MeshMarks | None = None,
 ) -> list[Tile]:
     """centre_xy: centreline in the stage frame (X, Y). half_width: road half width per centreline
     vertex (or one value), or (left, right): m from the line to each edge, left and right of travel. Per-centreline-
@@ -207,6 +232,8 @@ def build_tiles(
     triangles are verge_edge (a gravel strip), a ribbon row along its outer side; a lined ditch's own material wins.
     None: no strip.
     road_lines: the painted lines (RoadLines): ribbon columns along their sides, their road triangles road_line.
+    marks: more marks (MeshMarks: roundabouts): their outlines' points are vertices; their paint road_line, their road
+    road_<surface>, their raised ground lifted (its own material), over what the rest would make there.
     """
     # Dense centreline for distances
     seg = np.hypot(*np.diff(centre_xy, axis=0).T)
@@ -387,6 +414,12 @@ def build_tiles(
                 sp = _spacing(np.minimum(dd, d_ex[gy - oy, gx - ox]), zones)
             else:
                 sp = _spacing(dd, zones)
+            if marks is not None and marks.fine:  # round the marks as fine as by the road
+                gx0, gy0 = int(tx0), int(ty0)
+                for bx0, bx1, by0, by1 in marks.fine:
+                    i0, i1 = max(0, int(math.ceil(bx0)) - gx0), max(0, int(math.floor(bx1)) - gx0 + 1)
+                    j0, j1 = max(0, int(math.ceil(by0)) - gy0), max(0, int(math.floor(by1)) - gy0 + 1)
+                    sp[j0:j1, i0:i1] = zones[0][1]
             on_edge = (gx % TILE == 0) | (gy % TILE == 0) | (gx == x_lo) | (gx == x_hi) | (gy == y_lo) | (gy == y_hi)
             band_here = np.zeros(dd.shape)
             if near.any():
@@ -394,32 +427,68 @@ def build_tiles(
                     half_at(np.column_stack([gx[near], gy[near]]).astype(np.float64), near_i[near]) + VERGE
                 )
             keep = (gx % sp == 0) & (gy % sp == 0) & ((dd > band_here + 0.5) | on_edge)
+            if marks is not None and marks.owns is not None:  # where the marks mesh the ground themselves
+                own = np.zeros(keep.shape, dtype=np.int8)
+                own[keep] = marks.owns(np.column_stack([gx[keep], gy[keep]]).astype(np.float64))
+                keep &= (own == 0) | on_edge
             # tile corners always present so the hull is the full rectangle
             keep[[0, 0, -1, -1], [0, -1, 0, -1]] = True
             gpts = np.column_stack([gx[keep], gy[keep]]).astype(np.float64)
+            dk, jk, bk = dd[keep], near_i[keep], band_here[keep]
+            if marks is not None and len(marks.points):  # the marks' outlines: vertices too, inside the tile
+                mp = marks.points
+                ins = (mp[:, 0] > tx0 + EDGE_CLEAR) & (mp[:, 0] < tx1 - EDGE_CLEAR)
+                ins &= (mp[:, 1] > ty0 + EDGE_CLEAR) & (mp[:, 1] < ty1 - EDGE_CLEAR)
+                if ins.any():
+                    mp = mp[ins]
+                    md, mj = tree.query(mp)
+                    gpts = np.vstack([gpts, mp])
+                    dk, jk = np.r_[dk, md], np.r_[jk, mj]
+                    bk = np.r_[bk, np.where(md < band_max + 2.0, half_at(mp, mj) + VERGE, 0.0)]
+            if marks is not None and marks.fill is not None and len(marks.fill):  # their own even vertices
+                fp, fa = marks.fill, marks.fill_any
+                ins = (fp[:, 0] > tx0 + EDGE_CLEAR) & (fp[:, 0] < tx1 - EDGE_CLEAR)
+                ins &= (fp[:, 1] > ty0 + EDGE_CLEAR) & (fp[:, 1] < ty1 - EDGE_CLEAR)
+                if ins.any():
+                    fp, fa = fp[ins], fa[ins]
+                    fd, fj = tree.query(fp)
+                    fb = np.where(fd < band_max + 2.0, half_at(fp, fj) + VERGE, 0.0)
+                    k = fa | (fd > fb + 0.5)  # off the road's band (its ribbon) unless kept anyway
+                    gpts = np.vstack([gpts, fp[k]])
+                    dk, jk, bk = np.r_[dk, fd[k]], np.r_[jk, fj[k]], np.r_[bk, fb[k]]
             gz = height(gpts[:, 0], gpts[:, 1])
-            in_band = dd[keep] <= band_here[keep] + 0.5  # tile-edge points inside the road band get the bridge fill too
-            gz[in_band] += cl_corr[near_i[keep][in_band]]
+            in_band = dk <= bk + 0.5  # tile-edge points inside the road band get the bridge fill too
+            gz[in_band] += cl_corr[jk[in_band]]
             if deck:  # ... and those on the road get the deck height; on the verge, blend deck edge -> terrain
-                dk, jk = dd[keep], near_i[keep]
                 hk = half_at(gpts, jk)
                 on_road = dk <= hk
                 gz[on_road] = deck_height(gpts[on_road], jk[on_road])
                 vg = (dk > hk) & (dk < hk + VERGE)
+                plain = np.zeros(len(gpts), dtype=bool)  # no verge profile (ditch) where the marks own the ground
+                if marks is not None and marks.owns is not None and vg.any():
+                    plain[vg] = marks.owns(gpts[vg]) == 2
                 if vg.any():
                     p, j = gpts[vg], jk[vg]
                     side = np.sign(((p - cl[j]) * cl_left[j]).sum(axis=1))
                     edge_pt = cl[j] + cl_left[j] * (side * hk[vg])[:, None]
+                    w_t = (dk[vg] - hk[vg]) / VERGE
+                    lin = (1 - w_t) * deck_height(edge_pt, j) + w_t * gz[vg]
                     if mid_d is None:
-                        w_t = (dk[vg] - hk[vg]) / VERGE
-                        gz[vg] = (1 - w_t) * deck_height(edge_pt, j) + w_t * gz[vg]
+                        gz[vg] = lin
                     else:  # the same verge profile as the ribbon's (ditch or shoulder)
                         dz, om, w = (np.where(side > 0, a[j], b[j]) for a, b in zip(mid_d[0], mid_d[1]))
-                        gz[vg] = verge_height(dk[vg] - hk[vg], deck_height(edge_pt, j), gz[vg], dz, om, w)
+                        gz[vg] = np.where(
+                            plain[vg], lin, verge_height(dk[vg] - hk[vg], deck_height(edge_pt, j), gz[vg], dz, om, w)
+                        )
 
             r = rib[(rib_tile[:, 0] == ix) & (rib_tile[:, 1] == iy)]
+            if marks is not None and marks.owns is not None and len(r):  # a ring meshed in its own rows
+                r = r[marks.owns(r[:, :2]) != 2]
             pts = np.vstack([np.column_stack([gpts, gz]), r])
             pts = pts[~np.isnan(pts[:, 2])]
+            if marks is not None:  # raised ground (kerbed islands): its vertices lifted
+                dz_m, _ = marks.lift(pts[:, :2])
+                pts[:, 2] += dz_m
 
             tri = Delaunay(pts[:, :2], qhull_options="QJ Qbb").simplices
             # counter-clockwise in (E, N) = (X, -Y), i.e. upward-facing
@@ -435,6 +504,20 @@ def build_tiles(
             lat = ((cen[:, :2] - cl[jc]) * cl_left[jc]).sum(axis=1)  # m to the left of the line
             on_left = lat >= 0
             mats = {}
+            up = np.zeros(len(tri), dtype=bool)
+            up_mats = {}  # the raised ground's triangles per material, added to the rest's at the end
+            if marks is not None:  # the marks' raised ground (its own material), road (the ring) and paint
+                _, up_mat = marks.lift(cen[:, :2])
+                up = up_mat != None  # noqa: E711 (object array)
+                for name in sorted({m for m in up_mat[up]}):
+                    up_mats[name] = tri[up & (up_mat == name)]
+                mark_paint = marks.painted(cen[:, :2]) & ~up
+                forced = (marks.road(cen[:, :2]) | mark_paint) & ~on_road & ~up
+                on_road = (on_road & ~up) | forced
+                surf_tri = np.where(forced, marks.surface, surf_d[jc])
+            else:
+                mark_paint = np.zeros(len(tri), dtype=bool)
+                surf_tri = surf_d[jc]
             if paint_d is not None and on_road.any():  # the painted lines: their own material
                 i0, lw = road_lines.inset, road_lines.width
                 in_l, in_r = hl_d[jc] - lat, hr_d[jc] + lat  # m in from each edge
@@ -446,12 +529,14 @@ def build_tiles(
                 on_mid = np.abs(lat - (hl_d[jc] - hr_d[jc]) / 2) < lw / 2
                 paint |= on_mid & ((style == 2) | ((style == 1) & dash))
                 paint &= on_road
-                if paint.any():
-                    mats["road_line"] = tri[paint]
-                on_road = on_road & ~paint
-            for name in np.unique(surf_d[jc[on_road]]) if on_road.any() else []:
-                mats[f"road_{name}"] = tri[on_road & (surf_d[jc] == name)]
-            off = ~on_road & (dc >= hc)
+                mark_paint |= paint
+            mark_paint &= on_road
+            if mark_paint.any():
+                mats["road_line"] = tri[mark_paint]
+            on_road = on_road & ~mark_paint
+            for name in np.unique(surf_tri[on_road]) if on_road.any() else []:
+                mats[f"road_{name}"] = tri[on_road & (surf_tri == name)]
+            off = ~on_road & (dc >= hc) & ~up & ~mark_paint
             if extra_road is not None and off.any():  # road areas beyond the band: side roads, corners, widenings
                 ex = np.full(len(tri), None, dtype=object)
                 ex[off] = extra_road(cen[off, 0], cen[off, 1])
@@ -473,6 +558,8 @@ def build_tiles(
                 vg &= ~e
             mats["verge"] = tri[vg]
             mats["terrain"] = tri[off & (dc >= hc + VERGE)]
+            for name, v in up_mats.items():
+                mats[name] = np.vstack([mats[name], v]) if name in mats else v
             tiles.append(Tile(ix, iy, pts, _face_normal_sums(pts, tri), mats))
             if verbose:
                 n_road = sum(len(v) for k, v in mats.items() if k.startswith("road_"))

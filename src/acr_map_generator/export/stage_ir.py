@@ -340,6 +340,25 @@ def export_stage_ir(
 
     labels = SurfaceLabels(area)  # road found as an area (side roads, junction corners): road in the mesh too
     extra = (lambda x, y: labels.name_at(*frame.to_proj(x, y))) if labels.ok else None
+    # Roundabouts ([roundabouts]): the ring and its islands, their marks; the route's own lines left out there
+    from . import roundabouts as rb_mod
+
+    rb_items, rb_from = rb_mod.items_projected(stage)
+    rl_cfg = stage.config.road_lines
+    rb_route = rb_mod.Route(cl[:, :2], hl, hr, rl_cfg.width_m, rl_cfg.edge_inset_m, rl_cfg.centre_min_width_m)
+    rb = rb_mod.design(rb_items, rb_route if rl_cfg.enabled else None)
+    if not stage.config.road_lines.enabled:
+        rb.paint = []  # no painted lines on this stage: the rings and islands unpainted
+    rb_clear, rb_solid = rb_mod.route_lines(rb, cl) if rb else (None, None)
+    rb_zone = rb_mod.Zone(rb) if rb else None  # kept clear of trees, ground cover and barriers
+    if extra is not None and rb_zone is not None:  # round a roundabout the design is the road
+        extra = rb_zone.without_labels(extra, frame)
+    if rb or rb_from != "stage file":
+        kinds = [i.get("kind", "painted") for it in rb_items for i in it.get("islands") or []]
+        print(
+            f"  roundabouts ({rb_from}): {len(rb.rings)}, islands {kinds.count('kerb')} kerbed, "
+            f"{kinds.count('painted')} painted" + "".join(f"; {n}" for n in sorted(set(rb.notes)))
+        )
     # Painted lines on the tarmac ([road_lines]): edge lines, a centre line where the road is wide enough
     paint = None
     if stage.config.road_lines.enabled:
@@ -347,8 +366,12 @@ def export_stage_ir(
         from .road_lines import plan_lines
         from .road_lines import summary as lines_summary
 
-        paint = plan_lines(cl, (hl, hr), surface, stage.config.road_lines, side_road_lines(stage))
+        paint = plan_lines(cl, (hl, hr), surface, stage.config.road_lines, side_road_lines(stage), rb_clear, rb_solid)
         print(f"  road lines: {lines_summary(paint, cl)}")
+    marks = None
+    if rb:
+        ring_surface = surface[int(np.argmin(np.hypot(*(cl[:, :2] - rb.rings[0][0]).T)))]
+        marks = rb_mod.mesh_marks(rb, frame, str(ring_surface))
     tiles = build_tiles(
         dtm,
         frame,
@@ -365,8 +388,16 @@ def export_stage_ir(
         verge_look=rs_plan.verge_look() if rs_plan is not None else None,
         edge_strip=rs_plan.edge_strip_widths() if rs_plan is not None else None,
         road_lines=paint,
+        marks=marks,
     )
     tree = cKDTree(c3[:, :2])
+    # the kerbs of the roundabouts in the exported part (within CORRIDOR of its gates), drawn by the builder
+    heights = rb_mod.MeshHeight(tiles)
+    kerbs = rb_mod.kerbs_ir(rb, frame, heights, _to_ir, keep=lambda xy: tree.query(xy)[0] <= CORRIDOR) if rb else None
+    # the stage's limit (the builder's respawn walls) round the rings and their arms, or None: the builder's own
+    contour = rb_mod.stage_contour(rb, frame, c3, lp, rp, heights, _to_ir) if rb else None
+    if contour is not None:
+        print(f"  stage limit: round {contour['rings']} roundabout(s), {len(contour['points'])} points")
     verts, prims, offset = [], {}, 0
     rock_n, rock_m2 = 0, 0.0
     for t in tiles:
@@ -443,6 +474,10 @@ def export_stage_ir(
         from .roadside import build_objects, write_preview
 
         objects, proto, lines = build_objects(rs_plan, dtm, cl, (hl, hr), cf, (ox, oy), s0, s1)
+        if rb_zone is not None:  # no guardrail or wall on a roundabout's ring or arms
+            objects, gone = rb_mod.keep_off_roadside(objects, rb_zone, (ox, oy))
+            if gone:
+                print(f"  roadside: {gone} pieces left out on the roundabouts")
         if objects is not None:
             (out / "render").mkdir(exist_ok=True)
             write_glb_meshes(out / "render" / "objects.glb", proto)  # template space is already y-up
@@ -457,7 +492,7 @@ def export_stage_ir(
         from .scenery import build_objects as scenery_objects
         from .scenery import merge
 
-        sc_obj, sc_proto, sc_placed = scenery_objects(stage, dtm, cl, (hl, hr), (ox, oy), s0, s1)
+        sc_obj, sc_proto, sc_placed = scenery_objects(stage, dtm, cl, (hl, hr), (ox, oy), s0, s1, zone=rb_zone)
         if sc_placed is None:
             print(
                 "  WARNING: [scenery] is on but nothing was found (build the scenery step: it needs a LiDAR point cloud)"
@@ -550,6 +585,10 @@ def export_stage_ir(
             for m in meshes
         ],
         "objects": objects,  # roadside ([roadside]: guardrails, walls) and scenery ([scenery]: trees, buildings), or None
+        # extension: the roundabouts' kerbs ([roundabouts], export/roundabouts.py), drawn by the builder, or None
+        "kerbs": kerbs,
+        # extension: the stage's limit (respawn walls) when it goes round roundabouts, else None (the builder's own)
+        "contour": contour,
         "render": render,
         "ground_bake": ground_bake,  # render/ground_bake/manifest.json summary (aerial imagery), or None
         "links": [x.model_dump() for x in stage.config.links],  # extension: reference pages about the real stage

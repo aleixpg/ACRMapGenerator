@@ -479,7 +479,8 @@ STEPS: list[Step] = [
     ),
     Step(
         "stage_ir",
-        ("terrain", "corridor", "vista", "imagery", "centreline", "surface", "junctions", "scenery"),
+        # roads, route: the roundabouts found at build when the stage file has none ([roundabouts] items)
+        ("terrain", "corridor", "vista", "imagery", "centreline", "surface", "junctions", "scenery", "roads", "route"),
         lambda st: {
             **_stage_params(st),
             "links": [x.model_dump() for x in st.config.links],
@@ -487,6 +488,7 @@ STEPS: list[Step] = [
             "menu_images": _menu_fingerprint(st),
             "roadside": st.config.roadside.model_dump(),
             "scenery": st.config.scenery.model_dump(),
+            "roundabouts": st.config.roundabouts.model_dump(),
             # the builder places the game's meshes by reference: the scenery's caps (export/scenery.caps)
             "game_mesh_by_reference": _by_reference(),
         },
@@ -499,6 +501,9 @@ STEPS: list[Step] = [
             "export/roadside.py",
             "export/scenery.py",
             "export/game_assets.py",
+            "export/roundabouts.py",
+            "process/roundabouts.py",
+            "export/road_lines.py",
             "export/terrain_mesh.py",
             "export/gltf.py",
             "export/vista.py",

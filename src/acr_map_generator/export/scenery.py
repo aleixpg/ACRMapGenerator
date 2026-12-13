@@ -683,15 +683,18 @@ def place_cover(
     return out
 
 
-def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, float], s0: float, s1: float):
+def build_objects(stage: Stage, dtm, cl: np.ndarray, hw, origin: tuple[float, float], s0: float, s1: float, zone=None):
     """The IR `objects` block of the trees and buildings (None when there are none), the render prototypes
-    (template -> (positions, normals, triangles, material)) and what was placed (plan; for the preview)."""
+    (template -> (positions, normals, triangles, material)) and what was placed (plan; for the preview). zone: more
+    ground kept clear as the road is (export/roundabouts.py Zone: the roundabouts' rings and arms)."""
     trees, blds = load(stage)
     cover_pts = load_cover(stage)
     if not trees and not blds and not any(cover_pts.get(k) for k in ("grass", "shrub", "stone")):
         return None, {}, None
     cfg = stage.config.scenery
     edge = EdgeDistance(cl, hw)
+    if zone is not None:
+        edge = zone.edge(edge)
     along = (s0 - cfg.max_distance_m, s1 + cfg.max_distance_m)
     by_ref = by_reference()
     placed = place(stage, trees, blds, edge, along, by_ref)
