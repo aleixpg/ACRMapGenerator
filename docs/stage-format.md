@@ -607,6 +607,8 @@ the point cloud stays; beyond the corridor's 0.5 m terrain (60 m from the road) 
 
 - **The ground**: its triangles are `GroundRock`, `GroundRockCliff` and `GroundRockSurface` (`warm`) or
   `GroundRockLichen` (`lichen`), all `PM_SurfaceRock`, each drawn with a rock texture of the game's.
+  The mesh is cut along the rock's edge (`export/rock_edge.py`: about 7 % more triangles), so it follows the slope
+  instead of the triangles; the ground's shape stays as it is.
 - **Beside the road** (`[roadside]`, placed by the rules): boulders along a steep cut that is rock, a wall along one
   that is not, never both. Runs placed on the map stay as they are: Place by terrain places them again.
 - **The plants** (`[scenery]` ground cover): 4 % of the grass, low plants and bushes are left on it. The trees stay.

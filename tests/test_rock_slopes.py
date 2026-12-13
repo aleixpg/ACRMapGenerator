@@ -326,7 +326,7 @@ def test_the_looks_textures_in_patches_each_with_its_code(made_stage):
     tri = np.arange(900).reshape(-1, 3)
     pos = np.column_stack([np.repeat(np.arange(300) * 5.0, 3), np.zeros(900), np.zeros(900)])
     at = type("At", (), {"__call__": lambda self, e, n: e < 750, "materials": staticmethod(ground.materials)})()
-    out = _rock_split({"terrain": tri}, pos, lambda a, b: (a, b), at)
+    out, _ = _rock_split({"terrain": tri}, pos, lambda a, b: (a, b), at)
     assert len(out["terrain"]) == 150 and len(out) > 2
     assert sorted(np.vstack(list(out.values()))[:, 0].tolist()) == tri[:, 0].tolist()
 

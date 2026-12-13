@@ -40,6 +40,7 @@ from .gltf import write_glb
 from .ground_bake import write_ground_bake
 from .pacenotes import make_pacenotes
 from .pacenotes import summary as pacenote_summary
+from .rock_edge import cut
 from .terrain_mesh import ZONES_LIGHT, ZONES_LONG, Frame, build_tiles
 from .vista import build_vista
 
@@ -105,26 +106,34 @@ def _pacenote_edits(stage: Stage, frame) -> list[dict]:
     return out
 
 
-def _rock_split(materials: dict, positions: np.ndarray, to_proj, at) -> dict:
-    """A terrain tile's materials with the plain terrain's triangles whose centroid is on bare rock moved to
-    "ground_rock", or to at.materials' (the road, verge and ditches stay as they are). positions: the tile's (n, 3)
-    stage frame; to_proj: stage (X, Y) -> working CRS (E, N); at: (E, N) -> bool, process.rock_slopes.rock_at's."""
+def _rock_split(materials: dict, positions: np.ndarray, to_proj, at) -> tuple[dict, np.ndarray]:
+    """A terrain tile's materials with the plain terrain's triangles on bare rock moved to "ground_rock", or to
+    at.materials' (the road, verge and ditches stay as they are): those whose centroid is on it, or by [rock_slopes]
+    (at.decides) cut along its edge (rock_edge.cut); and the tile's positions, with the points of those cuts.
+    positions: the tile's (n, 3) stage frame; to_proj: stage (X, Y) -> working CRS (E, N); at: (E, N) -> bool,
+    process.rock_slopes.rock_at's."""
     tri = materials.get("terrain")
     if tri is None or len(tri) == 0:
-        return materials
+        return materials, positions
+    if getattr(at, "decides", False):
+        rest = np.concatenate([np.zeros(0, int), *(v.ravel() for k, v in materials.items() if k != "terrain")])
+        positions, tri, on = cut(positions, tri, rest, lambda x, y: at(*to_proj(x, y)))
+    else:
+        on = None
     cen = positions[tri].mean(axis=1)
     e, n = to_proj(cen[:, 0], cen[:, 1])
-    on = np.asarray(at(e, n), dtype=bool)
+    if on is None:
+        on = np.asarray(at(e, n), dtype=bool)
     if not on.any():
-        return materials
+        return materials, positions
     out = dict(materials)
     out["terrain"] = tri[~on]
     rock = tri[on]
     if not hasattr(at, "materials"):
         out["ground_rock"] = rock
-        return out
+        return out, positions
     kind = at.materials(e[on], n[on])
-    return out | {str(k): rock[kind == k] for k in np.unique(kind)}
+    return out | {str(k): rock[kind == k] for k in np.unique(kind)}, positions
 
 
 def export_variant(stage: Stage, variant) -> Path:
@@ -432,22 +441,23 @@ def _collision(tiles, tree: cKDTree, frame: Frame, rock_at, surfaces: dict) -> t
     verts, prims, offset = [], {}, 0
     rock_n, rock_m2 = 0, 0.0
     for t in tiles:
-        keep_v = np.zeros(len(t.positions), dtype=bool)
-        sel = {}
-        materials = t.materials if rock_at is None else _rock_split(t.materials, t.positions, frame.to_proj, rock_at)
-        for mat, tri in materials.items():
+        sel, positions = {}, t.positions
+        for mat, tri in t.materials.items():
             if len(tri) == 0:
                 continue
-            cen = t.positions[tri].mean(axis=1)
+            cen = positions[tri].mean(axis=1)
             dist, _ = tree.query(cen[:, :2], distance_upper_bound=CORRIDOR + GATE_STEP)
-            tri = tri[dist <= CORRIDOR]
-            sel[mat] = tri
+            sel[mat] = tri[dist <= CORRIDOR]
+        if rock_at is not None:
+            sel, positions = _rock_split(sel, positions, frame.to_proj, rock_at)
+        keep_v = np.zeros(len(positions), dtype=bool)
+        for tri in sel.values():
             keep_v[tri.ravel()] = True
         if not keep_v.any():
             continue
-        remap = np.full(len(t.positions), -1, dtype=np.int64)
+        remap = np.full(len(positions), -1, dtype=np.int64)
         remap[keep_v] = np.arange(keep_v.sum()) + offset
-        verts.append(t.positions[keep_v])
+        verts.append(positions[keep_v])
         offset += int(keep_v.sum())
         for mat, tri in sel.items():
             code = surfaces.get(mat)
@@ -455,7 +465,7 @@ def _collision(tiles, tree: cKDTree, frame: Frame, rock_at, surfaces: dict) -> t
                 raise KeyError(f"no surface code for mesh material {mat!r}")
             prims.setdefault(code, []).append(remap[tri])
         for mat in ROCKS & sel.keys():
-            p = t.positions[sel[mat]]
+            p = positions[sel[mat]]
             rock_n += len(p)
             rock_m2 += float(0.5 * np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1).sum())
     if rock_at is not None:

@@ -28,7 +28,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   rock textures (three of one colour mixed in patches, or a darker one), drive as rock and keep 4 % of their grass and
   bushes, and all the trees; a steep cut gets boulders where it is rock and a wall where it is not, never both; and
   loose rocks lie at their foot (none, few, normal or many), clear of the road and the ditches, the big ones solid.
-  Perafort SS8: 643 loose rocks, 102 of them solid; its Stage IR takes 109 s to build instead of 103.
+  The terrain mesh is cut along the rock's edge, which follows the slope instead of ending in spikes at the triangles;
+  the ground's shape stays as it is. Perafort SS8: 643 loose rocks, 102 of them solid, 7 % more triangles in its
+  terrain; its Stage IR takes 110 s to build instead of 103.
 
 ### Changed
 

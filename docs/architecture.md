@@ -79,6 +79,7 @@ src/acr_map_generator/
     ir_objects.py    what the IR's objects are made of, roadside and scenery alike: quaternions, templates and their
                      colliders, the game's meshes (acr_render), boxes for the previews
     foot_rocks.py    the loose rocks at the foot of the rocky slopes, as objects
+    rock_edge.py     the terrain mesh cut along the edge of the rocky slopes
     facades.py       the building boxes' façade atlas (render/facades.dds, procedural) and their acr_facade
     package.py       stage package; images.py menu images; gltf.py minimal glb writer
     kml.py           the built stages out to a clean KML (refined centre lines, start, finish, stop) to share
