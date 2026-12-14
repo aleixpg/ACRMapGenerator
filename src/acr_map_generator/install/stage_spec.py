@@ -118,6 +118,19 @@ def road_look(stage_id: str) -> dict[str, str]:
     return load_stage(stage_id).config.install.road_look
 
 
+def marshals(stage_id: str) -> bool:
+    """The stage file's [rally] marshals, with the rally day on (core.rally.marshals_on): the builder puts the game's
+    own marshals at the start and the stop zone (gen-ir-spec.ps1 -Marshals, a prototype). Read at the install: it is not
+    in the Stage IR. False without a stage file (as native_terrain_texturing.stage_value)."""
+    from ..core.rally import marshals_on
+    from ..core.stage import load_stage
+
+    try:
+        return marshals_on(load_stage(stage_id).config.rally)
+    except FileNotFoundError:
+        return False
+
+
 def set_road_look(stage_id: str, kind: str, look: str) -> None:
     """Keep the road's look for one surface kind (Tarmac, Gravel, Snow) in the stage file's [install] (auto: the kind
     goes), as 2 · Terrain writes it; the other kinds' stay."""
@@ -290,10 +303,12 @@ def spec_args(
     out_dir: Path | None = None,
     styles: str | None = None,
     native: str | None = None,
+    marshals: bool = False,
 ) -> list[str]:
     """gen-ir-spec.ps1's arguments for a stage; time_zone: the legal time of its sky (sky_time_zone); style: its road
     look (road_style); out_dir: where the spec is written (specs_dir); styles: the other surface kinds' looks
-    (road_styles); native: its ground in the game's own textures (native_terrain_texturing.stage_value)."""
+    (road_styles); native: its ground in the game's own textures (native_terrain_texturing.stage_value); marshals: the
+    game's marshals at the start and the stop zone (marshals)."""
     args = [
         "-Ir",
         str(ir),
@@ -318,4 +333,6 @@ def spec_args(
         args += ["-Weather", options["weather"]]
     if options.get("edge_posts"):
         args.append("-EdgePosts")
+    if marshals:
+        args.append("-Marshals")
     return args

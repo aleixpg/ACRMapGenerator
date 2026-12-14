@@ -10,6 +10,7 @@ drawn from its place and the seed."""
 from __future__ import annotations
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from .ir_objects import objects_block, yaw_quats
 from .roadside import ROCK_SINK, ROCK_TEMPLATE, ROCKS, SIDES, rock_mesh
@@ -27,6 +28,7 @@ SOLID = 0.9  # m: from this size on a boulder with a collider
 SOLID_CLEAR = 1.0  # m more clear of the road
 REST = 38.0  # degrees: none comes to rest on steeper ground
 REACH_M = 60.0  # m from the road's edge
+ASIDE = 2.5  # m clear of what else is put beside the road (the rally day), about half a tape's length between stakes
 STAND = 6.0  # m from the road's edge: nearer, none where a wall or a rockface stands along the road
 SOLID_CAP = 800  # boulders at most, the nearest to the road
 SALT = 7000  # of its random numbers (_unit)
@@ -43,10 +45,17 @@ def walled(plan, edge_m: np.ndarray, m: np.ndarray, side: np.ndarray) -> np.ndar
     return out & (edge_m < STAND)
 
 
-def place(rock, ground, along: tuple[float, float], plan=None, cap: int = 5000) -> dict[str, np.ndarray]:
+def crowded(aside: np.ndarray | None, x: np.ndarray, y: np.ndarray, radius: np.ndarray) -> np.ndarray:
+    """Whether a rock so big comes within ASIDE of any of the places aside (E, N; None: none)."""
+    if aside is None or not len(aside):
+        return np.zeros(len(x), bool)
+    return cKDTree(aside).query(np.column_stack([x, y]))[0] < radius + ASIDE
+
+
+def place(rock, ground, along: tuple[float, float], plan=None, cap: int = 5000, aside=None) -> dict[str, np.ndarray]:
     """The rocks, an array each: x, y (working CRS), z (the ground), size (m, plan), u (a random number, for the mesh)
     and yaw. rock: the stage's RockGround; ground: the terrain the mesh draws; along: m along the line, from and to;
-    plan: the roadside's, or None."""
+    plan: the roadside's, or None; aside: where (E, N) other things stand, which are left room (crowded)."""
     cfg, slopes = rock.cfg, rock.slopes
     feet = rock.feet()
     x, y, east, north, height, edge_m = feet.T
@@ -67,7 +76,7 @@ def place(rock, ground, along: tuple[float, float], plan=None, cap: int = 5000) 
     edge_m, m, side = slopes.edge(np.column_stack([x, y]), with_along=True, with_side=True)
     ok = (m >= along[0]) & (m <= along[1]) & (size >= SIZE[0])
     ok &= slopes.free(x, y, edge_m, size / 2 + np.where(size >= SOLID, SOLID_CLEAR, 0.0))
-    ok &= ~walled(plan, edge_m, m, side)
+    ok &= ~walled(plan, edge_m, m, side) & ~crowded(aside, x, y, size / 2)
     ok[ok] = ~rock(x[ok], y[ok])
     h = 0.5
     dx = ground.sample(x + h, y) - ground.sample(x - h, y)
@@ -81,10 +90,11 @@ def place(rock, ground, along: tuple[float, float], plan=None, cap: int = 5000) 
     return {"x": x[k], "y": y[k], "z": z[k], "size": size[k], "u": pick[k], "yaw": yaw[k]}
 
 
-def build_objects(rock, ground, along, plan, origin: tuple[float, float], by_ref: bool, scattered: int = 0):
+def build_objects(rock, ground, along, plan, origin: tuple[float, float], by_ref: bool, scattered: int = 0, aside=None):
     """The IR `objects` block of the rocks (None without any) and their preview meshes, as export/roadside.py and
-    export/scenery.py have theirs. scattered: how many stones the scenery has placed, under the same cap."""
-    placed = place(rock, ground, along, plan, max(caps(by_ref)["stone"] - scattered, 0))
+    export/scenery.py have theirs. scattered: how many stones the scenery has placed, under the same cap; aside: as
+    place's."""
+    placed = place(rock, ground, along, plan, max(caps(by_ref)["stone"] - scattered, 0), aside)
     small = stones()
     solid = placed["size"] >= SOLID
     quats = yaw_quats(placed["yaw"]).tolist()

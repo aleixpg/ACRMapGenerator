@@ -300,9 +300,30 @@ function showLocation() {
   $("author-name").value = a.name || "";
   $("author-email").value = a.email || "";
   $("author-url").value = a.url || "";
+  renderLicence();
   renderWeather(); // weather.js
   $("loc-meta").textContent = `id ${f.location.id}` + (f.location.country ? ` · country ${f.location.country} (from the position)` : " · country: set in the stage files");
   $("location-edit").hidden = false;
+}
+
+// the licence of the project's design: the project file's [project] licence, set at once (set_licence)
+function renderLicence() {
+  const f = state.file;
+  const pick = $("loc-licence");
+  const names = f.licences || [];
+  pick.replaceChildren(el("option", { value: "", textContent: "None given" }), ...names.map((n) => el("option", { value: n, textContent: n })));
+  pick.value = f.licence || "";
+  pick.disabled = !f.project;
+  pick.onchange = async () => {
+    const r = await api("set_licence", pick.value);
+    if (r && r.error) {
+      alert(r.error);
+      pick.value = f.licence || "";
+      return;
+    }
+    state.file = r.file;
+    setStatus(pick.value ? `Licence of the design: ${pick.value} · each stage's CREDITS.md names it` : "No licence given for the design");
+  };
 }
 
 // the location panel's fields differ from what the app holds (typed, not applied yet)

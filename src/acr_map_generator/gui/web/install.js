@@ -40,6 +40,7 @@ inst.refresh = async function () {
   }
   inst.states = r;
   renderInstallReqs(r.requirements);
+  renderLostStages(r.lost || []);
   renderInstallLocation(r.location);
   renderInstallStages(r);
   showInstallSpec();
@@ -90,6 +91,25 @@ function renderInstallReqs(reqs) {
       if (!q.ok && q.command) li.append(el("div", {}, el("code", { textContent: q.command })));
       return li;
     })
+  );
+}
+
+// Stages still in the game whose Stage IR is gone (deleted from their project, or the project deleted or moved:
+// install.lost_stages). They have no row to remove them from, and every install and uninstall stops on them
+function renderLostStages(lost) {
+  const box = $("inst-lost");
+  box.hidden = !lost.length;
+  if (box.hidden) return;
+  const one = lost.length === 1;
+  const ids = lost.map((s) => s.id);
+  const b = el("button", { textContent: "Take out of the game", title: `Take ${ids.join(", ")} out of the game (the other stages stay; the game must be closed)` });
+  b.onclick = () => {
+    if (confirm(`Take ${ids.join(", ")} out of the game? The other stages stay installed.`)) startInstallJob("uninstall_lost", ids);
+  };
+  box.replaceChildren(
+    el("div", { textContent: `Still in the game, but ${one ? "its" : "their"} Stage IR is gone (the stage or its project was deleted or moved). Nothing can be installed or removed until ${one ? "it is" : "they are"} taken out, or installed again from the project where it is now:` }),
+    el("ul", {}, ...lost.map((s) => el("li", {}, el("b", { textContent: s.id }), el("span", { className: "muted mono", textContent: ` ${s.ir}` })))),
+    b
   );
 }
 
@@ -260,7 +280,28 @@ function rowActions(o, s) {
     };
     out.push(b);
   }
+  if (s.credits || s.ir_credits) out.push(...creditsButtons(o, s)); // the installed CREDITS.md, else the Stage IR's
   return out;
+}
+
+// Credits: the stage's CREDITS.md opened, the one installed beside its files in ~mods (s.credits), else its Stage
+// IR's (installed before the credits were written, or not installed); its folder button: the folder shown, the file
+// selected
+function creditsButtons(o, s) {
+  const open = (folder) => async (e) => {
+    e.stopPropagation();
+    const r = s.credits ? await api("open_credits", s.acr_id, folder) : await api("open_ir_credits", o.stage_id, "", folder);
+    if (r && r.error) alert(r.error);
+  };
+  const where = s.credits ? "the game's ~mods, with the stage's files" : "the Stage IR's folder; Install puts it beside the stage's files in the game";
+  const file = el("button", {
+    textContent: "Credits",
+    title: `Open the stage's CREDITS.md (${where}): who made it, the tool, the design's licence and the open data. Keep it with the stage's files when you share them`,
+  });
+  file.onclick = open(false);
+  const folder = el("button", { textContent: "📁", title: `Show CREDITS.md in its folder (${where})` });
+  folder.onclick = open(true);
+  return [file, folder];
 }
 
 // The sky the builder gives a stage (install.stage_sky): the sun of its start on a summer day at the game's 15:59
@@ -298,7 +339,7 @@ function updateInstallButtons() {
   $("uninstall-all").disabled = busy || !rows.some(isIn);
   $("install-check").disabled = busy || !inst.states || !inst.states.requirements.find((q) => q.key === "game").ok;
   $("install-cancel").hidden = !busy;
-  for (const b of $("inst-reqs").querySelectorAll("button")) b.disabled = busy;
+  for (const b of document.querySelectorAll("#inst-reqs button, #inst-lost button")) b.disabled = busy;
 }
 
 async function startInstallJob(call, ...args) {

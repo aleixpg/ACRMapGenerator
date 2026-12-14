@@ -4,7 +4,7 @@
 pick coordinates by hand. How to draw the file (lines, placemark names) is on the wiki page
 [Route files](https://github.com/icq4ever/ACRMapGenerator/wiki/Route-files). The stage file it writes is described
 in [stage-format.md](stage-format.md), with an example from route file to stage file
-([`examples/la_fauge/la_fauge.kml`](../examples/la_fauge/la_fauge.kml), folder `SS1` (description `Maurines`) → [`examples/la_fauge/ss1/ss1.toml`](../examples/la_fauge/ss1/ss1.toml)).
+([`tests/fixtures/la_fauge/la_fauge.kml`](../tests/fixtures/la_fauge/la_fauge.kml), folder `SS1` (description `Maurines`) → [`tests/fixtures/la_fauge/ss1/ss1.toml`](../tests/fixtures/la_fauge/ss1/ss1.toml)).
 Stages go in the location's project: `<project>/<stage>/<stage>.toml` and its route file `<stage>.route.geojson`,
 whose line the build follows as the road ([projects.md](projects.md)); in the app, New project (from a route file) makes the project.
 

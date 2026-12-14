@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from .. import native_terrain_texturing as ntt
@@ -101,6 +102,39 @@ def ir_changed(ir: Path, acr: str, work: Path, installed_at: float) -> bool:
     return False
 
 
+def installed_with(work: Path, log: Callable[[str], None]) -> list[Path]:
+    """The specs to install: each one whose container is built. A spec without one (left from a build by hand, never
+    built) is left out, said in the log."""
+    out = []
+    for f in sorted(folders.specs_dir(work).glob("*.json")):
+        key = f.stem.lower()
+        if folders.container(key, folders.dist_dir(work)).is_file():
+            out.append(f)
+        else:
+            log(f"  {f.name}: no container built for it ({folders.dist_dir(work)}): left out of the install")
+    return out
+
+
+def lost_stages(work: Path | None = None, keep: set[str] = frozenset()) -> list[dict]:
+    """The stages installed whose Stage IR is gone (the stage or its project deleted or moved): {id, ir}, its ACR id and
+    where its Stage IR was. `keep`: the ACR ids (lowercase) not looked at."""
+    work = work or folders.work_dir()
+    if work is None:
+        return []  # nothing installed by the app on this PC yet
+    lost = []
+    for f in installed_with(work, lambda line: None):
+        if f.stem.lower() in keep:
+            continue
+        try:
+            spec = json.loads(f.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        ir = Path(spec.get("IrDir") or "")
+        if not (ir / "stage.json").is_file():
+            lost.append({"id": spec.get("Id") or f.stem, "ir": str(ir)})
+    return lost
+
+
 def menu_location(location: dict, options: dict, rows: dict) -> dict:
     """The location the stages are listed under in the game's menu: its name (up to the first comma, as gen-ir-spec.ps1
     takes it), its row, its country and the surfaces of its stages (rows: stage_states')."""
@@ -135,6 +169,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
         else:
             error = None
         row: dict = {"acr_id": acr}
+        if ir is not None and (ir / "CREDITS.md").is_file():  # Build's; the installed copy (credits) comes first
+            row["ir_credits"] = True
         if error:
             row["error"] = error
         head = stage_spec.ir_head(ir) if ir is not None else None
@@ -152,10 +188,15 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
             except Exception:  # noqa: BLE001 - no stage file: the default
                 pass
         native = None  # the ground in the game's own textures ([native_ground]), when on
+        marshals = None  # the game's marshals at the start and the stop zone ([rally] marshals); None: not known
         if not error:
             try:
                 native = ntt.stage_value(sid)
             except Exception:  # noqa: BLE001 - a stage file that does not load: as road_look
+                pass
+            try:
+                marshals = stage_spec.marshals(sid)
+            except Exception:  # noqa: BLE001 - as road_look
                 pass
         style = stage_spec.road_style(ir, look) if ir is not None else None
         styles = stage_spec.road_styles(ir, look) if ir is not None else None
@@ -172,6 +213,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
         if installed:
             at = folders.container(acr, mods).stat().st_mtime
             row["installed_at"] = at
+            if folders.credits_file(acr, mods).is_file():  # installed before the credits were written: none
+                row["credits"] = True
             row["state"] = "installed"
             why = []
             if ir is not None and ir_changed(ir, acr, work, at):
@@ -197,6 +240,8 @@ def stage_states(stages: list[tuple[str, str]], location_id: str, options: dict)
                         why.append("the edge posts are now off unless asked for")
                 elif bool(s["EdgePosts"]) != bool(options.get("edge_posts")):
                     why.append("the edge posts changed")
+                if marshals is not None and bool(s.get("Marshals")) != marshals:  # a spec without: none
+                    why.append("the marshals changed")
                 if "Sky" not in s:  # a country's sky section or the host's: before the sky followed the stage
                     why.append("the sky now follows the stage's place")
                 if "ServicePark" not in s:  # built before the service park stood at the start of the road

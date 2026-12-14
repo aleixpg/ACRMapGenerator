@@ -2,7 +2,7 @@
 
 About 25 points/m² (measured on Perafort, 2026-12). Classes: 2 ground, 3/4/5 low/medium/high vegetation, 6 building,
 7 noise, plus the ICGC's own 8 (model key points), 12 (overlap), 75-77. The files have no spatial index (not COPC), so a
-tile the road comes near is downloaded whole (250-420 MB) into the project's shared cache (<project>/_lidar/) and read
+tile the road comes near is downloaded whole (250-420 MB) into the project's shared cache (<project>/_cache/lidar/) and read
 there (core/laz.py). The tile list (1 km squares, their 10 km folder) is the ICGC's GeoJSON index, fetched once per
 project.
 

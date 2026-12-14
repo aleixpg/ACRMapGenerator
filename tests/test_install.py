@@ -267,9 +267,45 @@ def test_an_installed_stage_whose_ir_is_gone_stops_the_install_before_the_builds
     with pytest.raises(RuntimeError, match="OldSS8"):
         install.uninstall_job(["PerafortSS1"], log=lambda line: None)
     install.uninstall_job(["OldSS8"], log=lambda line: None)  # taking it out is what fixes it
+    assert install.lost_stages(work) == [{"id": "OldSS8", "ir": str(builder / "moved" / "ss8")}]
     (builder / "moved" / "ss8").mkdir(parents=True)
     (builder / "moved" / "ss8" / "stage.json").write_text("{}", encoding="utf-8")
     assert install.lost_ir(work, set()) is None
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_the_game_is_looked_for_once(builder, monkeypatch, running):
+    """Each look runs tasklist (0.25 s), and the Install page asks every time it is shown."""
+    looks = []
+    monkeypatch.setattr(install.needs, "_run", lambda args: None)
+    monkeypatch.setattr(install.needs, "game_running", lambda: looks.append(1) or running)
+    closed = [r for r in install.requirements() if r["key"] == "closed"]
+    assert len(looks) == 1
+    assert [(r["ok"], bool(r["detail"])) for r in closed] == [(not running, running)]
+
+
+def test_stages_deleted_from_their_project_are_taken_out_from_the_app(builder, monkeypatch):
+    """Two of them: each alone is refused for the other, and neither has a row in the open project."""
+    from acr_map_generator.gui.api import Api
+
+    monkeypatch.setattr(install.needs, "requirements", lambda: [])
+    monkeypatch.setattr(install.needs, "usmap", lambda game, work: (None, None))
+    monkeypatch.setattr(install.needs, "game_running", lambda: False)
+    monkeypatch.setattr(install.InstallJob, "start", lambda self: self)  # its steps are not run
+    work, now = builder / "work", time.time()
+    _installed(builder, "PerafortSS1", _ir(builder, "perafort_ss1", now), now)
+    for acr in ("PerafortSS2", "PerafortSS3"):
+        _installed(builder, acr, builder / "deleted" / acr, now)
+    api = Api()
+    lost = [s["id"] for s in api.install_states()["lost"]]  # no project open: shown all the same
+    assert lost == ["PerafortSS2", "PerafortSS3"]
+    assert "PerafortSS3" in api.uninstall_lost(["PerafortSS2"])["error"]
+    assert "PerafortSS1" in api.uninstall_lost(["PerafortSS1"])["error"]  # its Stage IR is there
+    assert api.uninstall_lost(lost)["kind"] == "uninstall"
+    steps = api._install.plan
+    assert "perafortss1.json" in steps[1][2][-1] and "perafortss2" not in steps[1][2][-1]
+    steps[0][2]()
+    assert install.lost_stages(work) == []
 
 
 def test_a_stage_file_that_does_not_load_is_shown(builder, monkeypatch):
@@ -391,7 +427,7 @@ def test_a_stage_whose_build_does_not_finish_keeps_its_spec(builder, monkeypatch
     installed = install.specs_dir(work)
     (installed / "sone.json").write_text("old s1", encoding="utf-8")
     (installed / "stwo.json").write_text("old s2", encoding="utf-8")
-    assert [n for _, n, _ in job.plan] == ["spec", "build", "keep spec"] * 3 + ["install"]
+    assert [n for _, n, _ in job.plan] == ["spec", "build", "keep spec", "credits"] * 3 + ["install"]
 
     def gen_ir_spec(acr):  # what gen-ir-spec.ps1 writes
         f = install.pending_dir(work) / f"{acr}.json"
@@ -404,6 +440,7 @@ def test_a_stage_whose_build_does_not_finish_keeps_its_spec(builder, monkeypatch
         ("s_two", "build"): py("raise SystemExit(1)"),
         ("s_three", "spec"): gen_ir_spec("sthree"),
         ("s_three", "build"): py("pass"),
+        **{(s, "credits"): py("pass") for s in ("s_one", "s_two", "s_three")},  # no stage files here
         (None, "install"): py("pass"),
     }
     plan = [(s, n, fake.get((s, n), what)) for s, n, what in job.plan]  # the keep spec steps as they are
@@ -678,3 +715,21 @@ def test_the_edge_posts_are_kept_in_the_project_file(tmp_path):
     assert not stage_mod.set_edge_posts(folder, True)  # no change
     assert stage_mod.set_edge_posts(folder, False)  # the table goes
     assert f.read_text(encoding="utf-8") == original
+
+
+def test_a_stage_installed_with_other_marshals_is_out_of_date(builder, monkeypatch):
+    """[rally] marshals is put in at the install: ticking it shows the stage as to install again."""
+    now = time.time()
+    ir = _ir(builder, "perafort_ss1", now - 100)
+    stages, opts = [("SS1", "perafort_ss1")], {"location_row": "Perafort"}
+    _installed(builder, "PerafortSS1", ir, now - 50)  # a spec without Marshals: none
+    asked = {"on": False}
+    monkeypatch.setattr(install.stage_spec, "marshals", lambda sid: asked["on"])
+    assert install.stage_states(stages, "perafort", opts)["SS1"]["state"] == "installed"
+    asked["on"] = True
+    assert install.stage_states(stages, "perafort", opts)["SS1"]["why"] == ["the marshals changed"]
+    spec_file = install.specs_dir(builder / "work") / "perafortss1.json"
+    spec = json.loads(spec_file.read_text(encoding="utf-8"))
+    spec_file.write_text(json.dumps({**spec, "Marshals": True}), encoding="utf-8")
+    os.utime(spec_file, (now - 60, now - 60))
+    assert install.stage_states(stages, "perafort", opts)["SS1"]["state"] == "installed"

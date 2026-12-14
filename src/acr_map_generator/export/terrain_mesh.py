@@ -53,11 +53,15 @@ DITCH_BELOW = -0.04
 # is held DITCH_RISE above the edge and the ground behind graded up to the terrain at GRADE_SLOPE (rise per m), at most
 # GRADE_REACH m beyond the verge; the hold fades out to none at LIP_NONE m (a cut into a hill, as the terrain has it).
 # Where a wall or rockface stands at the foot of the cut, it hides the face: the lip is held at any height, the ground
-# behind as it is.
+# behind as it is. Beside tarmac the lip is held at any height too (a tarmac road's ditch is dug to one shape), the slope
+# behind as much steeper than GRADE_SLOPE as it takes to meet the terrain (Plan.lip_slope).
 DITCH_RISE = 0.10
 LIP_FULL, LIP_NONE = 1.0, 1.5
 GRADE_SLOPE = 1 / 1.5
 GRADE_REACH = 4.0
+# m past VERGE that still count as the lip: the mesh's outer row lies on VERGE itself, where rounding and a road that
+# widens put some of its points just past it (in front of a wall they jumped up to the ground behind)
+LIP_EDGE = 0.05
 # rows across a profiled verge, beyond the road edge: fractions of the middle point's offset om, then of the rest
 # (om .. VERGE); the outer row at VERGE is the terrain
 VERGE_INNER = (1 / 3, 2 / 3, 1.0)
@@ -76,6 +80,7 @@ ROAD_Z_SIGMA = 2.0  # m smoothing of road-band heights along the road
 DECK_BLEND = 2.0
 DECK_SIGMA = 0.7
 MOUTH_OUT = 0.25  # m past the verge's outer side where road beyond it is looked for (_mouths)
+BEHIND_M = 6.0  # m beyond the edge: road found behind a ditch within this is not road (a bank as bright as the tarmac)
 MOUTH_M = 2.0  # m along the road: a mouth at least this long, a gap in one closed up to it
 EDGE_CLEAR = 0.5  # m: ribbon points closer than this to a tile edge are dropped
 
@@ -115,13 +120,15 @@ def verge_height(o, ze, zt, dz, om=VERGE_MID, w=1.0):
     return line + w * (prof - line)
 
 
-def lip_cap(o, ze, hold, grade):
+def lip_cap(o, ze, hold, grade, slope=GRADE_SLOPE):
     """How far down the ground o m beyond the road edge (edge height ze) goes where a ditch's lip is held (HeldGround):
     (the most it may stand at, how much of the way down to it: 0..1). Within the verge the lip, DITCH_RISE above the
-    edge; beyond it the graded slope (GRADE_SLOPE) as far as GRADE_REACH, where `grade` says so."""
-    o, ze, hold, grade = np.broadcast_arrays(*(np.asarray(a, dtype=np.float64) for a in (o, ze, hold, grade)))
-    cap = ze + DITCH_RISE + np.maximum(o - VERGE, 0.0) * GRADE_SLOPE
-    k = np.where(o <= VERGE, 1.0, np.where(o <= VERGE + GRADE_REACH, grade, 0.0))
+    edge; beyond it the graded slope (`slope`, rise per m) as far as GRADE_REACH, where `grade` says so."""
+    o, ze, hold, grade, slope = np.broadcast_arrays(
+        *(np.asarray(a, dtype=np.float64) for a in (o, ze, hold, grade, slope))
+    )
+    cap = ze + DITCH_RISE + np.maximum(o - VERGE, 0.0) * slope
+    k = np.where(o <= VERGE + LIP_EDGE, 1.0, np.where(o <= VERGE + GRADE_REACH, grade, 0.0))
     return cap, np.where(o >= 0.0, np.clip(hold, 0.0, 1.0) * k, 0.0)
 
 
@@ -131,9 +138,10 @@ class HeldGround:
     mesh, the roadside objects and the scenery all take the ground beside the road from here, so they agree.
 
     cl: (n, 3) E, N, deck height per sample; hw: (left, right) m to each edge; crossfall: rise per m towards the left;
-    hold, grade: (left, right) 0..1 per sample, interpolated along the road between them."""
+    hold, grade: (left, right) 0..1 per sample, interpolated along the road between them; slope: (left, right) the graded
+    slope (rise per m) per sample (Plan.lip_slope), or None: GRADE_SLOPE."""
 
-    def __init__(self, dtm: Ground, cl: np.ndarray, hw, crossfall: np.ndarray, hold, grade):
+    def __init__(self, dtm: Ground, cl: np.ndarray, hw, crossfall: np.ndarray, hold, grade, slope=None):
         self.raw = dtm  # the terrain model as it is
         s = arc_length(cl)
         t, self._p = resample(cl, 0.5, s)
@@ -142,6 +150,7 @@ class HeldGround:
         self._z, self._cf = at(cl[:, 2]), at(crossfall)
         self._hw = tuple(at(h) for h in hw)
         self._hold, self._grade = tuple(at(h) for h in hold), tuple(at(g) for g in grade)
+        self._slope = tuple(at(v) for v in (slope or (GRADE_SLOPE, GRADE_SLOPE)))
         self._tree = cKDTree(self._p)
         self._reach = float(max(h.max() for h in self._hw)) + VERGE + GRADE_REACH
         self.held = bool(any(h.any() for h in self._hold))
@@ -174,6 +183,7 @@ class HeldGround:
                 ze,
                 np.where(on_left, self._hold[0][j], self._hold[1][j]),
                 np.where(on_left, self._grade[0][j], self._grade[1][j]),
+                np.where(on_left, self._slope[0][j], self._slope[1][j]),
             )
             z[k] = zk - f * np.maximum(zk - cap, 0.0)
         return z.reshape(shape)
@@ -302,6 +312,7 @@ def build_tiles(
     extra_road=None,
     verge_mid: tuple[VergeProfile, VergeProfile] | None = None,
     verge_look: tuple[np.ndarray, np.ndarray] | None = None,
+    verge_open: tuple[np.ndarray, np.ndarray] | None = None,
     edge_strip: tuple[np.ndarray, np.ndarray] | None = None,
     road_lines: RoadLines | None = None,
     banks: tuple[np.ndarray, np.ndarray] | None = None,
@@ -321,7 +332,9 @@ def build_tiles(
     (export/roadside.py), drawn with VERGE_INNER / VERGE_OUTER rows across the verge. None: the verge is a straight
     blend as before.
     verge_look: (left, right) per centreline vertex: the verge's own material there (e.g. ditch_concrete along a lined
-    ditch: export/roadside.py Plan.verge_look) or None (verge).
+    ditch: export/roadside.py Plan.verge_look) or None (verge). Road found as an area (extra_road) does not cross a
+    verge with a look of its own, nor is it road behind one (BEHIND_M).
+    verge_open: (left, right) bool per centreline vertex: the side roads' mouths, where it does. None: nowhere.
     edge_strip: (left, right) per centreline vertex: the width (m) of the strip at the road's edge whose verge
     triangles are verge_edge (a gravel strip), a ribbon row along its outer side; a lined ditch's own material wins.
     None: no strip.
@@ -349,10 +362,13 @@ def build_tiles(
     if verge_mid is not None:
         k_d = nearest_vertex(s, t)
         mid_d = tuple(VergeProfile(*(np.asarray(a, dtype=float)[k_d] for a in v)) for v in verge_mid)
-    look_d = None  # the verge's own material per dense centreline sample (left, right), nearest vertex
+    look_d = shut_d = None  # the verge's own material per dense centreline sample (left, right), nearest vertex
     if verge_look is not None:
         k_d = nearest_vertex(s, t)
         look_d = tuple(np.asarray(v, dtype=object)[k_d] for v in verge_look)
+        # where it has one and no side road's mouth: no road there
+        mouths = (False, False) if verge_open is None else (np.asarray(v, dtype=bool)[k_d] for v in verge_open)
+        shut_d = tuple((v != None) & ~np.asarray(m) for v, m in zip(look_d, mouths))  # noqa: E711 (object array)
     strip_d = None  # the edge strip's width per dense centreline sample (left, right)
     if edge_strip is not None:
         strip_d = tuple(np.interp(t, s, np.broadcast_to(np.asarray(v, dtype=float), (len(s),))) for v in edge_strip)
@@ -394,6 +410,8 @@ def build_tiles(
     mouth_d = None  # the road surface across the verge per dense sample (left, right), or None: verge there
     if extra_road is not None:
         mouth_d = tuple(_mouths(extra_road, cl, cl_left * sign, h) for sign, h in ((1.0, hl_d), (-1.0, hr_d)))
+        if shut_d is not None:
+            mouth_d = tuple(np.where(shut, None, m) for shut, m in zip(shut_d, mouth_d))
 
     def bank_at(p: np.ndarray, j: np.ndarray) -> np.ndarray:
         """How far beyond the verge the bank rows reach on the side of points p whose nearest dense index is j."""
@@ -590,6 +608,8 @@ def build_tiles(
             if extra_road is not None and off.any():  # road areas beyond the band: side roads, corners, widenings
                 ex = np.full(len(tri), None, dtype=object)
                 ex[off] = extra_road(cen[off, 0], cen[off, 1])
+                if shut_d is not None:  # nor behind a ditch, as far as the road's own area was looked for
+                    ex[off & (dc < hc + BEHIND_M) & np.where(on_left, shut_d[0][jc], shut_d[1][jc])] = None
                 vg = off & (dc < hc + VERGE)  # the verge: road all the way across it or not at all
                 ex[vg] = np.where(on_left[vg], mouth_d[0][jc[vg]], mouth_d[1][jc[vg]])
                 for name in {n for n in ex[off] if n is not None}:

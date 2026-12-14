@@ -27,6 +27,9 @@ from .registry import USER_AGENT
 
 MERGE_GAP = 256 * 1024  # bytes: chunks closer than this are fetched in one request
 HEAD_BYTES = 65536  # header and VLRs (COPC info, LAZ VLR) fit in this
+# A server (the Géoplateforme) sometimes never answers a request (about 1 in 10 at times) while the same one asked again comes
+# at once: a request with no byte for this long is asked again straight away, not after 120 s.
+READS = (15, 15, 60, 120)  # the read timeout of each try (s): a range begins in about 1 s; later tries wait longer
 
 
 def _point_dtype(record_len: int) -> np.dtype:
@@ -112,18 +115,25 @@ class Reader:
         headers = {"User-Agent": USER_AGENT}
         if rng:
             headers["Range"] = f"bytes={rng[0]}-{rng[1] - 1}"
-        for attempt in range(4):
+        r, err = None, None
+        for attempt, read in enumerate(READS):
             with self._lock:
                 wait = self.gap - (time.time() - self._last)
                 if wait > 0:
                     time.sleep(wait)
-                r = requests.get(url, params=params, headers=headers, timeout=120)
+                try:
+                    r = requests.get(url, params=params, headers=headers, timeout=(10, read))
+                except (requests.Timeout, requests.ConnectionError) as e:
+                    r, err = None, e
                 self._last = time.time()
-            if r.status_code in (200, 206):
+            if r is not None and r.status_code in (200, 206):
                 break
-            time.sleep(5 * (attempt + 1))  # 429 or a server hiccup: back off
+            if isinstance(err, requests.Timeout) and r is None:
+                continue  # no answer: asked again at once (still `gap` s after the last)
+            time.sleep(5 * (attempt + 1))  # 429, a dropped connection or a server hiccup: back off
         else:
-            raise RuntimeError(f"point cloud request failed ({r.status_code}): {url}")
+            status = r.status_code if r is not None else repr(err)
+            raise RuntimeError(f"point cloud request failed ({status}): {url}")
         if store:
             _put(f, r.content)
         return r.content

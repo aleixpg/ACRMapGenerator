@@ -8,7 +8,7 @@ side roads at junctions (junctions step) are read too, to measure them.
 
 Output: 0.5 m tiles of the mean intensity of ground, last-return points within BAND m of the route (NaN where
 there is none), <stage>/build/pointcloud/int_<ix>_<iy>.tif + index.json, in the corridor's tile grid. The raw
-responses are cached in the project's <project>/_lidar/ (core.stage.pointcloud_cache), shared by its stages, so a
+responses are cached in the project's <project>/_cache/lidar/ (core.stage.pointcloud_cache), shared by its stages, so a
 rebuild, or a stage beside it, downloads nothing. What a tile held around an
 earlier line is kept in old_int_<ix>_<iy>.tif (index "kept", for the map only: the build reads "tiles").
 """

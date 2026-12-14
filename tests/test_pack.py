@@ -15,7 +15,7 @@ def _project(tmp_path):
     p = tmp_path / "projects" / "la_test"
     stage_mod.write_location(p, {"id": "la_test", "name": "La Test", "country": "FR"}, AUTHOR)
     (p / ".manifest.json").write_text("{}", encoding="utf-8")
-    for d in ("_lidar", "_draw/import", "ss1/build/terrain", "ss1/stage_ir/la_test_ss1"):
+    for d in ("_cache/lidar", "_cache/draw/import", "ss1/build/terrain", "ss1/stage_ir/la_test_ss1"):
         (p / d).mkdir(parents=True)
         (p / d / "data.bin").write_bytes(b"\0" * 64)
     (p / "ss1" / "ss1.toml").write_text(
@@ -26,6 +26,7 @@ def _project(tmp_path):
     (p / "ss1" / "ss1.route.geojson").write_text("{}", encoding="utf-8")
     (p / "ss1" / "ss1.pacenotes.json").write_text("[]", encoding="utf-8")
     (p / "ss1" / "ss1.pacenotes.~draft.json").write_text("[]", encoding="utf-8")
+    (p / "ss1" / "ss1.pacenotes.fast.json").write_text("[]", encoding="utf-8")  # a version an earlier app kept
     (p / "la_test.acrmg.kml.bak-20261204").write_text("<kml/>", encoding="utf-8")
     (p / "logo.png").write_bytes(b"png")
     return p
@@ -45,10 +46,10 @@ def test_the_zip_leaves_out_downloads_and_builds(tmp_path):
     ]
     assert sorted(r["left_out"]) == [
         ".manifest.json",
-        "_draw/",
-        "_lidar/",
+        "_cache/",
         "la_test.acrmg.kml.bak-20261204",
         "ss1/build/",
+        "ss1/ss1.pacenotes.fast.json",
         "ss1/ss1.pacenotes.~draft.json",
         "ss1/stage_ir/",
     ]
@@ -56,20 +57,13 @@ def test_the_zip_leaves_out_downloads_and_builds(tmp_path):
     assert not (tmp_path / "out.zip.part").exists()
 
 
-def test_the_author_stays_unless_left_out(tmp_path):
+def test_who_made_it_always_goes_with_it(tmp_path):
     p = _project(tmp_path)
     with zipfile.ZipFile(pack_project(p, tmp_path / "with.zip")["path"]) as z:
-        assert tomllib.loads(z.read("la_test/la_test.acrmg").decode())["author"]["email"] == AUTHOR["email"]
-    with zipfile.ZipFile(pack_project(p, tmp_path / "without.zip", author=False)["path"]) as z:
-        project = z.read("la_test/la_test.acrmg").decode()
-        stage = z.read("la_test/ss1/ss1.toml").decode()
-    assert "someone" not in project.lower() and "author" not in tomllib.loads(project)
-    assert "someone" not in stage.lower()
-    src = tomllib.loads(stage)["source"]
-    assert src == {"file": "x.kml"} and tomllib.loads(project)["location"]["id"] == "la_test"
-    # the project on disk keeps them
-    assert stage_mod.read_location_author(p)["email"] == AUTHOR["email"]
-    assert "author_email" in (p / "ss1" / "ss1.toml").read_text(encoding="utf-8")
+        project = tomllib.loads(z.read("la_test/la_test.acrmg").decode())
+        stage = tomllib.loads(z.read("la_test/ss1/ss1.toml").decode())
+    assert project["author"]["email"] == AUTHOR["email"]
+    assert stage["source"]["author"] == "Someone" and stage["source"]["author_email"] == AUTHOR["email"]
 
 
 def test_a_folder_that_is_not_a_project(tmp_path):

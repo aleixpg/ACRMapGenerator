@@ -63,9 +63,16 @@ function setMarks(on) {
 // Rally day): a button each on the map, its picker listing the kinds (issue #125). Sets with no kinds yet show no button.
 const PROP_SETS = [
   { id: "road-lines", name: "Road lines", how: "line", kinds: ["guardrail", "parapet", "wire_fence", "wooden_fence"] },
-  { id: "rally-lines", name: "Rally lines", how: "line", kinds: ["crowd_barrier"] },
+  { id: "rally-lines", name: "Rally lines", how: "line", kinds: ["tape", "crowd_barrier"] },
   { id: "road-objects", name: "Road objects", how: "point", kinds: [] },
-  { id: "rally-day", name: "Rally day", how: "point", kinds: [] },
+  { id: "chicane", name: "Chicane", how: "point", kinds: ["bale_left", "bale_right", "chevron_left", "chevron_right", "cone", "hay_bale"] },
+  {
+    id: "rally-day",
+    name: "Rally items",
+    how: "point",
+    kinds: ["no_public", "plastic_barrier", "spectator", "ambulance", "intervention_car", "service_car", "radio_point", "radio_warning", "medical_point",
+      "medical_warning", "start", "time_control", "zone_end", "finish_warning", "finish", "stop_3", "stop_2", "stop_1", "stop"],
+  },
 ];
 // the map's tools in three groups: what shows (view), what is edited (one mode at a time), and tools. Icons with
 // their key in the corner; the title says what each does.
@@ -88,6 +95,37 @@ const ICONS = {
   wire_fence: '<path d="M4 4v13M16 4v13M4 5h12" /><path d="M4 8l12 8M16 8L4 16M4 12l8 5M16 12l-8 5" stroke-width="1" />',
   wooden_fence: '<path d="M4 3v15M15 3v15" /><path d="M2 7l16-1M2 12.5l16-1" stroke-width="2.2" />',
   crowd_barrier: '<path d="M3 6h14v9H3z" /><path d="M6 6v9M9 6v9M12 6v9M15 6v9" stroke-width="1" /><path d="M2 18l2-3M18 18l-2-3" />',
+  // the rally day's (rally_kinds.js)
+  tape: '<path d="M4 4v14M16 4v14" /><path d="M4 7c4 2.5 8 2.5 12 0" stroke-dasharray="3 2" stroke-width="2.4" />',
+  no_public: '<circle cx="10" cy="8" r="6" /><path d="M6 12l8-8M10 14v4" />',
+  plastic_barrier: '<path d="M5 6h10l2.5 10h-15zM4 11h12" />',
+  hay_bale: '<circle cx="10" cy="10" r="7.5" /><path d="M10 10c1-1.5 3 0 2 2s-5 1.5-5-1.5 4-5 6.5-3" />',
+  spectator: '<circle cx="10" cy="5" r="2.6" /><path d="M6 12c0-5 8-5 8 0M8 11v7M12 11v7" />',
+  ambulance: '<path d="M2 15V5h10l4 4 2 1v5z" /><circle cx="6" cy="15.5" r="1.7" /><circle cx="14.5" cy="15.5" r="1.7" /><path d="M7 7v4M5 9h4" />',
+  intervention_car: '<path d="M2 14V9l2-4h9l3 4 2 1v4z" /><circle cx="6" cy="14.5" r="1.7" /><circle cx="14" cy="14.5" r="1.7" /><path d="M3 9h12" />',
+  service_car: '<path d="M2 14v-3l3-1 2-3h6l3 3 2 1v3z" /><circle cx="6" cy="14.5" r="1.7" /><circle cx="14" cy="14.5" r="1.7" />',
+  bale_left: '<rect x="3" y="4" width="14" height="13" rx="2" /><path d="M9 7l-3 3.5L9 14M14 7l-3 3.5 3 3.5" stroke-width="2" />',
+  bale_right: '<rect x="3" y="4" width="14" height="13" rx="2" /><path d="M6 7l3 3.5L6 14M11 7l3 3.5-3 3.5" stroke-width="2" />',
+  chevron_left: '<path d="M2 5h16v8H2zM5 13v4M15 13v4" /><path d="M8 6.5L6 9l2 2.5M13 6.5L11 9l2 2.5" />',
+  chevron_right: '<path d="M2 5h16v8H2zM5 13v4M15 13v4" /><path d="M7 6.5L9 9l-2 2.5M12 6.5L14 9l-2 2.5" />',
+  cone: '<path d="M10 3l4 13H6zM3 16.5h14M8 10h4" />',
+  ...Object.fromEntries(
+    Object.entries({
+      radio_point: '<path d="M11 4l-3 4h3l-2 4" />',
+      radio_warning: '<path d="M11 4l-3 4h3l-2 4" stroke-dasharray="2 1.5" />',
+      medical_point: '<path d="M10 5v6M7 8h6" />',
+      medical_warning: '<path d="M10 5v6M7 8h6" stroke-dasharray="2 1" />',
+      start: '<path d="M8 12V4l5 2-5 2" />',
+      time_control: '<circle cx="10" cy="8" r="3.5" /><path d="M10 6v2l1 1" />',
+      zone_end: '<path d="M6 11l6-6M9 11l5-5" />',
+      finish_warning: '<path d="M7 5h2v2H7zM11 5h2v2h-2zM9 8h2v2H9z" stroke-width="1" />',
+      finish: '<path d="M7 5h2v2H7zM11 5h2v2h-2zM9 8h2v2H9z" fill="currentColor" stroke-width="1" />',
+      stop_3: '<path d="M6 5h8M6 8h8M6 11h8" />',
+      stop_2: '<path d="M6 6.5h8M6 9.5h8" />',
+      stop_1: '<path d="M6 8h8" />',
+      stop: '<path d="M8 4.5h4l2 2v3l-2 2H8l-2-2v-3z" fill="currentColor" />',
+    }).map(([k, art]) => [k, `<path d="M3 2h14v12H3zM7 14v4M13 14v4" />${art}`])
+  ),
   profile: '<path d="M2 16l4-6 3 3 4-8 5 7" /><path d="M2 18h16" />',
 };
 const Tools = L.Control.extend({

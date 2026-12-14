@@ -54,6 +54,34 @@ window.addEventListener("pywebviewready", async () => {
   };
   $("app-name").textContent = `${app.name || "ACR Map Generator"}${app.version ? ` v${app.version}` : ""}`;
   $("app-github").onclick = openUrl(repo);
+  // a newer release (core/update.py), asked once as the app starts; nothing when the check is off or offline
+  api("check_update")
+    .then((u) => {
+      if (!u) return;
+      const a = $("app-update");
+      a.textContent = `v${u.latest} is out`;
+      a.title = `A new version, ${u.name}, is out (this one is v${u.current}): what is new, and where to download it`;
+      const rels = u.releases || [];
+      a.onclick = (e) => {
+        e.preventDefault();
+        $("update-title").textContent = `ACR Map Generator v${u.latest} is out`;
+        $("update-summary").textContent =
+          `This one is v${u.current}.` + (rels.length > 1 ? ` What is new in the ${rels.length} releases since:` : " What is new:");
+        $("update-notes").replaceChildren(
+          ...rels.flatMap((r) => [
+            el("h3", {}, r.name || `v${r.version}`, el("span", { className: "date", textContent: r.date || "" })),
+            ...markdownNodes(r.notes),
+          ]),
+        );
+        $("update-dialog").showModal();
+      };
+      $("update-open").onclick = () => {
+        window.pywebview.api.open_url(u.url);
+        $("update-dialog").close();
+      };
+      a.hidden = false;
+    })
+    .catch(() => {});
   $("about-title").textContent = $("app-name").textContent;
   $("about-summary").textContent = app.summary || "";
   $("about-author").textContent = app.author || "";
@@ -63,6 +91,8 @@ window.addEventListener("pywebviewready", async () => {
   if (app.license) $("about-license").textContent = app.license;
   $("about").onclick = () => $("about-dialog").showModal();
   $("about-close").onclick = () => $("about-dialog").close();
+  $("update-close").onclick = () => $("update-dialog").close();
+  closeOnBackdrop($("update-dialog"));
   closeOnBackdrop($("about-dialog"));
   $("one-colour").checked = view.oneColour;
   $("uniform-colour").value = view.colour;

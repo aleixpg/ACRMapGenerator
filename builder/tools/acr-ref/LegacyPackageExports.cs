@@ -46,13 +46,16 @@ internal sealed partial class LegacyPackage
     }
 
     /// Adds one dependency of `kind` (SBS, CBS, SBC, CBC) to export e (its list is moved, SetExportDeps).
-    public void AddExportDep(int e, string kind, int index)
+    public void AddExportDep(int e, string kind, int index) => AddExportDeps(e, kind, [index]);
+
+    /// Several at once: the list is moved once, not once per dependency.
+    public void AddExportDeps(int e, string kind, IEnumerable<int> indices)
     {
         var deps = ExportDeps(e);
         List<int> Of(string k) => deps.Where(d => d.kind == k).Select(d => d.index).ToList();
         var lists = new Dictionary<string, List<int>> { ["SBS"] = Of("SBS"), ["CBS"] = Of("CBS"), ["SBC"] = Of("SBC"), ["CBC"] = Of("CBC") };
         if (!lists.TryGetValue(kind, out var l)) throw new ArgumentException($"dependency kind {kind}");
-        l.Add(index);
+        l.AddRange(indices);
         SetExportDeps(e, lists["SBS"], lists["CBS"], lists["SBC"], lists["CBC"]);
     }
 

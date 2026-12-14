@@ -397,7 +397,8 @@ First stage: `new_zealand_rally_01_route_5` → `zz_acrxs_nz01r5_P`. Built by `a
     EnvAudioVolumes, PhysicsWorldBounds, the RVT volume, and the service park's persistent actors (X 3.2–3.3 km).
     - The service park is gameplay-adjacent and not on our route.
     - Side effects of unloading the forward cells: Hafren's crowds, crowd audio, marshals and TV (replay) cameras are
-      gone too. They were placed for Hafren's route.
+      gone too. They were placed for Hafren's route. (A spec with `Marshals` gets the marshals back on its own road:
+      `Marshals.cs`, fork extension.)
     - The reverse variant now also loads the formerly shared props.
   - Round-trip limit: a round trip of the mod container alone cannot name imports from other packages. The check
     therefore also matches the hidden actors by their own export names, from the build report (107 = 107).

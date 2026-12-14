@@ -23,6 +23,7 @@ src/acr_map_generator/
   core/
     area.py        Area: WGS84 bbox -> projected grid
     stage.py       stage file schema (pydantic), load/validate/new
+    rally.py       the stage file's [rally] (the rally day): its schema, kinds and text
     trace.py       route files (GPX / KML / KMZ / GeoJSON): stage lines and placemark names (import-route)
     route_store.py a project's route: one <stage>/<stage>.route.geojson per stage, read as a route file
     placement.py   timing and surface points on a centreline (metres along it), with checks
@@ -30,10 +31,11 @@ src/acr_map_generator/
     registry.py    data kinds, Provider protocol and each kind's (GridProvider, PointCloudProvider, ImageryProvider),
                    provider selection
     copc.py        reading COPC point clouds over HTTP near a line (any provider that serves COPC.LAZ)
-    laz.py         reading a whole LAZ/LAS file from the disk (point clouds without an index); near_kept: the points
-                   near a line kept in <project>/_lidar/near/, so a later build whose line moved less than
-                   KEEP_MARGIN m reads them instead of the whole file (the same points), and one with the
-                   same line and band takes the last read's selection of them (<file>.<n>.sel)
+    laz.py         reading a whole LAZ/LAS file from the disk (point clouds without an index), in batches, only the
+                   fields used; near_kept: the points near a line, without the coordinates of all, kept in
+                   <project>/_cache/lidar/near/, so a later build whose line moved less than KEEP_MARGIN m reads them
+                   instead of the whole file (the same points), and one with the same line and band takes the last
+                   read's selection of them (<file>.<n>.sel)
     warp.py        grids from rasters in any CRS (write_grid), canopy as surface minus terrain (difference)
     rock_slopes.py [rock_slopes]: its keys, the Terrain step's edits of them, the rock's surface codes by its look
     manifest.py    <stage>/build/manifest.json: layers, licences, attribution, step fingerprints
@@ -84,6 +86,9 @@ src/acr_map_generator/
     rock_edge.py     the terrain mesh cut along the edge of the rocky slopes
     rock_relief.py   the rocky slopes' relief near the road: the mesh finer there, its points in and out of the slope, and
                      the same ground for what stands on it (ReliefGround)
+    rally.py         the rally day by its rules ([rally]): signs, tape, barriers, ambulance, spectators; rally_objects.py
+                     its IR objects and the tape's texture; rally_view.py the same for the app's map
+    mesh_ground.py   heights on the collision mesh as built, for what is put on it piece by piece (the rally day)
     facades.py       the building boxes' façade atlas (render/facades.dds, procedural) and their acr_facade
     package.py       stage package; images.py menu images; gltf.py minimal glb writer
     kml.py           the built stages out to a clean KML (refined centre lines, start, finish, stop) to share
@@ -101,7 +106,7 @@ src/acr_map_generator/
   install/         7 · Install: the ACR mod built by builder/ and installed in the game; folders.py (the game, the
                    builder's work folder, ~mods), stage_spec.py (a stage's ACR id, sky, weather, road look, the spec's
                    arguments), needs.py (what the builder needs), status.py (what is installed; out of date when its
-                   Stage IR's content is not the one built, acr/install/ir-content/),
+                   Stage IR's content is not the one built, acr/install/ir-content/; lost when its Stage IR is gone),
                    jobs.py (InstallJob: the builder's scripts one after the other)
   job.py           Job, the background job BuildJob and InstallJob share (state, step, cancel, snapshot)
   session.py       a project (or a route file being imported) turned into stage files (stages, outlines, per-stage preview data, write),
@@ -112,6 +117,8 @@ src/acr_map_generator/
                    web/ is plain HTML/CSS/JS with Leaflet and three.js vendored in web/vendor/ (no build step);
                    its scripts share one global scope, loaded in index.html's order (app.js lists them);
                    files.py serves a Stage IR's files to the page's 3D view (127.0.0.1, registered folders only)
+                   and the map's national aerial tiles through tile_cache.py (on disk in the app data folder's
+                   tiles/, asked again after 90 days, 2 GB at most: the oldest go first)
   preview.py       hillshade preview PNG
   codriver.py      the game's co-driver voice for the app's 3D drive: found in the user's own install, extracted by
                    tools/codriver-voice into codriver/voiceNN/ in the app data folder (nothing of the game in the repo)
@@ -146,7 +153,8 @@ To add a provider:
      fetched finer than it is. A national provider may also declare backgrounds for the app's map
      (`SourceInfo.map_layers`, `registry.MapLayer`: name, web map tile URL and its `scheme`, attribution); they are
      listed while the map's centre is inside its border. The one with `sharpest` set is what B shows there, lies
-     over Sentinel-2 in "Aerial / satellite", and where it has a tile the app makes no Sentinel-2 tile. Imagery
+     over Sentinel-2 in "Aerial / satellite", and where it has a tile the app makes no Sentinel-2 tile. The map asks
+     the app for its tiles, not the server: each is fetched once and kept (`gui/tile_cache.py`). Imagery
      served as web map tiles needs no module: a row in `sources/imagery/aerials.py` (see
      [data-sources.md](data-sources.md#aerial-imagery)).
 2. Call `register(...)` at module level and import the module in `sources/<kind>/__init__.py`.
@@ -223,7 +231,7 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 | junctions | terrain, reach, side_candidates, canopy | the side roads kept: the route file's as drawn; OSM's from 40 m on cut where they go into the woods (canopy) or out of sight of the junction (terrain) |
 | corridor | reach, junctions | 0.5 m DTM tiles within 60 m of the route and 25 m around the side roads; the false shafts in them and in the base DTM filled |
 | pointcloud | reach, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open); with `[scenery]` on, the whole files the scenery step will read (out to `max_distance_m`, or `far_trees_m` where the trees go on past it) are downloaded here too (a prefetch: not in the step's fingerprint, so a change to those distances alone downloads at the next build), so a build downloads nothing |
-| surface | route, junctions, pointcloud | road surface as an area (0.5 m mask tiles): grown from the route and side roads over the ground intensity; a band along the line where there are few ground points |
+| surface | terrain, route, junctions, corridor, pointcloud | road surface as an area (0.5 m mask tiles): grown from the route and side roads over the ground intensity, where the ground is level with the road; a band along the line where there are few ground points |
 | vista | reach | 25 m DTM ~5 km around the route |
 | imagery | reach | aerial imagery around the route |
 | centreline | terrain, route, corridor, canopy, pointcloud | the line every 2 m with heights, width, crossfall, bridges from LiDAR; the LiDAR search as a suggestion |

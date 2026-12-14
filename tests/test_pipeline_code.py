@@ -24,6 +24,7 @@ UNTRACKED = {
     "core/paths.py": "folders",
     "core/files.py": "reading and writing files",
     "core/manifest.py": "the record of what was made",
+    "core/credits.py": "the stage's CREDITS.md, not its content (Install writes it again from the project as it is)",
     "core/fetched.py": "download cache",
     "core/route_store.py": "the route file",
     "core/kml_edit.py": "the route file (KML)",

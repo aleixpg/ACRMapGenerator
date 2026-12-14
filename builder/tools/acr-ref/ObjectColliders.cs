@@ -361,14 +361,14 @@ internal static class ObjectColliders
                     // road corridor check at car height
                     double pen = Math.Max(s.FootprintUe.Max(q => probe.Depth(q, s.FootprintRadius)),
                                           VisualObjects.ShapeDepth(s, probe, probe.HMin, probe.HMax));
-                    if (pen > maxPen)
+                    if (pen > maxPen && !OnRoad.Template(templates[tname]))   // fork extension: on_road (OnRoad.cs)
                     {
                         var key = $"{tname} ({wall})";
                         var cur = dropped.GetValueOrDefault(key);
                         dropped[key] = (cur.n + 1, Math.Max(cur.pen, pen / 100));
                         continue;
                     }
-                    worstKeptPen = Math.Max(worstKeptPen, pen);
+                    if (pen <= maxPen) worstKeptPen = Math.Max(worstKeptPen, pen);   // fork extension: without the on_road ones
                     res.Kept.Add(s);
                     var kk = $"{wall} {s.Kind}";
                     keptPer[kk] = keptPer.GetValueOrDefault(kk) + 1;

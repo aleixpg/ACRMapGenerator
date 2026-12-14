@@ -3,6 +3,27 @@
 The map and data terms used in this repository, and where each one shows up in ACRMG.
 ([한국어](glossary.ko.md))
 
+## What ACRMG makes
+
+Four things, from the stage you design to the stage you drive. Each step of the app uses what the step before made.
+
+| | What it is | Made by | Where it is | Size |
+|---|---|---|---|---|
+| **1. The stage's design** (the project) | what you make: the line, timing, surfaces, side roads, the roadside's look, props, pacenotes, menu images. The project file (`.acrmg`), each stage's route file (`.route.geojson`) and stage file (`.toml`), your pacenote changes | you, in steps 1 to 5, kept by Save | the project folder | small |
+| **2. The downloaded data** (the cache) | the open data fetched around each line (LiDAR terrain and point cloud, canopy height, aerial imagery, OSM roads) and what is computed from it | Fetch (step 1) and Build | the project's `_cache/`, each stage's `build/` | hundreds of MB a stage |
+| **3. The Stage IR** (the build's result) | the stage as data: ground, road, scenery, timing gates, calls and menu, with the data's attribution and the tool's credit. No game files in it | Build (step 6) | each stage's `stage_ir/` | about 60 to 100 MB a stage |
+| **4. The stage mod** (the files installed) | the files the game loads (`zz_acrmg_*`), made from the Stage IR by the builder with your own copy of the game, so they hold the game's own assets too | Install (step 7) | the builder work folder, installed into the game's `Paks\~mods` | |
+
+- **To share a stage for others to change or build**, share its design (1): Settings, Export this project makes one
+  zip of it, without the downloaded data or the builds. Whoever opens it fetches and builds it again.
+- **The downloaded data (2)** is never shared: anyone can download it again, and it can be deleted at the cost of
+  downloading it again.
+- **The Stage IR (3)** is the stage as built, ready for the builder: it makes the same stage on any PC with the game.
+- **The stage mod (4)** is what players drive. Whether and how it may be shared is governed by the game's terms as
+  well, as it holds the game's assets.
+
+What applies to each when shared: [licensing.md](licensing.md). The folders in detail: [projects.md](projects.md#layout).
+
 ## How the data fits together
 
 ```

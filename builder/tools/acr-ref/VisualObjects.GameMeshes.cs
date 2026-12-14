@@ -45,13 +45,15 @@ internal static partial class VisualObjects
     /// The game mesh a template's acr_render names, as the template's mesh (meshes[tname]) with its sections added to sec,
     /// and what was read in report[tname]. With `material` it is drawn in that one material; null or absent, each section
     /// of the mesh in its own (sections matching skipMats left out; nothing left: the template keeps its glb mesh / trunk
-    /// shapes).
+    /// shapes). `materials` instead gives each slot its own (GameMeshInstances.Slots.cs).
     static void AddGameMesh(string tname, JsonObject ar, Func<string, int, GameMesh.Data> gameMesh, Regex[] skipMats,
                             Dictionary<string, Mesh> meshes, Dictionary<string, ProcMesh.Section> sec, JsonObject report)
     {
         if (ar["look"] is JsonValue look) { AddLookMesh(tname, ar, look.GetValue<string>(), gameMesh, meshes, sec, report); return; }   // Visuals.ObjectLooks.cs
         var path = ar["mesh"]!.GetValue<string>();
         var mat = ar["material"] is JsonValue mv ? mv.GetValue<string>() : null;   // null / absent = the mesh's own
+        var slots = mat is null ? GameMeshInstances.SlotKey(ar) : null;   // or slot by slot (acr_render.materials)
+        var list = slots?.Split('|');
         int lod = ar["lod"] is JsonValue lv ? lv.GetValue<int>() : 0;
         var d = gameMesh(path, lod);
         var place = ObjectColliders.Trs(ar["transform"]);
@@ -67,8 +69,9 @@ internal static partial class VisualObjects
         {
             // one section per mesh section, in its own material; skipped sections are left out
             var keepIdx = new List<uint>(); var keepMat = new List<string>(); var used = new List<string>(); var skipped = new List<string>();
-            foreach (var ms in d.Sections)
+            foreach (var sm in d.Sections)
             {
+                var ms = sm with { Material = GameMeshInstances.SlotMaterial(list, sm.MaterialIndex) ?? sm.Material };
                 if (ms.Material is null || skipMats.Any(r => r.IsMatch(ms.Material))) { skipped.Add($"{ms.Material ?? $"material {ms.MaterialIndex} (none)"}: {ms.NumTriangles} triangles"); continue; }
                 for (int t = 0; t < ms.NumTriangles; t++) for (int k = 0; k < 3; k++) keepIdx.Add(d.Idx[ms.FirstIndex + 3 * t + k]);
                 keepMat.AddRange(Enumerable.Repeat(AcrPrefix + ms.Material, ms.NumTriangles));
@@ -102,7 +105,7 @@ internal static partial class VisualObjects
         }
         meshes[tname] = new Mesh(pos, idx, mn, mx, d.Uv, triMat)
         {
-            Game = true, Own = own, GamePath = path, GameMaterial = mat, Place = place, Raw = d.Pos, Used = idx.Distinct().ToArray(), Lod0 = lod0,
+            Game = true, Own = own, GamePath = path, GameMaterial = mat ?? slots, Place = place, Raw = d.Pos, Used = idx.Distinct().ToArray(), Lod0 = lod0,
         };
         foreach (var key in triMat.Distinct()) sec.TryAdd(key, new ProcMesh.Section());
         report[tname] = $"{path} ({idx.Length / 3} triangles, {mx.X - mn.X:0.00} x {mx.Y - mn.Y:0.00} x {mx.Z - mn.Z:0.00} m in the template frame) with {with}";

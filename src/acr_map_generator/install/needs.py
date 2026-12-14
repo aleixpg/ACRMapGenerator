@@ -69,6 +69,10 @@ def requirements() -> list[dict]:
     def add(key: str, ok: bool, title: str, detail: str = "", **more) -> None:
         out.append({"key": key, "ok": bool(ok), "title": title, "detail": detail, **more})
 
+    def add_closed() -> None:
+        running = game_running()  # asked once: tasklist takes 0.25 s
+        add("closed", not running, "The game closed", "Assetto Corsa Rally is running" if running else "")
+
     add(
         "game",
         game is not None,
@@ -101,7 +105,7 @@ def requirements() -> list[dict]:
         settings=True,
     )
     if work is None or folders.in_app_folder(work):  # the rest is in the work folder
-        add("closed", not game_running(), "The game closed", "Assetto Corsa Rally is running" if game_running() else "")
+        add_closed()
         return out
     bin_dir = work / "bin"
     add(
@@ -139,7 +143,7 @@ def requirements() -> list[dict]:
     problem = state_problem(work) if work else None
     if problem:  # only when it cannot be read: the install script would stop on it
         add("state", False, "The install record", problem)
-    add("closed", not game_running(), "The game closed", "Assetto Corsa Rally is running" if game_running() else "")
+    add_closed()
     return out
 
 

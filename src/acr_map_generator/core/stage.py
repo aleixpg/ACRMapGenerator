@@ -6,7 +6,9 @@ A project is one location, a folder named after its id (core/paths.py says where
       la_fauge.acrmg          the project file: the menu location ([location]: id, name, country), [author],
                               app_version (the app that saved it last)
       .manifest.json          records the app keeps for the whole project
-      _draw/                  OSM roads fetched for drawing lines (Route)
+      _cache/                 what the stages share and the app can make again (project_cache):
+        lidar/                  the point cloud files the stages downloaded, and near/ (the points kept by the road)
+        draw/                   OSM roads fetched for drawing lines (Route)
       ss2/                    a stage: stage id "<location>_<stage folder>", la_fauge_ss2
         ss2.toml              the stage file; files that belong to it start with its name (ss2.pacenotes.json)
         ss2.route.geojson     its route as drawn and refined in the app: line, marks, side roads (core/route_store.py)
@@ -44,6 +46,7 @@ from . import paths
 from .area import Area
 from .curve import arc_length
 from .files import read_line
+from .rally import RallyConfig
 from .rock_slopes import RockSlopesConfig
 from .surfaces import (  # noqa: F401  ROAD_AUTO: re-exported (the app reads it from here)
     CATEGORIES,
@@ -542,6 +545,7 @@ class StageConfig(_Strict):
     install: InstallConfig = InstallConfig()  # how 7 · Install builds the mod (the road's look)
     # the ground in the game's own textures, not the aerial imagery (off by default; native_terrain_texturing.py)
     native_ground: NativeGroundConfig | None = None
+    rally: RallyConfig = RallyConfig()  # the rally day: signs, tape, spectators (on by default; core/rally.py)
     rock_slopes: RockSlopesConfig | None = None  # which steep slopes are rock (process/rock_slopes.py)
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
@@ -844,6 +848,59 @@ def set_location_author(folder: Path, author: dict | None) -> bool:
     return True
 
 
+# The licence of a project's stage design (its routes, stage files, placements), in the project file's [project]
+# licence: one of these (the app's choice), or none. A new project starts with DEFAULT_LICENCE, as examples/ are.
+LICENCES = {
+    "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/",
+    "CC0 1.0": "https://creativecommons.org/publicdomain/zero/1.0/",
+}
+DEFAULT_LICENCE = "CC BY-SA 4.0"
+
+
+def read_project_meta(folder: Path) -> dict:
+    """The project file's [project] table ({description?, licence?}); {} without one."""
+    path = location_file(folder)
+    if not path.is_file():
+        return {}
+    p = tomllib.loads(path.read_text(encoding="utf-8")).get("project") or {}
+    return {k: str(p[k]) for k in ("description", "licence") if p.get(k)}
+
+
+def read_project_licence(folder: Path) -> str:
+    """The licence of the project's stage design ("" when none is set)."""
+    return read_project_meta(folder).get("licence", "")
+
+
+def project_block(description: str = "", licence: str = "") -> str:
+    """The project file's [project] table for these values ("" when both are empty)."""
+    if not (description or licence):
+        return ""
+    out = "[project]\n"
+    if description:
+        out += f"description = {_q(description)}\n"
+    if licence:
+        out += f"licence = {_q(licence)}  # of the stage design: shown in each stage's CREDITS.md\n"
+    return out
+
+
+def set_project_licence(folder: Path, licence: str) -> bool:
+    """The project file's [project] licence set ("" removes it); True when the file changed."""
+    from ..process.route_import import replace_blocks
+
+    licence = (licence or "").strip()
+    if licence and licence not in LICENCES:
+        raise StageError(f"unknown licence {licence!r}: one of {', '.join(LICENCES)}")
+    path = location_file(folder)
+    meta = read_project_meta(folder)
+    if not path.is_file() or meta.get("licence", "") == licence:
+        return False
+    block = project_block(meta.get("description", ""), licence)
+    text = replace_blocks(path.read_text(encoding="utf-8"), {"project": block}).rstrip("\n") + "\n"
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return True
+
+
 def read_edge_posts(folder: Path) -> bool:
     """The project file's [install] edge_posts: the builder's white posts along both road edges (a check of the road's
     width, not real posts), off without it."""
@@ -880,17 +937,22 @@ def location_text(location: dict, author: dict | None = None) -> str:
         return _q(location.get(key) or "TODO")
 
     return (
-        "# An ACR Map Generator project: one location (ACR DT_TracksLocations), the menu entry its stages are listed\n"
-        "# under. Each folder <stage>/ with a <stage>.toml is one of its stages; logo.png and tile.png here are its\n"
-        "# menu images (docs/menu-images.md).\n\n"
-        'schema = "acrmg/project"\nversion = 1\n'
-        f"app_version = {_q(paths.app_version())}  # the app that saved the project last\n\n"
-        "[location]\n"
-        f'id = {q("id")}  # lowercase id, e.g. "lozere"\n'
-        f'name = {q("name")}  # menu name, e.g. "Lozère"\n'
-        f'country = {q("country")}  # ISO 3166-1 alpha-2, e.g. "FR"\n'
-        '# surface = "Gravel"  # menu category: Gravel, Tarmac or Snow (default: the longer one along each stage)\n'
-    ) + ("\n" + author_text(author) if author_text(author) else "")
+        (
+            "# An ACR Map Generator project: one location (ACR DT_TracksLocations), the menu entry its stages are listed\n"
+            "# under. Each folder <stage>/ with a <stage>.toml is one of its stages; logo.png and tile.png here are its\n"
+            "# menu images (docs/menu-images.md).\n\n"
+            'schema = "acrmg/project"\nversion = 1\n'
+            f"app_version = {_q(paths.app_version())}  # the app that saved the project last\n\n"
+            "[location]\n"
+            f'id = {q("id")}  # lowercase id, e.g. "lozere"\n'
+            f'name = {q("name")}  # menu name, e.g. "Lozère"\n'
+            f'country = {q("country")}  # ISO 3166-1 alpha-2, e.g. "FR"\n'
+            '# surface = "Gravel"  # menu category: Gravel, Tarmac or Snow (default: the longer one along each stage)\n'
+        )
+        + ("\n" + author_text(author) if author_text(author) else "")
+        + "\n"
+        + project_block(licence=DEFAULT_LICENCE)
+    )
 
 
 def project_app_version(folder: Path) -> str:
@@ -1338,17 +1400,58 @@ def build_dir(stage_file: Path) -> Path:
     return stage_file.parent / BUILD_DIR
 
 
-LIDAR_DIR = "_lidar"  # in a project folder: the point cloud files its stages downloaded, shared by them
+CACHE_DIR = "_cache"  # in a project folder: what its stages share and the app can make again (not a stage: "_")
+LIDAR = "lidar"  # <project>/_cache/lidar/: the point cloud files its stages downloaded, and near/, the points kept
+DRAW = "draw"  # <project>/_cache/draw/: the OSM roads fetched for drawing lines (1 · Route)
+
+
+def project_cache(project: Path, name: str) -> Path:
+    """One of a project's caches: <project>/_cache/<name>/. Where an older app kept it, <project>/_<name>/, it is
+    moved in the first time (a rename: instant, whatever its size; where both have it, merged as _move_into does),
+    with its records in the download record (core/fetched.py), so nothing counts as never fetched. Every reader and
+    writer of a cache gets its folder here, so none of them finds the old place first."""
+    new = project / CACHE_DIR / name
+    old = project / f"_{name}"
+    if old.is_dir():
+        from . import fetched
+
+        new.parent.mkdir(parents=True, exist_ok=True)
+        if new.exists():
+            _move_into(old, new)
+        else:
+            os.replace(old, new)
+        fetched.rename_prefix(project, old.name, f"{CACHE_DIR}/{name}")
+    return new
+
+
+def move_caches(project: Path) -> list[str]:
+    """An older project's caches (_lidar/, _draw/) into _cache/, as the project opens in the app (so it can say
+    so). A build or a fetch from the command line moves each as it first uses it (project_cache). Returns the old folders moved ("_lidar", ...):
+    none for a project laid out already."""
+    moved = [f"_{name}" for name in (LIDAR, DRAW) if (project / f"_{name}").is_dir()]
+    for name in (LIDAR, DRAW):
+        project_cache(project, name)
+    return moved
+
+
+def caches_moved_notice(moved: list[str]) -> str:
+    """What the app says when a project's caches moved as it opened (move_caches)."""
+    old = " and ".join(f"{m}/" for m in moved)
+    return (
+        f"This project's downloaded data ({old}) moved into its _cache/ folder, where ACR Map Generator keeps it from "
+        "0.8.0 on: nothing is downloaded again. An app older than 0.8.0 opening this project would not find it and "
+        "would download it again."
+    )
 
 
 def lidar_dir(project: Path) -> Path:
-    """A project's shared point cloud downloads: <project>/_lidar/ (not a stage: its name starts with "_")."""
-    return project / LIDAR_DIR
+    """A project's shared point cloud downloads: <project>/_cache/lidar/."""
+    return project_cache(project, LIDAR)
 
 
 def pointcloud_cache(area: Area) -> Path:
     """Where the point cloud files are downloaded to and read from. For a stage (its area's root is its build folder),
-    its project's _lidar/, shared by the project's stages: stages that pass near each other read the same 1 km tiles,
+    its project's _cache/lidar/, shared by the project's stages: stages that pass near each other read the same 1 km tiles,
     downloaded once. A stage's own cache from before (<build>/pointcloud/cache/) is moved in the first time. Any other
     area (a view): its own pointcloud/cache/."""
     root = area.root
@@ -1387,22 +1490,16 @@ def _move_into(old: Path, shared: Path) -> None:
         pass
 
 
-PACENOTE_VERSION = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a named version: letters, digits, "_" and "-"
-
-
 def _beside(stage_id: str, suffix: str) -> Path:
     f = stage_file_for(stage_id)
     return f.with_name(f"{f.stem}{suffix}")
 
 
-def pacenotes_path(stage_id: str, name: str | None = None) -> Path:
-    """The stage's pacenote edits, beside its stage file: <stage>.pacenotes.json, the ones in use (the app's step
-    3 writes it), or a named version kept aside, <stage>.pacenotes.<name>.json."""
-    if name is None:
-        return _beside(stage_id, ".pacenotes.json")
-    if not PACENOTE_VERSION.match(name):
-        raise StageError(f"pacenote version name {name!r}: letters, digits, _ and - only (40 at most)")
-    return _beside(stage_id, f".pacenotes.{name}.json")
+def pacenotes_path(stage_id: str) -> Path:
+    """The stage's pacenote edits, beside its stage file: <stage>.pacenotes.json, the ones in use (the app's
+    Pacenotes step writes it). Named versions an earlier app kept beside it (<stage>.pacenotes.<name>.json) are
+    left alone and not read."""
+    return _beside(stage_id, ".pacenotes.json")
 
 
 def pacenotes_draft_path(stage_id: str) -> Path:
@@ -1423,9 +1520,9 @@ def read_pacenotes_file(path: Path) -> dict | None:
     return data
 
 
-def read_pacenote_edits(stage_id: str, name: str | None = None) -> list[dict] | None:
-    """The edits of the stage's <stage>.pacenotes[.<name>].json, or None without that file."""
-    data = read_pacenotes_file(pacenotes_path(stage_id, name))
+def read_pacenote_edits(stage_id: str) -> list[dict] | None:
+    """The edits of the stage's <stage>.pacenotes.json, or None without that file."""
+    data = read_pacenotes_file(pacenotes_path(stage_id))
     return None if data is None else data.get("edits", [])
 
 
@@ -1492,6 +1589,7 @@ TERRAIN_TABLES = (
     "road_lines",
     "scenery",
     "native_ground",
+    "rally",
     "rock_slopes",
 )  # the stage file's tables the Terrain step edits
 

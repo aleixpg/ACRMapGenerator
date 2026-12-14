@@ -358,6 +358,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
         // fork extension: the vista is made before the objects (added after them as before), so the room the visuals export
         // has left for the decor is known (ExportRoom: the cell's exports together under 2 GiB)
         (ProcMesh.Section, JsonObject)? vistaBuilt = opt.Vista ? BuildVista(ir, pl, cfg, [terrain, road, .. bakeSections.Select(b => b.s), .. styledRoads.Select(x => x.Section)], colourMapUv: opt.Dr2On("vista")) : null;   // fork extension: the road looks' sections too
+        UvWrap.Apply(ir.FromProducer, cfg, sections, sectionNames);   // fork extension: tiling UVs near zero (UvWrap.cs); before the objects, whose room counts the vertices copied
         if (objects is not null && cfg.Num("objects", "enabled") != 0)
         {
             var objJson = opt.Dr2On("objects")
@@ -385,6 +386,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             AddGameMeshSections(objSecs, acrMatClass, sections, mats, sectionNames, MatPath);   // fork extension
             AddLookSections(objSecs, cfg, sections, mats, sectionNames, dr2, MatPath, Mat("object_materials", "rock"), objRep);   // fork extension: Visuals.ObjectLooks.cs
             AddFacadeSections(ir, objSecs, sections, mats, sectionNames, dr2, MatPath, Mat("object_materials", "concrete"), objRep);   // fork extension: façades (Visuals.Facades.cs)
+            AddStripSections(ir, objSecs, sections, mats, sectionNames, dr2, MatPath, Mat("object_materials", "concrete"), objRep);   // fork extension: tape (Visuals.Strips.cs)
             var drawn = new HashSet<string>();
             foreach (var (key, s) in objSecs.Where(kv => kv.Key.StartsWith(VisualObjects.Dr2Prefix) && kv.Value.Idx.Count > 0).OrderBy(kv => kv.Key))
             {
@@ -451,6 +453,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             }
             r["service_park_pad"] = padRep;
         }
+        if (UvWrap.Apply(ir.FromProducer, cfg, sections, sectionNames) is { } wrapped) r["uv_wrap"] = wrapped;   // fork extension: the sections added since, and the ground the pad moved (UvWrap.cs)
         r["sections"] = sectionNames;
         r["triangles_total"] = sections.Sum(s => s.Idx.Count / 3);
         if (ir.FromProducer) CheckExportRoom(cell, e, sections, sectionNames);   // fork extension: the cell's exports under 2 GiB (IR stages; DR2 builds as upstream)
@@ -654,10 +657,11 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             var colliders = (visualsReport["objects"]?["colliders_overhead_in_corridor"] as JsonArray ?? [])
                 .Select(x => (at: new Splines.V3(x!["at_cm"]![0]!.GetValue<double>(), x["at_cm"]![1]!.GetValue<double>(), x["at_cm"]![2]!.GetValue<double>()),
                               reach: x["reach_cm"]!.GetValue<double>())).ToList();
+            var placed = new OnRoad(ir.Objects, pl);   // fork extension
             for (int i = 0; i < n; i++)
             {
                 var name = names[i]!.GetValue<string>();
-                if (name is "dummy" or "terrain" or "road" or "gates" || name.StartsWith("terrain:") || name.StartsWith("road:")) continue;   // fork extension: road:<style>
+                if (name is "dummy" or "terrain" or "road" or "gates" || name.StartsWith("terrain:") || name.StartsWith("road:") || name.StartsWith(StripSection)) continue;   // fork extension: road:<style>, tape
                 bool soft = name == "objects:soft", isPosts = name == "posts";
                 double limit = isPosts ? cfg.Num("markers", "post_width_m") * 75 : soft ? 0 : probe.MaxPen + tol;
                 var s = secs[i];
@@ -665,6 +669,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
                 for (int t = 0; t + 2 < s.Idx.Count; t += 3)
                 {
                     Splines.V3 P(int k) { var v = s.Pos[(int)s.Idx[t + k]]; return new(v.X, v.Y, v.Z); }
+                    if (placed.Near(P(0).X, P(0).Y)) continue;   // fork extension: placed on the road on purpose (OnRoad.cs)
                     if (soft)
                     {
                         double d = probe.TriangleDepth(P(0), P(1), P(2), 50, -1e9, 1e9, surfaceOnly: false);
@@ -769,6 +774,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
               $"visuals: road UVs follow the road: UV0 median {mu:0.##} m across / {mv:0.##} m along per unit (nominal {nomU} / {nomV}), " +
               $"{inside:P1} of {road.Idx.Count / 3} triangles within 1.5x (min {min:P0}); UV1..UV3 on every vertex, UV1.U in 0..1, colour {road.Color:X8}");
         }
+        UvWrap.Check(secs, secNames, visualsReport, C);   // fork extension: only with wrapped UVs in the report (UvWrap.cs)
         if (opt.Vista)
         {
             var vr = visualsReport?["vista"];
@@ -1235,6 +1241,10 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             for (int t = 0; t + 2 < s.Idx.Count; t += 3)
                 foreach (var k in new[] { 0, 1, 2 }) { var v = s.Pos[(int)s.Idx[t + k]]; ground.Add(Key(v.X, v.Y)); }
 
+        var drawn = new PlanMask(100);   // fork extension: made before the vista's triangles, for cover (was after them)
+        foreach (var s in groundSecs)
+            for (int t = 0; t + 2 < s.Idx.Count; t += 3) drawn.Add(s.Pos[(int)s.Idx[t]], s.Pos[(int)s.Idx[t + 1]], s.Pos[(int)s.Idx[t + 2]]);
+        var cover = VistaCover.For(ir.FromProducer, cfg, drawn);   // fork extension: up to the ground's edge (Visuals.VistaCover.cs)
         var vista = new ProcMesh.Section();
         int dropped = 0, source = 0;
         var prims = new Glb(Path.Combine(ir.Dir, "render", "vista.glb")).Primitives().ToList();
@@ -1259,6 +1269,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             {
                 if (map[v] >= 0) return map[v];
                 map[v] = vista.Pos.Count;
+                cover?.Sink(ref ue[v]);   // fork extension
                 vista.Pos.Add(ue[v]); vista.Nrm.Add(Vector3.Zero); vista.Uv.Add(new Vector2(ue[v].X / 400, ue[v].Y / 400));
                 if (colourMapUv) vista.Uv1.Add(new Vector2((prim.Positions[v * 3] - x0) / (x1 - x0), (prim.Positions[v * 3 + 2] - z0) / (z1 - z0)));
                 return map[v];
@@ -1268,7 +1279,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
                 source++;
                 uint a = prim.Indices[t], b = prim.Indices[t + 1], c = prim.Indices[t + 2];
                 var g = (ue[a] + ue[b] + ue[c]) / 3;
-                if (ground.Contains(Key(g.X, g.Y))) { dropped++; continue; }
+                if (ground.Contains(Key(g.X, g.Y)) && cover?.Hides(ue[a], ue[b], ue[c]) != false) { dropped++; continue; }   // fork extension: cover
                 AddTri(vista, Add(a), Add(b), Add(c));
             }
         }
@@ -1278,9 +1289,6 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
         // Vista vertices inside the physics bounds over no drawn ground fill a gap in DR2's own terrain (e.g. beside the run-up
         // of Waimarama Sprint, where terrain.glb and the collision mesh have nothing): they are not "too close to the road"
         // and the ground check verifies that they cover the gap. The distance minimum applies to every other vertex.
-        var drawn = new PlanMask(100);
-        foreach (var s in groundSecs)
-            for (int t = 0; t + 2 < s.Idx.Count; t += 3) drawn.Add(s.Pos[(int)s.Idx[t]], s.Pos[(int)s.Idx[t + 1]], s.Pos[(int)s.Idx[t + 2]]);
         bool InBounds(Vector3 v) => v.X >= StageBuild.PhysMinX * 100 && v.X <= StageBuild.PhysMaxX * 100 && v.Y >= StageBuild.PhysMinZ * 100 && v.Y <= StageBuild.PhysMaxZ * 100;
         double nearest = double.MaxValue, nearestGap = double.MaxValue; Vector3 nearGapV = default; int gapVerts = 0;
         foreach (var v in vista.Pos)
@@ -1298,6 +1306,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
             ["source_triangles"] = source,
             ["triangles"] = vista.Idx.Count / 3,
             ["dropped_under_ground"] = dropped,
+            ["vertices_sunk_under_ground"] = cover?.Sunk,   // fork extension
             ["nearest_to_centreline_m"] = Math.Round(Math.Sqrt(nearest) / 100, 1),
             ["gap_vertices"] = gapVerts,
             ["nearest_gap_vertex_m"] = gapVerts > 0 ? Math.Round(Math.Sqrt(nearestGap) / 100, 1) : null,

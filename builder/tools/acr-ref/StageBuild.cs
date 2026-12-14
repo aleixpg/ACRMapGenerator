@@ -205,6 +205,8 @@ internal static class StageBuild
             report["options"]!["service_park"] = park.Park;
             report["service_park"] = ServicePark.Build(o, legacy, outRoot, park, Need(o, "service-park-legacy"));
         }
+        // fork extension (spec Marshals): Hafren's marshals at the start and the stop zone, moved to this road (Marshals.cs)
+        if (o.Named.GetValueOrDefault("marshals-legacy") is { } hostCells) report["marshals"] = Marshals.Build(o, hostCells, outRoot, cellInfo, road);
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(reportPath))!);
         File.WriteAllText(reportPath, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
@@ -228,7 +230,11 @@ internal static class StageBuild
 
     /// What the pacenote table needs from the rebuilt cell: CenterSpline arc length per DR2 gate (m) and the
     /// start line / finish line / stop zone positions along it (m).
-    internal sealed record CellInfo(double[] GateS, List<V3> CentreUe, double StartS, double FinishS, double StopS);
+    internal sealed record CellInfo(double[] GateS, List<V3> CentreUe, double StartS, double FinishS, double StopS)
+    {
+        /// fork extension (Marshals.cs): by actor class, how far along the road (cm) the host has the start / stop actor and it is here.
+        public Dictionary<string, (double host, double here)> Moved { get; init; } = [];
+    }
 
     // ---------------- placement ----------------
 
@@ -569,7 +575,7 @@ internal static class StageBuild
 
     // ---------------- gameplay cell ----------------
 
-    sealed class Polyline
+    internal sealed class Polyline   // fork extension: internal (Marshals.cs)
     {
         public readonly List<V3> P;
         public readonly double[] S;
@@ -729,12 +735,14 @@ internal static class StageBuild
         plan.Add(("EndSequenceTrigger (stop zone)", endTrigger, newEnd));
         plan.Add(("PostRaceCamera", postCam, newEnd + hostLine.Project(Loc(objs[postCam])).s - hostEnd));
         var actors = new JsonArray();
+        var movedS = new Dictionary<string, (double host, double here)>();   // fork extension: CellInfo.Moved
         foreach (var (role, comp, s0) in plan)
         {
             double s = Math.Clamp(s0, minS, maxS);
             var obj = objs[hostOf.GetValueOrDefault(comp, comp)];
             var hostLoc = Loc(obj);
-            var (_, lat, upOff, hHead) = hostLine.Project(hostLoc);
+            var (hostS, lat, upOff, hHead) = hostLine.Project(hostLoc);
+            movedS[cell.ExportClass(cell.ExportOuter(comp) - 1)] = (hostS, s);   // fork extension
             var data = cell.GetExportData(comp);
             var newLoc = newLine.At(s, lat, upOff, out double nHead);
             int locAt = FindDoubles(data, Floats(obj, "RelativeLocation"));
@@ -791,10 +799,10 @@ internal static class StageBuild
             double u = (polyCm - newLine.S[i]) / Math.Max(1e-9, newLine.S[i + 1] - newLine.S[i]);
             return gateS[i] + u * (gateS[i + 1] - gateS[i]);
         }
-        return new CellInfo(gateS, centre, PolyToSpline(SGate(start.gate)), PolyToSpline(SGate(finish.gate)), PolyToSpline(sm(newEnd) * 100));
+        return new CellInfo(gateS, centre, PolyToSpline(SGate(start.gate)), PolyToSpline(SGate(finish.gate)), PolyToSpline(sm(newEnd) * 100)) { Moved = movedS };   // fork extension: Moved
     }
 
-    static double NormDeg(double d) { d %= 360; return d > 180 ? d - 360 : d <= -180 ? d + 360 : d; }
+    internal static double NormDeg(double d) { d %= 360; return d > 180 ? d - 360 : d <= -180 ? d + 360 : d; }
 
     static V3 Loc(UObject o) => o.TryGetValue(out FVector v, "RelativeLocation") ? new V3(v.X, v.Y, v.Z)
         : throw new InvalidDataException($"{o.Name} has no RelativeLocation");
@@ -962,6 +970,7 @@ internal static class StageBuild
             if (report["cell"]?["visuals"]?["objects"]?["by_reference"] is JsonObject byRef && byRef["component_list"] is not null)
                 failures += GameMeshInstances.Check(new LegacyPackage(HostPaths.Resolve(root, HostPaths.Cell)), ir, pl, opt.LoadConfig(visualsCfg), probe, byRef,
                                                     InPhysicsBounds, () => Program.Open(new Options()), w);
+            failures += GameMeshInstances.CheckKnockOver(new LegacyPackage(HostPaths.Resolve(root, HostPaths.Cell)), ir, pl, report["cell"]?["visuals"]?["objects"]?["knock_over"], () => Program.Open(new Options()), w);   // fork extension: GameMeshInstances.KnockOver.cs
         }
 
         if (report["options"]?["scenery"]?.GetValue<string>() is { } sceneryCfg)
@@ -970,6 +979,7 @@ internal static class StageBuild
             failures += TrackNames.Check(root, Toml.Load(namesCfg), w);
         if (report["bounds"] is { } boundsReport && pl.World is not null)
             failures += Bounds.Check(root, pl.World, boundsReport, w);
+        if (report["marshals"] is { } marshals) failures += Marshals.Check(root, marshals, new Options().Usmap, w);   // fork extension
         if (report["options"]?["sky"]?.GetValue<string>() is { } skyCheckCfg)
             failures += Sky.Check(root, Toml.Load(skyCheckCfg), new Options(), w,
                                   report["options"]?["sky_section"]?.GetValue<string>() ?? "nz");
@@ -993,7 +1003,7 @@ internal static class StageBuild
             var surf = new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl);
             var roadSurf = RoadSurfaces.For(cfg.Arr("road", "surfaces"), surf, ir.Centre.Select(pl.ToUe).ToList(), underLine: ir.FromProducer);   // fork extension: underLine
             failures += CheckObjects(data, simpleStart, mapStart, simple, addedNode.GetValue<int>(), road,
-                                     (x, y) => surf.At(x / 100, y / 100) is { } s && roadSurf.Contains(s), w);
+                                     (x, y) => surf.At(x / 100, y / 100) is { } s && roadSurf.Contains(s), new OnRoad(ir.Objects, pl), w);   // fork extension: OnRoad.cs
         }
         C(meshMap.Any(e => e.Strides.Any(s => s.Index == hostCount && s.Num == dr2.Count)), $"always-active stride {{{hostCount}, {dr2.Count}}} present");
         float hostTop = cols.Take(hostCount).Max(c => c.Max.Y);
@@ -1168,7 +1178,7 @@ internal static class StageBuild
 
     /// Re-parses the appended simple entries and checks them against what the build reported.
     static int CheckObjects(byte[] d, int simpleStart, int mapStart, SimpleColliders.Info simple, int added, RoadCorridor road,
-                            Func<double, double, bool> onRoadSurface, TextWriter w)
+                            Func<double, double, bool> onRoadSurface, OnRoad placed, TextWriter w)   // fork extension: placed
     {
         int failures = 0;
         void C(bool ok, string what) { w.WriteLine($"{Advisory.Verdict(ok, what, out var bad)} {what}"); if (bad) failures++; }
@@ -1214,7 +1224,8 @@ internal static class StageBuild
                                 reach = r;
                             }
                             var (cl, z, _) = road.Query(centre.X, centre.Y);
-                            if (cl < 0 && centre.Z - reach < z + 250 && centre.Z + reach > z - 100 && onRoadSurface(centre.X, centre.Y)) onRoad++;
+                            if (cl < 0 && centre.Z - reach < z + 250 && centre.Z + reach > z - 100 && onRoadSurface(centre.X, centre.Y)
+                                && !placed.Near(centre.X, centre.Y)) onRoad++;   // fork extension: placed (OnRoad.cs)
                         }
                         break;
                     }

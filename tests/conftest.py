@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "la_fauge"
+# A fixed copy of the La Fauge example as it was (three stages), so that the tests do not follow examples/la_fauge.zip.
+EXAMPLE = Path(__file__).resolve().parent / "fixtures" / "la_fauge"
 
 
 @pytest.fixture(autouse=True)

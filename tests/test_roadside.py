@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import rasterio
 from rasterio.transform import from_origin
+from scipy.spatial import cKDTree
 
 from acr_map_generator.core.raster import Raster
 from acr_map_generator.core.stage import RoadsideConfig
@@ -881,6 +882,51 @@ def test_a_cut_into_a_hill_keeps_its_ditch_as_the_terrain_has_it():
     assert (plan.ditch_depth["left"] > 0).all() and not g.held
     _, g, _ = _ditch_left(Terrain(cliff=True), walls=False, rockfaces=False)
     assert not g.held
+
+
+def test_beside_tarmac_the_lip_is_held_in_a_cut_too():
+    """A tarmac road's ditch keeps its lip at DITCH_RISE in front of any cut, the slope behind as steep as it takes to
+    meet the terrain (no step at the end of its reach); gravel keeps the ditch as the terrain has it, and a low bank's
+    slope stays GRADE_SLOPE."""
+    cl, hw, cf = road()
+    ditch = [{"kind": "ditch", "side": "left", "from_m": 0.0, "to_m": 400.0}]
+    cfg = RoadsideConfig(enabled=True, walls=False, rockfaces=False)
+
+    def held(terrain, tarmac):
+        plan = rs.plan_roadside(terrain, cl, hw, cf, cfg, runs=ditch, tarmac=tarmac)
+        return plan, HeldGround(terrain, cl, (hw, hw), cf, *plan.lip_hold(), plan.lip_slope())
+
+    o = np.linspace(0.0, 9.0, 181)
+    at = lambda g, x: g.sample(np.full(len(o), OX + x), OY + HW + o) - Z0  # noqa: E731
+    half = cl[:, 0] - OX < 200.0  # tarmac, then gravel
+    for terrain in (Terrain(), Terrain(cliff=True)):
+        plan, g = held(terrain, half)
+        z, raw = at(g, 100.0), at(terrain, 100.0)
+        assert z[np.isclose(o, 1.5)] == pytest.approx(min(DITCH_RISE, raw[np.isclose(o, 1.5)][0]), abs=0.01)
+        assert (z <= raw + 1e-9).all() and np.allclose(z[o >= 5.5], raw[o >= 5.5])
+        steep = plan.lip_slope()[0][50]  # at x = 100
+        assert GRADE_SLOPE < steep < 3.0 and np.abs(np.diff(z)).max() <= 0.05 * steep + 0.01  # the slope, no step
+        assert np.allclose(at(g, 300.0), at(terrain, 300.0))  # gravel: as the terrain has it
+        assert (np.abs(np.diff(plan.lip_hold()[0][0][20:-20])) < 0.5).all()  # faded where the surface changes
+    plan, g = held(Bank(), np.ones(len(cl), bool))
+    assert np.allclose(plan.lip_slope()[0], GRADE_SLOPE)
+    _, low, _ = _ditch_left(Bank())
+    assert np.allclose(at(g, 100.0), at(low, 100.0))
+    assert held(Bank(), None)[0].lip_slope() is None
+
+
+def test_the_held_slope_meets_the_terrain_before_another_leg_of_the_road():
+    """Two legs of a hairpin side by side: the slope behind the lower one's lip has met the terrain where the ground is
+    nearer the upper one, and no lip is held where there is no room for a slope."""
+    x = np.arange(0.0, 100.0, 2.0)
+    up = np.column_stack([x + OX, np.full(len(x), OY + 12.0)])
+    tree = cKDTree(np.vstack([np.column_stack([x + OX, np.full(len(x), OY)]), up]))
+    p = np.stack([np.column_stack([x + OX, np.full(len(x), OY + HW + d)]) for d in rs.OFFSETS], axis=1)
+    rise = np.broadcast_to(rs.OFFSETS, (len(x), len(rs.OFFSETS)))  # 1:1
+    need = rs._lip_need(p, rise, np.full(len(x), HW), tree)  # half way between the legs: 3 m beyond the edge
+    assert np.allclose(need, (3.5 - DITCH_RISE) / (3.0 - 1.5))
+    close = cKDTree(np.vstack([tree.data[: len(x)], up - [0.0, 4.0]]))
+    assert np.isnan(rs._lip_need(p, rise, np.full(len(x), HW), close)).all()
 
 
 def test_no_lip_held_at_a_side_roads_mouth():

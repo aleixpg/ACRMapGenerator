@@ -325,11 +325,28 @@ body.resizing-log { cursor: row-resize; user-select: none; }
 .app-id { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); flex: none; }
 .app-id a, .about a { color: var(--accent); text-decoration: none; }
 .app-id a:hover, .about a:hover { text-decoration: underline; }
+.app-id .app-update { background: var(--accent); color: #fff; border-radius: 3px; padding: 1px 6px; font-weight: 600; }
 .step-card a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 .step-card a:hover { color: var(--accent); }
 #about-dialog { border: 1px solid var(--line); border-radius: 10px; padding: 0; background: var(--panel); color: var(--text);
   width: min(560px, 90vw); box-shadow: 0 10px 40px rgba(0,0,0,.4); }
 #about-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+#update-dialog { border: 1px solid var(--line); border-radius: 10px; padding: 0; background: var(--panel); color: var(--text);
+  width: min(680px, 92vw); box-shadow: 0 10px 40px rgba(0,0,0,.4); }
+#update-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.update-notes { max-height: 55vh; overflow: auto; font-size: 13px; line-height: 1.45; border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line); padding: 4px 2px 10px; margin: 10px 0; }
+.update-notes h3 { margin: 28px 0 6px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 15px; }
+.update-notes h3:first-child { margin-top: 10px; padding-top: 0; border-top: none; }
+.update-notes h4 { margin: 10px 0 4px; font-size: 13px; }
+.update-notes p { margin: 6px 0; }
+.update-notes ul { margin: 4px 0; padding-left: 20px; list-style: disc; }
+.update-notes li { display: list-item; margin: 2px 0; }
+.update-notes h4 { text-transform: none; letter-spacing: 0; color: var(--text); }
+.update-notes pre { margin: 6px 0; padding: 6px 8px; background: rgba(127, 127, 127, .12); border-radius: 4px; overflow-x: auto; }
+.update-notes pre code { background: none; padding: 0; }
+.update-notes code { font-size: 12px; background: rgba(127, 127, 127, .15); padding: 0 3px; border-radius: 3px; }
+.update-notes .date { color: var(--muted); font-weight: normal; font-size: 12px; margin-left: 8px; }
 .about { padding: 20px 24px; }
 .about h2 { margin: 0 0 4px; }
 .about-head { display: flex; align-items: center; gap: 16px; }
@@ -347,6 +364,7 @@ body.resizing-log { cursor: row-resize; user-select: none; }
 .small-dialog h2 { margin: 0 0 6px; font-size: 16px; }
 .small-dialog label { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 13px; }
 .small-dialog input:not([size]) { flex: 1; }
+.small-dialog input[type="checkbox"] { flex: none; margin: 0; } /* a box beside its words, not stretched */
 /* typed-in fields dark like the panel's (not the browser's white) */
 .small-dialog :is(input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="email"], input[type="url"], select, textarea) {
   font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
@@ -372,9 +390,6 @@ body.resizing-log { cursor: row-resize; user-select: none; }
 .measuring .leaflet-tooltip:not(.measure-label) { display: none; }
 
 /* Pacenotes' Versions: the list takes the room, the buttons keep to one line */
-#notes-versions { flex-wrap: nowrap; }
-#notes-versions select { flex: 1 1 0; min-width: 0; }
-#notes-versions button { flex: none; white-space: nowrap; }
 
 /* the steps, under the project, and the step's own buttons at the right (Fetch, Build, Install) */
 #topbar { flex-wrap: wrap; row-gap: 6px; }
@@ -401,6 +416,8 @@ body.step-install #step-pane { padding: 16px 20px; }
 
 /* Install */
 #inst-error { color: var(--error); margin: 8px 0; white-space: pre-wrap; }
+.inst-lost { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--error); }
+.inst-lost ul { margin: 6px 0; padding-left: 18px; }
 .step-card h3 { font-size: 14px; margin: 18px 0 6px; }
 .inst-table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .inst-table th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 4px 8px; }
@@ -546,6 +563,8 @@ body.no-profile #notes-mapplay { bottom: 30px; } /* above the map's attribution 
 /* the Stage IR view */
 #build-ir .meta-row span:last-child { word-break: normal; }
 #build-ir details { margin-top: 8px; }
+.ir-credits { align-items: center; }
+.ir-credits span:last-child { display: inline-flex; align-items: center; gap: 6px; }
 #build-ir summary { cursor: pointer; color: var(--muted); }
 .calls li { font-size: 12px; }
 .call-label { display: inline-block; white-space: nowrap; background: rgba(17, 17, 17, .8); color: #fff; font: 600 11px/1.2 system-ui, sans-serif;
@@ -807,6 +826,20 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #scenery-far-row output { min-width: 4em; }
 #terrain-ground output { flex: none; width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
 #terrain-ground input[type="number"] { width: 7em; }
+/* Props' rally day (rally.js): seen from above, turned as they look; far away: dots */
+.rally-mk { cursor: grab; }
+.rally-mk b { position: absolute; left: 50%; top: 50%; box-sizing: border-box; border: 1px solid #212121; border-radius: 1px;
+  box-shadow: 0 0 2px rgba(255,255,255,.9); }
+.rally-mk.round b { border-radius: 50%; }
+.rally-mk b i { position: absolute; left: 50%; bottom: 100%; margin: 0 0 1px -4px; border: 4px solid transparent; border-top: 0;
+  border-bottom: 5px solid #212121; filter: drop-shadow(0 0 1px #fff); }
+.rally-mk u { position: absolute; inset: 0; display: grid; place-items: center; text-decoration: none; font-size: 9px; color: #fff;
+  text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.rally-mk.sel b { outline: 3px solid #ffd400; outline-offset: 1px; }
+.rally-turn span { display: block; width: 10px; height: 10px; border: 2px solid #212121; border-radius: 50%; background: #ffd400; cursor: grab; }
+.rally-turn.faint span { opacity: .55; width: 7px; height: 7px; margin: 2px; }
+#rally-public { flex: 1; min-width: 60px; }
+.ditch-popup input[type=number] { width: 56px; }
 .roadside-end span { display: block; width: 8px; height: 8px; border: 2px solid; border-radius: 50%; cursor: grab; }
 /* Terrain: trees and buildings from the LiDAR ([scenery]) */
 #scenery-support { margin: 2px 0 4px; font-size: 12px; }

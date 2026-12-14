@@ -13,6 +13,7 @@ async function openFile(result, keepView = false) {
   const warns = result.warnings || [];
   $("file-warnings").replaceChildren(...warns.map((w) => el("div", { textContent: `⚠ ${w}` })));
   $("file-warnings").hidden = !warns.length;
+  if (result.notice) setTimeout(() => alert(result.notice)); // once, as it opens (an older project's caches moved)
   $("stage-box").hidden = true;
   $("toml-panel").hidden = true;
   state.outlines = (await api("outlines")).stages;

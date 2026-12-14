@@ -93,11 +93,14 @@ internal static partial class VisualObjects
         var templates = stage["templates"]!.AsObject();
         var gameMeshes = new JsonObject();   // fork extension: the game meshes read (acr_render), for the report
         var facades = new Facades(templates, sec);   // fork extension: buildings drawn with façades (VisualObjects.Facades.cs)
+        var strips = new Strips(templates, sec, byRef);   // fork extension: tape (VisualObjects.Strips.cs)
         foreach (var (tname, tpl) in templates)   // fork extension: each template's acr_render game mesh
         {
+            if (strips.Has(tname)) continue;   // fork extension
             if (decor.SkipTemplate(tname, tpl)) continue;   // fork extension: decor while decor is off, its game mesh not read
             if (gameMesh is not null && tpl?["acr_render"] is JsonObject ar) AddGameMesh(tname, ar, gameMesh, skipMats, meshes, sec, gameMeshes);   // fork extension
         }
+        MarkOnRoad(templates, meshes);   // fork extension: OnRoad.cs
         var treeClasses = cfg.Arr("objects", "tree_shape_classes").Cast<string>().ToHashSet();
         int instances = 0, outside = 0, noMesh = 0, meshInstances = 0, proxyInstances = 0, notSolid = 0, treeInstances = 0;
         int alignChecked = 0, misaligned = 0, crownsDrawn = 0, crownsDropped = 0;
@@ -124,7 +127,7 @@ internal static partial class VisualObjects
 
         V3 Ue(Vector3 dr2) => pl.ToUe([dr2.X, dr2.Y, dr2.Z]);
         // fork extension: game meshes placed by reference instead of copied, if clear of the road at the LOD the game draws
-        var byRefs = new ByReference(byRef, Ue, (mesh, m) => mesh.Lod0 is not { } l0
+        var byRefs = new ByReference(byRef, Ue, (mesh, m) => mesh.OnRoad || mesh.Lod0 is not { } l0
             || MeshDepth(new Mesh(l0.Pos, l0.Idx, l0.Min, l0.Max, [], []), m, Ue, objs.Probe, overhang) <= meshPenLimit);
 
         foreach (var inst in stage["instances"]!.AsArray())
@@ -135,6 +138,7 @@ internal static partial class VisualObjects
             if (!ServiceParkObjects.Settle(ServiceParkObjects.Pad, ref m, Ue, count: true)) continue;   // fork extension: ServiceParkObjects.cs
             var origin = Vector3.Transform(Vector3.Zero, m);
             if (!inPhysicsBounds(pl.ToPhysics(origin.X, origin.Y, origin.Z))) { outside++; continue; }
+            if (strips.Draw(tname, m, sec, Ue)) { perTemplate.TryAdd(tname, "strip"); continue; }   // fork extension: VisualObjects.Strips.cs
             meshes.TryGetValue(tname, out var mesh);
             // fork extension: decor is collected here and drawn after the loop, within its byte budget
             if (decor.Collect(tname, mesh, m, Ue(origin), inst["id"]!.GetValue<string>(), maxGameTris, x => MeshDepth(x, m, Ue, objs.Probe, overhang), meshPenLimit)) continue;
@@ -261,6 +265,7 @@ internal static partial class VisualObjects
             }
         }
         decor.Draw(sec, counts, decorRoom, objs.Probe.Road, byRefs, Ue);   // fork extension: decor, within its byte budget
+        strips.DrawWaiting(sec, Ue);   // fork extension: VisualObjects.Strips.cs
 
         // kept colliders above car height over the road (ObjectColliders only checks the car-height band)
         var overhead = new JsonArray();
@@ -342,6 +347,7 @@ internal static partial class VisualObjects
                 (JsonNode?)$"{counts.GetValueOrDefault(kv.Key)} objects, {kv.Value.Pos.Count} vertices, {kv.Value.Idx.Count / 3} triangles"))),
         };
         byRefs.Report(r);                                   // fork extension
+        strips.Report(r);   // fork extension
         decor.Report(r, meshes, gameMesh is not null);      // fork extension
         return (sec, r);
     }
@@ -604,6 +610,7 @@ internal static partial class VisualObjects
     /// Deepest reach of a placed render mesh into the road corridor (over road surface, car_height_min_m .. overhang).
     static double MeshDepth(Mesh mesh, Matrix4x4 m, Func<Vector3, V3> ue, RoadProbe probe, double overhang)
     {
+        if (mesh.OnRoad) return 0;   // fork extension: OnRoad.cs
         var (bmn, bmx) = WorldBox(mesh.Min, mesh.Max, m, ue);
         var bc = (bmn + bmx) * 0.5;
         if (probe.Road.QueryNear(bc.X, bc.Y).clearance > Math.Sqrt(Math.Pow(bmx.X - bmn.X, 2) + Math.Pow(bmx.Y - bmn.Y, 2)) / 2) return 0;

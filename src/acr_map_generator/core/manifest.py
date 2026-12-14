@@ -14,8 +14,9 @@ from pathlib import Path
 from .area import Area
 from .registry import Provider
 
-# Credit for the tool, written into every export next to the data attribution. Not a licence requirement
-# (the code licence does not cover output); users may remove it, but the README asks them to keep it.
+# Credit for the tool, written into every export next to the data attribution, and into each stage's CREDITS.md
+# (core/credits.py). The code licence does not cover output; the terms of use of the official builds (TERMS.md)
+# require a distributed stage to keep it.
 TOOL_CREDIT = "Made with ACR Map Generator"
 TOOL_URL = "https://github.com/icq4ever/ACRMapGenerator"
 

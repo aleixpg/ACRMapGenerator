@@ -99,6 +99,7 @@ class Session:
         # writes them into the stage's route file: core/road_edges.py)
         self._road_edges: dict[str, list[dict]] = {}
         self._drawer = None  # draws new lines along the roads (process/draw.py)
+        self.caches_moved: list[str] = []  # the old cache folders moved into _cache/ as the project opened
         self._file_colors: dict[str, str] | None = None  # the line colours in the file
         self._lock = threading.Lock()  # the GUI calls from several threads
         # the OSM roads being downloaded (outside the lock: the edits go on meanwhile, #220): label -> {stage, since};
@@ -109,6 +110,8 @@ class Session:
             from .core import paths
 
             paths.mark_opened(stage_mod.project_dir(self._saved_location))  # the project list: last opened first
+            # an older project's caches into _cache/: the app says so once (Api._file_info)
+            self.caches_moved = stage_mod.move_caches(stage_mod.project_dir(self._saved_location))
 
     @property
     def stages(self) -> list[FileStage]:
@@ -544,8 +547,9 @@ class Session:
         from .process.draw import Drawer
 
         if self._drawer is None:
-            loc = self.location["id"]  # the roads go to the project's _draw/, shared by its stages
-            self._drawer = Drawer(f"{loc}_draw", log=self.log.append, root=stage_mod.project_dir(loc) / "_draw")
+            loc = self.location["id"]  # the roads go to the project's _cache/draw/, shared by its stages
+            root = stage_mod.project_cache(stage_mod.project_dir(loc), stage_mod.DRAW)
+            self._drawer = Drawer(f"{loc}_draw", log=self.log.append, root=root)
         return self._drawer
 
     def add_stage(self, name: str, coords: list, place: str = "") -> str:
@@ -752,12 +756,12 @@ class Session:
         name = self.location.get("name") or self.location["id"]
         return location_kml(stages, out, name, self.location_description, self.author)
 
-    def pack(self, out: str | Path, author: bool = True) -> dict:
-        """The project as saved, as one zip to share without its downloads and builds (core/pack.py); `author`
-        False leaves out who made it. Edits not saved are not in it."""
+    def pack(self, out: str | Path) -> dict:
+        """The project as saved, as one zip to share without its downloads and builds (core/pack.py), who made it
+        with it. Edits not saved are not in it."""
         from .core.pack import pack_project
 
-        return pack_project(self.save_path.parent, Path(out), author=author)
+        return pack_project(self.save_path.parent, Path(out))
 
     @property
     def save_path(self) -> Path:
@@ -848,6 +852,12 @@ class Session:
         with self._lock:
             self._trash_deleted(project)
             write_project(project, self._parsed(), self._stage_edits(), self.location["id"])
+            places = {
+                e.label: (self._names.get(e.label, e.label), self._places.get(e.label, e.place))
+                for e in stage_entries(self._parsed())
+                if e.label not in self._deleted
+            }
+        self._places_into_stage_files(places)
         if not out.is_file():
             stage_mod.write_location(project, dict(self.location), author)
         name = self.location.get("name")
@@ -857,14 +867,30 @@ class Session:
         if (tomllib.loads(text).get("location") or {}).get("id") != project.name:  # a folder copied or renamed by hand
             text = set_keys(text, "location", {"id": project.name})
             out.write_text(text, encoding="utf-8")
-        block = f"[project]\ndescription = {stage_mod._q(description)}\n" if description else ""
-        if description != (tomllib.loads(text).get("project") or {}).get("description", ""):
+        old = tomllib.loads(text).get("project") or {}
+        block = stage_mod.project_block(description, str(old.get("licence") or ""))  # the licence is kept as it is
+        if description != old.get("description", ""):
             out.write_text(replace_blocks(text, {"project": block}).rstrip("\n") + "\n", encoding="utf-8")
         stage_mod.set_location_author(project, author)  # and its author
         stage_mod.stamp_app_version(project)
         paths.mark_opened(project)
         self._reload(out)
         return out
+
+    def _places_into_stage_files(self, places: dict[str, tuple[str, str]]) -> None:
+        """Each stage's place (the menu name) into its stage file's [stage] name and title too, which the menu shows;
+        the route file has it already. Every Save, so a stage file left behind (an app before 0.8.0 changed only the
+        route file) is put right as well; a file already right is not written. {label: (its name, its place)}"""
+        from .process.route_import import set_stage_names
+
+        for label, (name, place) in places.items():
+            f = stage_mod.stage_path(self.stage(label).stage_id)
+            if f is None or not f.is_file():
+                continue
+            text = f.read_text(encoding="utf-8")
+            new = set_stage_names(text, name, place or None)
+            if new != text:
+                f.write_text(new, encoding="utf-8", newline="\n")
 
     def _trash_deleted(self, project: Path) -> None:
         """The deleted stages' folders (route file, stage file, pacenotes, build, Stage IRs) into the recycle bin,
@@ -1191,6 +1217,39 @@ class Session:
         self._edit_stage_file(st.name, lambda text: stage_mod.set_roadside_runs(text, clean))
         return self.roadside_view(key)
 
+    # --- the rally day (GUI Props step): [rally], placed by the rules, then edited on the map ---
+    def rally_view(self, key: str) -> dict:
+        """The stage's rally day (export.rally_view.view): signs, tape, vehicles, chicanes, spectators."""
+        from .export.rally_view import view
+
+        return view(self._roadside_stage(key))
+
+    def set_rally(self, key: str, change: dict) -> dict:
+        """Set some of the stage's [rally] keys (core.rally.SETTINGS, and objects: the whole list as edited on the map,
+        None: back to the rules) into its Terrain draft; the view after."""
+        from .core.rally import set_text
+        from .export.rally_view import clean
+
+        st = self._roadside_stage(key)
+        if "objects" in change:
+            change = {**change, "objects": clean(change["objects"])}
+        self._edit_stage_file(st.name, lambda text: set_text(text, change))
+        return self.rally_view(key)
+
+    def place_rally(self, key: str, kinds: list[str], change: dict | None = None) -> dict:
+        """Place these kinds by the rules now (after setting some keys: the spectators' number, the seed), the others
+        as they are on the map; into the Terrain draft. The view after."""
+        from .core.rally import set_text
+        from .export.rally_view import replaced
+
+        st = self._roadside_stage(key)
+        if change:
+            self._edit_stage_file(st.name, lambda text: set_text(text, change))
+            st = self._roadside_stage(key)
+        objects = replaced(st, kinds)
+        self._edit_stage_file(st.name, lambda text: set_text(text, {"objects": objects}))
+        return self.rally_view(key)
+
     # --- trees and buildings from the LiDAR (GUI Terrain step): [scenery], kept like the roadside choices ---
     def scenery(self, key: str) -> dict:
         """A stage's [scenery] choices (stage_mod.read_scenery, every key; or as chosen before it had a stage file),
@@ -1262,7 +1321,7 @@ class Session:
 
     @staticmethod
     def _lidar_dirs(stage_file: Path) -> list[Path]:
-        """Where the point cloud of a stage's project is: the project's shared _lidar/ (stage.pointcloud_cache) and
+        """Where the point cloud of a stage's project is: the project's shared _cache/lidar/ (stage.pointcloud_cache) and
         the caches its stages kept before it (<build>/pointcloud/cache, moved into it at their next build)."""
         project = stage_file.parent.parent
         return [stage_mod.lidar_dir(project), *sorted(project.glob(f"*/{stage_mod.BUILD_DIR}/pointcloud/cache"))]

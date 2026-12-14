@@ -597,3 +597,15 @@ def test_the_big_rocks_as_objects_hit_by_their_shape(rocky):
     kinds = [[s["kind"] for s in t["bodies"][0]["shapes"]] for t in loose["templates"].values()]
     assert [] in kinds and ["mesh"] in kinds and ["box"] not in kinds
     big_rocks.boulders_as_meshes(None)
+
+
+def test_the_rocks_leave_room_for_what_else_stands_there(rocky):
+    from acr_map_generator.export import foot_rocks
+
+    big_rocks, ground, dtm, big = _big(rocky, foot_rocks="many")
+    for of, got in ((foot_rocks, foot_rocks.place(ground, dtm, (0, 1000))), (big_rocks, big)):
+        aside = np.column_stack([got["x"], got["y"]])[:1]
+        left = of.place(ground, dtm, (0, 1000), aside=aside)
+        assert 0 < len(left["x"]) < len(got["x"])
+        assert np.hypot(left["x"] - aside[0, 0], left["y"] - aside[0, 1]).min() > foot_rocks.ASIDE
+        assert len(of.place(ground, dtm, (0, 1000), aside=aside[:0])["x"]) == len(got["x"])

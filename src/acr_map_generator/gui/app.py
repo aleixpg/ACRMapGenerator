@@ -43,6 +43,9 @@ def main() -> None:
     api._window = window
     window.events.closing += lambda: confirm_close(api)
     clear_web_cache(storage_dir())
+    from . import tile_cache
+
+    tile_cache.prune_in_background()  # the map's tile cache under its size
     webview.start(
         http_server=True,
         icon=str(ICON),

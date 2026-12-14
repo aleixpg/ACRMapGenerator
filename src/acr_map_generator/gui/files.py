@@ -82,7 +82,7 @@ class FileServer:
                 self.end_headers()
                 try:
                     self.wfile.write(data)
-                except (BrokenPipeError, ConnectionResetError):  # the page let go of it (a map tile scrolled away)
+                except ConnectionError:  # the page let go of it (a map tile scrolled away; Windows: aborted)
                     pass
 
             def log_message(self, *_args) -> None:  # quiet
@@ -91,7 +91,7 @@ class FileServer:
             def handle(self) -> None:
                 try:
                     super().handle()
-                except (BrokenPipeError, ConnectionResetError):  # closed before its answer: nothing to say
+                except ConnectionError:  # closed before its answer (reset, aborted): nothing to say
                     pass
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

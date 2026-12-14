@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..process.rock_slopes import PATCH, even_noise
-from .foot_rocks import walled
+from .foot_rocks import crowded, walled
 from .ir_objects import box, collider, objects_block, quat, template
 from .roadside import ROCK_TEMPLATE
 from .scenery import _unit
@@ -204,10 +204,10 @@ def _apart(x, y, radius, order) -> np.ndarray:
     return kept
 
 
-def place(rock, ground, along: tuple[float, float], plan=None) -> dict[str, np.ndarray]:
+def place(rock, ground, along: tuple[float, float], plan=None, aside=None) -> dict[str, np.ndarray]:
     """The big rocks, an array each: x, y (working CRS), z (the middle of the rim, in the ground), out (n, 3: the way
     straight out of the ground there: E, N, up), which (index of ROCKS), scale and u (a random number, for its turn).
-    rock: the stage's RockGround; ground, along, plan: as foot_rocks.place's."""
+    rock: the stage's RockGround; ground, along, plan, aside: as foot_rocks.place's."""
     none = {k: np.empty((0, 3) if k == "out" else 0) for k in ("x", "y", "z", "out", "which", "scale", "u")}
     if not AMOUNT[rock.cfg.big_rocks] or not rock.faces:
         return none
@@ -220,7 +220,7 @@ def place(rock, ground, along: tuple[float, float], plan=None) -> dict[str, np.n
     edge_m, m, side = slopes.edge(np.column_stack([x, y]), with_along=True, with_side=True)
     ok = (m >= along[0]) & (m <= along[1])
     ok &= slopes.free(x, y, edge_m, np.hypot(radius, top) + ROAD_ROOM)  # however it leans
-    ok &= ~walled(plan, edge_m - radius, m, side)
+    ok &= ~walled(plan, edge_m - radius, m, side) & ~crowded(aside, x, y, radius)
     ok[ok] = ~slopes.trunk(x[ok], y[ok], TRUNK * radius[ok])
     k = np.flatnonzero(ok)
     z, out, sink = lie(ground, x[k], y[k], near[k], radius[k], rim[k])
@@ -281,10 +281,10 @@ def boulders_as_meshes(objects: dict | None) -> None:
             tpl["bodies"][0]["shapes"] = [mesh_collider(name, game["mesh"], game["transform"])]
 
 
-def build_objects(rock, ground, along, plan, origin: tuple[float, float]):
+def build_objects(rock, ground, along, plan, origin: tuple[float, float], aside=None):
     """The IR `objects` block of the big rocks (None without any) and their stand-ins for the previews, as
     foot_rocks.build_objects."""
-    p = place(rock, ground, along, plan)
+    p = place(rock, ground, along, plan, aside)
     n = len(p["x"])
     if not n:
         return None, {}

@@ -373,6 +373,15 @@ const ROADSIDE_COLOURS = {
   fence_wire: 0x24432f,
   fence_wood: 0x7a5a3c,
   barrier_metal: 0xc9ccd0,
+  rally_sign: 0xf2c230, // the rally day's stand-ins (export/rally_objects.py)
+  rally_red: 0xd32f2f,
+  rally_tape: 0xe04040,
+  rally_white: 0xf2f2f2,
+  rally_blue: 0x1e66ff,
+  rally_wood: 0x8d6e3f,
+  rally_hay: 0xd4a94a,
+  rally_cone: 0xff6d2e,
+  rally_person: 0x4f6fb5,
 };
 async function addRoadside(rs, parent, loader) {
   let gl;

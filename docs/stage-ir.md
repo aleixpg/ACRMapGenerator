@@ -19,6 +19,7 @@ Output: `<project>/<stage>/stage_ir/<id>/` (in the stage's folder):
 |---|---|
 | `stage.json` | always |
 | `collision.glb` | always: the physics ground, also drawn |
+| `CREDITS.md` | always: who made the stage, the tool, the design's licence and the open data, for people (not read by the builder; [licensing.md](licensing.md#creditsmd-the-credits-that-go-with-a-stage)) |
 | `render/vista.glb` | when the `vista` step has run |
 | `render/ground_bake/` | when the `imagery` step has run (the aerial photo on the ground) |
 | `render/objects.glb` | with `[roadside]` or `[scenery]`: one mesh per object template |
@@ -128,7 +129,7 @@ Summary for this producer:
 | `render/vista.glb` | distant terrain ring | when the `vista` step ran |
 | `render/ground_bake/manifest.json` | ground colour tiles on the collision ground (fork extension) | when the `imagery` step ran |
 | `pacenotes.tokens[]` | co-driver calls (format below); **without them the stage has no calls** | yes (from the centreline) |
-| `objects` + `render/objects.glb` | box colliders (`PM_WallMetalGuardrail`, `PM_WallRock`) and the drawn pieces: a template's `acr_render` {`mesh`, `material`, `transform`} is drawn with that game mesh and material (the guardrails: `SM_MetalGuardrailASimpleCenter`, `MI_MetalGuardrailA`), the rest with game textures by wall class (`builder/config/visuals.toml` `object_<class>_texture`) | with `[roadside]` or `[scenery] enabled` |
+| `objects` + `render/objects.glb` | box colliders (`PM_WallMetalGuardrail`, `PM_WallRock`) and the drawn pieces: a template's `acr_render` {`mesh`, `material`, `transform`} is drawn with that game mesh and material (the guardrails: `SM_MetalGuardrailASimpleCenter`, `MI_MetalGuardrailA`; `materials`: one per slot of the mesh), an `acr_strip` {`texture`, `height_m`, `repeat_m`, `line`} as a band along a line (the rally day's tape, `render/rally_tape.dds`) or, with `acr_tape` {`poles`, `ties`, `material`, `tension`}, as the game's own tape between its poles, which the car breaks, the rest with game textures by wall class (`builder/config/visuals.toml` `object_<class>_texture`); the rally day's templates (`acrmg_rally_*`) have `on_road: true`: the builder keeps them where they are, on the road too; those with `knock_over: true` are loose props the car knocks over | with `[roadside]`, `[scenery]` or `[rally] enabled` |
 
 Ignored by the build (kept for ACRMG's own use): `structures`, `links`, `validation`, `surface_mix`, `sources` beyond
 `attribution`, `location.id` / `surface` / `archive` / `route_index`.

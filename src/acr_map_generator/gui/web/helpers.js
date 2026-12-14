@@ -81,6 +81,79 @@ function el(tag, props = {}, ...children) {
   return e;
 }
 const km = (v) => `${v.toFixed(2)} km`;
+// Markdown as the release notes write it, built as nodes (never as HTML): headings, "- " lists, paragraphs, and
+// **bold**, `code` and [links](https://...) inside them; a link opens in the system browser
+function markdownNodes(text) {
+  const inline = (s) => {
+    const out = [];
+    const re = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+    let at = 0,
+      m;
+    while ((m = re.exec(s))) {
+      if (m.index > at) out.push(s.slice(at, m.index));
+      if (m[1]) out.push(el("strong", {}, ...inline(m[1]))); // a link or code inside bold too
+      else if (m[2]) out.push(el("code", { textContent: m[2] }));
+      else {
+        const url = m[4];
+        const a = el("a", { href: "#", textContent: m[3], title: url });
+        a.onclick = (e) => {
+          e.preventDefault();
+          window.pywebview.api.open_url(url);
+        };
+        out.push(a);
+      }
+      at = re.lastIndex;
+    }
+    if (at < s.length) out.push(s.slice(at));
+    return out;
+  };
+  const nodes = [];
+  let para = [],
+    list = null,
+    code = null; // the lines of a ``` block, as they are
+  const flush = () => {
+    if (para.length) nodes.push(el("p", {}, ...inline(para.join(" "))));
+    para = [];
+  };
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    if (/^\s*```/.test(raw)) {
+      if (code) {
+        nodes.push(el("pre", {}, el("code", { textContent: code.join("\n") })));
+        code = null;
+      } else {
+        flush();
+        list = null;
+        code = [];
+      }
+      continue;
+    }
+    if (code) {
+      code.push(raw);
+      continue;
+    }
+    const line = raw.trim();
+    const h = /^#{1,6}\s+(.*)$/.exec(line);
+    const li = /^[-*]\s+(.*)$/.exec(line);
+    if (li) {
+      flush();
+      if (!list) nodes.push((list = el("ul")));
+      list.append(el("li", {}, ...inline(li[1])));
+      continue;
+    }
+    if (list && line && /^\s/.test(raw)) {
+      list.lastChild.append(" ", ...inline(line)); // a list item's next line
+      continue;
+    }
+    list = null;
+    if (h) {
+      flush();
+      nodes.push(el("h4", {}, ...inline(h[1])));
+    } else if (!line) flush();
+    else para.push(line);
+  }
+  flush();
+  return nodes;
+}
 // a country (ISO 3166-1 alpha-2): its flag (two regional indicator letters, drawn by the .flag font) and its English name
 function flagOf(code) {
   if (!/^[A-Za-z]{2}$/.test(code || "")) return "";

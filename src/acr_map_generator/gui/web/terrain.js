@@ -33,12 +33,11 @@ const ROADSIDE = {
   wire_fence: { name: "Wire fence", plural: "Wire fences", color: "#81c784", casing: "#1b5e20" },
   wooden_fence: { name: "Wooden fence", plural: "Wooden fences", color: "#a1887f", casing: "#3e2723" },
   crowd_barrier: { name: "Crowd barrier", plural: "Crowd barriers", color: "#e0e0e0", casing: "#424242" },
+  ...RALLY, // the rally day's (rally_kinds.js): not runs along the road, free on the map (rally.js)
 };
 // the panel's rows: the ground's kinds (Terrain), then what stands beside the road (Props)
 const ROADSIDE_ORDER = ["ditch", "wall", "rockface", "guardrail", "parapet"];
 const PART_KINDS = { terrain: ["ditch", "wall", "rockface"], props: ["guardrail", "parapet", "wire_fence", "wooden_fence", "crowd_barrier"] };
-// Props' rally-day kinds (view.js PROP_SETS: Rally lines, Rally day), under their own heading in the panel
-const RALLY_KINDS = PROP_SETS.filter((s) => s.id.startsWith("rally")).flatMap((s) => s.kinds);
 // the kinds the rules can place (Place by terrain); the others are placed by hand only
 const byRule = (kind) => ROADSIDE_ORDER.includes(kind);
 // a ditch's lining: its colour on the map (the ditch's blue casing kept)
@@ -87,6 +86,7 @@ terrain.switchPart = function () {
   terrain.showPart();
   if (!state.stage) terrain.none();
   else if (terrain.look) terrain.render();
+  if (state.stage && terrain.view && terrain.part() === "props") rally.load(state.stage); // the guardrails may have moved
   terrain.applyScenery();
 };
 
@@ -247,6 +247,7 @@ terrain.select = async function (o, keepView = false) {
   // the surfaces: Route's preview when it is this stage's, else read now (the first time matches it to OSM roads)
   terrain.preview = state.preview && state.preview.label === o.label ? state.preview : null;
   terrain.loadScenery(o); // its own calls: the rest does not wait for them
+  if (v && terrain.part() === "props") rally.load(o);
   terrain.render(!keepView);
   $("terrain-views").hidden = false;
   terrain.applyShow();
@@ -298,6 +299,7 @@ terrain.render = function (fit = false) {
   terrain.renderScenery();
   nativeGround.render(o); // Ground look (native_ground.js)
   rockSlopes.render(o); // Rocky slopes (rock_slopes.js)
+  rally.render(); // the rally day (rally.js)
   terrain.draw();
   if (fit) {
     const pts = built ? v.line.lat.map((la, i) => [la, v.line.lon[i]]) : (o.trace || []).map(ll);
@@ -602,6 +604,7 @@ const posts = (x0, x1, step, top, w, cls) => {
   return `<path class="${cls}" d="${d}"/>`;
 };
 const ROADSIDE_PICTURE = {
+  ...RALLY_PICTURE,
   guardrail: ["A steel guardrail on posts, beyond the edge where the ground falls away (and on tight bends, bridges)",
     '<path class="g" d="M0 62h86l46 26h28v2H0z"/>' + ROAD + '<path class="k" d="M81 47v19"/><path class="m" d="M75 47h5v6h-5z"/>'],
   ditch: ["A ditch along the edge where the ground rises beside the road (a cut), concrete or gravel lined, or dug in the earth",
@@ -696,7 +699,7 @@ terrain.openPicker = function (set, at) {
   const p = terrain.picker;
   if (!p.hidden) return terrain.closePicker();
   terrain.rowCard.hidden = true;
-  const how = set.how === "line" ? "two clicks along the road: where it starts, on its side, then where it ends" : "a click beside the road, on its side";
+  const how = set.how === "line" ? "two clicks along the road: where it starts, on its side, then where it ends" : "a click where it goes, on the road too";
   const item = (kind) => {
     const b = el("button", { className: "prop-item", title: ROADSIDE_PICTURE[kind][0] });
     b.innerHTML = `${toolIcon(kind)}<span>${ROADSIDE[kind].name}</span>`;
@@ -745,12 +748,9 @@ terrain.renderRows = function () {
   const v = terrain.view;
   const built = v && v.built;
   const runs = v && v.runs ? v.runs.filter((r) => r.from_m !== null) : [];
-  let rally = false;
   box.replaceChildren(
-    ...terrain.kindsHere().flatMap((kind) => {
+    ...terrain.kindsHere().map((kind) => {
       const d = ROADSIDE[kind];
-      const head = RALLY_KINDS.includes(kind) && !rally ? [el("h4", { className: "terrain-sub", textContent: "Rally day" })] : [];
-      rally ||= head.length > 0;
       const mine = runs.filter((r) => r.kind === kind);
       const m = mine.reduce((a, r) => a + (r.to_m - r.from_m), 0);
       const pic = el("span", { className: "roadside-icon" });
@@ -761,13 +761,13 @@ terrain.renderRows = function () {
       place.onclick = () => terrain.generate([kind]);
       const clear = el("button", { textContent: "Clear", title: `Every ${d.name.toLowerCase()} off the map, and so out of the build`, hidden: !mine.length });
       clear.onclick = () => terrain.clear(kind);
-      return [...head, el(
+      return el(
         "div",
         { className: "roadside-row" },
         pic,
         el("span", { className: "roadside-name" }, el("b", { textContent: d.plural }), el("span", { className: "muted small", textContent: mine.length ? `${mine.length} · ${Math.round(m)} m` : "none" })),
         el("span", { className: "roadside-acts" }, place, clear)
-      )];
+      );
     })
   );
 };
@@ -975,6 +975,7 @@ terrain.draw = function () {
       });
     }
   }
+  rally.draw();
 };
 
 // the stage has Terrain edits not saved yet (its Terrain draft): the one Save (Ctrl+S) puts them into its stage file
@@ -1027,6 +1028,7 @@ terrain.undoLast = async function () {
   const stack = o && terrain.undo[o.label];
   if (!stack || !stack.length) return setStatus("Nothing to undo");
   const last = stack.pop();
+  if (last.rally) return rally.undo(last.rally);
   if (last.marks) return terrain.commitMarks(o, last.marks, null, "surfaces undone");
   try {
     terrain.view = await api("set_roadside_runs", o.label, last.runs);
@@ -1075,6 +1077,7 @@ terrain.clear = function (kind) {
 
 // adding: the kind's button, then two clicks along the road (the first one's side of the road is the run's side)
 terrain.startAdd = function (kind) {
+  if (rally.has(kind)) return rally.startAdd(kind);
   const btn = terrain.addButtons().find((b) => b.dataset.add === kind);
   if (btn && btn.classList.contains("disabled")) return setStatus("Fetch the stage first (top right): the roadside goes along its measured line");
   if (terrain.adding && terrain.adding.kind === kind) return terrain.cancelAdd();
@@ -1119,6 +1122,7 @@ terrain.addMove = function (e) {
 };
 terrain.cancelAdd = function (quiet = false) {
   terrain.cancelCut(quiet);
+  rally.cancelAdd(quiet);
   const a = terrain.adding;
   if (!a) return;
   if (a.marker) terrain.layer.removeLayer(a.marker);

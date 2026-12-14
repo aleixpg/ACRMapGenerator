@@ -63,6 +63,7 @@ comes from `stage.json` and can be overridden:
 | `-VisualStyle` | a `[textured.<style>]` of `config/visuals.toml` for the road look; default: `gravel_fine` (Loutraki's gravel road) for a gravel stage that is mostly `GravelFine`, the Greek stages' gravel, else by the surface (Tarmac: Monte Carlo's asphalt, Gravel: Hafren's gravel) |
 | `-GroundOffset` | metres added to the computed placement height |
 | `-ServicePark` | the service park beside the start of the road: `WalesServicePark`, `AlsaceServicePark`, `GreeceServicePark`, `MonteCarloServicePark`, `SwedenServicePark`, or `none`; default: the park of the road look's location (`tarmac_montecarlo` Monte Carlo, `tarmac_alsace*` Alsace, `tarmac_greece` / `gravel_fine` / `gravel_elatia` Greece, `gravel_hard` Wales, `snow_*` Sweden), else of the surface (Tarmac Monte Carlo, Gravel Wales, Snow Sweden) |
+| `-Marshals` | prototype: Hafren's marshals at the start and the stop zone, moved to this road (spec `Marshals`; ACRMG passes it for a stage with `[rally] marshals`, 3 · Props); default: none |
 | `-NoMenuImages` | keep the template's track map / route map / height profile |
 
 Stages of the same location share its row: give them the same location name (or `-LocationRow`).
@@ -92,6 +93,14 @@ visible ground and in the physics collision alike, and drawn with `service_park_
 `config/visuals.toml` (gravel, every `service_park_tile_m`). What stood on the park level's own terrain is hidden with
 it: its terrain tile, trees and grass, and the props below its floor (`acr-ref service-park-survey <legacy root> <park>...`
 lists, per park, what is kept and what is hidden).
+With a spec `Marshals` (fork extension, prototype, `Marshals.cs`), Hafren's 14 marshals stand at the start and at the stop
+zone. They are in two World Partition cells that only load near their place in Hafren, so stage-build saves a copy of each
+(`<Id>/MarshalsStart`, `<Id>/MarshalsStop`), without its gantries, spectators and sounds, and streams it in always loaded.
+Each marshal keeps its distance along the road to the marker it belongs to (car start, start trigger, stop trigger), its
+side, and its distance to the road's edge (or to the centre line when it stands on the road), feet on the collision mesh.
+At the stop, an open place in Hafren, each side moves out until the nearest is 0.3 m off the road. Where the ground is more
+than 1.2 m off the road's height a marshal stands nearer to the road. The triggers of their animations keep their distance
+too. Not checked: the IR's objects (a wall or a tree can be where one stands).
 The road is drawn with the material of the spec's `VisualStyle` when it names one (`--visuals-style`,
 `[textured.<style>]` in `config/visuals.toml`; ACRMapGenerator writes the style of most of the road of the menu's kind:
 tarmac `tarmac_montecarlo`, `tarmac_alsace`, `tarmac_alsace_dark`, `tarmac_greece`; gravel `gravel_hard`

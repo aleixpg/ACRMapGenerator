@@ -9,6 +9,22 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- The marshals at the start and at the stop zone (fork extension, prototype; seen in game on Perafort SS1): a spec with `Marshals`
+  (`gen-ir-spec.ps1 -Marshals`; `stage-build --marshals-legacy`, `Marshals.cs`, `UnvEdit.cs`) gets Hafren South's own
+  14, among them the one who calls the car to the line and the one who stops it after the finish, with their
+  animation triggers, moved to the stage's road. Copies of the two cells they are in are streamed in as levels of the
+  stage, as the service park is; `ServicePark.AddStreamingLevel` now adds any number of levels. `stage-check` checks
+  them. Without `Marshals` nothing changes.
+- IR stages (fork extension): what a rally day puts along the road. A template with `on_road: true` is kept where the
+  IR has it, on the road too, with its colliders (chicane bales, cones), and `stage-check` expects it there
+  (`OnRoad.cs`); `acr_render.materials` gives a game mesh another material slot by slot (the crowd in the material of a
+  pose, the van in an ambulance's livery; `GameMeshInstances.Slots.cs`); `acr_strip` draws a band along a line with a
+  texture of the IR's (red and white tape; `VisualObjects.Strips.cs`, `Visuals.Strips.cs`);
+  `knock_over: true` places an instance as the game's own loose prop, a `BC_PhysicsActor_C` the car knocks over (signs,
+  cones), with invisible ground under it to fall on (`GameMeshInstances.KnockOver.cs`); `acr_tape` on a strip stretches the
+  game's own tape (`BC_NarrowTapeActor_C`) between such poles (`TapePoleActor`), which the car breaks
+  (`GameMeshInstances.Tape.cs`). IRs without them, and DR2
+  stages, build as before.
 - More race sectors than the host level has (fork extension, #209): an IR of three splits or more keeps them all.
   `acr-ref stage-build` copies the host's last split `RaceSector` actor (with its `Trigger` and `SplineLocations`)
   for each split past two, numbers the copies (`RaceSector.Index`, which is how the game tells sectors apart) and the
@@ -159,10 +175,20 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   rocky slopes (Perafort SS8: 383 triangles of 2.83 M with a corner's tangent the wrong way, 282 allowed), so it could
   not be built. Where a section has more of those creases than the check allows, each such corner is now a vertex of
   its own with its triangle's tangent (`NativeGround.CreasedTangents`). Other stages build byte for byte as before.
+- IR stages (fork extension): the ground's, walls' and road's textures no longer stretched into streaks. A
+  ProceduralMeshComponent draws its UVs as 16-bit floats, so UVs projected from world positions or measured from the
+  start were rounded by up to metres. `UvWrap.cs` (new, one-line hooks in `Visuals.cs`) takes whole repeats off them per
+  group of triangles, in steps of `[textured] uv_wrap_repeats` (16; the trajectory UVs `uv_wrap_trajectory_repeats`,
+  4), copying the vertices on the borders (Perafort PR87 SS8: 4 % more vertices). `stage-check` reads the cell's UVs back
+  as 16-bit floats. Without the keys, and for DR2 stages, nothing changes.
 - Installing IR stages (fork extension): a stage mod whose container retoc cannot list is now named in a warning.
   Before, it was taken for one without menu tables, so its stages could vanish from the menu without a word. When
   another mod's DT_Levels cannot be read, the warning now says the stacking check was skipped, and the folder it
   was read into is removed either way.
+- IR stages (fork extension): no ring without ground between the drawn corridor and the vista. A vista triangle over a
+  100 m cell the ground touches is dropped only when the ground covers all of it; covered vertices go down by `[vista]
+  cover_sink_m` (1 m), so the coarser vista does not show through the ground. `Visuals.VistaCover.cs` (new). Without the
+  key, and for DR2 stages, as before.
 - The native ground's relief (fork extension): the MIC template extracted for it is read from `config/visuals.toml`
   (`relief_mic_template`), not kept as a second copy in `scripts/native-ground-lib.ps1`.
 - The native ground's relief (fork extension): installing a stage into a work folder made before the relief no

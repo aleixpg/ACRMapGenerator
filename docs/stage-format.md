@@ -31,7 +31,7 @@ Values ACR shows in the menu are measured at build time from the LiDAR road, not
 
 ## Example: route file to stage file
 
-The route file [`examples/la_fauge/la_fauge.kml`](../examples/la_fauge/la_fauge.kml) has one folder per stage: its name
+The route file [`tests/fixtures/la_fauge/la_fauge.kml`](../tests/fixtures/la_fauge/la_fauge.kml) has one folder per stage: its name
 is the stage code and its description the place (the menu name), the line in it is just `route`, the placemarks need no stage code, and a `sideRoads` folder holds the
 side roads (shortened):
 
@@ -79,7 +79,7 @@ edge_posts = true                  # the builder's white posts along both road e
                                    # (not real posts); default: none
 ```
 
-and the first stage, `ss1/ss1.toml` (as in [`examples/la_fauge/ss1/ss1.toml`](../examples/la_fauge/ss1/ss1.toml);
+and the first stage, `ss1/ss1.toml` (as in [`tests/fixtures/la_fauge/ss1/ss1.toml`](../tests/fixtures/la_fauge/ss1/ss1.toml);
 shortened, comments mark who filled in what):
 
 ```toml
@@ -88,8 +88,8 @@ version = 1
 notes = ""                         # by hand
 
 [stage]
-name = "Maurines"                  # import: the folder's description (folder "SS1"), or the name after the code ("SS1 Maurines")
-title = "SS1 Maurines"             # import: code and place
+name = "Maurines"                  # import: the folder's description (folder "SS1"), or the name after the code ("SS1 Maurines"); the place, on every Save
+title = "SS1 Maurines"             # import: code and place; both follow the place on every Save
 
 [event]
 code = "SS1"                       # import: first word of the folder name
@@ -190,6 +190,10 @@ The project file also has the location's `[author]` (`name`, optional `email` an
 route file's author. The import writes it for a new location (and for one without it), and the app's Save keeps it
 the same as the route file's. Each stage file has it too, in `[source]` (`author`, `author_email`, `author_url`), so a
 stage file shared on its own keeps its credit.
+
+Its `[project]` table holds the location's `description` (the route file's) and `licence`, the licence of the stage
+design: `CC BY-SA 4.0` (a new project's), `CC BY 4.0`, `CC0 1.0`, or none. Each stage's `CREDITS.md` names it
+([licensing.md](licensing.md#the-stage-designs-licence)).
 
 ### `[stage]`
 
@@ -329,13 +333,12 @@ is there.
 | `delete` | no call here |
 | `add` | a call where none was found: a corner (`severity`, and `direction` when the grade has a side; it spans 10 m either side), or words alone with no `severity` (`extras` needed; it spans 4 m either side) |
 
-A call moved in the app is a `delete` where it was found and an `add` where it was dropped. **Named versions** sit next
-to it as `<stage>.pacenotes.<name>.json` (same format, plus `"name"`). In the app, each change goes into
-`<stage>.pacenotes.~draft.json` (the build does not read it) until the project's Save puts it in
-`<stage>.pacenotes.json`, the edits the build uses, keeping `"based_on": "<name>"` of the version they come from (the
-version itself stays as kept). **Keep as version** writes them as a named version (new, or over it), puts them in use
-and makes it the one they come from; **Load** puts a version in use, and **Back to version** goes back to the version
-they come from. Edits from the earlier place, `[[pacenotes.edits]]` in the stage file, still
+A call moved in the app is a `delete` where it was found and an `add` where it was dropped. In the app, each change
+goes into `<stage>.pacenotes.~draft.json` (the build does not read it) until the project's Save (Ctrl+S) puts it in
+`<stage>.pacenotes.json`, the edits the build uses; Ctrl+Z undoes a change. There are no named versions: the ones an
+earlier app kept beside it (`<stage>.pacenotes.<name>.json`) stay on disk but are not read, and Export this project
+leaves them out; to use one, copy its content into `<stage>.pacenotes.json`. A `"based_on"` key an earlier app wrote
+is ignored. Edits from the earlier place, `[[pacenotes.edits]]` in the stage file, still
 load and move to the JSON file the first time the app saves.
 
 ### `[junctions]` (optional, written by `import-route` and the app)
@@ -405,7 +408,7 @@ Sampled every 2 m on both sides, 0.5 to 8 m beyond the edge:
 
 | Kind | Where | Built as |
 |---|---|---|
-| ditch | the ground rises beside the road (a cut) | a shallow rounded trough carved into the verge of the terrain mesh (sides of about 15 degrees): it leaves the edge on a gentle curve. Beside a low bank (the ground 1.5 m beyond the edge up to 1 m above the road: a field's edge the terrain model draws spilling towards the road) its outer lip, 1.5 m out, is held 10 cm above the road and the ground behind graded 1:1.5 up to the terrain, within 4 m; the hold fades out to none at 1.5 m (a cut into a hill keeps its ditch as the terrain has it) and where the graded slope would not meet the terrain. In front of a wall or rockface the lip is held at any height, the ground behind as it is (the wall or boulders reach down to it, the boulders as much taller). Not at a side road's mouth. The fences, barriers and scenery beside it stand on that ground, as the mesh draws it. Its size follows the terrain: about `ditch_depth_m` deep, up to 1.3 times that where the cut beside it rises 3.5 m or more, down to 0.8 where it rises 0.5 m, up to 1.15 times along a road steeper than 10 %, evened out over 20 m and wandering ±12 %; the deeper, the further out its bottom (0.75 m at 12 cm, 0.5-1 m). It fades in and out over 6 m at the ends. Lined with concrete or gravel: its verge is drawn with that texture; a concrete one drives as concrete (hard, smooth: `PM_SurfaceTarmacSmooth`; as the verge with `ditch_concrete_hard = false`), a gravel one as the verge |
+| ditch | the ground rises beside the road (a cut) | a shallow rounded trough carved into the verge of the terrain mesh (sides of about 15 degrees): it leaves the edge on a gentle curve. Beside a low bank (the ground 1.5 m beyond the edge up to 1 m above the road: a field's edge the terrain model draws spilling towards the road) its outer lip, 1.5 m out, is held 10 cm above the road and the ground behind graded 1:1.5 up to the terrain, within 4 m; the hold fades out to none at 1.5 m (a cut into a hill keeps its ditch as the terrain has it) and where the graded slope would not meet the terrain. Beside tarmac the lip is held 10 cm above the road at any height, the slope behind as much steeper than 1:1.5 as it takes to meet the terrain within 4 m; on a mixed stage this fades in and out over 6 m where the surface changes. In front of a wall or rockface the lip is held at any height, the ground behind as it is (the wall or boulders reach down to it, the boulders as much taller). Not at a side road's mouth. The fences, barriers and scenery beside it stand on that ground, as the mesh draws it. Its size follows the terrain: about `ditch_depth_m` deep, up to 1.3 times that where the cut beside it rises 3.5 m or more, down to 0.8 where it rises 0.5 m, up to 1.15 times along a road steeper than 10 %, evened out over 20 m and wandering ±12 %; the deeper, the further out its bottom (0.75 m at 12 cm, 0.5-1 m). It fades in and out over 6 m at the ends. Lined with concrete or gravel: its verge is drawn with that texture; a concrete one drives as concrete (hard, smooth: `PM_SurfaceTarmacSmooth`; as the verge with `ditch_concrete_hard = false`), a gravel one as the verge |
 | guardrail | the ground falls away (a fill or a drop: `guardrail_drop_m` within 6 m), the outside of a bend tighter than `guardrail_bend_radius_m` where it falls `guardrail_bend_drop_m`, above the sea (the ground 8-40 m out at sea level or lower, the road 3 m or more above it, falling 1 m beside it), and on bridges | steel W-beam pieces (posts every 2 m) 0.6 m beyond the edge, on a level shoulder that fades out over 6 m beyond them; the last 8 m at each end slope down into the ground; box colliders. In game: the game's own guardrail mesh and material |
 | parapet | above the sea, instead of a guardrail (`parapets`) | a stone parapet (pretil) in 2 m pieces, its face 0.5 m beyond the edge on the same level shoulder, 80 cm above the road, 45 cm thick, down to 30 cm below the lowest ground under it (4 m tall at most); box colliders (`PM_WallRock`), drawn with the builder's rock wall texture |
 | wall | a steep cut | stone wall pieces 1.5 m beyond the edge, at the foot of the slope, their top one even line (evened out over 12 m), at least 60 cm above the road; box colliders |
@@ -544,9 +547,57 @@ near trees alone used to fill the one cap of 30,000, and the far trees were left
   then made smaller (down to 60 %), else left out; a building loses the strip facing the road, else is left out.
 
 The objects go in the IR's `objects` with the roadside's ([stage-ir.md](stage-ir.md)). The point cloud is read
-whole tile by tile (ICGC: about 350 MB per 1 km sheet), cached in the project's `_lidar/` folder: stages that pass
+whole tile by tile (ICGC: about 350 MB per 1 km sheet), cached in the project's `_cache/lidar/` folder: stages that pass
 near each other download a sheet once (a stage's own `build/pointcloud/cache` from before is moved in at its next
 build).
+
+### `[rally]` (optional, on by default)
+
+The rally day along the stage: signs, tape, vehicles, spectators, chicanes (the app's 3 · Props, Rally items;
+`core/rally.py`). Without the table, or without `objects`, the build places it by the rules.
+
+```toml
+[rally]
+max_spectators = 80
+seed = 4
+objects = [
+  { kind = "start", at = [1.1519741, 41.2304537], heading = 148.5 },
+  { kind = "tape", line = [[1.1494043, 41.2325004], [1.1496162, 41.2323591]] },
+  { kind = "bale_right", at = [1.1496630, 41.2325357], heading = 132.0 },
+]
+```
+
+| key | default | meaning |
+|---|---|---|
+| enabled | true | false: nothing of it is built |
+| radio_every_m | 2000 | a radio point at least this often, 500 to 10000 m (RFEDA: 2 km) |
+| max_spectators | 150 | at most this many spectators, in groups of 4 to 15; 0 to 1000, 0: none. Fewer where there is no safe place |
+| seed | 1 | where the groups of spectators go (the same seed, the same places); 0 to 999999 |
+| marshals | false | a prototype: the game's own marshals (Hafren South's 14) at the start and at the stop zone, moved to this road by the builder (`gen-ir-spec.ps1 -Marshals`, `builder/docs/ir-stages.md`), with `enabled`. Put in at the install, not in the Stage IR: a change needs installing again (7 · Install shows it), not building |
+| objects | by the rules | everything placed, at most 5000: the app writes the whole list on the first change made on the map, and from then on the build uses it as it is (an empty list: nothing). Delete the key to go back to the rules |
+
+An object has `at` (lon, lat) and `heading` (degrees clockwise from north: where a sign is read from, a vehicle's nose, a
+person's face); a `tape` has a `line` of two points or more, and the build puts its poles (at each point and every 4 m
+at most: the plastic pole on tarmac, the wooden stake in the ground).
+
+| kinds | by the rules |
+|---|---|
+| start, time_control, zone_end, finish_warning, finish, stop_3, stop_2, stop_1, stop | on both sides of the road, facing the drivers: the clock 25 m before the start, the end of the control 25 m after it; the flying finish with its warning 100 m before; the STOP at `[timing]`'s stop (else 130 m after the finish) with the boards of three, two and one stripe 150, 100 and 50 m before it, closer together when there is less room |
+| radio_point, radio_warning, medical_point, medical_warning | radio at the start, the finish and every radio_every_m; medical at the start and, from 15 km on, one per 15 km; those on the way warned 100 m before |
+| tape, plastic_barrier, no_public | each side road closed 3 m from the stage's edge, barriers behind the tape, a sign at its ends; the outside of bends under 45 m of radius, where there is ground to stand on; the front of each group of spectators |
+| ambulance, intervention_car, service_car | an ambulance and the intervention car by the start's medical point, an ambulance at each other one: level ground 6 to 14 m from the edge, at a side road when there is one. service_car: by hand |
+| spectator | 25 m from the edge at the road's level, 10 m when 1 m above it, 3 m when 2 m above; never below the road, outside a bend under 120 m of radius, within 100 m after a crest, in a side road, among trees or on ground steeper than 1 in 2 |
+| bale_left, bale_right, chevron_left, chevron_right, cone, hay_bale | by hand only: chicanes and bales, anywhere, on the road too. The bales' arrows point left or right as a driver sees them |
+
+The signs along the road stand beside it where the ground is level with it (within 0.15 m of its edge, no ditch), at most
+10 m from where they belong; where it is not, on the asphalt, at its edge. Everything, placed by the rules or by hand,
+stands on the ground as built (the collision mesh: ditches, verges and road included), and what has a flat foot lies on
+its slope.
+
+As in the game's own stages, the bales and vehicles are solid; signs, cones, plastic barriers and the tape's poles are
+loose, so the car knocks them over, and the tape between the poles waves and breaks. The car goes through people. What
+the rules had no room for is in the app's panel and the build's log. They are a help to dress a stage for the game, not
+a safety plan.
 
 ### `[native_ground]` (optional, off unless enabled)
 
@@ -628,6 +679,7 @@ the point cloud stays; beyond the corridor's 0.5 m terrain (60 m from the road) 
   ground all round; where the ground is too uneven for that there is none. They have the rock texture of the slope round
   them and a collider in their own shape (`PM_WallRock`). Clear by their whole size of the road, its verge and
   ditches (2.5 m beyond the edge), the side roads, the buildings and the walls, and of the trees' trunks.
+- **The rally day** (`[rally]`) goes first: no loose or big rock within 2.5 m of a sign, a stake, a vehicle or a person.
 
 ### `[terrain]`, `[[links]]`, `[export]`, `[install]`
 
@@ -668,5 +720,5 @@ Files with `schema = "acr-map-generator/stage"` are refused with a pointer to th
 | `route.length_km` (reference length) | `route.length_km` = published timed length |
 | `[reference]` (e.g. `rally_maps`) | removed; use `notes`, `[event]` and `[[links]]` |
 
-The Corsica example ([`examples/corsica/ss8/ss8.toml`](../examples/corsica/ss8/ss8.toml)) was converted this way. Its
-line ([`ss8.route.geojson`](../examples/corsica/ss8/ss8.route.geojson)) is the centre line its waypoints built.
+The first stage built and driven in the game, Tour de Corse 1998 SS8, was converted this way: its line is the centre
+line its waypoints built.

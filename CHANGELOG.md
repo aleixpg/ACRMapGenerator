@@ -9,14 +9,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **The corners left on the line** (1 · Route, L): a point where the line turns more than a refined curve does
-  for its spacing (as a line drawn or imported does) is filled light red; where the line is a curve already, or
-  straight, the point is white. Rounding one (a double-click, or a drag) turns it and the points beside it white,
-  and the line is judged as it is saved, so a project opened again shows what is still to round (Perafort SS8 as
-  imported: 815 of 1,267 points; Vissi SS1, refined: 1 of 624). The mouse over a point says at once what it does:
-  a double-click rounds the line there, drag moves it, right-click deletes it. Before, the double-click was only in
-  the status line and the browser's slow tooltip (#219).
-
 - **Rocky slopes on the map** (2 · Terrain, the view Rock): which of the steep slopes beside the road are rock, found
   on the LiDAR terrain by how steep and how high they are, the trees over them and the land cover, clear of the road,
   its ditches, the side roads and the buildings. Rocky slopes in the panel sets from what steepness, from what height
@@ -37,6 +29,121 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **The map's aerial photos are kept on disk** ([#260](https://github.com/icq4ever/ACRMapGenerator/issues/260)):
+  a national aerial tile (IGN, PNOA, ...) is fetched once by the app and shown from the disk after that, so
+  moving around the same place asks the server nothing, and a tile the server is too busy to send is still shown
+  when it was seen before. The tiles are in the app data folder's `tiles/`, fetched again after 90 days; 2 GB at
+  most, the oldest go first.
+
+### Fixed
+
+- **The map's aerial photos no longer stay grey for half a minute**: IGN's server sometimes never answers one
+  request (about 1 in 20, however few are asked at once), while the same tile asked again comes at once. The
+  app now asks again when a tile has not come in 4 s (3 tries), instead of waiting 30 s; zooming in and moving
+  around a stage went from about 30 s a view to under 10 s.
+- **Fetch no longer waits 2 minutes on an IGN request that gets no answer**: the same server silence hits the
+  build's downloads (terrain, canopy and aerial imagery by WMS, the point cloud's COPC ranges; up to 1 in 7 in a
+  test). Such a request was dropped after 120 s and asked again, or the build failed with "Read timed out"; it is
+  now asked again at once after 20 s (WMS) or 15 s (point cloud) with no answer, twice; the last two tries wait
+  60 s and 120 s, for a busy server that is slow to make an image. A dropped connection or a busy server (429)
+  still waits a moment first.
+- **"Downloaded data moved into _cache/" is said once** ([#266](https://github.com/icq4ever/ACRMapGenerator/issues/266)):
+  opening a project made before 0.8.0 says its `_lidar/` or `_draw/` moved; it came up again after each edit or
+  save until the project was opened again.
+- **The LiDAR pictures under the route are drawn once**: the first time a view was shown in 2 · Terrain each of its
+  pictures went on the map twice, one over the other.
+- **The false holes in the terrain data are filled.** Catalonia's LiDAR terrain (ICGC) has points far under the ground:
+  single cells over 700 m down and, on Perafort SS8, a shaft 10 m wide and 130 m deep 24 m from the road, where the
+  aerial photo shows whole ground. They were built as they were, in what is seen and in what the car hits. A hole closed
+  all round and far deeper than it is wide is now filled from the ground round it; cliffs, gorges, hollows and ditches
+  are left as they are. The next build of a stage already fetched does it with no download (SS8: 7 s, once) and
+  makes the steps that use the terrain again; a stage with such holes has to be installed again.
+
+## [0.8.0] - 2026-12-14
+
+0.7.3 was never released: what it named is here.
+
+### Added
+
+- **Each stage's credits in a file, CREDITS.md**: the stage and its location, who made it (name, the email only
+  when one is given, website), the tool, the licence of the stage's design and the open data it was built from
+  (attribution, licence and link of each), then what to keep when sharing it. Build writes it into the Stage IR;
+  Install writes it beside the stage's files in the game's `~mods` (`zz_acrmg_s_<id>_P.CREDITS.md`), so it goes
+  along when the files are shared, and 7 · Install opens it (Credits) or shows it in its folder. The terms of use
+  ask to keep it with a distributed stage ([docs/licensing.md](docs/licensing.md#creditsmd-the-credits-that-go-with-a-stage)).
+- **The licence of a stage's design** (Location panel, Licence of the design; `[project] licence` in the project
+  file): CC BY-SA 4.0, CC BY 4.0, CC0 1.0 or none. A new project starts with CC BY-SA 4.0, as the examples are.
+- **Terms of use for the official builds** ([TERMS.md](TERMS.md)): the installer is free to use, and asks you to
+  accept that a stage distributed in any form keeps the credit "Made with ACR Map Generator" and names the tool
+  with a link where it is published; free distribution needs nothing more, selling needs permission first;
+  following the data's, the software's and the game's licences is the user's responsibility. Until now the credit
+  was a request.
+- **A new version is told** as the app starts: when a newer release is out, the bar shows "v0.x.y is out", and a
+  click opens what is new in every release since yours (their release notes), with a button to the release page.
+  The app asks GitHub for the list of releases (no drafts, no pre-releases); nothing is downloaded or installed, and
+  nothing about you or your projects is sent. Settings, Updates turns it off.
+- **Rally items** (3 · Props): the start, flying finish and STOP signs with their warnings, radio and medical
+  points, red and white tape on its poles, no-public signs, barriers, the ambulance and spectators, placed by rules
+  taken from the FIA and RFEDA safety guides as far as the game has the pieces: side roads closed with tape and
+  barriers, the outside of tight bends taped off, the public only 25 m from the road, 10 m when 1 m above it or 3 m
+  when 2 m above, never below it, outside a bend or after a crest. All of it can be moved, turned, added, removed,
+  cleared or placed by the rules again, group by group, with undo. The signs stand level with the road, or on its
+  edge where a ditch or a slope leaves no such ground; everything rests on the ground as built; and the car knocks
+  signs, cones, barriers and the tape's poles over and breaks the tape, as in the game's own stages. Spectators
+  have a limit (150, up to 600 in the app; 0: none) and Shuffle puts them elsewhere. New stages and those built
+  before have it at the next build; "Signs, tape and spectators" switches it off
+  ([`[rally]`](docs/stage-format.md#rally-optional-on-by-default)).
+- **Rally items on the Pacenotes map** (4 · Pacenotes, legend, rally items): the signs, tape, barriers, vehicles,
+  marshals and spectators placed in Props show along the stage, as in Props but only to look at (their name on
+  hover; they are changed in Props). Their own switch in the legend, on unless turned off; the guardrails' switch is
+  now "along the road" (was "props"), as Props calls them.
+- **Marshals at the start and the stop** (3 · Props, Rally items; a prototype, off unless ticked): the game's own
+  marshals, Hafren South's, at the start and at the stop zone of the stage, moved to its road by the builder (#226):
+  the one who calls the car to the line, the one who stops it after the finish, and those around them. Kept in the
+  stage file (`[rally] marshals`) and put in at the install, so ticking it needs installing again (7 · Install says
+  so), not building.
+- **Chicanes by hand** (3 · Props, Chicane): round bales with chevrons to the left or to the right, chevron signs
+  and cones, and hay bales, at any point of the map, on the road too; a click on one turns it or changes its
+  arrows. The bales are solid.
+- **The corners left on the line** (1 · Route, L): a point where the line turns more than a refined curve does
+  for its spacing (as a line drawn or imported does) is filled light red; where the line is a curve already, or
+  straight, the point is white. Rounding one (a double-click, or a drag) turns it and the points beside it white,
+  and the line is judged as it is saved, so a project opened again shows what is still to round (Perafort SS8 as
+  imported: 815 of 1,267 points; Vissi SS1, refined: 1 of 624). The mouse over a point says at once what it does:
+  a double-click rounds the line there, drag moves it, right-click deletes it. Before, the double-click was only in
+  the status line and the browser's slow tooltip (#219).
+
+### Changed
+
+- **A click in the Pacenotes list goes to the call** (4 · Pacenotes): the map moves to it and the list marks it; the
+  call's panel opens with a double click, or a click on the call on the map, as before.
+- **Spell out the calls is in the Pacenotes panel** (4 · Pacenotes), under the stage's counts, no longer at the foot
+  of the map's legend.
+- **Pacenotes have no named versions any more** (4 · Pacenotes): one set of pacenotes per stage, the one Build uses
+  (`<stage>.pacenotes.json`); Save (Ctrl+S) writes the changes into it and Ctrl+Z undoes them. The Versions row
+  (Load, Keep…, Back) is gone: the version a stage's pacenotes came from could hold older ones than those in use,
+  and loading it replaced them. Versions an earlier app kept (`<stage>.pacenotes.<name>.json`) stay on disk but are
+  not read, and Export this project leaves them out; to use one, copy its content into `<stage>.pacenotes.json`.
+- **The example is a zip** (`examples/la_fauge.zip`, as Export this project makes it): unzip it into the projects
+  folder and open `la_fauge.acrmg`, so its builds land there and not in the app's folder. La Fauge is brought up to
+  date: four stages, each with its pacenotes (SS1 a test of the extremes, SS2 worked on in detail, SS3 and SS4 not
+  yet). The `examples/la_fauge/` folder and the Corsica example are gone; the tests keep the earlier La Fauge as
+  `tests/fixtures/la_fauge/`.
+- **Export this project always keeps who made it** (#239): the project file's author and the stages' author keys go
+  in the zip as they are; the question whether to leave them out is gone, so a design shared keeps its original
+  authors.
+- **One folder for a project's caches** (#231): the point cloud (`_lidar/`) and the roads for drawing (`_draw/`)
+  now go in `_cache/lidar/` and `_cache/draw/`, so the project folder says what can be deleted and made again. A
+  project from before moves them as it opens, and the app says so once: a rename (instant, even for many GB), with
+  its download records, so nothing is downloaded again. Not undone: an older app opening the project afterwards finds neither and
+  downloads again ([projects.md](docs/projects.md#layout)).
+- **Beside tarmac every ditch keeps its outer lip at 10 cm.** A tarmac road's ditch is dug to one shape, so its outer
+  side no longer climbs the cut, however high: the lip, 1.5 m out, is held 10 cm above the road and the ground behind
+  graded 1:1.5 up to the terrain, steeper only where that would not meet it within 4 m. On Perafort's seven stages the
+  length of ditch with a lip above 12 cm goes from 36-67 % to 4-10 %, most of what is left the 6 m at a ditch's ends. Beside
+  gravel and snow nothing changes (only the low banks' lips are held), and a mixed stage changes over where its surface
+  does. In front of a wall the mesh's outer row no longer jumps up to the ground behind at some points. The stage needs
+  building again. By @aleixpg (#224).
 - **The app says when it waits for the OSM roads, and the edits go on meanwhile.** Selecting a stage downloads its
   OSM roads from Overpass when they are not there yet, which can take minutes when the servers are busy. A band over
   the map now says so (which stage, for how long, the server's last word) and goes when they are here. The download
@@ -45,17 +152,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- **The LiDAR pictures under the route are drawn once**: the first time a view was shown in 2 · Terrain each of its
-  pictures went on the map twice, one over the other.
+- **A slow IGN server no longer stops a build.** When the Géoplateforme (data.geopf.fr) took more than 120 s to
+  answer one tile of the French terrain, canopy or BD ORTHO, or one block of the LiDAR HD point cloud, that step
+  failed at once (`ReadTimeout`). A timeout or a dropped connection is now tried again, up to four times with a
+  longer wait each time, as a server error already was.
+- **A stage's name changed in the app reaches the game's menu**: the place (the menu name, e.g. "Le Teil") went into
+  the route file but not into the stage file's `[stage] name` and `title`, which the build puts in the menu, so the
+  menu kept the old name. Save now writes it into both, and puts right a stage file an earlier app left behind.
+- **Tarmac no longer runs over the ditches and up the banks.** Road found in the LiDAR was anything as bright as the
+  tarmac within 7 m of the line, and dry soil and rock often are. Now it must also be level with the road: ground
+  steeper than 20 degrees, or well above or below the road there, is none. A lined ditch keeps its lining all the way,
+  and nothing behind it is road, except at a side road's mouth. Perafort PR87 SS8: 30 % of its 13.4 km of ditch was
+  drawn and driven as tarmac, now none; tarmac beyond the road's edge on steep or uneven ground 23,800 -> 2,100 m².
+  The stages need building and installing again. By @aleixpg (#216).
+- Scenery: the step no longer runs out of memory on a long stage with far trees the first time it reads the LiDAR
+  (Perafort SS8: "MemoryError: Unable to allocate 156. MiB"). A LiDAR file read whole keeps only the fields used, 14
+  bytes a point instead of the file's 42, and only the points near the road get coordinates (ICGC and Estonian point
+  clouds): Perafort SS8's scenery step 2.8 GB at most instead of 5.9 GB and 165 s instead of 219 s, with the same
+  trees, buildings and ground cover. A build that finds the points kept is as before. By @aleixpg (#210).
+- **A stage deleted from its project while installed no longer blocks 7 · Install.** It stayed in the game, every
+  install and uninstall stopped on its missing Stage IR and said to uninstall it, and nothing in the app could: it had
+  no row any more. The Install page now lists such stages, with a button that takes them out of the game. Its list
+  of what the builder needs also takes half the time (0.55 -> 0.30 s: it looked for the running game twice). By
+  @aleixpg (#225).
 - **Aerial tiles of a country's own imagery no longer stay grey** (IGN in France, PNOA in Spain, and the others
   cut to their border): a tile the server failed once (busy a moment) was never asked for again, so blocks of the map
   stayed grey until it moved. They are now asked for again 1, 2 and 3 s later, as the other tiles were.
-- **The false holes in the terrain data are filled.** Catalonia's LiDAR terrain (ICGC) has points far under the ground:
-  single cells over 700 m down and, on Perafort SS8, a shaft 10 m wide and 130 m deep 24 m from the road, where the
-  aerial photo shows whole ground. They were built as they were, in what is seen and in what the car hits. A hole closed
-  all round and far deeper than it is wide is now filled from the ground round it; cliffs, gorges, hollows and ditches
-  are left as they are. The next build of a stage already fetched does it with no download (SS8: 7 s, once) and
-  makes the steps that use the terrain again; a stage with such holes has to be installed again.
+- **No more stretched textures on the ground, the walls and the road.** The game's mesh holds texture positions with
+  few digits, so the further from the stage's origin (the ground, the walls) or from its start (the road), the more
+  they were drawn as long streaks. They are now kept small (`builder/`, `UvWrap.cs`). Installed stages need
+  installing again. By @aleixpg.
+- **The hills behind no longer float.** A ring without ground up to 130 m wide was left between the ground by the road
+  and the distant terrain; the distant terrain now reaches under the ground's edge (`builder/`,
+  `Visuals.VistaCover.cs`). Perafort PR87 SS8: 13,800 triangles more (+0.4 %). Installed stages need installing again.
+  By @aleixpg (#218).
 
 ## [0.7.2] - 2026-12-13
 

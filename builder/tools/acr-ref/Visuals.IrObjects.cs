@@ -32,6 +32,7 @@ internal static partial class Visuals
         // copies and its posts and banner, whatever config/visuals.toml says
         var byRef = gameMesh is not null && ir.FromProducer && GameMeshInstances.Enabled(cfg) ? new GameMeshInstances(Game) : null;
         if (byRef is not null) byRef.Cull = GameMeshInstances.CoverCull(cfg);   // fork extension: GameMeshInstances.Cull.cs
+        byRef?.KnockOver(ir.Objects);   // fork extension: GameMeshInstances.KnockOver.cs
         try
         {
             long before = sections.Sum(ProcMesh.SectionBytes) + (vista is not null ? ProcMesh.SectionBytes(vista) : 0);
@@ -43,6 +44,7 @@ internal static partial class Visuals
                              AddGameGates(byRef, ir, pl, cfg, objRep, sections.Where((_, i) => i is 1 or 2 or >= 5).ToList());
             if (byRef is { Count: > 0 } && objRep["by_reference"] is JsonObject brep)
                 foreach (var (k, v) in byRef.Write(cell, Game().MappingsForGame!)) brep[k] = v?.DeepClone();
+            if (byRef?.WriteKnockOver(cell, Game().MappingsForGame!, sections.Where((_, i) => i is 1 or 2 or >= 5).ToList()) is { } knocked) objRep["knock_over"] = knocked;   // fork extension: GameMeshInstances.KnockOver.cs
             ServiceParkObjects.Report(objRep);   // fork extension: ServiceParkObjects.cs
             return (objSecs, objRep, acrMatClass, gameGates);
         }

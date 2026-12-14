@@ -10,7 +10,7 @@ Each location becomes a project in the projects folder:
     locations/la_fauge/la_fauge.acrmg.kml   -> la_fauge/la_fauge.acrmg.kml (other files there too)
     locations/la_fauge/ss2.toml, ss2.*      -> la_fauge/ss2/
     data/la_fauge_ss2/                      -> la_fauge/ss2/build/ (manifest paths into out/ rewritten)
-    data/la_fauge_draw/                     -> la_fauge/_draw/
+    data/la_fauge_draw/                     -> la_fauge/_cache/draw/
     out/la_fauge/stage_ir/<IR id>/          -> la_fauge/<the stage it belongs to>/stage_ir/<IR id>/
 
 and data/codriver/, data/tts/, local/ go to the app data folder. Everything is copied first (modification times
@@ -162,7 +162,7 @@ def _plan(root: Path, loc_dir: Path, staging: Path) -> _Plan:
             plan.copies.append((child, staging / s / stage_mod.BUILD_DIR / child.name))
         plan.remove.append(build)
     if (data / f"{loc}_draw").is_dir():
-        plan.copies.append((data / f"{loc}_draw", staging / "_draw"))
+        plan.copies.append((data / f"{loc}_draw", staging / stage_mod.CACHE_DIR / stage_mod.DRAW))
         plan.remove.append(data / f"{loc}_draw")
     left = []
     for name in sorted(in_out):

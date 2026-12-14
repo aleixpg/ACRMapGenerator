@@ -69,12 +69,13 @@ def ir_scenery(ir: dict, scenery_dir: Path) -> dict:
 
 
 def ir_roadside(ir: dict) -> dict | None:
-    """What stands beside the road in a Stage IR (guardrails, parapets, walls, rockfaces, fences, barriers), for the 3D
+    """What stands beside the road in a Stage IR (guardrails, walls, rockfaces, fences, the rally day's), for the 3D
     view: the preview meshes' file (render/objects.glb, a node per template) and per template its pieces as
     [x, y, z, qx, qy, qz, qw, sx, sy, sz] (IR coordinates). None when the IR places none."""
     from ..export import roadside as rs
+    from ..export.rally_objects import PREFIX as RALLY
 
-    kinds = (rs.GUARD_TEMPLATE, rs.WALL_TEMPLATE, rs.PARAPET_TEMPLATE, rs.ROCK_TEMPLATE, rs.LINE_TEMPLATE)
+    kinds = (RALLY, rs.GUARD_TEMPLATE, rs.WALL_TEMPLATE, rs.PARAPET_TEMPLATE, rs.ROCK_TEMPLATE, rs.LINE_TEMPLATE)
     obj = ir.get("objects") or {}
     pieces: dict[str, list] = {}
     for i in obj.get("instances", []):

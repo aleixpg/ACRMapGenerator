@@ -3,7 +3,7 @@
 Each sheet has a file per flight (e.g. `451659_2023_tava.laz`: the regular flight of 2023, about 4 points/m²; `madal`:
 the low ones, denser, over parts of the country; `mets`: forest flights, left out). The newest is used, a low flight
 before a regular one of the same year. The files have no spatial index (not COPC), so a sheet the road comes near is
-downloaded whole (16-250 MB) into the project's shared cache (<project>/_lidar/) and read there (core/laz.py). Sheets
+downloaded whole (16-250 MB) into the project's shared cache (<project>/_cache/lidar/) and read there (core/laz.py). Sheets
 and licence: sources/terrain/estonia_maaruum.py.
 """
 

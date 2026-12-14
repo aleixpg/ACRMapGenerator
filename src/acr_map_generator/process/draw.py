@@ -27,7 +27,7 @@ SNAP_MAX_M = 150.0  # a point further than this from any road node is not snappe
 class Drawer:
     def __init__(self, name: str, log=print, root=None):
         self.name = name
-        self.root = root  # the roads cache: <root>/import/ (a project's _draw/; None: the app cache)
+        self.root = root  # the roads cache: <root>/import/ (a project's _cache/draw/; None: the app cache)
         self.log = log
         self.crs: str | None = None
         self.t = self.inv = None

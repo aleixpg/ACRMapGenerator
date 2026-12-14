@@ -19,7 +19,7 @@ def test_stages_are_folders_of_a_project(tmp_path):
     shutil.copy(EXAMPLE / "ss1" / "ss1.toml", p / "ss1" / "ss1.toml")
     shutil.copy(EXAMPLE / "ss1" / "ss1.route.geojson", p / "ss1" / "ss1.route.geojson")
     (p / "ss2").mkdir()  # no stage file: not a stage
-    (p / "_draw").mkdir()
+    (p / "_cache").mkdir()
     (tmp_path / "projects" / "not_a_project" / "ss1").mkdir(parents=True)  # no project file
     assert stage_mod.stage_files() == {"lozere_ss1": p / "ss1" / "ss1.toml"}
     st = stage_mod.load_stage("lozere_ss1")
@@ -119,7 +119,7 @@ def test_legacy_work_moves_into_a_project(tmp_path):
     assert (p / "la_fauge.acrmg.kml").is_file() and (p / "logo.png").is_file()
     assert (p / "ss2" / "ss2.pacenotes.json").is_file() and (p / "ss2" / "ss2.pacenotes.~draft.json").is_file()
     assert (p / "ss1" / "build" / "terrain" / "t.tif").stat().st_mtime == 1_000_000_000  # times kept
-    assert (p / "_draw" / "import" / "overpass.geojson").is_file()
+    assert (p / "_cache" / "draw" / "import" / "overpass.geojson").is_file()
     assert (p / "ss2" / "stage_ir" / "la_fauge_ss2" / "stage.json").is_file()
     m = json.loads((p / "ss1" / "build" / "manifest.json").read_text(encoding="utf-8"))
     assert m["layers"]["stage_ir"]["file"] == "../stage_ir/la_fauge_ss1/stage.json"
@@ -243,7 +243,7 @@ def test_a_0_2_0_roads_request_moves_into_the_record(tmp_path):
     from acr_map_generator.process import route_import
 
     p = make_project(tmp_path / "projects" / "x")
-    area = Area("x_draw", "x_draw", 3.0, 44.0, 3.1, 44.1, "EPSG:2154", 1.0, root=p / "_draw")
+    area = Area("x_draw", "x_draw", 3.0, 44.0, 3.1, 44.1, "EPSG:2154", 1.0, root=p / "_cache" / "draw")
     d = area.kind_dir("import")
     (d / "overpass.geojson").write_text('{"features": [1]}', encoding="utf-8")
     request = {"bbox": [3.0, 44.0, 3.1, 44.1], "crs": "EPSG:2154", "params": {}}
@@ -365,7 +365,7 @@ def test_the_download_record_is_hidden(tmp_path):
     from acr_map_generator.core import fetched
 
     p = make_project(tmp_path / "projects" / "x")
-    d = p / "_draw" / "import"
+    d = p / "_cache" / "draw" / "import"
     d.mkdir(parents=True)
     fetched.put(d, "overpass", {"a": 1})
     fetched.put(d, "overpass", {"a": 2})  # written again over the hidden file

@@ -7,9 +7,9 @@ namespace AcrRef;
 internal static partial class Visuals
 {
     /// IR stages (textured, no DR2 textures) whose buildings have façades (render/facades.dds: ACRMapGenerator's atlas):
-    /// the texture and MIC writer is made for them too, without a ground bake.
+    /// the texture and MIC writer is made for them too, without a ground bake. The same with tape (Visuals.Strips.cs).
     internal static bool HasFacades(StageBuild.Ir ir, Options opt) =>
-        opt.Textured && !opt.Dr2 && File.Exists(Path.Combine(ir.Dir, "render", "facades.dds"));
+        opt.Textured && !opt.Dr2 && (File.Exists(Path.Combine(ir.Dir, "render", "facades.dds")) || HasStrips(ir));
 
     /// The façade sections (VisualObjects.Facades: "facade:" + the texture's path in the Stage IR folder), each with
     /// that texture through a generated MIC (needs the MIC writer), else the flat concrete colour.

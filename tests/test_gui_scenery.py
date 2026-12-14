@@ -112,7 +112,7 @@ def test_scenery_data_sizes_and_delete(tmp_path, monkeypatch):
         s.delete_scenery_data("SS1 Test")
     res = s.write("SS1 Test")
     build = res.stage_path.parent / "build"
-    shared = res.stage_path.parent.parent / "_lidar"  # the project's, shared by its stages
+    shared = res.stage_path.parent.parent / "_cache" / "lidar"  # the project's, shared by its stages
     shared.mkdir(parents=True)
     (shared / "tile.laz").write_bytes(b"x" * 5000)
     old = build / "pointcloud" / "cache"  # a stage's own, from before (moved in at its next build)

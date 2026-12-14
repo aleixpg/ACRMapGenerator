@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .core import manifest, registry
+from .core import rally as rally_mod
 from .core.stage import Stage, ir_dir, load_stage
 
 PKG = Path(__file__).resolve().parent
@@ -216,6 +217,9 @@ def _surface_params(st: Stage) -> dict:
                 "OPEN_M",
                 "FALLBACK_M",
                 "FEW_POINTS",
+                "LEVEL_SLOPE",
+                "LEVEL_DZ",
+                "LEVEL_FALL",
             )
         },
     }
@@ -438,11 +442,11 @@ STEPS: list[Step] = [
     ),
     Step(
         "surface",
-        ("route", "junctions", "pointcloud"),
+        ("terrain", "route", "junctions", "corridor", "pointcloud"),
         _surface_params,
         _surface,
         _surface_out,
-        code=("process/surface.py", "core/curve.py"),
+        code=("process/surface.py", "core/curve.py", "core/raster.py"),
         doc="road surface as an area, grown from the line and the side roads over the point cloud (first cut)",
         optional=lambda st: _provider(st, "pointcloud") is not None,
     ),
@@ -516,6 +520,7 @@ STEPS: list[Step] = [
             "road_lines": st.config.road_lines.model_dump(),
             "scenery": st.config.scenery.model_dump(),
             **_rock_params(st),
+            "rally": st.config.rally.model_dump(exclude=set(rally_mod.INSTALL_ONLY)),  # the marshals: the install's
             # the builder places the game's meshes by reference: the scenery's caps (export/scenery.caps)
             "game_mesh_by_reference": _by_reference(),
         },
@@ -528,6 +533,10 @@ STEPS: list[Step] = [
                 "core/pacenote_words.py",
                 "process/surface.py",
                 "export/roadside.py",
+                "core/rally.py",
+                "export/rally.py",
+                "export/rally_objects.py",
+                "export/mesh_ground.py",
                 "export/ir_objects.py",
                 "export/road_lines.py",
                 "export/scenery.py",

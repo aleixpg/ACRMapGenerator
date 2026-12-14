@@ -182,6 +182,7 @@ function wireProjects() {
   };
   const sd = $("settings-dialog");
   const showSettings = (s) => {
+    $("st-check-updates").checked = s.check_updates !== false;
     $("st-work-dir").textContent = s.work_dir;
     $("st-default").disabled = s.work_dir === s.default_work_dir;
     $("st-warning").textContent = s.warning ? `⚠ ${s.warning}` : "";
@@ -235,13 +236,7 @@ What was found in it stays, so its stages still build. It is downloaded again on
       if (anyEdits()) return; // not saved (cancelled or failed)
     }
     try {
-      const who = state.file.author || {};
-      const keep =
-        !who.name ||
-        confirm(
-          `Put who made it in the zip: ${[who.name, who.email, who.url].filter(Boolean).join(", ")}?\n\nOK: keep it. Cancel: leave the name, email and website out (the project itself keeps them).`,
-        );
-      const r = await api("pack_project", keep);
+      const r = await api("pack_project"); // who made it goes with it: a design shared keeps its authors
       if (r && r.error) return reportError(r.error);
       if (!r) return;
       const what = `${r.files.length} file${r.files.length > 1 ? "s" : ""} (${fmtBytes(r.bytes)}) zipped to ${r.path}`;
@@ -321,5 +316,6 @@ What was found in it stays, so its stages still build. It is downloaded again on
   $("st-acr-change").onclick = install("choose_acr_dir");
   $("st-acr-default").onclick = install("set_acr_dir", null);
   $("st-builder-change").onclick = install("choose_builder_work");
+  $("st-check-updates").onchange = async (e) => showSettings(await api("set_check_updates", e.target.checked));
   for (const d of [np, sd, $("move-dialog")]) closeOnBackdrop(d);
 }

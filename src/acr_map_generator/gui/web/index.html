@@ -23,6 +23,7 @@
   </span>
   <div class="app-id">
     <span id="app-name">ACR Map Generator</span>
+    <a href="#" id="app-update" class="app-update" hidden></a>
     <a href="#" id="app-github" title="The project on GitHub">GitHub</a>
     <button id="log-toggle" type="button" title="The log, under the map: what the app and its builds did (Ctrl+`)">Log</button>
     <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder, the project's LiDAR download, exporting the project as a zip">Settings</button>
@@ -86,6 +87,7 @@
       <label class="field">Name or nickname<input id="author-name" placeholder="shown with the stages"></label>
       <label class="field">Email (optional)<input id="author-email" type="email" placeholder="published with the files"></label>
       <label class="field">Website (optional)<input id="author-url" type="url" placeholder="https://…"></label>
+      <label class="field" title="Under which licence others may use and change the stage's design (its line, timing, surfaces and placements). Each stage's CREDITS.md names it; kept in the project file at once">Licence of the design<select id="loc-licence"></select></label>
       <h4 title="Which of the game's regions the stages' weather comes from: how often it rains, clouds over, fogs or snows, and how warm it is">Weather in the game</h4>
       <div class="muted small">For every stage of the location; kept in the project file at once (installed stages: Update).</div>
       <div id="loc-weather" hidden></div>
@@ -158,6 +160,24 @@
           <button id="terrain-generate">Place all by terrain</button>
         </div>
         <p class="muted small hint" title="What is on the map is what the build makes. The map's tools put one by hand (Terrain's Roadside, Props' sets; click where it starts, on its side of the road, then where it ends). Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Save (Ctrl+S) keeps the changes, with the rest of the project.">What is on the map is built. Add one with the map's tools; drag an end to move it, right-click to remove it.</p>
+        <div data-part="props" id="rally-box">
+          <h4 class="terrain-sub">Rally items</h4>
+          <div class="row tight" title="Signs, tape, barriers, vehicles and spectators along the stage, placed by the rules of the safety guides ([rally] in the stage file). Off: none of it is built">
+            <label><input type="checkbox" id="rally-on"> Signs, tape and spectators</label>
+          </div>
+          <div id="rally-meta"></div>
+          <div id="rally-controls" hidden>
+            <div id="rally-rows" class="roadside-rows"></div>
+            <div class="row tight" title="At most this many, in groups at random where it is safe">
+              <span class="adv-label">Spectators at most</span><input type="range" id="rally-public" min="0" max="600" step="10"><output id="rally-public-v"></output>
+              <button id="rally-shuffle" title="The same number of spectators in other places">Shuffle</button>
+            </div>
+            <div class="row tight" title="A prototype: the game's own marshals (Hafren South's) at the start and at the stop zone, moved to this road by the builder: the one who calls the car to the line, the one who stops it after the finish, and those around them. Put in at the install ([rally] marshals in the stage file): a change needs installing again, not building">
+              <label><input type="checkbox" id="rally-marshals"> Marshals at the start and the stop (prototype)</label>
+            </div>
+            <p class="muted small hint" title="The map's Chicane tool puts bales with chevrons, boards and cones anywhere, on the road too; Rally lines has the tape: click its points, the last one again (or Enter) finishes; Rally items the rest. Drag one to move it; click it to turn it, change which way its chevrons point or add one more; right-click (or Delete) removes it. Ctrl+Z undoes, Save (Ctrl+S) keeps.">Add with the map's tools; drag to move, click to turn, right-click to remove.</p>
+          </div>
+        </div>
         <details id="terrain-advanced">
           <summary>Advanced settings</summary>
           <div class="adv-group" data-part="terrain">
@@ -276,14 +296,8 @@
     <section id="notes-box" hidden>
       <h3 id="notes-title">Pacenotes</h3>
       <div id="notes-meta"></div>
-      <h4 class="terrain-sub" title="Named versions of these pacenotes, kept beside the stage file: copies to go back to. Saving the changes is the project's Save (Ctrl+S)">Versions</h4>
-      <div id="notes-versions" class="row tight">
-        <select id="notes-version"><option value="">versions…</option></select>
-        <button id="notes-load" title="Use this version's pacenotes (the ones shown are replaced; Ctrl+Z brings them back)">Load</button>
-        <button id="notes-save-as" title="Keep as version: the pacenotes as they are under a name, a version to go back to (they are saved with it)">Keep…</button>
-        <button id="notes-revert" title="Back to version: the pacenotes as in the version they come from">Back</button>
-      </div>
       <div id="notes-based" class="muted"></div>
+      <label class="small" title="The calls in words, as the co-driver says them. Off: the pacenote notation (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, &gt; tightens, &lt; opens, @ places, / over); the wiki's Pacenotes page explains it"><input type="checkbox" id="notes-spell"> Spell out the calls (for newcomers)</label>
       <ol id="notes-list" class="list notes"></ol>
     </section>
     <section id="build-box" hidden>
@@ -293,6 +307,8 @@
       <div id="build-errors"></div>
       <h4>Steps</h4>
       <ol id="build-steps" class="list steps"></ol>
+      <h4>Stage IR</h4>
+      <div id="build-ir"></div>
       <h4>Measured</h4>
       <div id="build-result"></div>
       <h4>Line</h4>
@@ -301,8 +317,6 @@
       <div id="build-start"></div>
       <h4>Beside the road</h4>
       <div id="build-roadside"></div>
-      <h4>Stage IR</h4>
-      <div id="build-ir"></div>
     </section>
 
   </aside>
@@ -324,6 +338,7 @@
         a few minutes; the game must be closed. For offline play only.</p>
         <div id="inst-progress" hidden><div class="bar"><span id="inst-bar"></span></div><span id="inst-progress-text" class="muted"></span></div>
         <div id="inst-error" class="error" hidden></div>
+        <div id="inst-lost" class="inst-lost" hidden></div>
         <div id="inst-no-file" class="muted">Open a project to install its stages.</div>
         <div id="inst-location" class="inst-location" hidden></div>
         <table id="inst-stages" class="inst-table" hidden>
@@ -441,6 +456,15 @@
     <div class="actions"><button id="about-close" class="primary">Close</button></div>
   </div>
 </dialog>
+<dialog id="update-dialog">
+  <div class="about">
+    <h2 id="update-title"></h2>
+    <p id="update-summary" class="muted"></p>
+    <div id="update-notes" class="update-notes"></div>
+    <p class="muted small">Download the installer from the release page and run it: it installs over this version, and your projects and settings stay. Settings can turn this check off.</p>
+    <div class="actions"><button id="update-close">Later</button><button id="update-open" class="primary">Open the release page</button></div>
+  </div>
+</dialog>
 <dialog id="new-project-dialog" class="small-dialog">
   <form method="dialog">
     <h2 id="np-title">New project</h2>
@@ -476,6 +500,9 @@
     <p id="st-builder-warning" class="warning small" hidden></p>
     <p id="st-install-error" class="error small" hidden></p>
     <div class="actions"><button type="button" id="st-builder-change">Change…</button></div>
+    <label>Updates</label>
+    <label><input type="checkbox" id="st-check-updates"> Check for a new version when the app starts</label>
+    <p class="muted small">The app asks GitHub for the latest release and shows a link to it at the top when it is newer. Nothing is downloaded or installed, and nothing about you or your projects is sent.</p>
     </section>
     <section>
     <h3>This project</h3>
@@ -484,7 +511,7 @@
     <p class="muted small">The classified point cloud, downloaded for the trees, buildings and the road's surface (shared by the project's stages; often hundreds of MB). What was found in it stays, so the stages still build without it; it is downloaded again only when they must be found again (other choices for them, or a new line).</p>
     <div class="actions"><button type="button" id="st-lidar-delete">Delete it</button></div>
     <label>Export</label>
-    <p class="muted small">The project as saved, as one zip to send to someone (a bug report, a stage to build on another computer): its project file and its stages' files, without what Fetch and Build get again (_lidar, _draw, each stage's build and stage_ir). Unzipped into the projects folder, it opens as it was.</p>
+    <p class="muted small">The project as saved, as one zip to send to someone (a bug report, a stage to build on another computer): its project file and its stages' files, without what Fetch and Build get again (_cache, each stage's build and stage_ir). Unzipped into the projects folder, it opens as it was.</p>
     <p id="st-pack-result" class="small" hidden></p>
     <div class="actions"><button type="button" id="st-pack" disabled>Export this project…</button></div>
     </section>
@@ -542,9 +569,11 @@
 <script src="install.js"></script>
 <script src="weather.js"></script>
 <script src="notes.js"></script>
+<script src="rally_kinds.js"></script>
 <script src="terrain.js"></script>
 <script src="native_ground.js"></script>
 <script src="rock_slopes.js"></script>
+<script src="rally.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module" src="viewer3d.js"></script>
 </body>

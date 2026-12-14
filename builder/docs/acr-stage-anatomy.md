@@ -81,8 +81,16 @@ Forward set in cell `22VG0QIP9ATUQI633K86KWPFP`; reverse set in `7FF9A0XR2HIRJVF
 - `BC_StartSequenceTrigger_C` (box; UE (-96992, 93576, 47829), yaw 84.3) and `BC_EndSequenceTrigger_C`
   (UE (29534, -79891, 39912)); `BC_CompleStartTargetPoint_C` is the car start.
 - `PacenoteSetupActor` → `DT_PacenoteHafrenSouthForward`.
-- 8 `RaceSector`, 19 `SplineEventTrigger`, RespawnPlanes, start/stop marshals
-  (`BC_MarshalStartEndSequence*`, `BC_StopMarshal*`), and 8 `BC_GantryWales_C`.
+- 8 `RaceSector`, 19 `SplineEventTrigger`, RespawnPlanes, and 8 `BC_GantryWales_C`.
+- The start and stop marshals are not in the gameplay cell but in spatially loaded cells of the same data layer:
+  `A0I1JHQ2458PSST2XD0UTWQ2I` (forward start) and `0QY7AIYF1F7BYQ1BH0V2NX22R` (forward stop zone).
+  - `BC_StopMarshalStartSequence_C` / `BC_StopMarshalEndSequence_C`: the marshal who calls the car on and stops it.
+    Its `ChildActorComponent`s `ComeCloser` (26 m before it at the start, 34 m at the stop) and, at the start, `Start`
+    (79 m) each spawn a `SplineEventTrigger`, saved as an actor of the level attached to the component.
+  - 5 `BC_Marshal_C` per cell and a seated one (`BC_MarshalStartEndSequenceDoc_C`, `...PC_C`), feet on the collision
+    mesh to 2 cm, but the start's stop marshal: 0.72 m up, on top of a START sign (`SM_RaceStart`). At the stop they stand ahead of the car, in an open place 30 to 45 m wide.
+  - The same cells hold 2 and 1 gantries, 5 + 5 `BC_CrowdSystemSpawnerBakedActor_C` (the spectators, baked as local
+    transforms on Hafren's ground) and 4 + 4 `BC_CrowdManagedAmbientSound_C`.
 
 ### Visual / static cells [V]
 
@@ -149,7 +157,7 @@ Minimum, by layer. **[I]** unless marked; this is derived from what Hafren South
    - `SplinesActor` (Ideal/Center/Left/Right/Contour DMSplines + metadata)
    - Start/End sequence triggers, the start target point, `PacenoteSetupActor`, `RaceSector`s and
      respawn planes
-   - Marshals/gantries are optional dressing **[?]**
+   - Marshals/gantries are optional dressing **[?]** (the marshals: `Marshals.cs`, fork extension)
 4. **Physics**: a `UBakedDataContainer` with road/terrain mesh colliders (gravel/tarmac physical materials
    from `DA_PhysMaterialsMappingCommon`), walls/props, optional simple colliders, and the `None` stride
    map covering everything always present.

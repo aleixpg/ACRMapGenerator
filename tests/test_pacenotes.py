@@ -206,7 +206,7 @@ def test_a_call_added_by_hand_gets_the_bend_there():
     assert guess_corner(mirrored, s, (421.0, -9.0))["direction"] == "right"
 
 
-def test_edits_live_beside_the_stage_file_with_named_versions(example_location):
+def test_edits_live_beside_the_stage_file(example_location):
 
     from acr_map_generator import builds
     from acr_map_generator.core import stage as stage_mod
@@ -217,12 +217,8 @@ def test_edits_live_beside_the_stage_file_with_named_versions(example_location):
     builds.set_pacenote_edits("x_t", edits)
     assert (stages / "t.toml").read_text(encoding="utf-8") == before  # the stage file is left alone
     assert len(stage_mod.load_stage("x_t").config.pacenotes.edits) == 2  # the build reads them from beside it
-    builds.set_pacenote_edits("x_t", edits[:1], name="fast-2")
-    assert [v["name"] for v in builds.pacenote_versions("x_t")] == ["fast-2"]
-    builds.load_pacenote_version("x_t", "fast-2")
-    assert [e.extras for e in stage_mod.load_stage("x_t").config.pacenotes.edits] == [["AtJunction"]]
-    with pytest.raises(stage_mod.StageError):
-        builds.set_pacenote_edits("x_t", edits, name="no spaces")
+    (stages / "t.pacenotes.fast.json").write_text('{"schema": "acrmg/pacenotes", "edits": []}', encoding="utf-8")
+    assert len(stage_mod.load_stage("x_t").config.pacenotes.edits) == 2  # a version an earlier app kept: not read
 
 
 def test_a_warning_put_after_the_corner_reads_back_after_it(example_location):
@@ -235,7 +231,7 @@ def test_a_warning_put_after_the_corner_reads_back_after_it(example_location):
     assert (e.pre, e.extras) == ([], ["OverCrest", "Brake"])  # not moved before it, as an edit of before would be
 
 
-def test_changes_wait_for_save_and_a_version_is_kept_as_it_was(example_location):
+def test_changes_wait_for_save(example_location):
     from acr_map_generator import builds
     from acr_map_generator.core import stage as stage_mod
 
@@ -249,17 +245,9 @@ def test_changes_wait_for_save_and_a_version_is_kept_as_it_was(example_location)
     assert in_use() == [] and builds.unsaved_pacenotes() == ["x_t"]  # the build does not see it before Save
     assert builds.save_pacenote_drafts(["x_t"]) == ["x_t"]  # the app's Save
     assert in_use() == ["3"] and builds.unsaved_pacenotes() == []
-    with pytest.raises(ValueError, match="no named version"):
-        builds.revert_pacenotes("x_t")  # nothing to go back to
-    builds.save_pacenotes("x_t", "fast")  # Keep as version
-    assert builds.pacenote_based_on("x_t") == "fast" and not builds._changed_from_version("x_t", "fast", one)
     builds.change_pacenote_edits("x_t", four)
     builds.save_pacenote_drafts(["x_t"])
-    assert in_use() == ["4"] and builds.pacenote_based_on("x_t") == "fast"  # still from it, changed since
-    assert builds._changed_from_version("x_t", "fast", four)
-    assert [e["severity"] for e in stage_mod.read_pacenote_edits("x_t", "fast")] == ["3"]  # the version as kept
-    builds.revert_pacenotes("x_t")
-    assert in_use() == ["3"]
+    assert in_use() == ["4"]
 
 
 def test_a_change_back_to_the_edits_in_use_drops_the_draft(example_location):
@@ -271,22 +259,6 @@ def test_a_change_back_to_the_edits_in_use_drops_the_draft(example_location):
     assert builds.pacenote_draft("x_t") is not None
     builds.change_pacenote_edits("x_t", [])  # Ctrl+Z: as saved
     assert builds.pacenote_draft("x_t") is None and builds.unsaved_pacenotes() == []
-
-
-def test_edits_from_before_versions_find_their_version(example_location):
-    import json
-
-    from acr_map_generator import builds
-
-    stages = example_location()
-    one = [{"at": [3.09, 44.87], "severity": "3"}]
-    builds.set_pacenote_edits("x_t", one, name="fast")
-    head = {"schema": "acrmg/pacenotes", "version": 1, "stage": "t", "edits": one}  # no based_on: written earlier
-    (stages / "t.pacenotes.json").write_text(json.dumps(head), encoding="utf-8")
-    assert builds.pacenote_based_on("x_t") == "fast"  # the version with the same edits
-    head["edits"] = []
-    (stages / "t.pacenotes.json").write_text(json.dumps(head), encoding="utf-8")
-    assert builds.pacenote_based_on("x_t") is None
 
 
 def test_edits_of_before_take_the_cut_and_drop_gone_words():

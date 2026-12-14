@@ -406,28 +406,25 @@ internal static class ServicePark
             var host = hostActors.Single(a => a.Cls == cls);
             var la = levelActors[host.Name];
             var (lx, ly) = Rot(local.X, local.Y, b.yaw);
-            double nx = b.tx + lx, ny = b.ty + ly, nz = local.Z + tz, nyaw = Norm(local.Yaw + b.yaw);
+            double nx = b.tx + lx, ny = b.ty + ly, nz = local.Z + tz, nyaw = StageBuild.NormDeg(local.Yaw + b.yaw);
             int root = la.comps.Single(c => pkg.ExportName(c) == "SceneComp");
             var d = pkg.GetExportData(root);
             var rc = pkg.ExportClass(root);
-            d = SetDoubles(d, mappings, rc, "RelativeLocation", [nx * 100, ny * 100, nz * 100]);
-            var (pitchAt, _) = Locate(d, mappings, rc, "RelativeRotation");
-            double pitch = BinaryPrimitives.ReadDoubleLittleEndian(d.AsSpan(pitchAt)), roll = BinaryPrimitives.ReadDoubleLittleEndian(d.AsSpan(pitchAt + 16));
-            d = SetDoubles(d, mappings, rc, "RelativeRotation", [pitch, nyaw, roll]);
+            d = UnvEdit.WithTriple(d, mappings, rc, "RelativeLocation", [nx * 100, ny * 100, nz * 100]);
+            var rot = UnvEdit.Triple(d, mappings, rc, "RelativeRotation");
+            d = UnvEdit.WithTriple(d, mappings, rc, "RelativeRotation", [rot[0], nyaw, rot[2]]);
             pkg.SetExportData(root, d);
             moved.Add($"{cls}: ({host.X:0.#}, {host.Y:0.#}, {host.Z:0.#}) yaw {host.Yaw:0.##} -> ({nx:0.#}, {ny:0.#}, {nz:0.#}) yaw {nyaw:0.##}");
         }
         report["target_points"] = moved;
 
         // the streaming level
-        int e = AddStreamingLevel(pkg, park, b.yaw, b.tx * 100, b.ty * 100, tz * 100);
+        int e = AddStreamingLevel(pkg, $"/Game/Levels/{park}", park, StreamingName, b.yaw, b.tx * 100, b.ty * 100, tz * 100);
         report["streaming_export"] = $"{pkg.ExportName(e)} ({pkg.ExportClass(e)}), export {e}";
         SaveWithSidecars(pkg, src, dest);
         Console.WriteLine($"service park: Hafren's park hidden ({hiddenActors} actors), {TargetPointClasses.Length} target points moved, {park} streamed in ({pkg.ExportName(e)})");
         return report;
     }
-
-    static double Norm(double deg) { deg %= 360; return deg > 180 ? deg - 360 : deg <= -180 ? deg + 360 : deg; }
 
     readonly record struct V2(double X, double Y);
 
@@ -452,37 +449,17 @@ internal static class ServicePark
         pkg.SaveTo(dest);
     }
 
-    /// Offset of a non-zero fixed-size property's value in unversioned export data, and the header end.
-    static (int at, int valuesAt) Locate(byte[] d, CUE4Parse.MappingsProvider.TypeMappings mappings, string cls, string property)
-    {
-        var slot = Scenery.SlotOf(mappings, cls, "SceneComponent", property) ?? throw new InvalidDataException($"{cls}: no SceneComponent.{property} in the mappings");
-        int p = 0;
-        var slots = Unv.ReadHeader(d, ref p);
-        if (!slots.Any(s => s.Index == slot && !s.Zero)) throw new InvalidDataException($"{cls}: {property} is zero or absent");
-        int at = p;
-        foreach (var s in slots.Where(s => s.Index < slot && !s.Zero))
-            at += Scenery.FixedSize(mappings, cls, s.Index) ?? throw new InvalidDataException($"{cls}: slot {s.Index} before {property} has no fixed size");
-        return (at, p);
-    }
-
-    static byte[] SetDoubles(byte[] d, CUE4Parse.MappingsProvider.TypeMappings mappings, string cls, string property, double[] values)
-    {
-        var (at, _) = Locate(d, mappings, cls, property);
-        var r = (byte[])d.Clone();
-        for (int i = 0; i < values.Length; i++) BinaryPrimitives.WriteDoubleLittleEndian(r.AsSpan(at + 8 * i), values[i]);
-        return r;
-    }
-
-    /// Adds a LevelStreamingAlwaysLoaded export for /Game/Levels/<park> to the persistent level and lists it in
-    /// UWorld.StreamingLevels. Returns the export index.
-    internal static int AddStreamingLevel(LegacyPackage pkg, string park, double yawDeg, double xCm, double yCm, double zCm)
+    /// Adds a LevelStreamingAlwaysLoaded export named `export` for the level package `package` (its World object `worldName`)
+    /// to the persistent level and lists it in UWorld.StreamingLevels, after those added before. Returns the export index.
+    internal static int AddStreamingLevel(LegacyPackage pkg, string package, string worldName, string export, double yawDeg, double xCm, double yCm, double zCm)
     {
         int world = Enumerable.Range(0, pkg.ExportCount).Single(e => pkg.ExportClass(e) == "World" && pkg.ExportOuter(e) == 0);
         // UWorld: unversioned properties (ContentBundleManager), the object-guid flag, then the native PersistentLevel,
-        // ExtraReferencedObjects (empty) and StreamingLevels (empty): 22 bytes in Hafren
+        // ExtraReferencedObjects (empty) and StreamingLevels (empty in Hafren: 22 bytes; 4 more per level added)
         var wd = pkg.GetExportData(world);
-        if (wd.Length != 22 || BinaryPrimitives.ReadInt32LittleEndian(wd.AsSpan(14)) != 0 || BinaryPrimitives.ReadInt32LittleEndian(wd.AsSpan(18)) != 0)
-            throw new InvalidDataException($"World export: {wd.Length} bytes ({Convert.ToHexString(wd)}), expected 22 ending in two empty arrays");
+        int had = wd.Length >= 22 ? BinaryPrimitives.ReadInt32LittleEndian(wd.AsSpan(18)) : -1;
+        if (wd.Length != 22 + 4 * had || BinaryPrimitives.ReadInt32LittleEndian(wd.AsSpan(14)) != 0)
+            throw new InvalidDataException($"World export: {wd.Length} bytes ({Convert.ToHexString(wd)}), expected 22 ending in an empty array and the streaming levels");
 
         int engine = Enumerable.Range(0, pkg.ImportCount).Single(i => pkg.ImportName(i) == "/Script/Engine" && pkg.ImportClassName(i) == "Package");
         const string cls = "LevelStreamingAlwaysLoaded";
@@ -494,8 +471,8 @@ internal static class ServicePark
         // names referenced from the export data (and the export's own name) go into the export-data name range
         // (AddExportName inserts at the end of that range, so the indices written below stay valid when AddExport adds
         // the export's own name)
-        int pkgName = pkg.AddExportName($"/Game/Levels/{park}");
-        int assetName = pkg.AddExportName(park);
+        int pkgName = pkg.AddExportName(package);
+        int assetName = pkg.AddExportName(worldName);
 
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms);
@@ -508,7 +485,7 @@ internal static class ServicePark
         w.Write((byte)1); w.Write((byte)1); w.Write((byte)1);
         w.Write(0);                                                                  // no object guid
         // LegacyPackageExports.cs: returns the package index (1-based); no object flags, not "not for server"
-        int e = pkg.AddExport(classIdx, cdoIdx, world + 1, StreamingName, 0, 0, false, ms.ToArray()) - 1;
+        int e = pkg.AddExport(classIdx, cdoIdx, world + 1, export, 0, 0, false, ms.ToArray()) - 1;
         pkg.SetExportDeps(e, [], [], [classIdx, cdoIdx], [world + 1]);
 
         var worldDeps = pkg.ExportDeps(world);
@@ -517,9 +494,9 @@ internal static class ServicePark
         lists[1].Add(e + 1);                                                         // created before the World serializes
         pkg.SetExportDeps(world, lists[0], lists[1], lists[2], lists[3]);
         var nd = (byte[])wd.Clone();
-        Array.Resize(ref nd, 26);
-        BinaryPrimitives.WriteInt32LittleEndian(nd.AsSpan(18), 1);
-        BinaryPrimitives.WriteInt32LittleEndian(nd.AsSpan(22), e + 1);
+        Array.Resize(ref nd, wd.Length + 4);
+        BinaryPrimitives.WriteInt32LittleEndian(nd.AsSpan(18), had + 1);
+        BinaryPrimitives.WriteInt32LittleEndian(nd.AsSpan(wd.Length), e + 1);
         pkg.SetExportData(world, nd);
         return e;
     }

@@ -1,7 +1,7 @@
 """What was downloaded, for what request, and when: one record file per project, <project>/.manifest.json.
 
     {"fetched": {"ss2/build/import/overpass": {"request": {...}, "fetched_at": 1764720000},
-                 "_draw/import/overpass": {...}}}
+                 "_cache/draw/import/overpass": {...}}}
 
 The key is the folder the data went to (relative to the project) and the source's id. The record decides whether a
 cache can be reused; the age is the record's, not the file's time (a project copied or unzipped elsewhere keeps its
@@ -62,6 +62,23 @@ def put(folder: Path, source: str, request: dict, fetched_at: float | None = Non
     with _lock:
         data = _read(f)
         data.setdefault("fetched", {})[_key(prefix, source)] = rec
+        write_atomic(f, json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False))
+        _hide(f)
+
+
+def rename_prefix(project: Path, old: str, new: str) -> None:
+    """A project's records of the data in folder `old` (relative to the project) now under `new`, when the folder
+    moved there: their keys renamed, nothing else changed."""
+    from .files import write_atomic
+
+    f = Path(project) / FILE
+    with _lock:
+        data = _read(f)
+        recs = data.get("fetched", {})
+        moved = {k: k.replace(old, new, 1) for k in recs if k == old or k.startswith(old + "/")}
+        if not moved:
+            return
+        data["fetched"] = {moved.get(k, k): v for k, v in recs.items()}
         write_atomic(f, json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False))
         _hide(f)
 

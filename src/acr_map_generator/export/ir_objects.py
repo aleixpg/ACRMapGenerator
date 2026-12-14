@@ -125,13 +125,14 @@ def box(x0, x1, y0, y1, z0, z1, bottom: bool = False) -> tuple[np.ndarray, np.nd
 
 
 def quads(faces) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    pos, nrm, tri = [], [], []
-    for n, q in faces:
-        b = len(pos)
-        pos += q
-        nrm += [n] * 4
-        tri += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
-    pos, nrm, tri = np.array(pos, float), np.array(nrm, float), np.array(tri, np.int64)
+    """A mesh of [(normal, its four corners), ...]."""
+    return quad_mesh(np.array([n for n, _ in faces], float), np.array([q for _, q in faces], float))
+
+
+def quad_mesh(n: np.ndarray, q: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(positions, normals, triangles) of k quads: their normals (k, 3) and corners (k, 4, 3)."""
+    pos, nrm = q.reshape(-1, 3), np.repeat(n, 4, axis=0)
+    tri = (4 * np.arange(len(q), dtype=np.int64)[:, None, None] + np.array([[0, 1, 2], [0, 2, 3]])).reshape(-1, 3)
     # make every triangle wind counter-clockwise around its stated normal
     a, b, c = pos[tri[:, 0]], pos[tri[:, 1]], pos[tri[:, 2]]
     flip = (np.cross(b - a, c - a) * nrm[tri[:, 0]]).sum(axis=1) < 0

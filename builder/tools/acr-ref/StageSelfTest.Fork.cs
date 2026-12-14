@@ -10,6 +10,14 @@ internal static partial class StageSelfTest
         check(sectionBytes.Length == 0, "ProcMesh.SectionBytes = the bytes WriteSection writes" + (sectionBytes.Length > 0 ? $": {sectionBytes}" : ""));
     }
 
+    /// The ground laid under what the car knocks over: under a bridge the road below for what stands there, the bridge's
+    /// for what stands on it, and none where there is no ground (GameMeshInstances.KnockOver.cs).
+    static void KnockGroundTest(Action<bool, string> check)
+    {
+        var problem = GameMeshInstances.SelfTestTiles();
+        check(problem is null, "ground under what the car knocks over: on the road its prop stands on, over or under a bridge" + (problem is null ? "" : $": {problem}"));
+    }
+
     /// GameMeshInstances: appending exports to the host cell. One export (a copy of the SplinesActor's
     /// Root, under a new name, with a new import) is appended and made a dependency of the actor; the saved package
     /// reloads with every original export's entry fields and data unchanged, the new export and both dependency lists

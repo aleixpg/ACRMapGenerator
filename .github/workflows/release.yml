@@ -43,7 +43,7 @@ jobs:
       - name: Licences next to the programs
         shell: bash
         run: |
-          cp LICENSE-MIT LICENSE-APACHE THIRD_PARTY_NOTICES.md README.md dist/ACRMapGenerator/
+          cp LICENSE-MIT LICENSE-APACHE THIRD_PARTY_NOTICES.md TERMS.md README.md dist/ACRMapGenerator/
           packaging/licence.sh "$VERSION" dist/ACRMapGenerator/LICENSE.txt
 
       - name: Try the package (the command line on the example; no download)
@@ -51,8 +51,9 @@ jobs:
         run: |
           cd dist/ACRMapGenerator
           export ACRMG_HOME="$RUNNER_TEMP/acrmg-home"
-          ./acr-map-generator.exe validate _internal/examples/la_fauge/ss1/ss1.toml
-          ./acr-map-generator.exe status _internal/examples/la_fauge/ss1/ss1.toml
+          uv run --no-project python -m zipfile -e _internal/examples/la_fauge.zip "$RUNNER_TEMP/example"
+          ./acr-map-generator.exe validate "$RUNNER_TEMP/example/la_fauge/ss1/ss1.toml"
+          ./acr-map-generator.exe status "$RUNNER_TEMP/example/la_fauge/ss1/ss1.toml"
           ./acr-map-generator.exe sources > /dev/null
 
       - name: Installer (NSIS)

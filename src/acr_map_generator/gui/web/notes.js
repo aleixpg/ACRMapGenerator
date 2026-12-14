@@ -160,22 +160,38 @@ const callText = (c) =>
 map.createPane("notes-props").style.zIndex = 450; // above the lines (overlay 400), under the calls' labels (markers 600)
 notes.propsLayer = L.layerGroup();
 notes.propsOn = view.notesProps === true;
+notes.rallyOn = view.notesRally !== false; // the rally day's items: shown unless turned off
 notes.propsView = null;
 notes.loadProps = async function (o) {
-  notes.propsView = null;
+  notes.propsView = notes.rallyView = null;
   notes.propsLayer.clearLayers();
-  let v = null;
-  try {
-    v = await api("roadside_view", o.label);
-  } catch (_) {} // no roadside for this stage: none drawn
+  // the roadside's runs and the rally day's items (signs, tape, vehicles, marshals, spectators), as Props placed them
+  const [v, d] = await Promise.all([api("roadside_view", o.label).catch(() => null), api("rally_view", o.label).catch(() => null)]);
   if (state.stage !== o || state.stepNo !== STEP.notes) return;
   notes.propsView = v && v.built ? v : null;
+  notes.rallyView = d && d.config && d.config.enabled && d.objects ? d : null;
   notes.drawProps();
   if (notes.view) notes.draw(); // the legend's box, with how many
 };
+const rallyItems = () => (notes.rallyView && notes.rallyView.objects) || [];
 const propRuns = () => ((notes.propsView && notes.propsView.runs) || []).filter((r) => r.from_m !== null && !r.off_road && PART_KINDS.props.includes(r.kind));
 notes.drawProps = function () {
   notes.propsLayer.clearLayers();
+  // the rally day's items, as seen in Props but only to look at: their name on hover, a click goes on to the map
+  for (const o of notes.rallyOn ? rallyItems() : []) {
+    const tip = `${RALLY[o.kind] ? RALLY[o.kind].name : o.kind}<br><span class="muted">changed in Props (3)</span>`;
+    if (o.kind === "tape") {
+      const pts = o.line.map((p) => [p[1], p[0]]);
+      L.polyline(pts, { pane: "notes-props", color: "#fff", weight: 4, interactive: false }).addTo(notes.propsLayer);
+      L.polyline(pts, { pane: "notes-props", color: "#d50000", weight: 4, dashArray: "6 6", lineCap: "butt", bubblingMouseEvents: true })
+        .bindTooltip(tip, { sticky: true })
+        .addTo(notes.propsLayer);
+    } else if (RALLY[o.kind]) {
+      L.marker([o.at[1], o.at[0]], { pane: "notes-props", icon: rally.icon(o, false), keyboard: false, bubblingMouseEvents: true })
+        .bindTooltip(tip)
+        .addTo(notes.propsLayer);
+    }
+  }
   if (!notes.propsOn || !notes.propsView) return;
   for (const r of propRuns()) {
     const kind = ROADSIDE[r.kind];
@@ -186,6 +202,25 @@ notes.drawProps = function () {
       .addTo(notes.propsLayer);
     L.polyline(pts, { pane: "notes-props", color: kind.color, weight: 3, opacity: 1, interactive: false }).addTo(notes.propsLayer);
   }
+};
+// the rally day's items are drawn at their size where the zoom shows it (rally.icon): drawn again as it changes
+map.on("zoomend", () => state.stepNo === STEP.notes && notes.rallyOn && rallyItems().length && notes.drawProps());
+notes.rallyLegend = function () {
+  const items = rallyItems();
+  if (!items.length) return null;
+  const box = el("input", { type: "checkbox", checked: notes.rallyOn });
+  box.onchange = () => {
+    notes.rallyOn = view.notesRally = box.checked;
+    saveView();
+    notes.drawProps();
+  };
+  return el(
+    "label",
+    { className: "legend-toggle", title: "The rally items placed in Props (3): signs, tape, barriers, vehicles, marshals, spectators. Show or hide them here; they are changed in Props" },
+    box,
+    el("span", { className: "swatch", style: "background:repeating-linear-gradient(90deg,#d50000 0 4px,#fff 4px 8px);border:1px solid #888" }),
+    el("span", { textContent: `rally items: ${items.length}` })
+  );
 };
 notes.propsLegend = function () {
   const runs = propRuns();
@@ -202,7 +237,7 @@ notes.propsLegend = function () {
     { className: "legend-toggle", title: "The props placed in Props (3): guardrails, parapets, fences, crowd barriers. Show or hide them here; they are changed in Props" },
     box,
     el("span", { className: "swatch", style: `background:${ROADSIDE.guardrail.color};border:1px solid ${ROADSIDE.guardrail.casing}` }),
-    el("span", { textContent: `props: ${runs.length} (${metres} m)` })
+    el("span", { textContent: `along the road: ${runs.length} (${metres} m)` })
   );
 };
 
@@ -303,7 +338,7 @@ notes.select = async function (o, keepView = false) {
   notes.view = v;
   notes.draw();
   notes.loadProps(o); // its own call: the calls do not wait for it
-  notes.versions();
+  notes.showSaved();
   if (notes.drive && !ir3dNeed(o.label)) notes.show3d();
   else if (notes.drive) {
     // a stage without a Stage IR for its line while in 3D: back to the map, and its own built first (asked)
@@ -314,34 +349,11 @@ notes.select = async function (o, keepView = false) {
   if (!keepView && v.line && v.line.length) map.fitBounds(L.latLngBounds(v.line.map(ll)).pad(0.08));
 };
 
-// named versions of the edits (<stage>.pacenotes.<name>.json beside the stage file): kept aside, one put in use with Load
-notes.versions = async function () {
-  const o = state.stage;
-  if (!o) return;
-  let r;
-  try {
-    r = await api("pacenote_versions", o.label);
-  } catch (e) {
-    return reportError(e.message);
-  }
-  if (state.stage !== o) return;
-  const based = notes.view && notes.view.based_on;
-  $("notes-version").replaceChildren(
-    el("option", { value: "", textContent: r.versions.length ? "versions…" : "no versions yet" }),
-    ...r.versions.map((x) => el("option", { value: x.name, textContent: `${x.name} (${x.edits ?? "?"} edits)`, selected: x.name === based }))
-  );
-  notes.showSaved();
-};
-// the named version the edits come from, whether they changed since, and whether there are changes not saved (a
-// draft: the project's Save puts it in use)
+// whether there are changes not saved (a draft: the project's Save puts them in use, the ones Build uses)
 notes.showSaved = function () {
   const v = notes.view || {};
-  const b = v.based_on;
-  const since = v.changed ? (b ? ` · changed since "${b}"` : "") : "";
-  $("notes-based").textContent = v.unsaved ? `${b ? `version: ${b}` : "no named version"} · changes not saved: Save (Ctrl+S)` : `saved${b ? ` · version: ${b}` : ""}${since}`;
+  $("notes-based").textContent = v.unsaved ? "changes not saved: Save (Ctrl+S)" : "saved: Build uses these";
   $("notes-based").classList.toggle("warn", !!v.unsaved);
-  $("notes-revert").disabled = !(b && (v.changed || v.unsaved));
-  $("notes-revert").title = b ? `Back to the version "${b}" (Ctrl+Z brings the changes back)` : "No named version to go back to: Keep as version keeps one";
   const o = state.stage; // the one Save (Ctrl+S) saves them: it knows which stages have changes
   if (o && state.file) {
     const ids = new Set(state.file.pacenotes_unsaved || []);
@@ -350,64 +362,6 @@ notes.showSaved = function () {
     updateSave();
   }
 };
-// Keep as version: the edits shown kept as a named version, and put in use (saved)
-notes.saveAs = async function (name) {
-  const o = state.stage;
-  if (!o || !notes.view || !name) return;
-  try {
-    const v = await api("save_pacenote_version", o.label, name);
-    if (state.stage !== o) return;
-    notes.view = v;
-    notes.draw();
-    setStatus(`${shown(o)}: pacenotes kept as the version "${name}" (${(o.file || o.stage_id).replace(/\.toml$/, "")}.pacenotes.${name}.json), and saved · Update puts them in the Stage IR`);
-    notes.versions();
-    refreshStates();
-  } catch (e) {
-    reportError(e.message);
-  }
-};
-const askVersionName = (dflt, text = "Keep the pacenotes as the version (a name: letters, digits, _ and -; an existing one is overwritten):") =>
-  (prompt(text, dflt || "") || "").trim();
-window.addEventListener("pywebviewready", () => {
-  $("notes-save-as").onclick = () => {
-    if (!notes.view) return;
-    notes.saveAs(askVersionName(notes.view.based_on));
-  };
-  $("notes-revert").onclick = async () => {
-    const o = state.stage;
-    const b = notes.view && notes.view.based_on;
-    if (!o || !b) return;
-    if (!confirm(`Go back to the version "${b}"? (Ctrl+Z brings the changes back)`)) return;
-    notes.undo.push(notes.plain(notes.view.edits));
-    try {
-      notes.view = await api("revert_pacenotes", o.label);
-      notes.draw();
-      notes.showSaved();
-      setStatus(`${shown(o)}: pacenotes as in "${b}"`);
-    } catch (e) {
-      notes.undo.pop();
-      reportError(e.message);
-    }
-  };
-  $("notes-load").onclick = async () => {
-    const o = state.stage,
-      name = $("notes-version").value;
-    if (!o || !name || !notes.view) return;
-    if ((notes.view.changed || notes.view.unsaved) && !confirm(`Load "${name}"? The changes since are replaced (Ctrl+Z brings them back).`)) return;
-    notes.undo.push(notes.plain(notes.view.edits));
-    try {
-      notes.view = await api("load_pacenote_version", o.label, name);
-      notes.draw();
-      notes.versions();
-      setStatus(`${shown(o)}: pacenotes "${name}" in use · Build puts them in the Stage IR`);
-      refreshStates();
-    } catch (e) {
-      notes.undo.pop();
-      reportError(e.message);
-    }
-  };
-});
-
 notes.draw = function () {
   if (state.stage && terrain.sceneryFor !== state.stage) terrain.loadScenery(state.stage); // the legend's box: draws again once in
   notes.listCall = null; // the list is made again: its current call is marked again on the next move
@@ -480,8 +434,8 @@ notes.draw = function () {
     el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
     el("div", {
       className: "muted hint",
-      textContent: "Click a call to change it, the road to add one.",
-      title: "Click a call to change it, the road to add one; Drive runs it in 3D. Changes wait for Save (Ctrl+S); Keep as version keeps a copy under a name; Update puts the saved ones in the Stage IR.",
+      textContent: "Click a call on the map (or double-click it here) to change it, the road to add one.",
+      title: "Click a call on the map, or double-click it in the list, to change it; click the road to add one; a click in the list goes to it on the map. Drive runs it in 3D. Changes wait for Save (Ctrl+S); Update puts the saved ones in the Stage IR.",
     })
   );
   const surfRows = [...(v.surfaces || [])];
@@ -510,23 +464,20 @@ notes.draw = function () {
           : el("span", { className: "spoken-line", textContent: spokenLine(cs) })
       );
       li.dataset.call = n; // the player marks the call it is at
+      // a click goes to the call on the map and marks it here; a double click (or the call on the map) changes it
       li.onclick = () => {
-        if (!first) return map.setView(ll(cs[0].read), Math.max(map.getZoom(), 16));
-        map.setView(ll(first.mid), Math.max(map.getZoom(), 17));
-        notes.editPopup(first);
+        for (const x of $("notes-list").querySelectorAll("li.current")) x.classList.remove("current");
+        li.classList.add("current");
+        notes.listCall = String(n);
+        map.setView(ll(first ? first.mid : cs[0].read), Math.max(map.getZoom(), first ? 17 : 16));
       };
+      li.ondblclick = () => first && notes.editPopup(first);
+      li.title = "Click: go to it on the map · double-click: change it";
       return li;
     })
   );
   const surfBox = el("input", { type: "checkbox", id: "legend-note-surfaces", checked: showSurf });
-  const styleBox = el("input", { type: "checkbox", checked: !noteStyle() });
-  styleBox.onchange = () => {
-    view.noteStyle = !styleBox.checked; // spelled out when ticked
-    saveView();
-    notes.cardFormat();
-    notes.play.cardKey = null; // the map's cards drawn again
-    notes.draw();
-  };
+  $("notes-spell").checked = !noteStyle();
   surfBox.onchange = () => {
     view.noteSurfaces = surfBox.checked;
     saveView();
@@ -539,8 +490,7 @@ notes.draw = function () {
     el("label", { className: "legend-toggle", title: "Show or hide the surfaces: where each starts, on the map and in the list, the road between the corners and the timeline's band in their colour (S)" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces (S)" })),
     edgesToggle("road edges drawn", EDGE_COLOURS[2]),
     ...[terrain.sceneryLegend()].filter(Boolean), // the trees and buildings the last build placed (Terrain's)
-    ...[notes.propsLegend()].filter(Boolean), // the guardrails and other props (Props')
-    el("label", { className: "legend-toggle", title: "The calls in words, as the co-driver says them. Off: the pacenote notation (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, > tightens, < opens, @ places, / over); the wiki's Pacenotes page explains it" }, styleBox, el("span", { textContent: "spell out (for newcomers)" }))
+    ...[notes.propsLegend(), notes.rallyLegend()].filter(Boolean) // the guardrails and other props, the rally day (Props')
   );
   $("legend").hidden = notes.drive;
   if (state.stage) edgeEdit.showFor(state.stage);
@@ -1584,6 +1534,14 @@ notes.closeRecce = function () {
   $("v3-recce-box").replaceChildren();
 };
 window.addEventListener("pywebviewready", () => {
+  // the calls in words (the panel's switch), or in the pacenote notation
+  $("notes-spell").onchange = () => {
+    view.noteStyle = !$("notes-spell").checked; // spelled out when ticked
+    saveView();
+    notes.cardFormat();
+    notes.play.cardKey = null; // the map's cards drawn again
+    notes.draw();
+  };
   for (const b of document.querySelectorAll("#notes-switch button")) b.onclick = () => notes.setMode(b.dataset.nshow);
   $("v3-recce").onclick = () => notes.recce();
   if (window.viewer3d) window.viewer3d.onCall = notes.openCall;

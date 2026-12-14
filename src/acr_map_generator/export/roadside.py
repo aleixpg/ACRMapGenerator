@@ -11,7 +11,7 @@ terrain model across the road at every centreline sample (2 m), on each side, fr
   deeper it is (DITCH_OM). A placed run can set its own depth. The ditch is lined (ditch_finish, or the run's own
   finish: concrete, gravel or earth, unlined): its verge triangles get their own ground material (verge_look), which the builder
   draws with that texture. A concrete lining drives as concrete (hard and smooth: ditch_concrete_hard), a gravel
-  one as the verge.
+  one as the verge. Its outer lip is held low in front of a low bank, and of any cut beside tarmac (Plan.lip_hold).
 - **guardrail** where the ground falls guardrail_drop_m or more within DROP_REACH m of the edge; on the outside of a
   tight bend (radius under guardrail_bend_radius_m) where it falls guardrail_bend_drop_m; above the sea
   (guardrail_sea: the ground SEA_OFFSETS out at SEA_LEVEL or lower, the road SEA_ROAD_ABOVE higher, falling
@@ -206,6 +206,10 @@ LINE_TEMPLATE = "acrmg_line_"  # + the kind
 # m: a ditch's lip held down (Plan.lip_hold) fades out as the terrain GRADE_REACH m behind it comes within this much of
 # the graded slope's top there, so the slope always meets the terrain before its reach ends
 LIP_MEET = 0.5
+# beside tarmac (Plan.lip_slope): the graded slope is this much steeper (rise per m) than just meets the terrain, which
+# the mesh samples a little smoothed along the road (banks.BankGround)
+LIP_SLOPE_SPARE = 0.05
+OTHER_LEG = 0.5  # m: ground this much nearer to another part of the road than to its own sample is beside that part
 
 
 @dataclass
@@ -228,14 +232,18 @@ class Plan:
     # m: the terrain above the edge VERGE m out, and VERGE + GRADE_REACH m out (NaN: none), per side and sample
     lip_rise: dict[str, np.ndarray] = field(default_factory=dict)
     lip_far: dict[str, np.ndarray] = field(default_factory=dict)
+    tarmac: np.ndarray | None = None  # 0..1 per sample: the road is tarmac, faded over a change (None: none is)
+    # rise per m of the slope from a held lip up to the terrain (NaN: none meets it, or no ditch near), per side and sample (_lip_need)
+    lip_need: dict[str, np.ndarray] = field(default_factory=dict)
 
     def lip_hold(self) -> tuple[tuple[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]:
         """((left, right) hold, (left, right) grade) per sample for terrain_mesh.HeldGround: along a ditch, how much of
         the way its outer lip is held down (its taper; full where the terrain there is LIP_FULL m or less above the
         edge, none from LIP_NONE m: a cut into a hill as it is; none either where the graded slope would not meet the
         terrain GRADE_REACH m behind the lip, a steep bank behind a low one; full at any height where a wall or
-        rockface stands in front of the cut) and whether the ground behind is graded (1) or left as it is (0, behind
-        a wall or rockface). Not at side road mouths."""
+        rockface stands in front of the cut; full at any height beside tarmac too, the slope behind as steep as it
+        takes: lip_slope) and whether the ground behind is graded (1) or left as it is (0, behind a wall or rockface).
+        Not at side road mouths."""
         n = len(self.s)
         hold, grade = [], []
         for side in ("left", "right"):
@@ -246,9 +254,24 @@ class Plan:
             far = self.lip_far.get(side, np.full(n, np.nan))
             top = DITCH_RISE + GRADE_REACH * GRADE_SLOPE  # the graded slope's height at its reach
             low *= np.clip((top - np.nan_to_num(far, nan=np.inf)) / LIP_MEET, 0.0, 1.0)
+            if self.tarmac is not None:
+                low = np.maximum(low, np.where(np.isnan(self.lip_need[side]), 0.0, self.tarmac))
             hold.append(np.where(ditch, np.clip(self.ditch_w[side], 0.0, 1.0) * np.where(cover, 1.0, low), 0.0))
             grade.append(np.where(cover, 0.0, 1.0))
         return (hold[0], hold[1]), (grade[0], grade[1])
+
+    def lip_slope(self) -> tuple[np.ndarray, np.ndarray] | None:
+        """(left, right) the graded slope behind a held lip (rise per m) per sample for terrain_mesh.HeldGround: beside
+        tarmac as steep as it takes to meet the terrain, GRADE_SLOPE at least, evened out along the road and never
+        below what a sample needs; GRADE_SLOPE elsewhere. None: no tarmac, GRADE_SLOPE everywhere."""
+        if self.tarmac is None:
+            return None
+        out = []
+        for side in ("left", "right"):
+            need = np.maximum(np.nan_to_num(self.lip_need[side], nan=0.0) + LIP_SLOPE_SPARE, GRADE_SLOPE)
+            need = uniform_filter1d(maximum_filter1d(need, 3, mode="nearest"), 3, mode="nearest")
+            out.append(np.where(self.tarmac > 0, need, GRADE_SLOPE))
+        return out[0], out[1]
 
     def edge_strip_widths(self) -> tuple[np.ndarray, np.ndarray] | None:
         """(left, right) the edge strip's width per sample for terrain_mesh, or None (no strip)."""
@@ -357,6 +380,24 @@ def _taper(mask: np.ndarray, n: int) -> np.ndarray:
     return w
 
 
+def _lip_need(p: np.ndarray, rise: np.ndarray, hw: np.ndarray, tree: cKDTree) -> np.ndarray:
+    """Per sample: the rise per m of a slope from a ditch's held lip (DITCH_RISE at VERGE) that has met the terrain
+    GRADE_REACH m behind it, or NaN (no data, no room). p: (n, OFFSETS, 2) the points beside the road on one side, rise
+    their height above the edge (NaN: no data), hw m to that edge, tree the centre line's. Between two legs of a
+    hairpin the slope must have met it where the ground is nearer the other leg: only the nearer one's lip counts."""
+    k = np.where((OFFSETS > VERGE) & (OFFSETS <= VERGE + GRADE_REACH))[0]
+    o, z = OFFSETS[k], rise[:, k]
+    other = np.zeros(z.shape, dtype=bool)
+    # where the furthest point is beside its own sample, so are the nearer ones
+    far = np.where(tree.query(p[:, k[-1]])[0] < hw + o[-1] - OTHER_LEG)[0]
+    d = tree.query(p[np.ix_(far, k)].reshape(-1, 2))[0].reshape(len(far), len(k))
+    other[far] = d < hw[far, None] + o - OTHER_LEG
+    first = np.where(other.any(axis=1), other.argmax(axis=1), len(k))  # the first point beside another leg
+    row, last = np.arange(len(p)), np.maximum(first - 1, 0)
+    top = np.maximum(z[row, last], z[row, np.minimum(first, len(k) - 1)])
+    return np.where(first > 0, np.maximum(top - DITCH_RISE, 0.0) / (o[last] - VERGE), np.nan)
+
+
 def curvature(xy: np.ndarray, s: np.ndarray, smooth_m: float = BEND_SMOOTH, step: float = STEP) -> np.ndarray:
     """A line's curvature per point (1/m, > 0 turning left), evened out over smooth_m m (points about step m apart)."""
     if len(xy) < 3:
@@ -365,6 +406,27 @@ def curvature(xy: np.ndarray, s: np.ndarray, smooth_m: float = BEND_SMOOTH, step
     heading = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
     k = np.gradient(heading) / np.maximum(np.gradient(s), 1e-6)
     return uniform_filter1d(k, max(3, int(round(smooth_m / step)) | 1), mode="nearest")
+
+
+def along(cl: np.ndarray, s: np.ndarray, xy: np.ndarray, tree: cKDTree | None = None):
+    """Per point of xy (E, N), against the nearest stretch of the centreline (cl: E, N; s: metres along it): metres along
+    it, metres left of it (negative: right), metres from it. By the two stretches at the nearest sample (tree: the
+    samples', when at hand), so for a line as densely sampled as the built one."""
+    p = np.atleast_2d(np.asarray(xy, float))[:, :2]
+    c = cl[:, :2]
+    j = (cKDTree(c) if tree is None else tree).query(p)[1]
+    best = np.full(len(p), np.inf)
+    m, lat = np.zeros(len(p)), np.zeros(len(p))
+    for a in (np.maximum(j - 1, 0), np.minimum(j, len(s) - 2)):
+        a0, ab = c[a], c[a + 1] - c[a]
+        t = np.clip(((p - a0) * ab).sum(1) / np.maximum((ab**2).sum(1), 1e-12), 0, 1)
+        q = p - (a0 + ab * t[:, None])
+        d = np.hypot(q[:, 0], q[:, 1])
+        on = d < best
+        best = np.where(on, d, best)
+        m = np.where(on, s[a] + t * (s[a + 1] - s[a]), m)
+        lat = np.where(on, np.copysign(d, ab[:, 0] * q[:, 1] - ab[:, 1] * q[:, 0]), lat)
+    return m, lat, best
 
 
 def side_road_mouths(cl: np.ndarray, hw, side_roads) -> dict[str, np.ndarray]:
@@ -403,6 +465,7 @@ def plan_roadside(
     # (a ditch's depth_m and finish, when set: its own depth and lining)
     rock_at=None,  # (E, N) -> bool: bare rock (process.rock_slopes.rock_at), or None: by the slope alone
     rule_kinds: set[str] | None = None,  # with runs: these kinds by the rules (cfg's toggles), the others as placed
+    tarmac: np.ndarray | None = None,  # bool per sample: the road is tarmac (None: none): Plan.lip_hold
 ) -> Plan:
     """Where the ditches, guardrails, parapets, walls and rockfaces go along the road and how they are shaped. By the
     rules, or where `runs` puts them (placed once by the rules and edited since: core.stage.RoadsideRun); either way
@@ -452,7 +515,12 @@ def plan_roadside(
     rock_slope = np.tan(np.radians(cfg.rockface_min_slope_deg))
     decides = getattr(rock_at, "decides", False)  # [rock_slopes]: a slope is rock where it says, whatever its slope
     ditch, ditch_om, ditch_w, ditch_fin, guard, wall, excluded = {}, {}, {}, {}, {}, {}, {}
-    parapet, rockface, lip_rise, lip_far = {}, {}, {}, {}
+    parapet, rockface, lip_rise, lip_far, lip_need = {}, {}, {}, {}, {}
+    tree = on_tarmac = None
+    if tarmac is not None and np.any(tarmac):  # faded in and out where the surface changes, as a ditch at its ends
+        win_t = int(round(DITCH_TAPER / STEP)) | 1
+        on_tarmac = uniform_filter1d(np.asarray(tarmac, dtype=float), win_t, mode="nearest").round(6)
+        tree = cKDTree(cl[:, :2])
     for side, sg in SIDES.items():
         h = hws[side]
         edge = cl[:, :2] + left * (sg * h)[:, None]
@@ -526,6 +594,10 @@ def plan_roadside(
             dw = _taper(k, int(round(DITCH_TAPER / STEP)))
             fin = np.where(k, np.where(fin == None, cfg.ditch_finish, fin), None)  # noqa: E711 (object array)
         ditch[side], ditch_om[side], ditch_w[side], ditch_fin[side] = d, om, dw, fin
+        if tree is not None:
+            # along the ditches and the 3 samples past their ends that lip_slope and HeldGround even out over
+            k, lip_need[side] = maximum_filter1d(d > 0, 7, mode="nearest"), np.full(n, np.nan)
+            lip_need[side][k] = _lip_need(p[k], zs[k] - z_edge[k, None], h[k], tree)
 
         h, hr = np.zeros(n), np.zeros(n)
         if cfg.walls or cfg.rockfaces or placed("wall") or placed("rockface"):
@@ -572,7 +644,7 @@ def plan_roadside(
     plan = Plan(
         s, ditch, ditch_om, ditch_w, guard, wall, excluded, ditch_finish=ditch_fin, parapet=parapet,
         rockface=rockface, concrete_hard=cfg.ditch_concrete_hard, edge_strip=strip, lip_rise=lip_rise,
-        lip_far=lip_far,
+        lip_far=lip_far, tarmac=on_tarmac, lip_need=lip_need,
     )  # fmt: skip
     for side in SIDES:
         for kind, mask in (
@@ -1107,15 +1179,13 @@ def _metres(stage, cl: np.ndarray, s: np.ndarray) -> list[tuple[float, float, fl
     """Per stage-file run: (from_m, to_m) along cl and the further end's distance from it."""
     from pyproj import Transformer
 
-    from ..core.placement import project
-
     runs = stage.config.roadside.runs or []
     if not runs:
         return []
     t = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
     ends = np.array([p for r in runs for p in (r.start, r.end)], dtype=float)
     x, y = t.transform(ends[:, 0], ends[:, 1])
-    m, d = project(np.column_stack([x, y]), cl[:, :2], s)
+    m, _, d = along(cl, s, np.column_stack([x, y]))
     # each end on its nearest sample: an end written with 7 decimals comes back a little off the sample it was placed
     # at, and one just short of it would leave that sample out of the run
     j = np.clip(np.searchsorted(s, m), 1, len(s) - 1)

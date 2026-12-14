@@ -111,12 +111,11 @@ internal static class RaceSectors
         return at;
     }
 
-    /// The level's data with the new actors added to its actor list: the one array of package indices, all of them the
-    /// level's exports (a null entry allowed), that lists the given actors.
-    static byte[] WithActors(LegacyPackage cell, int level, int[] must, List<int> add)
+    /// The level's actor list in its data (offset of its count, count): the one array of package indices, all of them
+    /// the level's exports (a null entry allowed), that lists the given actors. original: the exports of the package as read.
+    internal static (int at, int n) ActorList(LegacyPackage cell, int level, int[] must, int original)
     {
         var d = cell.GetExportData(level);
-        int original = add.Min();   // exports before the copies: the level's own as read
         var found = new List<(int at, int n)>();
         for (int p = 0; p + 4 <= d.Length; p++)
         {
@@ -129,12 +128,20 @@ internal static class RaceSectors
                 int v = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(p + 4 + 4 * k));
                 ok = v == 0 || (v > 0 && v <= original && cell.ExportOuter(v - 1) == level + 1 && seen.Add(v));
             }
-            if (ok && must.All(a => seen.Contains(a + 1))) found.Add((p, n));
+            // an actor's index can read as the count of the actors after it: inside the list already found
+            if (ok && must.All(a => seen.Contains(a + 1)) && !found.Any(f => p < f.at + 4 + 4 * f.n)) found.Add((p, n));
         }
         if (found.Count != 1)
             throw new InvalidDataException(found.Count == 0 ? "the level's actor list is not in its data"
                 : $"the level's data has {found.Count} arrays that look like its actor list (at {string.Join(", ", found.Select(f => f.at))})");
-        var (at, count) = found[0];
+        return found[0];
+    }
+
+    /// The level's data with the new actors added to its actor list.
+    internal static byte[] WithActors(LegacyPackage cell, int level, int[] must, List<int> add)
+    {
+        var d = cell.GetExportData(level);
+        var (at, count) = ActorList(cell, level, must, original: add.Min());
         int end = at + 4 + 4 * count;
         var r = new byte[d.Length + 4 * add.Count];
         d.AsSpan(0, end).CopyTo(r);

@@ -259,6 +259,7 @@ def ir_view(stage_id: str, variant: str | None = None) -> dict:
     if not paths:
         return out
     path = next((p for p in paths if p.parent.name == variant), paths[0])
+    out["credits"] = (path.parent / "CREDITS.md").is_file()  # built before the credits were written: none
     j = json.loads(path.read_text(encoding="utf-8"))
     o = j["coordinates"]["origin"]
     inv = Transformer.from_crs(o["crs"], "EPSG:4326", always_xy=True)

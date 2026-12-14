@@ -13,8 +13,6 @@ import threading
 from functools import lru_cache
 from pathlib import Path
 
-import requests
-
 from ..core import paths
 
 MIN_ZOOM, NATIVE_ZOOM = 11, 14
@@ -53,9 +51,9 @@ def _scenes(z: int, x: int, y: int) -> tuple[dict, ...]:
     return tuple(sentinel2.search((w, s, e, n)))
 
 
-def _aerials_over(z: int, x: int, y: int) -> list[str]:
-    """The URLs of this tile in the countries' sharpest aerial imagery whose area holds all of it (the page cuts
-    their tiles to the border: a tile across a border needs Sentinel-2 under it)."""
+def _aerials_over(z: int, x: int, y: int) -> list[tuple[str, object]]:
+    """The countries' sharpest aerial imagery whose area holds all of this tile, as (cache key, MapLayer) (the page
+    cuts their tiles to the border: a tile across a border needs Sentinel-2 under it)."""
     from ..core import registry
 
     minx, miny, maxx, maxy = bounds(z, x, y)
@@ -71,22 +69,27 @@ def _aerials_over(z: int, x: int, y: int) -> list[str]:
         (w, (s + n) / 2),
         (e, (s + n) / 2),
     ]
-    found = []
+    from . import tile_cache
+
+    found, seen = [], {}
     for info, layer in registry.map_layers():
+        i = seen[info.id] = seen.get(info.id, -1) + 1
         if layer.sharpest and all(info.contains(lon, lat) for lon, lat in probe):
-            found.append(layer.tile_url(z, x, y))
+            found.append((tile_cache.key(info.id, i), layer))
     return found
 
 
 def _national_has(z: int, x: int, y: int) -> bool:
-    """Whether a country's sharpest aerial imagery has this tile (asked only where one's area overlaps it)."""
-    for url in _aerials_over(z, x, y):
+    """Whether a country's sharpest aerial imagery has this tile (asked only where one's area overlaps it), through
+    the map's tile cache (gui/tile_cache.py): the tile asked for here is the one the map then shows."""
+    from . import tile_cache
+
+    for name, layer in _aerials_over(z, x, y):
         try:
-            r = requests.get(url, timeout=10)
-        except requests.RequestException:
+            if tile_cache.get(name, layer, z, x, y) is not None:
+                return True
+        except Exception:  # noqa: BLE001 - the server not answering: Sentinel-2 there, as before
             continue
-        if r.ok and r.headers.get("content-type", "").startswith("image/"):
-            return True
     return False
 
 

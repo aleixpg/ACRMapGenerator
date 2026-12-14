@@ -95,7 +95,7 @@ internal static partial class VisualObjects
         }
 
         /// Four vertices (UE) of a flat quad facing `outward` (UE), as two triangles wound as AddMesh winds them.
-        static void Quad(ProcMesh.Section s, Vector3[] p, Vector2[] uv, Vector3 outward)
+        public static void Quad(ProcMesh.Section s, Vector3[] p, Vector2[] uv, Vector3 outward)   // public: VisualObjects.Strips.cs
         {
             uint b = (uint)s.Pos.Count;
             var nrm = Vector3.Normalize(outward);

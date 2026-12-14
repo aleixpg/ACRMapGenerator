@@ -931,7 +931,9 @@ def place_cover(
     style = palette_name(stage)
     zones = ("edge", "near", "mid", "far")
     out = {"grass": [], "shrub": [], "stone": [], "zones": dict.fromkeys(zones, 0),
-           "left_out": {"too close": 0, "on a side road": 0, "over the limit": 0, "on rock": 0}}  # fmt: skip
+           "left_out": {"too close": 0, "on a side road": 0, "over the limit": 0}}  # fmt: skip
+    if rock_at is not None:
+        out["left_out"]["on rock"] = 0
     if not cfg.ground_cover or not cover:
         return out
     band = min(cfg.max_distance_m, cfg.cover_band_m)
@@ -1265,7 +1267,7 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
 
 
 def merge(a: dict | None, b: dict | None) -> dict | None:
-    """Two IR `objects` blocks as one (the roadside's and the scenery's)."""
+    """Two IR `objects` blocks as one (the roadside's, the scenery's, the rally day's)."""
     if a is None or b is None:
         return a or b
     out = {**a}
@@ -1276,7 +1278,7 @@ def merge(a: dict | None, b: dict | None) -> dict | None:
     out["sources"] = {"producer": f"{a['sources']['producer']}; {b['sources']['producer']}"}
     out["render"] = {**a["render"], "prototypes": a["render"]["prototypes"] + b["render"]["prototypes"],
                      "triangles": a["render"]["triangles"] + b["render"]["triangles"]}  # fmt: skip
-    for k in ("runs", "scenery"):
+    for k in ("runs", "scenery", "rally"):
         if k in b:
             out[k] = b[k]
     out["corridor_m"] = b.get("corridor_m") or a.get("corridor_m")

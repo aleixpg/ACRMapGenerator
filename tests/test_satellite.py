@@ -87,25 +87,30 @@ def test_countries_backgrounds_come_from_their_providers():
     assert not layers["IGN infrared (France)"][1].sharpest  # B and the satellite background use the aerial only
 
 
-def test_national_imagery_asked_only_over_its_area(monkeypatch):
+def test_national_imagery_asked_only_over_its_area(monkeypatch, tmp_path):
+    from acr_map_generator.gui import tile_cache
+
     asked = []
-    monkeypatch.setattr(satellite.requests, "get", lambda url, timeout: asked.append(url) or _NotImage())
+    monkeypatch.setattr(tile_cache, "folder", lambda: tmp_path)  # through the map's tile cache
+    monkeypatch.setattr(tile_cache._session, "get", lambda url, timeout: asked.append(url) or _NotImage())
     z = 12
     assert satellite._aerials_over(z, *_tile_at(z, -3.68, 52.47)) == []  # Wales: no country's aerial over it
     assert not satellite._national_has(z, *_tile_at(z, -3.68, 52.47)) and asked == []  # and nothing asked
     over = satellite._aerials_over(z, *_tile_at(z, 2.5, 46.5))  # central France: IGN
-    assert len(over) == 1 and "ORTHOIMAGERY.ORTHOPHOTOS&" in over[0]
+    assert len(over) == 1 and "ORTHOIMAGERY.ORTHOPHOTOS&" in over[0][1].tile_url(z, 0, 0)
     assert not satellite._national_has(z, *_tile_at(z, 2.5, 46.5)) and len(asked) == 1  # asked; no image back
     near_geneva = satellite._aerials_over(
         z, *_tile_at(z, 6.143, 46.204)
     )  # Geneva, across the border: Sentinel-2 under it
     assert near_geneva == []
     inside = satellite._aerials_over(z, *_tile_at(z, 7.9, 46.8))  # inside Switzerland: swisstopo alone
-    assert len(inside) == 1 and "swissimage" in inside[0]
+    assert len(inside) == 1 and "swissimage" in inside[0][1].url
 
 
 class _NotImage:
     ok = False
+    status_code = 500
+    content = b""
     headers = {}
 
 
@@ -125,7 +130,7 @@ def test_the_app_gives_the_page_its_backgrounds():
     quebec = next(n for n in b["national"] if n["name"] == "MRNF aerial (Québec)")
     assert quebec["border"] == "CA-QC" and "CA-QC" in b["borders"] and "CA" not in b["borders"]
     spain = next(n for n in b["national"] if n["name"] == "PNOA aerial (Spain)")
-    assert spain["scheme"] == "tms"
+    assert spain["scheme"] == "xyz" and spain["url"].startswith("http://127.0.0.1:")  # the cache asks it in tms
 
 
 def test_tiles_over_a_stage_coarse_zooms_first():

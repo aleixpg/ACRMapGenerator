@@ -865,6 +865,7 @@ function renderIr(ir) {
     row("terrain", `${(s.collision_triangles / 1e6).toFixed(2)} M triangles; ground colour ${tiles} tiles`),
     row("calls", `${s.calls} pacenote calls`),
     row("made", new Date(ir.built_at * 1000).toLocaleString()),
+    irCredits(ir),
   ];
   for (const x of ir.steep) {
     const bridged = ir.structures.some((b) => b.from_m < x.to && b.to_m > x.from);
@@ -886,6 +887,20 @@ function renderIr(ir) {
   );
   rows.push(el("details", {}, el("summary", { textContent: `Pacenote calls (${ir.calls.length})` }), list));
   box.replaceChildren(...rows);
+}
+
+// the Stage IR's CREDITS.md (who made it, the tool, the design's licence, the open data): opened, or its folder shown
+function irCredits(ir) {
+  if (!ir.credits) return row("credits", "none yet: Update writes CREDITS.md");
+  const open = (folder) => async () => {
+    const r = await api("open_ir_credits", ir.stage_id, ir.variant, folder);
+    if (r && r.error) alert(r.error);
+  };
+  const file = el("button", { textContent: "Open", title: "Open the stage's CREDITS.md: who made it, the tool, the design's licence and the open data. Install puts it beside the stage's files in the game" });
+  file.onclick = open(false);
+  const folder = el("button", { textContent: "📁", title: "Show CREDITS.md in the Stage IR's folder" });
+  folder.onclick = open(true);
+  return el("div", { className: "meta-row wide ir-credits" }, el("span", { className: "k", textContent: "credits" }), el("span", {}, file, folder));
 }
 
 function drawIr(ir, g = build.layer) {

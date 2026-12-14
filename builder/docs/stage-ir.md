@@ -417,6 +417,7 @@ instead of the template's mesh in `render/objects.glb`. The colliders still come
 | `mesh` | `/Game/...` path of a StaticMesh package (`acr-ref mesh-uv <package> [--lod N]` prints its LODs, sections and materials) |
 | `material` | a `/Game/...` MaterialInstanceConstant path: the whole mesh is drawn with it, UV0 only, normals from the faces (the guardrails: `SM_MetalGuardrailASimpleCenter` with `MI_MetalGuardrailA`). **`null` or absent** (trees): each section of the mesh in the mesh's own material (`StaticMaterials[MaterialIndex]`, imported with its own class), with the mesh's own normals, tangents and binormal sign, UV0..UV3 (a procedural mesh vertex has four; UV4/UV5 are dropped) and vertex colours. Sections whose material matches `[objects] game_mesh_skip_materials` (impostor / billboard cards) are not drawn |
 | `look` | optional: a ground look of `config/visuals.toml` (`rock_cliff`: `[textured] ground_rock_cliff_texture`, box-projected every `ground_rock_cliff_tile_m`). The whole mesh is drawn with it, `material` unused, in the very material of the ground's section of that look where the stage has one (so with its relief); copied into the visuals mesh, one section per look (`objects:look:<name>`, `Visuals.ObjectLooks.cs`), never by reference. ACRMapGenerator's big rocks, whose own textures are one photograph of one place |
+| `materials` | optional, without `material`: a list of material paths, one per slot of the mesh (`StaticMaterials`), `null` or past its end the slot's own; for what the game draws in several liveries or poses (its crowd, its vans) |
 | `lod` | optional, default 0: which LOD of the mesh is read; past the last LOD the last one, a LOD stripped from the cooked package the nearest one with data. If nothing is left to draw (a LOD of impostor cards only) the template is drawn as without `acr_render` |
 | `transform` | places the mesh in the template frame (the IR's: x along, y up, z across, metres); no mirroring |
 
@@ -528,6 +529,61 @@ among the components placed by reference, reported in `objects.by_reference.gate
 section as one hidden triangle. Render only, as the posts were. `stage-check` checks their matrices against the IR's
 gates instead of `stage.json` (the feet at the report's `foot_z_cm`, within the sink limit), without the road corridor test (they span the road by design). Without `gate_game_mesh`,
 for DR2 stages, or for an IR without objects, the posts and banner are drawn as before.
+
+#### objects.templates.*.on_road (fork extension)
+
+A template with `"on_road": true` (ACRMapGenerator's rally day: chicane bales, cones, tape across a side road) stands
+where the IR has it even on the road: its shapes are not dropped from BakedData nor its mesh from the visuals for
+reaching into the road corridor. `stage-check`'s road corridor checks skip what is within 4 m of one of its instances
+(`OnRoad.cs`).
+
+#### objects.templates.*.knock_over (fork extension)
+
+A template with `"knock_over": true` (ACRMapGenerator's rally signs, cones and barriers) is placed as the game's stages place their
+loose props, so the car knocks it over: each instance is a `BC_PhysicsActor_C` actor of its own in the gameplay cell
+(`AcrMgKnockOver_<n>`: a `StaticMeshComponent` that simulates, asleep until it is hit, and a `PhysicsActorComponent`),
+not an instance in a component placed by reference. The level's `BC_PhysicsActorsManager_C` is the host's. It needs what
+placing by reference needs (`game_mesh_by_reference`, a game mesh in `acr_render`, no shear); an instance without it is
+drawn as before. The mesh needs simple collision, as the game's signs and cones have.
+
+A stage's ground has no Unreal collision (the car drives on BakedData), so a prop knocked over would fall out of the
+world: the ground within 15 m of each one is laid with 3 m boxes of the engine's cube, not drawn, their tops 1 cm under
+the ground drawn, of two roads over each other the one the prop stands on (`AcrMgKnockOverGround`, one instanced
+component). The report's `knock_over` has the instances and tiles;
+`stage-check` reads the actors, their meshes and places back (`GameMeshInstances.KnockOver.cs`).
+
+#### objects.templates.*.acr_strip (fork extension)
+
+```json
+"acrmg_rally_tape_0": {
+  "decor": true, "on_road": true, "bodies": [],
+  "acr_strip": { "texture": "render/rally_tape.dds", "height_m": 0.08, "repeat_m": 0.4,
+                 "line": [[0, 0.97, 0], [1, 0.93, 0.2], ...] }
+}
+```
+
+An upright band along `line` (its upper edge, metres, the template's frame), `height_m` high, seen from both sides and
+never solid; the texture (a BC1 DDS with mips in the Stage IR folder, square, a power of two) repeats every `repeat_m`
+along it, its v from the upper edge down. Every strip with the same texture goes into one section,
+`objects:strip:<texture>`, drawn through a generated MIC (as the façades; `VisualObjects.Strips.cs`,
+`Visuals.Strips.cs`). The report's `strips` has their number and length.
+
+#### objects.templates.*.acr_tape (fork extension)
+
+```json
+"acrmg_rally_tape_0": {
+  "acr_strip": { ... },
+  "acr_tape": { "poles": ["rally_tape_0_0", "rally_tape_0_1", ...], "ties": [[0, 0.93, 0], [3.1, 0.95, 0.4], ...],
+                "material": "/Game/Props/RallyProps/SafetyNetting/M_NarrowTapes_Inst1", "tension": 0.65 }
+}
+```
+
+With `acr_strip`: the game's own tape in place of the band, which waves and breaks when a car runs into it. `poles` are
+the ids of `knock_over` instances, not scaled, and `ties` where the tape is tied at each (metres, the tape template's
+frame). The poles become `TapePoleActor` actors (`AcrMgTapePole_<n>`) instead of `BC_PhysicsActor_C`, and each two
+neighbours get one `BC_NarrowTapeActor_C` (`AcrMgTape_<n>`) tied to both, 1.2 - 0.4 `tension` times as long as they are
+apart, as in the game's stages. A tape whose poles are not all placed by reference is drawn as its `acr_strip`. The
+report's `knock_over.tapes` lists them; `stage-check` reads their ends back (`GameMeshInstances.Tape.cs`).
 
 #### objects.templates.*.acr_facade (fork extension)
 

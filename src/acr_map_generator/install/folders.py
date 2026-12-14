@@ -86,5 +86,11 @@ def container(acr: str, folder: Path) -> Path:
     return folder / f"{PREFIX}_s_{acr.lower()}_P.utoc"
 
 
+def credits_file(acr: str, folder: Path) -> Path:
+    """A stage's CREDITS.md beside its container: named like it, so the install links it into ~mods with the
+    container (<prefix>_s_<id>_P.*) and the uninstall takes it out with it, and whoever shares the files has it."""
+    return folder / f"{PREFIX}_s_{acr.lower()}_P.CREDITS.md"
+
+
 def mods_dir(game: Path) -> Path:
     return game / "acr" / "Content" / "Paks" / "~mods"

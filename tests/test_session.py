@@ -605,6 +605,22 @@ def test_opening_the_route_file_again_opens_the_saved_one(tmp_path):
     assert info["file"] == str(saved) and "opened_instead_of" not in info
 
 
+def test_the_route_file_opening_the_saved_project_says_its_caches_moved(tmp_path):
+    """#266: opening the route file makes a session for it first, which moves an older project's caches, then opens
+    the project's saved copy instead: the notice comes with that one."""
+    from acr_map_generator.gui.api import Api
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    o = s.outline("SS1 Test")
+    s.set_marks("SS1 Test", [{"name": m["name"], "lon": m["lon"], "lat": m["lat"]} for m in o["marks"][:2]])
+    saved = s.save()
+    (saved.parent / "_lidar").mkdir()  # as an app before 0.8.0 left it
+    info = Api().open_file(str(kml))
+    assert info["opened_instead_of"] == kml.name and "_lidar/" in info["notice"]
+    assert not (saved.parent / "_lidar").exists()
+
+
 def test_the_locations_author_follows_the_route_files(tmp_path, monkeypatch):
     from acr_map_generator.core import stage as stage_mod
 
@@ -847,6 +863,23 @@ def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
     assert "runs" not in _saved(res)["roadside"]
 
 
+def test_the_rally_day_edited_from_the_app(tmp_path, monkeypatch):
+    kml, roads = _files(tmp_path)
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    s = Session(kml, roads_file=roads)
+    res = s.write("SS1 Test")
+    v = s.rally_view("SS1 Test")
+    assert (v["built"], v["placed"], v["objects"]) == (False, False, [])  # no centre line before Fetch
+    lon, lat = _lonlat(300)
+    bale = {"kind": "bale_left", "at": [round(lon, 7), round(lat, 7)], "heading": 90.0}
+    v = s.set_rally("SS1 Test", {"objects": [bale | {"layer": None}], "max_spectators": 40})
+    assert v["placed"] and v["objects"][0]["kind"] == "bale_left" and v["config"]["max_spectators"] == 40
+    s.write("SS1 Test")  # the stage file written again from the route: they stay
+    assert _saved(res)["rally"] == {"max_spectators": 40, "objects": [bale]}
+    s.set_rally("SS1 Test", {"objects": None, "max_spectators": None})
+    assert "rally" not in _saved(res)
+
+
 def test_auto_place_keeps_the_other_kinds_runs(tmp_path, monkeypatch):
     """Auto-place (Generate) replaces the runs of the kinds ticked; a kind not ticked keeps its runs (put by hand)."""
     from acr_map_generator.export import roadside as rs_mod
@@ -975,3 +1008,49 @@ def test_the_edits_go_on_while_the_roads_download(tmp_path, monkeypatch):
     assert s.downloads() == [] and calls == ["testville_ss1"]
     s.preview("SS1 Test", gravel="GravelFine")  # another analysis: the roads already here
     assert calls == ["testville_ss1"]
+
+
+def test_a_place_changed_goes_into_the_stage_file_too(tmp_path):
+    """The menu shows the stage file's [stage] name: a place changed in the app goes there as well as into the route
+    file."""
+    import shutil
+
+    from conftest import EXAMPLE
+
+    from acr_map_generator.core import stage as stage_mod
+
+    p = stage_mod.PROJECTS_DIR / "la_fauge"
+    shutil.copytree(EXAMPLE, p)
+    s = Session(p / "la_fauge.acrmg")
+    s.set_place("SS3", "Chambon Haut")
+    s.save()
+    text = (p / "ss3" / "ss3.toml").read_text(encoding="utf-8")
+    assert 'name = "Chambon Haut"' in text and 'title = "SS3 Chambon Haut"' in text
+    assert stage_mod.load_stage("la_fauge_ss3").config.stage.name == "Chambon Haut"
+    assert 'name = "Maurines"' in (p / "ss1" / "ss1.toml").read_text(encoding="utf-8")  # the others as they were
+
+
+def test_a_stage_file_left_behind_is_put_right_on_any_save(tmp_path):
+    """An app before 0.8.0 changed only the route file: the next Save puts the stage file's name right, with no place
+    changed; a stage file already right is not written."""
+    import shutil
+
+    from conftest import EXAMPLE
+
+    from acr_map_generator.core import stage as stage_mod
+
+    p = stage_mod.PROJECTS_DIR / "la_fauge"
+    shutil.copytree(EXAMPLE, p)
+    ss3 = p / "ss3" / "ss3.toml"
+    ss3.write_text(
+        ss3.read_text(encoding="utf-8")
+        .replace('name = "Chambon"', 'name = "ddf"', 1)
+        .replace("SS3 Chambon", "SS3 ddf"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    ss1 = (p / "ss1" / "ss1.toml").read_bytes()
+    Session(p / "la_fauge.acrmg").save()
+    text = ss3.read_text(encoding="utf-8")
+    assert 'name = "Chambon"' in text and 'title = "SS3 Chambon"' in text
+    assert (p / "ss1" / "ss1.toml").read_bytes() == ss1
