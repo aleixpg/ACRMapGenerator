@@ -57,6 +57,7 @@ internal static class Program
                 "dds-preview" => DropIn.Preview(opts),
                 "vista-map" => DropIn.VistaMap(opts),
                 "tex-mean" => TexScan.Means(opts),
+                "tex-out" => TexOut.Run(opts),   // fork extension
                 "terrain-compare" => TerrainCompare.Run(opts),
                 "legacy-export-diff" => TerrainCompare.ExportDiff(opts),
                 "ground-lod-test" => TerrainCompare.LodTest(opts),
