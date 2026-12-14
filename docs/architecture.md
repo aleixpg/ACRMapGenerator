@@ -114,7 +114,7 @@ src/acr_map_generator/
   cli.py           command line
   gui/             desktop GUI (optional extra `gui`): app.py opens a pywebview window on web/index.html,
                    api.py is what the page calls (plain data in and out, errors as {"error": ...});
-                   web/ is plain HTML/CSS/JS with Leaflet and three.js vendored in web/vendor/ (no build step);
+                   web/ is plain HTML/CSS/JS with Leaflet, three.js and i18next vendored in web/vendor/ (no build step);
                    its scripts share one global scope, loaded in index.html's order (app.js lists them);
                    files.py serves a Stage IR's files to the page's 3D view (127.0.0.1, registered folders only)
                    and the map's national aerial tiles through tile_cache.py (on disk in the app data folder's

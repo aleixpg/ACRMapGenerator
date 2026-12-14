@@ -76,6 +76,10 @@ internal static class StageBuild
         /// fork extension: an IR from another producer (stage-build --ir-producer 1, which build.ps1 passes for a spec with
         /// IrDir; kept in the report's options for stage-check): the rules for such IRs only, so DR2 stages build as before
         public bool FromProducer;
+        /// fork extension: the road's surface codes as an IR from another producer says them (each surface_segments
+        /// entry's "code"), drawn as road however short their stretch (RoadSurfaces.For); none for DR2 stages
+        public IReadOnlyCollection<string> RoadCodes => !FromProducer ? [] : (Json["surface_segments"] as JsonArray ?? [])
+            .Select(x => x?["code"]?.GetValue<string>()).OfType<string>().ToHashSet();
 
         public static Ir Load(string dir)
         {
@@ -220,7 +224,7 @@ internal static class StageBuild
     {
         var cfg = Toml.Load(objCfg);
         var surf = new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl);
-        return new RoadProbe(Road(ir, pl), surf, cfg, RoadSurfaces.For(cfg.Arr("road", "surfaces"), surf, ir.Centre.Select(pl.ToUe).ToList(), underLine: ir.FromProducer));   // fork extension: underLine
+        return new RoadProbe(Road(ir, pl), surf, cfg, RoadSurfaces.For(cfg.Arr("road", "surfaces"), surf, ir.Centre.Select(pl.ToUe).ToList(), underLine: ir.FromProducer, declared: ir.RoadCodes));   // fork extension: underLine, declared
     }
 
     internal static RoadCorridor Road(Ir ir, Placement pl) =>
@@ -443,7 +447,7 @@ internal static class StageBuild
         {
             var surfaces = new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl);
             objs = ObjectColliders.Build(ir.Objects, pl, objectsCfg, road, InPhysicsBounds, surfaces, ir.Centre.Select(pl.ToUe).ToList(),
-                                        underLine: ir.FromProducer);   // fork extension: underLine
+                                        underLine: ir.FromProducer, declared: ir.RoadCodes);   // fork extension: underLine, declared
             var objRemap = new JsonObject();
             foreach (var s in objs.Kept.Where(s => !registry.Contains(ObjPrefix + s.Material)))
             {
@@ -1001,7 +1005,7 @@ internal static class StageBuild
         {
             var cfg = Toml.Load(report["options"]!["objects"]!.GetValue<string>());
             var surf = new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl);
-            var roadSurf = RoadSurfaces.For(cfg.Arr("road", "surfaces"), surf, ir.Centre.Select(pl.ToUe).ToList(), underLine: ir.FromProducer);   // fork extension: underLine
+            var roadSurf = RoadSurfaces.For(cfg.Arr("road", "surfaces"), surf, ir.Centre.Select(pl.ToUe).ToList(), underLine: ir.FromProducer, declared: ir.RoadCodes);   // fork extension: underLine, declared
             failures += CheckObjects(data, simpleStart, mapStart, simple, addedNode.GetValue<int>(), road,
                                      (x, y) => surf.At(x / 100, y / 100) is { } s && roadSurf.Contains(s), new OnRoad(ir.Objects, pl), w);   // fork extension: OnRoad.cs
         }

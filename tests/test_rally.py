@@ -112,7 +112,7 @@ def test_nothing_by_the_rules_stands_on_the_road():
     assert not of(objs, *(k for g in rally.BY_HAND for k in GROUPS[g]))  # what is placed by hand only
 
 
-def test_signs_stand_level_with_the_road_or_on_its_edge():
+def test_signs_stand_level_with_the_road_or_just_off_its_edge():
     w = Where(100.0, 4700.0, 4900.0, 0.0, 5000.0)
     w.runs = [{"kind": "ditch", "side": "right", "from_m": 4000, "to_m": 5000}]
 
@@ -131,9 +131,15 @@ def test_signs_stand_level_with_the_road_or_on_its_edge():
         return [float(t.locate(sorted(at, key=lambda p: sg * p[1])[0])[2][0]) for sg in (-1, 1)]
 
     assert edges("start") == pytest.approx([1.0, 1.0])  # left: 8 m before, where the ground is level
-    assert edges("zone_end") == pytest.approx([-0.45, 1.0])  # none near: on the asphalt's edge
-    assert edges("finish") == pytest.approx([-0.45, -0.45])  # a ditch on the other side
+    assert edges("zone_end") == pytest.approx([0.45, 1.0])  # none near: just off the asphalt (#271)
+    assert edges("finish") == pytest.approx([0.45, 0.45])  # a ditch on the other side
     assert all(t.locate(o["xy"])[2][0] > 0 for o in of(objs, "radio_point")[:1])  # one side will do: the level one
+
+    # on a bridge there is no room off the road: on the asphalt, at its edge
+    w.structures = [{"from_m": 4660.0, "to_m": 4740.0}]
+    objs, notes = place(t, w, RallyConfig(max_spectators=0))
+    assert not notes
+    assert edges("finish") == pytest.approx([-0.45, -0.45])
 
 
 def test_radio_points_at_least_every_two_kilometres():
@@ -157,6 +163,44 @@ def test_spectators_stand_high_or_far_behind_a_tape():
     other = np.array([o["xy"] for o in of(rules(max_spectators=120, seed=4)[1], "spectator")])
     assert other.shape != people.shape or not np.allclose(other, people)
     assert not of(rules(max_spectators=0)[1], "spectator")
+
+
+def test_nobody_and_nothing_stands_in_a_building():
+    """#275: buildings beside the road, turned every way: no spectator within a metre of their walls, no vehicle or
+    sign in one; the spectators still find places between them."""
+    rng = np.random.default_rng(7)
+    n = 160
+    at = np.arange(n) * 30.0 + 120
+    side = np.where(np.arange(n) % 2, 1.0, -1.0)
+    off = HALF + rng.uniform(5, 25, n)
+    houses = np.column_stack([at, side * off, rng.uniform(6, 16, n), rng.uniform(5, 10, n), rng.uniform(0, np.pi, n)])
+    # side roads to the north and south with a house on the corner of each mouth, where its tape and barriers go
+    sides = [(np.array([[x, k * HALF], [x, k * 60.0]]), 2.0) for x, k in ((1015.0, 1), (2015.0, -1), (3015.0, 1))]
+    corners = [(x + 3.5, k * (HALF + 4.0), 5.0, 6.0, 0.0) for x, k in ((1015.0, 1), (2015.0, -1), (3015.0, 1))]
+    houses = np.vstack([houses, corners])
+    w = Where(100.0, 4700.0, 4900.0, 0.0, 5000.0, side_roads=sides, buildings=houses)
+    t, objs, _ = rules(w, max_spectators=300, seed=2)
+
+    def inside(xy, margin):
+        d = np.asarray(xy, float)[:, None] - houses[:, :2]
+        c, s = np.cos(houses[:, 4]), np.sin(houses[:, 4])
+        u, v = d[..., 0] * c + d[..., 1] * s, -d[..., 0] * s + d[..., 1] * c
+        return ((np.abs(u) <= houses[:, 2] / 2 + margin) & (np.abs(v) <= houses[:, 3] / 2 + margin)).any(1)
+
+    people = np.array([o["xy"] for o in of(objs, "spectator")])
+    assert len(people) > 40 and not inside(people, 0.99).any()
+    things = [o["xy"] for o in objs if o["kind"] not in ("spectator", "tape")]
+    assert not inside(things, 0.0).any()
+    tapes = of(objs, "tape")
+    assert len(tapes) > 3
+    for o in tapes:  # its poles: each point, and every 4 m between them
+        line = np.asarray(o["line"], float)
+        seg = np.hypot(*np.diff(line, axis=0).T)
+        poles = np.vstack([np.linspace(a, b, int(np.ceil(d / 0.5)) + 1) for a, b, d in zip(line, line[1:], seg)])
+        assert not inside(poles, 0.29).any()
+    bare = Where(100.0, 4700.0, 4900.0, 0.0, 5000.0)
+    alone = np.array([o["xy"] for o in of(rules(bare, max_spectators=300, seed=2)[1], "spectator")])
+    assert inside(alone, 0.99).any()  # without the check some would be in one
 
 
 def test_objects_the_builder_reads():

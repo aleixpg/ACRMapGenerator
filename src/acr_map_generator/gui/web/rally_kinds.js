@@ -4,7 +4,8 @@
 "use strict";
 
 // kind -> name, plural, colour on the map, its size seen from above in metres (across, along where it looks);
-// other: the same thing pointing the other way
+// other: the same thing pointing the other way. The names here are the English the page has before its language is in;
+// name and plural are read in the language chosen (locales/<lang>/props.json: props.kind.<kind>, .plural)
 const RALLY = {
   start: { name: "Start sign", plural: "Start signs", color: "#e53935" },
   time_control: { name: "Time control sign", plural: "Time control signs", color: "#fdd835" },
@@ -33,22 +34,34 @@ const RALLY = {
   cone: { name: "Cone", plural: "Cones", color: "#ff7043", size: [0.34, 0.34] },
   spectator: { name: "Spectator", plural: "Spectators", color: "#ffd54f", size: [0.5, 0.3] },
 };
-for (const d of Object.values(RALLY)) {
+// a key's text in the language chosen, or the English given while i18next is not ready (terrain.js names the map's
+// buttons as it loads)
+const rallyText = (key, english) => {
+  const s = t(key);
+  return s === key ? english : s;
+};
+for (const [kind, d] of Object.entries(RALLY)) {
   d.size = d.size || [0.76, 0.1];
   d.casing = d.casing || "#212121";
+  const { name, plural } = d;
+  Object.defineProperties(d, {
+    name: { get: () => rallyText(`props.kind.${kind}`, name), enumerable: true },
+    plural: { get: () => rallyText(`props.kind.${kind}.plural`, plural), enumerable: true },
+  });
 }
 const RALLY_ROUND = ["bale_left", "bale_right", "cone", "spectator"];
 const RALLY_CARS = ["ambulance", "intervention_car", "service_car"];
-// the panel's rows: the server's groups (core/rally.py GROUPS) -> name, what Place by rules does, the icon's kind
+// the panel's rows: the server's groups (core/rally.py GROUPS) -> the icon's kind; the row's name and what Place by
+// rules does are props.group.<group> and props.group.<group>.title (drawn after the language is in)
 const RALLY_GROUPS = {
-  signs: ["Start, finish and STOP", "Start, end of control, flying finish with its warning 100 m before, STOP with its three boards before it, on both sides. Beside the road where the ground is level with it, else on the asphalt's edge. The car knocks them over", "stop"],
-  points: ["Radio and medical", "Radio points at the start, the finish and every 2 km at most, a medical point by each ambulance; each warned 100 m before. Beside the road where the ground is level with it, else on the asphalt's edge. The car knocks them over", "radio_point"],
-  tape: ["Red and white tape", "Across every side road, 3 m from the stage; on the outside of tight bends; in front of the spectators. Its poles come with it", "tape"],
-  no_public: ["No-public signs", "Beside the tape of side roads and bends, and after crests", "no_public"],
-  barriers: ["Barriers", "Plastic barriers behind each side road's tape", "plastic_barrier"],
-  vehicles: ["Ambulance and cars", "An ambulance and the intervention car after the start, on level ground; another ambulance on the way from 15 km on", "ambulance"],
-  chicane: ["Chicanes and hay bales", "By hand: the map's Chicane tool. Three rows 10 m apart: from one side of the road, from the other, and from the first again. Hay bales go where you want them too", "bale_left"],
-  public: ["Spectators", "In groups behind a tape, where it is safe: 25 m from the road at its level, 10 m when 1 m above it, 3 m when 2 m above; never outside a bend or after a crest", "spectator"],
+  signs: "stop",
+  points: "radio_point",
+  tape: "tape",
+  no_public: "no_public",
+  barriers: "plastic_barrier",
+  vehicles: "ambulance",
+  chicane: "bale_left",
+  public: "spectator",
 };
 
 // --- the pictures, as terrain.js ROADSIDE_PICTURE: [text, svg], 1 m = 20 px, the road on the left ---
@@ -115,3 +128,8 @@ const RALLY_PICTURE = {
     RP_GROUND + '<g fill="#5c6bc0"><circle cx="100" cy="30.5" r="3.4"/><rect x="95.5" y="35" width="9" height="13" rx="3"/><rect x="96" y="47" width="3.5" height="15" rx="1"/><rect x="100.5" y="47" width="3.5" height="15" rx="1"/></g>',
   ],
 };
+// a picture's text in the language chosen (props.picture.<kind>), read where terrain.js shows it
+for (const [kind, p] of Object.entries(RALLY_PICTURE)) {
+  const english = p[0];
+  Object.defineProperty(p, 0, { get: () => rallyText(`props.picture.${kind}`, english), enumerable: true });
+}

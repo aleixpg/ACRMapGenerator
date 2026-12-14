@@ -41,6 +41,7 @@ rally.show = function (o) {
   if (state.stage !== o || !onTerrainStep()) return;
   rally.render();
   rally.draw();
+  terrain.legend(); // its rally items box, with how many
 };
 
 // --- changes: into the Terrain draft; what was there before is kept for Ctrl+Z (terrain.undo: {rally}) ---
@@ -50,7 +51,7 @@ rally.remember = (o, before) => (terrain.undo[o.label] = terrain.undo[o.label] |
 rally.change = function (fn, what) {
   const o = state.stage;
   if (rally.busy) {
-    setStatus("Wait a moment: the rules are placing the rally items");
+    setStatus(t("props.status.wait"));
     return rally.draw(); // a dragged one back where it was
   }
   const before = rally.kept();
@@ -63,7 +64,7 @@ rally.change = function (fn, what) {
     try {
       await api("set_rally", o.label, { objects });
       terrain.markUnsaved(o);
-      setStatus(`${shown(o)}: ${what} · Save (Ctrl+S) keeps it (Ctrl+Z undoes)`);
+      setStatus(t("props.status.changed", { stage: shown(o), what }));
     } catch (e) {
       reportError(e.message);
       rally.load(o);
@@ -84,7 +85,7 @@ rally.ask = function (call, args, what, undo = true) {
       terrain.markUnsaved(o);
       if (undo && before) rally.remember(o, before);
       if (rally.label === o.label) rally.data = d;
-      setStatus(`${shown(o)}: ${what} · Save (Ctrl+S) keeps it${undo ? " (Ctrl+Z undoes)" : ""}`);
+      setStatus(t(undo ? "props.status.changed" : "props.status.changedNoUndo", { stage: shown(o), what }));
     } catch (e) {
       reportError(e.message);
     }
@@ -95,12 +96,12 @@ rally.ask = function (call, args, what, undo = true) {
 };
 rally.set = (change, what) => rally.ask("set_rally", [change], what);
 rally.place = (kinds, what, change = null) => rally.ask("place_rally", [kinds, change], what);
-rally.undo = (before) => rally.ask("set_rally", [before], "undone", false);
+rally.undo = (before) => rally.ask("set_rally", [before], t("props.did.undone"), false);
 rally.remove = function (i) {
   const d = RALLY[rally.data.objects[i].kind];
   rally.hl = null;
   map.closePopup(rally.popup);
-  rally.change((a) => a.splice(i, 1), `${d.name} removed`);
+  rally.change((a) => a.splice(i, 1), t("props.did.removed", { name: d.name }));
 };
 
 // --- the panel ---
@@ -113,13 +114,13 @@ rally.render = function () {
   $("rally-controls").hidden = !on || !built;
   const meta = [];
   if (d && d.error) meta.push(el("div", { className: "warning small", textContent: d.error }));
-  else if (built && rally.busy) meta.push(el("div", { className: "muted small", textContent: "Placing them by the rules…" }));
+  else if (built && rally.busy) meta.push(el("div", { className: "muted small", textContent: t("props.placing") }));
   else if (on && built) {
-    const said = d.placed ? "Changed here: what is on the map is built." : "Placed by the rules at each build, as on the map. Once you move, add or remove one, they stay as you leave them.";
+    const said = d.placed ? t("props.placed.changed") : t("props.placed.rules");
     meta.push(el("div", { className: "muted small", textContent: said }));
     if (d.placed) {
-      const back = el("button", { textContent: "Back to the rules", title: "Your changes go, the chicanes too: the rules place everything again, now and at each build. Ctrl+Z brings them back" });
-      back.onclick = () => confirm("Leave the rally items to the rules again? What you changed or added here goes (Ctrl+Z brings it back).") && rally.set({ objects: null }, "the rally items by the rules again");
+      const back = el("button", { textContent: t("props.back"), title: t("props.back.title") });
+      back.onclick = () => confirm(t("props.back.confirm")) && rally.set({ objects: null }, t("props.did.back"));
       meta.push(el("div", { className: "row tight" }, back));
     }
     for (const n of d.notes || []) meta.push(el("div", { className: "warning small", textContent: n[0].toUpperCase() + n.slice(1) }));
@@ -130,47 +131,47 @@ rally.render = function () {
   for (const o of d.objects) count[o.kind] = (count[o.kind] || 0) + 1;
   $("rally-rows").replaceChildren(
     ...Object.entries(d.groups).map(([g, kinds]) => {
-      const [name, what, icon] = RALLY_GROUPS[g];
+      const [name, what, icon] = [t(`props.group.${g}`), t(`props.group.${g}.title`), RALLY_GROUPS[g]];
       const n = kinds.reduce((a, k) => a + (count[k] || 0), 0);
       const pic = el("span", { className: "roadside-icon" });
       pic.innerHTML = toolIcon(icon);
       pic.onmouseenter = () => terrain.showRowCard(icon, pic);
       pic.onmouseleave = () => (terrain.rowCard.hidden = true);
-      const place = el("button", { textContent: "By rules", title: `Placed by the rules, replacing the ones on the map. ${what}`, hidden: g === "chicane", disabled: rally.busy > 0 });
-      place.onclick = () => rally.place(kinds, `${name.toLowerCase()} by the rules`);
-      const clear = el("button", { textContent: "Clear", title: `${name}: all off the map, and so out of the build`, hidden: !n });
+      const place = el("button", { textContent: t("props.row.place"), title: t("props.row.place.title", { what }), hidden: g === "chicane", disabled: rally.busy > 0 });
+      place.onclick = () => rally.place(kinds, t("props.did.byRules", { name: name.toLowerCase() }));
+      const clear = el("button", { textContent: t("props.row.clear"), title: t("props.row.clear.title", { name }), hidden: !n });
       clear.onclick = () => {
-        if (n > 5 && !confirm(`Remove the ${n} on the map (${name.toLowerCase()})? They are not built then. Ctrl+Z brings them back.`)) return;
+        if (n > 5 && !confirm(t("props.row.clear.confirm", { count: n, name: name.toLowerCase() }))) return;
         rally.hl = null;
-        rally.change((a) => a.splice(0, a.length, ...a.filter((x) => !kinds.includes(x.kind))), `${name} cleared`);
+        rally.change((a) => a.splice(0, a.length, ...a.filter((x) => !kinds.includes(x.kind))), t("props.did.cleared", { name }));
       };
       const each = kinds.filter((k) => count[k]).map((k) => `${RALLY[k].plural}: ${count[k]}`).join("\n");
       return el(
         "div",
         { className: "roadside-row" },
         pic,
-        el("span", { className: "roadside-name", title: [what, each].filter(Boolean).join("\n") }, el("b", { textContent: name }), el("span", { className: "muted small", textContent: n ? `${n}` : g === "chicane" ? "by hand, with the map's tool" : "none" })),
+        el("span", { className: "roadside-name", title: [what, each].filter(Boolean).join("\n") }, el("b", { textContent: name }), el("span", { className: "muted small", textContent: n ? `${n}` : g === "chicane" ? t("props.row.byHand") : t("props.none") })),
         el("span", { className: "roadside-acts" }, place, clear)
       );
     })
   );
   const r = $("rally-public");
   if (document.activeElement !== r) r.value = Math.min(d.config.max_spectators, +r.max);
-  $("rally-public-v").textContent = d.config.max_spectators || "none";
+  $("rally-public-v").textContent = d.config.max_spectators || t("props.none");
   $("rally-marshals").checked = !!d.config.marshals;
 };
 // put in by the builder at the install, not in the Stage IR: a change shows in 7 · Install as to install again
 $("rally-marshals").onchange = (e) =>
-  rally.set({ marshals: e.target.checked }, e.target.checked ? "marshals at the start and the stop (install again)" : "no marshals (install again)");
-$("rally-on").onchange = (e) => rally.set({ enabled: e.target.checked }, e.target.checked ? "the rally items are built" : "no rally items");
-$("rally-public").oninput = (e) => ($("rally-public-v").textContent = +e.target.value || "none");
+  rally.set({ marshals: e.target.checked }, t(e.target.checked ? "props.did.marshals" : "props.did.noMarshals"));
+$("rally-on").onchange = (e) => rally.set({ enabled: e.target.checked }, t(e.target.checked ? "props.did.on" : "props.did.off"));
+$("rally-public").oninput = (e) => ($("rally-public-v").textContent = +e.target.value || t("props.none"));
 // the spectators' number and places: theirs alone are placed again when the list is as changed here
 rally.public = (change, what) => (rally.data.placed ? rally.place(["spectator"], what, change) : rally.set(change, what));
 $("rally-public").onchange = (e) => {
   e.target.blur();
-  rally.public({ max_spectators: +e.target.value }, +e.target.value ? `at most ${e.target.value} spectators` : "no spectators");
+  rally.public({ max_spectators: +e.target.value }, +e.target.value ? t("props.did.spectators", { count: +e.target.value }) : t("props.did.noSpectators"));
 };
-$("rally-shuffle").onclick = () => rally.public({ seed: (rally.data.config.seed + 1) % 1000000 }, "the spectators elsewhere");
+$("rally-shuffle").onclick = () => rally.public({ seed: (rally.data.config.seed + 1) % 1000000 }, t("props.did.shuffled"));
 
 // --- the map ---
 const metresPerPixel = () => (156543.034 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / 2 ** map.getZoom();
@@ -195,7 +196,7 @@ rally.icon = function (o, picked) {
 rally.draw = function () {
   rally.layer.clearLayers();
   rally.handle = null;
-  if (!rally.on() || !rally.here() || rally.label !== (state.stage || {}).label) return;
+  if (!rally.on() || !rally.here() || rally.label !== (state.stage || {}).label || !boxOn("rally")) return; // hidden: the legend's box
   rally.layer.addTo(terrain.layer);
   const box = map.getBounds().pad(0.3); // what the map shows: a long stage has hundreds
   rally.drawn = box;
@@ -208,13 +209,13 @@ rally.draw = function () {
 rally.drawPoint = function (o, i) {
   const d = RALLY[o.kind];
   const mk = L.marker([o.at[1], o.at[0]], { draggable: true, icon: rally.icon(o, rally.hl === i), zIndexOffset: rally.hl === i ? 800 : 0, keyboard: false })
-    .bindTooltip(`${d.name}<br><span class="muted">drag to move · click to turn${d.other ? " or change its arrows" : ""} · right-click to remove</span>`)
+    .bindTooltip(`${d.name}<br><span class="muted">${t(d.other ? "props.map.pointArrows" : "props.map.point")}</span>`)
     .addTo(rally.layer);
   mk.on("dragstart", () => rally.handle && rally.layer.removeLayer(rally.handle));
   mk.on("dragend", () => {
     const p = mk.getLatLng();
     if (rally.hl === i) rally.popup.setLatLng(p);
-    rally.change((a) => (a[i].at = [p.lng, p.lat]), `${d.name} moved`);
+    rally.change((a) => (a[i].at = [p.lng, p.lat]), t("props.did.moved", { name: d.name }));
   });
   mk.on("click", (e) => {
     if (rally.adding || terrain.adding) return;
@@ -236,7 +237,7 @@ rally.drawHandle = function (o, i, mk) {
   const reach = 26 + RALLY[o.kind].size[1] / 2 / metresPerPixel();
   const tip = map.layerPointToLatLng(at.add([Math.sin(h0) * reach, -Math.cos(h0) * reach]));
   const stem = L.polyline([[o.at[1], o.at[0]], tip], { color: "#ffd400", weight: 2, interactive: false });
-  const knob = rallyDot(tip, "", "Drag to turn it");
+  const knob = rallyDot(tip, "", t("props.map.turn"));
   const heading = () => {
     const b = map.latLngToLayerPoint(knob.getLatLng());
     return (Math.round((Math.atan2(b.x - at.x, at.y - b.y) * 180) / Math.PI) + 360) % 360;
@@ -247,7 +248,7 @@ rally.drawHandle = function (o, i, mk) {
   });
   knob.on("dragend", () => {
     const h = heading();
-    rally.change((a) => (a[i].heading = h), `${RALLY[o.kind].name} turned`);
+    rally.change((a) => (a[i].heading = h), t("props.did.turned", { name: RALLY[o.kind].name }));
     rally.card(i);
   });
   rally.handle = L.layerGroup([stem, knob]).addTo(rally.layer);
@@ -260,7 +261,7 @@ rally.drawTape = function (o, i) {
   L.polyline(pts, { color: "#fff", weight: 5, interactive: false }).addTo(rally.layer);
   L.polyline(pts, { color: "#d50000", weight: 5, dashArray: "7 7", lineCap: "butt", interactive: false }).addTo(rally.layer);
   const pl = L.polyline(pts, { color: "#000", weight: 16, opacity: 0 }) // not seen: what takes the mouse
-    .bindTooltip(`${RALLY.tape.name} · ${Math.round(rally.metres(pts))} m<br><span class="muted">click to change its points · right-click to remove it</span>`, { sticky: true })
+    .bindTooltip(`${RALLY.tape.name} · ${Math.round(rally.metres(pts))} m<br><span class="muted">${t("props.map.tape")}</span>`, { sticky: true })
     .addTo(rally.layer);
   pl.on("click", (e) => {
     if (rally.adding || terrain.adding) return;
@@ -273,20 +274,20 @@ rally.drawTape = function (o, i) {
   });
   if (!picked) return;
   pts.forEach((p, k) => {
-    const mk = rallyDot(p, "", pts.length > 2 ? "Drag to move this point, right-click to take it out" : "Drag to move this end").addTo(rally.layer);
+    const mk = rallyDot(p, "", t(pts.length > 2 ? "props.map.tapePoint" : "props.map.tapeEnd")).addTo(rally.layer);
     mk.on("dragend", () => {
       const q = mk.getLatLng();
-      rally.change((a) => (a[i].line[k] = [q.lng, q.lat]), "Tape moved");
+      rally.change((a) => (a[i].line[k] = [q.lng, q.lat]), t("props.did.tapeMoved"));
     });
     mk.on("contextmenu", (e) => {
       L.DomEvent.preventDefault(e.originalEvent);
-      if (pts.length > 2) rally.change((a) => a[i].line.splice(k, 1), "Tape's point removed");
+      if (pts.length > 2) rally.change((a) => a[i].line.splice(k, 1), t("props.did.tapePointRemoved"));
     });
     if (!k) return;
-    const mid = rallyDot([(p[0] + pts[k - 1][0]) / 2, (p[1] + pts[k - 1][1]) / 2], "faint", "Drag to bend the tape here").addTo(rally.layer);
+    const mid = rallyDot([(p[0] + pts[k - 1][0]) / 2, (p[1] + pts[k - 1][1]) / 2], "faint", t("props.map.tapeBend")).addTo(rally.layer);
     mid.on("dragend", () => {
       const q = mid.getLatLng();
-      rally.change((a) => a[i].line.splice(k, 0, [q.lng, q.lat]), "Tape bent");
+      rally.change((a) => a[i].line.splice(k, 0, [q.lng, q.lat]), t("props.did.tapeBent"));
     });
   });
 };
@@ -302,21 +303,21 @@ rally.pick = function (i) {
 rally.card = function (i) {
   const o = rally.data.objects[i];
   const d = RALLY[o.kind];
-  if (o.kind === "tape") return setStatus("Tape: drag its points, a faint one to bend it there; right-click a point to take it out, Delete removes the tape");
+  if (o.kind === "tape") return setStatus(t("props.status.tapePicked"));
   const turn = (h, what) => {
-    rally.change((a) => (a[i].heading = h), `${d.name} ${what}`);
+    rally.change((a) => (a[i].heading = h), what);
     rally.card(i);
   };
-  const deg = el("input", { type: "number", min: 0, max: 359, step: 5, value: Math.round(o.heading || 0), title: "Where its front looks: 0 north, 90 east" });
-  deg.onchange = () => turn(((+deg.value % 360) + 360) % 360, "turned");
-  const cars = el("button", { textContent: "Face the cars", title: "Its front towards the cars that come along the stage" });
-  cars.onclick = () => turn(rally.facing("", L.latLng(o.at[1], o.at[0])), "facing the cars");
-  const rows = [el("div", { className: "row tight" }, "Looks to ", deg, "° ", cars)];
+  const deg = el("input", { type: "number", min: 0, max: 359, step: 5, value: Math.round(o.heading || 0), title: t("props.card.heading.title") });
+  deg.onchange = () => turn(((+deg.value % 360) + 360) % 360, t("props.did.turned", { name: d.name }));
+  const cars = el("button", { textContent: t("props.card.faceCars"), title: t("props.card.faceCars.title") });
+  cars.onclick = () => turn(rally.facing("", L.latLng(o.at[1], o.at[0])), t("props.did.facing", { name: d.name }));
+  const rows = [el("div", { className: "row tight" }, t("props.card.looks"), " ", deg, "° ", cars)];
   if (d.other) {
-    const arrows = el("div", { className: "row tight" }, "Arrows ");
+    const arrows = el("div", { className: "row tight" }, t("props.card.arrows"), " ");
     for (const side of ["left", "right"]) {
       const kind = o.kind.replace(/left|right/, side);
-      const b = el("button", { textContent: side === "left" ? "◄ Left" : "Right ►", disabled: kind === o.kind, title: `Its chevrons point to the drivers' ${side}` });
+      const b = el("button", { textContent: t(`props.card.${side}`), disabled: kind === o.kind, title: t(`props.card.${side}.title`) });
       b.onclick = () => {
         rally.change((a) => (a[i].kind = kind), RALLY[kind].name);
         rally.card(i);
@@ -325,9 +326,9 @@ rally.card = function (i) {
     }
     rows.unshift(arrows);
   }
-  const more = el("button", { textContent: "One more", title: "Another like it: click where" });
+  const more = el("button", { textContent: t("props.card.more"), title: t("props.card.more.title") });
   more.onclick = () => rally.startAdd(o.kind, o.heading);
-  const del = el("button", { textContent: "Remove" });
+  const del = el("button", { textContent: t("props.card.remove") });
   del.onclick = () => rally.remove(i);
   rows.push(el("div", { className: "row tight" }, more, del));
   rally.popup.setLatLng([o.at[1], o.at[0]]).setContent(el("div", {}, el("b", { textContent: d.name }), ...rows));
@@ -358,8 +359,8 @@ rally.facing = function (kind, at) {
 
 // --- adding: the kind stays picked, each click one more; Esc ends ---
 rally.startAdd = function (kind, heading = null) {
-  if (!rally.data || !rally.data.config || !terrain.view || !terrain.view.built) return setStatus("Fetch the stage first (top right): the rally items stand along its measured road");
-  if (!rally.on()) return setStatus("Turn the rally items on first (their box in the panel)");
+  if (!rally.data || !rally.data.config || !terrain.view || !terrain.view.built) return setStatus(t("props.status.fetchFirst"));
+  if (!rally.on()) return setStatus(t("props.status.turnOn"));
   if (rally.adding && rally.adding.kind === kind && heading === null) return terrain.cancelAdd();
   terrain.cancelAdd(true);
   map.closePopup(rally.popup);
@@ -369,7 +370,7 @@ rally.startAdd = function (kind, heading = null) {
   map.getContainer().style.cursor = "crosshair";
   map.on("click", rally.addClick);
   map.on("mousemove", rally.addMove);
-  setStatus(kind === "tape" ? `${RALLY.tape.name}: click its points; the last one again (or Enter) finishes · Esc cancels` : `${RALLY[kind].name}: click where it goes, on the road too · Esc ends`);
+  setStatus(kind === "tape" ? t("props.status.addTape", { name: RALLY.tape.name }) : t("props.status.add", { name: RALLY[kind].name }));
 };
 rally.addClick = function (e) {
   const a = rally.adding;
@@ -377,16 +378,16 @@ rally.addClick = function (e) {
   const at = [e.latlng.lng, e.latlng.lat];
   const L_ = terrain.view.line;
   const { i } = terrain.at(e.latlng);
-  if (map.distance(e.latlng, [L_.lat[i], L_.lon[i]]) > 190) return setStatus("Too far: the build leaves out what is more than 200 m from the road");
+  if (map.distance(e.latlng, [L_.lat[i], L_.lon[i]]) > 190) return setStatus(t("props.status.tooFar"));
   if (a.kind !== "tape") {
     const o = { kind: a.kind, at, heading: a.heading === null ? rally.facing(a.kind, e.latlng) : a.heading };
-    return rally.change((list) => list.push(o), `${RALLY[a.kind].name} added · click for the next, Esc ends`);
+    return rally.change((list) => list.push(o), t("props.did.added", { name: RALLY[a.kind].name }));
   }
   const last = a.pts[a.pts.length - 1];
   if (last && map.latLngToContainerPoint([last[1], last[0]]).distanceTo(map.latLngToContainerPoint(e.latlng)) < 10) return rally.finishTape();
   a.pts.push(at);
   rally.addMove(e);
-  setStatus(a.pts.length < 2 ? `${RALLY.tape.name}: now its next point` : `${RALLY.tape.name}: ${Math.round(rally.metres(a.pts.map((p) => [p[1], p[0]])))} m · the last point again or Enter finishes`);
+  setStatus(a.pts.length < 2 ? t("props.status.tapeNext", { name: RALLY.tape.name }) : t("props.status.tapeLength", { name: RALLY.tape.name, metres: Math.round(rally.metres(a.pts.map((p) => [p[1], p[0]]))) }));
 };
 rally.addMove = function (e) {
   const a = rally.adding;
@@ -401,7 +402,7 @@ rally.finishTape = function () {
   if (a.rubber) map.removeLayer(a.rubber);
   const line = a.pts;
   Object.assign(a, { pts: [], rubber: null });
-  rally.change((list) => list.push({ kind: "tape", line }), "Tape added · click for the next, Esc ends");
+  rally.change((list) => list.push({ kind: "tape", line }), t("props.did.tapeAdded"));
 };
 rally.cancelAdd = function (quiet) {
   const a = rally.adding;
@@ -412,10 +413,18 @@ rally.cancelAdd = function (quiet) {
   map.off("mousemove", rally.addMove);
   map.getContainer().style.cursor = "";
   terrain.addButtons().forEach((b) => b.classList.remove("active"));
-  if (!quiet) setStatus(`${RALLY[a.kind].name}: done`);
+  if (!quiet) setStatus(t("props.status.done", { name: RALLY[a.kind].name }));
 };
 addEventListener("keydown", (e) => {
   if (state.stepNo !== STEP.props || (e.target.closest && e.target.closest("input, textarea, select"))) return;
   if (e.key === "Enter" && rally.adding) rally.finishTape();
   if (e.key === "Delete" && rally.hl !== null) rally.remove(rally.hl);
+});
+// the language changed (Settings): the panel, the map's tooltips and the card of the one picked drawn again in it
+onLanguage(() => {
+  const o = state.stage;
+  if (!o || !rally.data || rally.label !== o.label) return;
+  rally.show(o);
+  const picked = rally.hl !== null && rally.data.objects[rally.hl];
+  if (picked && picked.kind !== "tape" && map.hasLayer(rally.popup)) rally.card(rally.hl);
 });

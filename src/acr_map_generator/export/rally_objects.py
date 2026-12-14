@@ -406,11 +406,20 @@ def _standing(stage) -> np.ndarray | None:
     return np.array(out, float) if out else None
 
 
+def _buildings(stage) -> np.ndarray | None:
+    """The footprints of the buildings the stage draws ([scenery]): E, N, length, width, angle; or None."""
+    f = stage.area.data_dir / "scenery" / "buildings.json"
+    if not stage.config.scenery.enabled or not f.exists():
+        return None
+    rows = json.loads(f.read_text(encoding="utf-8"))["buildings"]
+    return np.array([(b["x"], b["y"], b["length"], b["width"], b["angle"]) for b in rows], float) if rows else None
+
+
 def where_of(stage, road, sec, runs, side_roads) -> Where:
     """What the rules go by (road, sec: stage_ir's; runs: the roadside's as built)."""
     return Where(
         sec.start, sec.finish, sec.plan.stop, sec.s0, sec.s1, side_roads, runs, road.props.get("structures", []),
-        _standing(stage),
+        _standing(stage), _buildings(stage),
     )  # fmt: skip
 
 

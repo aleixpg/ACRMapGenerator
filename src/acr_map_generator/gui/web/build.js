@@ -5,13 +5,13 @@
 "use strict";
 
 const STEP_ICONS = { ok: "✓", stale: "●", missing: "○", "n/a": "–", running: "", built: "✓", skipped: "✓", failed: "✗" };
-const STATE_TITLES = {
-  built: "built and up to date",
-  stale: "built, but something changed since: Update",
-  changed: "the route or its placemarks were edited since the last build: Update",
-  none: "not built yet",
-  error: "its stage file does not load",
-};
+// a stage's build state in the tree (built, stale, changed, none, error), in the language chosen
+const stateTitle = (st) => t(`build.state.${st}`);
+// a step's state while it runs or after (running, built, skipped, failed, ok, stale, missing): the state's own word
+// when there is no text for it
+const stepWord = (st) => t(`build.step.${st}`, { defaultValue: st });
+// a timing point's name (start, finish, stop; split with its number)
+const timingName = (type, n) => t(`build.timing.${type}`, { n, defaultValue: type });
 
 const build = {
   layer: L.layerGroup(),
@@ -85,10 +85,8 @@ function showBuildNone() {
   build.layer.clearLayers();
   $("profile").hidden = true;
   $("legend").hidden = true;
-  $("build-title").textContent = "Build";
-  $("build-meta").replaceChildren(
-    el("div", { className: "muted", textContent: "Pick a stage in the list or on the map, or build every stage at once (Build all)." })
-  );
+  $("build-title").textContent = t("build.title");
+  $("build-meta").replaceChildren(el("div", { className: "muted", textContent: t("build.none") }));
   build.ir = null;
   for (const id of ["build-steps", "build-result", "build-start", "build-errors", "build-ir", "build-roadside"]) $(id).replaceChildren();
   $("build-progress").hidden = !build.job || !build.job.running;
@@ -103,7 +101,9 @@ build.select = async function (o, keepView = false) {
   $("build-meta").replaceChildren(el("div", { className: "muted", textContent: o.file }));
   updateBuildButtons();
   loadSidePreview(o);
+  boxes.load(o); // the props and rally items the legend's boxes show
   renderRoadside(o);
+  if (build.view && build.view.stage_id !== o.stage_id) build.view = build.ir = null; // another stage's: never drawn as this one's
   await loadBuilt(o, !keepView);
 };
 
@@ -112,33 +112,45 @@ build.select = async function (o, keepView = false) {
 async function renderRoadside(o) {
   const box = $("build-roadside");
   box.replaceChildren();
+  build.looks = null;
   let res;
   try {
     res = await api("looks");
   } catch (e) {
     return;
   }
+  if (state.stage !== o || state.stepNo !== STEP.build || !res.stages[o.label]) return;
+  build.looks = { o, res }; // kept: drawn again in another language without asking again
+  drawRoadside();
+}
+function drawRoadside() {
+  const { o, res } = build.looks || {};
+  if (!o || state.stage !== o) return;
   const r = res.stages[o.label];
-  if (state.stage !== o || state.stepNo !== STEP.build || !r) return;
   const on = Object.values(ROADSIDE).filter((d) => r[d.key]);
   const kind = (d) => Object.keys(ROADSIDE).find((k) => ROADSIDE[k] === d);
   const names = on.map((d, i) => (i ? d.plural.toLowerCase() : d.plural));
-  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+  const list = names.length > 1 ? t("build.roadside.list", { items: names.slice(0, -1).join(", "), last: names[names.length - 1] }) : names[0];
   // what is on the map is built; an older stage file with kinds turned on and none placed: the rules at build
   const placed = r.placed ? Object.values(ROADSIDE).filter((d) => r.placed[kind(d)]) : [];
   let text;
-  if (r.placed) text = placed.length ? `${placed.map((d) => `${d.plural}: ${r.placed[kind(d)]}`).join(" · ")}, as placed in Terrain and Props.` : "Nothing on the map: no guardrails, parapets, ditches, walls or rockfaces.";
-  else if (!on.length) text = "Nothing: no guardrails, parapets, ditches, walls or rockfaces.";
-  else text = `${list}: placed by the rules when it builds (not on the map: Terrain and Props can place them).`;
+  if (r.placed) text = placed.length ? t("build.roadside.placed", { list: placed.map((d) => `${d.plural}: ${r.placed[kind(d)]}`).join(" · ") }) : t("build.roadside.noneOnMap");
+  else if (!on.length) text = t("build.roadside.none");
+  else text = t("build.roadside.byRules", { list });
   // the road's look per surface kind the stage has (each stretch drawn with its kind's)
   const kinds = r.surfaces.length ? r.surfaces : Object.keys(r.road_look || {});
   const lookOf = (k) => (r.road_look && r.road_look[k] ? (res.road_looks[r.road_look[k]] || {})[k] : null);
-  const look = kinds.length ? kinds.map((k) => `${kinds.length > 1 ? `${k}: ` : ""}${lookOf(k) ? lookOf(k)[1].split(":")[0] : "the builder's default"}`).join(" · ") : "the builder's default";
-  const go = el("button", { textContent: "Terrain", title: "Terrain (Ctrl+2): the road's surfaces and look, and the ditches, walls and rockfaces on the map" });
+  const fallback = t("build.roadside.builderDefault");
+  const look = kinds.length ? kinds.map((k) => `${kinds.length > 1 ? `${k}: ` : ""}${lookOf(k) ? lookOf(k)[1].split(":")[0] : fallback}`).join(" · ") : fallback;
+  const go = el("button", { textContent: t("steps.terrain"), title: t("build.roadside.terrain.title") });
   go.onclick = () => setStep(STEP.terrain);
-  const props = el("button", { textContent: "Props", title: "Props (Ctrl+3): the guardrails and parapets on the map" });
+  const props = el("button", { textContent: t("steps.props"), title: t("build.roadside.props.title") });
   props.onclick = () => setStep(STEP.props);
-  box.replaceChildren(el("div", { textContent: text }), el("div", { className: "muted", textContent: `Road: ${look}` }), el("div", { className: "row tight" }, el("span", { className: "muted", textContent: "See or change them in" }), go, props));
+  $("build-roadside").replaceChildren(
+    el("div", { textContent: text }),
+    el("div", { className: "muted", textContent: t("build.roadside.road", { look }) }),
+    el("div", { className: "row tight" }, el("span", { className: "muted", textContent: t("build.roadside.seeIn") }), go, props)
+  );
 }
 
 async function loadBuilt(o, fit) {
@@ -157,16 +169,9 @@ async function loadBuilt(o, fit) {
 
 function renderBuilt(v, fit) {
   const o = state.stage;
-  const meta = [v.file + (v.no_file ? " (not written yet: Build writes it from the route)" : "")];
-  $("build-meta").replaceChildren(...meta.map((t) => el("div", { className: "muted", textContent: t })));
-  if (lineNow(v)) {
-    $("build-meta").append(
-      el("div", {
-        className: "notice",
-        textContent: "The line or its placemarks changed since the last build: Update builds from them. The line on the map is the line now; the road edges, widths and the Stage IR are from the last build.",
-      })
-    );
-  }
+  const meta = [v.no_file ? t("build.meta.noFile", { file: v.file }) : v.file];
+  $("build-meta").replaceChildren(...meta.map((text) => el("div", { className: "muted", textContent: text })));
+  if (lineNow(v)) $("build-meta").append(el("div", { className: "notice", textContent: t("build.meta.lineChanged") }));
   renderSteps(buildRows(v.status || []));
   renderResult(v);
   renderStart(v);
@@ -189,8 +194,8 @@ function buildRows(rows) {
   const head = {
     step: "data",
     state: ok ? "ok" : data.every((r) => r.state === "missing") ? "missing" : "stale",
-    reason: ok ? "" : "to fetch (Route; Update fetches it too)",
-    doc: "The stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery) and the centre line measured on it: its steps are listed in Route, Fetch makes them",
+    reason: ok ? "" : t("build.data.reason"),
+    doc: t("build.data.doc"),
   };
   return [head, ...rows.filter((r) => !FETCH_STEPS.includes(r.step))];
 }
@@ -209,7 +214,7 @@ function renderSteps(rows, box = $("build-steps"), stageId = build.view && build
         { title: `${r.doc}${r.reason && !now ? ` · ${r.reason}` : ""}` },
         icon,
         el("span", { className: "sname", textContent: r.step }),
-        el("span", { className: "muted sreason", textContent: now ? now : r.state === "ok" ? "" : r.reason || r.state }),
+        el("span", { className: "muted sreason", textContent: now ? stepWord(now) : r.state === "ok" ? "" : r.reason || stepWord(r.state) }),
         el("span", { className: "muted stime", textContent: when })
       );
     })
@@ -221,20 +226,28 @@ function row(k, v) {
 }
 function renderResult(v) {
   if (!v.built) {
-    $("build-result").replaceChildren(el("div", { className: "muted", textContent: "Not built yet: the centre line, width and profile show here once it is." }));
+    $("build-result").replaceChildren(el("div", { className: "muted", textContent: t("build.result.notBuilt") }));
     return;
   }
   const s = v.stats;
   const w = s.width_m || {};
   const rows = [
-    row("length", `${(s.length_m / 1000).toFixed(2)} km of road (line start to line end)`),
-    row("width", `median ${w.median} m (narrowest 5 % under ${w.p5} m, widest 5 % over ${w.p95} m)`),
-    row("height", `${s.elevation_m[0].toFixed(0)}–${s.elevation_m[1].toFixed(0)} m (start ${s.start_elevation_m.toFixed(0)} m, end ${s.finish_elevation_m.toFixed(0)} m)`),
-    row("road bed", `found on ${(100 - s.low_confidence_pct).toFixed(1)} % (elsewhere the line follows OSM)`),
-    row("off OSM", `${s.offset_mean_abs_m} m on average from the OSM road (95 % within ${s.offset_p95_abs_m} m)`),
+    row(t("build.result.length"), t("build.result.length.value", { km: (s.length_m / 1000).toFixed(2) })),
+    row(t("build.result.width"), t("build.result.width.value", { median: w.median, p5: w.p5, p95: w.p95 })),
+    row(
+      t("build.result.height"),
+      t("build.result.height.value", {
+        low: s.elevation_m[0].toFixed(0),
+        high: s.elevation_m[1].toFixed(0),
+        start: s.start_elevation_m.toFixed(0),
+        end: s.finish_elevation_m.toFixed(0),
+      })
+    ),
+    row(t("build.result.roadBed"), t("build.result.roadBed.value", { pct: (100 - s.low_confidence_pct).toFixed(1) })),
+    row(t("build.result.offOsm"), t("build.result.offOsm.value", { mean: s.offset_mean_abs_m, p95: s.offset_p95_abs_m })),
   ];
   if (v.structures.length) {
-    rows.push(row("bridges", v.structures.map((x) => `${(x.from_m / 1000).toFixed(2)}–${(x.to_m / 1000).toFixed(2)} km`).join(", ")));
+    rows.push(row(t("build.result.bridges"), v.structures.map((x) => `${(x.from_m / 1000).toFixed(2)}–${(x.to_m / 1000).toFixed(2)} km`).join(", ")));
   }
   if (v.timing && v.timing.error) rows.push(el("div", { className: "error", textContent: v.timing.error }));
   $("build-result").replaceChildren(...rows);
@@ -242,10 +255,10 @@ function renderResult(v) {
 
 function checkText(c, rules) {
   return [
-    [c.straight, `straight (${c.sag_m.toFixed(2)} m off a line; ≤ ${rules.max_sag_m})`],
-    [c.level, `level (${(c.grade * 100).toFixed(1)} %; under ${rules.max_grade * 100} %)`],
-    [c.wide, `wide (${c.width_m.toFixed(2)} m; ${rules.min_width_m} m or more)`],
-  ].map(([ok, t]) => el("li", { className: ok ? "ok" : "bad" }, el("span", { className: "sicon", textContent: ok ? "✓" : "✗" }), el("span", { textContent: t })));
+    [c.straight, t("build.check.straight", { sag: c.sag_m.toFixed(2), max: rules.max_sag_m })],
+    [c.level, t("build.check.level", { grade: (c.grade * 100).toFixed(1), max: rules.max_grade * 100 })],
+    [c.wide, t("build.check.wide", { width: c.width_m.toFixed(2), min: rules.min_width_m })],
+  ].map(([ok, text]) => el("li", { className: ok ? "ok" : "bad" }, el("span", { className: "sicon", textContent: ok ? "✓" : "✗" }), el("span", { textContent: text })));
 }
 function goTo(p, zoom = 17) {
   map.setView([p.lat, p.lon], Math.max(map.getZoom(), zoom));
@@ -260,11 +273,7 @@ function renderStart(v) {
   const r = s.rules;
   const ok = s.check.straight && s.check.level && s.check.wide;
   const kids = [
-    el(
-      "div",
-      { className: "muted" },
-      `A start placemark is used where it is. Without one, the build starts at the first spot (within ${r.search_m / 1000} km) with ${r.plain_m} m of straight, level, at least ${r.min_width_m} m wide road either side.`
-    ),
+    el("div", { className: "muted" }, t("build.start.rule", { km: r.search_m / 1000, plain: r.plain_m, width: r.min_width_m })),
   ];
   const req = s.requested;
   const where = (p, text) => {
@@ -272,42 +281,28 @@ function renderStart(v) {
     d.onclick = () => goTo(p);
     return d;
   };
-  if (s.off_road) kids.push(el("div", { className: "error", textContent: `The start placemark is off the road: ${s.off_road}` }));
-  if (s.pending) {
-    kids.push(el("div", { className: "notice", textContent: "The start placemark has moved since the last build: Build again to use it (Save keeps it in the project)." }));
-  }
-  kids.push(where(req, `${s.requested_given ? "Start placemark" : "No start placemark: from"} at ${km(req.m / 1000)}:`));
+  if (s.off_road) kids.push(el("div", { className: "error", textContent: t("build.start.offRoad", { why: s.off_road }) }));
+  if (s.pending) kids.push(el("div", { className: "notice", textContent: t("build.start.pending") }));
+  kids.push(where(req, t(s.requested_given ? "build.start.placemarkAt" : "build.start.noPlacemark", { at: km(req.m / 1000) })));
   kids.push(el("ul", { className: "checks" }, ...checkText(s.check, r)));
   // the start the build uses narrower than the rule: the game may not start the stage (#90; Wales' stages average 4.5 m)
   const used = s.at_check || s.check;
   if (used && !used.wide) {
-    kids.push(
-      el("div", {
-        className: "error",
-        textContent: `The road at the start is ${used.width_m.toFixed(2)} m wide: keep it at least ${r.min_width_m} m (Wales' stages average 4.5 m), or the stage may not start in the game. Move the start, or widen the road's edges there (Route, W).`,
-      })
-    );
+    kids.push(el("div", { className: "error", textContent: t("build.start.narrow", { width: used.width_m.toFixed(2), min: r.min_width_m }) }));
   }
   if (s.moved_m > 0) {
-    kids.push(where(s.at, `The build starts at ${km(s.at.m / 1000)}, ${fmtM(s.moved_m)} further on.`));
-    kids.push(startHere(s.at, "Put a start placemark here"));
+    kids.push(where(s.at, t("build.start.moved", { at: km(s.at.m / 1000), moved: fmtM(s.moved_m) })));
+    kids.push(startHere(s.at, t("build.start.putHere")));
   } else if (ok) {
-    kids.push(el("div", { className: "ok", textContent: "The start is at the placemark, on a plain stretch." }));
+    kids.push(el("div", { className: "ok", textContent: t("build.start.ok") }));
   } else {
-    kids.push(
-      el("div", {
-        className: "notice",
-        textContent: s.requested_given
-          ? "The start stays at the placemark. In a first test the countdown did not begin on a bend; check it in the game."
-          : "No plain spot found: the build starts here.",
-      })
-    );
+    kids.push(el("div", { className: "notice", textContent: t(s.requested_given ? "build.start.stays" : "build.start.noPlain") }));
   }
   const alt = s.plain_alternative;
   if (alt && !ok && alt.m !== s.at.m) {
     const fits = alt.check.straight && alt.check.level && alt.check.wide;
-    kids.push(where(alt, `The first ${fits ? "straight, level, wide" : "straight, level"} spot is at ${km(alt.m / 1000)} (${alt.check.width_m.toFixed(1)} m wide).`));
-    kids.push(startHere(alt, "Put the start placemark there"));
+    kids.push(where(alt, t(fits ? "build.start.firstWide" : "build.start.firstPlain", { at: km(alt.m / 1000), width: alt.check.width_m.toFixed(1) })));
+    kids.push(startHere(alt, t("build.start.putThere")));
   }
   box.replaceChildren(...kids);
 }
@@ -315,7 +310,7 @@ function renderStart(v) {
 // a button that moves the stage's start placemark to p (a start that is also a surface change leaves the surface
 // where it was); the stage file follows on the next build
 function startHere(p, text) {
-  const b = el("button", { className: "start-here", textContent: text, title: "Moves the start placemark (saved into the project with Save); Build again to use it" });
+  const b = el("button", { className: "start-here", textContent: text, title: t("build.start.putHere.title") });
   b.onclick = () => moveStart(state.stage, p);
   return el("div", {}, b);
 }
@@ -336,7 +331,7 @@ async function moveStart(o, p) {
     state.preview = null;
     await refreshStates();
     if (state.stage === o) await loadBuilt(o, false); // judged again from the new place at once
-    setStatus(`${shown(o)}: start placemark moved to ${km(p.m / 1000)} · Build again to use it`);
+    setStatus(t("build.start.movedStatus", { stage: shown(o), at: km(p.m / 1000) }));
   } catch (e) {
     reportError(e.message);
   }
@@ -353,7 +348,7 @@ function drawRouteMarks(o, surfacesOnly, line = null) {
     const movable = surfacesOnly && line;
     const b = mapBadge(mk, null, {
       draggable: !!movable,
-      title: `${markTitle(m)} (placemark)${movable ? '<br><span class="muted">drag along the road to move it · right-click to remove it</span>' : ""}`,
+      title: `${t("build.mark.placemark", { title: markTitle(m) })}${movable ? `<br><span class="muted">${t("build.mark.dragRemove")}</span>` : ""}`,
     }).addTo(build.layer);
     if (!movable) return;
     b.on("dragend", () => {
@@ -362,7 +357,7 @@ function drawRouteMarks(o, surfacesOnly, line = null) {
     });
     b.on("contextmenu", (e) => {
       L.DomEvent.preventDefault(e.originalEvent);
-      if (confirm(`Remove the ${m.surface} tag here? (the surface before it goes on)`)) changeSurfaceMark(o, i, null);
+      if (confirm(t("build.mark.removeConfirm", { surface: m.surface }))) changeSurfaceMark(o, i, null);
     });
   });
 }
@@ -386,7 +381,7 @@ async function changeSurfaceMark(o, i, p) {
     state.preview = null;
     await refreshStates();
     if (state.stage === o) await loadBuilt(o, false);
-    setStatus(`${shown(o)}: ${m.surface} ${p ? `moved to ${km(p.m / 1000)}` : "tag removed"} · Save keeps it in the project; Update uses it`);
+    setStatus(p ? t("build.mark.moved", { stage: shown(o), surface: m.surface, at: km(p.m / 1000) }) : t("build.mark.removed", { stage: shown(o), surface: m.surface }));
   } catch (e) {
     reportError(e.message);
   }
@@ -416,6 +411,7 @@ function set3d(on) {
 
 function drawBuilt(v) {
   if (!state.stage) return; // between reopening the project (after a save) and selecting the stage again
+  build.sideDrawn = false; // the view's side roads (drawJunctions): the legend's first box
   set3d(build.show === "3d");
   if (build.show === "3d") return;
   if (build.show === "terrain") {
@@ -465,7 +461,7 @@ function drawCentre(v) {
     $("legend").hidden = true;
     if (state.stage) {
       const nums = splitNumbers(state.stage.marks);
-      state.stage.marks.forEach((m, i) => mapBadge(m, nums[i], { title: `${markTitle(m)} (placemark)` }).addTo(build.layer));
+      state.stage.marks.forEach((m, i) => mapBadge(m, nums[i], { title: t("build.mark.placemark", { title: markTitle(m) }) }).addTo(build.layer));
     }
     return;
   }
@@ -482,7 +478,7 @@ function drawCentre(v) {
     const seg = pts.filter((_, i) => L_.m[i] >= x.from_m && L_.m[i] <= x.to_m);
     if (seg.length > 1) {
       L.polyline(seg, { color: "#8e44ad", weight: 18, opacity: 0.35 })
-        .bindTooltip(`bridged: the terrain dips ${x.depth_m.toFixed(1)} m under the road here (bridge or culvert)`, { sticky: true })
+        .bindTooltip(t("build.map.bridged", { depth: x.depth_m.toFixed(1) }), { sticky: true })
         .addTo(clg);
     }
   }
@@ -500,10 +496,14 @@ function drawCentre(v) {
 
   drawRouteMarks(o, true, { pts, L: L_ });
   // timing on the centre line
-  const t = v.timing || {};
-  (t.splits || []).forEach((p, k) => mapBadge({ timing: "split", ...p }, k + 1, { title: `split ${k + 1} · ${km(p.m / 1000)}` }).addTo(build.layer));
-  if (t.finish) mapBadge({ timing: "finish", ...t.finish }, null, { title: `finish · ${km(t.finish.m / 1000)}${t.finish_given ? "" : " (none placed: 150 m before the line end)"}` }).addTo(build.layer);
-  if (t.stop) mapBadge({ timing: "stop", ...t.stop }, null, { title: `stop · ${km(t.stop.m / 1000)}` }).addTo(build.layer);
+  const tm = v.timing || {};
+  const at = (what, p) => `${what} · ${km(p.m / 1000)}`;
+  (tm.splits || []).forEach((p, k) => mapBadge({ timing: "split", ...p }, k + 1, { title: at(timingName("split", k + 1), p) }).addTo(build.layer));
+  if (tm.finish) {
+    const title = at(timingName("finish"), tm.finish) + (tm.finish_given ? "" : ` ${t("build.map.finishNone")}`);
+    mapBadge({ timing: "finish", ...tm.finish }, null, { title }).addTo(build.layer);
+  }
+  if (tm.stop) mapBadge({ timing: "stop", ...tm.stop }, null, { title: at(timingName("stop"), tm.stop) }).addTo(build.layer);
   const s = v.start || {};
   if (s.requested) {
     const moved = s.moved_m > 0;
@@ -511,8 +511,8 @@ function drawCentre(v) {
       opacity: moved ? 0.55 : 1,
       draggable: true,
       title:
-        (moved ? `start placemark · ${km(s.requested.m / 1000)} (the build starts further on)` : `start · ${km(s.requested.m / 1000)}`) +
-        `<br><span class="muted">drag along the road to move it</span>`,
+        (moved ? t("build.map.startMoved", { at: km(s.requested.m / 1000) }) : at(timingName("start"), s.requested)) +
+        `<br><span class="muted">${t("build.map.drag")}</span>`,
     }).addTo(build.layer);
     sb.on("dragend", () => {
       const i = nearest(pts, sb.getLatLng());
@@ -520,7 +520,7 @@ function drawCentre(v) {
     });
     if (moved) L.circleMarker([s.requested.lat, s.requested.lon], { radius: 17, color: "#d32f2f", weight: 3, fill: false, dashArray: "4 4", interactive: false }).addTo(build.layer);
     if (s.at && s.moved_m > 0) {
-      mapBadge({ timing: "start", ...s.at }, null, { title: `the build starts here · ${km(s.at.m / 1000)}: the first straight, level, wide enough spot` }).addTo(build.layer);
+      mapBadge({ timing: "start", ...s.at }, null, { title: t("build.map.startsHere", { at: km(s.at.m / 1000) }) }).addTo(build.layer);
       const seg = pts.filter((_, i) => L_.m[i] >= s.requested.m && L_.m[i] <= s.at.m);
       if (seg.length > 1) L.polyline(seg, { color: "#2e9d47", weight: 3, dashArray: "2 6", interactive: false }).addTo(build.layer);
     }
@@ -533,7 +533,7 @@ function drawCentre(v) {
       L.marker([alt.lat, alt.lon], {
         icon: L.divIcon({ className: "", html: `<div class="badge round" style="background:#f57c00">S?</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }),
       })
-        .bindTooltip(`first plain spot · ${km(alt.m / 1000)} · ${alt.check.width_m.toFixed(1)} m wide`, { direction: "top", className: "mark-label" })
+        .bindTooltip(t("build.map.firstPlain", { at: km(alt.m / 1000), width: alt.check.width_m.toFixed(1) }), { direction: "top", className: "mark-label" })
         .addTo(build.layer);
     }
   }
@@ -557,18 +557,17 @@ function nearest(pts, latlng) {
 }
 function pointText(line, i) {
   return (
-    `${km(line.m[i] / 1000)} · width ${line.width[i].toFixed(1)} m · grade ${pct(line.grade[i])} · ${line.z[i].toFixed(0)} m` +
-    (lineNow(build.view) ? " (last build)" : "")
+    t("build.map.point", { at: km(line.m[i] / 1000), width: line.width[i].toFixed(1), grade: pct(line.grade[i]), z: line.z[i].toFixed(0) }) +
+    (lineNow(build.view) ? ` ${t("build.map.lastBuild")}` : "")
   );
 }
 
 function drawBuildLegend() {
   showLegend(
-    el("div", { className: "legend-head", textContent: "The road" }),
+    el("div", { className: "legend-head", textContent: t("build.legend.road") }),
     ...roadRows(build.view),
     el("div", { className: "legend-sep" }),
-    suggestionRow("LiDAR suggestion"),
-    junctionRow(build.view)
+    suggestionRow(t("build.legend.suggestion"))
   );
 }
 
@@ -609,7 +608,7 @@ function drawProfile(v, layer = build.layer) {
   add("path", { d, class: "p-line" });
   for (const z of [zmin, zmax]) add("text", { x: pad.l - 6, y: y(z) + 4, class: "p-axis", "text-anchor": "end" }, `${z.toFixed(0)} m`);
   for (let k = 0; k <= len / 1000; k++) add("text", { x: x(k * 1000), y: H - 5, class: "p-axis", "text-anchor": "middle" }, `${k} km`);
-  const t = v.timing || {},
+  const tm = v.timing || {},
     s = v.start || {};
   const mark = (m, cls, label) => {
     add("line", { x1: x(m), x2: x(m), y1: pad.t, y2: H - pad.b, class: `p-mark ${cls}` });
@@ -619,8 +618,8 @@ function drawProfile(v, layer = build.layer) {
     const c = s.moved_m > 0 ? s.at_check || s.check : s.check;
     mark(s.at.m, c && c.straight && c.level && c.wide ? "start" : "start bad", "S");
   }
-  (t.splits || []).forEach((p, k) => mark(p.m, "split", String(k + 1)));
-  if (t.finish) mark(t.finish.m, "finish", "F");
+  (tm.splits || []).forEach((p, k) => mark(p.m, "split", String(k + 1)));
+  if (tm.finish) mark(tm.finish.m, "finish", "F");
   const cur = add("line", { x1: 0, x2: 0, y1: pad.t, y2: H - pad.b, class: "p-cursor", visibility: "hidden" });
   const tip = add("text", { x: 0, y: pad.t + 22, class: "p-tip", visibility: "hidden" }, "");
   build.profileAt = (i) => {
@@ -695,29 +694,28 @@ function ir3dNeed(label) {
 function needTitle(label) {
   const s = build.states[label] || {};
   const need = buildNeed(label);
-  if (need === "build") return "Build the stage from the project as saved (edits are saved first): LiDAR terrain, centre line, Stage IR";
-  if (need === "current") return "Built and up to date. Tick Rebuild all steps to run every step again.";
-  const what = s.route_changed ? "the route or its placemarks changed" : "something changed since the last build";
-  return `Update: ${what}. Runs only what is out of date${s.todo && s.todo.length ? `: ${s.todo.join(", ")}` : ""}.`;
+  if (need === "build") return t("build.button.stage.build.title");
+  if (need === "current") return t("build.button.stage.current.title");
+  const what = s.route_changed ? t("build.button.stage.update.routeChanged") : t("build.button.stage.update.changed");
+  return s.todo && s.todo.length ? t("build.button.stage.update.todo", { what, todo: s.todo.join(", ") }) : t("build.button.stage.update.title", { what });
 }
 function updateBuildButtons() {
   const running = !!(build.job && build.job.running);
   const force = $("build-force").checked;
-  const word = { build: "Build", update: "Update", current: "Rebuild" };
   // the selected stage
   const o = state.stage;
-  const code = o ? codeOf(o) || "stage" : "stage";
+  const code = o ? codeOf(o) || t("build.button.stage") : t("build.button.stage");
   const need = o ? buildNeed(o.label) : "build";
-  $("build-stage").textContent = need === "current" && !force ? `${code} up to date` : `${force ? "Rebuild" : word[need]} ${code}`;
-  $("build-stage").title = o ? (force ? "Run every step again, even those that are up to date" : needTitle(o.label)) : "Pick a stage";
+  const verb = force ? "rebuild" : need; // build, update, current (shown as up to date), rebuild
+  $("build-stage").textContent = t(`build.button.stage.${verb}`, { code });
+  $("build-stage").title = o ? (force ? t("build.button.stage.rebuild.title") : needTitle(o.label)) : t("build.button.stage.pick");
   $("build-stage").disabled = running || !o || (need === "current" && !force);
   // every stage of the file
   const needs = state.outlines.map((x) => buildNeed(x.label));
   const all = needs.includes("build") ? "build" : needs.includes("update") ? "update" : "current";
-  $("build-all").textContent = all === "current" && !force ? "All up to date" : `${force ? "Rebuild" : word[all]} all`;
-  $("build-all").title = force
-    ? "Run every step of every stage again"
-    : { build: "Build every stage of the file, one after the other (those built already: only what is out of date)", update: "Update every stage that changed, one after the other", current: "Every stage is built and up to date" }[all];
+  const allVerb = force ? "rebuild" : all;
+  $("build-all").textContent = t(`build.button.all.${allVerb}`);
+  $("build-all").title = t(`build.button.all.${allVerb}.title`);
   $("build-all").disabled = running || !state.outlines.length || (all === "current" && !force);
   $("build-cancel").hidden = !running;
   $("build-cancel").disabled = !!(build.job && build.job.cancelling);
@@ -728,7 +726,7 @@ async function startBuild(labels, targets = null, force = $("build-force").check
   if (!labels.length) return;
   // the build reads the project as saved (the stages' route files): edits not saved are saved first
   if (anyEdits()) {
-    if (!confirm("There are edits not saved. The build uses the project as saved.\n\nSave now, then build?")) return;
+    if (!confirm(t("build.confirmSave"))) return;
     await saveFile();
     if (anyEdits()) return; // not saved (cancelled or failed)
     labels = labels.filter((k) => state.outlines.some((o) => o.label === k));
@@ -760,9 +758,9 @@ async function pollBuild() {
   const n = j.stages.indexOf(j.stage) + 1;
   const prog = j.progress ? ` ${j.progress[0]}/${j.progress[1]}` : "";
   if (j.running) {
-    setStatus(
-      `${j.cancelling ? "Stopping after this step: " : j.fetch ? "Fetching " : "Building "}${o ? shown(o) : j.stage}${j.stages.length > 1 ? ` (${n}/${j.stages.length})` : ""}: ${j.step || "…"}${prog}`
-    );
+    const doing = j.cancelling ? "stopping" : j.fetch ? "fetching" : "building";
+    const of = j.stages.length > 1 ? ` (${n}/${j.stages.length})` : "";
+    setStatus(t(`build.status.${doing}`, { stage: `${o ? shown(o) : j.stage}${of}`, step: `${j.step || "…"}${prog}` }));
   }
   $("build-progress").hidden = !j.running;
   if (j.running) {
@@ -780,8 +778,8 @@ async function pollBuild() {
     build.timer = null;
     setBusy(-1);
     const errs = Object.entries(j.errors);
-    const word = (j.fetch ? { done: "Fetched", failed: "Fetch failed", cancelled: "Fetch stopped" } : { done: "Built", failed: "Build failed", cancelled: "Build stopped" })[j.state] || j.state;
-    setStatus(`${word} in ${j.seconds} s${errs.length ? `: ${errs.map(([k, v]) => `${k}: ${v}`).join("; ")}` : ""}`);
+    const ended = ["done", "failed", "cancelled"].includes(j.state) ? `build.status.${j.fetch ? "fetch" : "build"}.${j.state}` : "build.status.ended";
+    setStatus(`${t(ended, { state: j.state, seconds: j.seconds })}${errs.length ? `: ${errs.map(([k, v]) => `${k}: ${v}`).join("; ")}` : ""}`);
     $("build-errors").replaceChildren(...errs.map(([k, v]) => el("div", { textContent: `${k}: ${v}` })));
     await refreshStates();
     refreshFetch();
@@ -813,6 +811,10 @@ async function refreshStates() {
     return;
   }
   updateBuildButtons();
+  drawStates();
+}
+// each stage's build state in the tree, from build.states (Build only)
+function drawStates() {
   if (state.stepNo !== STEP.build) return;
   for (const li of $("tree").querySelectorAll("li[data-label]")) {
     const s = build.states[li.dataset.label];
@@ -821,7 +823,7 @@ async function refreshStates() {
     const st = s.route_changed && s.file && s.state !== "error" ? "changed" : s.state;
     span.textContent = { built: "✓", stale: "●", changed: "●", none: "○", error: "!" }[st] || "";
     span.className = `bstate b-${st}`;
-    span.title = STATE_TITLES[st] + (s.error ? `: ${s.error}` : "");
+    span.title = stateTitle(st) + (s.error ? `: ${s.error}` : "");
   }
 }
 
@@ -851,27 +853,28 @@ const IR_TIMING = { start: ["S", "#2e9d47"], time: [null, "#e08a00"], finish: ["
 function renderIr(ir) {
   const box = $("build-ir");
   if (!ir || !ir.exists) {
-    box.replaceChildren(el("div", { className: "muted", textContent: "Not made yet: the last build step (stage_ir) writes it." }));
+    box.replaceChildren(el("div", { className: "muted", textContent: t("build.ir.none") }));
     return;
   }
   const s = ir.summary;
   const mix = Object.entries(s.surface_mix || {}).map(([k, v]) => `${k} ${v} %`).join(" / ");
   const tiles = s.ground_tiles ? (s.ground_tiles.high || 0) + (s.ground_tiles.low || 0) : 0;
+  const others = ir.variants.filter((x) => x !== ir.variant);
   const rows = [
-    row("id", ir.variant + (ir.variants.length > 1 ? ` (also: ${ir.variants.filter((x) => x !== ir.variant).join(", ")})` : "")),
-    row("timed", `${(s.length_m / 1000).toFixed(2)} km (${(s.total_distance_m / 1000).toFixed(2)} km of road)`),
-    row("surfaces", mix || "–"),
-    row("gates", `${s.gates}, every ${s.gate_spacing_m} m`),
-    row("terrain", `${(s.collision_triangles / 1e6).toFixed(2)} M triangles; ground colour ${tiles} tiles`),
-    row("calls", `${s.calls} pacenote calls`),
-    row("made", new Date(ir.built_at * 1000).toLocaleString()),
+    row(t("build.ir.id"), ir.variant + (ir.variants.length > 1 ? ` ${t("build.ir.also", { list: others.join(", ") })}` : "")),
+    row(t("build.ir.timed"), t("build.ir.timed.value", { timed: (s.length_m / 1000).toFixed(2), road: (s.total_distance_m / 1000).toFixed(2) })),
+    row(t("build.ir.surfaces"), mix || "–"),
+    row(t("build.ir.gates"), t("build.ir.gates.value", { gates: s.gates, every: s.gate_spacing_m })),
+    row(t("build.ir.terrain"), t("build.ir.terrain.value", { triangles: (s.collision_triangles / 1e6).toFixed(2), tiles })),
+    row(t("build.ir.calls"), t("build.ir.calls.value", { count: s.calls })),
+    row(t("build.ir.made"), new Date(ir.built_at * 1000).toLocaleString()),
     irCredits(ir),
   ];
   for (const x of ir.steep) {
     const bridged = ir.structures.some((b) => b.from_m < x.to && b.to_m > x.from);
     const d = el("div", {
       className: "where error",
-      textContent: `Gates climb up to ${(x.max_grade * 100).toFixed(0)} % from ${km(x.from / 1000)} to ${km(x.to / 1000)} (from the line start)${bridged ? ": a bridged span" : ""}`,
+      textContent: t(bridged ? "build.ir.steepBridged" : "build.ir.steep", { grade: (x.max_grade * 100).toFixed(0), from: km(x.from / 1000), to: km(x.to / 1000) }),
     });
     d.onclick = () => x.coords.length && map.fitBounds(L.latLngBounds(x.coords.map(ll)).pad(0.3));
     rows.push(d);
@@ -885,22 +888,22 @@ function renderIr(ir) {
       return li;
     })
   );
-  rows.push(el("details", {}, el("summary", { textContent: `Pacenote calls (${ir.calls.length})` }), list));
+  rows.push(el("details", {}, el("summary", { textContent: t("build.ir.callList", { count: ir.calls.length }) }), list));
   box.replaceChildren(...rows);
 }
 
 // the Stage IR's CREDITS.md (who made it, the tool, the design's licence, the open data): opened, or its folder shown
 function irCredits(ir) {
-  if (!ir.credits) return row("credits", "none yet: Update writes CREDITS.md");
+  if (!ir.credits) return row(t("build.ir.credits"), t("build.ir.credits.none"));
   const open = (folder) => async () => {
     const r = await api("open_ir_credits", ir.stage_id, ir.variant, folder);
     if (r && r.error) alert(r.error);
   };
-  const file = el("button", { textContent: "Open", title: "Open the stage's CREDITS.md: who made it, the tool, the design's licence and the open data. Install puts it beside the stage's files in the game" });
+  const file = el("button", { textContent: t("build.ir.credits.open"), title: t("build.ir.credits.open.title") });
   file.onclick = open(false);
-  const folder = el("button", { textContent: "📁", title: "Show CREDITS.md in the Stage IR's folder" });
+  const folder = el("button", { textContent: "📁", title: t("build.ir.credits.folder.title") });
   folder.onclick = open(true);
-  return el("div", { className: "meta-row wide ir-credits" }, el("span", { className: "k", textContent: "credits" }), el("span", {}, file, folder));
+  return el("div", { className: "meta-row wide ir-credits" }, el("span", { className: "k", textContent: t("build.ir.credits") }), el("span", {}, file, folder));
 }
 
 function drawIr(ir, g = build.layer) {
@@ -915,14 +918,14 @@ function drawIr(ir, g = build.layer) {
   for (const b of ir.structures) {
     if (b.coords.length > 1) {
       L.polyline(b.coords.map(ll), { color: "#8e44ad", weight: 18, opacity: 0.3 })
-        .bindTooltip(`bridged span: the terrain dips ${b.depth_m.toFixed(1)} m under the road`, { sticky: true })
+        .bindTooltip(t("build.ir.map.bridged", { depth: b.depth_m.toFixed(1) }), { sticky: true })
         .addTo(g);
     }
   }
   for (const x of ir.steep) {
     if (x.coords.length > 1) {
       L.polyline(x.coords.map(ll), { color: "#ff2fb4", weight: 6, dashArray: "6 6" })
-        .bindTooltip(`steep gate steps: up to ${(x.max_grade * 100).toFixed(0)} %`, { sticky: true })
+        .bindTooltip(t("build.ir.map.steep", { grade: (x.max_grade * 100).toFixed(0) }), { sticky: true })
         .addTo(g);
     }
   }
@@ -936,18 +939,18 @@ function drawIr(ir, g = build.layer) {
   L.polyline(ir.gates.map(([a, b]) => [ll(a), ll(b)]), { color: "#1d2228", weight: 1, opacity: 0.5, interactive: false }).addTo(road);
   build.irRoad = { layer: road, group: g };
   if (!isOn(() => edgeEdit.on) && view.roadEdges !== false) road.addTo(g);
-  for (const t of ir.timing) {
-    const color = (IR_TIMING[t.type] || [null, "#888"])[1];
-    const what = t.type === "time" ? `split ${t.split_id}` : t.type;
-    L.polyline(t.line.map(ll), { color, weight: 6, opacity: 1 }).bindTooltip(`${what} gate · ${km(t.km)}`).addTo(g);
-    const m = [(t.line[0][0] + t.line[1][0]) / 2, (t.line[0][1] + t.line[1][1]) / 2];
-    mapBadge({ timing: t.type === "time" ? "split" : t.type, lon: m[0], lat: m[1] }, t.type === "time" ? t.split_id : null, {
-      title: `${what} · ${km(t.km)}`,
+  for (const tg of ir.timing) {
+    const color = (IR_TIMING[tg.type] || [null, "#888"])[1];
+    const what = tg.type === "time" ? timingName("split", tg.split_id) : timingName(tg.type);
+    L.polyline(tg.line.map(ll), { color, weight: 6, opacity: 1 }).bindTooltip(t("build.ir.map.gate", { what, at: km(tg.km) })).addTo(g);
+    const m = [(tg.line[0][0] + tg.line[1][0]) / 2, (tg.line[0][1] + tg.line[1][1]) / 2];
+    mapBadge({ timing: tg.type === "time" ? "split" : tg.type, lon: m[0], lat: m[1] }, tg.type === "time" ? tg.split_id : null, {
+      title: `${what} · ${km(tg.km)}`,
     }).addTo(g);
   }
   for (const tr of ir.triggers) {
     L.polygon(tr.polygon.map(ll), { color: "#8e44ad", weight: 2, fillOpacity: 0.3 })
-      .bindTooltip(`${tr.name}: the stop zone${tr.distance_from_finish != null ? `, ${fmtM(tr.distance_from_finish)} after the finish` : ""}`)
+      .bindTooltip(tr.distance_from_finish != null ? t("build.ir.map.stopAfter", { name: tr.name, after: fmtM(tr.distance_from_finish) }) : t("build.ir.map.stop", { name: tr.name }))
       .addTo(g);
   }
   for (const c of ir.calls) {
@@ -955,16 +958,16 @@ function drawIr(ir, g = build.layer) {
       icon: L.divIcon({ className: "", html: `<div class="call-label">${c.text}</div>`, iconSize: null, iconAnchor: [0, 0] }),
       zIndexOffset: 500,
     })
-      .bindTooltip(`call ${c.call} · ${km(c.km)} after the start`, { direction: "top", className: "mark-label" })
+      .bindTooltip(t("build.ir.map.call", { call: c.call, at: km(c.km) }), { direction: "top", className: "mark-label" })
       .addTo(g);
   }
   const used = ir.surfaces.map((s) => s.surface).filter((s, i, a) => a.indexOf(s) === i);
   showLegend(
     el("div", { className: "legend-head", textContent: "Stage IR" }),
     ...used.map((s) => legendRow(surfaceColor(s), s)),
-    edgesToggle("road edges (gates: thin dark lines across)"),
-    legendRow("#8e44ad", "bridged span, stop zone"),
-    ...(ir.steep.length ? [legendRow("#ff2fb4", "steep gate steps (> 20 %)")] : [])
+    edgesToggle(t("build.ir.legend.edges")),
+    legendRow("#8e44ad", t("build.ir.legend.bridged")),
+    ...(ir.steep.length ? [legendRow("#ff2fb4", t("build.ir.legend.steep"))] : [])
   );
 }
 
@@ -977,7 +980,7 @@ function edgesToggle(text, colour = "#fff") {
     edgeEdit.applyShown();
     if (typeof applyEdges === "function") applyEdges(); // the 3D view's
   };
-  return el("label", { className: "legend-toggle", title: "Show or hide the road's edges: the last build's, and those drawn by hand (W)" }, box, el("span", { className: "swatch", style: `background:${colour}` }), el("span", { textContent: text }));
+  return el("label", { className: "legend-toggle", title: t("build.legend.edges.title") }, box, el("span", { className: "swatch", style: `background:${colour}` }), el("span", { textContent: text }));
 }
 
 // --- the point cloud: ground intensity along the route, with the centre line over it ---
@@ -995,26 +998,23 @@ async function drawPointcloud(v) {
   const g = build.layer;
   g.clearLayers();
   if (!pc.exists) {
-    showLegend(
-      el("div", { className: "legend-head", textContent: "Point cloud" }),
-      el("div", { textContent: "Not read yet: Build reads it along the route (the pointcloud step)." })
-    );
+    showLegend(el("div", { className: "legend-head", textContent: t("build.pc.head") }), el("div", { textContent: t("build.pc.none") }));
     return;
   }
-  for (const t of pc.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 0.9, interactive: false }).addTo(g);
+  for (const tile of pc.tiles) L.imageOverlay(tile.url, [tile.south_west, tile.north_east], { opacity: 0.9, interactive: false }).addTo(g);
   const ln = linesOver(g);
   drawJunctions(v, ln);
   drawRoad(v, ln);
   const s = pc.stats || {};
+  const road = s.route_km != null ? t("build.pc.routeOpen", { route: s.route_km, open: s.open_km }) : t("build.pc.open", { open: s.open_km });
   showLegend(
-    el("div", { className: "legend-head", textContent: "Ground intensity (LiDAR)" }),
-    legendRow("#222", "dark: asphalt"),
-    legendRow("#ddd", "light: grass, gravel, fields"),
-    el("div", { className: "muted", textContent: "faint: under trees, from few ground points (2 m blocks); none: no ground point" }),
+    el("div", { className: "legend-head", textContent: t("build.pc.intensity") }),
+    legendRow("#222", t("build.pc.dark")),
+    legendRow("#ddd", t("build.pc.light")),
+    el("div", { className: "muted", textContent: t("build.pc.faint") }),
     el("div", { className: "legend-sep" }),
     ...roadRows(v),
-    junctionRow(v),
-    el("div", { className: "muted", textContent: `${s.route_km != null ? `${s.route_km} km of road, ${s.open_km} km open` : `${s.open_km} km of open road`} · ${(s.ground_points / 1e6).toFixed(1)} M ground points · ${((s.bytes || 0) / 1e6).toFixed(0)} MB read` })
+    el("div", { className: "muted", textContent: t("build.pc.stats", { road, points: (s.ground_points / 1e6).toFixed(1), mb: ((s.bytes || 0) / 1e6).toFixed(0) }) })
   );
 }
 
@@ -1030,16 +1030,9 @@ function viewNote(v) {
     box.hidden = true;
     return;
   }
-  const what = {
-    centreline: "The line (coloured by surface) is the road the build uses; the white lines are its edges.",
-    terrain: "The line (coloured by surface) is the road the build uses, over the shaded LiDAR terrain.",
-    pointcloud: "The line (coloured by surface) is the road the build uses; hold Space to hide it.",
-    ir: "This is the Stage IR the last build made: what the builder makes the game mod from.",
-  }[build.show];
+  const what = ["centreline", "terrain", "pointcloud", "ir"].includes(build.show) ? t(`build.note.${build.show}`) : "";
   const parts = [what];
-  if (!v.ir_current) {
-    parts.push(build.show === "ir" ? "It was made from an older line (the line now is drawn over it): Update to remake it." : "The Stage IR was made from an older line: Update to remake it.");
-  }
+  if (!v.ir_current) parts.push(t(build.show === "ir" ? "build.note.irOlder" : "build.note.older"));
   box.textContent = parts.join(" ");
   box.classList.toggle("warn", !v.ir_current);
   box.hidden = false;
@@ -1054,11 +1047,11 @@ function renderChecks(v) {
   const head = el(
     "div",
     { className: "actions tight" },
-    el("button", { id: "pin-edit", className: build.pinEdit ? "on" : "", textContent: build.pinEdit ? "Done" : "Draw the line (L)", title: "Refine the stage's line (the road): drag a vertex, drag a faint middle point to add one, right-click to delete. Works in every map view." }),
-    ...(state.stage && state.stage.edited ? [el("span", { className: "muted", textContent: "edited: Save keeps it, Update builds from it" })] : [])
+    el("button", { id: "pin-edit", className: build.pinEdit ? "on" : "", textContent: t(build.pinEdit ? "build.line.done" : "build.line.draw"), title: t("build.line.draw.title") }),
+    ...(state.stage && state.stage.edited ? [el("span", { className: "muted", textContent: t("build.line.edited") })] : [])
   );
   const kids = [head];
-  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: "Drag a vertex onto the road (the two ends too: the line then starts or ends there), double-click one to round the line through it, drag a faint middle point to add one, right-click to delete (Ctrl+Z undoes). Pink vertices are the ones moved. The line is the road: Save keeps it, Update builds the stage from it." }));
+  if (build.pinEdit) kids.push(el("div", { className: "notice", textContent: t("build.line.help") }));
   kids.push(...checkItems(v, true));
   box.replaceChildren(...kids);
   $("pin-edit").onclick = () => togglePins();
@@ -1069,7 +1062,7 @@ function renderChecks(v) {
 function checkItems(v, use) {
   const kids = [];
   if (v.suggested && v.suggested.length) {
-    kids.push(el("div", { className: "muted", textContent: "Where the LiDAR suggestion (blue dashed) differs from the line: check it against the aerial or the terrain view, and use it if it is right." }));
+    kids.push(el("div", { className: "muted", textContent: t("build.checks.suggested") }));
     kids.push(
       el(
         "ol",
@@ -1077,13 +1070,13 @@ function checkItems(v, use) {
         ...v.suggested.map((g) => {
           const li = el(
             "li",
-            { className: "where check-suggest", title: "Show on the map" },
+            { className: "where check-suggest", title: t("build.checks.show") },
             el("span", { className: "km", textContent: `${(g.from_m / 1000).toFixed(2)}` }),
             el("span", { className: "tag", textContent: "LiDAR" }),
-            el("span", { textContent: `up to ${g.max_m} m beside the line, ${Math.round(g.to_m - g.from_m)} m long` })
+            el("span", { textContent: t("build.checks.beside", { max: g.max_m, len: Math.round(g.to_m - g.from_m) }) })
           );
           if (use) {
-            const b = el("button", { className: "use", textContent: "Use", title: "Make this stretch of the line follow the LiDAR suggestion (L edits it further; Save keeps it)" });
+            const b = el("button", { className: "use", textContent: t("build.checks.use"), title: t("build.checks.use.title") });
             b.onclick = (e) => {
               e.stopPropagation();
               useSuggestion(g.points);
@@ -1096,7 +1089,7 @@ function checkItems(v, use) {
       )
     );
   }
-  const label = { off: "LiDAR", low: "no road bed", trees: "under trees" };
+  const label = { off: "LiDAR", low: t("build.checks.low"), trees: t("build.checks.trees") };
   if (v.checks.length) {
     kids.push(
       el(
@@ -1105,7 +1098,7 @@ function checkItems(v, use) {
         ...v.checks.map((c) => {
           const li = el(
             "li",
-            { className: `where check-${c.kind}`, title: "Show on the map" },
+            { className: `where check-${c.kind}`, title: t("build.checks.show") },
             el("span", { className: "km", textContent: `${(c.from_m / 1000).toFixed(2)}` }),
             el("span", { className: "tag", textContent: label[c.kind] }),
             el("span", { textContent: c.text })
@@ -1115,7 +1108,7 @@ function checkItems(v, use) {
         })
       )
     );
-  } else kids.push(el("div", { className: "muted", textContent: "Nothing to check: the line stays with the road everywhere." }));
+  } else kids.push(el("div", { className: "muted", textContent: t("build.checks.nothing") }));
   return kids;
 }
 
@@ -1267,7 +1260,7 @@ async function commitRefined(coords) {
       loadSidePreview(o); // its surface colours
     }
     refreshStates(); // Update for this stage, at once
-    setStatus(`${shown(o)}: line refined (${coords.length} points) · Save keeps it; Update builds the stage from it`);
+    setStatus(t("build.line.refined", { stage: shown(o), count: coords.length }));
   } catch (e) {
     reportError(e.message);
   } finally {
@@ -1391,7 +1384,7 @@ async function undoManual() {
 
 async function redoManual() {
   const next = build.redo.pop();
-  if (!next) return setStatus("Nothing to redo");
+  if (!next) return setStatus(t("build.line.noRedo"));
   build.undo.push(build.verts.map((p) => ({ ...p })));
   build.verts = next;
   drawPins(build.view);
@@ -1438,7 +1431,7 @@ async function drawSurface(v) {
   if (!o) return;
   let sf, pc;
   try {
-    sf = await viewCache.get("surface_view", o, "drawing the road surface");
+    sf = await viewCache.get("surface_view", o, t("build.surface.drawing"));
     pc = await viewCache.get("pointcloud_view", o);
   } catch (e) {
     reportError(e.message);
@@ -1448,23 +1441,22 @@ async function drawSurface(v) {
   const g = build.layer;
   g.clearLayers();
   if (!sf.exists) {
-    showLegend(el("div", { className: "legend-head", textContent: "Road surface" }), el("div", { textContent: "Not made yet: Update makes it (the surface step, from the point cloud)." }));
+    showLegend(el("div", { className: "legend-head", textContent: t("build.surface.head") }), el("div", { textContent: t("build.surface.none") }));
     return;
   }
-  if (pc.exists) for (const t of pc.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 0.9, interactive: false }).addTo(g);
-  for (const t of sf.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
+  if (pc.exists) for (const tile of pc.tiles) L.imageOverlay(tile.url, [tile.south_west, tile.north_east], { opacity: 0.9, interactive: false }).addTo(g);
+  for (const tile of sf.tiles) L.imageOverlay(tile.url, [tile.south_west, tile.north_east], { opacity: 1, interactive: false }).addTo(g);
   // the lines over it (holding Space hides them, the surface stays): OSM, side roads, the centre line the build uses
   const ln = linesOver(g);
   drawJunctions(v, ln);
   drawRoad(v, ln);
   showLegend(
-    el("div", { className: "legend-head", textContent: "Road surface (first cut)" }),
-    el("div", { className: "muted", textContent: `grown from the OSM lines over the point cloud · ${((sf.road_m2 || 0) / 10000).toFixed(2)} ha` }),
-    ...(sf.surfaces || [{ surface: "road surface", color: "rgba(255,138,61,0.6)" }]).map((s) => legendRow(s.color, s.surface)),
-    el("div", { className: "muted", textContent: "under trees (few ground points): a band along the line · yellow: the centre line (hold Space to hide the lines)" }),
+    el("div", { className: "legend-head", textContent: t("build.surface.firstCut") }),
+    el("div", { className: "muted", textContent: t("build.surface.grown", { ha: ((sf.road_m2 || 0) / 10000).toFixed(2) }) }),
+    ...(sf.surfaces || [{ surface: t("build.surface.road"), color: "rgba(255,138,61,0.6)" }]).map((s) => legendRow(s.color, s.surface)),
+    el("div", { className: "muted", textContent: t("build.surface.trees") }),
     el("div", { className: "legend-sep" }),
-    ...roadRows(v),
-    junctionRow(v)
+    ...roadRows(v)
   );
 }
 
@@ -1474,7 +1466,7 @@ async function drawCanopy(v) {
   if (!o) return;
   let cv;
   try {
-    cv = await viewCache.get("canopy_view", o, "drawing the vegetation");
+    cv = await viewCache.get("canopy_view", o, t("build.canopy.drawing"));
   } catch (e) {
     reportError(e.message);
     return;
@@ -1483,10 +1475,10 @@ async function drawCanopy(v) {
   const g = build.layer;
   g.clearLayers();
   if (!cv.exists) {
-    showLegend(el("div", { className: "legend-head", textContent: "Canopy" }), el("div", { textContent: "Not fetched yet: Fetch gets it (the canopy step), where the country has its own LiDAR (France, Wales, Estonia)." }));
+    showLegend(el("div", { className: "legend-head", textContent: t("build.canopy.head") }), el("div", { textContent: t("build.canopy.none") }));
     return;
   }
-  for (const t of cv.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
+  for (const tile of cv.tiles) L.imageOverlay(tile.url, [tile.south_west, tile.north_east], { opacity: 1, interactive: false }).addTo(g);
   const ln = linesOver(g);
   drawJunctions(v, ln);
   drawRoad(v, ln);
@@ -1502,7 +1494,7 @@ async function drawCanopy(v) {
         if (i - a > 1) {
           L.polyline(pts.slice(a, i), { color: "#0b3d17", weight: 9, opacity: 0.85, interactive: false }).addTo(ln);
           L.polyline(pts.slice(a, i), { color: "#9be15d", weight: 3, dashArray: "2 6", opacity: 1 })
-            .bindTooltip(`under trees: ${km(v.line.m[a] / 1000)} to ${km(v.line.m[i - 1] / 1000)}`, { sticky: true })
+            .bindTooltip(t("build.canopy.under", { from: km(v.line.m[a] / 1000), to: km(v.line.m[i - 1] / 1000) }), { sticky: true })
             .addTo(ln);
           underKm += (v.line.m[i - 1] - v.line.m[a]) / 1000;
         }
@@ -1511,16 +1503,15 @@ async function drawCanopy(v) {
     }
   }
   showLegend(
-    el("div", { className: "legend-head", textContent: "Canopy (LiDAR vegetation height)" }),
-    el("div", { className: "muted", textContent: `${cv.res} m · ${cv.buffer_m} m either side · nothing drawn under ${cv.show_m} m (grass, crops)` }),
-    legendRow("rgba(186,228,150,0.6)", `shrubs (under ${cv.tree_m} m)`),
-    legendRow("rgb(95,160,80)", `trees (${cv.tree_m} m and taller)`),
-    legendRow("rgb(18,92,34)", `tall trees (${cv.full_m} m and taller)`),
+    el("div", { className: "legend-head", textContent: t("build.canopy.legend") }),
+    el("div", { className: "muted", textContent: t("build.canopy.res", { res: cv.res, buffer: cv.buffer_m, show: cv.show_m }) }),
+    legendRow("rgba(186,228,150,0.6)", t("build.canopy.shrubs", { tree: cv.tree_m })),
+    legendRow("rgb(95,160,80)", t("build.canopy.trees", { tree: cv.tree_m })),
+    legendRow("rgb(18,92,34)", t("build.canopy.tall", { full: cv.full_m })),
     el("div", { className: "legend-sep" }),
     ...roadRows(v),
-    legendRow("#9be15d", `road under trees${underKm ? `: ${underKm.toFixed(2)} km` : ""}`, true),
-    ...roadRows(v),
-    junctionRow(v)
+    legendRow("#9be15d", underKm ? t("build.canopy.roadUnderKm", { km: underKm.toFixed(2) }) : t("build.canopy.roadUnder"), true),
+    ...roadRows(v)
   );
 }
 
@@ -1530,7 +1521,7 @@ async function drawTerrain(v) {
   if (!o) return;
   let hs;
   try {
-    hs = await viewCache.get("terrain_view", o, "shading the terrain");
+    hs = await viewCache.get("terrain_view", o, t("build.terrain.drawing"));
   } catch (e) {
     reportError(e.message);
     return;
@@ -1539,21 +1530,20 @@ async function drawTerrain(v) {
   const g = build.layer;
   g.clearLayers();
   if (!hs.exists) {
-    showLegend(el("div", { className: "legend-head", textContent: "Terrain" }), el("div", { textContent: "Not fetched yet: Build fetches it (the corridor step)." }));
+    showLegend(el("div", { className: "legend-head", textContent: t("build.terrain.head") }), el("div", { textContent: t("build.terrain.none") }));
     return;
   }
-  for (const t of hs.tiles) L.imageOverlay(t.url, [t.south_west, t.north_east], { opacity: 1, interactive: false }).addTo(g);
+  for (const tile of hs.tiles) L.imageOverlay(tile.url, [tile.south_west, tile.north_east], { opacity: 1, interactive: false }).addTo(g);
   const ln = linesOver(g);
   drawSuggestion(v, ln);
   drawJunctions(v, ln);
   drawRoad(v, ln);
   showLegend(
-    el("div", { className: "legend-head", textContent: "Terrain (LiDAR, shaded)" }),
-    el("div", { className: "muted", textContent: `ground only: trees and buildings removed · ${hs.res} m · ${hs.buffer_m} m either side` }),
+    el("div", { className: "legend-head", textContent: t("build.terrain.legend") }),
+    el("div", { className: "muted", textContent: t("build.terrain.res", { res: hs.res, buffer: hs.buffer_m }) }),
     el("div", { className: "legend-sep" }),
     ...roadRows(v),
-    suggestionRow("LiDAR suggestion (where the terrain finds the road bed)"),
-    junctionRow(v)
+    suggestionRow(t("build.terrain.suggestion"))
   );
 }
 
@@ -1564,9 +1554,9 @@ function drawSuggestion(v, g) {
   if (!v || !v.suggestion) return;
   const pts = v.suggestion.lat.map((la, i) => [la, v.suggestion.lon[i]]);
   L.polyline(pts, { color: "#1d2228", weight: 5, opacity: 0.5, interactive: false }).addTo(sg);
-  L.polyline(pts, { color: SUGGEST_COLOR, weight: 2.5, dashArray: "6 5", opacity: 1 }).bindTooltip("LiDAR suggestion: where the terrain finds the road bed", { sticky: true }).addTo(sg);
+  L.polyline(pts, { color: SUGGEST_COLOR, weight: 2.5, dashArray: "6 5", opacity: 1 }).bindTooltip(t("build.suggestion.tip"), { sticky: true }).addTo(sg);
 }
-const suggestionRow = (text) => toggleRow("suggest", SUGGEST_COLOR, text, "Show or hide the LiDAR suggestion on the map");
+const suggestionRow = (text) => toggleRow("suggest", SUGGEST_COLOR, text, t("build.suggestion.title"));
 
 // junctions: each side road that leaves the route, its first metres from OSM (the junctions step); kept ones solid,
 // paths and the like (off by default) dashed; a dot where the side road stops (the tape)
@@ -1575,6 +1565,7 @@ const JUNCTION_COLOR = "#ff8a3d";
 // in Route (a click: their settings); without them yet, those of the last build
 function drawJunctions(v, g) {
   const jg = toggleGroup("junctions", g);
+  build.sideDrawn = true;
   const sr = state.preview && state.stage && state.preview.label === state.stage.label && state.preview.side_roads;
   if (sr) {
     sr.roads.forEach((r, i) => {
@@ -1584,7 +1575,7 @@ function drawJunctions(v, g) {
       if (sel) L.polyline(pts, { color: "#ffffff", weight: 16, opacity: 0.85, interactive: false }).addTo(jg);
       L.polyline(pts, { color: SIDE_COLOR, weight: sel ? 9 : 7, opacity: 0.9, interactive: false }).addTo(jg);
       const line = L.polyline(pts, { color: r.surface ? surfaceColor(r.surface) : SIDE_COLOR, weight: sel ? 5 : 3.5, opacity: 1 })
-        .bindTooltip(`Side road: ${r.name || "(no name)"} · ${r.surface || "no surface given"} · ${len.toFixed(0)} m · click for its settings (Update uses them)`, { sticky: true })
+        .bindTooltip(t("build.side.tip", { name: r.name || t("build.side.noName"), surface: r.surface || t("build.side.noSurface"), len: len.toFixed(0) }), { sticky: true })
         .addTo(jg);
       line.on("click", (e) => {
         if (sideDraw.on) return; // drawing: the click is a point (the map takes it)
@@ -1599,8 +1590,10 @@ function drawJunctions(v, g) {
   for (const r of v.junctions) {
     const pts = r.lat.map((la, i) => [la, r.lon[i]]);
     const name = r.name ? ` "${r.name}"` : "";
-    const stop = { length: `taped ${r.length_m} m in`, junction: `${r.length_m} m, to the next junction`, end: `${r.length_m} m, where the road ends`, route: `${r.length_m} m, back to the route`, fork: `${r.length_m} m, to a fork`, joins: `${r.length_m} m, joins another side road`, branches: `${r.length_m} m, too many branches` }[r.stop];
-    const tip = `Junction at ${km(r.m / 1000)}, ${r.side}: ${r.highway}${name}${r.acr_surface ? ` · ${r.acr_surface}` : ""} · ${stop}${r.enabled ? "" : " · off (not a road for cars)"}`;
+    const stop = t(`build.junction.stop.${r.stop}`, { len: r.length_m, defaultValue: `${r.length_m} m` });
+    const tip =
+      t("build.junction.tip", { at: km(r.m / 1000), side: t(`build.junction.side.${r.side}`, { defaultValue: r.side }), what: `${r.highway}${name}${r.acr_surface ? ` · ${r.acr_surface}` : ""}`, stop }) +
+      (r.enabled ? "" : ` · ${t("build.junction.off")}`);
     L.polyline(pts, { color: "#1d2228", weight: r.enabled ? 6 : 4, opacity: 0.6, interactive: false }).addTo(jg);
     L.polyline(pts, { color: r.enabled ? JUNCTION_COLOR : "#c8c8c8", weight: r.enabled ? 3.5 : 2, dashArray: r.enabled ? null : "3 4", opacity: 1 })
       .bindTooltip(tip, { sticky: true })
@@ -1625,30 +1618,33 @@ async function loadSidePreview(o) {
     state.preview = p;
     redrawJunctions();
     fillRoad();
+    boxes.legend(); // the side roads' and surfaces' boxes
   } catch (_) {} // the stage's roads not matched (no file yet): the last build's side roads stay
 }
 const junctionRow = (v) => {
   const sr = state.preview && state.stage && state.preview.label === state.stage.label && state.preview.side_roads;
-  if (sr) return toggleRow("junctions", JUNCTION_COLOR, `side roads: ${sr.roads.length} (click one for its settings; Update uses them)`, "Show or hide the side roads on the map");
+  if (sr) return toggleRow("junctions", JUNCTION_COLOR, t("build.side.row", { count: sr.roads.length }), t("build.side.row.title"));
   const js = (v && v.junctions) || [];
   const n = new Set(js.map((r) => r.junction)).size;
-  return toggleRow("junctions", JUNCTION_COLOR, `side roads at junctions (OSM, first 40 m): ${n} junctions, ${js.filter((r) => r.enabled).length} kept`, "Show or hide the side roads at the junctions on the map. Dashed: paths, found but off.");
+  return toggleRow("junctions", JUNCTION_COLOR, t("build.junction.row", { junctions: n, kept: js.filter((r) => r.enabled).length }), t("build.junction.row.title"));
 };
 
 // lines the legend shows or hides with a checkbox, without a redraw: each in its own group; view[key] is kept
-// between runs (suggest: the LiDAR suggestion, osm: the OpenStreetMap road)
+// between runs (suggest: the LiDAR suggestion, osm: the OpenStreetMap road; junctions: the side roads, the map's box
+// the other steps share, boxes.js)
 const toggles = { suggest: { group: null, host: null }, osm: { group: null, host: null }, junctions: { group: null, host: null } };
+const toggleKey = (key) => (key === "junctions" ? BOX_KEYS.side : key);
 function toggleGroup(key, host) {
   const t = toggles[key];
   t.group = L.layerGroup();
   t.host = host;
-  if (view[key] !== false) t.group.addTo(host);
+  if (view[toggleKey(key)] !== false) t.group.addTo(host);
   return t.group;
 }
 function toggleRow(key, color, text, title) {
-  const box = el("input", { type: "checkbox", id: `legend-${key}`, checked: view[key] !== false });
+  const box = el("input", { type: "checkbox", id: `legend-${key}`, checked: view[toggleKey(key)] !== false });
   box.addEventListener("change", () => {
-    view[key] = box.checked;
+    view[toggleKey(key)] = box.checked;
     saveView();
     const { group, host } = toggles[key];
     if (group && host) box.checked ? group.addTo(host) : host.removeLayer(group);
@@ -1681,7 +1677,7 @@ function fillRoad() {
     // edges come back with Update)
     const built = v.line.lat.map((la, i) => [la, v.line.lon[i]]);
     L.polyline(built, { color: "#1d2228", weight: 6, opacity: 0.75, interactive: false }).addTo(g);
-    L.polyline(built, { color: "#ffffff", weight: 3, opacity: 1, dashArray: "8 6" }).bindTooltip("the last build's line", { sticky: true }).addTo(g);
+    L.polyline(built, { color: "#ffffff", weight: 3, opacity: 1, dashArray: "8 6" }).bindTooltip(t("build.road.lastLine"), { sticky: true }).addTo(g);
   } else {
     for (const side of edges ? roadEdges(v.line) : []) {
       L.polyline(side, { color: "#1d2228", weight: 3, opacity: 0.5, interactive: false }).addTo(g);
@@ -1689,7 +1685,7 @@ function fillRoad() {
     }
   }
   const p = state.preview;
-  const segs = p && p.label === o.label && p.segments;
+  const segs = p && p.label === o.label && boxOn("surfaces") && p.segments; // hidden: the legend's box
   if (!segs) {
     L.polyline(o.trace.map(ll), { color: "#1d2228", weight: 6, opacity: 0.6, interactive: false }).addTo(g);
     L.polyline(o.trace.map(ll), { color: "#ffd400", weight: 3, opacity: 1, interactive: false }).addTo(g);
@@ -1728,9 +1724,35 @@ function roadEdges(line) {
 const roadRows = (v) => {
   const row = (style, text) => el("div", {}, el("span", { className: "swatch", style }), el("span", { textContent: text }));
   return [
-    row("background:linear-gradient(90deg,#fbc02d 50%,#8d6e63 50%)", "the line: the road the build uses, coloured by surface"),
+    row("background:linear-gradient(90deg,#fbc02d 50%,#8d6e63 50%)", t("build.road.line")),
     lineNow(v)
-      ? row("background:repeating-linear-gradient(90deg,#fff 0 6px,#1d2228 6px 10px);height:3px", "white dashed: the last build's line; Update builds from the line now (and draws its edges)")
-      : row("background:#fff;height:2px", "road edges: the LiDAR width"),
+      ? row("background:repeating-linear-gradient(90deg,#fff 0 6px,#1d2228 6px 10px);height:3px", t("build.road.lastDashed"))
+      : row("background:#fff;height:2px", t("build.road.edges")),
   ];
 };
+
+// the language changed (Settings): what Build drew, drawn again in it from what it holds (the app is not asked again)
+// text only: no network, no 3D scene, and only what belongs to the selected stage (build.view / build.ir stay the
+// last stage loaded until the selected one's arrive)
+onLanguage(() => {
+  if (state.stepNo !== STEP.build) return;
+  updateBuildButtons();
+  drawStates();
+  if (!state.stage) {
+    $("build-title").textContent = t("build.title");
+    $("build-meta").replaceChildren(el("div", { className: "muted", textContent: t("build.none") }));
+    return;
+  }
+  const mine = build.view && build.view.stage_id === state.stage.stage_id;
+  if (!mine) return drawRoadside();
+  if (build.ir) renderIr(build.ir);
+  if (build.show === "3d") {
+    // the panels only: drawBuilt would show the 3D scene again
+    renderSteps(buildRows(build.view.status || []));
+    renderResult(build.view);
+    renderStart(build.view);
+    renderChecks(build.view);
+    viewNote(build.view);
+  } else renderBuilt(build.view, false);
+  drawRoadside();
+});

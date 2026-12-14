@@ -10,7 +10,7 @@ function drawStageMarks() {
     o.marks.forEach((m, i) => {
       const mk = mapBadge(m, nums[i], {
         draggable: true,
-        title: `${markTitle(m)}<br><span class="muted">click to change · drag to move · right-click to delete</span>`,
+        title: `${markTitle(m)}<br><span class="muted">${t("route.marks.editTip")}</span>`,
       });
       mk.on("dragend", () => {
         const at = snapToRoute(mk.getLatLng(), 25);
@@ -24,7 +24,7 @@ function drawStageMarks() {
         const current = m.timing && !m.surface ? m.timing : !m.timing && m.surface ? m.surface : null;
         // a surface change keeps its look while the new surface takes it
         const withLook = (word) => (m.look && !m.timing && looksOf(word).includes(m.look) ? `${word} ${m.look}` : word);
-        markMenu(mk.getLatLng(), `${m.name}: change to`, (word) => editMarks((ms) => (ms[i].name = markName(withLook(word)))), {
+        markMenu(mk.getLatLng(), t("route.marks.changeTo", { name: m.name }), (word) => editMarks((ms) => (ms[i].name = markName(withLook(word)))), {
           current,
           look: !m.timing && m.surface ? { surface: m.surface, value: m.look, pick: (name) => editMarks((ms) => (ms[i].name = markName(name))) } : null,
           onDelete: () => editMarks((ms) => ms.splice(i, 1)),
@@ -61,7 +61,7 @@ function drawOsmSuggestions(o) {
     const m = { surface: c.surface, lat: c.lat, lon: c.lon };
     const mk = mapBadge(m, null, {
       osm: true,
-      title: `OSM suggests ${c.surface} here (${km(c.km)})<br>${c.note}<br><b>click to add it as a placemark</b>`,
+      title: `${t("route.marks.osmSuggests", { surface: c.surface, at: km(c.km) })}<br>${c.note}<br><b>${t("route.marks.osmAdd")}</b>`,
     });
     mk.on("click", () => editMarks((ms) => ms.push({ name: markName(c.surface), lat: c.lat, lon: c.lon })));
     mk.addTo(layers.marks);
@@ -84,7 +84,7 @@ function snapToRoute(latlng, px) {
 function toggleEdit(on) {
   const want = on === undefined ? !state.edit : on;
   if (want && !state.stage) {
-    setStatus("Select a stage first, then edit its placemarks");
+    setStatus(t("route.marks.selectFirst"));
     return;
   }
   if (want && state.lineEdit) toggleLine(false);
@@ -93,16 +93,21 @@ function toggleEdit(on) {
   state.edit = want;
   if (want && measure.on) measure.finish();
   map.getContainer().classList.toggle("editing", want);
-  $("edit").textContent = want ? "Done editing" : "Edit placemarks";
+  editLabel();
   $("edit").classList.toggle("primary", want);
   updateTools();
   drawStageMarks();
   setStatus(
     want
-      ? `Editing ${state.stage.label}: click a placemark to change it, drag to move, right-click to delete, click the map to add · Ctrl+Z undo · E done`
+      ? t("route.marks.editing", { stage: state.stage.label })
       : ""
   );
 }
+// the placemark button's label: while editing, the way out
+function editLabel() {
+  $("edit").textContent = state.edit ? t("route.edit.done") : t("route.edit");
+}
+onLanguage(editLabel);
 
 function markName(word) {
   const o = state.stage;
@@ -131,9 +136,8 @@ async function editMarks(change) {
   // a placemark put or moved far from the stage's line is likely meant for another stage: asked first
   const moved = ms.filter((m) => !before.some((b) => b.lat === m.lat && b.lon === m.lon));
   const far = moved.filter((m) => metresFromLine(o, m) > FAR_MARK_M);
-  if (far.length && !confirm(`${far.map((m) => m.name).join(", ")}: ${Math.round(metresFromLine(o, far[0]))} m from ${shown(o)}'s line.
-
-Placemarks belong to the stage selected (${shown(o)}). Put it there anyway?`)) return;
+  if (far.length && !confirm(t("route.marks.far", { names: far.map((m) => m.name).join(", "), metres: Math.round(metresFromLine(o, far[0])), stage: shown(o) })))
+    return;
   pushUndo(o, { marks: before });
   await commitMarks(o, ms);
 }
@@ -169,7 +173,7 @@ async function undoEdit() {
 async function redoEdit() {
   const o = state.stage;
   const stack = o && state.redo[o.label];
-  if (!stack || !stack.length) return setStatus("Nothing to redo");
+  if (!stack || !stack.length) return setStatus(t("route.redo.none"));
   const next = stack.pop();
   const now = nowLike(o, next);
   if (now) (state.undo[o.label] = state.undo[o.label] || []).push(now);
@@ -210,26 +214,20 @@ async function refreshOutline(o) {
   }
   updateSave();
   $("revert").hidden = !o.edited;
-  $("revert").textContent = o.new ? "Remove stage" : "Revert";
+  $("revert").textContent = o.new ? t("route.revert.remove") : t("route.revert");
 }
 
 // Delete stage (right-click in the tree): a new one at once; one in the project is struck through until Save, which
 // puts its folder into the recycle bin
 async function deleteStage(o) {
-  const what = o.new
-    ? `Remove the new stage ${shown(o)}? It is not saved yet.`
-    : `Delete ${shown(o)}?
-
-On Save its folder goes into the recycle bin, whole: its route, stage file, pacenotes, the data fetched and its Stage IRs (restored from there, it is back when the project opens again). Until then it is struck through, and right-click, Keep stage, takes it back.
-
-A folder larger than the recycle bin may be deleted outright by the system. A stage installed in the game stays there: remove it there.`;
+  const what = o.new ? t("route.stage.removeNew", { stage: shown(o) }) : t("route.stage.delete", { stage: shown(o) });
   if (!confirm(what)) return;
   try {
     const r = await api("delete_stage", o.label);
     state.file = r.file;
     if (o.new) return await reloadStages(null);
     await refreshOutline(o);
-    setStatus(`${shown(o)} deleted: Save removes it (right-click it: Keep stage)`);
+    setStatus(t("route.stage.deleted", { stage: shown(o) }));
   } catch (e) {
     reportError(e.message);
   }
@@ -248,7 +246,7 @@ async function keepStage(o) {
 async function revertStage() {
   const o = state.stage;
   if (o && o.new) {
-    if (!confirm(`Remove the new stage ${shown(o)}?`)) return;
+    if (!confirm(t("route.stage.removeNewShort", { stage: shown(o) }))) return;
     try {
       const r = await api("remove_stage", o.label);
       state.file = r.file;
@@ -258,7 +256,7 @@ async function revertStage() {
     }
     return;
   }
-  if (!o || !confirm(`Forget the edits of ${shown(o)} and use the file's placemarks again?`)) return;
+  if (!o || !confirm(t("route.stage.revert", { stage: shown(o) }))) return;
   await api("revert", o.label);
   state.undo[o.label] = [];
   state.redo[o.label] = [];
@@ -284,8 +282,8 @@ async function afterSave(r, what) {
     drawPins(build.view);
   }
   map.setView(view.center, view.zoom, { animate: false });
-  const notesSaved = (r.pacenotes || []).length ? ` · pacenotes of ${r.pacenotes.join(", ")} saved (Build puts them in the Stage IR)` : "";
-  setStatus(`${what} ${r.path || state.file.project || ""}` + (r.from ? " (the file opened stays as it was; the app now works on the project)" : "") + notesSaved);
+  const notesSaved = (r.pacenotes || []).length ? ` · ${t("route.save.pacenotes", { stages: r.pacenotes.join(", ") })}` : "";
+  setStatus(`${what} ${r.path || state.file.project || ""}` + (r.from ? ` ${t("route.save.fromFile")}` : "") + notesSaved);
 }
 
 async function saveFile() {
@@ -298,25 +296,17 @@ async function saveFile() {
       // the location or a stage was renamed: its folder or files, stage ids, data and Stage IR ids move
       const m = r.confirm_move;
       const ids = m.stages.map(([a, b]) => `  ${a} → ${b}`).join("\n");
-      const where = m.from !== m.to ? `The location's name changed, so it moves: ${m.from} → ${m.to}` : "A stage's name changed, so its files move.";
-      if (!confirm(`${where}${ids ? `
-
-Stage ids (and their data, Stage IR ids):
-${ids}` : ""}
-
-A stage already installed in the game stays there under its old name and is no longer updated: remove it there, then build and install it again.
-
-Move and save?`)) return;
+      const where = m.from !== m.to ? t("route.save.moveLocation", { from: m.from, to: m.to }) : t("route.save.moveStage");
+      const idsText = ids ? `\n\n${t("route.save.moveIds")}\n${ids}` : "";
+      if (!confirm(`${where}${idsText}\n\n${t("route.save.moveConfirm")}`)) return;
       r = await api("save", false, true);
       if (r.error) return reportError(r.error);
     }
     if (r.confirm_overwrite) {
-      if (!confirm(`${r.confirm_overwrite} is there from an earlier save.
-
-Replace it with these edits? (Cancel: keep it; Save as… writes elsewhere)`)) return;
+      if (!confirm(t("route.save.overwrite", { path: r.confirm_overwrite }))) return;
       r = await api("save", true, true);
     }
-    await afterSave(r, "Saved");
+    await afterSave(r, t("route.save.saved"));
   } catch (e) {
     reportError(e.message);
   }
@@ -334,5 +324,5 @@ async function osmToMarks() {
   ];
   await editMarks((ms) => ms.push(...add));
   if (!state.edit) toggleEdit(true);
-  setStatus(`${add.length} surface placemarks from OSM: drag, click or right-click them to adjust (B for the aerial imagery) · Ctrl+Z undo`);
+  setStatus(t("route.marks.fromOsm", { count: add.length }));
 }

@@ -107,6 +107,23 @@ def _open_path(path: Path, folder: bool = False) -> dict:
     return {"path": str(path)}
 
 
+LOCALES = Path(__file__).parent / "web" / "locales"  # the app's text, a folder per language (gui/web/i18n.js)
+LANGUAGE_SETTING = "language"  # settings.json: the code of the app's language (English when not set)
+
+
+def languages() -> list[str]:
+    """The codes of the languages the app's text is in: a folder each in gui/web/locales, with its app.json."""
+    return sorted(p.parent.name for p in LOCALES.glob("*/app.json"))
+
+
+def _language() -> str:
+    """The app's language as chosen in Settings; English when none is chosen or the app no longer has it."""
+    from ..core import paths
+
+    code = paths.load_settings().get(LANGUAGE_SETTING)
+    return code if code in languages() else "en"
+
+
 class Api:
     def __init__(self, initial_file: str | None = None):
         self._window = None  # set by app.py; underscore: not exposed to the page
@@ -135,6 +152,7 @@ class Api:
             "gravels": [n for n in SURFACES if n.startswith("Gravel")],
             "initial_file": self._initial,
             "app": _app_info(),
+            "language": _language(),  # the app's text in it (gui/web/i18n.js)
             "debug": os.environ.get("ACRMG_GUI_DEBUG") == "1",
         }
 
@@ -252,12 +270,27 @@ class Api:
         update.set_enabled(bool(on))
         return self.settings()
 
+    @_safe
+    def set_language(self, code: str) -> dict:
+        """Settings: the language of the app's text (one the app has a folder for, gui/web/locales/<code>/), kept
+        for the next start; the page changes to it at once itself (i18n.js setLanguage)."""
+        from ..core import paths
+
+        code = str(code)
+        if code not in languages():
+            raise ValueError(f"no such language: {code!r} (the app has {', '.join(languages())})")
+        s = paths.load_settings()
+        s[LANGUAGE_SETTING] = code
+        paths.save_settings(s)
+        return self.settings()
+
     def settings(self) -> dict:
         from ..core import paths, update
         from ..core import stage as stage_mod
 
         return {
             "check_updates": update.enabled(),
+            "language": _language(),
             "work_dir": str(stage_mod.PROJECTS_DIR.parent),
             "default_work_dir": str(paths.default_work_dir()),
             "projects_dir": str(stage_mod.PROJECTS_DIR),

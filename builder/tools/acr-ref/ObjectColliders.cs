@@ -215,7 +215,8 @@ internal static class ObjectColliders
     // ---- build ----
 
     public static Result Build(JsonNode objects, StageBuild.Placement pl, Toml cfg, RoadCorridor road,
-                               Func<V3, bool> inPhysicsBounds, SurfaceGrid surfaces, IReadOnlyList<V3> centreUe, bool underLine = false)   // fork extension: underLine
+                               Func<V3, bool> inPhysicsBounds, SurfaceGrid surfaces, IReadOnlyList<V3> centreUe, bool underLine = false,   // fork extension: underLine
+                               IReadOnlyCollection<string>? declared = null)   // fork extension: declared
     {
         var res = new Result();
         // which DR2 surfaces the road is made of, measured across the centreline (evidence for [road] surfaces)
@@ -242,7 +243,7 @@ internal static class ObjectColliders
         var templates = j["templates"]!.AsObject();
         var skipClasses = cfg.Arr("skip", "shape_classes").Cast<string>().ToHashSet();
         var skipBreaks = cfg.Arr("skip", "breaks_on_impulse").Cast<string>().ToHashSet();
-        var probe = res.Probe = new RoadProbe(road, surfaces, cfg, res.RoadCodes = RoadSurfaces.For(cfg.Arr("road", "surfaces"), surfaces, centreUe, underLine: underLine));
+        var probe = res.Probe = new RoadProbe(road, surfaces, cfg, res.RoadCodes = RoadSurfaces.For(cfg.Arr("road", "surfaces"), surfaces, centreUe, underLine: underLine, declared: declared));
         double maxPen = probe.MaxPen;
         int coneSeg = (int)cfg.Num("shapes", "cone_segments");
         var wallOverride = cfg["template_wall"];
@@ -427,12 +428,15 @@ internal static class ObjectColliders
 /// fork extension, IRs from other producers (underLine: Ir.FromProducer): the samples 2 m either side of the line count
 /// towards the shares, but a code is kept only if it is also under the line itself: on a narrow road the side samples
 /// land on the verge (ACRMapGenerator's DB0+), which is not road. Without it (DR2 stages), every sample counts as before.
+/// fork extension, declared (Ir.RoadCodes): the codes such an IR says its road has are road whatever their share, so a
+/// short stretch of another surface (340 m of GravelHard on a 7 km tarmac stage, 3 %) is not drawn as the ground.
 internal static class RoadSurfaces
 {
     public static HashSet<string> For(IEnumerable<object> configured, SurfaceGrid surfaces, IReadOnlyList<V3> centreUe, double minShare = 0.05, string? note = null,
-                                      bool underLine = false)   // fork extension: underLine
+                                      bool underLine = false, IReadOnlyCollection<string>? declared = null)   // fork extension: underLine, declared
     {
         var cfg = configured.Cast<string>().ToHashSet();
+        var said = declared ?? [];   // fork extension: the IR's own road codes, kept however short their stretch
         var count = new Dictionary<string, int>(); var onLine = new Dictionary<string, int>(); int n = 0, nLine = 0;
         for (int i = 0; i + 1 < centreUe.Count; i++)
         {
@@ -449,8 +453,8 @@ internal static class RoadSurfaces
                 if (off == 0) onLine[s] = onLine.GetValueOrDefault(s) + 1;
             }
         }
-        if (n == 0 || count.Where(kv => cfg.Contains(kv.Key)).Sum(kv => kv.Value) >= 0.5 * n) return cfg;
-        var found = count.Where(kv => kv.Value >= minShare * n && (!underLine || onLine.GetValueOrDefault(kv.Key) >= minShare * nLine)).Select(kv => kv.Key).ToHashSet();
+        if (n == 0 || count.Where(kv => cfg.Contains(kv.Key)).Sum(kv => kv.Value) >= 0.5 * n) return cfg.Union(said).ToHashSet();
+        var found = count.Where(kv => kv.Value >= minShare * n && (!underLine || onLine.GetValueOrDefault(kv.Key) >= minShare * nLine)).Select(kv => kv.Key).Union(said).ToHashSet();
         Console.WriteLine($"road surfaces: the configured {string.Join(", ", cfg)} cover under half of the centreline; using the codes found under it: " +
                           string.Join(", ", count.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"{kv.Key} {100.0 * kv.Value / n:0}%")) + $" (kept: {string.Join(", ", found)})");
         return found;

@@ -55,6 +55,10 @@ const postOf = (c, mine) => [...((mine ? mine.extras : c.extras) || [])];
 const isPreWord = (w) => ((notes.view && notes.view.pre_words) || []).includes(w);
 // a place on the road with a call: a corner, or words alone with no corner (kind "note": "caution, jump")
 const isSpot = (c) => c.kind === "corner" || c.kind === "note";
+// a call's number as the list shows it (3, or 3.2 for its second corner)
+const callNo = (c) => `${c.call}${c.subcall > 1 ? "." + c.subcall : ""}`;
+// a side (left / right) in the language chosen, for the app's own sentences (the calls keep the co-driver's words)
+const sideName = (s) => (s === "left" || s === "right" ? t(`pacenotes.side.${s}`) : s);
 const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words.TurnDetails || []).includes(w));
 // --- the written note style (the list, the map's labels): as crews write pacenotes, e.g. a club rally's book
 // (6 fastest) and the game's own visual notes (Steam guide): "ᴸᵍ4R → !SqL + 2L<" with landmarks above (@Gate) and the
@@ -155,92 +159,6 @@ const callText = (c) =>
         ? `→ ${c.distance_call_m} m`
         : "finish";
 
-// the props along the road (Props, step 3: guardrails, parapets, fences, crowd barriers), to see while calling the
-// road: read-only, under the calls; the legend's box shows or hides them (kept)
-map.createPane("notes-props").style.zIndex = 450; // above the lines (overlay 400), under the calls' labels (markers 600)
-notes.propsLayer = L.layerGroup();
-notes.propsOn = view.notesProps === true;
-notes.rallyOn = view.notesRally !== false; // the rally day's items: shown unless turned off
-notes.propsView = null;
-notes.loadProps = async function (o) {
-  notes.propsView = notes.rallyView = null;
-  notes.propsLayer.clearLayers();
-  // the roadside's runs and the rally day's items (signs, tape, vehicles, marshals, spectators), as Props placed them
-  const [v, d] = await Promise.all([api("roadside_view", o.label).catch(() => null), api("rally_view", o.label).catch(() => null)]);
-  if (state.stage !== o || state.stepNo !== STEP.notes) return;
-  notes.propsView = v && v.built ? v : null;
-  notes.rallyView = d && d.config && d.config.enabled && d.objects ? d : null;
-  notes.drawProps();
-  if (notes.view) notes.draw(); // the legend's box, with how many
-};
-const rallyItems = () => (notes.rallyView && notes.rallyView.objects) || [];
-const propRuns = () => ((notes.propsView && notes.propsView.runs) || []).filter((r) => r.from_m !== null && !r.off_road && PART_KINDS.props.includes(r.kind));
-notes.drawProps = function () {
-  notes.propsLayer.clearLayers();
-  // the rally day's items, as seen in Props but only to look at: their name on hover, a click goes on to the map
-  for (const o of notes.rallyOn ? rallyItems() : []) {
-    const tip = `${RALLY[o.kind] ? RALLY[o.kind].name : o.kind}<br><span class="muted">changed in Props (3)</span>`;
-    if (o.kind === "tape") {
-      const pts = o.line.map((p) => [p[1], p[0]]);
-      L.polyline(pts, { pane: "notes-props", color: "#fff", weight: 4, interactive: false }).addTo(notes.propsLayer);
-      L.polyline(pts, { pane: "notes-props", color: "#d50000", weight: 4, dashArray: "6 6", lineCap: "butt", bubblingMouseEvents: true })
-        .bindTooltip(tip, { sticky: true })
-        .addTo(notes.propsLayer);
-    } else if (RALLY[o.kind]) {
-      L.marker([o.at[1], o.at[0]], { pane: "notes-props", icon: rally.icon(o, false), keyboard: false, bubblingMouseEvents: true })
-        .bindTooltip(tip)
-        .addTo(notes.propsLayer);
-    }
-  }
-  if (!notes.propsOn || !notes.propsView) return;
-  for (const r of propRuns()) {
-    const kind = ROADSIDE[r.kind];
-    const pts = terrain.offsetLineOf(notes.propsView, r.kind, r.side, r.from_m, r.to_m);
-    // what it is on hover; a click goes on to the map (bubbles), so the road under it still takes a new call
-    L.polyline(pts, { pane: "notes-props", color: kind.casing, weight: 6, opacity: 0.9, bubblingMouseEvents: true })
-      .bindTooltip(`${kind.name}, ${r.side} · ${km(r.from_m / 1000)} – ${km(r.to_m / 1000)} (${Math.round(r.to_m - r.from_m)} m)<br><span class="muted">changed in Props (3)</span>`, { sticky: true })
-      .addTo(notes.propsLayer);
-    L.polyline(pts, { pane: "notes-props", color: kind.color, weight: 3, opacity: 1, interactive: false }).addTo(notes.propsLayer);
-  }
-};
-// the rally day's items are drawn at their size where the zoom shows it (rally.icon): drawn again as it changes
-map.on("zoomend", () => state.stepNo === STEP.notes && notes.rallyOn && rallyItems().length && notes.drawProps());
-notes.rallyLegend = function () {
-  const items = rallyItems();
-  if (!items.length) return null;
-  const box = el("input", { type: "checkbox", checked: notes.rallyOn });
-  box.onchange = () => {
-    notes.rallyOn = view.notesRally = box.checked;
-    saveView();
-    notes.drawProps();
-  };
-  return el(
-    "label",
-    { className: "legend-toggle", title: "The rally items placed in Props (3): signs, tape, barriers, vehicles, marshals, spectators. Show or hide them here; they are changed in Props" },
-    box,
-    el("span", { className: "swatch", style: "background:repeating-linear-gradient(90deg,#d50000 0 4px,#fff 4px 8px);border:1px solid #888" }),
-    el("span", { textContent: `rally items: ${items.length}` })
-  );
-};
-notes.propsLegend = function () {
-  const runs = propRuns();
-  if (!runs.length) return null;
-  const box = el("input", { type: "checkbox", checked: notes.propsOn });
-  box.onchange = () => {
-    notes.propsOn = view.notesProps = box.checked;
-    saveView();
-    notes.drawProps();
-  };
-  const metres = Math.round(runs.reduce((a, r) => a + (r.to_m - r.from_m), 0));
-  return el(
-    "label",
-    { className: "legend-toggle", title: "The props placed in Props (3): guardrails, parapets, fences, crowd barriers. Show or hide them here; they are changed in Props" },
-    box,
-    el("span", { className: "swatch", style: `background:${ROADSIDE.guardrail.color};border:1px solid ${ROADSIDE.guardrail.casing}` }),
-    el("span", { textContent: `along the road: ${runs.length} (${metres} m)` })
-  );
-};
-
 notes.enter = function () {
   for (const id of ["tools-view", "tools-edit"]) {
     const b = document.getElementById(id);
@@ -253,7 +171,6 @@ notes.enter = function () {
   notes.saved = step1.filter((g) => map.hasLayer(g));
   notes.saved.forEach((g) => map.removeLayer(g));
   notes.layer.addTo(map);
-  notes.propsLayer.addTo(map);
   for (const id of ["stage-box", "location-edit", "toml-panel"]) $(id).hidden = true;
   $("legend").hidden = true;
   $("notes-box").hidden = false;
@@ -279,7 +196,6 @@ notes.leave = function () {
   }
   map.closePopup();
   map.removeLayer(notes.layer);
-  map.removeLayer(notes.propsLayer);
   notes.saved.forEach((g) => g.addTo(map));
   notes.saved = [];
   $("notes-box").hidden = true;
@@ -291,12 +207,13 @@ notes.leave = function () {
 notes.none = function (keepView = true) {
   if (notes.drive) notes.setDrive(false); // the 3D drive is of one stage
   notes.view = null;
+  notes.lastError = null;
   notes.playStop();
   notes.timelineMark(null);
   notes.layer.clearLayers();
   $("notes-timeline").hidden = true;
   $("notes-title").textContent = "Pacenotes";
-  $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: "Pick a stage in the list or on the map." }));
+  $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: t("pacenotes.pickStage") }));
   $("notes-list").replaceChildren();
   const shownStages = state.outlines.filter((o) => state.visible.has(o.label) && o.trace && o.trace.length > 1);
   for (const o of shownStages) {
@@ -315,9 +232,10 @@ notes.none = function (keepView = true) {
 
 notes.select = async function (o, keepView = false) {
   state.stage = o;
+  notes.lastError = null; // the stage before's, not this one's
   markSelected();
   $("notes-title").textContent = shown(o);
-  $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: "computing the calls…" }));
+  $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: t("pacenotes.computing") }));
   let v;
   try {
     v = await api("pacenote_view", o.label);
@@ -325,7 +243,8 @@ notes.select = async function (o, keepView = false) {
     reportError(e.message);
     // said where the calls would be: the panel would otherwise stay at "computing the calls…"
     if (state.stage !== o) return;
-    $("notes-meta").replaceChildren(el("div", { className: "warning small", textContent: `No calls: ${e.message}` }));
+    notes.lastError = e.message; // kept to say it again in another language (onLanguage)
+    $("notes-meta").replaceChildren(el("div", { className: "warning small", textContent: t("pacenotes.noCalls", { error: e.message }) }));
     // the stage shown before must not stay as if it were this one's: its calls, their line, the timeline
     notes.view = null;
     notes.layer.clearLayers();
@@ -335,9 +254,10 @@ notes.select = async function (o, keepView = false) {
     return;
   }
   if (state.stage !== o || state.stepNo !== STEP.notes) return;
+  notes.lastError = null;
   notes.view = v;
   notes.draw();
-  notes.loadProps(o); // its own call: the calls do not wait for it
+  boxes.load(o); // the props, rally items and side roads the legend shows: the calls do not wait for them
   notes.showSaved();
   if (notes.drive && !ir3dNeed(o.label)) notes.show3d();
   else if (notes.drive) {
@@ -352,7 +272,7 @@ notes.select = async function (o, keepView = false) {
 // whether there are changes not saved (a draft: the project's Save puts them in use, the ones Build uses)
 notes.showSaved = function () {
   const v = notes.view || {};
-  $("notes-based").textContent = v.unsaved ? "changes not saved: Save (Ctrl+S)" : "saved: Build uses these";
+  $("notes-based").textContent = t(v.unsaved ? "pacenotes.unsaved" : "pacenotes.saved");
   $("notes-based").classList.toggle("warn", !!v.unsaved);
   const o = state.stage; // the one Save (Ctrl+S) saves them: it knows which stages have changes
   if (o && state.file) {
@@ -362,13 +282,25 @@ notes.showSaved = function () {
     updateSave();
   }
 };
+// the map's legend: the corners' colours, then the map's boxes (boxes.js)
+notes.legend = function () {
+  const v = notes.view;
+  if (state.stepNo !== STEP.notes || !v || !v.built || v.error) return;
+  const corners = v.calls.filter((c) => c.kind === "corner");
+  const more = boxes.rows();
+  $("legend").replaceChildren(
+    el("div", { className: "legend-head", textContent: "Pacenotes", title: t("pacenotes.legend.title") }),
+    ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => legendRow(SEV_COLORS[s], sevName(s))),
+    ...(more.length ? [el("div", { className: "legend-sep" }), ...more] : [])
+  );
+};
 notes.draw = function () {
   if (state.stage && terrain.sceneryFor !== state.stage) terrain.loadScenery(state.stage); // the legend's box: draws again once in
   notes.listCall = null; // the list is made again: its current call is marked again on the next move
   const v = notes.view;
   notes.layer.clearLayers();
   if (!v || !v.built) {
-    $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: "No line yet: fetch the stage in Route first (the calls come from its line)." }));
+    $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: t("pacenotes.noLine") }));
     $("notes-list").replaceChildren();
     $("legend").hidden = true;
     return;
@@ -379,9 +311,9 @@ notes.draw = function () {
   }
   // the line the build uses: a click on it adds a call there
   L.polyline(v.line.map(ll), { color: "#1d2228", weight: 9, opacity: 0.55, interactive: false }).addTo(notes.layer);
-  const road = L.polyline(v.line.map(ll), { color: "#cfd8dc", weight: 5, opacity: 0.9 }).bindTooltip("click to add a call here", { sticky: true }).addTo(notes.layer);
+  const road = L.polyline(v.line.map(ll), { color: "#cfd8dc", weight: 5, opacity: 0.9 }).bindTooltip(t("pacenotes.road.title"), { sticky: true }).addTo(notes.layer);
   // the road between the corners in its surface's colour (as Route), with the surfaces shown (S); clicks go through
-  if (view.noteSurfaces !== false)
+  if (boxOn("surfaces"))
     for (const [a, b, surface] of notes.surfaceSpans(v))
       L.polyline(v.line.slice(a, b + 1).map(ll), { color: surfaceColor(surface), weight: 5, opacity: 0.95, interactive: false }).addTo(notes.layer);
   road.on("click", (e) => {
@@ -391,7 +323,7 @@ notes.draw = function () {
   });
   // start, finish and stop as Route shows them (its placemarks' badges)
   for (const [p, timing] of [[v.start, "start"], [v.finish, "finish"], [v.stop, "stop"]]) {
-    if (p) mapBadge({ timing, lon: p[0], lat: p[1] }, null, { title: timing[0].toUpperCase() + timing.slice(1) }).addTo(notes.layer);
+    if (p) mapBadge({ timing, lon: p[0], lat: p[1] }, null, { title: t(`pacenotes.timing.${timing}`) }).addTo(notes.layer);
   }
   const corners = v.calls.filter((c) => c.kind === "corner");
   for (const c of v.calls.filter(isSpot)) {
@@ -412,7 +344,7 @@ notes.draw = function () {
     }).addTo(notes.layer);
     mark.on("dragend", () => notes.move(c, notes.snap(mark.getLatLng())));
     for (const x of [seg, mark]) {
-      x.bindTooltip(`call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}: ${callText(c)}${c.kind === "note" ? " (words, no corner)" : ` · ${c.angle}°`}${c.edited ? " · changed by hand" : ""} · drag the label to move it`, { sticky: true });
+      x.bindTooltip(`${t("pacenotes.call.n", { n: callNo(c) })}: ${callText(c)}${c.kind === "note" ? ` (${t("pacenotes.call.wordsNoCorner")})` : ` · ${c.angle}°`}${c.edited ? ` · ${t("pacenotes.call.changedByHand")}` : ""} · ${t("pacenotes.call.drag")}`, { sticky: true });
       x.on("click", (e) => {
         L.DomEvent.stop(e);
         if (measure.on) return measure.add(e.latlng);
@@ -421,21 +353,21 @@ notes.draw = function () {
     }
   }
   // the surface tags where each surface starts (a legend checkbox shows or hides them, and the list's surface rows)
-  const showSurf = view.noteSurfaces !== false;
+  const showSurf = boxOn("surfaces");
   notes.surfLayer = L.layerGroup();
   for (const r of v.surfaces || []) {
-    mapBadge({ lat: r.at[1], lon: r.at[0], surface: r.surface }, null, { title: `${r.surface} from here (${km(r.from_m / 1000)})` }).addTo(notes.surfLayer);
+    mapBadge({ lat: r.at[1], lon: r.at[0], surface: r.surface }, null, { title: `${t("pacenotes.surface.fromHere", { surface: r.surface })} (${km(r.from_m / 1000)})` }).addTo(notes.surfLayer);
   }
   if (showSurf) notes.surfLayer.addTo(notes.layer);
   // the list, call by call in driving order
   const byCall = new Map();
   for (const c of v.calls) byCall.set(c.call, [...(byCall.get(c.call) || []), c]);
   $("notes-meta").replaceChildren(
-    el("div", { className: "muted", textContent: `${corners.length} corners in ${byCall.size} calls · ${v.edits.length} changed by hand` }),
+    el("div", { className: "muted", textContent: t("pacenotes.meta.counts", { corners: corners.length, calls: byCall.size, edits: v.edits.length }) }),
     el("div", {
       className: "muted hint",
-      textContent: "Click a call on the map (or double-click it here) to change it, the road to add one.",
-      title: "Click a call on the map, or double-click it in the list, to change it; click the road to add one; a click in the list goes to it on the map. Drive runs it in 3D. Changes wait for Save (Ctrl+S); Update puts the saved ones in the Stage IR.",
+      textContent: t("pacenotes.meta.hint"),
+      title: t("pacenotes.meta.hint.title"),
     })
   );
   const surfRows = [...(v.surfaces || [])];
@@ -444,7 +376,7 @@ notes.draw = function () {
     const at = cs[0].at_m ?? 0;
     while (showSurf && surfRows.length && surfRows[0].from_m <= at) {
       const r = surfRows.shift();
-      const li = el("li", { className: "surface-row" }, el("span", { className: "n" }), treeBadge({ surface: r.surface }), el("span", { textContent: ` ${r.surface} from here` }));
+      const li = el("li", { className: "surface-row" }, el("span", { className: "n" }), treeBadge({ surface: r.surface }), el("span", { textContent: ` ${t("pacenotes.surface.fromHere", { surface: r.surface })}` }));
       li.onclick = () => map.setView(ll(r.at), Math.max(map.getZoom(), 16));
       rows.push(li);
     }
@@ -472,26 +404,12 @@ notes.draw = function () {
         map.setView(ll(first ? first.mid : cs[0].read), Math.max(map.getZoom(), first ? 17 : 16));
       };
       li.ondblclick = () => first && notes.editPopup(first);
-      li.title = "Click: go to it on the map · double-click: change it";
+      li.title = t("pacenotes.list.title");
       return li;
     })
   );
-  const surfBox = el("input", { type: "checkbox", id: "legend-note-surfaces", checked: showSurf });
   $("notes-spell").checked = !noteStyle();
-  surfBox.onchange = () => {
-    view.noteSurfaces = surfBox.checked;
-    saveView();
-    notes.draw(); // the map's tags and the list's surface rows
-  };
-  $("legend").replaceChildren(
-    el("div", { className: "legend-head", textContent: "Pacenotes", title: "dashed label: changed by hand · +/-: plus / minus · DC: don't cut · …: words after it · ?: may be an open hairpin · a removed call comes back with a click on the road there" }),
-    ...["6", "5", "4", "3", "2", "1", "square", "hairpin", ...Object.keys(grades()).filter((s) => !/^[1-6]$|^square$|^hairpin$/.test(s) && corners.some((c) => c.severity === s))].map((s) => legendRow(SEV_COLORS[s], sevName(s))),
-    el("div", { className: "legend-sep" }),
-    el("label", { className: "legend-toggle", title: "Show or hide the surfaces: where each starts, on the map and in the list, the road between the corners and the timeline's band in their colour (S)" }, surfBox, el("span", { className: "tbadge surface", textContent: "GH" }), el("span", { textContent: "surfaces (S)" })),
-    edgesToggle("road edges drawn", EDGE_COLOURS[2]),
-    ...[terrain.sceneryLegend()].filter(Boolean), // the trees and buildings the last build placed (Terrain's)
-    ...[notes.propsLegend(), notes.rallyLegend()].filter(Boolean) // the guardrails and other props, the rally day (Props')
-  );
+  notes.legend();
   $("legend").hidden = notes.drive;
   if (state.stage) edgeEdit.showFor(state.stage);
   notes.timeline();
@@ -525,7 +443,7 @@ notes.setEdits = async function (edits) {
     notes.view = v;
     notes.draw();
     notes.showSaved();
-    if (state.stepNo === STEP.notes) setStatus(`${shown(o)}: pacenotes changed · Save (Ctrl+S) keeps them; Update puts the saved ones in the Stage IR`);
+    if (state.stepNo === STEP.notes) setStatus(t("pacenotes.status.changed", { stage: shown(o) }));
     refreshStates();
   } catch (e) {
     notes.undo.pop();
@@ -540,7 +458,7 @@ notes.undoLast = async function () {
     notes.view = await api("set_pacenote_edits", state.stage.label, prev);
     notes.draw();
     notes.showSaved();
-    setStatus(`${shown(state.stage)}: pacenotes as they were`);
+    setStatus(t("pacenotes.status.undone", { stage: shown(state.stage) }));
   } catch (e) {
     reportError(e.message);
   }
@@ -548,12 +466,12 @@ notes.undoLast = async function () {
 
 // the grade: the corners, then the special ones (more than one bend in one call)
 function sevSelect(value, wordsOnly = false) {
-  const s = el("select", { title: "Grade (the game's corners)" });
+  const s = el("select", { title: t("pacenotes.grade.title") });
   // an added call may be words alone, no corner ("caution, jump", "keep middle")
-  if (wordsOnly) s.append(el("option", { value: "", textContent: "words only (no corner)", selected: !value }));
+  if (wordsOnly) s.append(el("option", { value: "", textContent: t("pacenotes.grade.wordsOnly"), selected: !value }));
   const special = (notes.view && notes.view.special_grades) || [];
-  const corners = el("optgroup", { label: "corner" }),
-    more = el("optgroup", { label: "special" });
+  const corners = el("optgroup", { label: t("pacenotes.grade.corner") }),
+    more = el("optgroup", { label: t("pacenotes.grade.special") });
   const order = (notes.view && notes.view.grade_order) || Object.keys(grades());
   for (const v of order.filter((g) => grades()[g])) (special.includes(v) ? more : corners).append(el("option", { value: v, textContent: sevName(v), selected: v === value }));
   s.append(corners, more);
@@ -561,13 +479,13 @@ function sevSelect(value, wordsOnly = false) {
 }
 // left / right; a grade with no side (kinks, left-right, right-left) shows "no side" and keeps the last side chosen
 function dirSelect(value, severity) {
-  const s = el("select", { title: "Direction" });
+  const s = el("select", { title: t("pacenotes.dir.title") });
   for (const v of ["left", "right"]) s.append(el("option", { value: v, textContent: v, selected: v === value }));
   s.side = value === "right" ? "right" : "left";
   s.onchange = () => (s.side = s.value);
   s.sideless = (none) => {
     const keep = [...s.options].find((o) => o.value === "");
-    if (none && !keep) s.prepend(el("option", { value: "", textContent: "no side" }));
+    if (none && !keep) s.prepend(el("option", { value: "", textContent: t("pacenotes.dir.none") }));
     if (!none && keep) keep.remove();
     s.value = none ? "" : s.side;
     s.disabled = none;
@@ -576,26 +494,26 @@ function dirSelect(value, severity) {
   return s;
 }
 function pmSelect(value) {
-  const s = el("select", { title: "Plus / minus on the grade (\"three minus\")" });
+  const s = el("select", { title: t("pacenotes.pm.title") });
   for (const [v, t] of [["", "±"], ["plus", "+ plus"], ["minus", "- minus"]]) s.append(el("option", { value: v, textContent: t, selected: v === (value || "") }));
   return s;
 }
 // the corner's shape: its length, and how it changes
 function lengthSelect(value) {
-  const s = el("select", { title: "The corner's length" });
-  s.append(el("option", { value: "", textContent: "length", selected: !value }));
+  const s = el("select", { title: t("pacenotes.length.title") });
+  s.append(el("option", { value: "", textContent: t("pacenotes.length.none"), selected: !value }));
   for (const [v, [, spoken]] of Object.entries(viewOf("lengths"))) s.append(el("option", { value: v, textContent: spoken, selected: v === value }));
   return s;
 }
 function changeSelect(value) {
-  const s = el("select", { title: "How the corner changes" });
-  s.append(el("option", { value: "", textContent: "opens / tightens", selected: !value }));
+  const s = el("select", { title: t("pacenotes.change.title") });
+  s.append(el("option", { value: "", textContent: t("pacenotes.change.none"), selected: !value }));
   for (const [v, [, spoken]] of Object.entries(viewOf("changes"))) s.append(el("option", { value: v, textContent: spoken, selected: v === value }));
   return s;
 }
 function cutSelect(value) {
-  const s = el("select", { title: "Cut" });
-  s.append(el("option", { value: "", textContent: "no cut call", selected: !value }));
+  const s = el("select", { title: t("pacenotes.cut.title") });
+  s.append(el("option", { value: "", textContent: t("pacenotes.cut.none"), selected: !value }));
   for (const [v, [label, spoken]] of Object.entries((notes.view && notes.view.cuts) || {})) s.append(el("option", { value: v, textContent: `${label} (${spoken})`, selected: v === value }));
   return s;
 }
@@ -629,30 +547,30 @@ notes.editBox = function (c, close, reopen) {
     );
   if (c.added && !wordsOf(c, mine).length) {
     const o = [...sev.options].find((x) => x.value === "");
-    if (o) [o.disabled, o.title] = [true, "Add a word first: a call of words alone needs one"];
+    if (o) [o.disabled, o.title] = [true, t("pacenotes.wordsFirst")];
   }
   dir.onchange = () => change({ direction: dir.value });
   pm.onchange = () => change({ plus_minus: pm.value || null });
   len.onchange = () => change({ length: len.value || null });
   chg.onchange = () => change({ change: chg.value || null });
-  const next = el("select", { title: "How the next corner follows this one: in the same call (into / and), or a call of its own" });
-  for (const [val, text] of [["", "next: auto"], ["into", "→ into next"], ["and", "→ and next"], ["none", "next: own call"]]) next.append(el("option", { value: val, textContent: text, selected: val === ((mine && mine.link_next) || "") }));
+  const next = el("select", { title: t("pacenotes.next.title") });
+  for (const [val, text] of nextChoices()) next.append(el("option", { value: val, textContent: text, selected: val === ((mine && mine.link_next) || "") }));
   next.onchange = () => change({ link_next: next.value || null });
   cut.onchange = () => change({ cut: cut.value || null });
   const sides = wordSides(preOf(c, mine), postOf(c, mine), (pre, extras) => change({ pre, extras }, true));
   // the road's radius says this hairpin may be an open (or acute) one: one click makes it so
   let suggest = "";
   if (c.suggest) {
-    suggest = el("button", { textContent: `${sevName(c.suggest)}?`, title: `Radius ${c.min_radius_m} m: ${c.suggest === "open_hairpin" ? "wider" : "tighter"} than most hairpins, like the ${sevName(c.suggest)}s of the game's own stages. Click to call it that.` });
+    suggest = el("button", { textContent: `${sevName(c.suggest)}?`, title: t(c.suggest === "open_hairpin" ? "pacenotes.suggest.wider" : "pacenotes.suggest.tighter", { radius: c.min_radius_m, name: sevName(c.suggest) }) });
     suggest.onclick = () => change({ severity: c.suggest, direction: c.direction });
   }
-  const remove = el("button", { className: "danger", textContent: c.added ? "Remove this call" : "Remove the call" });
+  const remove = el("button", { className: "danger", textContent: t(c.added ? "pacenotes.remove.this" : "pacenotes.remove.the") });
   remove.onclick = () => {
     close();
     if (c.added) notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
     else change({ delete: true });
   };
-  const back = el("button", { textContent: "Back to automatic", title: "Forget the changes to this call" });
+  const back = el("button", { textContent: t("pacenotes.backAuto"), title: t("pacenotes.backAuto.title") });
   back.onclick = () => {
     close();
     notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
@@ -661,7 +579,7 @@ notes.editBox = function (c, close, reopen) {
   return el(
     "div",
     { className: "note-popup wide" },
-    el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · turns ${c.angle}°${c.min_radius_m ? `, radius ${c.min_radius_m} m` : ""}${c.added ? " · added by hand" : c.edited ? " · changed by hand" : ""}` }),
+    el("div", { className: "muted", textContent: `${t("pacenotes.call.n", { n: callNo(c) })} · ${t("pacenotes.call.turns", { angle: c.angle })}${c.min_radius_m ? `, ${t("pacenotes.call.radius", { radius: c.min_radius_m })}` : ""}${c.added ? ` · ${t("pacenotes.call.addedByHand")}` : c.edited ? ` · ${t("pacenotes.call.changedByHand")}` : ""}` }),
     el(
       "div",
       { className: "note-sides" },
@@ -685,13 +603,13 @@ notes.wordsBox = function (c, mine, close, reopen) {
   };
   const sev = sevSelect("", true);
   sev.onchange = () => sev.value && change({ severity: sev.value, ...(hasSide(sev.value) ? { direction: "left" } : {}) });
-  const next = el("select", { title: "How the next corner follows these words: in the same call (into / and), or a call of its own" });
-  for (const [val, text] of [["", "next: auto"], ["into", "→ into next"], ["and", "→ and next"], ["none", "next: own call"]]) next.append(el("option", { value: val, textContent: text, selected: val === (mine.link_next || "") }));
+  const next = el("select", { title: t("pacenotes.next.wordsTitle") });
+  for (const [val, text] of nextChoices()) next.append(el("option", { value: val, textContent: text, selected: val === (mine.link_next || "") }));
   next.onchange = () => change({ link_next: next.value || null });
   // the last word cannot go (a call of words alone needs one): Remove takes the call away
   // no corner to be before or after: the words in one row, said in that order
-  const words = wordsPicker(wordsOf(c, mine), (extras) => (extras.length ? change({ pre: [], extras }, true) : null), "no words");
-  const remove = el("button", { className: "danger", textContent: "Remove this call" });
+  const words = wordsPicker(wordsOf(c, mine), (extras) => (extras.length ? change({ pre: [], extras }, true) : null), t("pacenotes.word.noWords"));
+  const remove = el("button", { className: "danger", textContent: t("pacenotes.remove.this") });
   remove.onclick = () => {
     close();
     notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
@@ -699,7 +617,7 @@ notes.wordsBox = function (c, mine, close, reopen) {
   return el(
     "div",
     { className: "note-popup" },
-    el("div", { className: "muted", textContent: `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""} · words alone, no corner · added by hand` }),
+    el("div", { className: "muted", textContent: `${t("pacenotes.call.n", { n: callNo(c) })} · ${t("pacenotes.call.wordsAlone")} · ${t("pacenotes.call.addedByHand")}` }),
     el("div", { className: "row" }, sev, next),
     words,
     el("div", { className: "row" }, remove)
@@ -761,30 +679,33 @@ notes.move = function (c, latlng) {
 
 // the game's words to add after a corner, one tab per category (and a filter over all of them); a click adds one,
 // the chosen ones show above in order (a click removes one). The game reads them after the corner, in that order.
-const WORD_TABS = { Warnings: "Warnings", TurnDetails: "Turn", RoadDetails: "Road", Landmarks: "Landmarks", Directions: "Go" };
+// how the next corner follows (the editor's select): [value, label]
+const nextChoices = () => [["", t("pacenotes.next.auto")], ["into", t("pacenotes.next.into")], ["and", t("pacenotes.next.and")], ["none", t("pacenotes.next.own")]];
+const WORD_TABS = ["Warnings", "TurnDetails", "RoadDetails", "Landmarks", "Directions"];
+const wordTabName = (cat) => (WORD_TABS.includes(cat) ? t(`pacenotes.wordTab.${cat}`) : cat);
 let wordTab = "Warnings"; // the tab last used
 const wordLabel = (w) => w.replace(/([a-z])([A-Z0-9])/g, "$1 $2");
-function wordsPicker(chosen, onChange, none = "no words after the corner") {
+function wordsPicker(chosen, onChange, none = t("pacenotes.word.noneAfter")) {
   const words = (notes.view && notes.view.words) || {};
   const picked = el(
     "div",
     { className: "note-words" },
     ...(chosen.length
       ? chosen.map((w, i) => {
-          const x = el("button", { className: "chip on", textContent: `${wordLabel(w)} ×`, title: "Remove this word" });
+          const x = el("button", { className: "chip on", textContent: `${wordLabel(w)} ×`, title: t("pacenotes.word.remove") });
           x.onclick = () => onChange(chosen.filter((_, j) => j !== i));
           return x;
         })
       : [el("span", { className: "muted", textContent: none })])
   );
-  const filter = el("input", { type: "search", placeholder: "find a word…", className: "word-filter" });
+  const filter = el("input", { type: "search", placeholder: t("pacenotes.word.find"), className: "word-filter" });
   const tabs = el("div", { className: "word-tabs" });
   const grid = el("div", { className: "word-grid" });
   const draw = () => {
     const q = filter.value.trim().toLowerCase().replace(/\s+/g, "");
     tabs.replaceChildren(
       ...Object.keys(words).map((cat) => {
-        const b = el("button", { textContent: WORD_TABS[cat] || cat, className: !q && cat === wordTab ? "on" : "" });
+        const b = el("button", { textContent: wordTabName(cat), className: !q && cat === wordTab ? "on" : "" });
         b.onclick = () => {
           wordTab = cat;
           filter.value = "";
@@ -796,12 +717,12 @@ function wordsPicker(chosen, onChange, none = "no words after the corner") {
     const list = q ? Object.values(words).flat().filter((w) => w.toLowerCase().includes(q)) : words[wordTab] || [];
     grid.replaceChildren(
       ...list.map((w) => {
-        const b = el("button", { className: "chip", textContent: wordLabel(w), title: `Add "${wordLabel(w)}" after the corner` });
+        const b = el("button", { className: "chip", textContent: wordLabel(w), title: t("pacenotes.word.addAfter", { word: wordLabel(w) }) });
         b.onclick = () => onChange([...chosen, w]);
         return b;
       })
     );
-    if (!list.length) grid.append(el("span", { className: "muted", textContent: "no such word" }));
+    if (!list.length) grid.append(el("span", { className: "muted", textContent: t("pacenotes.word.none") }));
   };
   filter.oninput = draw;
   draw();
@@ -848,8 +769,8 @@ function wordSides(pre, post, onChange) {
   const zone = (side) => {
     const z = el(
       "div",
-      { className: `word-zone ${side}${wordTarget === side ? " target" : ""}`, title: "Click here: the words clicked below go to this side (click again: each to its usual side)" },
-      el("div", { className: "muted zone-name", textContent: side === "pre" ? "before" : "after" })
+      { className: `word-zone ${side}${wordTarget === side ? " target" : ""}`, title: t("pacenotes.word.zone.title") },
+      el("div", { className: "muted zone-name", textContent: t(side === "pre" ? "pacenotes.word.before" : "pacenotes.word.after") })
     );
     z.addEventListener("click", (e) => {
       if (e.target.closest(".chip")) return; // a word's own click: it moves across
@@ -859,14 +780,14 @@ function wordSides(pre, post, onChange) {
       draw();
     });
     lists[side].forEach((w, i) => {
-      const chip = el("span", { className: "chip on", draggable: true, title: side === "pre" ? "Said before the corner. Drag to move it; click to say it after the corner" : `Said after the corner${isPreWord(w) ? ": an early call for the next corner" : ""}. Drag to move it; click to say it before the corner` });
+      const chip = el("span", { className: "chip on", draggable: true, title: t(side === "pre" ? "pacenotes.word.saidBefore" : isPreWord(w) ? "pacenotes.word.saidAfterEarly" : "pacenotes.word.saidAfter") });
       const label = el("span", { className: "chip-word", textContent: wordLabel(w) });
       label.onclick = () => {
         const next = take(side, i);
         next[side === "pre" ? "post" : "pre"].push(w);
         onChange(next.pre, next.post);
       };
-      const x = el("button", { className: "chip-x", textContent: "×", title: "Remove this word" });
+      const x = el("button", { className: "chip-x", textContent: "×", title: t("pacenotes.word.remove") });
       x.onclick = (e) => {
         e.stopPropagation();
         const next = take(side, i);
@@ -878,7 +799,7 @@ function wordSides(pre, post, onChange) {
       chip.addEventListener("drop", (e) => dropOn(e, side, i));
       z.append(chip);
     });
-    if (!lists[side].length) z.append(el("span", { className: "muted zone-empty", textContent: "drop a word here" }));
+    if (!lists[side].length) z.append(el("span", { className: "muted zone-empty", textContent: t("pacenotes.word.drop") }));
     z.addEventListener("dragover", (e) => {
       e.preventDefault();
       z.classList.add("over");
@@ -888,14 +809,14 @@ function wordSides(pre, post, onChange) {
     return z;
   };
   const words = (notes.view && notes.view.words) || {};
-  const filter = el("input", { type: "search", placeholder: "find a word…", className: "word-filter" });
+  const filter = el("input", { type: "search", placeholder: t("pacenotes.word.find"), className: "word-filter" });
   const tabs = el("div", { className: "word-tabs" });
   const grid = el("div", { className: "word-grid" });
   const draw = () => {
     const q = filter.value.trim().toLowerCase().replace(/\s+/g, "");
     tabs.replaceChildren(
       ...Object.keys(words).map((cat) => {
-        const b = el("button", { textContent: WORD_TABS[cat] || cat, className: !q && cat === wordTab ? "on" : "" });
+        const b = el("button", { textContent: wordTabName(cat), className: !q && cat === wordTab ? "on" : "" });
         b.onclick = () => {
           wordTab = cat;
           filter.value = "";
@@ -908,13 +829,13 @@ function wordSides(pre, post, onChange) {
     grid.replaceChildren(
       ...list.map((w) => {
         const side = wordTarget || (isPreWord(w) ? "pre" : "post");
-        const b = el("button", { className: "chip", draggable: true, textContent: wordLabel(w), title: `Add "${wordLabel(w)}" ${side === "pre" ? "before" : "after"} the corner, or drag it to a side` });
+        const b = el("button", { className: "chip", draggable: true, textContent: wordLabel(w), title: t(side === "pre" ? "pacenotes.word.addBefore.drag" : "pacenotes.word.addAfter.drag", { word: wordLabel(w) }) });
         b.onclick = () => put(w, side);
         b.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify({ w, side: "grid" })));
         return b;
       })
     );
-    if (!list.length) grid.append(el("span", { className: "muted", textContent: "no such word" }));
+    if (!list.length) grid.append(el("span", { className: "muted", textContent: t("pacenotes.word.none") }));
   };
   filter.oninput = draw;
   const befores = zone("pre"),
@@ -935,12 +856,12 @@ notes.addBox = async function (lonlat, close) {
   } catch (_) {}
   const sev = sevSelect(g.severity || "4", true),
     dir = dirSelect(g.direction || "left", g.severity || "4");
-  const add = el("button", { className: "primary", textContent: "Add the call" });
+  const add = el("button", { className: "primary", textContent: t("pacenotes.add") });
   // words only: the words chosen here (at least one)
   let chosen = [];
   const pick = el("div");
   const drawPick = () => {
-    pick.replaceChildren(sev.value ? "" : wordsPicker(chosen, (ws) => ((chosen = ws), drawPick()), "pick the words: caution, jump, keep middle…"));
+    pick.replaceChildren(sev.value ? "" : wordsPicker(chosen, (ws) => ((chosen = ws), drawPick()), t("pacenotes.add.pick")));
     add.disabled = !sev.value && !chosen.length;
   };
   sev.onchange = () => {
@@ -959,7 +880,7 @@ notes.addBox = async function (lonlat, close) {
   const removed = notes.view.edits.filter((e) => e.delete).sort((a, b) => metres(a.at, lonlat) - metres(b.at, lonlat))[0];
   let back = "";
   if (removed && metres(removed.at, lonlat) < 40) {
-    back = el("button", { textContent: "Bring back the call removed here", title: "Undo the removal: the call found here shows again" });
+    back = el("button", { textContent: t("pacenotes.add.bringBack"), title: t("pacenotes.add.bringBack.title") });
     back.onclick = () => {
       close();
       notes.setEdits(notes.view.edits.filter((e) => e.index !== removed.index));
@@ -969,7 +890,7 @@ notes.addBox = async function (lonlat, close) {
     "div",
     { className: "note-popup" },
     back ? el("div", { className: "row" }, back) : "",
-    el("div", { className: "muted", textContent: `A call here, where none was found (its corner: 10 m either side)${g.direction ? ` · the road turns ${g.angle}° ${g.direction} here, radius ${g.min_radius_m} m` : ""}` }),
+    el("div", { className: "muted", textContent: `${t("pacenotes.add.here")}${g.direction ? ` · ${t("pacenotes.add.turns", { angle: g.angle, side: sideName(g.direction), radius: g.min_radius_m })}` : ""}` }),
     el("div", { className: "row" }, sev, dir, add),
     pick
   );
@@ -1032,7 +953,7 @@ notes.timeline = function () {
   add("path", { d, class: "t-line" });
   for (const z of [zmin, zmax]) add("text", { x: pad.l - 6, y: y(z) + 4, class: "t-axis", "text-anchor": "end" }, `${z.toFixed(0)} m`);
   for (let k = 0; k <= (v.finish_m - v.start_m) / 1000; k++) add("text", { x: x(v.start_m + k * 1000), y: H - 4, class: "t-axis", "text-anchor": "middle" }, `${k} km`);
-  for (const [m, cls, label, color] of [[v.start_m, "start", "S", "#2e9d47"], [v.finish_m, "finish", "F", "#d93025"], [v.stop_m, "stop", "STOP", "#b71c1c"]]) {
+  for (const [m, cls, label, color] of [[v.start_m, "start", "S", "#2e9d47"], [v.finish_m, "finish", "F", "#d93025"], [v.stop_m, "stop", t("pacenotes.timeline.stop"), "#b71c1c"]]) {
     if (m == null) continue;
     add("line", { x1: x(m), x2: x(m), y1: pad.t - 14, y2: H - pad.b, class: "t-sf", stroke: color });
     add("text", { x: x(m) + 3, y: H - pad.b - 3, class: "t-label", fill: color }, label);
@@ -1041,13 +962,13 @@ notes.timeline = function () {
   for (const c of v.calls) {
     if (isSpot(c) && c.s0_m != null) {
       const r = add("rect", { x: x(c.s0_m), y: 4, width: Math.max(2, x(c.s1_m) - x(c.s0_m)), height: 12, rx: 2, fill: SEV_COLORS[c.severity] || "#90a4ae" });
-      const t = document.createElementNS(ns, "title");
-      t.textContent = `call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}: ${callText(c)}`;
-      r.append(t);
+      const tt = document.createElementNS(ns, "title");
+      tt.textContent = `${t("pacenotes.call.n", { n: callNo(c) })}: ${callText(c)}`;
+      r.append(tt);
     }
   }
   // the surfaces along the bottom: a thin band in each one's colour (with the surfaces shown: S)
-  if (view.noteSurfaces !== false)
+  if (boxOn("surfaces"))
     for (const [a, b, surface] of notes.surfaceSpans(v)) {
       const xa = x(Math.max(m0, a * 4)),
         xb = x(Math.min(m1, b * 4));
@@ -1417,15 +1338,13 @@ notes.ensureIr = async function (o, mode) {
   await refreshStates();
   if (!ir3dNeed(o.label)) return true;
   if (build.job && build.job.running) {
-    setStatus("A fetch or a build is running: 3D opens once it is done");
+    setStatus(t("pacenotes.ir.busy"));
     return false;
   }
   const s = build.states[o.label] || {};
   const fetches = (s.todo || []).filter((k) => FETCH_STEPS.includes(k));
-  const what = fetches.length ? `it fetches first (${fetches.join(", ")}), then builds it: a few minutes` : "about 30 s";
-  if (!confirm(`3D needs the Stage IR of ${shown(o)}: the terrain the car drives on, for the line as it is now.
-
-Build it now (${what})? The view opens when it is done.`)) return false;
+  const what = fetches.length ? t("pacenotes.ir.fetchFirst", { steps: fetches.join(", ") }) : t("pacenotes.ir.quick");
+  if (!confirm(t("pacenotes.ir.confirm", { stage: shown(o), what }))) return false;
   await startBuild([o.label], ["stage_ir"], false);
   if (!(build.job && build.job.running)) return false; // not started (edits not saved, or an error)
   build.whenDone = async (j) => {
@@ -1433,7 +1352,7 @@ Build it now (${what})? The view opens when it is done.`)) return false;
     await notes.select(o, true); // the calls again, now with their places in 3D (line_xz)
     notes.setMode(mode);
   };
-  setStatus(`Building the Stage IR of ${shown(o)} for 3D…`);
+  setStatus(t("pacenotes.ir.building", { stage: shown(o) }));
   return false;
 };
 notes.show3d = async function () {
@@ -1503,7 +1422,7 @@ notes.recce = async function () {
   if (h.call) return notes.recceCall(h.call);
   window.viewer3d.play(false);
   const close = () => notes.closeRecce();
-  notes.recceShow("No call here", await notes.addBox(notes.lonlatOf(h.xz), close));
+  notes.recceShow(t("pacenotes.recce.none"), await notes.addBox(notes.lonlatOf(h.xz), close));
 };
 // a call to change from a card or a label: in 3D the Recce box, on the map its popup (the player stops)
 notes.openCall = function (c) {
@@ -1521,10 +1440,10 @@ notes.recceCall = function (c) {
     const again = notes.cornerAt(c.mid);
     if (notes.drive && again) notes.recceCall(again);
   };
-  notes.recceShow(`Call ${c.call}${c.subcall > 1 ? "." + c.subcall : ""}`, notes.editBox(c, close, reopen));
+  notes.recceShow(t("pacenotes.call.title", { n: callNo(c) }), notes.editBox(c, close, reopen));
 };
 notes.recceShow = function (title, box) {
-  const x = el("button", { className: "close", textContent: "×", title: "Close (Esc)" });
+  const x = el("button", { className: "close", textContent: "×", title: t("pacenotes.recce.close") });
   x.onclick = () => notes.closeRecce();
   $("v3-recce-box").replaceChildren(x, el("b", { textContent: title }), box);
   $("v3-recce-box").hidden = false;
@@ -1533,6 +1452,18 @@ notes.closeRecce = function () {
   $("v3-recce-box").hidden = true;
   $("v3-recce-box").replaceChildren();
 };
+// the language changed (Settings): the panel, the list, the legend and the timeline drawn again from the calls kept (no
+// call to the app); a popup or the Recce box open stays as it is until opened again
+onLanguage(() => {
+  if (state.stepNo !== STEP.notes) return;
+  boxes.draw(); // the props' and rally items' tooltips (no API call)
+  if (notes.view) {
+    notes.draw();
+    notes.showSaved();
+  } else if (state.stage && notes.lastError) {
+    $("notes-meta").replaceChildren(el("div", { className: "warning small", textContent: t("pacenotes.noCalls", { error: notes.lastError }) }));
+  } else if (!state.stage) notes.none();
+});
 window.addEventListener("pywebviewready", () => {
   // the calls in words (the panel's switch), or in the pacenote notation
   $("notes-spell").onchange = () => {
@@ -1560,7 +1491,7 @@ window.addEventListener("pywebviewready", () => {
     try {
       const r = await api("export_kml");
       if (r && r.error) return reportError(r.error);
-      if (r) setStatus(`${r.stages} stage${r.stages > 1 ? "s" : ""} written to ${r.path} (Import makes a project of it again)`);
+      if (r) setStatus(t("pacenotes.exportKml.done", { count: r.stages, path: r.path }));
     } catch (e) {
       reportError(e.message);
     }

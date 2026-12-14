@@ -8,7 +8,9 @@ async function askOldProjects() {
   const n = o.projects.length;
   const gb = o.bytes / 1e9;
   const size = gb >= 0.1 ? `${gb.toFixed(1)} GB` : `${Math.max(1, Math.round(o.bytes / 1e6))} MB`;
-  $("op-what").textContent = `Move ${n} project${n > 1 ? "s" : ""} (${o.projects.join(", ")}; ${size}) into ${o.folder}?`;
+  const what = () => ($("op-what").textContent = t("map.op.what", { count: n, projects: o.projects.join(", "), size, folder: o.folder }));
+  what();
+  onLanguage(() => d.open && what());
   d.returnValue = "";
   const answer = await new Promise((done) => {
     d.addEventListener("close", () => done(d.returnValue), { once: true });
@@ -18,7 +20,7 @@ async function askOldProjects() {
   try {
     const r = await api("move_old_projects", answer === "move");
     state.info.initial_file = r.initial_file;
-    if (answer === "move") setStatus(`Projects moved to ${r.folder}${r.notes.length ? ` (${r.notes.join("; ")})` : ""}`);
+    if (answer === "move") setStatus(t("map.projectsMoved", { folder: r.folder }) + (r.notes.length ? ` (${r.notes.join("; ")})` : ""));
   } catch (e) {
     reportError(e.message);
   }
@@ -27,6 +29,15 @@ async function askOldProjects() {
 window.addEventListener("pywebviewready", async () => {
   addBackgrounds();
   state.info = await api("info");
+  try {
+    await initI18n(state.info.language); // the page in the language chosen (Settings), before the rest fills it
+  } catch (e) {
+    reportError(`the app's text: ${e.message} (the page stays in English)`); // and the rest is wired all the same
+  }
+  // the prompt where the project's file goes, while none is open (muted): the file's path once one is
+  const filePrompt = () => $("file").classList.contains("muted") && ($("file").textContent = t("bar.file"));
+  filePrompt();
+  onLanguage(filePrompt);
   $("gravel").replaceChildren(...state.info.gravels.map((g) => el("option", { value: g, textContent: g })));
   $("gravel").onchange = () => {
     state.opts.gravel = $("gravel").value;
@@ -59,14 +70,19 @@ window.addEventListener("pywebviewready", async () => {
     .then((u) => {
       if (!u) return;
       const a = $("app-update");
-      a.textContent = `v${u.latest} is out`;
-      a.title = `A new version, ${u.name}, is out (this one is v${u.current}): what is new, and where to download it`;
+      const label = () => {
+        a.textContent = t("update.link", { version: u.latest });
+        a.title = t("update.link.title", { name: u.name, current: u.current });
+      };
+      label();
+      onLanguage(label);
       const rels = u.releases || [];
       a.onclick = (e) => {
         e.preventDefault();
-        $("update-title").textContent = `ACR Map Generator v${u.latest} is out`;
-        $("update-summary").textContent =
-          `This one is v${u.current}.` + (rels.length > 1 ? ` What is new in the ${rels.length} releases since:` : " What is new:");
+        $("update-title").textContent = t("update.heading", { version: u.latest });
+        $("update-summary").textContent = `${t("update.thisOne", { current: u.current })} ${
+          rels.length > 1 ? t("update.whatsNewSince", { count: rels.length }) : t("update.whatsNew")
+        }`;
         $("update-notes").replaceChildren(
           ...rels.flatMap((r) => [
             el("h3", {}, r.name || `v${r.version}`, el("span", { className: "date", textContent: r.date || "" })),
@@ -97,9 +113,11 @@ window.addEventListener("pywebviewready", async () => {
   $("one-colour").checked = view.oneColour;
   $("uniform-colour").value = view.colour;
   $("uniform-colour").hidden = !view.oneColour;
+  const colourHint = () => ($("colour-hint").textContent = view.oneColour ? "" : t("map.tree.colourHint"));
+  onLanguage(colourHint);
   const recolour = () => {
     $("uniform-colour").hidden = !view.oneColour;
-    $("colour-hint").textContent = view.oneColour ? "" : "each stage: click its colour";
+    colourHint();
     saveView();
     if (state.file) {
       buildTree();
@@ -130,7 +148,7 @@ window.addEventListener("pywebviewready", async () => {
     try {
       await api("set_place", o.label, $("stage-place").value);
       await refreshOutline(o);
-      setStatus(`${codeOf(o)}: place ${placeOf(o) || "(none)"} · Save to write it into the file`);
+      setStatus(t("route.place.set", { stage: codeOf(o), place: placeOf(o) || t("route.place.none") }));
     } catch (e) {
       reportError(e.message);
     }
@@ -145,11 +163,11 @@ window.addEventListener("pywebviewready", async () => {
     const o = state.stage,
       list = $("stage-place-list");
     if (!o) return;
-    setStatus(`${codeOf(o)}: asking OpenStreetMap for the places at its start and finish…`);
+    setStatus(t("route.place.asking", { stage: codeOf(o) }));
     try {
       const r = await api("stage_names", o.label);
       if (r.error) return reportError(r.error);
-      if (!r.names.length) return setStatus(`${codeOf(o)}: no village or town found at its start or finish`);
+      if (!r.names.length) return setStatus(t("route.place.noneFound", { stage: codeOf(o) }));
       setStatus("");
       list.replaceChildren(
         ...r.names.map((n) => {
@@ -185,10 +203,16 @@ window.addEventListener("pywebviewready", async () => {
     attributes: true,
     attributeFilter: ["hidden"],
   });
+  // the location panel in another language: its weather list (its fields keep what is typed; hidden, it is drawn again
+  // too, as it shows again without being drawn). Its licence and id lines are fetch.js's, translated with Route.
+  onLanguage(() => {
+    if (!state.file) return;
+    renderWeather();
+  });
   await askOldProjects(); // before a project is opened: it may be one of them
   if (state.info.initial_file) {
     try {
-      setStatus(`Opening ${state.info.initial_file.split(/[\/]/).pop()}…`);
+      setStatus(t("map.opening", { name: state.info.initial_file.split(/[\/]/).pop() }));
       await openFile(await api("open_file", state.info.initial_file));
     } catch (e) {
       reportError(e.message);

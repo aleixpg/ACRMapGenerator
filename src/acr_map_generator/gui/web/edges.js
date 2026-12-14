@@ -25,7 +25,7 @@ const edgeEdit = {
   async toggle(on) {
     const want = on === undefined ? !this.on : on;
     const o = state.stage;
-    if (want && !o) return setStatus("Select a stage first, then edit its road's edges");
+    if (want && !o) return setStatus(t("route.edges.selectFirst"));
     if (want) {
       if (state.edit) toggleEdit(false);
       if (state.lineEdit) toggleLine(false);
@@ -37,7 +37,7 @@ const edgeEdit = {
     if (!want) {
       updateTools();
       const n = this.drawn.filter((e) => e.vertices).length;
-      setStatus(n ? `The road's edges drawn (green) stay on the map for ${shown(o)} · Save keeps them, Update in Build puts them into the Stage IR` : "");
+      setStatus(n ? t("route.edges.done", { stage: shown(o) }) : "");
       return;
     }
     updateTools();
@@ -54,8 +54,8 @@ const edgeEdit = {
       this.draw();
       setStatus(
         v.built
-          ? `The road's edges of ${shown(o)}: green drawn, else as measured (blue in the aerial imagery, orange in the terrain) · drag a point to move it, drag a faint middle point to add one, right-click a point to delete it · Ctrl+Z undo · Save keeps them, Build puts them into the Stage IR · W done`
-          : `${shown(o)} has no measured edges yet: Fetch it first (W done)`
+          ? t("route.edges.editing", { stage: shown(o) })
+          : t("route.edges.notMeasured", { stage: shown(o) })
       );
     } catch (e) {
       reportError(e.message);
@@ -107,6 +107,7 @@ const edgeEdit = {
       Object.assign(this, { label: o.label, view: v, undoStack: [] });
       this.take(v.drawn || []);
       this.passive();
+      if (typeof boxes !== "undefined") boxes.legend(); // its road edges drawn box
     } catch (e) {
       reportError(e.message);
     }
@@ -165,7 +166,7 @@ const edgeEdit = {
       const near = (p) => bounds.contains([p.lat, p.lon]);
       verts.forEach((p, i) => {
         if (!near(p)) return;
-        const v = L.marker([p.lat, p.lon], { icon: vIcon, draggable: true, zIndexOffset: 2000, title: `${side} edge: drag to move · right-click to delete` });
+        const v = L.marker([p.lat, p.lon], { icon: vIcon, draggable: true, zIndexOffset: 2000, title: t(`route.edges.${side}Tip`) });
         v.on("drag", (e) => preview(changed(moveTo(i, e.latlng))));
         v.on("dragend", () => this.commit(side, changed(moveTo(i, v.getLatLng()))));
         v.on("contextmenu", (e) => {
@@ -178,7 +179,7 @@ const edgeEdit = {
         const a = verts[i],
           b = verts[i + 1];
         if (!near(a) && !near(b)) continue;
-        const m = L.marker([(a.lat + b.lat) / 2, (a.lon + b.lon) / 2], { icon: mIcon, draggable: true, zIndexOffset: 1500, title: "drag to add a point" });
+        const m = L.marker([(a.lat + b.lat) / 2, (a.lon + b.lon) / 2], { icon: mIcon, draggable: true, zIndexOffset: 1500, title: t("route.line.midTip") });
         m.on("drag", (e) => preview(changed(insertAt(i, e.latlng))));
         m.on("dragend", () => this.commit(side, changed(insertAt(i, m.getLatLng()))));
         m.addTo(edgeLayer);
@@ -196,7 +197,7 @@ const edgeEdit = {
   },
 
   async undo() {
-    if (!this.undoStack.length) return setStatus("Nothing to undo in the road's edges");
+    if (!this.undoStack.length) return setStatus(t("route.edges.noUndo"));
     await this.save(this.undoStack.pop());
   },
 
@@ -215,3 +216,5 @@ const edgeEdit = {
 };
 // the points are drawn where the map shows
 map.on("moveend", () => edgeEdit.on && edgeEdit.draw());
+// another language (Settings) while the edges are edited: their points' tips in it
+onLanguage(() => edgeEdit.on && edgeEdit.draw());

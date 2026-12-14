@@ -586,9 +586,20 @@ body.no-profile #notes-mapplay { bottom: 30px; } /* above the map's attribution 
 #v3-hud button, #v3-hud select { background: var(--panel); }
 #v3-hud button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 #v3-hud .sep { width: 1px; height: 20px; background: var(--line); }
-#v3-hud .v3-check { background: var(--panel); color: var(--text); border-radius: 4px; padding: 3px 8px; font-size: 12px; display: flex; align-items: center; gap: 4px; cursor: pointer; }
-#v3-hud .v3-check::after { content: ""; width: 14px; height: 3px; border-radius: 2px; background: #3ddc84; }
-#v3-hud #v3-scenery::after { height: 8px; width: 8px; border-radius: 50%; background: #3f7a3a; }
+/* the layers: a column at the bottom left, as the map's legend (#278); above the Drive bar when it is shown */
+#v3-layers { position: absolute; left: 10px; bottom: 14px; display: flex; flex-direction: column; gap: 4px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+#view3d:has(#v3-bar:not([hidden])) #v3-layers { bottom: 72px; }
+#v3-layers .v3-check { font-size: 12px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+#v3-layers .v3-check input { margin: 0; }
+#v3-layers .v3-check::after { content: ""; width: 14px; height: 3px; border-radius: 2px; background: #3ddc84; margin-left: auto; }
+#v3-layers .v3-check[hidden] { display: none; }
+#v3-layers #v3-scenery::after { height: 8px; width: 8px; border-radius: 50%; background: #43a047; }
+/* the same order and swatches as the map legend's boxes (boxes.js) */
+#v3-layers #v3-roadside::after { height: 6px; background: #cfd8dc; border: 1px solid #37474f; }
+#v3-layers #v3-rally::after { height: 6px; background: repeating-linear-gradient(90deg, #d50000 0 4px, #fff 4px 8px); border: 1px solid #888; }
+/* the map's legend (side roads, trees and buildings) is the map's: not over the 3D view, where the column above is */
+#map-wrap:has(#view3d:not([hidden])) #legend { display: none; }
 #v3-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
   background: rgba(20,24,28,.84); color: #fff; border-radius: 12px; padding: 5px 10px; box-shadow: 0 2px 12px rgba(0,0,0,.35); }
 #v3-bar[hidden] { display: none; }
@@ -609,9 +620,11 @@ body.no-profile #notes-mapplay { bottom: 30px; } /* above the map's attribution 
 #v3-km, #v3-status { background: var(--panel); color: var(--text); border-radius: 4px; padding: 2px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
 #v3-status:empty { display: none; }
 body.notes-drive #v3-legend { display: none; }
-#v3-legend { position: absolute; right: 10px; top: 10px; background: var(--panel); color: var(--text); border-radius: 6px; padding: 4px 10px;
-  font-size: 12px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-#v3-legend span { display: inline-block; width: 12px; height: 4px; border-radius: 2px; margin-left: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.3); }
+/* what the lines are: under the layers, in the same column (#278; top right it went under the view switch) */
+#v3-legend { font-size: 12px; display: grid; grid-template-columns: 14px auto; gap: 3px 8px; align-items: center;
+  border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
+#v3-legend span { display: inline-block; width: 14px; height: 4px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.3); }
+#v3-legend b { font-weight: normal; } /* the words, marked for translation (#234) */
 /* a dashed line in the legend */
 #legend .dash { width: 18px; height: 0; border-top: 3px dashed; flex: none; align-self: center; outline: 2px solid rgba(29,34,40,.8); outline-offset: 0; }
 #legend .legend-toggle { display: flex; gap: 6px; align-items: center; cursor: pointer; }
@@ -765,6 +778,9 @@ button.todo { background: #ffb300; border-color: #ffb300; color: #1d1d1d; font-w
 button.todo:hover { background: #ffc233; border-color: #ffc233; }
 /* finding a place (Ctrl+F): over the map, top left, level with the view switch */
 .place-search { position: relative; width: 170px; transition: width .15s; }
+/* above the map's tools below it: each Leaflet control is its own stack at z-index 800, the later one on top, so the
+   results list would go behind the tool buttons */
+.leaflet-control.place-search { z-index: 801; }
 .place-search:focus-within { width: 230px; } /* wider while typing */
 .place-search input { text-overflow: ellipsis; }
 .place-search input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
@@ -781,6 +797,8 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 /* Terrain: the road material and the roadside (guardrails, ditches, walls) placed along the stage */
 #terrain-box .field select { font: inherit; font-size: 13px; }
 #terrain-box .row.tight { flex-wrap: wrap; margin: 6px 0; }
+#terrain-box button { white-space: nowrap; } /* a short Korean word ("기본값") is not broken a letter a line beside long text */
+#terrain-ditch .row [data-i18n] { flex: none; white-space: nowrap; } /* "깊이" on one line beside its slider */
 #terrain-add button.on { background: var(--accent); color: var(--accent-text); }
 #terrain-box h4.terrain-sub { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; opacity: .75; }
 #terrain-surf-list { margin: 4px 0 0; padding: 0; list-style: none; font-size: 12px; }

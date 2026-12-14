@@ -12,6 +12,7 @@ Read [docs/architecture.md](docs/architecture.md) first. It describes the struct
 | A new stage, or corrections to one (its line, road surfaces, reference notes) | `examples/<location>/` ([examples/README.md](examples/README.md#adding-one)) | CC BY-SA 4.0 |
 | Open data for another country or region | a provider in `src/acr_map_generator/sources/<kind>/` | MIT OR Apache-2.0 |
 | A new processing or export step | `src/acr_map_generator/`, registered in `pipeline.STEPS` | MIT OR Apache-2.0 |
+| The app's text in your language | `src/acr_map_generator/gui/web/locales/<lang>/` ([Translating the app](#translating-the-app)) | MIT OR Apache-2.0 |
 
 By submitting a contribution you agree that it is licensed under the licence of the part you change
 (inbound = outbound): code under MIT OR Apache-2.0, stage files under CC BY-SA 4.0.
@@ -36,6 +37,33 @@ By submitting a contribution you agree that it is licensed under the licence of 
   its parameters, dependencies and code files, so fingerprints stay correct (`tests/test_pipeline_code.py`
   checks the code files).
 - **Stage names:** `display_name` uses place names only, never event trademarks.
+
+## Translating the app
+
+The app's text (menus, buttons, tooltips, messages) is in `src/acr_map_generator/gui/web/locales/`, a folder per
+language with a file for each part of the app: `app.json` (the top bar, Settings, About), `map.json` (the project
+tree and the map), then one per step (`route.json`, `terrain.json`, ... `install.json`). `en/` is the reference, the
+others follow its keys ([i18next](https://www.i18next.com)'s JSON v4, flat keys). A key not translated, a file not
+there, or a value `""` reads in English, so a language can be translated a part at a time. Settings, Language picks
+one, at once.
+
+- **A new language**: copy `en/` to `<code>/` (ISO 639-1: `fr`, `es`, `pl`, ...), translate the values (all the
+  parts, or `app.json` and some of the others), add the code and the language's own name to `LANGUAGES` in
+  `gui/web/i18n.js` and its plural forms to `PLURALS` in `tests/test_i18n.py`. One language per pull request,
+  ideally with someone else who reads it to review.
+- **Terms**: `terms.json` in each language's folder lists the app's things (stage, line, call, rally items, ...):
+  in `en/` what each means (`terms.<thing>.note`), in yours the word you use for it, so the whole app calls a thing
+  the same way. Start a new language there. The app does not read it.
+- **Keep** what is between `{{` and `}}` as it is (the app puts a number or a name there), and `<b>` / `<code>` where the
+  English has them.
+- **Plurals**: a key with `_one` / `_other` in English takes your language's forms (`_one`, `_few`, `_many`, `_other`
+  for Polish or Russian; `_other` alone for Korean or Japanese).
+- **Not translated**: the co-driver's calls and pacenote words (the game's co-driver speaks English, and they are rally
+  terms), the stage file's keys, the logs and the command line, the names of data sources (IGN, LiDAR HD, OSM), and
+  the licence and terms of use (English is the reference).
+
+`tests/test_i18n.py` checks every file: its keys, placeholders and plural forms, and that the English the page holds
+is the one in `en/`.
 
 ## AI-assisted contributions
 

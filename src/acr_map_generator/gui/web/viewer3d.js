@@ -57,8 +57,10 @@ function init() {
   v3.controls.enableDamping = true;
   v3.controls.maxPolarAngle = Math.PI * 0.495;
   v3.controls.screenSpacePanning = false;
+  v3.controls.zoomToCursor = true; // the wheel zooms toward what is under the cursor (#276; its pace: wirePivot)
   canvas.addEventListener("dblclick", (e) => focusAt(e));
   canvas.addEventListener("click", (e) => pickCall(e));
+  wirePivot(canvas);
   new ResizeObserver(resize).observe(v3.box);
   wireHud();
   requestAnimationFrame(tick);
@@ -73,8 +75,11 @@ function resize() {
   v3.camera.updateProjectionMatrix();
 }
 
-function status(text) {
-  document.getElementById("v3-status").textContent = text || "";
+// the HUD's line: a key (map.json) and what goes in it, kept to draw it again in another language
+let statusShown = null;
+function status(key, opts) {
+  statusShown = key ? [key, opts] : null;
+  document.getElementById("v3-status").textContent = key ? t(key, opts) : "";
 }
 
 // --- loading stages: one (orbit or drive) or several together (the location) ---
@@ -89,7 +94,7 @@ async function show(keys) {
   v3.key = id;
   clear();
   const run = ++v3.loading;
-  status("Loading the Stage IR…");
+  status("map.v3.loading");
   const scs = [];
   for (const k of keys) {
     try {
@@ -98,20 +103,21 @@ async function show(keys) {
       if (sc.exists) scs.push(sc);
     } catch (e) {
       if (keys.length === 1) {
-        status(`Cannot show it: ${e.message}`);
+        status("map.v3.cannotShow", { error: e.message });
         return;
       }
     }
     if (run !== v3.loading) return;
   }
   if (!scs.length) {
-    status(keys.length > 1 ? "No stage is built yet: build one (Build all builds them all)." : "No Stage IR yet: build the stage (its last step, stage_ir, makes it).");
+    status(keys.length > 1 ? "map.v3.noneBuilt" : "map.v3.noIr");
     return;
   }
   // every stage in the first one's frame (the IRs share a CRS; y is the absolute height)
   const o0 = scs[0].origin;
   v3.root = new THREE.Group();
   v3.scene.add(v3.root);
+  document.getElementById("v3-rally").hidden = true; // until a stage has rally items
   const groups = scs.map((sc) => {
     const g = new THREE.Group();
     g.position.set(sc.origin.easting - o0.easting, 0, -(sc.origin.northing - o0.northing));
@@ -137,17 +143,17 @@ async function show(keys) {
     route.renderOrder = 4;
     v3.root.add(route);
     applyNotes();
-    document.getElementById("v3-bar").hidden = false; // Play: orbiting the car, or driving
+    document.getElementById("v3-bar").hidden = !v3.drive.on; // Play: driving only (looking around, the mouse moves the view)
     placeCar(false); // the car at the start, the view as placed
   }
   const loader = new GLTFLoader();
   const covered = new Set(); // the CELL m cells the corridors' terrain covers (cellKey), in groups[0]'s frame
   for (let i = 0; i < scs.length; i++) {
     const sc = scs[i];
-    const what = scs.length > 1 ? ` (${i + 1}/${scs.length}: ${sc.name || sc.stage_id})` : "";
+    const what = { what: scs.length > 1 ? ` (${i + 1}/${scs.length}: ${sc.name || sc.stage_id})` : "" };
     let tex = null;
     if (sc.ground) {
-      status(`Loading the aerial imagery${what}…`);
+      status("map.v3.loadingImagery", what);
       tex = await new THREE.TextureLoader().loadAsync(sc.ground.url).catch(() => null);
       if (tex) {
         tex.colorSpace = THREE.SRGBColorSpace;
@@ -155,7 +161,7 @@ async function show(keys) {
       }
     }
     if (run !== v3.loading) return;
-    status(`Loading the terrain${what}…`);
+    status("map.v3.loadingTerrain", what);
     try {
       const gl = await loader.loadAsync(sc.collision);
       if (run !== v3.loading) return;
@@ -177,19 +183,19 @@ async function show(keys) {
       });
       groups[i].add(gl.scene);
     } catch (e) {
-      status(`Terrain: ${e.message}`);
+      status("map.v3.terrainError", { error: e.message });
       if (scs.length === 1) return;
     }
   }
   for (let i = 0; i < scs.length; i++) {
     if (!scs[i].roadside) continue;
-    status("Loading what stands beside the road…");
+    status("map.v3.loadingRoadside");
     await addRoadside(scs[i].roadside, groups[i], loader);
     if (run !== v3.loading) return;
   }
   const vista = scs[0].vista; // one distant terrain: the stages' ones overlap
   if (vista) {
-    status("Loading the distant terrain…");
+    status("map.v3.loadingVista");
     try {
       const gl = await loader.loadAsync(vista);
       if (run !== v3.loading) return;
@@ -211,7 +217,7 @@ async function show(keys) {
       groups[0].add(gl.scene);
     } catch (_) {}
   }
-  status(scs.length > 1 ? `${scs.length} stages · pick one in the list to drive it` : "");
+  status(scs.length > 1 ? "map.v3.stages" : null, { count: scs.length });
 }
 
 function clear() {
@@ -227,7 +233,6 @@ function clear() {
   }
   v3.root = null;
   v3.line = null;
-  v3.car = null; // with the scene
   v3.profile = null;
   v3.notes.group = null;
   v3.notes.calls = [];
@@ -390,10 +395,14 @@ async function addRoadside(rs, parent, loader) {
   } catch (_) {
     return;
   }
-  const group = new THREE.Group();
+  // the rally day's pieces (acrmg_rally_*) in their own group: the legend's rally items box
+  const group = new THREE.Group(),
+    day = new THREE.Group();
   group.name = "roadside";
   group.visible = roadsideShown();
-  parent.add(group);
+  day.name = "rally";
+  day.visible = rallyShown();
+  parent.add(group, day);
   const m = new THREE.Matrix4(),
     q = new THREE.Quaternion(),
     p = new THREE.Vector3(),
@@ -407,8 +416,9 @@ async function addRoadside(rs, parent, loader) {
       m.compose(p.set(x, y, z), q.set(qx, qy, qz, qw), k.set(sx, sy, sz));
       mesh.setMatrixAt(i, m);
     });
-    group.add(mesh);
+    (tpl.startsWith("acrmg_rally") ? day : group).add(mesh);
   }
+  if (day.children.length) document.getElementById("v3-rally").hidden = false;
 }
 
 // the trees and buildings the Stage IR places, as simple shapes (builds.ir_scenery): a conifer a cone, a broadleaf a
@@ -491,14 +501,102 @@ function pickCall(e) {
   if (hit) window.viewer3d.onCall(hit.object.userData.call);
 }
 
-// a double click puts the orbit centre on the ground there
-function focusAt(e) {
-  if (!v3.root || v3.drive.on) return;
+// the ground (or a tree, a building) under the cursor: the first mesh a ray from the camera meets, or null
+function groundAt(e) {
   const r = v3.renderer.domElement.getBoundingClientRect();
   const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, v3.camera);
-  const hit = ray.intersectObjects(v3.root.children, true).find((h) => h.object.isMesh);
+  return ray.intersectObjects(v3.root.children, true).find((h) => h.object.isMesh && h.object.visible) || null;
+}
+
+// turning (left drag) goes around the spot clicked, not the orbit centre (#276): the camera and the centre turn about
+// it together, so it stays under the cursor and nothing jumps. Left and right turn about the vertical, up and down
+// about the camera's own horizontal axis (tilting the view where the camera stood instead felt wrong: the spot slid
+// away). Held at the limits, not dropped there: never looking up at the sky nor past straight down (the orbit's), never
+// under the spot. Off the ground (the sky) the orbit turns as before.
+const PIVOT_SPEED = 2 * Math.PI; // radians for a drag the canvas's height (OrbitControls' rotateSpeed 1)
+const pivot = { at: null, x: 0, y: 0, id: null };
+function wirePivot(canvas) {
+  canvas.addEventListener(
+    "pointerdown",
+    (e) => {
+      // the left button alone turns (with Ctrl, Shift or Meta the orbit pans)
+      if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || !v3.root || v3.drive.on || !v3.controls.enabled) return;
+      const hit = groundAt(e);
+      if (!hit) return;
+      Object.assign(pivot, { at: hit.point.clone(), x: e.clientX, y: e.clientY, id: e.pointerId });
+      v3.controls.enableRotate = false; // this drag is ours
+      canvas.setPointerCapture(e.pointerId); // off the canvas too
+    },
+    { capture: true } // before the orbit's own handler
+  );
+  canvas.addEventListener("pointermove", (e) => {
+    if (!pivot.at || e.pointerId !== pivot.id) return;
+    const h = canvas.clientHeight || 1;
+    turnAbout(pivot.at, (-PIVOT_SPEED * (e.clientX - pivot.x)) / h, (-PIVOT_SPEED * (e.clientY - pivot.y)) / h);
+    pivot.x = e.clientX;
+    pivot.y = e.clientY;
+  });
+  const end = (e) => {
+    if (e.pointerId !== pivot.id) return;
+    // the orbit centre ahead, as far as the spot turned about (on the line of sight: nothing moves): the wheel then
+    // zooms as fast as near what was looked at (the ground in the middle of a low view can be kilometres away)
+    const cam = v3.camera.position;
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(v3.camera.quaternion);
+    v3.controls.target.copy(cam).addScaledVector(fwd, cam.distanceTo(pivot.at));
+    v3.controls.update();
+    pivot.at = pivot.id = null;
+    v3.controls.enableRotate = true;
+  };
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+  // the wheel: the orbit centre first on the line of sight, as far as the ground under the cursor (nothing moves), so
+  // each step is a share of the way to what the cursor is on, never past it into the ground; the ray once in a while
+  // (a wheel sends many events)
+  let asked = 0;
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      if (!v3.root || v3.drive.on || !v3.controls.enabled || e.timeStamp - asked < 120) return;
+      asked = e.timeStamp;
+      const hit = groundAt(e);
+      if (!hit) return;
+      const cam = v3.camera.position;
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(v3.camera.quaternion);
+      v3.controls.target.copy(cam).addScaledVector(fwd, cam.distanceTo(hit.point));
+    },
+    { capture: true, passive: true } // before the orbit's own zoom
+  );
+}
+// the camera and the orbit centre turned about p: about the vertical (yaw), then about the camera's horizontal axis
+// (pitch), the pitch held to the limits: looking a little down at least, straight down at most, the camera above p
+const TILT_MIN = Math.asin(0.02), // radians below the horizon at least (the orbit's maxPolarAngle: not up at the sky)
+  TILT_MAX = Math.asin(0.9995); // ... and at most (not past straight down)
+function turnAbout(p, yaw, pitch) {
+  const cam = v3.camera,
+    tgt = v3.controls.target;
+  const turn = (q) => {
+    cam.position.sub(p).applyQuaternion(q).add(p);
+    tgt.sub(p).applyQuaternion(q).add(p);
+    cam.quaternion.premultiply(q);
+  };
+  turn(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
+  // a turn about a horizontal axis tilts the view by as much: the tilt wanted, held to the limits
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+  const now = Math.asin(Math.max(-1, Math.min(1, -fwd.y)));
+  let a = now - Math.max(TILT_MIN, Math.min(TILT_MAX, now - pitch));
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+  const above = (ang) => cam.position.clone().sub(p).applyQuaternion(new THREE.Quaternion().setFromAxisAngle(right, ang)).y > 0.5;
+  for (let k = 0; k < 8 && a && !above(a); k++) a /= 2; // not under the spot: as far as there is room
+  if (above(a)) turn(new THREE.Quaternion().setFromAxisAngle(right, a));
+  v3.controls.update();
+}
+
+// a double click puts the orbit centre on the ground there
+function focusAt(e) {
+  if (!v3.root || v3.drive.on) return;
+  const hit = groundAt(e);
   if (!hit) return;
   const shift = hit.point.clone().sub(v3.controls.target);
   v3.controls.target.add(shift);
@@ -591,7 +689,7 @@ function showMinimap() {
   frame.style.width = frame.style.height = `${MM.size}px`;
   const b = document.getElementById("v3-mm");
   b.classList.toggle("on", MM.on);
-  b.title = `The minimap (the way ahead up; the wheel zooms it, a click on it goes there): ${MM.on ? "on" : "off"}`;
+  b.title = t(MM.on ? "map.v3.minimap.on" : "map.v3.minimap.off");
 }
 
 // --- driving along the centre line ---
@@ -608,56 +706,14 @@ function placeDriver() {
   const q = pointAt(v3.drive.s + AHEAD).add(new THREE.Vector3(0, EYE * 0.7, 0));
   v3.camera.position.copy(p);
   v3.camera.lookAt(q);
-  if (v3.car) v3.car.visible = false; // the driver's seat: no car to see
   hud();
 }
-// a small car, see-through: a hot hatch's proportions (4.08 x 1.80 x 1.44 m, wheelbase 2.58 m), not any maker's
-// design: its side drawn (length along x, height y) and drawn out to its width; the nose along +z
-function makeCar() {
-  const g = new THREE.Group();
-  const paint = new THREE.MeshLambertMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.6, depthWrite: false });
-  const glass = new THREE.MeshLambertMaterial({ color: 0x1b2a38, transparent: true, opacity: 0.65, depthWrite: false });
-  const dark = new THREE.MeshLambertMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8, depthWrite: false });
-  const side = (pts, width, mat, bevel = 0.06) => {
-    const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: width - 2 * bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2 });
-    geo.translate(0, 0, -(width - 2 * bevel) / 2);
-    const m = new THREE.Mesh(geo, mat);
-    m.rotation.y = -Math.PI / 2; // its length (x) along +z
-    g.add(m);
-  };
-  // the body to the belt line: the rear bumper, the belt rising a little, the bonnet sloping to the nose
-  side([[-2.0, 0.24], [-2.02, 0.62], [-1.98, 0.96], [0.95, 1.0], [1.75, 0.86], [2.0, 0.7], [2.0, 0.34], [1.85, 0.24]], 1.8, paint);
-  // the glasshouse, narrower: the steep hatch, the roof, the raked windscreen
-  side([[-1.95, 0.98], [-1.66, 1.38], [-1.5, 1.44], [0.12, 1.44], [0.95, 1.0]], 1.5, glass, 0.08);
-  // a roof spoiler over the hatch
-  const sp = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.06, 0.34), paint);
-  sp.position.set(0, 1.46, -1.72);
-  sp.rotation.x = -0.12;
-  g.add(sp);
-  for (const x of [-0.8, 0.8])
-    for (const z of [-1.29, 1.29]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 20), dark);
-      w.rotation.z = Math.PI / 2;
-      w.position.set(x, 0.32, z);
-      g.add(w);
-    }
-  g.renderOrder = 10;
-  return g;
-}
-// where the car is, in either view: the driver's seat (Drive), or orbiting the car on the road, the view following it
+// where the car is: the driver's seat (Drive); orbiting, no car (the mouse moves the view), the view taken to that
+// point of the road when asked (a call picked in Pacenotes, back from driving)
 function placeCar(follow = true) {
   if (!v3.line) return;
   if (v3.drive.on) return placeDriver();
-  if (!v3.car) {
-    v3.car = makeCar();
-    v3.root.add(v3.car);
-  }
   const p = pointAt(v3.drive.s).add(new THREE.Vector3(0, -0.15, 0)); // on the road (the line is lifted a little)
-  const q = pointAt(v3.drive.s + 3).add(new THREE.Vector3(0, -0.15, 0));
-  v3.car.visible = true;
-  v3.car.position.copy(p);
-  v3.car.lookAt(q);
   if (v3.controls && follow) {
     const d = p.clone().sub(v3.controls.target);
     v3.controls.target.add(d);
@@ -687,7 +743,7 @@ function setDrive(on) {
   if (v3.controls) v3.controls.enabled = !v3.drive.on;
   document.getElementById("v3-mode-orbit").classList.toggle("on", !v3.drive.on);
   document.getElementById("v3-mode-drive").classList.toggle("on", v3.drive.on);
-  document.getElementById("v3-bar").hidden = !v3.line; // played in both: driving, or orbiting the car
+  document.getElementById("v3-bar").hidden = !v3.drive.on; // played driving only: orbiting, no car nor playback
   document.getElementById("v3-mm").hidden = !v3.drive.on;
   if (window.viewer3d && window.viewer3d.onMode) window.viewer3d.onMode(v3.drive.on ? "drive" : "3d");
   showMinimap();
@@ -1067,7 +1123,7 @@ let cardFormat = null;
 function makeCard(calls) {
   const f = cardFormat;
   const g = { xs: calls.map((c) => ({ c })) };
-  const card = el("div", { className: "v3-card", title: "Right-click a corner to change it" });
+  const card = el("div", { className: "v3-card", title: t("map.v3.card.title") });
   const lead = calls.find((c) => c.kind === "corner");
   if (lead && CARD_COLORS[lead.severity]) {
     card.classList.add("graded");
@@ -1266,22 +1322,27 @@ async function fillVoices() {
   const short = (name) => name.replace(/^Microsoft /, "").replace(/ (Desktop|Online.*)$/, "").replace(/ - .*$/, "");
   const region = (lang) => (lang.split("-")[1] || lang).toUpperCase();
   const seen = new Set(app.map((v) => short(v.name)));
-  const game = el("optgroup", { label: acr.length ? "the game's co-driver" : "the game's co-driver: acr-map-generator codriver-voice" });
-  game.append(...acr.map((v) => opt(`acr:${v.voice}`, `ACR ${v.voice.replace("voice", "")}`, `Assetto Corsa Rally's co-driver (${v.voice}), from your install`)));
+  const game = el("optgroup", { label: acr.length ? t("map.voice.game") : t("map.voice.gameNone") });
+  game.append(...acr.map((v) => opt(`acr:${v.voice}`, `ACR ${v.voice.replace("voice", "")}`, t("map.voice.game.title", { voice: v.voice }))));
+  // the Piper download, its size kept on it (said again in another language: labelVoices)
+  const piperOpt = () => {
+    const mb = 60 * fetchable.length;
+    const o = opt(FETCH_VOICE, t("map.voice.piper", { mb }), t("map.voice.piper.title"));
+    o.dataset.mb = mb;
+    return o;
+  };
   const options = () => [
     (() => {
       const g = game.cloneNode(true);
       for (const o of g.querySelectorAll("option")) o.selected = o.value === saved;
       return g;
     })(),
-    opt("", "default"),
+    opt("", t("map.voice.default")),
     ...app.filter((v) => /^en/.test(v.lang)).map((v) => opt(`app:${v.name}`, `${short(v.name)} (${region(v.lang)})`, v.name)),
-    ...(fetchable.length
-      ? [opt(FETCH_VOICE, `Piper northern English male: download (${60 * fetchable.length} MB)`, "a natural British voice for the calls, fetched once into the app's data folder")]
-      : []),
+    ...(fetchable.length ? [piperOpt()] : []),
     ...page
       .filter((v) => /^en/.test(v.lang) && !seen.has(short(v.name)))
-      .map((v) => opt(`page:${v.name}`, `${short(v.name)} (${region(v.lang)})`, `${v.name} (the page's voice)`)),
+      .map((v) => opt(`page:${v.name}`, `${short(v.name)} (${region(v.lang)})`, t("map.voice.page.title", { name: v.name }))),
   ];
   // the same list in the drive's bar and in the map's player
   for (const sel of document.querySelectorAll("#v3-voice-pick, #np-voice-pick")) sel.replaceChildren(...options());
@@ -1294,7 +1355,7 @@ async function fetchVoice() {
   for (const sel of lists) {
     sel.disabled = true;
     const o = [...sel.options].find((o) => o.value === FETCH_VOICE);
-    if (o) o.textContent = "Piper northern English male: downloading…";
+    if (o) o.textContent = t("map.voice.piper.downloading");
   }
   let r = {};
   try {
@@ -1308,7 +1369,10 @@ async function fetchVoice() {
     await fillVoices();
     for (const sel of lists) {
       const o = [...sel.options].find((o) => o.value === FETCH_VOICE);
-      if (o) o.textContent = "Piper northern English male: download failed, try again";
+      if (o) {
+        o.textContent = t("map.voice.piper.failed");
+        o.dataset.failed = "1"; // said again in another language (labelVoices)
+      }
       sel.value = localStorage.getItem(VOICE_KEY) || "";
     }
     return;
@@ -1426,7 +1490,7 @@ function icon(id, name) {
 }
 function playIcon() {
   icon("v3-play", v3.count ? "stop" : v3.drive.playing ? "pause" : "play");
-  document.getElementById("v3-play").title = v3.count ? "Stop the countdown (Space)" : v3.drive.playing ? "Pause (Space)" : "Play (Space)";
+  document.getElementById("v3-play").title = t(v3.count ? "map.v3.play.stopCount" : v3.drive.playing ? "map.v3.play.pause" : "map.v3.play.play");
 }
 
 // the voice button and its list, as the voice is (shared with the map's player)
@@ -1436,7 +1500,7 @@ function voiceShow() {
   if (!voice || !pick) return;
   icon("v3-voice", v3.notes.voice ? "voice" : "mute");
   voice.classList.toggle("on", v3.notes.voice);
-  voice.title = `The co-driver's voice: ${v3.notes.voice ? "on" : "off"}`;
+  voice.title = t(v3.notes.voice ? "map.v3.voice.on" : "map.v3.voice.off");
   pick.hidden = !v3.notes.voice;
 }
 
@@ -1451,9 +1515,24 @@ function applyEdges() {
 }
 window.applyEdges = applyEdges; // the map legends' toggle (build.js) sets it here too
 
-// the roadside toggle (kept between sessions)
+// the map's boxes (boxes.js): one setting each, the map legends' and these
+const boxShown = (key) => typeof view === "undefined" || view[key] !== false;
+function setBox(name, on) {
+  view[BOX_KEYS[name]] = on;
+  saveView();
+  if (typeof boxes !== "undefined") boxes.apply(name); // the map's too, and these (applyBoxes3d)
+}
+window.applyBoxes3d = () => {
+  if (typeof boxes !== "undefined") boxes.label3d(); // their words and counts, as the map's
+  applyEdges();
+  applyRoadside();
+  applyScenery();
+  applyRally();
+};
+
+// the roadside toggle: the map's "along the road" box
 function roadsideShown() {
-  return localStorage.getItem("acrmg.v3.roadside") !== "0";
+  return boxShown("mapProps");
 }
 function applyRoadside() {
   const box = document.querySelector("#v3-roadside input");
@@ -1461,9 +1540,19 @@ function applyRoadside() {
   if (v3.root) v3.root.traverse((o) => o.name === "roadside" && (o.visible = roadsideShown()));
 }
 
-// the trees and buildings toggle (kept between sessions)
+// the rally items toggle: the map's box
+function rallyShown() {
+  return boxShown("mapRally");
+}
+function applyRally() {
+  const box = document.querySelector("#v3-rally input");
+  if (box) box.checked = rallyShown();
+  if (v3.root) v3.root.traverse((o) => o.name === "rally" && (o.visible = rallyShown()));
+}
+
+// the trees and buildings toggle: the map's box
 function sceneryShown() {
-  return localStorage.getItem("acrmg.v3.scenery") !== "0";
+  return boxShown("mapScenery");
 }
 function applyScenery() {
   const box = document.querySelector("#v3-scenery input");
@@ -1471,23 +1560,48 @@ function applyScenery() {
   if (v3.root) v3.root.traverse((o) => o.name === "scenery" && (o.visible = sceneryShown()));
 }
 
+// the countdown's button, as it is set
+function cdShow() {
+  const cd = document.getElementById("v3-countdown");
+  const on = localStorage.getItem(COUNT_KEY) !== "0";
+  cd.classList.toggle("on", on);
+  cd.title = t(on ? "map.v3.countdown.on" : "map.v3.countdown.off");
+}
+// the voice lists' own words (the voices' names are theirs), in another language
+function labelVoices() {
+  for (const sel of document.querySelectorAll("#v3-voice-pick, #np-voice-pick")) {
+    for (const g of sel.querySelectorAll("optgroup")) g.label = g.querySelector("option") ? t("map.voice.game") : t("map.voice.gameNone");
+    for (const o of sel.options) {
+      if (o.value === "") o.textContent = t("map.voice.default");
+      else if (o.value.startsWith("acr:")) o.title = t("map.voice.game.title", { voice: o.value.slice(4) });
+      else if (o.value.startsWith("page:")) o.title = t("map.voice.page.title", { name: o.value.slice(5) });
+      else if (o.value === FETCH_VOICE) {
+        o.title = t("map.voice.piper.title");
+        // its text says how the download goes: going (the list is off meanwhile), failed, or its size
+        o.textContent = sel.disabled ? t("map.voice.piper.downloading") : o.dataset.failed ? t("map.voice.piper.failed") : t("map.voice.piper", { mb: Number(o.dataset.mb) });
+      }
+    }
+  }
+}
+// what the 3D view drew, in another language (once it was made). The voice lists first: the Pacenotes map player's is
+// filled (notes.js) without the 3D view being opened
+onLanguage(() => {
+  labelVoices();
+  if (!v3.renderer) return;
+  if (statusShown) status(...statusShown);
+  playIcon();
+  voiceShow();
+  showMinimap();
+  cdShow();
+  for (const c of document.querySelectorAll(".v3-card")) c.title = t("map.v3.card.title");
+});
+
 function wireHud() {
-  document.querySelector("#v3-roadside input").onchange = (e) => {
-    localStorage.setItem("acrmg.v3.roadside", e.target.checked ? "1" : "0");
-    applyRoadside();
-  };
-  applyRoadside();
-  document.querySelector("#v3-scenery input").onchange = (e) => {
-    localStorage.setItem("acrmg.v3.scenery", e.target.checked ? "1" : "0");
-    applyScenery();
-  };
-  applyScenery();
-  document.querySelector("#v3-edges input").onchange = (e) => {
-    view.roadEdges = e.target.checked;
-    saveView();
-    applyEdges();
-    if (typeof edgeEdit !== "undefined") edgeEdit.applyShown(); // the map's too
-  };
+  document.querySelector("#v3-roadside input").onchange = (e) => setBox("props", e.target.checked);
+  document.querySelector("#v3-rally input").onchange = (e) => setBox("rally", e.target.checked);
+  document.querySelector("#v3-scenery input").onchange = (e) => setBox("scenery", e.target.checked);
+  document.querySelector("#v3-edges input").onchange = (e) => setBox("edges", e.target.checked);
+  window.applyBoxes3d();
   icon("v3-start", "start");
   icon("v3-countdown", "countdown");
   icon("v3-recce", "recce");
@@ -1509,11 +1623,6 @@ function wireHud() {
   document.getElementById("v3-mode-drive").onclick = () => setDrive(true);
   document.getElementById("v3-play").onclick = () => togglePlay();
   const cd = document.getElementById("v3-countdown");
-  const cdShow = () => {
-    const on = localStorage.getItem(COUNT_KEY) !== "0";
-    cd.classList.toggle("on", on);
-    cd.title = `Countdown from the start line (3, 2, 1, GO): ${on ? "on" : "off"}`;
-  };
   cdShow();
   cd.onclick = () => {
     localStorage.setItem(COUNT_KEY, localStorage.getItem(COUNT_KEY) === "0" ? "1" : "0");
@@ -1603,7 +1712,7 @@ window.viewer3d = {
   isPlaying: () => v3.drive.playing || !!v3.count,
   hush: () => hush(),
   clear: () => ((v3.key = null), clear()),
-  space: () => (v3.line ? togglePlay() : null),
+  space: () => (v3.line && v3.drive.on ? togglePlay() : null),
   state: v3, // for checks
   acr: { voices: ACR.voices, clips: acrClips }, // for checks
 };

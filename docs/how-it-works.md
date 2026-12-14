@@ -198,4 +198,5 @@ and 37 distances.
 `[route] surface` is the surface at the line start, and each `[[route.surfaces]]` point changes it from there on
 (placed on the centreline at build time). Road triangles are split into `road_<surface>` per stretch
 (`road_TarmacSmooth`, `road_GravelHard`, ...), which map to IR surface codes (`TSD+`, `GD0+`, ...; see
-[stage-ir.md](stage-ir.md)). The verge is `DB0+`, the terrain `GRS+`.
+[stage-ir.md](stage-ir.md)). The verge is `DB0+`, the terrain `GRS+`. The builder draws every surface code the IR's `surface_segments`
+gives as road, however short its stretch.

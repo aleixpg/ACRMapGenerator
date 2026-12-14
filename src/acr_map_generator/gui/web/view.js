@@ -1,7 +1,8 @@
 "use strict";
 // --- compare with the aerial: toggles and keys (R route, M marks, B background, hold Space to peek) ---
 let baseName = "OpenStreetMap";
-map.on("baselayerchange", (e) => (baseName = e.name));
+// known by its own name (bases), not by the layers menu's, which is in the language chosen (labelLayers)
+map.on("baselayerchange", (e) => (baseName = Object.keys(bases).find((n) => bases[n] === e.layer) || e.name));
 function setBase(name) {
   map.removeLayer(bases[baseName]);
   bases[name].addTo(map);
@@ -133,17 +134,18 @@ const Tools = L.Control.extend({
   onAdd() {
     const d = L.DomUtil.create("div", "map-tools");
     let bar = null;
+    // captions and titles by their keys (map.json): labelTools puts them in the language chosen
     const group = (id, caption) => {
       const g = L.DomUtil.create("div", "tools-group", d);
       g.id = id;
-      L.DomUtil.create("div", "tools-cap", g).textContent = caption;
+      L.DomUtil.create("div", "tools-cap", g).dataset.cap = caption;
       bar = L.DomUtil.create("div", "leaflet-bar", g);
     };
     const mk = (id, icon, key, title, fn) => {
       const b = L.DomUtil.create("a", "", bar);
       b.id = id;
       b.href = "#";
-      if (title) b.title = key ? `${title} (${key})` : title;
+      if (title) Object.assign(b.dataset, { tip: title, key });
       b.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon]}</svg>${key ? `<span class="key">${key}</span>` : ""}`;
       L.DomEvent.on(b, "click", (e) => {
         L.DomEvent.preventDefault(e);
@@ -152,29 +154,27 @@ const Tools = L.Control.extend({
       });
       return b;
     };
-    group("tools-view", "View");
-    mk("tool-route", "route", "R", "Route by surface on/off", () => setRoute(!map.hasLayer(layers.route)));
-    mk("tool-marks", "marks", "M", "Placemarks on/off", () => setMarks(!map.hasLayer(layers.marks)));
-    group("tools-edit", "Edit");
-    mk("tool-edit", "editMarks", "E", "Edit the placemarks: drag to move, click the map to add, right-click to delete", () => toggleEdit());
-    mk("tool-line", "line", "L", "Edit the line: drag a point to move it, double-click one to round the line through it, drag a faint middle point to add one, right-click to delete", () =>
-      state.stepNo === STEP.build ? togglePins() : onTerrainStep() ? terrain.lineEdit() : toggleLine()
-    );
-    mk("tool-sideadd", "sideAdd", "A", "Add a side road: start on the route or on a side road, then click its points; the last one again (or Enter) finishes", () => sideDraw.toggle());
-    mk("tool-zone", "zone", "Z", "Side-road zone: draw a polygon and give the side roads' length in it", () => zone.toggle());
-    mk("tool-edges", "edges", "W", "The road's edges (width): as measured, and drawn by hand where they are wrong", () => {
+    group("tools-view", "map.tools.view");
+    mk("tool-route", "route", "R", "map.tools.route", () => setRoute(!map.hasLayer(layers.route)));
+    mk("tool-marks", "marks", "M", "map.tools.marks", () => setMarks(!map.hasLayer(layers.marks)));
+    group("tools-edit", "map.tools.edit");
+    mk("tool-edit", "editMarks", "E", "map.tools.editMarks", () => toggleEdit());
+    mk("tool-line", "line", "L", "", () => (state.stepNo === STEP.build ? togglePins() : onTerrainStep() ? terrain.lineEdit() : toggleLine())); // its title: updateTools
+    mk("tool-sideadd", "sideAdd", "A", "map.tools.sideAdd", () => sideDraw.toggle());
+    mk("tool-zone", "zone", "Z", "map.tools.zone", () => zone.toggle());
+    mk("tool-edges", "edges", "W", "map.tools.edges", () => {
       if (onTerrainStep()) terrain.cancelAdd(true);
       edgeEdit.toggle();
     });
-    group("tools-tools", "Tools");
-    mk("tool-measure", "measure", "D", "Measure distances: click to add points; near the route they snap to it", () => measure.toggle());
-    mk("tool-profile", "profile", "G", "Elevation graph under the map on/off", () => toggleProfile());
-    mk("tool-base", "base", "B", "Background: the map, or the sharpest imagery here (the country's own aerial where there is one, e.g. IGN in France; else satellite)", nextBase);
+    group("tools-tools", "map.tools.tools");
+    mk("tool-measure", "measure", "D", "map.tools.measure", () => measure.toggle());
+    mk("tool-profile", "profile", "G", "map.tools.profile", () => toggleProfile());
+    mk("tool-base", "base", "B", "", nextBase); // its title: updateTools
     // Terrain: one of each kind put beside the road by hand (its picture shows on the mouse over; terrain.js)
-    group("tools-roadside", "Roadside");
+    group("tools-roadside", "map.tools.roadside");
     for (const kind of ["ditch", "wall", "rockface"]) mk(`tool-add-${kind}`, kind, "", "", () => terrain.startAdd(kind)).dataset.add = kind;
     // Props: a split button per set (PROP_SETS): the kind used last, ▾ the others (terrain.js)
-    group("tools-props", "Props");
+    group("tools-props", "map.tools.props");
     for (const set of PROP_SETS.filter((s) => s.kinds.length)) {
       const b = mk(`tool-set-${set.id}`, set.kinds[0], "", "", (e) => (e.target.closest(".caret") ? terrain.openPicker(set, b) : terrain.startAdd(b.dataset.add)));
       b.dataset.set = set.id;
@@ -185,6 +185,13 @@ const Tools = L.Control.extend({
   },
 });
 new Tools().addTo(map);
+// the map tools' captions and titles in the language chosen (those set as things change: updateTools)
+function labelTools() {
+  for (const c of document.querySelectorAll(".map-tools .tools-cap")) c.textContent = t(c.dataset.cap);
+  for (const b of document.querySelectorAll(".map-tools a[data-tip]")) b.title = b.dataset.key ? `${t(b.dataset.tip)} (${b.dataset.key})` : t(b.dataset.tip);
+  updateTools();
+}
+onLanguage(labelTools);
 // the layers button and + / − start level with the left tools' first button (under the place search)
 function alignRightTools() {
   const bar = [...document.querySelectorAll(".map-tools .leaflet-bar")].find((b) => b.offsetParent && b.closest(".tools-group").style.display !== "none");
@@ -207,9 +214,7 @@ function updateTools() {
   if (lb) {
     const step2 = state.stepNo === STEP.build;
     lb.classList.toggle("active", step2 ? typeof build !== "undefined" && build.pinEdit : state.lineEdit);
-    lb.title = step2
-      ? "Refine the line (L): drag a vertex, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo. Save keeps it; Update builds the stage from it."
-      : "Edit the selected stage's line (L): drag a point to move it, double-click one to round the line through it, drag a faint middle point to add one, right-click to delete; Ctrl+Z undo";
+    lb.title = t(step2 ? "map.tools.line.build" : "map.tools.line");
   }
   const mb = document.getElementById("tool-measure");
   if (mb) mb.classList.toggle("active", measure.on);
@@ -230,7 +235,7 @@ function updateTools() {
     pb.style.display = [STEP.route, STEP.terrain, STEP.props, STEP.notes, STEP.build].includes(state.stepNo) ? "" : "none"; // where there is one
   }
   const b = document.getElementById("tool-base");
-  if (b) b.title = `Background: ${baseName}; B: ${baseName === "OpenStreetMap" ? "the imagery" : "the map"}`;
+  if (b) b.title = t(baseName === "OpenStreetMap" ? "map.tools.base.toImagery" : "map.tools.base.toMap", { name: baseLabel(baseName) });
   updateModeBanner();
 }
 
@@ -247,18 +252,19 @@ function updateModeBanner() {
   const box = document.getElementById("mode-banner");
   if (!box) return;
   const step2 = state.stepNo === STEP.build;
+  // [on, its key in map.json: the mode's name, and .help how to use it and leave it]
   const modes = [
-    [isOn(() => sideDraw.on), "Adding a side road", "start on the route or a side road · click its points · last point again or Enter: done · Backspace: undo · Esc: cancel"],
-    [isOn(() => zone.on), "Drawing a side-road zone", "click its corners · first corner or Enter: close · Backspace: undo · Esc: cancel"],
-    [state.edit, "Editing the placemarks", "drag to move · click the map to add · right-click to delete · E: done"],
-    [isOn(() => edgeEdit.on), "Editing the road's edges", "drag a point to move it · drag a faint middle point to add one · right-click a point to delete it · Ctrl+Z undo · W: done"],
-    [!step2 && state.lineEdit, "Editing the line", "drag a point · double-click one: round through it · drag a faint middle point to add one · right-click to delete · click the start or end, then Shift+click the map: extend · L: done"],
-    [step2 && isOn(() => build.pinEdit), "Refining the line", "drag a point · double-click one: round through it · drag a faint middle point to add one · right-click to delete · L: done"],
-    [measure.on, "Measuring", "click to add points · right-click or Backspace: the last one away · Esc: finish (Esc again clears it)"],
+    [isOn(() => sideDraw.on), "map.mode.sideAdd"],
+    [isOn(() => zone.on), "map.mode.zone"],
+    [state.edit, "map.mode.marks"],
+    [isOn(() => edgeEdit.on), "map.mode.edges"],
+    [!step2 && state.lineEdit, "map.mode.line"],
+    [step2 && isOn(() => build.pinEdit), "map.mode.refine"],
+    [measure.on, "map.mode.measure"],
   ];
   const on = modes.find((m) => m[0]);
   box.hidden = !on;
-  if (on) box.replaceChildren(el("b", { textContent: on[1] }), el("span", { textContent: ` · ${on[2]}` }));
+  if (on) box.replaceChildren(el("b", { textContent: t(on[1]) }), el("span", { textContent: ` · ${t(`${on[1]}.help`)}` }));
 }
 let peek = null; // [layer, the group or map it was taken from] hidden while Space is held
 // keys go where the mouse is: over the map (or the 3D view over it), what was clicked before (a field, a list, a
@@ -311,7 +317,7 @@ document.addEventListener("keydown", (e) => {
     undoEdit();
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && !$("map").hidden && $("map").style.visibility !== "hidden") {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && state.stepNo === STEP.route && !$("map").hidden) {
     e.preventDefault();
     placeSearch.focus();
     return;
@@ -358,7 +364,7 @@ document.addEventListener("keydown", (e) => {
   if (state.stepNo === STEP.notes) {
     // the map's B (background) and D (measure), as in Route; S the surfaces' colours
     if (!e.repeat && k === "b") nextBase();
-    else if (!e.repeat && k === "s" && !e.ctrlKey && !e.metaKey) $("legend-note-surfaces") && $("legend-note-surfaces").click();
+    else if (!e.repeat && k === "s" && !e.ctrlKey && !e.metaKey) $("legend-box-surfaces") && $("legend-box-surfaces").click();
     else if (!e.repeat && k === "g") toggleProfile();
     else if (!e.repeat && k === "d") measure.toggle();
     else if (k === "escape" && (measure.on || measure.points.length)) measure.escape();
@@ -530,7 +536,7 @@ function placeOf(o) {
 function stageName(o) {
   const span = el(
     "span",
-    { className: "name", title: "double-click to rename (the stage code)" },
+    { className: "name", title: t("map.tree.rename.title") },
     el("b", { textContent: codeOf(o) }),
     placeOf(o) ? el("span", { className: "place", textContent: ` ${placeOf(o)}` }) : null
   );
@@ -585,7 +591,7 @@ function stageColor(o) {
 // the stage's colour in the tree: a swatch, or (one colour per stage) a picker that saves into the file
 function stageSwatch(o) {
   if (view.oneColour) return el("span", { className: "lineicon", style: `background:${stageColor(o)}` });
-  const pick = el("input", { type: "color", className: "stage-colour", value: stageColor(o), title: "The stage's line colour (saved into the project)" });
+  const pick = el("input", { type: "color", className: "stage-colour", value: stageColor(o), title: t("map.tree.stageColour.title") });
   pick.onclick = (e) => e.stopPropagation();
   pick.onchange = async () => {
     try {
@@ -636,20 +642,19 @@ function roadLookSelect(surface, value, prefix = "") {
   const looks = (s && s.looks) || [];
   const kind = s ? s.category : "";
   const own = (info.road_auto || {})[kind];
+  const ownText = own || t("map.look.builders");
   const sel = el("select", {
-    title: looks.length
-      ? `This stretch's look: which of the game's stages its road is drawn like (how it drives is its surface's). The ${kind.toLowerCase()}'s own: ${own || "the builder's"}`
-      : `${surface} is not a road's surface: drawn like the road around it`,
+    title: looks.length ? t("map.look.title", { kind: kind.toLowerCase(), own: ownText }) : t("map.look.notRoad", { surface }),
   });
   // the option shows what the look is like, not only its name ("Alsace dark · the darkest, newer, ..."); Auto the
   // kind's own by name ("Auto (Monte Carlo)")
   const text = (k) => info.road_looks[k][kind][1];
-  const auto = looks.length ? (own ? `Auto (${own.split(",")[0]})` : "Auto") : "—";
-  sel.append(el("option", { value: "", textContent: prefix + auto, title: own ? `${kind}'s own: ${own}` : "" }));
+  const auto = looks.length ? (own ? t("map.look.autoOwn", { own: own.split(",")[0] }) : t("map.look.auto")) : "—";
+  sel.append(el("option", { value: "", textContent: prefix + auto, title: own ? t("map.look.kindOwn", { kind, own }) : "" }));
   for (const k of looks) sel.append(el("option", { value: k, textContent: prefix + text(k).replace(": ", " · "), title: text(k) }));
   sel.value = looks.includes(value) ? value : "";
   sel.disabled = !looks.length;
-  if (looks.length) sel.title = `${sel.value ? text(sel.value) : `Auto: the ${kind.toLowerCase()}'s own, ${own || "the builder's"}`}
+  if (looks.length) sel.title = `${sel.value ? text(sel.value) : t("map.look.autoTitle", { kind: kind.toLowerCase(), own: ownText })}
 ${sel.title}`;
   return sel;
 }

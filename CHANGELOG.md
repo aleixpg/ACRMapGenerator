@@ -26,9 +26,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Sisteron stage and 3 to 10 m across, stand out of the slopes and lie under them, sunk into the ground and in the same
   rock. The car hits them and the solid boulders by their very shape, not by a box round them. Perafort SS8: 639 loose
   rocks, 103 of them solid, 108 big ones, 14 % more triangles in its terrain; its Stage IR takes 15 % longer to build.
+- **The app in Korean** (Settings, Language; #234): every step, Settings, About and the dialogs; the language
+  changes at once. English stays the default and the reference. The co-driver's calls
+  stay in English, as the game's co-driver speaks them, and so does the log, which goes into issues as it is. The text
+  is in `gui/web/locales/<lang>/`, a file per part of the app ([i18next](https://www.i18next.com), vendored), so
+  other languages can be added, a part at a time ([CONTRIBUTING.md](CONTRIBUTING.md#translating-the-app)).
 
 ### Changed
 
+- **The map's legend has the same boxes in Terrain, Props, Pacenotes and Build**
+  ([#280](https://github.com/icq4ever/ACRMapGenerator/issues/280)): side roads, trees and buildings, surfaces, road
+  edges drawn, along the road (guardrails and the other props) and rally items, in that order, each shown where there
+  is something to show; before, each step had its own few. A box is one setting for all the steps: what is off in one
+  is off in the others. Build keeps its own rows (the road, its views'), the boxes go under them; the 3D view's
+  toggles are the same settings, in the map's words and counts, with the rally items now a toggle of their own; Terrain's
+  and Props' Stage IR view has its own rows with the boxes under them, as Build's. Each box is on until turned off:
+  the trees and buildings, off on the map until now, show at first.
+- **"Find a place" is in Route only** ([#279](https://github.com/icq4ever/ACRMapGenerator/issues/279)): the search
+  box and Ctrl+F are for finding where a route goes; in Terrain and Props the box sat over the 3D view's layer toggles.
 - **The map's aerial photos are kept on disk** ([#260](https://github.com/icq4ever/ACRMapGenerator/issues/260)):
   a national aerial tile (IGN, PNOA, ...) is fetched once by the app and shown from the disk after that, so
   moving around the same place asks the server nothing, and a tile the server is too busy to send is still shown
@@ -37,6 +52,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **The 3D view turns and zooms around what is under the cursor**
+  ([#276](https://github.com/icq4ever/ACRMapGenerator/issues/276)): a left drag turned the view around the orbit centre
+  (on opening, the middle of the whole stage, often far off screen or in the air), and the wheel zoomed toward it, so
+  what you wanted to look at swung out of view. A drag now turns around the ground (or tree, building) under the cursor
+  where it starts, and the wheel zooms toward the ground under the cursor, a share of the way to it each step; that
+  spot stays under the cursor, and a drag past the limits (just below the horizon, straight down) stops there. Off the
+  ground (the sky) both work as before. In Route, Terrain, Props,
+  Pacenotes and Build; not while driving.
+- **The 3D view plays the stage in Drive only** ([#277](https://github.com/icq4ever/ACRMapGenerator/issues/277)):
+  looking around (Orbit) showed the car and the playback bar (play, the position slider, speed, countdown, voice) in
+  every step, and the slider moved the view away from where you were looking. Orbit is now moved with the mouse only,
+  with no car; Drive has the bar.
+- **Signs with no level ground beside them stand just off the road**
+  ([#271](https://github.com/icq4ever/ACRMapGenerator/issues/271)): a control, radio or medical sign with a ditch or a
+  slope beside the road stood on the asphalt, at its edge, which narrowed a narrow road; now it stands just beyond the
+  edge (behind a guardrail there is), and on the asphalt only on a bridge or by a wall. Place the rally day again
+  (3 · Props, Rally day) for a stage placed before.
+- **The 3D view's layer toggles and legend are no longer covered**
+  ([#278](https://github.com/icq4ever/ACRMapGenerator/issues/278)): road edges, roadside, trees and buildings, and
+  what the lines are (centre line, gates, start, splits, finish, steep), are one column at the bottom left, as the
+  map's legend, above the Drive bar when it shows. At the top they went under "Find a place" and the view switch in
+  Terrain and Props. The map's own legend is not shown over the 3D view.
+- **Spectators no longer stand inside buildings**
+  ([#275](https://github.com/icq4ever/ACRMapGenerator/issues/275)): the rally day's rules kept them clear of a
+  building's middle only, so they could stand in a house anywhere off it (37 of 600 on La Fauge SS2). They now stay
+  1 m clear of each building's walls as `[scenery]` draws it; the ambulance, the intervention car and the signs
+  beside the road keep out of buildings too, and a tape that would run through one (a side road's, at a house on its
+  corner) stops at its wall. The rally day is kept in the stage file as placed: place it again in 3 · Props, Rally
+  day, then build.
+- **A short stretch of another surface is drawn as road, not as grass**
+  ([#272](https://github.com/icq4ever/ACRMapGenerator/issues/272)): on a stage mostly of one surface, a stretch of
+  another under 5 % of its length (340 m of gravel on a 7 km tarmac stage) was drawn in the game as the ground beside
+  it, grass in the middle of the road; the car still drove on gravel there. Install the stage again.
 - **The map's aerial photos no longer stay grey for half a minute**: IGN's server sometimes never answers one
   request (about 1 in 20, however few are asked at once), while the same tile asked again comes at once. The
   app now asks again when a tile has not come in 4 s (3 tries), instead of waiting 30 s; zooming in and moving
@@ -58,6 +106,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   all round and far deeper than it is wide is now filled from the ground round it; cliffs, gorges, hollows and ditches
   are left as they are. The next build of a stage already fetched does it with no download (SS8: 7 s, once) and
   makes the steps that use the terrain again; a stage with such holes has to be installed again.
+- **Marshals at the stop stand on the road** (#233): the group put at the stop zone stood beside the road, Hafren's
+  open place carried over; now it stands on the road, the one who stops the car at the middle of it, as the start's
+  stands at its line, and the rest spread across it. The marshals go in at the install: a stage installed with them
+  keeps the old place until it is installed again.
 
 ## [0.8.0] - 2026-12-14
 

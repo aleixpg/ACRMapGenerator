@@ -31,7 +31,9 @@ async function pullLog() {
 // the OSM roads being downloaded (selecting a stage matches its line to them): a band over the map says so, how long
 // it has taken and the server's last word, as the edits go on meanwhile (#220)
 let downloadLine = "";
+let downloadsShown = []; // the last list: drawn again in another language
 function showDownloads(list) {
+  downloadsShown = list;
   const box = $("download-notice");
   box.hidden = !list.length;
   if (!list.length) return (downloadLine = "");
@@ -42,11 +44,13 @@ function showDownloads(list) {
   const secs = Math.max(...list.map((d) => d.seconds));
   const took = secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`;
   box.replaceChildren(
-    el("b", { textContent: `Downloading the OSM roads of ${names.join(", ")}` }),
-    el("span", { textContent: ` · ${took} · ${downloadLine.replace(/^roads: /, "") || "asking the server"}` }),
-    el("div", { className: "muted", textContent: "Busy servers are tried again, then the next one. You can go on editing meanwhile; the line is matched to the roads when they are here." })
+    el("b", { textContent: t("map.download.heading", { names: names.join(", ") }) }),
+    // the server's last word is the log's (English)
+    el("span", { textContent: ` · ${took} · ${downloadLine.replace(/^roads: /, "") || t("map.download.asking")}` }),
+    el("div", { className: "muted", textContent: t("map.download.help") })
   );
 }
+onLanguage(() => showDownloads(downloadsShown));
 async function api(name, ...args) {
   const quiet = QUIET_CALLS.has(name);
   if (!quiet) setBusy(+1);
@@ -62,9 +66,7 @@ async function api(name, ...args) {
 function projectBar() {
   const f = state.file;
   const dirty = !!f && anyEdits();
-  $("project-name").textContent = f
-    ? `${f.location.name || f.location.id} · ${state.outlines.length} stage${state.outlines.length === 1 ? "" : "s"}`
-    : "";
+  $("project-name").textContent = f ? t("map.bar.project", { name: f.location.name || f.location.id, count: state.outlines.length }) : "";
   $("unsaved").hidden = !dirty;
   $("save").classList.toggle("unsaved", dirty);
 }
@@ -163,22 +165,34 @@ function flagOf(code) {
 function legendRow(color, text, dash = false) {
   return el("div", {}, el("span", { className: dash ? "dash" : "swatch", style: dash ? `border-color:${color}` : `background:${color}` }), el("span", { textContent: text }));
 }
-// the map's legend with these rows, shown
+// the map's legend with these rows, shown (in Terrain, Props and Build: the map's boxes under them, boxes.js)
+let legendRows = [];
 function showLegend(...rows) {
-  $("legend").replaceChildren(...rows);
+  legendRows = rows;
+  fillLegend();
   $("legend").hidden = false;
 }
-function countryName(code) {
+// the legend's rows again, with the boxes as they are now (shown or hidden as it was)
+function fillLegend() {
+  const more = typeof boxes !== "undefined" ? boxes.rows() : []; // none outside those steps
+  $("legend").replaceChildren(...legendRows, ...(legendRows.length && more.length ? [el("div", { className: "legend-sep" })] : []), ...more);
+}
+// a country's name, in the app's language (lang: another one)
+function countryName(code, lang = appLanguage()) {
   try {
-    return new Intl.DisplayNames("en", { type: "region" }).of(code.toUpperCase()) || code;
+    return new Intl.DisplayNames(lang, { type: "region" }).of(code.toUpperCase()) || code;
   } catch {
     return code; // not a code Intl knows
   }
 }
-// every country Intl can name (its region codes; the groupings and private-use codes left out), by name
+function appLanguage() {
+  return (window.i18next && i18next.isInitialized && i18next.language) || "en";
+}
+// every country Intl can name (its region codes; the groupings and private-use codes left out), by name in the app's
+// language; found by its English name too (english)
 let COUNTRIES = null;
 function countries() {
-  if (COUNTRIES) return COUNTRIES;
+  if (COUNTRIES && COUNTRIES.lang === appLanguage()) return COUNTRIES;
   const skip = new Set(["EU", "EZ", "UN", "QO", "XA", "XB", "ZZ"]);
   const out = [];
   for (let a = 65; a <= 90; a++)
@@ -186,9 +200,11 @@ function countries() {
       const code = String.fromCharCode(a, b);
       if (skip.has(code)) continue;
       const name = countryName(code);
-      if (name && name !== code) out.push({ code, name });
+      if (name && name !== code) out.push({ code, name, english: countryName(code, "en") });
     }
-  return (COUNTRIES = out.sort((x, y) => x.name.localeCompare(y.name)));
+  COUNTRIES = out.sort((x, y) => x.name.localeCompare(y.name));
+  COUNTRIES.lang = appLanguage();
+  return COUNTRIES;
 }
 // the countries a typed text finds: its code first, then names starting with it, then names holding it
 function findCountries(q, n = 8) {
@@ -196,7 +212,8 @@ function findCountries(q, n = 8) {
   if (!q) return [];
   const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const fq = fold(q);
-  const rank = (c) => (c.code.toLowerCase() === q ? 0 : fold(c.name).startsWith(fq) ? 1 : fold(c.name).includes(fq) ? 2 : 3);
+  const names = (c) => [fold(c.name), fold(c.english)];
+  const rank = (c) => (c.code.toLowerCase() === q ? 0 : names(c).some((n) => n.startsWith(fq)) ? 1 : names(c).some((n) => n.includes(fq)) ? 2 : 3);
   return countries()
     .map((c) => [rank(c), c])
     .filter(([r]) => r < 3)

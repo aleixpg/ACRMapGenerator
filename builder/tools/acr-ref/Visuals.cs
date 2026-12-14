@@ -162,7 +162,7 @@ internal static partial class Visuals   // fork extension: partial (Visuals.IrOb
 
         var roadCodes = objects?.RoadCodes is { Count: > 0 } oc ? oc
             : RoadSurfaces.For(cfg.Arr("road", "surfaces"), new SurfaceGrid(Path.Combine(ir.Dir, "collision.glb"), pl), ir.Centre.Select(pl.ToUe).ToList(),
-                               underLine: ir.FromProducer);   // fork extension: underLine
+                               underLine: ir.FromProducer, declared: ir.RoadCodes);   // fork extension: underLine, declared
         Vector3 PhysToUe(double x, double y, double z) => new((float)(x * 100), (float)(z * 100), (float)(y * 100));
 
         // ground: DR2 collision triangles inside the physics bounds, per material class

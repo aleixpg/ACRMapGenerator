@@ -42,13 +42,16 @@ async function selectStage(o, keepView = false) {
   await loadPreview();
 }
 
+// the stage being matched to OSM roads (its preview asked for), null when none is
+let matching = null;
 async function loadPreview() {
   const o = state.stage;
-  setStatus(`Matching ${shown(o)} to OSM roads… (the first time downloads them: up to a minute)`);
+  matching = o;
+  setStatus(t("route.status.matching", { stage: shown(o) }));
   $("stage-box").hidden = false;
   $("stage-title").textContent = shown(o);
   $("stage-place").value = placeOf(o);
-  stageMeta([["file", o.file], ["route", "matching to OSM roads…"]]);
+  matchingMeta(o);
   $("errors").replaceChildren();
   pollLog(true);
   try {
@@ -65,6 +68,7 @@ async function loadPreview() {
     reportError(e.message);
     $("errors").replaceChildren(el("div", { textContent: e.message }));
   } finally {
+    if (matching === o) matching = null;
     pollLog(false);
   }
 }
@@ -74,7 +78,8 @@ function noteItem(tag, n) {
   const item = el(tag, { textContent: n.text });
   if (n.from_km != null) {
     item.classList.add("where");
-    item.title = n.from_km === n.to_km ? `Show on the map: ${km(n.from_km)}` : `Show on the map: ${km(n.from_km)} to ${km(n.to_km)}`;
+    item.title =
+      n.from_km === n.to_km ? t("route.note.showAt", { at: km(n.from_km) }) : t("route.note.showFromTo", { from: km(n.from_km), to: km(n.to_km) });
     item.onclick = () => {
       for (const x of document.querySelectorAll(".where.on")) x.classList.remove("on");
       item.classList.add("on");
@@ -111,16 +116,33 @@ function showStretch(a, b) {
   map.fitBounds(L.latLngBounds(line).pad(0.35), { maxZoom: 18 });
 }
 
+// the stage's facts under its name: rows of [what (file, route, roads), its value]
 function stageMeta(rows) {
   $("stage-meta").replaceChildren(
-    ...rows.map(([k, v]) => el("div", { className: "meta-row" }, el("span", { className: "k", textContent: k }), el("span", { className: k === "file" ? "mono" : "", textContent: v })))
+    ...rows.map(([k, v]) =>
+      el("div", { className: "meta-row" }, el("span", { className: "k", textContent: t(`route.meta.${k}`) }), el("span", { className: k === "file" ? "mono" : "", textContent: v }))
+    )
   );
+}
+// while the stage is matched to the roads (loadPreview)
+const matchingMeta = (o) => stageMeta([["file", o.file], ["route", t("route.meta.matching")]]);
+
+// Revert's label: a new stage is removed, one in the file goes back to it
+function revertLabel() {
+  $("revert").textContent = state.stage && state.stage.new ? t("route.revert.remove") : t("route.revert");
 }
 
 function render(p) {
+  renderPanel(p);
+  drawDetail(p);
+  if (!$("toml-panel").hidden) showToml();
+}
+
+// the stage panel's text (Route): its facts, errors, surfaces, timing and warnings
+function renderPanel(p) {
   $("stage-box").hidden = false;
   $("revert").hidden = !(state.stage && state.stage.edited);
-  $("revert").textContent = state.stage && state.stage.new ? "Remove stage" : "Revert";
+  revertLabel();
   $("stage-title").textContent = shown(state.stage);
   $("stage-place").value = placeOf(state.stage);
   const timedKm = (() => {
@@ -128,19 +150,19 @@ function render(p) {
     return s && f ? km(f.km - s.km) : null;
   })();
   stageMeta([
-    ["file", p.file + (state.stage.exists ? " (exists)" : " (new)")],
-    ["route", km(p.route_km) + (timedKm ? `, timed ${timedKm}` : "")],
-    ["roads", p.roads.join(", ") || "no numbered roads"],
+    ["file", `${p.file} ${state.stage.exists ? t("route.meta.exists") : t("route.meta.new")}`],
+    ["route", timedKm ? t("route.meta.routeTimed", { length: km(p.route_km), timed: timedKm }) : km(p.route_km)],
+    ["roads", p.roads.join(", ") || t("route.meta.noRoads")],
   ]);
   $("errors").replaceChildren(...p.errors.map((n) => noteItem("div", n)));
 
   const sp = p.surfaces;
   const from = {
-    placemarks: "from the placemarks",
-    "--surface": "one surface for the stage",
-    OSM: "from OSM (no surface placemarks)",
+    placemarks: "route.surfaces.fromPlacemarks",
+    "--surface": "route.surfaces.one",
+    OSM: "route.surfaces.fromOsm",
   };
-  $("surface-source").textContent = from[sp.source] || sp.source;
+  $("surface-source").textContent = from[sp.source] ? t(from[sp.source]) : sp.source;
   $("gravel").disabled = sp.source !== "OSM";
   $("osm-to-marks").hidden = sp.source !== "OSM";
   const items = [{ km: 0, surface: sp.start, note: sp.start_note }, ...sp.changes];
@@ -169,16 +191,25 @@ function render(p) {
             el("span", { textContent: m.timing + (m.name !== m.timing ? ` (${m.name})` : "") })
           )
         )
-      : [el("li", { className: "muted", textContent: "none: the build places start, splits and finish" })])
+      : [el("li", { className: "muted", textContent: t("route.timing.none") })])
   );
   $("warnings-box").hidden = !p.warnings.length;
   $("warnings").replaceChildren(...p.warnings.map((n) => noteItem("li", n)));
-
-  drawDetail(p);
-  if (!$("toml-panel").hidden) showToml();
 }
 
-function drawDetail(p) {
+onLanguage(revertLabel);
+// another language (Settings): the stage panel and what the stage drew on the map, in it (no new matching)
+onLanguage(() => {
+  if (state.stepNo !== STEP.route || !state.stage || $("stage-box").hidden) return;
+  if (state.preview) {
+    renderPanel(state.preview);
+    drawDetail(state.preview, true);
+  } else if (matching === state.stage) matchingMeta(state.stage);
+  if (state.lineEdit) drawLineHandles();
+});
+
+// relabel: only the text redrawn (another language), nothing fetched again
+function drawDetail(p, relabel = false) {
   layers.route.clearLayers();
   layers.drawn.clearLayers();
   layers.marks.clearLayers();
@@ -229,5 +260,5 @@ function drawDetail(p) {
 
   drawStageMarks();
   drawSideRoads(p);
-  drawLegend(p);
+  drawLegend(p, relabel);
 }

@@ -67,7 +67,9 @@ unchanged into `src/acr_map_generator/gui/web/vendor/three/` (`three.module.min.
 GLTFLoader, OrbitControls and BufferGeometryUtils modules) with its `LICENSE`. [Twemoji Country Flags](https://github.com/talkjs/country-flag-emoji-polyfill)
 0.1.10 (the font: MIT, © 2022 TalkJS; its flag art from [Twemoji](https://github.com/twitter/twemoji), CC BY 4.0,
 © Twitter, Inc and other contributors), the countries' flags beside their codes, is copied unchanged into
-`src/acr_map_generator/gui/web/vendor/twemoji-flags/` (`TwemojiCountryFlags.woff2`) with its `LICENSE.md`.
+`src/acr_map_generator/gui/web/vendor/twemoji-flags/` (`TwemojiCountryFlags.woff2`) with its `LICENSE.md`. [i18next](https://www.i18next.com) 27.2.12 (MIT, © 2011-present i18next), the app's
+text in more than one language, is copied unchanged into `src/acr_map_generator/gui/web/vendor/i18next/`
+(`i18next.min.js`, its UMD build) with its `LICENSE`.
 
 The GUI map shows tiles from OpenStreetMap (© OpenStreetMap contributors, under the OSM tile usage policy) and
 IGN's Géoplateforme WMTS (BD ORTHO and BD ORTHO IRC, Etalab Licence Ouverte 2.0), loaded by the window as you

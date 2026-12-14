@@ -13,14 +13,14 @@ const measure = {
     this.on = true;
     map.getContainer().classList.add("measuring");
     updateTools();
-    setStatus("Measuring: click to add points (they snap to the selected route) · right-click or Backspace: the last one away · Esc: finish");
+    setStatus(t("map.measure.start"));
   },
   finish() {
     this.on = false;
     map.getContainer().classList.remove("measuring");
     if (this.rubber) map.removeLayer(this.rubber), (this.rubber = null);
     updateTools();
-    setStatus(this.points.length > 1 ? "Measured: Esc clears it, D measures again" : "");
+    setStatus(this.points.length > 1 ? t("map.measure.done") : "");
     if (this.points.length < 2) this.clear();
   },
   escape() {
@@ -68,7 +68,10 @@ const measure = {
       const d = map.distance(a.latlng, q.latlng);
       total += d;
       const along = a.km != null && q.km != null ? Math.abs(q.km - a.km) * 1000 : null;
-      const text = (along != null ? `${fmtM(along)} along the route · ` : "") + `${fmtM(d)} straight` + (i > 1 ? `<br>total ${fmtM(total)}` : "");
+      const text =
+        (along != null ? `${t("map.measure.along", { d: fmtM(along) })} · ` : "") +
+        t("map.measure.straight", { d: fmtM(d) }) +
+        (i > 1 ? `<br>${t("map.measure.total", { d: fmtM(total) })}` : "");
       // the label is a marker of its own (permanent tooltips can outlive their layer)
       L.marker(q.latlng, {
         interactive: false,
@@ -99,13 +102,14 @@ map.on("mousemove", (e) => {
 // shows (build.js)
 // the built stage's LiDAR pictures under the route (Route): what Build shows, once the stage was built
 map.createPane("lidar").style.zIndex = 350; // above the background (200), under the lines (overlayPane 400)
+// title: its name's key (map.json), t() when shown
 const LIDAR = {
-  terrain: { title: "LiDAR terrain (shaded)", api: "terrain_view", opacity: 1 },
-  canopy: { title: "Vegetation (canopy height)", api: "canopy_view", opacity: 1 },
-  pointcloud: { title: "Point cloud (ground intensity)", api: "pointcloud_view", opacity: 0.9 },
-  surface: { title: "Road surface (from the point cloud)", api: "surface_view", opacity: 1 },
-  rock: { title: "Rocky slopes", api: "rock_slopes_view", opacity: 1 },
-  ir: { title: "Stage IR (the last build)", api: "ir_view", opacity: 1 },
+  terrain: { title: "map.lidar.terrain", api: "terrain_view", opacity: 1 },
+  canopy: { title: "map.lidar.canopy", api: "canopy_view", opacity: 1 },
+  pointcloud: { title: "map.lidar.pointcloud", api: "pointcloud_view", opacity: 0.9 },
+  surface: { title: "map.lidar.surface", api: "surface_view", opacity: 1 },
+  rock: { title: "map.lidar.rock", api: "rock_slopes_view", opacity: 1 },
+  ir: { title: "map.lidar.ir", api: "ir_view", opacity: 1 },
 };
 const lidarLayers = Object.fromEntries(Object.keys(LIDAR).map((k) => [k, L.layerGroup()]));
 // the built stage's views from Python (their tiles, the Stage IR), per view and stage: asked once and kept, for the
@@ -115,7 +119,7 @@ const viewCache = {
   async get(name, o, saying) {
     const key = `${name}|${o.label}`;
     if (!this.got[key]) {
-      if (saying) setStatus(`${shown(o)}: ${saying}…`);
+      if (saying) setStatus(t("map.lidar.loading", { stage: shown(o), what: saying }));
       try {
         this.got[key] = await api(name, o.label);
       } finally {
@@ -135,13 +139,14 @@ async function fillLidar(kind) {
   if (!o || !map.hasLayer(g)) return;
   let v;
   try {
-    v = await viewCache.get(LIDAR[kind].api, o, LIDAR[kind].title.toLowerCase());
+    v = await viewCache.get(LIDAR[kind].api, o, t(LIDAR[kind].title));
   } catch (e) {
     reportError(e.message);
     return;
   }
   if (state.stage !== o || !map.hasLayer(g)) return;
-  if (!v.exists) return setStatus(`${shown(o)}: no ${LIDAR[kind].title.toLowerCase()} yet. ${VIEW_BUILT.includes(kind) ? "Build the stage" : "Fetch the stage"} first`);
+  if (!v.exists)
+    return setStatus(t(VIEW_BUILT.includes(kind) ? "map.lidar.noneBuild" : "map.lidar.noneFetch", { stage: shown(o), what: t(LIDAR[kind].title) }));
   g.clearLayers(); // asked for twice at once (shown on the map, then filled): the pictures once
   if (kind === "ir") return drawIr(v, g);
   if (kind === "rock") rockSlopes.shown(o, v); // its legend and figures
@@ -151,9 +156,23 @@ function fillAllLidar() {
   for (const k of Object.keys(LIDAR)) if (map.hasLayer(lidarLayers[k])) fillLidar(k);
   if (state.route3d && state.stepNo === STEP.route) set3d(true); // the stage selected now
 }
+// named here by their keys: labelLayers gives them their names in the language chosen
 const layersControl = L.control
-  .layers(Object.fromEntries(shownBases().map((n) => [n, bases[n]])), { "Surfaces from OSM": layers.osm, ...Object.fromEntries(Object.entries(LIDAR).map(([k, d]) => [d.title, lidarLayers[k]])) })
+  .layers(Object.fromEntries(shownBases().map((n) => [n, bases[n]])), { "map.layers.osm": layers.osm, ...Object.fromEntries(Object.entries(LIDAR).map(([k, d]) => [d.title, lidarLayers[k]])) })
   .addTo(map);
+// the layers menu's names in the language chosen (a background is still known by its own name: baseName, bases)
+function labelLayers() {
+  for (const l of layersControl._layers) {
+    const base = Object.keys(bases).find((n) => bases[n] === l.layer);
+    const kind = Object.keys(LIDAR).find((k) => lidarLayers[k] === l.layer);
+    l.name = base ? baseLabel(base) : l.layer === layers.osm ? t("map.layers.osm") : kind ? t(LIDAR[kind].title) : l.name;
+  }
+  layersControl._update();
+  layersControl._layersLink.title = t("map.layers.title"); // Leaflet's own words
+  map.zoomControl._zoomInButton.title = t("map.zoom.in");
+  map.zoomControl._zoomOutButton.title = t("map.zoom.out");
+}
+onLanguage(labelLayers);
 map.zoomControl.setPosition("topright"); // + and − under the layers button; the top left is the search's and the tools'
 // the switch over the map (Route): one LiDAR picture at a time, or none; the layers menu stays in step with it
 // and 3D, over the map like Build's
@@ -176,11 +195,12 @@ function syncRouteViews() {
   }
 }
 for (const b of document.querySelectorAll("#route-views button")) b.onclick = () => setRouteView(b.dataset.lidar);
+onLanguage(() => updateRouteViews()); // their titles say why one is off (fetch.js)
 map.on("overlayremove", syncRouteViews);
 map.on("overlayadd", syncRouteViews);
 map.on("overlayadd", (e) => {
   for (const k of Object.keys(LIDAR)) if (e.layer === lidarLayers[k]) {
-    if (!state.stage) setStatus("Select a stage: the LiDAR pictures are its own (Build makes them)");
+    if (!state.stage) setStatus(t("map.lidar.selectStage"));
     fillLidar(k);
   }
 });
@@ -205,7 +225,7 @@ const placeSearch = {
   async run() {
     const text = this.input.value.trim();
     if (!text) return;
-    this.list.replaceChildren(el("div", { className: "muted", textContent: "searching…" }));
+    this.list.replaceChildren(el("div", { className: "muted", textContent: t("map.search.searching") }));
     this.list.hidden = false;
     let r;
     try {
@@ -215,7 +235,7 @@ const placeSearch = {
     }
     if (r.error) return this.list.replaceChildren(el("div", { className: "error", textContent: r.error }));
     const found = r.places || [];
-    if (!found.length) return this.list.replaceChildren(el("div", { className: "muted", textContent: `Nothing found for "${text}"` }));
+    if (!found.length) return this.list.replaceChildren(el("div", { className: "muted", textContent: t("map.search.none", { text }) }));
     if (found.length === 1) return this.go(found[0]);
     this.list.replaceChildren(
       ...found.map((p) => {
@@ -245,13 +265,25 @@ const placeSearch = {
     this.input.focus();
     this.input.select();
   },
+  // shown in Route only: elsewhere it would sit over the 3D view's layer toggles (#279)
+  show(on) {
+    if (!this.box) return;
+    this.box.hidden = !on;
+    if (!on) {
+      this.list.hidden = true;
+      this.input.blur();
+    }
+  },
 };
 // top left, level with the view switch; the map's tools under it
 const SearchControl = L.Control.extend({
   options: { position: "topleft" },
   onAdd() {
     const box = el("div", { className: "place-search" });
-    const input = el("input", { type: "search", placeholder: "Find a place (Ctrl+F)", title: "A place name, or lat, lon (Ctrl+F)", spellcheck: false });
+    const input = el("input", { type: "search", spellcheck: false });
+    const label = () => Object.assign(input, { placeholder: t("map.search.placeholder"), title: t("map.search.title") });
+    label();
+    onLanguage(label);
     const list = el("div", { className: "place-list" });
     list.hidden = true;
     input.onkeydown = (e) => {

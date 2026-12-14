@@ -14,7 +14,7 @@ async function refreshFetch(tries = 3) {
   } catch (e) {
     // e.g. while the project opens and its stages are matched to the roads: tried again, then said
     if (tries > 1) setTimeout(() => refreshFetch(tries - 1), 1500);
-    else reportError(`What each stage's data covers could not be read: ${e.message}`);
+    else reportError(t("route.fetch.statesFailed", { error: e.message }));
     return;
   }
   updateFetchButtons();
@@ -27,6 +27,8 @@ async function refreshFetch(tries = 3) {
 // Route's views: each once the stage has what it is made from (Fetch; the road surface and the Stage IR: Build)
 const VIEW_NEEDS = { terrain: "corridor", canopy: "canopy", pointcloud: "pointcloud", surface: "surface", rock: "centreline", ir: "stage_ir", "3d": "stage_ir" };
 const VIEW_BUILT = ["surface", "rock", "ir", "3d"];
+// why a view is not there yet, put after its button's title: in any of the app's languages (to take it off again)
+const VIEW_WHY = ["route.views.noData", "route.views.buildFirst", "route.views.fetchFirst"];
 function updateRouteViews() {
   const o = state.stage;
   const f = o && state.fetch[o.label];
@@ -36,7 +38,8 @@ function updateRouteViews() {
     const ok = !!(f && (f.have || []).includes(VIEW_NEEDS[k]));
     const none = !ok && !!(f && (f.none || []).includes(VIEW_NEEDS[k]));
     b.disabled = !ok;
-    b.title = b.title.replace(/ \((?:Fetch first|Build first|no such data here yet)\)$/, "") + (ok ? "" : none ? " (no such data here yet)" : VIEW_BUILT.includes(k) ? " (Build first)" : " (Fetch first)");
+    // its title drawn whole each time (map.rv.*: the view; route.views.*: why it is off), so a language change redraws it
+    b.title = t(`map.rv.${k}.title`) + (ok ? "" : ` (${t(none ? VIEW_WHY[0] : VIEW_BUILT.includes(k) ? VIEW_WHY[1] : VIEW_WHY[2])})`);
     if (!ok && (k === "3d" ? state.route3d : map.hasLayer(lidarLayers[k]))) setRouteView("");
   }
 }
@@ -120,6 +123,8 @@ async function stageProfile(o) {
     hideProfile();
   }
 }
+// the checks last read (loadFetchChecks), drawn again in another language without reading them again
+const fetchChecks = { o: null, v: null };
 async function loadFetchChecks() {
   const o = state.stage;
   const box = $("fetch-checks");
@@ -128,24 +133,32 @@ async function loadFetchChecks() {
     hideProfile();
     return box.replaceChildren();
   }
+  fetchChecks.o = o;
+  fetchChecks.v = null;
   try {
     const v = await api("built_view", o.label, state.opts);
     if (state.stage !== o || state.stepNo !== STEP.route) return;
+    fetchChecks.v = v;
     if (!v.built) {
       hideProfile();
-      return box.replaceChildren(el("div", { className: "muted", textContent: "Fetch measures the line on the LiDAR: its checks and its elevation (under the map) show then." }));
+      return showFetchChecks(o, v);
     }
     fetchCursor.clearLayers();
     build.cursor = null;
     drawProfile(v, fetchCursor); // the elevation along it, under the map
-    const kids = checkItems(v, false);
-    if (lineNow(v)) kids.unshift(el("div", { className: "muted", textContent: "From the line as it was at the last Fetch: Fetch again for the line now." }));
-    const note = imageryNote(o.label);
-    if (note) kids.unshift(note);
-    box.replaceChildren(...kids);
+    showFetchChecks(o, v);
   } catch (e) {
     box.replaceChildren(el("div", { className: "error", textContent: e.message }));
   }
+}
+function showFetchChecks(o, v) {
+  const box = $("fetch-checks");
+  if (!v.built) return box.replaceChildren(el("div", { className: "muted", textContent: t("route.checks.none") }));
+  const kids = checkItems(v, false);
+  if (lineNow(v)) kids.unshift(el("div", { className: "muted", textContent: t("route.checks.oldLine") }));
+  const note = imageryNote(o.label);
+  if (note) kids.unshift(note);
+  box.replaceChildren(...kids);
 }
 // stages whose imagery came from Sentinel-2 because their country's server failed at Fetch: whether that server
 // answers now (asked in the background when the project opens and when a stage is selected; each server at most
@@ -166,17 +179,29 @@ async function checkImagery(labels) {
   if (back.length) {
     const o = state.outlines.find((x) => x.label === back[0][0]);
     const f = was(back[0][0]);
-    setStatus(`${f.title || back[0][1].failed} answers again: Fetch ${o ? shown(o) : "the stage"} for its sharper aerial imagery`);
+    const what = f.title || back[0][1].failed;
+    setStatus(o ? t("route.imagery.backFor", { server: what, stage: shown(o) }) : t("route.imagery.back", { server: what }));
   }
 }
 // the selected stage's note on its imagery when it came from Sentinel-2 instead of its country's
 function imageryNote(label) {
   const fb = state.fetch[label] && state.fetch[label].imagery_fallback;
   if (!fb) return null;
-  const was = `The aerial imagery is Sentinel-2's (10 m): ${fb.title} did not answer at the last Fetch.`;
-  if (fb.answers) return el("div", { className: "notice", textContent: `${was} It answers again: Fetch gets its imagery (${Math.round(fb.res * 100)} cm).` });
-  return el("div", { className: "muted", textContent: `${was} ${fb.answers === false ? "It does not answer now either; the app asks again when the stage is selected." : "Asking whether it answers now…"}` });
+  const was = t("route.imagery.fallback", { server: fb.title });
+  if (fb.answers) return el("div", { className: "notice", textContent: `${was} ${t("route.imagery.answers", { res: Math.round(fb.res * 100) })}` });
+  return el("div", { className: "muted", textContent: `${was} ${fb.answers === false ? t("route.imagery.stillDown") : t("route.imagery.asking")}` });
 }
+// another language (Settings): the Fetch buttons, the stage's data steps and checks, the tree's marks and the map's
+// stretches with no data, in it (from what was read last: nothing is asked again)
+onLanguage(() => {
+  updateFetchButtons();
+  if (!state.file) return;
+  renderFetchSteps();
+  markFetch();
+  drawFetch();
+  const o = state.stage;
+  if (o && state.stepNo === STEP.route && fetchChecks.o === o && fetchChecks.v) showFetchChecks(o, fetchChecks.v);
+});
 function fetchNeed(label) {
   const f = state.fetch[label];
   return f ? f.state : null; // null: not known yet
@@ -185,12 +210,12 @@ function updateFetchButtons() {
   if (!$("fetch-stage")) return;
   const running = !!(build.job && build.job.running);
   const o = state.stage;
-  const code = o ? codeOf(o) || "stage" : "stage";
+  const code = o ? codeOf(o) || t("route.fetch.theStage") : "";
   const need = o ? fetchNeed(o.label) : null;
-  $("fetch-stage").textContent = !o ? "Fetch" : need === "current" ? `${code} fetched` : `Fetch ${code}`;
+  $("fetch-stage").textContent = !o ? t("route.fetch") : need === "current" ? t("route.fetch.done", { stage: code }) : t("route.fetch.stage", { stage: code });
   $("fetch-stage").disabled = running || !o || need === "current";
   const any = state.outlines.some((x) => fetchNeed(x.label) !== "current");
-  $("fetch-all").textContent = any ? "Fetch all" : "All fetched";
+  $("fetch-all").textContent = any ? t("route.fetch.all") : t("route.fetch.allDone");
   $("fetch-all").disabled = running || !state.outlines.length || !any;
   // something to fetch: the buttons stand out (orange, as the tree's ◐ and the map's red dashes say)
   $("fetch-stage").classList.toggle("todo", !$("fetch-stage").disabled);
@@ -208,7 +233,7 @@ function drawFetch() {
       if (seg.length < 2) continue;
       L.polyline(seg.map(ll), { color: "#1d2228", weight: 9, opacity: 0.45, interactive: false }).addTo(fetchLayer);
       L.polyline(seg.map(ll), { color: "#ff5252", weight: 5, opacity: 1, dashArray: "3 7" })
-        .bindTooltip(`${shown(o)}: no data here yet: Fetch gets it`, { sticky: true })
+        .bindTooltip(t("route.fetch.missing", { stage: shown(o) }), { sticky: true })
         .addTo(fetchLayer);
     }
   }
@@ -221,14 +246,14 @@ function markFetch() {
     if (!span) continue;
     span.textContent = s === "none" ? "○" : s === "update" ? "◐" : "";
     span.className = `bstate f-${s}`;
-    span.title = { none: "no data fetched yet: Fetch", update: "its data to fetch (again) where the line moved, or something changed: Fetch" }[s] || "";
+    span.title = s === "none" || s === "update" ? t(`route.fetch.tree.${s}`) : "";
   }
 }
 async function startFetch(labels) {
   if (!labels.length) return;
   // the fetch reads the project as saved (the stages' route files): edits not saved are saved first
   if (anyEdits()) {
-    if (!confirm("There are edits not saved. Fetch gets the data for the project as saved.\n\nSave now, then fetch?")) return;
+    if (!confirm(t("route.fetch.saveFirst"))) return;
     await saveFile();
     if (anyEdits()) return;
     labels = labels.filter((k) => state.outlines.some((o) => o.label === k));
@@ -302,16 +327,27 @@ function showLocation() {
   $("author-url").value = a.url || "";
   renderLicence();
   renderWeather(); // weather.js
-  $("loc-meta").textContent = `id ${f.location.id}` + (f.location.country ? ` · country ${f.location.country} (from the position)` : " · country: set in the stage files");
+  locMeta();
   $("location-edit").hidden = false;
 }
+// the location's id and country, under its fields
+function locMeta() {
+  const l = state.file.location;
+  $("loc-meta").textContent = `id ${l.id} · ${l.country ? t("route.location.country", { country: l.country }) : t("route.location.noCountry")}`;
+}
+// another language (Settings): the location panel's text in it (what is typed in its fields stays)
+onLanguage(() => {
+  if (!state.file || $("location-edit").hidden) return;
+  locMeta();
+  renderLicence();
+});
 
 // the licence of the project's design: the project file's [project] licence, set at once (set_licence)
 function renderLicence() {
   const f = state.file;
   const pick = $("loc-licence");
   const names = f.licences || [];
-  pick.replaceChildren(el("option", { value: "", textContent: "None given" }), ...names.map((n) => el("option", { value: n, textContent: n })));
+  pick.replaceChildren(el("option", { value: "", textContent: t("route.licence.none") }), ...names.map((n) => el("option", { value: n, textContent: n })));
   pick.value = f.licence || "";
   pick.disabled = !f.project;
   pick.onchange = async () => {
@@ -322,7 +358,7 @@ function renderLicence() {
       return;
     }
     state.file = r.file;
-    setStatus(pick.value ? `Licence of the design: ${pick.value} · each stage's CREDITS.md names it` : "No licence given for the design");
+    setStatus(pick.value ? t("route.licence.set", { licence: pick.value }) : t("route.licence.unset"));
   };
 }
 
@@ -358,7 +394,7 @@ async function applyLocation() {
       buildTree();
       updateSave();
     }
-    setStatus(state.file.location_edited ? "Location changed · Save (Ctrl+S) keeps it" : "");
+    setStatus(state.file.location_edited ? t("route.location.changed") : "");
     return true;
   } catch (e) {
     reportError(e.message);

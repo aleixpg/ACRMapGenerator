@@ -3,7 +3,8 @@
 // A route file is shown as a tree (location > stages > line and placemarks) and all its stages on the map at
 // once ("overview"). Selecting a stage matches it to OSM roads (preview) and draws its route by surface on top.
 //
-// The page is plain scripts sharing one global scope, loaded in index.html's order: app.js (the state, the map),
+// The page is plain scripts sharing one global scope, loaded in index.html's order: i18n.js (t(), the app's text in
+// its language), app.js (the state, the map),
 // helpers.js (api, el, the log, the side panel: early, as the files after it use them as they load), map_tools.js
 // (tape measure, place search), view.js (the map's toggles, tools, keys; stage colours and names), project.js (the
 // tree and overview), fetch.js, stage.js (one stage), sideroads.js, marks.js (placemarks), line.js (the drawn line,
@@ -18,7 +19,8 @@ function reportError(msg) {
     window.pywebview && window.pywebview.api.page_error(String(msg));
   } catch (_) {}
   const s = document.getElementById("status");
-  if (s) s.textContent = "Error: " + msg;
+  // in the language chosen once its text is in (an error can come before)
+  if (s) s.textContent = window.i18next && i18next.isInitialized ? t("map.error", { msg }) : "Error: " + msg;
 }
 window.addEventListener("error", (e) => reportError(`${e.message} (${e.filename}:${e.lineno})`));
 window.addEventListener("unhandledrejection", (e) =>
@@ -95,6 +97,8 @@ const SHARPEST = []; // a country's sharpest aerial imagery: what B shows there
 // a country's sharpest aerial in "Aerial / satellite", there only while the view overlaps its area (else its
 // attribution would show far from it): [layer, area]
 const OVER_SATELLITE = [];
+// a background's name in the layers menu: the app's own ones in the language chosen, a country's as its provider names it
+const baseLabel = (name) => (name === "Aerial / satellite" ? t("map.base.aerial") : name);
 const shownBases = () => Object.keys(bases).filter((n) => !NATIONAL[n] || NATIONAL[n].contains(map.getCenter()));
 // whether a point is inside a border (a GeoJSON MultiPolygon, lon/lat): even-odd over each polygon's rings
 function inBorder(geom, ll) {

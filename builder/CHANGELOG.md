@@ -175,6 +175,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   rocky slopes (Perafort SS8: 383 triangles of 2.83 M with a corner's tangent the wrong way, 282 allowed), so it could
   not be built. Where a section has more of those creases than the check allows, each such corner is now a vertex of
   its own with its triangle's tangent (`NativeGround.CreasedTangents`). Other stages build byte for byte as before.
+- IR stages (fork extension): a short stretch of another surface is drawn as road (#272). The road was drawn from
+  the surface codes under 5 % or more of the centreline, so 340 m of GravelHard on a 7 km tarmac stage (3 %) was
+  drawn as the ground, grass where the road is. The codes an IR's `surface_segments` gives are now road whatever
+  their share (`RoadSurfaces.For`, `Ir.RoadCodes`). DR2 stages build as before.
+- The marshals at the stop (fork extension, prototype): they stand on the road (#233). The group a spec with
+  `Marshals` puts at the stop zone stood beside the road, Hafren's open place carried over; now the one who stops
+  the car stands at the middle of the road, as the start's stands at its line, and the rest spread across it, their
+  place on each side in Hafren compressed into the road, at least 0.8 m from each other (`Marshals.cs`). Without `Marshals` nothing changes.
 - IR stages (fork extension): the ground's, walls' and road's textures no longer stretched into streaks. A
   ProceduralMeshComponent draws its UVs as 16-bit floats, so UVs projected from world positions or measured from the
   start were rounded by up to metres. `UvWrap.cs` (new, one-line hooks in `Visuals.cs`) takes whole repeats off them per
