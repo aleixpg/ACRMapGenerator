@@ -76,6 +76,7 @@ class NativeGroundConfig(BaseModel):
     rock_slope_deg: float = Field(55.0, ge=10.0, le=89.0)
     patch_m: float = Field(20.0, ge=5.0, le=200.0)  # a class's textures mixed in patches about this wide
     seed: int = Field(1, ge=0, le=999_999)  # which texture goes where
+    blend: bool = False  # near the road the textures run into each other, not one triangle's against the next's
 
     @field_validator(*CLASSES)
     @classmethod
@@ -203,6 +204,8 @@ def builder_value(cfg: NativeGroundConfig | dict | None, rock_ruled: bool = Fals
         f"slope_dirt_deg={c.dirt_slope_deg:g}",
         f"slope_rock_deg={90 if rock_ruled else c.rock_slope_deg:g}",
     ]
+    if c.blend:  # (not named when off: a stage installed before there was such a key stays as it is)
+        parts.append("blend=1")
     parts += [f"class_{k}=" + "|".join(CHOICES[k][getattr(c, k)][0]) for k in CLASSES]
     return ";".join(parts)
 

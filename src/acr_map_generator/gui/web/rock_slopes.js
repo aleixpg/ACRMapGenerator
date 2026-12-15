@@ -115,8 +115,14 @@ rockSlopes.draw = function () {
   const show = el("input", { type: "checkbox", checked: rockSlopes.on(), disabled: !can });
   show.onchange = () => terrain.setShow(show.checked ? "rock" : "");
   const [sLo, sHi] = d.ranges.min_slope_deg;
+  const use = el("input", { type: "checkbox", checked: c.enabled });
+  use.onchange = () => rockSlopes.set({ enabled: use.checked });
+  const useTitle = "The build makes these slopes rock: a rock texture and relief, hardly any grass or bushes (the trees stay), boulders instead of walls, loose rocks at their foot. Off: rock only where the LiDAR shows it bare, as before";
   // half the faces at a height above the one none is under (the stage file refuses it otherwise)
   const rows = [
+    el("div", { className: "row tight", title: useTitle }, el("label", {}, use, " Rocks in the game")),
+    el("p", { className: "muted small", textContent: "Makes the steep slopes beside the road rock: its texture and relief, big rocks, and loose ones at their foot. It costs FPS, and time in Build and Install: turn it off for a long stage or for more FPS. What you choose here is kept." }),
+    el("p", { className: "muted small", textContent: "Build (6) and Install (7) the stage again after turning it on or off." }),
     el("div", { className: "row tight", title: "Draw them on the map (the view Rock, over it)" }, el("label", {}, show, ` Show on the map${can ? "" : " (Build first)"}`)),
     range("min_slope_deg", "Steeper than", "Ground at least this steep (degrees from level) can be rock", sLo, sHi, 1, "°"),
     range("min_height_m", "No rock under", "A slope lower than this, from its foot to its top, has no rock", d.ranges.min_height_m[0], Math.min(d.ranges.min_height_m[1], c.half_height_m - 0.5), 0.5, " m"),
@@ -129,10 +135,6 @@ rockSlopes.draw = function () {
   const defaults = el("button", { type: "button", textContent: "Defaults", title: "Every rocky slopes setting back to its default (used in the build or not, as it is)" });
   defaults.onclick = () => rockSlopes.set(Object.fromEntries(Object.keys(d.defaults).filter((k) => k !== "enabled").map((k) => [k, null])));
   rows.push(el("div", { className: "row tight" }, el("span", { className: "adv-label", textContent: "Seed" }), seed, shuffle, defaults));
-  const use = el("input", { type: "checkbox", checked: c.enabled });
-  use.onchange = () => rockSlopes.set({ enabled: use.checked });
-  const useTitle = "The build makes these slopes rock: a rock texture and relief, hardly any grass or bushes (the trees stay), boulders instead of walls, loose rocks at their foot. Off: rock only where the LiDAR shows it bare, as before";
-  rows.push(el("div", { className: "row tight", title: useTitle }, el("label", {}, use, " Use it in the build")));
   if (c.enabled) {
     const pick = (key, label, title) => {
       const s = el("select", { title });
@@ -145,7 +147,6 @@ rockSlopes.draw = function () {
     pick("relief", "Relief", "How broken up the rock is near the road (up to 50 m away): in and out of the slope by up to 0.7 m (low), 1.3 m (normal) or 2 m (high), less on low slopes. The car hits it as it looks; none within 2 m of the road");
     pick("foot_rocks", "Loose rocks", "Stones and boulders at the foot of the rock, clear of the road; the big ones (from 0.9 m) are solid");
     pick("big_rocks", "Big rocks", "Outcrops 3 to 10 m across standing out of the rock, and blocks at its foot, up to 50 m from the road and clear of it: the game's own, in the rock of the slope. The car hits their very shape");
-    rows.push(el("p", { className: "muted small", textContent: "Build (6) and Install (7) the stage again to see it in the game." }));
   }
   box.replaceChildren(...rows);
 };

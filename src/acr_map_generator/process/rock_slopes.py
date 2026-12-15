@@ -536,6 +536,16 @@ class RockGround:
             out[beyond] |= self._steep_beyond(e[beyond], n[beyond])
         return out.reshape(shape)
 
+    def share(self, e: np.ndarray, n: np.ndarray) -> np.ndarray:
+        """How much of the ground round points (flat arrays) is rock, 0 to 1 (its edge at 0.5), where the stage's Faces
+        say what is rock; -1 elsewhere. The builder blends the rock's texture into the ground's by it."""
+        out = np.full(len(e), -1.0)
+        if self.faces and len(e):
+            at = self._ruled.find(e, n)
+            ruled = at[0][self._ruled.nearest(*at) > 0]
+            out[ruled] = self._share(e[ruled], n[ruled])
+        return out
+
     def materials(self, e: np.ndarray, n: np.ndarray) -> np.ndarray:
         """The terrain mesh's material (core/rock_slopes.LOOKS) of points on the rock: the look's, in patches."""
         names = np.array(LOOKS[self.cfg.look])

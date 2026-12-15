@@ -9,6 +9,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- IR stages (fork extension): the native ground's textures blended near the road (`blend` in
+  `config/native-ground.toml`, off by default: the stage is then built byte for byte as before). The triangles between
+  grass, dirt and rock are split, without cracks, and drawn with textures mixed from the game's two
+  (`NativeGround.Blend.cs`, `Visuals.NativeGroundBlend.cs`; `Dds.EncodeBc5` for their normal maps). The rock's share is
+  the IR's `_ROCK` in `collision.glb`. `stage-selftest` checks the splitting and BC5.
 - The marshals at the start and at the stop zone (fork extension, prototype; seen in game on Perafort SS1): a spec with `Marshals`
   (`gen-ir-spec.ps1 -Marshals`; `stage-build --marshals-legacy`, `Marshals.cs`, `UnvEdit.cs`) gets Hafren South's own
   14, among them the one who calls the car to the line and the one who stops it after the finish, with their

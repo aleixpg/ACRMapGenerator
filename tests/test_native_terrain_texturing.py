@@ -116,6 +116,24 @@ def test_the_builder_value_uses_the_builder_configs_keys():
     assert cfg["tile_scale"] == ng.DEFAULTS["tile_scale"]
 
 
+def test_the_smoothing_is_passed_only_when_on():
+    """Off, the value is the one from before there was such a key: what is installed stays up to date."""
+    off, on = (ng.builder_value({"enabled": True, "blend": b}) for b in (False, True))
+    assert "blend" not in off and off == ng.builder_value({"enabled": True})
+    assert "blend=1" in on.split(";") and ng.builder_value({"enabled": False, "blend": True}) is None
+    cfg = tomllib.loads(BUILDER_CONFIG.read_text(encoding="utf-8"))["native_ground"]
+    assert cfg["blend"] is False and ng.DEFAULTS["blend"] is False
+    spec = {"NativeGround": json.loads(json.dumps(ng.spec_entry(on)))}
+    assert ng.spec_matches(spec, on) and not ng.spec_matches(spec, off)
+
+
+def test_the_smoothing_waits_for_save(stage_file):
+    assert ng.set_settings("ss1", {"enabled": True, "blend": True})["config"]["blend"] is True
+    stage_mod.save_terrain("ss1")
+    table = tomllib.loads(stage_file.read_text(encoding="utf-8"))["native_ground"]
+    assert table == {"enabled": True, "blend": True}
+
+
 def test_every_texture_is_a_game_package_path():
     for by in ng.CHOICES.values():
         for textures, text in by.values():
@@ -186,6 +204,7 @@ def _installed(root: Path, native: dict | None) -> None:
         ({"enabled": True}, None, "the ground's look changed"),  # turned off since
         ({"enabled": True}, {"enabled": True}, None),
         ({"enabled": True}, {"enabled": True, "seed": 2}, "the ground's look changed"),
+        ({"enabled": True}, {"enabled": True, "blend": True}, "the ground's look changed"),
     ],
 )
 def test_a_stage_installed_with_another_ground_is_out_of_date(builder, monkeypatch, installed, now, why):

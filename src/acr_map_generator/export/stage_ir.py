@@ -683,6 +683,12 @@ def export_stage_ir(
             None if zones is ZONES_LONG else TERRAIN_BUDGET,
         )
     )
+    extra = None
+    if getattr(
+        rock_at, "decides", False
+    ):  # how much of the ground round each point is rock, before the relief moves it
+        xyz = _to_ir(pos)  # _to_ir back
+        extra = {"_ROCK": rock_at.share(*frame.to_proj(xyz[:, 0], xyz[:, 1]))}
     if relief is not None:
         pos = _with_relief(pos, prims, frame, surfaces, relief)
     tri_total = sum(len(v) for v in prims.values())
@@ -691,7 +697,7 @@ def export_stage_ir(
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    write_glb(out / "collision.glb", pos, None, None, prims, mesh_name="collision")
+    write_glb(out / "collision.glb", pos, None, None, prims, mesh_name="collision", extra=extra)
     render = _vista(area, out, frame, st, tree, g.c3)
     objects = _objects(stage, out, road, sec, dtm, relief or ground, rs_plan, (ox, oy), rock_at, (pos, prims))
     # Ground colour from aerial imagery (optional: needs the imagery layer)

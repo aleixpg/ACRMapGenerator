@@ -162,6 +162,14 @@ nativeGround.draw = function () {
   );
   const rows = [head];
   if (!d.file) rows.push(el("p", { className: "muted small", textContent: t("terrain.ground.noFile") }));
+  // the smoothing between the textures: of these only, so it waits for them
+  const blend = el("input", { type: "checkbox", checked: !!(c.enabled && c.blend), disabled: !d.file || !c.enabled });
+  blend.onchange = () => nativeGround.set({ blend: blend.checked });
+  rows.push(
+    el("div", { className: "row tight", title: t("terrain.ground.blend.title") }, el("label", {}, blend, ` ${t("terrain.ground.blend")}`)),
+    el("p", { className: "muted small", textContent: t("terrain.ground.blend.what") })
+  );
+  if (d.file && !c.enabled) rows.push(el("p", { className: "muted small", textContent: t("terrain.ground.blend.needs") }));
   if (c.enabled) {
     const ruled = rockSlopes.used(); // Rocky slopes says what is rock, and how it looks: no rock by the slope alone
     for (const cls of NG_CLASSES) {
@@ -225,7 +233,7 @@ nativeGround.draw = function () {
     shuffle.onclick = () => nativeGround.set({ seed: Math.floor(Math.random() * 1000000) });
     rows.push(el("div", { className: "row tight" }, el("span", { className: "adv-label", textContent: t("terrain.ground.seed") }), seed, shuffle));
     const defaults = el("button", { type: "button", textContent: t("terrain.adv.defaults"), title: t("terrain.ground.defaults.title") });
-    defaults.onclick = () => nativeGround.set(Object.fromEntries(Object.keys(d.defaults).filter((k) => k !== "enabled").map((k) => [k, null])));
+    defaults.onclick = () => nativeGround.set(Object.fromEntries(Object.keys(d.defaults).filter((k) => k !== "enabled" && k !== "blend").map((k) => [k, null])));
     rows.push(el("div", { className: "row tight" }, defaults));
     rows.push(el("p", { className: "muted small", textContent: t("terrain.ground.install") }));
   }

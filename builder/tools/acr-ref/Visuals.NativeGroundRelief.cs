@@ -38,6 +38,9 @@ internal static partial class Visuals
             return new(found, dr2);
         }
 
+        /// The texture's relief maps, null when it is drawn flat.
+        public NativeGround.ReliefMaps? Maps(string texture) => _maps.GetValueOrDefault(texture);
+
         /// Whether the texture is drawn with its relief maps.
         public bool On(string texture) => _maps.GetValueOrDefault(texture) is not null;
 

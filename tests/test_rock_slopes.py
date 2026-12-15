@@ -299,6 +299,20 @@ def test_one_answer_for_the_steep_ground_the_scenerys_for_the_rest(made_stage, m
     assert _ground_of(st, cfg)([900.0, 1100.0], [500.0, 500.0]).tolist() == [False, True]
 
 
+def test_how_much_is_rock_round_a_point(made_stage):
+    """What the builder blends the rock's texture by: the same edge, at a half, and nothing said where no Face is."""
+    st, cfg = made_stage(65, 4), RockSlopesConfig(enabled=True)
+    rock, _ = _all(Slopes(st), cfg)
+    x, y = np.meshgrid((np.arange(rock.shape[1]) + 0.5) * RES, TILE - (np.arange(rock.shape[0]) + 0.5) * RES)
+    ground = _ground_of(st, cfg)
+    share = ground.share(x.ravel(), y.ravel()).reshape(rock.shape)
+    ruled = share >= 0
+    assert ruled.any() and share.max() <= 1
+    assert np.array_equal(share[ruled] > 0.5, ground(x, y)[ruled])
+    assert ((share > 0.1) & (share < 0.9)).any()  # over a band, not at once
+    assert ground.share(np.array([5000.0]), np.array([5000.0])).tolist() == [-1]  # beyond the corridor's tiles
+
+
 def test_rock_at_is_the_stages_one_answer(made_stage, monkeypatch):
     from acr_map_generator.process import scenery
 

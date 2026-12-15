@@ -213,6 +213,47 @@ internal sealed class Dds
         return o;
     }
 
+    /// fork extension: BC5 (two BC4 halves, R and G: a normal map) of an RGBA8 image whose sides are multiples of 4; each
+    /// half's endpoints are the block's extremes, six steps between.
+    public static byte[] EncodeBc5(byte[] rgba, int w, int h)
+    {
+        int bw = Math.Max(1, w / 4), bh = Math.Max(1, h / 4);
+        var o = new byte[bw * bh * 16];
+        for (int by = 0; by < bh; by++)
+            for (int bx = 0; bx < bw; bx++)
+                for (int c = 0; c < 2; c++)
+                {
+                    int At(int i) => rgba[((by * 4 + i / 4) * w + bx * 4 + i % 4) * 4 + c];
+                    int mn = 255, mx = 0;
+                    for (int i = 0; i < 16; i++) { int v = At(i); mn = Math.Min(mn, v); mx = Math.Max(mx, v); }
+                    ulong bits = 0;
+                    if (mx > mn)
+                        for (int i = 0; i < 16; i++)
+                        {
+                            int step = ((mx - At(i)) * 14 + (mx - mn)) / (2 * (mx - mn));   // 0: the highest .. 7: the lowest
+                            bits |= (ulong)(step == 0 ? 0 : step == 7 ? 1 : step + 1) << (3 * i);
+                        }
+                    var b = o.AsSpan((by * bw + bx) * 16 + c * 8);
+                    b[0] = (byte)mx; b[1] = (byte)mn;
+                    for (int i = 0; i < 6; i++) b[2 + i] = (byte)(bits >> (8 * i));
+                }
+        return o;
+    }
+
+    /// fork extension: a mip chain down to 1x1 (as Bc1Chain) in BC1, or BC5 for a normal map.
+    public static List<byte[]> Chain(Fmt fmt, byte[] rgba, int w, int h)
+    {
+        if (fmt == Fmt.BC1) return Bc1Chain(rgba, w, h);
+        if (fmt != Fmt.BC5) throw new NotSupportedException(fmt.ToString());
+        var r = new List<byte[]>();
+        while (true)
+        {
+            r.Add(EncodeBc5(Pad4(rgba, w, h), Math.Max(4, w), Math.Max(4, h)));
+            if (w == 1 && h == 1) return r;
+            (rgba, w, h) = Half(rgba, w, h);
+        }
+    }
+
     /// One BC5 block (two BC4 halves) of a constant R, G.
     public static byte[] SolidBc5(byte r, byte g) => [r, r, 0, 0, 0, 0, 0, 0, g, g, 0, 0, 0, 0, 0, 0];
 

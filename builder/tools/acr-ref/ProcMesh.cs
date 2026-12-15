@@ -30,6 +30,9 @@ internal static partial class ProcMesh   // fork extension: partial (ProcMesh.By
         // fork extension: the repeat (UE cm) Visuals.BoxUv projected the section with, null if it did not; read when the
         // service park's pad moves the ground (NativeGround.ReprojectBox). Kept on the section, so it goes where it goes
         public float? BoxRepeatCm;
+        // fork extension: how much of the ground round each vertex is rock (the IR's _ROCK; -1: not said), for the native
+        // ground's blend (NativeGround.Blend.cs), as the collision mesh is read; empty without it, never written
+        public List<float> Rock = new();
     }
 
     internal sealed record Component(int Export, Dictionary<int, (int at, int end, bool zero)> Slots, byte[] Data, int PropsEnd);

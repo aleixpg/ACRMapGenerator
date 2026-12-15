@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace AcrRef;
 
 /// fork extension: stage-selftest's checks of the fork's own code, called from Run.
@@ -16,6 +18,64 @@ internal static partial class StageSelfTest
     {
         var problem = GameMeshInstances.SelfTestTiles();
         check(problem is null, "ground under what the car knocks over: on the road its prop stands on, over or under a bridge" + (problem is null ? "" : $": {problem}"));
+    }
+
+    /// The native ground's blend (NativeGround.Blend.cs): a bumpy slope of 4 x 1 m cells with a rock edge across it, and a
+    /// strip beside it that is not ground (a verge). Split, the two still meet side to side (no cracks), keep their area
+    /// and have no side in the band with its ends more than a step apart that is long enough to split; and BC5 keeps a
+    /// normal map's values.
+    static void GroundBlendTest(Action<bool, string> check)
+    {
+        static Vector3 Point(int i, int j) => new(i * 100, j * 400, 60 * ((i * 7 + j * 3) % 5));
+        static float Area(IReadOnlyList<Vector3> p, IEnumerable<(int a, int b, int c)> tri) => tri.Sum(t => Vector3.Cross(p[t.b] - p[t.a], p[t.c] - p[t.a]).Length() / 2);
+        const int W = 40, H = 12;
+        var m = new NativeGround.Mesh();
+        for (int j = 0; j <= H; j++)
+            for (int i = 0; i <= W; i++)
+            {
+                m.At[NativeGround.Key(Point(i, j))] = m.Pos.Count;
+                m.Pos.Add(Point(i, j)); m.Nrm.Add(Vector3.UnitZ); m.Look.Add(0); m.Dirt.Add(-1); m.Metres.Add(j);
+                m.Rock.Add((i - 12 + 5 * MathF.Sin(j)) / 4);
+            }
+        for (int j = 0; j < H; j++)
+            for (int i = 0; i < W; i++)
+            {
+                int a = j * (W + 1) + i, b = a + 1, c = a + W + 1, d = c + 1;
+                m.Tri.Add((a, c, b, -1)); m.Tri.Add((b, c, d, -1));
+            }
+        var strip = new ProcMesh.Section();
+        for (int i = 0; i <= W; i++)
+            foreach (var p in new[] { Point(i, 0), Point(i, 0) - new Vector3(0, 100, 0) }) { strip.Pos.Add(p); strip.Nrm.Add(Vector3.UnitZ); strip.Uv.Add(new Vector2(p.X, p.Y)); }
+        for (uint i = 0; i < W; i++) strip.Idx.AddRange([2 * i, 2 * i + 2, 2 * i + 1, 2 * i + 1, 2 * i + 2, 2 * i + 3]);
+        IEnumerable<(int, int, int)> Strip() => Enumerable.Range(0, strip.Idx.Count / 3).Select(t => ((int)strip.Idx[3 * t], (int)strip.Idx[3 * t + 1], (int)strip.Idx[3 * t + 2]));
+        IEnumerable<(int, int, int)> Ground() => m.Tri.Select(t => (t.a, t.b, t.c));
+        float before = Area(m.Pos, Ground()) + Area(strip.Pos, Strip());
+        // each side of a triangle, by its ends' places, is another's the other way round, but those at the outline
+        int Open()
+        {
+            var sides = new Dictionary<(Vector3, Vector3), int>();
+            void Add(Vector3 a, Vector3 b) { if (sides.TryGetValue((b, a), out var n) && n > 0) sides[(b, a)] = n - 1; else sides[(a, b)] = sides.GetValueOrDefault((a, b)) + 1; }
+            foreach (var (a, b, c) in Ground()) { Add(m.Pos[a], m.Pos[b]); Add(m.Pos[b], m.Pos[c]); Add(m.Pos[c], m.Pos[a]); }
+            foreach (var (a, b, c) in Strip()) { Add(strip.Pos[a], strip.Pos[b]); Add(strip.Pos[b], strip.Pos[c]); Add(strip.Pos[c], strip.Pos[a]); }
+            return sides.Where(x => x.Value > 0).Count(x => !Outline(x.Key.Item1, x.Key.Item2));
+        }
+        static bool Outline(Vector3 a, Vector3 b) => a.X == b.X && a.X is 0 or W * 100 && b.X == a.X || a.Y == b.Y && (a.Y == H * 400 || a.Y == -100);
+        int cracksBefore = Open();
+        int added = NativeGround.Refine(m, 50, 100, 100000), along = NativeGround.Follow(m, strip);
+        int cracks = Open();
+        float after = Area(m.Pos, Ground()) + Area(strip.Pos, Strip());
+        bool smooth = m.Tri.All(t => new[] { (t.a, t.b), (t.b, t.c), (t.c, t.a) }.All(e => !NativeGround.Splits(m, e.Item1, e.Item2, 50, 100)));
+        bool uv = strip.Uv.Count == strip.Pos.Count && strip.Pos.Zip(strip.Uv).All(x => Vector2.Distance(new(x.First.X, x.First.Y), x.Second) < 0.1f);
+        check(cracksBefore == 0 && cracks == 0 && added > 100 && along > 0 && smooth && uv && MathF.Abs(after - before) < before * 1e-4f,
+              $"native ground blend: {added} triangles added to a rock edge and {along} to the verge beside it, {cracks} open sides, area {after / before:F5} of before, bands in steps: {smooth}, the verge's UVs kept: {uv}");
+        check(NativeGround.Refine(m, 5, 100, 10) == -1, "native ground blend: past its limit of triangles it says so");
+
+        var px = new byte[16 * 16 * 4];
+        for (int i = 0; i < 256; i++) (px[i * 4], px[i * 4 + 1]) = ((byte)(i % 16 * 9 + 40), (byte)(i / 16 * 5 + 100));
+        var back = Dds.DecodeBlocks(Dds.Fmt.BC5, Dds.EncodeBc5(px, 16, 16), 16, 16);
+        int off = Enumerable.Range(0, 256).Max(i => Math.Max(Math.Abs(back[i * 4] - px[i * 4]), Math.Abs(back[i * 4 + 1] - px[i * 4 + 1])));
+        var chain = Dds.Chain(Dds.Fmt.BC5, px, 16, 16);
+        check(off <= 3 && chain.Select(x => x.Length).SequenceEqual([256, 64, 16, 16, 16]), $"BC5 of a normal map: at most {off} of 255 off, mips {string.Join(", ", chain.Select(x => x.Length))} bytes");
     }
 
     /// GameMeshInstances: appending exports to the host cell. One export (a copy of the SplinesActor's

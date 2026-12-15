@@ -16,13 +16,15 @@ internal static partial class Visuals
     static (ProcMesh.Section terrain, int mat) NativeGroundSections(Options opt, Toml cfg, ProcMesh.Section terrain,
         Dictionary<string, GroundLooks.Lining> looks, Dr2Materials? dr2, Func<string, string, int> matPath,
         List<(string name, ProcMesh.Section s, int mat)> extra, JsonObject r,
-        Func<CUE4Parse.FileProvider.DefaultFileProvider>? openGame = null)   // openGame: the relief's maps
+        Func<CUE4Parse.FileProvider.DefaultFileProvider>? openGame = null,   // openGame: the relief's maps, the blend's textures
+        IReadOnlyList<ProcMesh.Section>? roads = null, IEnumerable<Vector2>? centre = null)   // the blend's (UE cm): what is not split, the line it keeps to
     {
         if (!opt.Textured || opt.Dr2) throw new ArgumentException("--visuals-native-ground needs --visuals-textured 1 without --visuals-dr2 (IR stages)");
         if (opt.Ground != "collision") throw new ArgumentException("--visuals-native-ground draws the collision ground (--visuals-ground collision)");
         if (dr2 is null) throw new ArgumentException("--visuals-native-ground needs the MIC writer");
         var ng = NativeGround.Load(opt.NativeGround!);
-        var parts = NativeGround.Classify(ng, terrain);
+        var blend = GroundBlend.Make(ng, terrain, looks, roads, centre, openGame);   // Visuals.NativeGroundBlend.cs; null: off
+        var parts = blend?.Parts ?? NativeGround.Classify(ng, terrain);
         var used = GroundLooks.Used(looks);   // normals normalised
         foreach (var l in used.Where(l => l.Name.StartsWith(NativeGround.LiningPrefix)))
             foreach (var (k, s) in NativeGround.ByVariant(ng, ng.Classes[l.Name[NativeGround.LiningPrefix.Length..]], l.Section))
@@ -32,7 +34,7 @@ internal static partial class Visuals
             }
         var secs = new List<(string name, ProcMesh.Section s, int mat)>();
         var rep = new JsonObject { ["config"] = ng.Path, ["default"] = ng.Default, ["tile_scale"] = ng.TileScale, ["seed"] = ng.Seed, ["patch_m"] = ng.PatchM };
-        var relief = NativeRelief.Find(ng, parts.Keys.Select(k => k.cls), used.Where(l => !l.Name.StartsWith(NativeGround.LiningPrefix)), dr2, openGame, rep);   // Visuals.NativeGroundRelief.cs
+        var relief = NativeRelief.Find(ng, parts.Keys.Select(k => k.cls).Concat(blend?.Classes ?? []), used.Where(l => !l.Name.StartsWith(NativeGround.LiningPrefix)), dr2, openGame, rep);   // Visuals.NativeGroundRelief.cs
         var list = new JsonArray();
         foreach (var ((cls, v), s) in parts)
         {
@@ -54,6 +56,7 @@ internal static partial class Visuals
             list.Add(new JsonObject { ["name"] = name, ["class"] = "lining_" + l.Name, ["look"] = l.Texture, ["tile_m"] = l.TileM, ["triangles"] = l.Section.Idx.Count / 3, ["uv"] = uv,
                                       ["relief"] = relief.On(l.Texture) });
         }
+        blend?.AddSections(ng, dr2, relief, matPath, secs, list, rep);
         if (secs.Count == 0) throw new InvalidDataException("--visuals-native-ground: no terrain triangles to draw");
         rep["terrain"] = secs[0].name;   // drawn as section 1 ("terrain")
         rep["sections"] = list;
@@ -62,7 +65,8 @@ internal static partial class Visuals
         rep["triangles_by_class"] = counts;
         r["native_ground"] = rep;
         Console.WriteLine($"visuals: native ground: {string.Join(", ", counts.Select(x => $"{x.Key} {x.Value}"))} triangles in {secs.Count} sections " +
-                          $"(tile scale {ng.TileScale}, seed {ng.Seed}); no aerial imagery; relief: {rep["relief"]!["summary"]}");
+                          $"(tile scale {ng.TileScale}, seed {ng.Seed}); no aerial imagery; relief: {rep["relief"]!["summary"]}" +
+                          (rep["blend"] is { } b ? $"; blend: {b["summary"]}" : ""));
         extra.AddRange(secs.Skip(1));
         return (secs[0].s, secs[0].mat);
     }

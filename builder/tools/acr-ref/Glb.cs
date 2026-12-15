@@ -17,6 +17,8 @@ internal sealed class Glb
         public float[]?[] Uv { get; init; } = [];
         /// COLOR_0 (4 floats per vertex, 0..1), null if absent; filled by Primitives(withUv: true).
         public float[]? Color { get; init; }
+        /// fork extension: _ROCK (a float per vertex: ACRMapGenerator's share of rock), null if absent; filled by Primitives(withRock: true).
+        public float[]? Rock { get; init; }
     }
 
     public Glb(string path)
@@ -38,7 +40,7 @@ internal sealed class Glb
         _bin = bin ?? [];
     }
 
-    public IEnumerable<Primitive> Primitives(bool withUv = false)
+    public IEnumerable<Primitive> Primitives(bool withUv = false, bool withRock = false)   // fork extension: withRock
     {
         var materials = Json["materials"]?.AsArray();
         foreach (var mesh in Json["meshes"]?.AsArray() ?? [])
@@ -55,7 +57,8 @@ internal sealed class Glb
                     if (prim["attributes"]![$"TEXCOORD_{k}"] is { } ta) uv[k] = ReadFloats(ta.GetValue<int>(), 2);
                 float[]? col = withUv && prim["attributes"]!["COLOR_0"] is { } ca && Json["accessors"]![ca.GetValue<int>()]!["type"]!.GetValue<string>() == "VEC4"
                     ? ReadFloats(ca.GetValue<int>(), 4) : null;
-                yield return new Primitive(mesh["name"]?.GetValue<string>() ?? "", mat, pos, idx) { Uv = uv, Color = col };
+                yield return new Primitive(mesh["name"]?.GetValue<string>() ?? "", mat, pos, idx) { Uv = uv, Color = col,
+                    Rock = withRock && prim["attributes"]!["_ROCK"] is { } ra ? ReadFloats(ra.GetValue<int>(), 1) : null };   // fork extension
             }
     }
 

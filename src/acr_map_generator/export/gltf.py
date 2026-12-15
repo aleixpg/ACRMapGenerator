@@ -20,6 +20,7 @@ def write_glb(
     uvs: np.ndarray | None,  # (n, 2) float; None = none
     primitives: dict[str, np.ndarray],  # material name -> (m, 3) uint32 triangle indices
     mesh_name: str = "mesh",
+    extra: dict[str, np.ndarray] | None = None,  # attributes of our own ("_NAME"): (n,) float, a number per position
 ) -> None:
     blobs: list[bytes] = []
     views: list[dict] = []
@@ -56,6 +57,11 @@ def write_glb(
     if uvs is not None:
         attrs["TEXCOORD_0"] = add(
             uvs.astype(np.float32), ARRAY_BUFFER, {"componentType": FLOAT, "count": len(pos), "type": "VEC2"}
+        )
+
+    for name, values in (extra or {}).items():
+        attrs[name] = add(
+            values.astype(np.float32), ARRAY_BUFFER, {"componentType": FLOAT, "count": len(pos), "type": "SCALAR"}
         )
 
     materials, prims = [], []

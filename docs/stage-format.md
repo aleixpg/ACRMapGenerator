@@ -618,6 +618,7 @@ enabled = true
 # rock_slope_deg = 55      # ... at least this steep rock (steeper than dirt)
 # patch_m = 20             # a class's textures (e.g. two grasses) mixed in patches about this wide (5-200)
 # seed = 1                 # which texture goes where
+# blend = false            # near the road the textures run into each other, instead of meeting at a hard edge
 ```
 
 Install passes it to the builder (`gen-ir-spec.ps1 -NativeGround`, the builder's `config/native-ground.toml`,
@@ -628,11 +629,19 @@ The lined ditches, rock found by the scenery, the gravel edge strip and the pain
 With [`[rock_slopes]`](#rock_slopes-optional) `enabled` the steep faces that are rock are too, in its `look`: `rock` and
 `rock_slope_deg` are not used then, and the other steep ground is dirt.
 
+`blend` (the app: Smooth the change between textures) is for how it looks from the road: within 30 m of it, grass, dirt
+and rock change from one to the next in six steps, drawn with textures the builder mixes from the two. It splits the
+ground's triangles there and adds up to about 100 MB of textures, so it costs FPS: leave it off for a long stage or for
+more FPS. Perafort SS4 (7 km, rocky slopes on): 15 % more triangles, 93 MB, about 10 s more to install. With
+`[rock_slopes]` on, a Stage IR built before there was a `blend` has no share of rock (`_ROCK` in `collision.glb`): the
+rock's edge is then blended by its triangles alone until the next build.
+
 ### `[rock_slopes]` (optional)
 
 Which of the steep slopes beside the road are rock (the app's 2 · Terrain, Rocky slopes; `process/rock_slopes.py`).
-The app's map shows them (the view Rock); the build uses them with `enabled`, off by default: until then a change here
-needs no new build.
+The app's map shows them (the view Rock); the build uses them with `enabled` (the app: Rocks in the game), off by
+default: until then a change here needs no new build. They cost FPS, and time in Build and Install: leave them off for
+a long stage or for more FPS.
 
 ```toml
 [rock_slopes]
