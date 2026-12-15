@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..process.rock_slopes import PATCH, even_noise
+from ..process.rock_slopes import PATCH, even_noise, on_cores
 from .foot_rocks import crowded, walled
 from .ir_objects import box, collider, objects_block, quat, template
 from .roadside import ROCK_TEMPLATE
@@ -40,6 +40,7 @@ SALT = 9000  # of its random numbers (_unit)
 TEMPLATE = "acrmg_big_rock_"  # + the rock's name + "_" + its look
 LOD = 2  # of the mesh, drawn and hit: a triangle every 0.2 to 0.4 m
 CHORD = 1.5  # m: half a side of the terrain mesh's triangles beside the relief, which cut off what is sharper
+CHUNK = 500  # rocks the ground is looked at round together, on a core
 SINKS = 4  # times the ground is looked at anew as a rock goes deeper
 RINGS, RING = 4, 20  # circles round a rock, and the points on each, where the ground is looked at
 
@@ -92,10 +93,11 @@ ROCKS: dict[str, Rock] = {
 }  # fmt: skip
 
 
-def lie(ground, x, y, near, radius, rim) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def lie(ground, x, y, near, radius, rim, deepest, upright) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """How the ground lies round points (x, y: n), between near and radius (n) from them: the heights there of the planes
     through it, the ways straight out of them (n, 3: E, N, up) and how far along those a rock goes for what is up to rim
-    (n) over the plane to be BURY under the ground at RINGS x RING points (NaN: none of the ground, or no such depth)."""
+    (n) over the plane to be BURY under the ground at RINGS x RING points (NaN: none of the ground, or no such depth).
+    Not looked at further, and of no use: where that is under deepest (n), or the way out's up under upright (n)."""
     turn = np.arange(RING) * 2 * np.pi / RING
     ca, sa = np.cos(turn), np.sin(turn)
 
@@ -132,8 +134,10 @@ def lie(ground, x, y, near, radius, rim) -> tuple[np.ndarray, np.ndarray, np.nda
     out = np.column_stack([-k[:, 1], -k[:, 2], np.ones(len(k))]) * up[:, None]
     flat = k[:, :1] + k[:, 1:2] * px + k[:, 2:] * py
     sink, shows = -BURY - rim, np.full(len(x), np.nan)
-    i = np.flatnonzero(np.isfinite(up))  # those still to look at
+    i = np.flatnonzero((up >= upright) & (sink >= deepest))  # those still to look at
     for _ in range(SINKS):  # looked at where the rim comes to lie: at a slope's top that is in under the level ground
+        if not len(i):
+            break
         e, n, h = (
             a[i] + ((sink + rim) * o)[i, None]
             for a, o in zip((x[:, None] + px, y[:, None] + py, flat), out.T, strict=True)
@@ -143,9 +147,8 @@ def lie(ground, x, y, near, radius, rim) -> tuple[np.ndarray, np.ndarray, np.nda
         z = np.minimum(z, np.minimum(sides[0] + sides[2], sides[1] + sides[3]) / 2)
         shows[i] = -((z - h).min(axis=1) * up[i])  # (how far it is out of the ground)
         i = i[shows[i] > -BURY]
-        if not len(i):
-            break
         sink[i] -= shows[i] + BURY
+        i = i[sink[i] >= deepest[i]]  # (it only goes deeper)
     return k[:, 0], out, np.where(shows <= 0, sink, np.nan)
 
 
@@ -223,10 +226,14 @@ def place(rock, ground, along: tuple[float, float], plan=None, aside=None) -> di
     ok &= ~walled(plan, edge_m - radius, m, side) & ~crowded(aside, x, y, radius)
     ok[ok] = ~slopes.trunk(x[ok], y[ok], TRUNK * radius[ok])
     k = np.flatnonzero(ok)
-    z, out, sink = lie(ground, x[k], y[k], near[k], radius[k], rim[k])
-    with np.errstate(invalid="ignore"):  # NaN (no ground somewhere round it): no
-        fits = top[k] + sink >= np.maximum(SHOWS[0] * top[k], SHOWS[1])
-        fits &= out[:, 2] >= np.cos(np.radians(np.where(t["foot"][k], REST, STEEPEST)))
+    deepest = np.maximum(SHOWS[0] * top, SHOWS[1]) - top
+    upright = np.cos(np.radians(np.where(t["foot"], REST, STEEPEST)))
+    parts = on_cores(
+        lambda p: lie(ground, *(a[p] for a in (x, y, near, radius, rim, deepest, upright))),
+        np.array_split(k, len(k) // CHUNK + 1),
+    )
+    z, out, sink = (np.concatenate(p) for p in zip(*parts, strict=True))
+    fits = (sink >= deepest[k]) & (out[:, 2] >= upright[k])  # (NaN, no ground somewhere round it: no)
     k, z, out, sink = k[fits], z[fits], out[fits], sink[fits]
     if not len(k):
         return none
