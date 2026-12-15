@@ -132,7 +132,9 @@ line each point gets its share of rock (the IR's `_ROCK` in `collision.glb`; els
 `slope_rock_deg`) and of dirt (`slope_dirt_deg`), each over a band. The triangles in a band are split at the middle of
 their sides, with the neighbours' (the verge and the road beside them too, so there are no cracks), down to about
 `blend_side_m`, and drawn with one of five textures per pair mixed here from the game's two, colour, ORM and normal
-map. Past `blend_max_extra_triangles` the reach is cut until it fits. Only the drawn mesh: the collision is the IR's.
+map. A pair of textures with few triangles (2%, or 1000) is drawn as the most used pair of its kind: five textures
+more would hardly be seen. Past `blend_max_extra_triangles` the reach is cut until it fits. Only the drawn mesh: the
+collision is the IR's.
 
 **Relief** (fork extension, `relief = true` in `config/native-ground.toml`, on by default;
 `tools/acr-ref/NativeGround.Relief.cs`). Each of those game textures has two siblings: `_L` (occlusion, roughness,

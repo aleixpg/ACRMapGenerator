@@ -30,6 +30,8 @@ internal static partial class Visuals
         /// The classes the blend draws, for their relief maps.
         public IEnumerable<string> Classes => _mixed.Keys.SelectMany(k => new[] { k.Basis, k.Over }).Distinct().Where(c => !c.StartsWith(RockPrefix));
         const string RockPrefix = "lining_";
+        const double FewOf = 0.02;   // of the mixed triangles, and Few at least: a pair of textures with fewer is drawn as another of its kind
+        const int Few = 1000;
 
         /// The terrain and the rock's sections (looks: the codes GroundRock...) cut and painted; the rock sections take
         /// what is left rock alone. Null when the config has no blend or there is nothing to keep it by.
@@ -70,9 +72,29 @@ internal static partial class Visuals
                     into.Idx.Add(nv);
                 }
             }
+            g.JoinFew(mixed);
             g._rep["reach_m"] = Math.Round(reach, 1); g._rep["triangles_added"] = extra; g._rep["triangles_mixed"] = mixed;
             g._rep["seconds_mesh"] = Math.Round(clock.Elapsed.TotalSeconds, 1);
             return g;
+        }
+
+        /// Each pair of textures takes five mixed ones, however little ground it covers (grass on rock: 2% of SS4's mixed
+        /// triangles, over a third of its textures). Those of few triangles join the most used pair of their kind: the same
+        /// two classes, in other variants or with another rock.
+        void JoinFew(int mixed)
+        {
+            static Key Pair(Key k) => k with { Step = 0 };
+            var count = _mixed.GroupBy(x => Pair(x.Key)).ToDictionary(p => p.Key, p => p.Sum(x => x.Value.Idx.Count / 3));
+            foreach (var kind in count.Keys.GroupBy(k => (k.Basis, k.Over.StartsWith(RockPrefix) ? "rock" : k.Over)).ToList())
+            {
+                var most = kind.OrderByDescending(k => count[k]).ThenBy(k => k).First();
+                foreach (var from in kind.Where(k => k != most && count[k] < Math.Max(mixed * FewOf, Few)))
+                    foreach (var (k, s) in _mixed.Where(x => Pair(x.Key) == from).ToList())
+                    {
+                        _mixed.Remove(k);
+                        Append(At(_mixed, most with { Step = k.Step }), s);
+                    }
+            }
         }
 
         static T At<TK, T>(SortedDictionary<TK, T> d, TK k) where TK : notnull where T : new() => d.TryGetValue(k, out var v) ? v : d[k] = new T();
@@ -108,17 +130,17 @@ internal static partial class Visuals
             if (_mixed.Count > 0)
             {
                 using var game = _open!();
-                foreach (var pair in _mixed.Keys.GroupBy(k => (a: BasisTexture(k), b: OverTexture(k))))
-                {
-                    var two = new Pair(game, pair.Key.a, pair.Key.b, relief);
-                    foreach (var (k, mix) in pair.AsParallel().Select(k => (k, two.At(k.Step / (float)NativeGround.Steps)))) made[k] = mix;
-                }
+                var read = new Dictionary<string, UTexture2D>();   // one at a time from the game, the rest on all cores
+                UTexture2D Read(string path) => read.TryGetValue(path, out var t) ? t : read[path] = Pair.Read(game, path);
+                var pairs = _mixed.Keys.GroupBy(k => (a: BasisTexture(k), b: OverTexture(k))).Select(g => (keys: g.ToList(), two: new Pair(Read, g.Key.a, g.Key.b, relief))).ToList();
+                Parallel.ForEach(pairs, p => p.two.Decode());
+                foreach (var (k, mix) in pairs.SelectMany(p => p.keys.Select(k => (k, p.two))).AsParallel().Select(x => (x.k, x.two.At(x.k.Step / (float)NativeGround.Steps)))) made[k] = mix;
             }
             foreach (var (k, s) in _mixed)
             {
                 double tile = ng.Repeat(ng.Classes[k.Basis]);   // the two in one texture: at the ground's repeat
                 var uv = BoxUv(s, (float)(tile * 100));
-                string name = $"blend_{k.Basis}_{k.BasisVariant}_{k.Over.Replace(RockPrefix, "")}_{k.OverVariant}_{k.Step}";
+                string name = $"blend_{k.Basis}_{k.BasisVariant}_{k.Over}_{k.OverVariant}_{k.Step}";
                 var mix = made[k];
                 string Tex(string suffix, Dds.Fmt fmt, bool linear, int size, List<byte[]> mips)
                 {
@@ -146,28 +168,29 @@ internal static partial class Visuals
         sealed class Pair
         {
             readonly int _size;
-            readonly byte[] _a, _b;
-            readonly byte[]? _ormA, _ormB, _nrmA, _nrmB;
-            readonly float[] _grain;   // over the share: where the second shows sooner (+) or later
+            readonly UTexture2D[] _all;   // the two, then their ORMs and normal maps where both have them
+            byte[] _a = [], _b = [];
+            byte[]? _ormA, _ormB, _nrmA, _nrmB;
+            float[] _grain = [];   // over the share: where the second shows sooner (+) or later
             static readonly float[] Linear = Enumerable.Range(0, 256).Select(i => MathF.Pow(i / 255f, 2.2f)).ToArray();
 
-            public Pair(DefaultFileProvider game, string a, string b, NativeRelief relief)
+            public Pair(Func<string, UTexture2D> read, string a, string b, NativeRelief relief)
             {
-                var (ta, tb) = (Read(game, a), Read(game, b));
-                var sizes = new List<UTexture2D> { ta, tb };
-                if (relief.Maps(a) is { } ra && relief.Maps(b) is { } rb)
-                {
-                    var maps = new[] { ra.Orm, rb.Orm, ra.Normal, rb.Normal }.Select(x => Read(game, x)).ToList();
-                    _size = Common([.. sizes, .. maps]);
-                    (_ormA, _ormB, _nrmA, _nrmB) = (Decode(maps[0]), Decode(maps[1]), Decode(maps[2]), Decode(maps[3]));
-                }
-                else _size = Common(sizes);
-                (_a, _b) = (Decode(ta), Decode(tb));
+                string[] maps = relief.Maps(a) is { } ra && relief.Maps(b) is { } rb ? [ra.Orm, rb.Orm, ra.Normal, rb.Normal] : [];
+                _all = new[] { a, b }.Concat(maps).Select(read).ToArray();
+                _size = Common(_all);
+            }
+
+            /// Before At: the textures' texels.
+            public void Decode()
+            {
+                (_a, _b) = (Decode(_all[0]), Decode(_all[1]));
+                if (_all.Length > 2) (_ormA, _ormB, _nrmA, _nrmB) = (Decode(_all[2]), Decode(_all[3]), Decode(_all[4]), Decode(_all[5]));
                 var (ga, gb) = (Grain(_a), Grain(_b));
                 _grain = ga.Zip(gb, (x, y) => y * 1.6f - x * 0.8f).ToArray();
             }
 
-            static UTexture2D Read(DefaultFileProvider game, string path) =>
+            public static UTexture2D Read(DefaultFileProvider game, string path) =>
                 game.LoadPackage(GameMesh.PackagePath(path)).GetExports().OfType<UTexture2D>().FirstOrDefault()
                 ?? throw new InvalidDataException($"native ground blend: {path}: no Texture2D");
 

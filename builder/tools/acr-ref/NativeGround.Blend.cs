@@ -138,9 +138,9 @@ internal static partial class NativeGround
 
     static float Clamp01(float v) => Math.Clamp(v, 0, 1);
 
-    /// Whether a side is split: within reach at both ends, and longer than sideCm with its ends more than a step apart, or longer than two of them anywhere in a band (a wall's tall triangles, whose ends
-    /// are alike, showed as spikes). Grass and dirt differ less than rock does from either, and there is far more of
-    /// them: two steps, and sides twice as long.
+    /// Whether a side is split: within reach at both ends, and longer than sideCm with its ends more than a step apart, or
+    /// longer than two of them anywhere in a band (a wall's tall triangles, whose ends are alike, showed as spikes). Grass
+    /// and dirt differ less than rock does from either, and there is far more of them: two steps, and sides twice as long.
     internal static bool Splits(Mesh m, int a, int b, float sideCm, float reach)
     {
         if (m.Metres[a] > reach || m.Metres[b] > reach) return false;
@@ -199,6 +199,7 @@ internal static partial class NativeGround
             var next = new List<(int a, int b, int c, sbyte rock)>(m.Tri.Count + 2 * want.Count);
             foreach (var (a, b, c, rock) in m.Tri)
             {
+                if (!(touched[a] && (touched[b] || touched[c]) || touched[b] && touched[c])) { next.Add((a, b, c, rock)); continue; }   // most of them
                 int Mid(int u, int v) => Marked(u, v) ? m.Middle[Side(u, v)] : -1;
                 Cut(a, b, c, Mid(a, b), Mid(b, c), Mid(c, a), (u, v) => Length(u, v), (u, v, w) => next.Add((u, v, w, rock)));
             }
