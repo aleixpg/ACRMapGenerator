@@ -124,6 +124,18 @@ def _language() -> str:
     return code if code in languages() else "en"
 
 
+THEME_SETTING = "theme"  # settings.json: the app's colours, one of THEMES (the system's when not set)
+THEMES = ("system", "light", "dark")
+
+
+def _theme() -> str:
+    """The app's colours as chosen in Settings; the system's when none is chosen."""
+    from ..core import paths
+
+    theme = paths.load_settings().get(THEME_SETTING)
+    return theme if theme in THEMES else "system"
+
+
 class Api:
     def __init__(self, initial_file: str | None = None):
         self._window = None  # set by app.py; underscore: not exposed to the page
@@ -152,6 +164,7 @@ class Api:
             "gravels": [n for n in SURFACES if n.startswith("Gravel")],
             "initial_file": self._initial,
             "app": _app_info(),
+            "theme": _theme(),  # light, dark or the system's (gui/web/theme.js)
             "language": _language(),  # the app's text in it (gui/web/i18n.js)
             "debug": os.environ.get("ACRMG_GUI_DEBUG") == "1",
         }
@@ -284,6 +297,18 @@ class Api:
         paths.save_settings(s)
         return self.settings()
 
+    @_safe
+    def set_theme(self, theme: str) -> dict:
+        """Settings: the app's colours (THEMES), kept for the next start; the page changes to them itself (theme.js)."""
+        from ..core import paths
+
+        if theme not in THEMES:
+            raise ValueError(f"no such theme: {theme!r} ({', '.join(THEMES)})")
+        s = paths.load_settings()
+        s[THEME_SETTING] = theme
+        paths.save_settings(s)
+        return self.settings()
+
     def settings(self) -> dict:
         from ..core import paths, update
         from ..core import stage as stage_mod
@@ -291,6 +316,7 @@ class Api:
         return {
             "check_updates": update.enabled(),
             "language": _language(),
+            "theme": _theme(),
             "work_dir": str(stage_mod.PROJECTS_DIR.parent),
             "default_work_dir": str(paths.default_work_dir()),
             "projects_dir": str(stage_mod.PROJECTS_DIR),
@@ -622,6 +648,16 @@ class Api:
         return self._session.place_rally(key, kinds, change)
 
     @_safe
+    def planting(self, key: str) -> dict:
+        """The Props step's trees planted by hand (Session.planting)."""
+        return self._session.planting(key)
+
+    @_safe
+    def set_planting(self, key: str, trees: list) -> dict:
+        """The trees planted by hand as edited on the map, into the stage's Terrain draft."""
+        return self._session.set_planting(key, trees)
+
+    @_safe
     def scenery(self, key: str) -> dict:
         """The Terrain step's trees and buildings from the LiDAR: the stage's [scenery] choices and whether its data
         can place them (Session.scenery)."""
@@ -695,6 +731,20 @@ class Api:
     def draw_leg(self, a: list, b: list, follow_roads: bool = True) -> dict:
         """The way from a to b ([lon, lat]) along the roads, or straight."""
         return self._session.drawer().leg(a, b, follow_roads)
+
+    @_safe
+    def draw_roads(self, key: str) -> dict:
+        """The roads around a stage's line, asked for as its points are about to be dragged (draw_through)."""
+        self._session.drawer().roads_around(self._session.outline(key)["trace"])
+        return {}
+
+    @_safe
+    def draw_through(
+        self, points: list, moved: int | None = None, follow_roads: bool = True, ways: list | None = None
+    ) -> dict:
+        """The legs through a point of a line that was moved, put in or taken out and those beside it, which stay; `ways`:
+        those legs as they were (their detours stay)."""
+        return self._session.drawer().through(points, moved, follow_roads, ways)
 
     @_safe
     def add_stage(self, name: str, coords: list, place: str = "") -> dict:
@@ -1222,13 +1272,13 @@ class Api:
         return pacenote_guess(self._session.stage(key).stage_id, tuple(lonlat))
 
     @_safe
-    def set_pacenote_edits(self, key: str, edits: list) -> dict:
-        """The stage's pacenote edits, into its draft until Save (builds.change_pacenote_edits); returns the calls
-        again."""
+    def set_pacenote_edits(self, key: str, edits: list, versions: dict | None = None, crests: bool = True) -> dict:
+        """The stage's pacenote edits, into its draft until Save (builds.change_pacenote_edits), with the
+        list of versions (builds.pacenotes.pacenote_versions) and whether the automatic ones have crests; returns the calls again."""
         from ..builds import change_pacenote_edits, pacenote_view
 
         st = self._session.stage(key)
-        change_pacenote_edits(st.stage_id, edits)
+        change_pacenote_edits(st.stage_id, edits, versions, crests)
         return pacenote_view(st.stage_id)
 
     @_safe

@@ -166,7 +166,7 @@ internal static partial class NativeGround   // partial: NativeGround.Relief.cs
     /// Splits terrain triangles into class (by the slope of their vertices' normals: the section's, smooth and
     /// normalised) and variant.
     public static SortedDictionary<(string cls, int variant), ProcMesh.Section> Classify(Config cfg, ProcMesh.Section s) =>
-        Split(s, (a, b, d) =>
+        BordersOf(cfg) is { } smooth ? ClassifySmooth(cfg, s, smooth) : Split(s, (a, b, d) =>   // NativeGround.Borders.cs
         {
             var c = BySlope(cfg, s.Nrm[a] + s.Nrm[b] + s.Nrm[d]);
             return (c.Name, VariantAt(cfg, c, s, a, b, d));

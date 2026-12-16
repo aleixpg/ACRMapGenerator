@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
+from scipy.ndimage import distance_transform_edt, maximum_filter1d, median_filter, uniform_filter1d
 from scipy.spatial import cKDTree
 
 from ..core.curve import arc_length, left_normals, resample
@@ -95,6 +95,10 @@ DITCH_FINISHES = (
 NOISE_KNOTS = ((20.0, 0.6), (7.0, 0.4))  # (m between random knots, weight): the wandering
 DITCH_TAPER = 6.0  # m over which a ditch fades in and out at the ends of its run
 SHOULDER_TAPER = 6.0  # m beyond a guardrail run over which its level shoulder fades out
+# The start's marshals stand beside the road from where the car starts, about 116 m before the start line, to 4 m past
+# the line (the builder's Marshals.cs), at most 0.9 m beyond the edge: level ground there, no ditch
+START_AREA = (120.0, 8.0)  # m before and after the start line
+START_OM = 1.0  # m beyond the edge the ground is level there (then up or down to the terrain at VERGE)
 GUARD_RAMP = 8.0  # m of sloped end at each end of a guardrail run (at most a third of the run)
 GUARD_RAMP_DROP = 0.8  # m the beam's base sinks over the ramp: its top (0.75 m) ends in the ground
 # (close gaps shorter than, drop runs shorter than) in metres along the road
@@ -198,11 +202,17 @@ LINE_PROPS = {
         "/Game/Props/LivignoProps/ItaLivModualarFencingD/SM_ItaLivModualarFencingD1", 0.0, 3.0, VERGE + 0.3, 1.2, 0.3,
         0.0, "sLogWood", "PM_WallWoodTreeTrunks",
     ),
-    "crowd_barrier": LineProp(
+    "crowd_barrier_line": LineProp(
         "/Game/Props/ServicePark/CrowdBarrier1/SM_CrowdBarrier", 1.05, 2.0, VERGE, 1.1, 0.6, 0.0, "sArmco"
     ),
 }  # fmt: skip
 LINE_TEMPLATE = "acrmg_line_"  # + the kind
+# the rally day's tape along the road, by hand only: its line here, its poles and tape with the rally day's own
+# (rally_objects.py stage_objects).
+TAPE_LINE = "tape_line"
+TAPE_OFFSET = VERGE + 0.3  # m beyond the edge, as the fences, unless the run says
+TAPE_STEP = 4.0  # m along the road between the line's points: a pole at each
+LINE_KINDS = (*LINE_PROPS, TAPE_LINE)  # placed by hand only
 # m: a ditch's lip held down (Plan.lip_hold) fades out as the terrain GRADE_REACH m behind it comes within this much of
 # the graded slope's top there, so the slope always meets the terrain before its reach ends
 LIP_MEET = 0.5
@@ -235,6 +245,7 @@ class Plan:
     tarmac: np.ndarray | None = None  # 0..1 per sample: the road is tarmac, faded over a change (None: none is)
     # rise per m of the slope from a held lip up to the terrain (NaN: none meets it, or no ditch near), per side and sample (_lip_need)
     lip_need: dict[str, np.ndarray] = field(default_factory=dict)
+    level: dict[str, np.ndarray] = field(default_factory=dict)  # bool: level ground for the start's marshals
 
     def lip_hold(self) -> tuple[tuple[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]:
         """((left, right) hold, (left, right) grade) per sample for terrain_mesh.HeldGround: along a ditch, how much of
@@ -289,7 +300,7 @@ class Plan:
 
     def verge_mid(self) -> tuple[VergeProfile, VergeProfile]:
         """(left, right) verge profile per sample for terrain_mesh: the ditches (rounded, wandering, faded at the ends
-        of a run), the level shoulder under guardrails (fading out beyond them), nothing elsewhere."""
+        of a run), the level shoulder under guardrails and in the start area (fading out beyond them), nothing elsewhere."""
         out = []
         n_fade = int(round(SHOULDER_TAPER / STEP))
         for side in ("left", "right"):
@@ -297,12 +308,17 @@ class Plan:
             d = self.ditch_depth[side] > 0
             dz[d], om[d], w[d] = -self.ditch_depth[side][d], self.ditch_om[side][d], self.ditch_w[side][d]
             g = self.guardrail[side] | self.parapet.get(side, np.zeros(len(self.s), dtype=bool))  # both: a shoulder
-            free = ~d & ~g & ~self.excluded[side]
-            for a, b in _runs(g):
+            lev = self.level.get(side, np.zeros(len(self.s), dtype=bool)) & ~d & ~g
+            dz[lev], om[lev], w[lev] = SHOULDER_DZ, START_OM, 1.0
+            if self.excluded[side].any():  # fading out towards a side road's mouth, whose verge is the plain one
+                w[lev] = np.minimum(distance_transform_edt(~self.excluded[side]) / (n_fade + 1), 1.0)[lev]
+            free = ~d & ~g & ~lev & ~self.excluded[side]
+            for a, b in _runs(g | lev):
                 for k in range(1, n_fade + 1):  # beyond each end, while nothing else is there
                     for i in (a - k, b + k):
                         if 0 <= i < len(g) and free[i] and 1 - k / (n_fade + 1) > w[i]:
-                            dz[i], om[i], w[i] = SHOULDER_DZ, VERGE_MID, 1 - k / (n_fade + 1)
+                            mid = START_OM if lev[a if i < a else b] else VERGE_MID
+                            dz[i], om[i], w[i] = SHOULDER_DZ, mid, 1 - k / (n_fade + 1)
             dz[g], om[g], w[g] = SHOULDER_DZ, VERGE_MID, 1.0
             out.append(VergeProfile(dz, om, w))
         return out[0], out[1]
@@ -452,6 +468,25 @@ def side_road_mouths(cl: np.ndarray, hw, side_roads) -> dict[str, np.ndarray]:
     return out
 
 
+def no_ditch_span(start_m: float) -> tuple[float, float]:
+    """(from, to) m along the line without a ditch round the start line: START_AREA and room for its level ground to
+    fade out."""
+    return start_m - START_AREA[0] - SHOULDER_TAPER, start_m + START_AREA[1] + SHOULDER_TAPER
+
+
+def dug_runs(runs: list[dict], start_m: float) -> list[dict]:
+    """The placed runs as the build digs them: the ditches cut off at no_ditch_span, the others as they are."""
+    lo, hi = no_ditch_span(start_m)
+    out = []
+    for r in runs:
+        if r["kind"] != "ditch":
+            out.append(r)
+            continue
+        a, b = sorted((r["from_m"], r["to_m"]))
+        out += [r | {"from_m": x, "to_m": y} for x, y in ((a, min(b, lo)), (max(a, hi), b)) if y > x]
+    return out
+
+
 def plan_roadside(
     dtm,
     cl: np.ndarray,  # (n, 3) E, N, deck height
@@ -466,6 +501,7 @@ def plan_roadside(
     rock_at=None,  # (E, N) -> bool: bare rock (process.rock_slopes.rock_at), or None: by the slope alone
     rule_kinds: set[str] | None = None,  # with runs: these kinds by the rules (cfg's toggles), the others as placed
     tarmac: np.ndarray | None = None,  # bool per sample: the road is tarmac (None: none): Plan.lip_hold
+    start_m: float | None = None,  # the start line: no ditch in START_AREA round it, placed or not (None: anywhere)
 ) -> Plan:
     """Where the ditches, guardrails, parapets, walls and rockfaces go along the road and how they are shaped. By the
     rules, or where `runs` puts them (placed once by the rules and edited since: core.stage.RoadsideRun); either way
@@ -509,6 +545,12 @@ def plan_roadside(
         bridge_guard |= (s >= st["from_m"] - GUARD_BRIDGE_EXTEND) & (s <= st["to_m"] + GUARD_BRIDGE_EXTEND)
 
     mouths = side_road_mouths(cl, hw, side_roads)
+    area = no_ditch = np.zeros(n, dtype=bool)
+    if start_m is not None:
+        a, b = start_m - START_AREA[0], start_m + START_AREA[1]
+        area = (s >= a) & (s <= b)
+        lo, hi = no_ditch_span(start_m)
+        no_ditch = (s >= lo) & (s <= hi)
 
     rng = np.random.default_rng(_seed(seed))
     min_slope = np.tan(np.radians(cfg.wall_min_slope_deg))
@@ -581,9 +623,12 @@ def plan_roadside(
             if placed("ditch"):
                 k, want = given("ditch", side, "depth_m")
                 fin = given("ditch", side, "finish")[1]
-                k &= ~g & ~par  # the guardrail's (or parapet's) level shoulder wins
+                k &= ~g & ~par & ~no_ditch  # the guardrail's (or parapet's) level shoulder wins, and the start area's
             else:
-                k = clean((cut_rise >= CUT_RISE) & ~stop & ~bridge & ~g & ~par, STEP, *CLEAN["ditch"])
+                k = (
+                    clean((cut_rise >= CUT_RISE) & ~stop & ~bridge & ~g & ~par & ~no_ditch, STEP, *CLEAN["ditch"])
+                    & ~no_ditch
+                )
             size = np.interp(cut_rise, *DITCH_SIZE_CUT) * np.interp(grade, *DITCH_SIZE_GRADE)
             size = uniform_filter1d(median_filter(size, size=win, mode="nearest"), win, mode="nearest")
             auto = cfg.ditch_depth_m * size * (1.0 + DEPTH_VARIATION * depth_var)
@@ -645,6 +690,7 @@ def plan_roadside(
         s, ditch, ditch_om, ditch_w, guard, wall, excluded, ditch_finish=ditch_fin, parapet=parapet,
         rockface=rockface, concrete_hard=cfg.ditch_concrete_hard, edge_strip=strip, lip_rise=lip_rise,
         lip_far=lip_far, tarmac=on_tarmac, lip_need=lip_need,
+        level={side: area & ~mouths[side] for side in SIDES},
     )  # fmt: skip
     for side in SIDES:
         for kind, mask in (
@@ -660,9 +706,13 @@ def plan_roadside(
                     r["finish"] = ditch_fin[side][a]
                 plan.runs.append(r)
     for r in runs or ():  # lines of the game's pieces: as placed (no rule places them)
-        if r["kind"] in LINE_PROPS:
+        if r["kind"] in LINE_KINDS:
             a, b = sorted((r["from_m"], r["to_m"]))
             plan.runs.append({"kind": r["kind"], "side": r["side"], "from_m": float(a), "to_m": float(b)})
+            if r.get("offset_m") is not None:
+                plan.runs[-1]["offset_m"] = float(r["offset_m"])
+            if r.get("color"):
+                plan.runs[-1]["color"] = r["color"]
     plan.runs.sort(key=lambda r: (r["from_m"], r["side"], r["kind"]))
     return plan
 
@@ -766,7 +816,7 @@ def line_prop_mesh(kind: str, seg: float) -> tuple[tuple[np.ndarray, np.ndarray,
             for (p, q), (r0, r1) in zip(zip(pts, pts[1:]), ((0.07, 0.065), (0.065, 0.06), (0.06, 0.055))):
                 bars.append(_tube(p, q, r0, 9, r1))
         return _merge(*bars), "fence_wood"
-    if kind == "crowd_barrier":  # a tube frame with rounded top corners, uprights, two splayed feet, hooks
+    if kind == "crowd_barrier_line":  # a tube frame with rounded top corners, uprights, two splayed feet, hooks
         x0, x1, top, low, rc = 0.05, seg - 0.05, 1.05, 0.15, 0.12
         arc = np.linspace(0, np.pi / 2, 4)
         left = [(x0 + rc - rc * np.cos(t), top - rc + rc * np.sin(t), 0.0) for t in arc]
@@ -1021,12 +1071,17 @@ def build_objects(
                 run_line.append(en[0].tolist())
             lines.append({**r, "from_m": a, "to_m": b, "line": run_line})
             continue
+        if r["kind"] == TAPE_LINE:
+            en = tape_points(cl, hw, s, r["side"], a, b, r.get("offset_m"))
+            if len(en) > 1:
+                lines.append({**r, "from_m": a, "to_m": b, "line": en.tolist()})
+            continue
         if r["kind"] in LINE_PROPS:  # the game's pieces end to end, each standing on the ground under its ends
             lp = LINE_PROPS[r["kind"]]
             tpl = LINE_TEMPLATE + r["kind"]
             used.add(tpl)
             t = np.linspace(a, b, max(2, int(np.ceil((b - a) / FINE)) + 1))
-            en, z_edge, away = point(t, sg, lp.offset)
+            en, z_edge, away = point(t, sg, r.get("offset_m", lp.offset))
             p = ir(en, sample(ground, en, z_edge) - lp.sink)
             away3 = np.column_stack([away[:, 0], np.zeros(len(away)), -away[:, 1]])
             for i, (ia, ib) in enumerate(pieces(en, lp.seg)):
@@ -1197,7 +1252,7 @@ def _metres(stage, cl: np.ndarray, s: np.ndarray) -> list[tuple[float, float, fl
 
 
 def runs_in_metres(stage, cl: np.ndarray, s: np.ndarray) -> tuple[list[dict], list[str]]:
-    """The stage file's placed runs as {kind, side, from_m, to_m, depth_m, finish} along cl, and a note for each one left out (an end
+    """The stage file's placed runs as {kind, side, from_m, to_m, depth_m, finish, offset_m, color} along cl, and a note for each one left out (an end
     further than MAX_OFF_M from the road: the line moved a lot since they were placed)."""
     from ..core.placement import MAX_OFF_M
 
@@ -1207,8 +1262,9 @@ def runs_in_metres(stage, cl: np.ndarray, s: np.ndarray) -> tuple[list[dict], li
             skipped.append(f"{r.kind} on the {r.side} ({far:.0f} m from the road)")
         else:
             out.append(
-                {"kind": r.kind, "side": r.side, "from_m": a, "to_m": b, "depth_m": r.depth_m, "finish": r.finish}
-            )
+                {"kind": r.kind, "side": r.side, "from_m": a, "to_m": b, "depth_m": r.depth_m, "finish": r.finish,
+                 "offset_m": r.offset_m, "color": r.color}
+            )  # fmt: skip
     return out, skipped
 
 
@@ -1218,6 +1274,36 @@ def _lonlat(stage, cl: np.ndarray, s: np.ndarray, m: np.ndarray) -> np.ndarray:
     inv = Transformer.from_crs(stage.area.crs, "EPSG:4326", always_xy=True)
     lon, lat = inv.transform(np.interp(m, s, cl[:, 0]), np.interp(m, s, cl[:, 1]))
     return np.column_stack([lon, lat])
+
+
+def tape_points(cl: np.ndarray, hw, s: np.ndarray, side: str, a: float, b: float, offset: float | None) -> np.ndarray:
+    """Where a tape_line from a to b (m along cl) has its poles (n, 2: E, N): `offset` m beyond the road's edge on its
+    side (hw: the half widths, as plan_roadside's). Inside a tight bend the line would turn back on itself: the points
+    nearer to the road than that are left out."""
+    off = TAPE_OFFSET if offset is None else float(offset)
+    hws = _half_widths(hw)
+    t = np.linspace(a, b, max(2, int(np.ceil((b - a) / TAPE_STEP)) + 1))
+    left = left_normals(cl)
+    n = np.column_stack([np.interp(t, s, left[:, 0]), np.interp(t, s, left[:, 1])])
+    n /= np.linalg.norm(n, axis=1, keepdims=True)
+    out = np.interp(t, s, hws[side]) + off
+    p = np.column_stack([np.interp(t, s, cl[:, 0]), np.interp(t, s, cl[:, 1])])
+    p += ((1.0 if side == "left" else -1.0) * out)[:, None] * n
+    m, lat, d = along(cl, s, p)
+    half = np.where(lat >= 0, np.interp(m, s, hws["left"]), np.interp(m, s, hws["right"]))
+    return p[d - half > off - 0.3]
+
+
+def tape_lines(stage, cl: np.ndarray, hw, s: np.ndarray, s0: float, s1: float) -> list[dict]:
+    """The stage's tape_line runs on the part s0..s1 of the road, as the rally day's tapes (rally_objects.build)."""
+    out = []
+    for r in runs_in_metres(stage, cl, s)[0] if stage.config.roadside.runs else []:
+        a, b = max(r["from_m"], s0), min(r["to_m"], s1)
+        if r["kind"] == TAPE_LINE and b > a:
+            line = tape_points(cl, hw, s, r["side"], a, b, r["offset_m"])
+            if len(line) > 1:
+                out.append({"kind": "tape", "line": line, "color": r["color"]})
+    return out
 
 
 def generate_runs(stage, kinds=None) -> list[dict]:
@@ -1248,6 +1334,7 @@ def generate_runs(stage, kinds=None) -> list[dict]:
     if c is None:
         raise ValueError(f"{stage.name}: no centre line yet: Fetch the stage first (Route)")
     from ..process.rock_slopes import rock_at
+    from .stage_ir import start_line
 
     others = None
     if kinds is not None:
@@ -1264,6 +1351,7 @@ def generate_runs(stage, kinds=None) -> list[dict]:
         runs=others,
         rock_at=rock_at(stage),
         rule_kinds=kinds,
+        start_m=start_line(stage),
     )
     if kinds is not None:
         plan.runs = [r for r in plan.runs if r["kind"] in kinds]
@@ -1301,6 +1389,7 @@ def roadside_view(stage) -> dict:
             "wall": WALL_FOOT,
             "rockface": WALL_FOOT,
             **{k: lp.offset for k, lp in LINE_PROPS.items()},
+            TAPE_LINE: TAPE_OFFSET,
         },
         "ditch": {
             "depth_m": rs.ditch_depth_m,

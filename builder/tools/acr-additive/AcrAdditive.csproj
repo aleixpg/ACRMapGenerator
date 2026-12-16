@@ -16,6 +16,7 @@
     <Compile Include="..\acr-ref\LegacyPackageExports.cs" Link="Shared\LegacyPackageExports.cs" />   <!-- fork extension: partial of LegacyPackage -->
     <Compile Include="..\acr-ref\Unv.cs" Link="Shared\Unv.cs" />
     <Compile Include="..\acr-ref\Dds.cs" Link="Shared\Dds.cs" />
+    <Compile Include="..\acr-ref\OodleFile.cs" Link="Shared\OodleFile.cs" />   <!-- fork extension -->
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="BCnEncoder.Net" Version="2.2.1" />

@@ -12,14 +12,12 @@ namespace AcrRef;
 /// A Stage IR with a look per stretch (ACRMapGenerator: each surface_segments entry's "style", null for its kind's own)
 /// is drawn by stretch instead: each road triangle takes the style of the stretch it lies along (its centroid projected
 /// on the centreline), a stretch without one its kind's (--visuals-road-styles, or the stage's for the main kind).
-/// Where the surface changes along the road, the two looks are mixed over [textured] road_look_blend_m (default 30 m)
-/// centred on the change, in round patches: the new surface starts as scattered circles (about road_look_patch_m apart,
-/// default 2.5 m) that grow along the zone and merge into it, its last gaps round too, instead of a straight cut. The
-/// patches are a field of round blobs (metaballs); the road triangles there are cut into pieces of about
-/// road_look_detail_m (default 0.4 m), and a piece the patch edge crosses is cut along it (its corners' field values
-/// interpolated: marching triangles), so the edges are smooth curves rather than the pieces' staircase. Only how it is
+/// Where the surface changes along the road, the looks meet on one line across it, as on the game's stages (Elatia's four
+/// changes: one cut, 0.1-0.3 m off a straight line, nothing mixed): up to 8.5 degrees oblique, wandering by [textured]
+/// road_look_wander_m (default 0.3 m) with a finer fray. Only the triangles the line crosses are cut up, into pieces of about
+/// road_look_detail_m (default 0.15 m), and those along it (marching triangles), so it is not the triangles' saw-teeth. Only how it is
 /// drawn: the car drives on each triangle's own surface code.
-/// road_look_blend_m = 0: a straight cut.
+/// road_look_wander_m = 0: each triangle the look of the stretch its middle lies on.
 internal static class RoadLooks
 {
     internal sealed record Styled(string Style, Toml Cfg, ProcMesh.Section Section, string Codes);
@@ -126,10 +124,12 @@ internal static class RoadLooks
         for (int t = 0; t < triCodes.Count; t++)
         {
             int a = (int)src.Idx[t * 3], b = (int)src.Idx[t * 3 + 1], c = (int)src.Idx[t * 3 + 2];
+            var key = styleOf[t] ?? "";
             if (segOf[t] >= 0)
             {
-                // in a transition: cut into n x n pieces (barycentric grid, same winding); the patch field at each grid
-                // point; a piece wholly on one side goes to that look, one the patch edge crosses is cut along it
+                // near a change: an n x n grid over the triangle (barycentric, same winding) and the side each point is on.
+                // Wholly on one side it goes to that look uncut (the road's edge there keeps its worn strip, RoadEdges); else
+                // in pieces, those the line crosses cut along it
                 double edge = Math.Max((src.Pos[a] - src.Pos[b]).Length(), Math.Max((src.Pos[b] - src.Pos[c]).Length(), (src.Pos[c] - src.Pos[a]).Length())) / 100;
                 int n = Math.Clamp((int)Math.Ceiling(edge / mix.Detail), 1, 24);
                 int change = mix.ChangeOf((src.Pos[a] + src.Pos[b] + src.Pos[c]) / 3, segOf[t]);
@@ -145,6 +145,9 @@ internal static class RoadLooks
                                   tan ? src.Tan[a] * v0 + src.Tan[b] * u + src.Tan[c] * w : default);
                     return grid[(i, j)] = (v, mix.Field(v.P, segOf[t], change));
                 }
+                int sides = 0;
+                for (int i = 0; i <= n; i++) for (int j = 0; i + j <= n; j++) sides |= At(i, j).f > 0 ? 1 : 2;
+                if (sides != 3) { key = (sides == 1 ? after : before) ?? ""; if (key != (styleOf[t] ?? "")) other++; goto whole; }
                 void Emit(string? style, V p0, V p1, V p2)
                 {
                     if (style != styleOf[t]) other++;
@@ -181,7 +184,7 @@ internal static class RoadLooks
                     }
                 continue;
             }
-            var key = styleOf[t] ?? "";
+        whole:
             var to = key.Length == 0 ? main : parts[key];
             var map = maps[key];
             foreach (var v in new[] { (uint)a, (uint)b, (uint)c })
@@ -199,7 +202,7 @@ internal static class RoadLooks
         var outList = parts.Select(kv => new Styled(kv.Key, cfgs[kv.Key]!, kv.Value, string.Join(", ", codesOf[kv.Key]))).ToList();
         Console.WriteLine($"visuals: road looks by {(perStretch ? "stretch" : "surface")}: {opt.Style ?? "[textured]"} {main.Idx.Count / 3} triangles; " +
                           string.Join("; ", outList.Select(x => $"{x.Style} {x.Section.Idx.Count / 3} triangles (codes {x.Codes})")) +
-                          $"; where the surface changes {segOf.Count(x => x >= 0)} triangles cut into {pieces} pieces ({cut} cut along a round patch's edge), {other} of them in the other look");
+                          $"; where the surface changes {pieces} pieces ({cut} cut along the line), {other} triangles and pieces in the other look than their stretch's");
         return outList;
     }
 
@@ -244,29 +247,25 @@ internal static class RoadLooks
     internal sealed record Mix(int[] SegOf, Func<Vector3, int, int> ChangeOf, Func<int, (string? before, string? after)> Looks,
                                Func<Vector3, int, int, double> Field, double Detail);
 
-    /// Where the looks change along the road (Mix). A triangle is in a transition when it is within blend/2 (+3 m) of a
-    /// change along the centreline, its centroid within road_follow_max_m of it. The field there: round blobs (metaballs,
-    /// sum of exp(-d²/r²) against 0.5) centred on a jittered grid of `patch` m in (along, across), each with a random
-    /// start t in 0..0.9 of the ramp (0 .. 1 across the zone): it grows from nothing once the ramp at its centre passes
-    /// t, to its full size 0.5 later (the new look covers about as much of the road as the ramp says); near the
-    /// zone's ends a bias takes the field wholly to one side (the first and last
-    /// 10 %), so the zone starts and ends with no seam. stretches: (from, to, style) on the gates[].distance scale.
+    /// Where the looks change along the road (Mix). A triangle is near a change when it is within 6 m of it along the
+    /// centreline (less when the next change is nearer), its centroid within road_follow_max_m of it. The field there is the
+    /// distance past the line (m). stretches: (from, to, style) on the gates[].distance scale.
     static Mix Zones(StageBuild.Ir ir, StageBuild.Placement pl,
         Toml cfg, ProcMesh.Section road, List<(double from, double to, string? style)> stretches, int triangles)
     {
         double Opt(string key, double fallback) => cfg["textured"].TryGetValue(key, out var v) && v is double d ? d : fallback;
-        double blend = Opt("road_look_blend_m", 30), patch = Math.Max(0.5, Opt("road_look_patch_m", 2.5));
-        double detail = Math.Max(0.05, Opt("road_look_detail_m", 0.4)), follow = Opt("road_follow_max_m", 15);
+        double wander = Opt("road_look_wander_m", 0.3);
+        double detail = Math.Max(0.05, Opt("road_look_detail_m", 0.15)), follow = Opt("road_follow_max_m", 15);
         var segOf = Enumerable.Repeat(-1, triangles).ToArray();
         var none = new Mix(segOf, (_, _) => -1, _ => (null, null), (_, _, _) => 0, detail);
-        if (blend <= 0 || stretches.Count < 2 || ir.Gates.Count != ir.Centre.Count || ir.Centre.Count < 2) return none;
+        if (wander <= 0 || stretches.Count < 2 || ir.Gates.Count != ir.Centre.Count || ir.Centre.Count < 2) return none;
 
-        // the changes: (at, before, after), each zone at most half way to the next change
+        // the changes: (at, before, after), each reaching at most half way to the next one
         var changes = new List<(double at, string? before, string? after)>();
         for (int i = 1; i < stretches.Count; i++)
             if (stretches[i].style != stretches[i - 1].style) changes.Add((stretches[i].from, stretches[i - 1].style, stretches[i].style));
         if (changes.Count == 0) return none;
-        var half = changes.Select((c, i) => Math.Min(blend / 2, Math.Min(
+        var half = changes.Select((c, i) => Math.Min(3, Math.Min(
             i > 0 ? (c.at - changes[i - 1].at) / 2 : double.MaxValue,
             i + 1 < changes.Count ? (changes[i + 1].at - c.at) / 2 : double.MaxValue))).ToArray();
 
@@ -292,7 +291,7 @@ internal static class RoadLooks
         {
             var g = (road.Pos[(int)road.Idx[t * 3]] + road.Pos[(int)road.Idx[t * 3 + 1]] + road.Pos[(int)road.Idx[t * 3 + 2]]) / 3;
             var pr = Project(g, 0, cl.Length);
-            // a triangle reaching into the zone (its centroid up to 3 m outside) is cut too, so the zone's edge is not a line of triangles
+            // a large triangle's centroid may lie up to 3 m outside
             if (pr.off <= follow && changes.Select((c, i) => Math.Abs(pr.along - c.at) < half[i] + 3).Any(x => x)) segOf[t] = pr.seg;
         }
         int ChangeOf(Vector3 p, int k)
@@ -302,29 +301,17 @@ internal static class RoadLooks
             for (int i = 1; i < changes.Count; i++) if (Math.Abs(pr.along - changes[i].at) < Math.Abs(pr.along - changes[c].at)) c = i;
             return c;
         }
-        const double Grow = 0.5, LastStart = 0.9, Edge = 0.1, Level = 0.5, Reach = 0.75;   // blobs: Gaussian r up to Reach * patch (cells)
+        double Noise(double x, int c, int salt)   // -1..1, smooth
+        {
+            long i = (long)Math.Floor(x); double s = x - i; s = s * s * (3 - 2 * s);
+            return 2 * (Hash(i, 0, c, salt) * (1 - s) + Hash(i + 1, 0, c, salt) * s) - 1;
+        }
         double Field(Vector3 p, int k, int c)
         {
             var pr = Project(p, k - 3, k + 4);
-            double lo = changes[c].at - half[c], span = 2 * half[c];
-            double Ramp(double along) => span > 0 ? Math.Clamp((along - lo) / span, 0, 1) : (along >= changes[c].at ? 1 : 0);
-            double ramp = Ramp(pr.along);
-            if (ramp <= 0) return -1;
-            if (ramp >= 1) return 1;
-            double x = pr.along / patch, y = pr.across / patch, sum = 0;
-            long cx = (long)Math.Floor(x), cy = (long)Math.Floor(y);
-            for (long i = cx - 3; i <= cx + 3; i++)
-                for (long j = cy - 3; j <= cy + 3; j++)
-                {
-                    double bx = i + 0.1 + 0.8 * Hash(i, j, c, 1), by = j + 0.1 + 0.8 * Hash(i, j, c, 2);   // its centre (cells)
-                    double grow = Math.Clamp((Ramp(bx * patch) - LastStart * Hash(i, j, c, 3)) / Grow, 0, 1);
-                    if (grow <= 0) continue;
-                    double r = Reach * Math.Sqrt(grow), d2 = (x - bx) * (x - bx) + (y - by) * (y - by);
-                    if (d2 < 9 * r * r) sum += Math.Exp(-d2 / (r * r));
-                }
-            // the ends: wholly the look before over the first Edge of the zone (fading), wholly the look after over the last
-            double bias = ramp < Edge ? -4 * (1 - ramp / Edge) : ramp > 1 - Edge ? (Level + 0.05) * (ramp - (1 - Edge)) / Edge : 0;
-            return sum - Level + bias;
+            double line = 0.15 * (2 * Hash(0, 0, c, 1) - 1) * pr.across
+                          + wander * (0.6 * Noise(pr.across / 2.5, c, 2) + 0.3 * Noise(pr.across / 0.7, c, 3) + 0.15 * Noise(pr.across / 0.25, c, 4));
+            return pr.along - changes[c].at - Math.Clamp(line, -half[c], half[c]);
         }
         return new Mix(segOf, ChangeOf, c => (changes[c].before, changes[c].after), Field, detail);
     }

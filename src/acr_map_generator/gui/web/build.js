@@ -18,6 +18,7 @@ const build = {
   view: null, // built_view() of the selected stage
   states: {}, // stage label -> build_states() row
   job: null, // build_status() while a build runs
+  verbs: {}, // stage label -> build, update or rebuild: what the job started here does to it
   timer: null,
   saved: [], // the Route step's overlays, hidden while this step shows
   cursor: null, // the map marker that follows the profile
@@ -187,7 +188,7 @@ function renderBuilt(v, fit) {
 }
 
 // Build lists the build's own steps; the data steps (fetched in Route) are one row, "data"
-const FETCH_STEPS = ["terrain", "roads", "route", "reach", "side_candidates", "canopy", "junctions", "corridor", "pointcloud", "vista", "imagery", "centreline"];
+const FETCH_STEPS = ["terrain", "roads", "route", "reach", "side_candidates", "canopy", "junctions", "corridor", "pointcloud", "vista", "imagery", "centreline", "scenery"];
 function buildRows(rows) {
   const data = rows.filter((r) => FETCH_STEPS.includes(r.step) && r.state !== "n/a");
   const ok = data.every((r) => r.state === "ok");
@@ -402,11 +403,25 @@ function set3d(on) {
     $("legend").hidden = true;
     $("profile").hidden = true;
     if (window.viewer3d) window.viewer3d.show(state.stage ? state.stage.label : state.outlines.map((o) => o.label));
+    refreshStates(); // is it as the stage is now (note3d)
   } else if (window.viewer3d) window.viewer3d.hide();
   if (!on) map.invalidateSize();
   // back to Terrain's or Props' map: the elevation graph the 3D view hid, again (stageProfile drops it when the step
   // was being left; Build draws its own; Pacenotes has its timeline)
   if (!on && onTerrainStep()) stageProfile(state.stage);
+}
+
+// over the 3D view: it shows the last build, and the stage was changed since (edits not saved yet too). Pacenotes' calls
+// come live, so there a build that only lacks them is as it should be
+function note3d() {
+  const unsaved = (state.file && state.file.terrain_unsaved) || [];
+  const behind = (o) => {
+    const s = build.states[o.label];
+    if (!s || !s.file || s.state === "none") return false; // not known yet, or no build: the view says so itself
+    if (unsaved.includes(o.stage_id)) return true;
+    return state.stepNo === STEP.notes ? ir3dNeed(o.label) : buildNeed(o.label) !== "current";
+  };
+  $("v3-note").hidden = !(state.stage ? [state.stage] : state.outlines).some(behind);
 }
 
 function drawBuilt(v) {
@@ -672,7 +687,8 @@ function redrawProfile() {
   if (state.stepNo === STEP.build && build.view && build.view.built) drawProfile(build.view);
   else if (state.stepNo === STEP.route || onTerrainStep()) drawProfile(pr.v, pr.layer); // Terrain and Props
 }
-new ResizeObserver(redrawProfile).observe($("map-wrap"));
+// the profile itself: the stage file beside it makes it narrower, the box around them stays as wide
+new ResizeObserver(redrawProfile).observe($("profile"));
 
 // --- running a build ---
 // what the build button does for a stage: "build" (nothing built yet), "update" (built, something changed since),
@@ -699,6 +715,13 @@ function needTitle(label) {
   const what = s.route_changed ? t("build.button.stage.update.routeChanged") : t("build.button.stage.update.changed");
   return s.todo && s.todo.length ? t("build.button.stage.update.todo", { what, todo: s.todo.join(", ") }) : t("build.button.stage.update.title", { what });
 }
+// the stage a running job is at, as a button says it: "SS2", of several "SS2 (1/4)"
+function jobStage() {
+  const j = build.job;
+  const id = j.stage || j.stages[0];
+  const o = state.outlines.find((x) => x.stage_id === id);
+  return `${(o && codeOf(o)) || id}${j.stages.length > 1 ? ` (${j.stages.indexOf(id) + 1}/${j.stages.length})` : ""}`;
+}
 function updateBuildButtons() {
   const running = !!(build.job && build.job.running);
   const force = $("build-force").checked;
@@ -717,6 +740,12 @@ function updateBuildButtons() {
   $("build-all").textContent = t(`build.button.all.${allVerb}`);
   $("build-all").title = t(`build.button.all.${allVerb}.title`);
   $("build-all").disabled = running || !state.outlines.length || (all === "current" && !force);
+  if (running && !build.job.fetch) {
+    // the button of the job says what runs, whichever stage is selected meanwhile
+    const at = state.outlines.find((x) => x.stage_id === (build.job.stage || build.job.stages[0]));
+    const doing = (at && build.verbs[at.label]) || "build";
+    $(build.job.stages.length > 1 ? "build-all" : "build-stage").textContent = t(`build.button.running.${doing}`, { code: jobStage() });
+  }
   $("build-cancel").hidden = !running;
   $("build-cancel").disabled = !!(build.job && build.job.cancelling);
 }
@@ -732,8 +761,10 @@ async function startBuild(labels, targets = null, force = $("build-force").check
     labels = labels.filter((k) => state.outlines.some((o) => o.label === k));
     if (!labels.length) return;
   }
+  const verbs = Object.fromEntries(labels.map((k) => [k, force ? "rebuild" : buildNeed(k) === "build" ? "build" : "update"]));
   try {
     build.job = await api("build", labels, state.opts, force, targets);
+    build.verbs = verbs; // what each is, as the buttons say it while it runs
   } catch (e) {
     reportError(e.message);
     return;
@@ -784,15 +815,17 @@ async function pollBuild() {
     await refreshStates();
     refreshFetch();
     viewCache.clear(); // remade by the build
+    if (!j.fetch && window.viewer3d) window.viewer3d.stale(); // and the 3D view's stage
     if (state.stepNo === STEP.route) {
       fillAllLidar();
       loadFetchChecks();
     }
-    if (state.stepNo === STEP.terrain && state.stage) terrain.select(state.stage, true); // the line measured again
+    if (onTerrainStep() && state.stage) terrain.select(state.stage, true); // the line measured again, the trees found
     if (state.stepNo === STEP.build && state.stage) await loadBuilt(state.stage, !build.view || !build.view.built);
     const then = build.whenDone; // e.g. Pacenotes' 3D, waiting for its Stage IR
     build.whenDone = null;
     if (then) then(j);
+    else if (!j.fetch && state.stepNo === STEP.notes && notes.drive) notes.show3d();
   }
 }
 
@@ -812,6 +845,7 @@ async function refreshStates() {
   }
   updateBuildButtons();
   drawStates();
+  note3d();
 }
 // each stage's build state in the tree, from build.states (Build only)
 function drawStates() {

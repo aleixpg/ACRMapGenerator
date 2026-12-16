@@ -58,6 +58,22 @@ CHOICES: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
     },
 }
 CLASSES: tuple[str, ...] = tuple(CHOICES)
+
+# The app's Regional style: one choice for the four classes, after the regions of the game's own stages. Nothing of it is
+# in the stage file, only the classes' keys: a stage with another mix of them has no style ("custom").
+STYLES: dict[str, dict[str, str]] = {
+    "wales": {"grass": "green", "dirt": "soil", "rock": "warm", "verge": "gravel"},  # every class's default
+    "alsace": {"grass": "lush", "dirt": "mud", "rock": "warm", "verge": "gravel"},
+    "monte_carlo": {"grass": "green", "dirt": "light", "rock": "warm", "verge": "gravel"},
+    "greece": {"grass": "dry", "dirt": "soil", "rock": "warm", "verge": "pebbles"},
+}
+# the region nearest in looks to a country (ISO 3166-1 alpha-2); any other: wales, the defaults
+COUNTRY_STYLE = {
+    **dict.fromkeys(("FR", "DE", "BE", "LU", "NL", "CH", "AT", "CZ", "PL", "SI"), "alsace"),
+    **dict.fromkeys(("MC", "IT"), "monte_carlo"),
+    **dict.fromkeys(("GR", "CY", "ES", "AD", "PT", "HR"), "greece"),
+}
+
 TILE_SCALES = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0)  # the app's Texture size choices (x the builder's metres per repeat)
 
 
@@ -111,11 +127,9 @@ def read(text: str) -> dict:
 
 
 def block(cfg: dict) -> str:
-    """The [native_ground] table's text: enabled and the keys that are not their default ("" when it is off with every
-    key its default: the table goes)."""
+    """The [native_ground] table's text: enabled and the keys that are not their default. It stays once it is there, off
+    with every default too: a stage without it was never set up, and gets its country's style when turned on."""
     keys = {k: v for k, v in cfg.items() if k == "enabled" or v != DEFAULTS[k]}
-    if keys == {"enabled": False}:
-        return ""
 
     def lit(v) -> str:
         return ("true" if v else "false") if isinstance(v, bool) else json.dumps(v) if isinstance(v, str) else repr(v)
@@ -142,9 +156,28 @@ def set_text(text: str, change: dict) -> str:
         cfg = NativeGroundConfig(**cur).model_dump()
     except ValueError as e:
         raise StageError(f"[native_ground]: {e}") from None
-    if not block(cfg) and "native_ground" not in tomllib.loads(text):
+    if cfg == DEFAULTS and "native_ground" not in tomllib.loads(text):
         return text
     return replace_blocks(text, {"native_ground": block(cfg)})
+
+
+def style_of(cfg: dict) -> str:
+    """The regional style a [native_ground]'s textures make, "custom" for any other mix."""
+    return next((s for s, by in STYLES.items() if all(cfg[c] == by[c] for c in CLASSES)), "custom")
+
+
+def style_for(country: str | None) -> str:
+    """The regional style a stage in a country starts with."""
+    return COUNTRY_STYLE.get(country or "", "wales")
+
+
+def _country(stage_id: str) -> str | None:
+    from .core.stage import StageError, load_stage
+
+    try:
+        return load_stage(stage_id).config.location.country
+    except (FileNotFoundError, StageError):
+        return None
 
 
 SLIDERS = ("dirt_slope_deg", "rock_slope_deg", "patch_m")  # the app's sliders: their range is the model's
@@ -159,7 +192,8 @@ def _bounds(key: str) -> list[float]:
 def settings(stage_id: str) -> dict:
     """The Terrain step's Ground look: the stage's [native_ground] (`config`, every key), the choices per class
     (`choices`: {class: {choice: text}}), the texture sizes (`tile_scales`), the sliders' ranges (`ranges`: {key:
-    [least, most]}, the stage file's own); `file`: it has a stage file (without one nothing can be set yet)."""
+    [least, most]}, the stage file's own), the regional styles (`styles`: names; `style`: the one the stage's textures
+    make, or "custom"; `style_here`: its country's); `file`: it has a stage file (without one nothing can be set yet)."""
     from .core.stage import stage_exists, terrain_text
 
     has = stage_exists(stage_id)
@@ -170,17 +204,30 @@ def settings(stage_id: str) -> dict:
         "choices": {c: {k: text for k, (_, text) in by.items()} for c, by in CHOICES.items()},
         "tile_scales": list(TILE_SCALES),
         "ranges": {k: _bounds(k) for k in SLIDERS},
+        "styles": list(STYLES),
+        "style": style_of(config),
+        "style_here": style_for(_country(stage_id) if has else None),
         "file": has,
     }
 
 
 def set_settings(stage_id: str, change: dict) -> dict:
     """Set some of a stage's [native_ground] keys into its Terrain draft (the stage file on Save, like the step's
-    other choices); its settings() after. A stage without a stage file is refused: Fetch writes it first."""
-    from .core.stage import StageError, edit_terrain, stage_exists
+    other choices); its settings() after. `style` sets the four classes' textures to a regional style's. Turned on for
+    the first time (no [native_ground] yet), a stage gets its country's. A stage without a stage file is refused: Fetch
+    writes it first."""
+    from .core.stage import StageError, edit_terrain, stage_exists, terrain_text
 
     if not stage_exists(stage_id):
         raise StageError("no stage file yet: fetch the stage first (1 · Route), then choose its ground")
+    change = dict(change)
+    style = change.pop("style", None)
+    if style is None and change == {"enabled": True} and "native_ground" not in tomllib.loads(terrain_text(stage_id)):
+        style = style_for(_country(stage_id))
+    if style is not None:
+        if style not in STYLES:
+            raise StageError(f"regional style {style!r}: one of {', '.join(STYLES)}")
+        change = STYLES[style] | change
     edit_terrain(stage_id, lambda text: set_text(text, change))
     return settings(stage_id)
 

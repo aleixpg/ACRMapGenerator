@@ -205,9 +205,10 @@ map.on("overlayadd", (e) => {
   }
 });
 L.control.scale({ imperial: false }).addTo(map);
-new ResizeObserver(() => map.invalidateSize()).observe($("map-wrap"));
-// the legend is a map control: stacked right above the scale, on the same left edge
-const legendControl = L.control({ position: "bottomleft" });
+// the map itself, not the box around it: the stage file beside it makes only the map narrower
+new ResizeObserver(() => map.invalidateSize()).observe($("map"));
+// the legend is a map control: in the bottom right corner, over the attribution, away from the tools on the left
+const legendControl = L.control({ position: "bottomright" });
 legendControl.onAdd = () => {
   const d = $("legend");
   L.DomEvent.disableClickPropagation(d);

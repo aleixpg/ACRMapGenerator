@@ -86,7 +86,7 @@ class BuildJob(Job):
         return {
             "progress": self.progress,
             "stages": self.stage_ids,
-            "fetch": self.targets is not None,
+            "fetch": self.targets is not None and set(self.targets) <= set(pipeline.FETCH_STEPS),
             "steps": {k: dict(v) for k, v in self.steps.items()},
             "errors": dict(self.errors),
         }

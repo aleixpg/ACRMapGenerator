@@ -60,21 +60,44 @@ function setMarks(on) {
   on ? layers.marks.addTo(map) : map.removeLayer(layers.marks);
   updateTools();
 }
-// Props' kinds, by way of placing (a line: two clicks along the road; a point: one) and by section (Along the road,
-// Rally day): a button each on the map, its picker listing the kinds (issue #125). Sets with no kinds yet show no button.
+// Props' kinds, by way of placing (a line: two clicks along the road; points: a line's, anywhere; a point: one) and by what they are for: a button
+// each on the map, its picker listing the kinds (issue #125). Sets with no kinds yet show no button. The rally day's
+// are its categories (rally_kinds.js RALLY_CATEGORIES: cat), named in the language chosen (props.category.<cat>).
+// side: those that follow the road, two clicks along it (Side props), under their own caption on the map apart from
+// those put anywhere (Free props)
 const PROP_SETS = [
-  { id: "road-lines", name: "Road lines", how: "line", kinds: ["guardrail", "parapet", "wire_fence", "wooden_fence"] },
-  { id: "rally-lines", name: "Rally lines", how: "line", kinds: ["tape", "crowd_barrier"] },
-  { id: "road-objects", name: "Road objects", how: "point", kinds: [] },
-  { id: "chicane", name: "Chicane", how: "point", kinds: ["bale_left", "bale_right", "chevron_left", "chevron_right", "cone", "hay_bale"] },
-  {
-    id: "rally-day",
-    name: "Rally items",
-    how: "point",
-    kinds: ["no_public", "plastic_barrier", "spectator", "ambulance", "intervention_car", "service_car", "radio_point", "radio_warning", "medical_point",
-      "medical_warning", "start", "time_control", "zone_end", "finish_warning", "finish", "stop_3", "stop_2", "stop_1", "stop"],
-  },
+  { id: "road-lines", side: true, name: "Road lines", how: "line", kinds: ["guardrail", "parapet", "wire_fence", "wooden_fence", "crowd_barrier_line", "tape_line"] },
+  { id: "road-objects", side: true, name: "Road objects", how: "point", kinds: [] },
+  { id: "rally-lines", cat: "lines", name: "Rally lines", how: "points" },
+  { id: "control", cat: "control", name: "Control signs", how: "point" },
+  { id: "safety", cat: "safety", name: "Safety points", how: "point" },
+  { id: "course", cat: "course", name: "Course marking", how: "point" },
+  { id: "chicane", cat: "chicane", name: "Chicane", how: "point" },
+  { id: "vehicles", cat: "vehicles", name: "Vehicles", how: "point" },
+  { id: "spectators", cat: "spectators", name: "Spectators", how: "point" },
+  { id: "trees", cat: "trees", name: "Trees", how: "plant" },
 ];
+for (const set of PROP_SETS.filter((s) => s.cat)) {
+  const { cat, name } = set;
+  set.kinds = RALLY_CATEGORIES[cat].kinds;
+  Object.defineProperty(set, "name", { get: () => rallyText(`props.category.${cat}`, name), enumerable: true });
+}
+// the boards' pictures (ICONS draws them on their board; a badge on the map shows them alone: rally.js)
+const SIGN_ART = {
+  radio_point: '<path d="M11 4l-3 4h3l-2 4" />',
+  radio_warning: '<path d="M11 4l-3 4h3l-2 4" stroke-dasharray="2 1.5" />',
+  medical_point: '<path d="M10 5v6M7 8h6" />',
+  medical_warning: '<path d="M10 5v6M7 8h6" stroke-dasharray="2 1" />',
+  start: '<path d="M8 12V4l5 2-5 2" />',
+  time_control: '<circle cx="10" cy="8" r="3.5" /><path d="M10 6v2l1 1" />',
+  zone_end: '<path d="M6 11l6-6M9 11l5-5" />',
+  finish_warning: '<path d="M7 5h2v2H7zM11 5h2v2h-2zM9 8h2v2H9z" stroke-width="1" />',
+  finish: '<path d="M7 5h2v2H7zM11 5h2v2h-2zM9 8h2v2H9z" fill="currentColor" stroke-width="1" />',
+  stop_3: '<path d="M6 5h8M6 8h8M6 11h8" />',
+  stop_2: '<path d="M6 6.5h8M6 9.5h8" />',
+  stop_1: '<path d="M6 8h8" />',
+  stop: '<path d="M8 4.5h4l2 2v3l-2 2H8l-2-2v-3z" fill="currentColor" />',
+};
 // the map's tools in three groups: what shows (view), what is edited (one mode at a time), and tools. Icons with
 // their key in the corner; the title says what each does.
 const ICONS = {
@@ -95,38 +118,35 @@ const ICONS = {
   rockface: '<path d="M2 17l2.5-5 3.5 1 2-5.5 4 3 4 6.5z" /><path d="M8 13l2 4" />',
   wire_fence: '<path d="M4 4v13M16 4v13M4 5h12" /><path d="M4 8l12 8M16 8L4 16M4 12l8 5M16 12l-8 5" stroke-width="1" />',
   wooden_fence: '<path d="M4 3v15M15 3v15" /><path d="M2 7l16-1M2 12.5l16-1" stroke-width="2.2" />',
-  crowd_barrier: '<path d="M3 6h14v9H3z" /><path d="M6 6v9M9 6v9M12 6v9M15 6v9" stroke-width="1" /><path d="M2 18l2-3M18 18l-2-3" />',
+  crowd_barrier_line: '<path d="M3 6h14v9H3z" /><path d="M6 6v9M9 6v9M12 6v9M15 6v9" stroke-width="1" /><path d="M2 18l2-3M18 18l-2-3" />',
   // the rally day's (rally_kinds.js)
+  crowd_barrier: '<path d="M3 6h14v9H3z" /><path d="M6 6v9M9 6v9M12 6v9M15 6v9" stroke-width="1" /><path d="M2 18l2-3M18 18l-2-3" />',
+  tape_line: '<path d="M4 4v14M16 4v14" /><path d="M4 7c4 2.5 8 2.5 12 0" stroke-dasharray="3 2" stroke-width="2.4" />',
   tape: '<path d="M4 4v14M16 4v14" /><path d="M4 7c4 2.5 8 2.5 12 0" stroke-dasharray="3 2" stroke-width="2.4" />',
   no_public: '<circle cx="10" cy="8" r="6" /><path d="M6 12l8-8M10 14v4" />',
+  junction_arrow: '<path d="M11.5 9.5V18" /><path d="M3 7l12-4v8z" />',
+  distance_sign: '<path d="M2.5 3h15v9h-15zM10 12v6" /><path d="M6 5.8v3.6M9.4 5.8h1.6v3.6H9.4zM13.2 5.8h1.6v3.6h-1.6z" stroke-width="1.2" />',
+  jump_measure: '<path d="M4 3h12v9H4zM10 12v6" /><path d="M6 9.5c2-5 6-5 8 0" stroke-width="1.3" stroke-dasharray="2 1.4" />',
+  corner_cut: '<path d="M10 2v10M7 12h6v6H7zM9 4.5h2" />',
   plastic_barrier: '<path d="M5 6h10l2.5 10h-15zM4 11h12" />',
   hay_bale: '<circle cx="10" cy="10" r="7.5" /><path d="M10 10c1-1.5 3 0 2 2s-5 1.5-5-1.5 4-5 6.5-3" />',
+  tree_broadleaf: '<path d="M10 18v-7M10 14l3-2" /><path d="M10 2.5a4 4 0 0 1 3.8 2.8A3.6 3.6 0 0 1 13 12H7a3.6 3.6 0 0 1-.8-6.7A4 4 0 0 1 10 2.5z" />',
+  tree_conifer: '<path d="M10 18v-3M10 2l3.5 5h-2l3.5 4h-2l3 4H4l3-4H5l3.5-4h-2z" />',
+  spectator_group: '<circle cx="6" cy="4.5" r="2" /><circle cx="14" cy="4.5" r="2" /><path d="M3 11c0-4.5 6-4.5 6 0M11 11c0-4.5 6-4.5 6 0" /><path d="M2 12v6M18 12v6" /><path d="M2 14.5h16" stroke-dasharray="3 2" stroke-width="2.2" />',
   spectator: '<circle cx="10" cy="5" r="2.6" /><path d="M6 12c0-5 8-5 8 0M8 11v7M12 11v7" />',
-  ambulance: '<path d="M2 15V5h10l4 4 2 1v5z" /><circle cx="6" cy="15.5" r="1.7" /><circle cx="14.5" cy="15.5" r="1.7" /><path d="M7 7v4M5 9h4" />',
-  intervention_car: '<path d="M2 14V9l2-4h9l3 4 2 1v4z" /><circle cx="6" cy="14.5" r="1.7" /><circle cx="14" cy="14.5" r="1.7" /><path d="M3 9h12" />',
-  service_car: '<path d="M2 14v-3l3-1 2-3h6l3 3 2 1v3z" /><circle cx="6" cy="14.5" r="1.7" /><circle cx="14" cy="14.5" r="1.7" />',
+  ambulance: '<path d="M4.2 15H2.5V5.5a1 1 0 0 1 1-1H12c1 0 1.8.4 2.4 1.2L17 9.5l1 .5c.5.3.8.8.8 1.4V15h-1.7M7.8 15h5.7" /><circle cx="6" cy="15" r="1.8" /><circle cx="15.3" cy="15" r="1.8" /><path d="M7.5 7v4M5.5 9h4" />',
+  intervention_car: '<path d="M4.2 14.5H2.3v-4c0-.6.2-1 .6-1.5L5 6.4c.4-.6 1-.9 1.8-.9h4.6c.8 0 1.5.3 2 .8l2.8 2.9 1.8.5c.7.2 1.1.7 1.1 1.4v3.4h-2M7.8 14.5h5.7" /><circle cx="6" cy="14.5" r="1.8" /><circle cx="15.3" cy="14.5" r="1.8" /><path d="M3.5 9.2H16M9.5 5.6v3.5" stroke-width="1.2" />',
+  service_car: '<path d="M4.2 14.5H2.3v-4c0-.6.2-1 .6-1.5L5 6.4c.4-.6 1-.9 1.8-.9h4.6c.8 0 1.5.3 2 .8l2.8 2.9 1.8.5c.7.2 1.1.7 1.1 1.4v3.4h-2M7.8 14.5h5.7" /><circle cx="6" cy="14.5" r="1.8" /><circle cx="15.3" cy="14.5" r="1.8" /><path d="M3.5 9.2H16M9.5 5.6v3.5" stroke-width="1.2" /><path d="M8 3.2h3.5" stroke-width="2" />',
+  parked_car: '<path d="M4.2 14.5H2V12c0-.8.5-1.3 1.2-1.5L5.5 10l2-2.4c.4-.5 1-.8 1.6-.8h2.6c.7 0 1.3.3 1.8.7L16 10l1.6.4c.8.2 1.4.8 1.4 1.6v2.5h-1.9M7.8 14.5h5.7" /><circle cx="6" cy="14.5" r="1.8" /><circle cx="15.3" cy="14.5" r="1.8" /><path d="M5.5 10H16M10.5 6.9V10" stroke-width="1.2" />',
+  crew_van: '<path d="M4.2 15H2.5V5.5a1 1 0 0 1 1-1H12c1 0 1.8.4 2.4 1.2L17 9.5l1 .5c.5.3.8.8.8 1.4V15h-1.7M7.8 15h5.7" /><circle cx="6" cy="15" r="1.8" /><circle cx="15.3" cy="15" r="1.8" /><path d="M16.4 9.8H12V7" stroke-width="1.2" />',
+  recovery_tractor: '<circle cx="6" cy="13" r="4.2" /><circle cx="6" cy="13" r="1" /><circle cx="15.8" cy="15" r="2.2" /><path d="M3.5 3.5h7M4.5 8.6V3.5M9.8 3.5l1.2 5h4.7c.8 0 1.3.5 1.3 1.3v2.7M10.4 13.5h3.6" />',
   bale_left: '<rect x="3" y="4" width="14" height="13" rx="2" /><path d="M9 7l-3 3.5L9 14M14 7l-3 3.5 3 3.5" stroke-width="2" />',
   bale_right: '<rect x="3" y="4" width="14" height="13" rx="2" /><path d="M6 7l3 3.5L6 14M11 7l3 3.5-3 3.5" stroke-width="2" />',
   chevron_left: '<path d="M2 5h16v8H2zM5 13v4M15 13v4" /><path d="M8 6.5L6 9l2 2.5M13 6.5L11 9l2 2.5" />',
   chevron_right: '<path d="M2 5h16v8H2zM5 13v4M15 13v4" /><path d="M7 6.5L9 9l-2 2.5M12 6.5L14 9l-2 2.5" />',
   cone: '<path d="M10 3l4 13H6zM3 16.5h14M8 10h4" />',
-  ...Object.fromEntries(
-    Object.entries({
-      radio_point: '<path d="M11 4l-3 4h3l-2 4" />',
-      radio_warning: '<path d="M11 4l-3 4h3l-2 4" stroke-dasharray="2 1.5" />',
-      medical_point: '<path d="M10 5v6M7 8h6" />',
-      medical_warning: '<path d="M10 5v6M7 8h6" stroke-dasharray="2 1" />',
-      start: '<path d="M8 12V4l5 2-5 2" />',
-      time_control: '<circle cx="10" cy="8" r="3.5" /><path d="M10 6v2l1 1" />',
-      zone_end: '<path d="M6 11l6-6M9 11l5-5" />',
-      finish_warning: '<path d="M7 5h2v2H7zM11 5h2v2h-2zM9 8h2v2H9z" stroke-width="1" />',
-      finish: '<path d="M7 5h2v2H7zM11 5h2v2h-2zM9 8h2v2H9z" fill="currentColor" stroke-width="1" />',
-      stop_3: '<path d="M6 5h8M6 8h8M6 11h8" />',
-      stop_2: '<path d="M6 6.5h8M6 9.5h8" />',
-      stop_1: '<path d="M6 8h8" />',
-      stop: '<path d="M8 4.5h4l2 2v3l-2 2H8l-2-2v-3z" fill="currentColor" />',
-    }).map(([k, art]) => [k, `<path d="M3 2h14v12H3zM7 14v4M13 14v4" />${art}`])
-  ),
+  ...Object.fromEntries(Object.entries(SIGN_ART).map(([k, art]) => [k, `<path d="M3 2h14v12H3zM7 14v4M13 14v4" />${art}`])),
+  points: '<path d="M4 15C5 8 8 12 10 9s3-5 5-4" /><circle cx="4" cy="16" r="1.8" fill="currentColor" /><circle cx="10" cy="9" r="1.8" fill="currentColor" /><circle cx="16" cy="5" r="1.8" fill="currentColor" />',
   profile: '<path d="M2 16l4-6 3 3 4-8 5 7" /><path d="M2 18h16" />',
 };
 const Tools = L.Control.extend({
@@ -160,6 +180,7 @@ const Tools = L.Control.extend({
     group("tools-edit", "map.tools.edit");
     mk("tool-edit", "editMarks", "E", "map.tools.editMarks", () => toggleEdit());
     mk("tool-line", "line", "L", "", () => (state.stepNo === STEP.build ? togglePins() : onTerrainStep() ? terrain.lineEdit() : toggleLine())); // its title: updateTools
+    mk("tool-points", "points", "P", "map.tools.points", () => toggleLine(undefined, true));
     mk("tool-sideadd", "sideAdd", "A", "map.tools.sideAdd", () => sideDraw.toggle());
     mk("tool-zone", "zone", "Z", "map.tools.zone", () => zone.toggle());
     mk("tool-edges", "edges", "W", "map.tools.edges", () => {
@@ -173,12 +194,15 @@ const Tools = L.Control.extend({
     // Terrain: one of each kind put beside the road by hand (its picture shows on the mouse over; terrain.js)
     group("tools-roadside", "map.tools.roadside");
     for (const kind of ["ditch", "wall", "rockface"]) mk(`tool-add-${kind}`, kind, "", "", () => terrain.startAdd(kind)).dataset.add = kind;
-    // Props: a split button per set (PROP_SETS): the kind used last, ▾ the others (terrain.js)
-    group("tools-props", "map.tools.props");
-    for (const set of PROP_SETS.filter((s) => s.kinds.length)) {
-      const b = mk(`tool-set-${set.id}`, set.kinds[0], "", "", (e) => (e.target.closest(".caret") ? terrain.openPicker(set, b) : terrain.startAdd(b.dataset.add)));
-      b.dataset.set = set.id;
-      b.classList.add("split");
+    // Props: a split button per set (PROP_SETS): the kind used last, ▾ the others (terrain.js); those that follow the
+    // road under one caption, those put anywhere under another
+    for (const [id, caption, side] of [["tools-props-side", "map.tools.propsSide", true], ["tools-props", "map.tools.propsFree", false]]) {
+      group(id, caption);
+      for (const set of PROP_SETS.filter((s) => s.kinds.length && !!s.side === side)) {
+        const b = mk(`tool-set-${set.id}`, set.kinds[0], "", "", (e) => (e.target.closest(".caret") ? terrain.openPicker(set, b) : terrain.startAdd(b.dataset.add)));
+        b.dataset.set = set.id;
+        b.classList.add("split");
+      }
     }
     L.DomEvent.disableClickPropagation(d);
     return d;
@@ -213,8 +237,13 @@ function updateTools() {
   const lb = document.getElementById("tool-line");
   if (lb) {
     const step2 = state.stepNo === STEP.build;
-    lb.classList.toggle("active", step2 ? typeof build !== "undefined" && build.pinEdit : state.lineEdit);
+    lb.classList.toggle("active", step2 ? typeof build !== "undefined" && build.pinEdit : state.lineEdit && !state.linePoints);
     lb.title = t(step2 ? "map.tools.line.build" : "map.tools.line");
+  }
+  const rp = document.getElementById("tool-points");
+  if (rp) {
+    rp.classList.toggle("active", state.linePoints);
+    rp.style.display = state.stepNo === STEP.route ? "" : "none";
   }
   const mb = document.getElementById("tool-measure");
   if (mb) mb.classList.toggle("active", measure.on);
@@ -227,8 +256,10 @@ function updateTools() {
   requestAnimationFrame(alignRightTools);
   const rg = document.getElementById("tools-roadside");
   if (rg) rg.style.display = state.stepNo === STEP.terrain ? "" : "none";
-  const pg = document.getElementById("tools-props");
-  if (pg) pg.style.display = state.stepNo === STEP.props ? "" : "none";
+  for (const id of ["tools-props-side", "tools-props"]) {
+    const pg = document.getElementById(id);
+    if (pg) pg.style.display = state.stepNo === STEP.props ? "" : "none";
+  }
   const pb = document.getElementById("tool-profile");
   if (pb) {
     pb.classList.toggle("off", document.body.classList.contains("no-profile"));
@@ -258,6 +289,7 @@ function updateModeBanner() {
     [isOn(() => zone.on), "map.mode.zone"],
     [state.edit, "map.mode.marks"],
     [isOn(() => edgeEdit.on), "map.mode.edges"],
+    [!step2 && state.linePoints, "map.mode.points"],
     [!step2 && state.lineEdit, "map.mode.line"],
     [step2 && isOn(() => build.pinEdit), "map.mode.refine"],
     [measure.on, "map.mode.measure"],
@@ -292,7 +324,9 @@ document.addEventListener("keydown", (e) => {
   // typing in a field: not one hidden since (e.g. the 3D view's boxes, kept focused once the map is back)
   const inField = f instanceof Element && f.closest("input, select, textarea") && f.getClientRects().length > 0;
   const redoKey = (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"));
-  if (!inField && redoKey) {
+  // a slider or a list on a card over the map has nothing of its own to undo
+  const typing = inField && !f.matches(".rally-card :is(select, input[type=range])");
+  if (!typing && redoKey) {
     e.preventDefault();
     if (state.stepNo === STEP.build) {
       const lineRedo = build.redo.length && state.stage && build.vertsKey === state.stage.label;
@@ -303,7 +337,7 @@ document.addEventListener("keydown", (e) => {
     if (state.stepNo === STEP.route) redoEdit();
     return;
   }
-  if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+  if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
     if (state.stepNo === STEP.build) {
       const lineUndo = build.undo.length && state.stage && build.vertsKey === state.stage.label;
@@ -312,6 +346,7 @@ document.addEventListener("keydown", (e) => {
       return;
     }
     if (state.stepNo === STEP.notes) return notes.undoLast();
+    if (drawing.on) return drawing.undoChange();
     if (isOn(() => edgeEdit.on)) return edgeEdit.undo();
     if (onTerrainStep() && !state.lineEdit) return terrain.undoLast();
     undoEdit();
@@ -469,7 +504,7 @@ document.addEventListener("keydown", (e) => {
   else if (drawing.on && !e.repeat && k === "f") drawing.toggleFollow();
   else if (state.lineEdit && !e.repeat && k === "f") {
     drawing.follow = !drawing.follow;
-    toggleLine(true); // the hint says which
+    toggleLine(true, state.linePoints); // the hint says which
   }
   else if (drawing.on && k === "backspace") {
     e.preventDefault();
@@ -478,6 +513,7 @@ document.addEventListener("keydown", (e) => {
   else if (drawing.on && !e.repeat && k === "escape") drawing.cancel();
   else if (!e.repeat && k === "n" && state.file) newStage();
   else if (!e.repeat && k === "l") toggleLine();
+  else if (!e.repeat && k === "p" && !drawing.on) toggleLine(undefined, true);
   else if (!e.repeat && e.key === "F2" && state.stage) {
     e.preventDefault();
     startRename(state.stage);

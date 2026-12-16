@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { rallyShape } from "./rally_shapes3d.js";
 
 const SKY = 0xbfd4e6;
 const EYE = 1.4; // m above the road when driving
@@ -90,7 +91,7 @@ async function show(keys) {
   v3.box.hidden = false;
   resize();
   const id = keys.join("\n");
-  if (v3.key === id && v3.root) return;
+  if (v3.key === id && v3.root) return showPlayer(); // another step may show it now
   v3.key = id;
   clear();
   const run = ++v3.loading;
@@ -143,7 +144,7 @@ async function show(keys) {
     route.renderOrder = 4;
     v3.root.add(route);
     applyNotes();
-    document.getElementById("v3-bar").hidden = !v3.drive.on; // Play: driving only (looking around, the mouse moves the view)
+    showPlayer();
     placeCar(false); // the car at the start, the view as placed
   }
   const loader = new GLTFLoader();
@@ -232,6 +233,7 @@ function clear() {
     });
   }
   v3.root = null;
+  v3.car = null; // with the scene
   v3.line = null;
   v3.profile = null;
   v3.notes.group = null;
@@ -369,7 +371,8 @@ function addLines(sc, parent, single) {
 
 // what stands beside the road (builds.ir_roadside): the Stage IR's preview meshes (render/objects.glb, a node per
 // template, roadside.py: guardrails, walls, the line props' stand-ins in bars; the builder draws the game's meshes) at
-// each of its pieces, one instanced mesh per template. Shown or hidden with the roadside toggle.
+// each of its pieces, one instanced mesh per template; the rally day's in shapes of their own (rally_shapes3d.js),
+// where the Stage IR has boxes. Shown or hidden with the roadside toggle.
 const ROADSIDE_COLOURS = {
   guardrail_metal: 0xb4b9be,
   retaining_wall_stone: 0x9e9384,
@@ -381,13 +384,27 @@ const ROADSIDE_COLOURS = {
   rally_sign: 0xf2c230, // the rally day's stand-ins (export/rally_objects.py)
   rally_red: 0xd32f2f,
   rally_tape: 0xe04040,
+  rally_tape_red: 0xb71c1c,
+  rally_tape_green: 0x2e7d32,
   rally_white: 0xf2f2f2,
   rally_blue: 0x1e66ff,
   rally_wood: 0x8d6e3f,
   rally_hay: 0xd4a94a,
   rally_cone: 0xff6d2e,
   rally_person: 0x4f6fb5,
+  // the parked vehicles' (rally_kinds.js RALLY_PAINT)
+  rally_paint_white: 0xf2f2f2,
+  rally_paint_gray: 0x757f81,
+  rally_paint_black: 0x26282a,
+  rally_paint_blue: 0x1f5f99,
+  rally_paint_red: 0xa82020,
+  rally_paint_beige: 0xb5a78f,
+  rally_paint_brown: 0x5d3b17,
+  rally_paint_yellow: 0xe8b82b,
+  rally_paint_green: 0x1b6b2a,
+  rally_paint_orange: 0xf4793a,
 };
+const RALLY_TEMPLATE = "acrmg_rally_"; // export/rally_objects.py PREFIX
 async function addRoadside(rs, parent, loader) {
   let gl;
   try {
@@ -410,13 +427,23 @@ async function addRoadside(rs, parent, loader) {
   for (const [tpl, pieces] of Object.entries(rs.pieces)) {
     const node = gl.scene.getObjectByName(tpl);
     if (!node || !node.isMesh) continue;
+    const rally = tpl.startsWith(RALLY_TEMPLATE);
+    let shape = null;
+    try {
+      shape = rally && (await rallyShape(tpl.slice(RALLY_TEMPLATE.length), node));
+    } catch (e) {
+      console.error(tpl, e); // its box then
+    }
     const colour = ROADSIDE_COLOURS[node.material?.name] ?? 0x9a9a9a;
-    const mesh = new THREE.InstancedMesh(node.geometry, new THREE.MeshLambertMaterial({ color: colour, side: THREE.DoubleSide }), pieces.length);
-    pieces.forEach(([x, y, z, qx, qy, qz, qw, sx, sy, sz], i) => {
-      m.compose(p.set(x, y, z), q.set(qx, qy, qz, qw), k.set(sx, sy, sz));
-      mesh.setMatrixAt(i, m);
-    });
-    (tpl.startsWith("acrmg_rally") ? day : group).add(mesh);
+    shape = shape || [{ geometry: node.geometry, material: new THREE.MeshLambertMaterial({ color: colour, side: THREE.DoubleSide }) }];
+    for (const { geometry, material } of shape) {
+      const mesh = new THREE.InstancedMesh(geometry, material, pieces.length);
+      pieces.forEach(([x, y, z, qx, qy, qz, qw, sx, sy, sz], i) => {
+        m.compose(p.set(x, y, z), q.set(qx, qy, qz, qw), k.set(sx, sy, sz));
+        mesh.setMatrixAt(i, m);
+      });
+      (rally ? day : group).add(mesh);
+    }
   }
   if (day.children.length) document.getElementById("v3-rally").hidden = false;
 }
@@ -708,12 +735,99 @@ function placeDriver() {
   v3.camera.lookAt(q);
   hud();
 }
-// where the car is: the driver's seat (Drive); orbiting, no car (the mouse moves the view), the view taken to that
-// point of the road when asked (a call picked in Pacenotes, back from driving)
+// whether the stage can be played: driving, and orbiting in Pacenotes (a car on the road, the calls read); in the other
+// steps' 3D view the mouse alone moves the view (#277)
+const plays = () => !!v3.line && (v3.drive.on || document.body.classList.contains("notes-drive"));
+// the playback bar and the car, where it can
+function showPlayer() {
+  document.getElementById("v3-bar").hidden = !plays();
+  showCards();
+  drawCar();
+}
+// a small car, see-through: a hot hatch's proportions (4.08 x 1.80 x 1.44 m, wheelbase 2.58 m), not any maker's
+// design: its side drawn (length along x, height y) and drawn out to its width; the nose along +z
+function makeCar() {
+  const g = new THREE.Group();
+  const paint = new THREE.MeshLambertMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.6, depthWrite: false });
+  const glass = new THREE.MeshLambertMaterial({ color: 0x1b2a38, transparent: true, opacity: 0.65, depthWrite: false });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8, depthWrite: false });
+  const side = (pts, width, mat, bevel = 0.06) => {
+    const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: width - 2 * bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2 });
+    geo.translate(0, 0, -(width - 2 * bevel) / 2);
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.y = -Math.PI / 2; // its length (x) along +z
+    g.add(m);
+  };
+  // the body to the belt line: the rear bumper, the belt rising a little, the bonnet sloping to the nose
+  side([[-2.0, 0.24], [-2.02, 0.62], [-1.98, 0.96], [0.95, 1.0], [1.75, 0.86], [2.0, 0.7], [2.0, 0.34], [1.85, 0.24]], 1.8, paint);
+  // the glasshouse, narrower: the steep hatch, the roof, the raked windscreen
+  side([[-1.95, 0.98], [-1.66, 1.38], [-1.5, 1.44], [0.12, 1.44], [0.95, 1.0]], 1.5, glass, 0.08);
+  // a roof spoiler over the hatch
+  const sp = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.06, 0.34), paint);
+  sp.position.set(0, 1.46, -1.72);
+  sp.rotation.x = -0.12;
+  g.add(sp);
+  for (const x of [-0.8, 0.8])
+    for (const z of [-1.29, 1.29]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 20), dark);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(x, 0.32, z);
+      g.add(w);
+    }
+  g.renderOrder = 10;
+  return g;
+}
+// the car on the road while orbiting in Pacenotes, an arrow over it that keeps its size: the car itself is a dot from afar
+function drawCar() {
+  const on = plays() && !v3.drive.on;
+  if (!on) {
+    if (v3.car) v3.car.visible = v3.car.userData.arrow.visible = false;
+    return;
+  }
+  if (!v3.car) {
+    v3.car = makeCar();
+    const arrow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.5, 1.2, 20).rotateX(Math.PI).translate(0, 0.6, 0), // its tip at the origin
+      new THREE.MeshBasicMaterial({ color: 0xff5a1f, depthTest: false, transparent: true, opacity: 0.9 })
+    );
+    arrow.renderOrder = 20; // over the trees
+    v3.car.userData.arrow = arrow;
+    v3.root.add(v3.car, arrow);
+  }
+  const arrow = v3.car.userData.arrow;
+  const p = carAt(v3.drive.s);
+  v3.car.visible = arrow.visible = true;
+  v3.car.position.copy(p);
+  v3.car.lookAt(carAt(v3.drive.s + 4));
+  arrow.position.copy(p).add(new THREE.Vector3(0, 2.2, 0));
+  arrow.quaternion.copy(v3.camera.quaternion); // down on the screen, from above too
+  arrow.scale.setScalar(Math.max(1, v3.camera.position.distanceTo(p) / 35));
+}
+const carAt = (s) => pointAt(s).add(new THREE.Vector3(0, -0.15, 0)); // on the road (the line is lifted a little)
+// orbiting while it plays: the view goes along with the car, as turned, zoomed and moved by the mouse (a drag under way
+// goes on around its spot, which goes along too)
+function rideAlong(from) {
+  const d = carAt(v3.drive.s).sub(from);
+  v3.controls.target.add(d);
+  v3.camera.position.add(d);
+  if (pivot.at) pivot.at.add(d);
+  hud();
+}
+// the car near enough and in the view to follow it from there
+function carInView() {
+  const p = carAt(v3.drive.s);
+  if (v3.camera.position.distanceTo(p) > 600) return false;
+  v3.camera.updateMatrixWorld();
+  const n = p.project(v3.camera);
+  return Math.abs(n.x) < 0.9 && Math.abs(n.y) < 0.9 && n.z < 1;
+}
+// where the car is: the driver's seat (Drive); orbiting, the view taken to that point of the road when asked (a call
+// picked in Pacenotes, the slider, back from driving)
 function placeCar(follow = true) {
   if (!v3.line) return;
   if (v3.drive.on) return placeDriver();
-  const p = pointAt(v3.drive.s).add(new THREE.Vector3(0, -0.15, 0)); // on the road (the line is lifted a little)
+  const p = carAt(v3.drive.s);
   if (v3.controls && follow) {
     const d = p.clone().sub(v3.controls.target);
     v3.controls.target.add(d);
@@ -743,7 +857,7 @@ function setDrive(on) {
   if (v3.controls) v3.controls.enabled = !v3.drive.on;
   document.getElementById("v3-mode-orbit").classList.toggle("on", !v3.drive.on);
   document.getElementById("v3-mode-drive").classList.toggle("on", v3.drive.on);
-  document.getElementById("v3-bar").hidden = !v3.drive.on; // played driving only: orbiting, no car nor playback
+  showPlayer();
   document.getElementById("v3-mm").hidden = !v3.drive.on;
   if (window.viewer3d && window.viewer3d.onMode) window.viewer3d.onMode(v3.drive.on ? "drive" : "3d");
   showMinimap();
@@ -752,7 +866,7 @@ function setDrive(on) {
     if (v3.count) stopCountdown();
     showCards();
     if (v3.notes.group) for (const o of v3.notes.group.children) if (o.isSprite) o.visible = true;
-    setPlaying(false);
+    if (!plays()) setPlaying(false); // Pacenotes: it plays on, seen from outside
     if (v3.line && v3.controls) {
       v3.controls.target.copy(pointAt(v3.drive.s));
       v3.camera.position.copy(v3.controls.target).add(new THREE.Vector3(-60, 80, 60));
@@ -775,7 +889,7 @@ function startCountdown() {
   const box = document.getElementById("v3-count");
   v3.drive.s = v3.startS;
   v3.drive.v = 0;
-  placeCar();
+  placeCar(!carInView()); // orbiting, the view stays as it is when the car is in it
   v3.count = -1; // counting (the timer follows)
   playIcon();
   const steps = ["3", "2", "1", "GO"];
@@ -816,6 +930,7 @@ function stopCountdown() {
 
 
 function setPlaying(on) {
+  if (on && !v3.drive.on && !carInView()) placeCar(); // orbiting: to the car, when it is out of the view
   v3.drive.playing = on;
   playIcon();
   if (!on) return hush();
@@ -1063,7 +1178,7 @@ function showCards() {
   const box = document.getElementById("v3-notes");
   if (!box) return;
   const N = v3.notes;
-  if (!v3.line || !N.groups.length) {
+  if (!plays() || !N.groups.length) {
     box.hidden = true;
     N.key = "";
     N.shown = null;
@@ -1453,6 +1568,7 @@ function tick(t) {
     v3.drive.v += Math.max(-A_BRAKE * dt, Math.min(A_GO * 1.5 * dt, dv));
     if (v3.drive.speed === "auto") v3.drive.v = Math.min(v3.drive.v, want + 0.5);
     const before = v3.drive.s;
+    const from = v3.drive.on ? null : carAt(before);
     v3.drive.s += Math.max(0.5, v3.drive.v) * dt;
     for (const g of v3.notes.groups) if (g.read > before && g.read <= v3.drive.s) speak(g);
     if (v3.finishS != null && before < v3.finishS && v3.drive.s >= v3.finishS) finished();
@@ -1461,9 +1577,13 @@ function tick(t) {
       v3.drive.s = end;
       setPlaying(false);
     }
-    placeCar();
-    if (!v3.drive.on) v3.controls.update();
-  } else if (!v3.drive.on) v3.controls.update();
+    if (from) rideAlong(from);
+    else placeDriver();
+  }
+  if (!v3.drive.on) {
+    v3.controls.update();
+    drawCar();
+  }
   v3.renderer.render(v3.scene, v3.camera);
   if (v3.drive.on && MM.on && v3.line) drawMinimap();
 }
@@ -1712,7 +1832,8 @@ window.viewer3d = {
   isPlaying: () => v3.drive.playing || !!v3.count,
   hush: () => hush(),
   clear: () => ((v3.key = null), clear()),
-  space: () => (v3.line && v3.drive.on ? togglePlay() : null),
+  stale: () => (v3.key = null), // a build ended: the next show() loads the stage again
+  space: () => (plays() ? togglePlay() : null),
   state: v3, // for checks
   acr: { voices: ACR.voices, clips: acrClips }, // for checks
 };

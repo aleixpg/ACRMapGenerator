@@ -26,6 +26,13 @@ def test_fetch_view_none_then_current_then_the_stretch_moved(example_location, m
     assert [r["step"] for r in v["steps"]] == list(pipeline.FETCH_STEPS)
     assert v["have"] == list(pipeline.FETCH_STEPS)  # what the views are made from
 
+    # the trees and buildings: never found is to fetch, out of date is the build's
+    for how, todo in (("missing", ["scenery"]), ("stale", [])):
+        rows = [{"step": n, "state": how if n == "scenery" else "ok"} for n in pipeline.FETCH_STEPS]
+        monkeypatch.setattr(pipeline, "status", lambda s, rows=rows: rows)
+        assert builds.fetch_view("x_t", line)["todo"] == todo
+    monkeypatch.setattr(pipeline, "status", lambda s: [{"step": n, "state": "ok"} for n in pipeline.FETCH_STEPS])
+
     # a stretch moved about 25 m (not saved yet): that stretch has no data
     moved = [(lon + (0.0003 if 100 <= i < 120 else 0.0), lat) for i, (lon, lat) in enumerate(line)]
     v = builds.fetch_view("x_t", moved)
@@ -131,3 +138,90 @@ def test_point_cloud_cache_of_merged_requests_is_split(tmp_path, monkeypatch):
     got = copc.Reader(merge_gap=0).chunks("u", tmp_path, [(0, 100, 1), (100, 50, 1)])
     assert got.cached == 2 and got.data[100] == blob[100:150]
     assert not copc._path(tmp_path, "u", (0, 150)).exists() and copc._path(tmp_path, "u", (100, 150)).exists()
+
+
+class _Server:
+    """Answers byte ranges of `blob` after `slow` s; when each request came, and how many waited at once."""
+
+    def __init__(self, blob: bytes, slow: float, busy: tuple[int, ...] = ()):
+        import threading
+
+        self.blob, self.slow, self.busy = blob, slow, busy
+        self.came: list[float] = []
+        self.now = self.most = 0
+        self.lock = threading.Lock()
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        import time
+        from types import SimpleNamespace
+
+        with self.lock:
+            n = len(self.came)
+            self.came.append(time.monotonic())
+            self.now += 1
+            self.most = max(self.most, self.now)
+        time.sleep(self.slow)
+        with self.lock:
+            self.now -= 1
+        if n in self.busy:
+            return SimpleNamespace(status_code=429, content=b"")
+        a, b = map(int, headers["Range"].removeprefix("bytes=").split("-"))
+        return SimpleNamespace(status_code=206, content=self.blob[a : b + 1])
+
+
+def test_point_cloud_requests_do_not_wait_for_the_one_before(tmp_path, monkeypatch):
+    """Spaced as the server asks, a slow answer does not hold up the next request; no more than `workers` wait."""
+    from acr_map_generator.core import copc
+
+    blob = bytes(range(200)) * 5
+    need = [(i * 100, 100, 1) for i in range(10)]
+    server = _Server(blob, slow=0.4)
+    monkeypatch.setattr("requests.get", server.get)
+    got = copc.Reader(gap=0.05, merge_gap=-1, workers=4).chunks("u", tmp_path, need)
+    assert got.data == {no: blob[no : no + size] for no, size, _ in need} and got.requests == 10
+    assert min(b - a for a, b in zip(server.came, server.came[1:])) > 0.045
+    assert server.most == 4
+    again = copc.Reader(workers=4).chunks("u", tmp_path, need)
+    assert again.data == got.data and again.cached == 10  # all kept on the disk
+
+
+def test_too_many_requests_holds_them_all(tmp_path, monkeypatch):
+    from acr_map_generator.core import copc
+
+    reader = copc.Reader(gap=0.01, merge_gap=-1, workers=3)
+    held = []
+    monkeypatch.setattr(reader, "_pause", held.append)
+    server = _Server(bytes(500), slow=0.0, busy=(1,))
+    monkeypatch.setattr("requests.get", server.get)
+    got = reader.chunks("u", tmp_path, [(i * 100, 100, 1) for i in range(5)])
+    assert held == [5] and len(got.data) == 5 and len(server.came) == 6  # the refused one asked again
+
+
+def test_a_pause_is_for_every_request(monkeypatch):
+    import time
+
+    from acr_map_generator.core import copc
+
+    reader = copc.Reader()
+    reader._pause(0.2)
+    t0 = time.monotonic()
+    reader._turn()
+    assert time.monotonic() - t0 >= 0.19
+
+
+def test_a_failed_request_stops_the_rest(tmp_path, monkeypatch):
+    import pytest
+
+    from acr_map_generator.core import copc
+
+    reader = copc.Reader(merge_gap=-1, workers=2)
+    asked = []
+
+    def get(url, cache, rng, store):
+        asked.append(rng)
+        raise RuntimeError("point cloud request failed")
+
+    monkeypatch.setattr(reader, "get", get)
+    with pytest.raises(RuntimeError):
+        reader.chunks("u", tmp_path, [(i * 100, 100, 1) for i in range(200)])
+    assert len(asked) < 200

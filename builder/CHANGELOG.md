@@ -7,13 +7,63 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- IR stages (fork extension): a tree whose branches reach over the road was drawn as a bare orange post, its trunk's
+  collider (#327). It is now drawn as the tree it is; its trunk still has to stand beside the road. Counted in the
+  report's `trees_game_mesh_over_road`.
+
+### Changed
+
+- IR stages (fork extension): the start's marshals stand upright and on the road's level. The one who starts the car was
+  beside a narrow road, on ground up to 13 cm lower, and so stood in the road to his ankles once he walked onto it; he
+  now always stands at the road's height, 3 m from its centre, and so stops in the middle of it. The others are at most 0.9 m from the edge, nearer where the ground is not level with the road, and lean 2 degrees at most (was 6).
+- IR stages (fork extension): where a road's surface changes, its two looks meet on one ragged, slightly oblique line across
+  it, as on the game's own stages, instead of mixing in round patches over 30 m (`RoadLooks.cs`; `road_look_wander_m` in
+  `config/visuals.toml` in place of `road_look_blend_m` and `road_look_patch_m`). The road's edge keeps its worn strip
+  up to the change.
+
 ### Added
 
 - IR stages (fork extension): the native ground's textures blended near the road (`blend` in
   `config/native-ground.toml`, off by default: the stage is then built byte for byte as before). The triangles between
   grass, dirt and rock are split, without cracks, and drawn with textures mixed from the game's two
-  (`NativeGround.Blend.cs`, `Visuals.NativeGroundBlend.cs`; `Dds.EncodeBc5` for their normal maps). The rock's share is
+  (after `smooth_borders` and the road's worn edge have cut it, which stay as they are: `NativeGround.Blend.cs`, `Visuals.NativeGroundBlend.cs`; `Dds.EncodeBc5` for their normal maps). The rock's share is
   the IR's `_ROCK` in `collision.glb`. `stage-selftest` checks the splitting and BC5.
+- `stage-check` no longer stops at a stage whose only objects are decor (no largest drawn object).
+- IR stages (fork extension): the road's UVs follow `road_line` of `stage.json` when it has one, a point every metre, instead of
+  the gates 10 m apart (`RoadUv.cs`). In a hairpin the wheel lines turned in one or two sharp corners, up to 108 degrees;
+  they now run round it. A side road has its own plain UVs from the road's edge on, without stray triangles of the road's.
+  Without `road_line` nothing changes.
+- IR stages (fork extension): the dust, the dirt thrown up and the tyre marks of the region the road's gravel is from
+  (`WheelEffects.cs`; `wheel_particles`, `skid_material`, `skid_gravel_row` in `config/visuals.toml`). The host's level is
+  Hafren South, so Greece's light gravel threw up Wales' dark mud (#345). With `gravel_fine` or `gravel_elatia` the level's
+  two actors are set as in Elatia and Loutraki; one set per stage, that of the longer part of its gravel. `stage-check`
+  reads them back and `stage-selftest` covers it. Hafren's gravel, asphalt-only and DR2 stages are not changed.
+- IR stages (fork extension): decor that lies on the road. A template with `on_surface: true` (ACRMapGenerator's loose
+  stones on gravel and along asphalt) is kept on the road where other decor is left out, if it has no collider and stands at most 15 cm
+  high as placed (`OnSurface.cs`); the road checks around it stay on, unlike `on_road`'s. `pebble_cull_m`,
+  `pebble_cull_paths` in `config/visuals.toml` fade those stones out from 80 to 100 m, as the game does.
+- IR stages (fork extension, prototype): the road's edge worn into the ground as on the game's own stages (`RoadEdges.cs`),
+  in place of straight lines between road, verge and ditch. A 1.1 m strip along the edge, 0.7 m of it beyond, side roads'
+  too, is cut out of the road and the ground and drawn in the game's edge materials: asphalt into loose stones
+  (`road_edge` in `config/visuals.toml`, the game's own `...SideInner`), then the stones into the very ground texture
+  beside it (`road_edge_ground`, a copy of that material with its textures, tints and tiling changed:
+  `Dr2Materials.EdgeMic`; only with the native ground). A gravel road's own gravel thins out into that ground instead
+  (`road_edge_blend`, from 0.4 m inside the edge to 1.3 m beyond: the game's gravel roadside copied as a child of the
+  stage's road material, so its gravel has the road's textures and tints, mixed as that region's roadsides are:
+  `Dr2Materials.EdgeRoadMic`; native ground only). Beside such an edge the earth ditch, the gravel
+  strip and the verge's gravel are drawn as the ground around them (`road_edge_open_codes`), so no band of another
+  texture follows the road; their surface codes, and how they drive, stay. For Monte Carlo's and both Alsace asphalts, and
+  Greece's and Hafren's gravels. No strip beside concrete ditches, where two looks are mixed, or beside a look without the keys.
+- IR stages (fork extension): gravel looks get the road's second and fourth UVs as the game's road meshes have them
+  (`road_uv1_share`, `road_ideal_line_per_m`; `RoadUv.cs`): the road in the middle half of UV1 and, in UV3, the distance
+  from the driven line, which its material lays the wheel lines and the coarser gravel at the sides by. Elatia's gravel
+  no longer 2.7 times too narrow across.
+- IR stages (fork extension, prototype): the native ground's slope classes (grass, dirt, rock) are parted along smooth lines
+  instead of the triangles' saw-teeth (`NativeGround.Borders.cs`; `smooth_borders`, `slope_smooth`, `min_patch_m2` in
+  `config/native-ground.toml`), small patches going to the class around them, and light passes over the borders between
+  surface codes without a crease.
 - The marshals at the start and at the stop zone (fork extension, prototype; seen in game on Perafort SS1): a spec with `Marshals`
   (`gen-ir-spec.ps1 -Marshals`; `stage-build --marshals-legacy`, `Marshals.cs`, `UnvEdit.cs`) gets Hafren South's own
   14, among them the one who calls the car to the line and the one who stops it after the finish, with their
@@ -145,7 +195,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A road look per stretch (fork extension, IR stages): a Stage IR whose `surface_segments` carry a `style` has each
   stretch's road drawn in it (`RoadLooks.cs`: each road triangle takes the stretch its centroid projects to on the
-  centre line), mixed in round patches where it changes as between kinds. `--visuals-road-styles` (`VisualStyles`)
+  centre line), meeting where it changes as between kinds. `--visuals-road-styles` (`VisualStyles`)
   is then for the stretches without one; an IR without styles is drawn by kind as before.
 - IR stages (fork extension): road triangles within `road_follow_max_m` of the centreline whose road-following UV0 is
   stretched past `[textured] road_planar_over_stretch` (1.5x; the mouths of side roads at junctions, the inside of
@@ -180,6 +230,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   rocky slopes (Perafort SS8: 383 triangles of 2.83 M with a corner's tangent the wrong way, 282 allowed), so it could
   not be built. Where a section has more of those creases than the check allows, each such corner is now a vertex of
   its own with its triangle's tangent (`NativeGround.CreasedTangents`). Other stages build byte for byte as before.
+- The tools run on a CPU without AVX2 and BMI2 (fork extension, #328). The `oodle-data-shared.dll` CUE4Parse downloads does
+  not (0xC000001D). There `acr-ref` and `acr-additive` load retoc's `oo2core_9_win64.dll` instead, or an older
+  library beside either tool (`OodleFile.cs`). Nothing changes on other CPUs.
+- A damaged Oodle library is replaced (fork extension, #292). `acr-ref` and `acr-additive` only looked whether
+  `oodle-data-shared.dll` was there, so one cut short or damaged was loaded at every run, and could crash the tool
+  (0xC000001D). It is now checked by its SHA-256 before it is loaded (`OodleFile.cs`): another file is downloaded
+  again and kept as `.other`; offline it is used as it is, with a warning. A download goes to a file of its own first.
+  The build scripts say what 0xC000001D means and what to do (`mods/common/exit-hint.ps1`).
 - IR stages (fork extension): a short stretch of another surface is drawn as road (#272). The road was drawn from
   the surface codes under 5 % or more of the centreline, so 340 m of GravelHard on a 7 km tarmac stage (3 %) was
   drawn as the ground, grass where the road is. The codes an IR's `surface_segments` gives are now road whatever
@@ -299,12 +357,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`gen-ir-spec.ps1 -VisualStyles "Gravel=gravel_elatia"`, `stage-build --visuals-road-styles`) puts the road's
   triangles of each listed kind (by their physical material: Tarmac, Gravel, Snow) in a section of their own with that
   style's road material, UVs and vertex colour (`RoadLooks.cs`); the rest keep `VisualStyle`'s. Without it the road
-  is one section as before. Where the surface changes the two looks are mixed in round patches over
-  `road_look_blend_m` (30 m, `[textured]` in `config/visuals.toml`; 0 for a straight cut): the new surface starts as
-  scattered circles about `road_look_patch_m` (2.5 m) apart that grow and merge into it, its last gaps round too. The
-  road triangles there are cut into pieces of `road_look_detail_m` (0.4 m), and a piece a patch's edge crosses is cut
-  along it (marching triangles over a metaball field), so the edges are smooth curves rather than a staircase. Only
-  what is drawn: the car drives on each triangle's own surface.
+  is one section as before. Where the surface
+  changes: see Changed above.
 - Ground drawn with a lining texture of its own by surface code (fork extension, IR stages with a ground bake;
   `GroundLooks.cs`): `ground_look_<code> = "<lining>"` in `[textured]` of `config/visuals.toml` puts the collision
   triangles of that code in a section of their own, "terrain:lining_<lining>", drawn with `ground_<lining>_texture`

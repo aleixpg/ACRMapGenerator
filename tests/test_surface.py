@@ -52,7 +52,7 @@ def test_ground_as_bright_as_the_road_is_road_only_level_with_it():
     on = np.abs(off) < RES / 2
     d_main = np.abs(off)
     level = level_with_road(z, on, d_main, RES)
-    inten = np.full(x.shape, 600, np.float32)
+    inten = np.where(d_main <= 8, 600, 1200).astype(np.float32)  # and the fields further off are not
     m = road_mask(inten, d_main, np.full(x.shape, np.inf), RES, level)
     known = inner(x) & (x < 48)
     beside = known & ((x < 18) | (x > 37))
@@ -60,6 +60,24 @@ def test_ground_as_bright_as_the_road_is_road_only_level_with_it():
     assert m[(x > 22) & (x < 33) & (off > 0) & (off <= 6.5)].all()  # the lay-by
     assert not m[beside & (np.abs(off) > 4.5)].any()  # neither bank
     assert m[(x > 52) & (x < 57) & (np.abs(off) <= 6.5)].all()  # no terrain: by the intensity alone
+
+
+def test_fields_as_bright_as_the_road_leave_the_band_along_the_line():
+    """A gravel road between fields that the LiDAR sees as bright (Estonia): no road 14 m wide. Where the fields get
+    darker, further along the same road, its lay-by is found again."""
+    n = 400
+    y, x = np.mgrid[0:120, 0:n] * RES  # 200 m of road, along y = 30
+    rng = np.random.default_rng(1)
+    d_main = np.abs(y - 30)
+    inten = 50000 + rng.normal(0, 2500, x.shape)
+    inten[(x > 100) & (d_main > 3)] = 25000
+    bay = (x > 150) & (x < 170) & (y > 30) & (d_main <= 6)
+    inten[bay] = 50000
+    m = road_mask(inten.astype(np.float32), d_main, np.full(x.shape, np.inf), RES)
+    blind, told = (x > 5) & (x < 70), (x > 130) & (x < 195)
+    assert m[blind & (d_main <= 2)].mean() > 0.99 and not m[blind & (d_main >= 4)].any()
+    assert m[told & (d_main <= 2.5)].mean() > 0.97 and m[bay].mean() > 0.9
+    assert m[told & ~bay & (d_main > 4) & ~((x > 148) & (x < 172))].mean() < 0.02
 
 
 def test_the_road_itself_stays_on_a_bridge():

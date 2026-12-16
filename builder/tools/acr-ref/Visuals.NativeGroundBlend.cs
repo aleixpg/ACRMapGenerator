@@ -16,7 +16,11 @@ internal static partial class Visuals
     {
         const int MaxSize = 1024, MapSize = 512;   // px, the colour and the maps (ORM, normal): a repeat is 4 m, the mixed strips are narrow
 
-        public SortedDictionary<(string cls, int variant), ProcMesh.Section> Parts = [];
+        SortedDictionary<(string cls, int variant), ProcMesh.Section> _parts = [];
+        readonly NativeGround.Config _ng;
+        readonly NativeGround.BlendConfig _cfg;
+        readonly List<GroundLooks.Lining> _rocks;
+        GroundBlend(NativeGround.Config ng, NativeGround.BlendConfig cfg, List<GroundLooks.Lining> rocks, Func<DefaultFileProvider> open) => (_ng, _cfg, _rocks, _open) = (ng, cfg, rocks, open);
         readonly SortedDictionary<Key, ProcMesh.Section> _mixed = [];
         /// A mixed section: the ground's class and texture (variant), what is blended into it and which of its textures, the step.
         readonly record struct Key(string Basis, int BasisVariant, string Over, int OverVariant, int Step) : IComparable<Key>
@@ -25,7 +29,7 @@ internal static partial class Visuals
         }
         readonly Dictionary<string, (string texture, double tileM)> _over = [];   // what is blended in, by its name in _mixed
         readonly JsonObject _rep = [];
-        Func<DefaultFileProvider>? _open;
+        readonly Func<DefaultFileProvider> _open;
 
         /// The classes the blend draws, for their relief maps.
         public IEnumerable<string> Classes => _mixed.Keys.SelectMany(k => new[] { k.Basis, k.Over }).Distinct().Where(c => !c.StartsWith(RockPrefix));
@@ -33,35 +37,54 @@ internal static partial class Visuals
         const double FewOf = 0.02;   // of the mixed triangles, and Few at least: a pair of textures with fewer is drawn as another of its kind
         const int Few = 1000;
 
-        /// The terrain and the rock's sections (looks: the codes GroundRock...) cut and painted; the rock sections take
-        /// what is left rock alone. Null when the config has no blend or there is nothing to keep it by.
-        public static GroundBlend? Make(NativeGround.Config ng, ProcMesh.Section terrain, Dictionary<string, GroundLooks.Lining> looks,
-                                        IReadOnlyList<ProcMesh.Section>? roads, IEnumerable<Vector2>? centre, Func<DefaultFileProvider>? openGame)
+        /// Before the ground is parted and cut: the shares of dirt and rock of its points, in the UV0 of its sections (the
+        /// terrain, the rock's: the codes GroundRock...). Null when the config has no blend or there is no game to mix from.
+        public static GroundBlend? Start(Options opt, ProcMesh.Section terrain, Dictionary<string, GroundLooks.Lining> looks, Func<DefaultFileProvider>? openGame)
         {
-            if (NativeGround.BlendOf(ng) is not { } cfg || centre is null || openGame is null) return null;
+            if (opt.NativeGround is not { } path || openGame is null || NativeGround.Load(path) is var ng && NativeGround.BlendOf(ng) is null) return null;
+            var g = new GroundBlend(ng, NativeGround.BlendOf(ng)!, looks.Where(x => x.Key.StartsWith("GroundRock")).Select(x => x.Value).Distinct().OrderBy(l => l.Name).ToList(), openGame);
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var g = new GroundBlend { _open = openGame };
-            var rocks = looks.Where(x => x.Key.StartsWith("GroundRock")).Select(x => x.Value).Distinct().OrderBy(l => l.Name).ToList();
-            var rest = looks.Values.Distinct().Except(rocks).Select(l => l.Section).Concat(roads ?? []).ToList();
+            // a code's class that slopes have too is blended as they are
+            var coded = looks.Values.Distinct().Where(l => l.Name.StartsWith(NativeGround.LiningPrefix) && g.Blends(l.Name[NativeGround.LiningPrefix.Length..]));
+            NativeGround.Bands(ng, [terrain, .. coded.Select(l => l.Section)], g._rocks.Select(l => l.Section).ToList());
+            g._seconds = clock.Elapsed.TotalSeconds;
+            return g;
+        }
+
+        double _seconds;
+
+        public bool IsRock(GroundLooks.Lining l) => _rocks.Contains(l);
+
+        /// Whether a class is ground by its slope: the others (the verge) keep their hard edge.
+        bool Blends(string cls) => cls == _ng.Default || _ng.Classes[cls].SlopeDeg is not null;
+
+        /// The ground's parts and the rock's sections cut and painted, in place; beside: what they share sides with (the road,
+        /// its worn edge, the ditches). centre: the line the reach is from (UE cm).
+        public void Apply(SortedDictionary<(string cls, int variant), ProcMesh.Section> parts, IEnumerable<ProcMesh.Section> beside, IEnumerable<Vector2> centre)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            _parts = parts;
+            var from = parts.Where(p => Blends(p.Key.cls)).ToList();
+            var ground = from.Select(p => p.Value).ToList(); var rock = _rocks.Select(l => l.Section).ToList();
             var route = new GroundLod.RouteDistance(centre, 200);
-            double reach = cfg.ReachM;
+            double reach = _cfg.ReachM;
             NativeGround.Mesh m; int extra;
             while (true)   // nearer to the road only where it would take too many triangles
             {
-                m = NativeGround.Weld(ng, terrain, rocks.Select(l => l.Section).ToList(), route.Metres, reach);
-                extra = NativeGround.Refine(m, cfg.SideCm, (float)reach, cfg.MaxExtra);
+                m = NativeGround.Weld(ground, rock, route.Metres, reach);
+                extra = NativeGround.Refine(m, _cfg.SideCm, (float)reach, _cfg.MaxExtra);
                 if (extra >= 0) break;
                 reach *= 0.8;
             }
-            extra += rest.Sum(s => NativeGround.Follow(m, s));
-            foreach (var l in rocks) g._over[RockPrefix + l.Name] = (l.Texture, l.TileM);
+            extra += parts.Where(p => !Blends(p.Key.cls)).Select(p => p.Value).Concat(beside).Sum(s => NativeGround.Follow(m, s));
+            foreach (var l in _rocks) _over[RockPrefix + l.Name] = (l.Texture, l.TileM);
 
             var ids = new Dictionary<(ProcMesh.Section, int), uint>();
-            foreach (var s in rocks.Select(l => l.Section)) { s.Pos.Clear(); s.Nrm.Clear(); s.Uv.Clear(); s.Idx.Clear(); s.Rock.Clear(); }
+            foreach (var s in ground.Concat(rock)) { s.Pos.Clear(); s.Nrm.Clear(); s.Uv.Clear(); s.Idx.Clear(); s.Rock.Clear(); }
             int mixed = 0;
             foreach (var t in m.Tri)
             {
-                var into = g.SectionOf(ng, m, t, (float)reach, rocks, ref mixed);
+                var into = SectionOf(m, t, (float)reach, i => from[i].Value, ref mixed);
                 foreach (var v in (ReadOnlySpan<int>)[t.a, t.b, t.c])
                 {
                     if (!ids.TryGetValue((into, v), out var nv))
@@ -72,10 +95,9 @@ internal static partial class Visuals
                     into.Idx.Add(nv);
                 }
             }
-            g.JoinFew(mixed);
-            g._rep["reach_m"] = Math.Round(reach, 1); g._rep["triangles_added"] = extra; g._rep["triangles_mixed"] = mixed;
-            g._rep["seconds_mesh"] = Math.Round(clock.Elapsed.TotalSeconds, 1);
-            return g;
+            JoinFew(mixed);
+            _rep["reach_m"] = Math.Round(reach, 1); _rep["triangles_added"] = extra; _rep["triangles_mixed"] = mixed;
+            _rep["seconds_mesh"] = Math.Round(_seconds + clock.Elapsed.TotalSeconds, 1);
         }
 
         /// Each pair of textures takes five mixed ones, however little ground it covers (grass on rock: 2% of SS4's mixed
@@ -99,14 +121,14 @@ internal static partial class Visuals
 
         static T At<TK, T>(SortedDictionary<TK, T> d, TK k) where TK : notnull where T : new() => d.TryGetValue(k, out var v) ? v : d[k] = new T();
 
-        ProcMesh.Section SectionOf(NativeGround.Config ng, NativeGround.Mesh m, (int a, int b, int c, sbyte rock) t, float reach,
-                                   List<GroundLooks.Lining> rocks, ref int mixed)
+        /// of: the ground's section by its number, which a triangle out of reach stays in.
+        ProcMesh.Section SectionOf(NativeGround.Mesh m, (int a, int b, int c, short of) t, float reach, Func<int, ProcMesh.Section> of, ref int mixed)
         {
+            var (ng, rocks) = (_ng, _rocks);
             var middle = (m.Pos[t.a] + m.Pos[t.b] + m.Pos[t.c]) / 3;
             int Variant(string cls) => NativeGround.Variant(ng, ng.Classes[cls], middle.X, middle.Y);
-            ProcMesh.Section Pure(string cls) => At(Parts, (cls, Variant(cls)));
-            if (NativeGround.PaintOf(ng, m, t, reach) is not { } p)   // out of reach: as without the blend
-                return t.rock >= 0 ? rocks[t.rock].Section : Pure(NativeGround.BySlope(ng, m.Nrm[t.a] + m.Nrm[t.b] + m.Nrm[t.c]).Name);
+            ProcMesh.Section Pure(string cls) => At(_parts, (cls, Variant(cls)));
+            if (NativeGround.PaintOf(ng, m, t, reach) is not { } p) return t.of >= 0 ? rocks[t.of].Section : of(~t.of);
             if (p.Over is null) return Pure(p.Base);
             var over = p.Look >= 0 ? RockPrefix + rocks[p.Look].Name : p.Over;
             // a class in a game material has no texture to mix: the nearer of the two
@@ -118,9 +140,10 @@ internal static partial class Visuals
         }
 
         /// The mixed sections with their textures and MICs, added to the native ground's.
-        public void AddSections(NativeGround.Config ng, Dr2Materials dr2, NativeRelief relief, Func<string, string, int> matPath,
+        public void AddSections(Dr2Materials dr2, NativeRelief relief, Func<string, string, int> matPath,
                                 List<(string name, ProcMesh.Section s, int mat)> secs, JsonArray list, JsonObject rep)
         {
+            var ng = _ng;
             rep["blend"] = _rep;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             string BasisTexture(Key k) => ng.Classes[k.Basis].Look(k.BasisVariant);
@@ -129,7 +152,7 @@ internal static partial class Visuals
             var made = new Dictionary<Key, Mix>();
             if (_mixed.Count > 0)
             {
-                using var game = _open!();
+                using var game = _open();
                 var read = new Dictionary<string, UTexture2D>();   // one at a time from the game, the rest on all cores
                 UTexture2D Read(string path) => read.TryGetValue(path, out var t) ? t : read[path] = Pair.Read(game, path);
                 var pairs = _mixed.Keys.GroupBy(k => (a: BasisTexture(k), b: OverTexture(k))).Select(g => (keys: g.ToList(), two: new Pair(Read, g.Key.a, g.Key.b, relief))).ToList();

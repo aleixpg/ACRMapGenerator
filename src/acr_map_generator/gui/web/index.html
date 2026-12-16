@@ -7,6 +7,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <div id="projectbar">
@@ -162,7 +163,7 @@
         <p class="muted small hint" data-i18n="terrain.roadside.hint" data-i18n-title="terrain.roadside.hint.title" title="What is on the map is what the build makes. The map's tools put one by hand (Terrain's Roadside, Props' sets; click where it starts, on its side of the road, then where it ends). Drag an end along the road to move it, right-click one to remove it, click a ditch to set its depth and lining, Ctrl+Z undoes. Save (Ctrl+S) keeps the changes, with the rest of the project.">What is on the map is built. Add one with the map's tools; drag an end to move it, right-click to remove it.</p>
         <div data-part="props" id="rally-box">
           <h4 class="terrain-sub" data-i18n="props.heading">Rally items</h4>
-          <div class="row tight" data-i18n-title="props.on.title" title="Signs, tape, barriers, vehicles and spectators along the stage, placed by the rules of the safety guides ([rally] in the stage file). Off: none of it is built">
+          <div class="row tight" data-i18n-title="props.on.title" title="Signs, tape, barriers, vehicles and spectators along the stage, by the rules of the safety guides when you press By rules, or by hand ([rally] in the stage file). Off: none of it is built">
             <label><input type="checkbox" id="rally-on"> <span data-i18n="props.on">Signs, tape and spectators</span></label>
           </div>
           <div id="rally-meta"></div>
@@ -175,11 +176,15 @@
             <div class="row tight" data-i18n-title="props.marshals.title" title="A prototype: the game's own marshals (Hafren South's) at the start and at the stop zone, moved to this road by the builder: the one who calls the car to the line, the one who stops it after the finish, and those around them. Put in at the install ([rally] marshals in the stage file): a change needs installing again, not building">
               <label><input type="checkbox" id="rally-marshals"> <span data-i18n="props.marshals">Marshals at the start and the stop (prototype)</span></label>
             </div>
-            <p class="muted small hint" data-i18n="props.hint" data-i18n-title="props.hint.title" title="The map's Chicane tool puts bales with chevrons, boards and cones anywhere, on the road too; Rally lines has the tape: click its points, the last one again (or Enter) finishes; Rally items the rest. Drag one to move it; click it to turn it, change which way its chevrons point or add one more; right-click (or Delete) removes it. Ctrl+Z undoes, Save (Ctrl+S) keeps.">Add with the map's tools; drag to move, click to turn, right-click to remove.</p>
+            <p class="muted small hint" data-i18n="props.hint" data-i18n-title="props.hint.title" title="The map's Chicane tool puts bales with chevrons, boards and cones anywhere, on the road too; Rally lines has the tape and the crowd barriers: click the line's points, the last one again (or Enter) finishes; Control signs, Safety points, Course marking, Vehicles and Spectators the rest. Drag one to move it; click it for its card on the map's right: turn it (or drag its handle, or Q and E), change which way its chevrons point or add one more; right-click (or Delete) removes it. Ctrl+Z undoes, Save (Ctrl+S) keeps.">Add with the map's tools; drag to move, click to turn, right-click to remove.</p>
           </div>
         </div>
         <details id="terrain-advanced">
           <summary data-i18n="terrain.advanced">Advanced settings</summary>
+          <div class="adv-group" data-part="terrain"><div id="ground-advanced" hidden>
+            <div class="adv-head" data-i18n="terrain.ground">Ground look</div>
+            <div id="ground-advanced-rows"></div>
+          </div></div>
           <div class="adv-group" data-part="terrain">
             <div class="adv-head" data-i18n="terrain.adv.ditches">Ditches</div>
             <div class="row tight" data-i18n-title="terrain.adv.ditchFinish.title" title="What the ditches are lined with in the game, unless one has its own (click a ditch): concrete, gravel, or dug in the earth (bare soil, driving as the ground beside it)">
@@ -231,8 +236,8 @@
             </div>
           </div>
           <div class="row tight adv-foot">
-            <span class="muted small" data-i18n="terrain.adv.foot">Save (Ctrl+S) keeps them. These rules apply when Place by terrain places the kind again; what is on the map stays as it is.</span>
-            <button id="terrain-advanced-defaults" data-i18n="terrain.adv.defaults" data-i18n-title="terrain.adv.defaults.title" title="Every advanced setting back to its default (taken out of the stage file)">Defaults</button>
+            <span class="muted small" data-i18n="terrain.adv.foot">Save (Ctrl+S) keeps them. The rules for what is placed apply when Place by terrain places the kind again; what is on the map stays as it is.</span>
+            <button id="terrain-advanced-defaults" data-i18n="terrain.adv.defaults" data-i18n-title="terrain.adv.defaults.title" title="Every advanced setting back to its default, Ground look's textures to its regional style's">Defaults</button>
           </div>
         </details>
         <div data-part="terrain"><div id="terrain-ditch" hidden>
@@ -256,7 +261,7 @@
         <div id="scenery-box">
           <div id="scenery-support" class="small"></div>
           <div class="row tight">
-            <label title="Trees and buildings found in the stage's classified LiDAR point cloud, placed beside the road by the build (off unless ticked)"><input type="checkbox" id="scenery-enabled"> <span data-i18n="terrain.scenery.enabled">Place trees and buildings</span></label>
+            <label title="Trees and buildings found in the stage's classified LiDAR point cloud, by Fetch, placed beside the road by the build (off unless ticked)"><input type="checkbox" id="scenery-enabled"> <span data-i18n="terrain.scenery.enabled">Place trees and buildings</span></label>
           </div>
           <div class="row tight">
             <label data-i18n-title="terrain.scenery.trees.title" title="Trees, as the game's own trees: one per crown found in the point cloud"><input type="checkbox" id="scenery-trees"> <span data-i18n="terrain.scenery.trees">Trees</span></label>
@@ -297,6 +302,14 @@
       <h3 id="notes-title">Pacenotes</h3>
       <div id="notes-meta"></div>
       <div id="notes-based" class="muted"></div>
+      <div id="notes-versions" hidden>
+        <div class="muted small" data-i18n="pacenotes.versions" data-i18n-title="pacenotes.versions.title" title="The stage's versions of its calls: the one chosen is shown, driven and, once saved, built">Versions</div>
+        <ul id="notes-versions-list"></ul>
+        <div class="row tight">
+          <button type="button" id="notes-version-auto" data-i18n="pacenotes.versions.add.auto" data-i18n-title="pacenotes.versions.add.auto.title" title="A new version with every call as the app finds it on the road; the others stay">+ Generate new</button>
+          <button type="button" id="notes-version-copy" data-i18n="pacenotes.versions.add.copy" data-i18n-title="pacenotes.versions.add.copy.title" title="A new version that starts as the one in use">+ Copy this one</button>
+        </div>
+      </div>
       <label class="small" data-i18n-title="pacenotes.spell.title" title="The calls in words, as the co-driver says them. Off: the pacenote notation (→ into, + and, ⁺ ⁻ plus / minus, ! caution, ᴸᵍ long, &gt; tightens, &lt; opens, @ places, / over); the wiki's Pacenotes page explains it"><input type="checkbox" id="notes-spell"> <span data-i18n="pacenotes.spell">Spell out the calls (for newcomers)</span></label>
       <ol id="notes-list" class="list notes"></ol>
     </section>
@@ -387,7 +400,7 @@
     <div id="view-note" hidden></div>
     <div id="notes-switch" hidden>
       <button data-nshow="map" class="on" data-i18n="pacenotes.mode.map" data-i18n-title="pacenotes.mode.map.title" title="The calls on the map: click to change them">Map</button>
-      <button data-nshow="3d" data-i18n="pacenotes.mode.3d" data-i18n-title="pacenotes.mode.3d.title" title="The stage in 3D from above, with every call on the road: drag to turn, right-drag to move, wheel to zoom, double-click to centre">3D</button>
+      <button data-nshow="3d" data-i18n="pacenotes.mode.3d" data-i18n-title="pacenotes.mode.3d.title" title="The stage in 3D from above, with every call on the road: drag to turn, right-drag to move, wheel to zoom, double-click to centre. Space: play / pause, the view goes along with the car">3D</button>
       <button data-nshow="drive" data-i18n="pacenotes.mode.drive" data-i18n-title="pacenotes.mode.drive.title" title="Drive the stage in 3D with the calls ahead (visual pacenotes); C changes the call there (Recce). Space: play / pause, ← →: 50 m back / on">Drive</button>
     </div>
     <div id="np-cards" hidden></div>
@@ -403,7 +416,8 @@
         <button id="v3-mode-drive" title="Ride along the centre line at eye height (Space: play / pause)" data-i18n-title="map.v3.drive.title" data-i18n="map.v3.drive">Drive</button>
         <span id="v3-status"></span>
       </div>
-      <!-- the 3D view's layers: a column at the bottom left, as the map's legend (#278); their words are the map's boxes' (boxes.js label3d) -->
+      <div id="v3-note" data-i18n="map.v3.older" hidden>This is the last build: what you changed since shows here once the stage is built again (Build).</div>
+      <!-- the 3D view's layers: a column at the bottom right, as the map's legend (#278); their words are the map's boxes' (boxes.js label3d) -->
       <div id="v3-layers">
         <label id="v3-scenery" class="v3-check" title="The trees and buildings the Stage IR places, as simple shapes at their measured height: a conifer a cone, a broadleaf a round crown, a building a box" data-i18n-title="map.v3.scenery.title"><input type="checkbox" checked> <span>trees, buildings</span></label>
         <label id="v3-edges" class="v3-check" title="The road's edges as the Stage IR has them (those drawn by hand, W in Route, once built)" data-i18n-title="map.v3.edges.title"><input type="checkbox" checked> <span data-i18n="map.v3.edges">road edges</span></label>
@@ -449,6 +463,7 @@
     <dl>
       <dt data-i18n="about.madeBy">Made by</dt><dd id="about-author"></dd>
       <dt data-i18n="about.source">Source</dt><dd><a href="#" class="ext" id="about-repo"></a></dd>
+      <dt data-i18n="about.support">Support</dt><dd><a href="#" class="ext" id="about-kofi">Ko-fi</a> · <a href="#" class="ext" id="about-sponsors">GitHub Sponsors</a></dd>
       <dt data-i18n="about.licence">Licence</dt><dd><span data-i18n="about.code">Code:</span> <span id="about-license">MIT OR Apache-2.0</span>. <span data-i18n="about.stages">Stage definitions: CC BY-SA 4.0.</span></dd>
       <dt data-i18n="about.data">Data</dt><dd data-i18n="about.dataText">Roads © OpenStreetMap contributors (ODbL 1.0). Terrain and aerial imagery © IGN (Etalab Licence Ouverte 2.0). Stages you build carry these attributions.</dd>
       <dt data-i18n="about.uses">Uses</dt><dd><span data-i18n="about.usesText">Leaflet (BSD-2-Clause), pywebview (BSD-3-Clause) and the Python packages listed in</span> <a href="#" class="ext" id="about-notices">THIRD_PARTY_NOTICES</a>.</dd>
@@ -482,7 +497,14 @@
 </dialog>
 <dialog id="settings-dialog" class="small-dialog">
   <form method="dialog">
-    <h2 data-i18n="settings.heading">Settings</h2>
+    <div class="st-head">
+      <h2 data-i18n="settings.heading">Settings</h2>
+      <label for="st-language" data-i18n="settings.language">Language</label>
+      <select id="st-language" title="The app's menus, buttons and messages, at once; the co-driver's calls and the log stay in English (the game's co-driver speaks English, and the log goes into issues as it is)." data-i18n-title="settings.language.help"></select>
+      <label for="st-theme" data-i18n="settings.theme">Theme</label>
+      <select id="st-theme"><option value="system" data-i18n="settings.theme.system">As the system</option><option value="light" data-i18n="settings.theme.light">Light</option><option value="dark" data-i18n="settings.theme.dark">Dark</option></select>
+    </div>
+    <div class="st-body">
     <div class="st-cols">
     <section>
     <h3 data-i18n="settings.app">The app</h3>
@@ -501,9 +523,6 @@
     <p id="st-builder-warning" class="warning small" hidden></p>
     <p id="st-install-error" class="error small" hidden></p>
     <div class="actions"><button type="button" id="st-builder-change" data-i18n="settings.change">Change…</button></div>
-    <label for="st-language" data-i18n="settings.language">Language</label>
-    <p><select id="st-language"></select></p>
-    <p class="muted small" data-i18n="settings.language.help">The app's menus, buttons and messages, at once; the co-driver's calls and the log stay in English (the game's co-driver speaks English, and the log goes into issues as it is).</p>
     <label data-i18n="settings.updates">Updates</label>
     <label><input type="checkbox" id="st-check-updates"> <span data-i18n="settings.updates.check">Check for a new version when the app starts</span></label>
     <p class="muted small" data-i18n="settings.updates.help">The app asks GitHub for the latest release and shows a link to it at the top when it is newer. Nothing is downloaded or installed, and nothing about you or your projects is sent.</p>
@@ -521,6 +540,7 @@
     </section>
     </div>
     <div class="actions"><button value="close" class="primary" data-i18n="common.close">Close</button></div>
+    </div>
   </form>
 </dialog>
 <dialog id="move-dialog" class="small-dialog">
@@ -561,12 +581,14 @@
 <script src="app.js"></script>
 <script src="helpers.js"></script>
 <script src="map_tools.js"></script>
+<script src="rally_kinds.js"></script>
 <script src="view.js"></script>
 <script src="project.js"></script>
 <script src="fetch.js"></script>
 <script src="stage.js"></script>
 <script src="sideroads.js"></script>
 <script src="marks.js"></script>
+<script src="points.js"></script>
 <script src="line.js"></script>
 <script src="steps.js"></script>
 <script src="wiring.js"></script>
@@ -575,11 +597,12 @@
 <script src="install.js"></script>
 <script src="weather.js"></script>
 <script src="notes.js"></script>
-<script src="rally_kinds.js"></script>
 <script src="terrain.js"></script>
 <script src="native_ground.js"></script>
 <script src="rock_slopes.js"></script>
 <script src="rally.js"></script>
+<script src="rally_groups.js"></script>
+<script src="planting.js"></script>
 <script src="boxes.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module" src="viewer3d.js"></script>

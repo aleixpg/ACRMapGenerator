@@ -23,6 +23,7 @@ src/acr_map_generator/
   core/
     area.py        Area: WGS84 bbox -> projected grid
     stage.py       stage file schema (pydantic), load/validate/new
+    planting.py    the stage file's [planting]: the trees planted by hand
     rally.py       the stage file's [rally] (the rally day): its schema, kinds and text
     trace.py       route files (GPX / KML / KMZ / GeoJSON): stage lines and placemark names (import-route)
     route_store.py a project's route: one <stage>/<stage>.route.geojson per stage, read as a route file
@@ -61,6 +62,9 @@ src/acr_map_generator/
                      stage file;
                      analyse_route() computes (RouteAnalysis), report() / stage_text() / write_views() print and
                      write; surfaces from OSM tags when the file has no surface placemark
+    draw.py        the app's lines along the OSM roads (Drawer): the legs of a stage being drawn or extended, and those
+                   either side of a point dragged. Only the line they make is kept (the stage's route file): opening or
+                   building a stage never looks for a way along the roads again
     corridor.py    0.5 m DTM tiles around the route
     shafts.py      the false shafts in the terrain data, filled (end of the terrain and corridor steps)
     junctions.py   junctions along the route: the side roads that leave it, their first 40 m (OSM)
@@ -231,7 +235,7 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 | junctions | terrain, reach, side_candidates, canopy | the side roads kept: the route file's as drawn; OSM's from 40 m on cut where they go into the woods (canopy) or out of sight of the junction (terrain) |
 | corridor | reach, junctions | 0.5 m DTM tiles within 60 m of the route and 25 m around the side roads; the false shafts in them and in the base DTM filled |
 | pointcloud | reach, canopy, junctions | ground intensity within 20 m of the route and the kept side roads (IGN LiDAR HD COPC, only the chunks near the road, 1 request/s, cached; the centre line uses it where the road is open); with `[scenery]` on, the whole files the scenery step will read (out to `max_distance_m`, or `far_trees_m` where the trees go on past it) are downloaded here too (a prefetch: not in the step's fingerprint, so a change to those distances alone downloads at the next build), so a build downloads nothing |
-| surface | terrain, route, junctions, corridor, pointcloud | road surface as an area (0.5 m mask tiles): grown from the route and side roads over the ground intensity, where the ground is level with the road; a band along the line where there are few ground points |
+| surface | terrain, route, junctions, corridor, pointcloud | road surface as an area (0.5 m mask tiles): grown from the route and side roads over the ground intensity, where the ground is level with the road; a band along the line where there are few ground points, or where the ground 8-16 m off is as bright as the road too (gravel between fields) |
 | vista | reach | 25 m DTM ~5 km around the route |
 | imagery | reach | aerial imagery around the route |
 | centreline | terrain, route, corridor, canopy, pointcloud | the line every 2 m with heights, width, crossfall, bridges from LiDAR; the LiDAR search as a suggestion |

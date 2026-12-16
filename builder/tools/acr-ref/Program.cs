@@ -128,9 +128,7 @@ internal static class Program
     internal static DefaultFileProvider Open(Options o)
     {
         var oodle = Path.Combine(AppContext.BaseDirectory, OodleHelper.OODLE_NAME_CURRENT);
-        if (!File.Exists(oodle) && !OodleHelper.DownloadOodleDll(ref oodle))
-            throw new InvalidOperationException("could not download the Oodle runtime");
-        OodleHelper.Initialize(oodle);
+        OodleHelper.Initialize(OodleFile.Ready(oodle, p => OodleHelper.DownloadOodleDll(ref p!), Console.Error.WriteLine)); // fork extension
 
         var paks = Path.Combine(o.Game, "acr", "Content", "Paks");
         var provider = new DefaultFileProvider(paks, SearchOption.TopDirectoryOnly,

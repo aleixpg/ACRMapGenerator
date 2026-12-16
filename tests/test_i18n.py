@@ -248,3 +248,14 @@ def test_the_terms_are_the_englishs():
         got = _part(code, TERMS)
         assert set(got) <= set(en), f"{code}: terms not in the English: {sorted(set(got) - set(en))}"
         assert all(isinstance(v, str) for v in got.values()), code
+
+
+def test_the_theme_setting():
+    from acr_map_generator.gui import api as api_mod
+
+    a = api_mod.Api()
+    assert a.info()["theme"] == "system"  # none chosen
+    assert a.set_theme("light")["theme"] == "light"
+    assert a.info()["theme"] == "light"
+    assert "error" in a.set_theme("pink")
+    assert a.settings()["theme"] == "light"

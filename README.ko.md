@@ -106,6 +106,7 @@ ESA, LiDAR와 항공사진을 공개하는 각국과 지역의 측량 기관(프
 테스트, 필요한 도구를 유지하는 데 쓰입니다.
 
 - [GitHub Sponsors](https://github.com/sponsors/icq4ever)
+- [Ko-fi](https://ko-fi.com/studio42)
 - 카카오페이: <br/>
 <img src="assets/kakaoDonation.jpg" alt="카카오페이" width="160">
 

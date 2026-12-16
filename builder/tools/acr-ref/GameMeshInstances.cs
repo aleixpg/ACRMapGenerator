@@ -585,7 +585,8 @@ internal sealed partial class GameMeshInstances   // partial: GameMeshInstances.
     /// instance matrix is the one the IR gives (stage.json transform, acr_render.transform, placement; the start / finish
     /// gantries: the IR's gates, Visuals.GameGates.cs, without the corridor test), the mesh's LOD0
     /// vertices placed by it land where the merged mesh would put them (handedness), positive determinant; origins inside
-    /// the physics bounds; LOD0 placed by the read-back matrix stays out of the road corridor as a drawn game mesh must.
+    /// the physics bounds; LOD0 placed by the read-back matrix stays out of the road corridor as a drawn game mesh must
+    /// (a tree's branches may reach over it: VisualObjects.cs).
     public static int Check(LegacyPackage cell, StageBuild.Ir ir, StageBuild.Placement pl, Toml cfg, RoadProbe? probe, JsonNode? report,
                             Func<V3, bool> inPhysicsBounds, Func<DefaultFileProvider> openGame, TextWriter w)
     {
@@ -609,7 +610,8 @@ internal sealed partial class GameMeshInstances   // partial: GameMeshInstances.
             V3 Ue(Vector3 v) => pl.ToUe([v.X, v.Y, v.Z]);
             double meshPenLimit = (probe?.MaxPen ?? 0) + cfg.Num("objects", "road_overlap_tolerance_m") * 100, overhang = cfg.Num("objects", "overhang_height_m") * 100;
 
-            int found = 0, owned = 0, parsed = 0, instances = 0, treeOk = 0, irOk = 0, mirrored = 0, outside = 0, roadOver = 0, cullOk = 0, culled = 0;   // fork extension: cullOk, culled
+            int found = 0, owned = 0, parsed = 0, instances = 0, treeOk = 0, irOk = 0, mirrored = 0, outside = 0, roadOver = 0, cullOk = 0, culled = 0, onSurface = 0, branches = 0;   // fork extension: cullOk, culled, onSurface, branches
+            var treeClasses = cfg.Arr("objects", "tree_shape_classes").Cast<string>().ToHashSet();
             var cullWant = CoverCull(cfg);   // fork extension: GameMeshInstances.Cull.cs
             var parkPad = ServiceParkObjects.FromJson(report?["service_park_pad"]);   // fork extension: ServiceParkObjects.cs
             double worstIr = 0, worstVert = 0, worstRoad = 0;
@@ -685,7 +687,11 @@ internal sealed partial class GameMeshInstances   // partial: GameMeshInstances.
                         w3[i] = Apply(m, p.X * 100, p.Z * 100, p.Y * 100);
                         worstVert = Math.Max(worstVert, (copied - w3[i]).Length);
                     }
-                    if (probe is not null && !OnRoad.Template(templates[tname]))   // fork extension: on_road (OnRoad.cs)
+                    var pm = place * mi;   // fork extension: on_surface (OnSurface.cs), on_road (OnRoad.cs)
+                    bool lies = OnSurface.Template(templates[tname])
+                        && OnSurface.Low(d.Pos.Max(p => p.Y) - d.Pos.Min(p => p.Y), new Vector3(pm.M21, pm.M22, pm.M23));
+                    if (lies) onSurface++;
+                    if (probe is not null && !lies && !OnRoad.Template(templates[tname]))
                     {
                         var lo = w3.Aggregate(Min); var hi = w3.Aggregate(Max);
                         var bc = (lo + hi) * 0.5;
@@ -693,6 +699,7 @@ internal sealed partial class GameMeshInstances   // partial: GameMeshInstances.
                         double depth = 0;
                         for (int t = 0; t + 2 < d.Idx.Length; t += 3)
                             depth = Math.Max(depth, probe.TriangleDepth(w3[d.Idx[t]], w3[d.Idx[t + 1]], w3[d.Idx[t + 2]], 50, probe.HMin, overhang));
+                        if (depth > meshPenLimit + 0.5 && VisualObjects.TreeTemplate(templates[tname], treeClasses)) { branches++; continue; }   // fork extension
                         worstRoad = Math.Max(worstRoad, depth);
                         if (depth > meshPenLimit + 0.5) roadOver++;
                     }
@@ -710,7 +717,7 @@ internal sealed partial class GameMeshInstances   // partial: GameMeshInstances.
             C(outside == 0, $"game meshes by reference: {outside} instance origins outside the physics bounds");
             if (probe is not null)
                 C(roadOver == 0, $"game meshes by reference: LOD0 placed by the read-back matrices reaches at most {worstRoad / 100:0.00} m into the road corridor " +
-                                 $"(car height {probe.HMin / 100:0.#} m .. {overhang / 100:0.#} m, limit {meshPenLimit / 100:0.00} m): {roadOver} over");
+                                 $"(car height {probe.HMin / 100:0.#} m .. {overhang / 100:0.#} m, limit {meshPenLimit / 100:0.00} m): {roadOver} over" + (onSurface > 0 ? $"; {onSurface} more lie on it (on_surface)" : "") + (branches > 0 ? $"; {branches} trees with branches over it" : ""));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

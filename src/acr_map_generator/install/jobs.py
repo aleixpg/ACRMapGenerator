@@ -359,15 +359,31 @@ def check_job(log: Callable[[str], None]) -> InstallJob:
 
 
 def fix_job(what: str, log: Callable[[str], None]) -> InstallJob:
-    """A missing piece the app can make: "mappings" (acr-mappings dump: starts the game, reads its types, closes it)
-    or "extract" (mods/stage/build.ps1 -ExtractOnly: the host level and texture templates from the game's paks)."""
+    """A missing piece the app can make: "mappings" (acr-mappings dump: starts the game, reads its types, closes it;
+    then validate, which reads the game's own files with them) or "extract" (mods/stage/build.ps1 -ExtractOnly: the
+    host level and texture templates from the game's paks)."""
     game, work, found = _setup()
     if what == "mappings":
         tool = work / "bin" / "bin" / "acr-mappings.exe"
         if needs.game_running():
             raise RuntimeError("Assetto Corsa Rally is running: close it first (reading the mappings starts it)")
-        args = [str(tool), "dump", "--game", str(game), "--cache-dir", str(work / "mappings")]
-        steps = [(None, "mappings", args)]
+        if needs.dotnet_sdk() is None:
+            raise RuntimeError("the .NET SDK 10 was not found: install it first (the mappings are checked with it)")
+        where = ["--game", str(game), "--cache-dir", str(work / "mappings")]
+        additive = work / "bin" / "acr-additive"  # where mods/additive/build.ps1 builds it too
+        project = folders.BUILDER / "tools" / "acr-additive" / "AcrAdditive.csproj"
+        steps = [
+            # first, so that the game is not started for nothing when it does not build
+            (
+                None,
+                "check tool",
+                ["dotnet", "build", str(project), "-c", "Release", "-o", str(additive), "--nologo", "-v", "q"],
+            ),
+            # any game build: the one acr-mappings was verified on is older than the game soon after each update, and
+            # validate tells whether the mappings are good. --force: those that failed it are not taken from the cache.
+            (None, "mappings", [str(tool), "dump", *where, "--allow-build-mismatch", "--force"]),
+            (None, "validate", [str(tool), "validate", *where, "--tool", str(additive / "acr-additive.exe")]),
+        ]
     elif what == "extract":
         steps = [(None, "extract", pwsh("mods/stage/build.ps1", "-ExtractOnly"))]
     else:

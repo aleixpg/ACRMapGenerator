@@ -18,6 +18,16 @@ def _one(pattern: str, text: str) -> re.Match:
     return found[0]
 
 
+def test_the_oodle_library_expected_is_the_one_of_the_cue4parse_used():
+    """OodleFile's SHA-256 is of the library that one CUE4Parse version downloads: with another version, take the new
+    file's hash too (OodleFile.Sha256 and CueVersion)."""
+    tools = BUILDER / "tools"
+    cue = _one(r'CueVersion = "([^"]+)"', (tools / "acr-ref" / "OodleFile.cs").read_text(encoding="utf-8")).group(1)
+    for project in (tools / "acr-ref" / "AcrRef.csproj", tools / "acr-additive" / "AcrAdditive.csproj"):
+        used = _one(r'Include="CUE4Parse" Version="([^"]+)"', project.read_text(encoding="utf-8")).group(1)
+        assert used == cue, project.name
+
+
 def test_the_host_fit_is_the_builders_safe_region_less_its_slack():
     """HOST_FIT (fit_host sections) is Hafren South's safe XZ region less the minimum slack on each side, as the
     builder places a route (StageBuild.SafeMin/Max, slack < 30 m refused)."""

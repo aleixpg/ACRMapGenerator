@@ -6,6 +6,7 @@
 const inst = {
   states: null, // install_states(): requirements, stages, job
   job: null, // install_status() while a job runs
+  labels: [], // the stages that job puts in or takes out
   timer: null,
 };
 
@@ -298,12 +299,13 @@ function rowActions(o, s) {
   if (s.state === "no_ir") return [el("span", { className: "muted small", textContent: t("install.row.buildFirst") })];
   const out = [];
   if (s.state === "none" || s.state === "outdated") {
+    const word = s.state === "outdated" ? "update" : "install";
     const b = el("button", {
       className: "primary",
-      textContent: t(s.state === "outdated" ? "install.row.update" : "install.row.install"),
+      textContent: t(`install.row.${word}`),
       title: t("install.row.install.title", { stage: shown(o) }),
     });
-    b.dataset.act = "install";
+    Object.assign(b.dataset, { act: "install", word });
     b.onclick = (e) => {
       e.stopPropagation();
       if (startsOk([o])) startInstallJob("install", [o.label]);
@@ -312,7 +314,7 @@ function rowActions(o, s) {
   }
   if (s.state === "installed" || s.state === "outdated") {
     const b = el("button", { textContent: t("install.row.remove"), title: t("install.row.remove.title", { stage: shown(o) }) });
-    b.dataset.act = "remove";
+    Object.assign(b.dataset, { act: "remove", word: "remove" });
     b.onclick = (e) => {
       e.stopPropagation();
       if (confirm(t("install.row.remove.confirm", { stage: shown(o) }))) startInstallJob("uninstall", [o.label]);
@@ -368,7 +370,14 @@ function updateInstallButtons() {
   const ready = installReady();
   const rows = state.file && inst.states && inst.states.stages ? state.outlines.map(installRow).filter(Boolean) : [];
   const isIn = (s) => s && (s.state === "installed" || s.state === "outdated");
-  for (const b of $("inst-stages").querySelectorAll("button[data-act]")) b.disabled = busy || (b.dataset.act === "install" && !ready);
+  // the button of the stage a job is at says so; in the steps for them all (into the game, out of it) each one's
+  const at = busy && state.outlines.find((x) => x.stage_id === inst.job.stage);
+  const now = !busy ? [] : at ? [at.label] : inst.labels || [];
+  for (const b of $("inst-stages").querySelectorAll("button[data-act]")) {
+    b.disabled = busy || (b.dataset.act === "install" && !ready);
+    const mine = now.includes(b.closest("tr").dataset.label) && inst.job.kind === (b.dataset.act === "install" ? "install" : "uninstall");
+    b.textContent = t(`install.row.${b.dataset.word}${mine ? ".running" : ""}`);
+  }
   $("install-all").disabled = busy || !ready || !rows.some((s) => s.state === "none" || s.state === "outdated");
   $("uninstall-all").disabled = busy || !rows.some(isIn);
   $("install-check").disabled = busy || !inst.states || !inst.states.requirements.find((q) => q.key === "game").ok;
@@ -379,6 +388,7 @@ function updateInstallButtons() {
 async function startInstallJob(call, ...args) {
   try {
     inst.job = await api(call, ...args);
+    inst.labels = ["install", "uninstall"].includes(call) ? args[0] : []; // the stages it is for
   } catch (e) {
     $("inst-error").textContent = e.message;
     $("inst-error").hidden = false;

@@ -29,9 +29,9 @@ internal static class RoadUvStretch
                 road.Idx[t + j] = (uint)road.Pos.Count;
                 road.Pos.Add(q); road.Nrm.Add(road.Nrm[v]); if (tan) road.Tan.Add(road.Tan[v]);
                 road.Uv.Add(new Vector2((float)(q.X / a0), (float)(q.Y / l0)));
-                road.Uv1.Add(new Vector2(0.5f, (float)(q.Y / l1)));
+                road.Uv1.Add(new Vector2(road.Uv3IsDistance ? road.Uv1[v].X : 0.5f, (float)(q.Y / l1)));
                 road.Uv2.Add(new Vector2(0.5f, (float)(q.Y / tl)));
-                road.Uv3.Add(new Vector2(0.5f, (float)(q.Y / tl)));
+                road.Uv3.Add(road.Uv3IsDistance ? road.Uv3[v] : new Vector2(0.5f, (float)(q.Y / tl)));
             }
         }
         Console.WriteLine($"visuals: road UVs: {n} triangles stretched past {k}x along the centreline (junction mouths, tight bends) world-planar");

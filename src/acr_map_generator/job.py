@@ -1,16 +1,29 @@
 """A job the app runs in a background thread (a build, an install): its state, the stage and step it is on, how long it
-took, and a cancel its work checks between steps. BuildJob (builds/build_job.py) and InstallJob (install/jobs.py) are ones."""
+took, and a cancel its work checks between steps, and in a long
+download (check_cancelled). BuildJob (builds/build_job.py) and InstallJob (install/jobs.py) are ones."""
 
 from __future__ import annotations
 
 import threading
 import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from typing import Self
 
 
 class Cancelled(Exception):
     """Raised by a job's work when it sees the job cancelled."""
+
+
+_cancel_of: ContextVar[threading.Event | None] = ContextVar("acrmg_cancel", default=None)  # of this thread's job
+
+
+def check_cancelled() -> None:
+    """Raise Cancelled when the job this thread works for is cancelled; nothing outside a job (the command line).
+    For a step's downloads, before it writes its results."""
+    cancel = _cancel_of.get()
+    if cancel is not None and cancel.is_set():
+        raise Cancelled()
 
 
 class Job:
@@ -32,7 +45,7 @@ class Job:
 
     def start(self) -> Self:
         self.state = "running"
-        self._thread = threading.Thread(target=self._run, name=self.thread_name, daemon=True)
+        self._thread = threading.Thread(target=self._work, name=self.thread_name, daemon=True)
         self._thread.start()
         return self
 
@@ -62,6 +75,10 @@ class Job:
     def _more(self) -> dict:
         """What else the snapshot holds (called with the lock held)."""
         return {}
+
+    def _work(self) -> None:
+        _cancel_of.set(self._cancel)  # a new thread has a context of its own
+        self._run()
 
     def _run(self) -> None:
         raise NotImplementedError

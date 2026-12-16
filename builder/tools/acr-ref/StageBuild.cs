@@ -202,6 +202,9 @@ internal static class StageBuild
             report["options"]!["sky_section"] = skySection;
             report["sky"] = Sky.Build(legacy, outRoot, Toml.Load(skyCfg), o, skySection);
         }
+        // fork extension: the dust and the tyre marks of the region the road's gravel is from (WheelEffects.cs)
+        if (o.Named.GetValueOrDefault("visuals") is { } wheelCfg && WheelEffects.Build(legacy, outRoot, ir, Visuals.Options.From(o.Named), wheelCfg, o.Usmap) is { } wheels)
+            report["wheel_effects"] = wheels;
         if (bounds)
             report["bounds"] = Bounds.Build(legacy, outRoot, pl.World!, o);
         if (park is not null)
@@ -983,6 +986,7 @@ internal static class StageBuild
             failures += TrackNames.Check(root, Toml.Load(namesCfg), w);
         if (report["bounds"] is { } boundsReport && pl.World is not null)
             failures += Bounds.Check(root, pl.World, boundsReport, w);
+        if (report["wheel_effects"] is { } wheels) failures += WheelEffects.Check(root, wheels, new Options().Usmap, w);   // fork extension
         if (report["marshals"] is { } marshals) failures += Marshals.Check(root, marshals, new Options().Usmap, w);   // fork extension
         if (report["options"]?["sky"]?.GetValue<string>() is { } skyCheckCfg)
             failures += Sky.Check(root, Toml.Load(skyCheckCfg), new Options(), w,

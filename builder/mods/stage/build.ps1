@@ -101,13 +101,14 @@ $work = Join-Path $workRoot 'acr'
 if (-not $Retoc) { $Retoc = Join-Path $workRoot 'bin\bin\retoc.exe' }
 if (-not (Test-Path $Retoc)) { throw "retoc not found at $Retoc" }
 . (Join-Path $root 'mods\common\vanilla.ps1')
+. (Join-Path $root 'mods\common\exit-hint.ps1')   # fork extension
 # every game input (extraction, surface registry, verification) comes from this view: vanilla containers only, no ~mods
 $vanilla = New-VanillaView $Game (Join-Path $work 'vanilla')
 $paks = Join-Path $vanilla 'acr\Content\Paks'
 
 function Run([string]$exe) {
     & $exe @args
-    if ($LASTEXITCODE -ne 0) { throw "$exe $args failed ($LASTEXITCODE)" }
+    if ($LASTEXITCODE -ne 0) { throw "$exe $args failed ($LASTEXITCODE)$(Get-ExitHint $exe $LASTEXITCODE)" }
 }
 
 $host_ = @{

@@ -30,12 +30,25 @@ function onLanguage(fn) {
   languageHooks.push(fn);
 }
 
+// a file of the app, asked for again when the connection fails: an app just closed can still hold the port as it goes
+// (gui/app.py wait_for_port), and without its text the page would show the keys
+async function fetchText(url) {
+  for (let left = 5; ; left--) {
+    try {
+      return await fetch(url);
+    } catch (e) {
+      if (!left) throw e;
+      await new Promise((done) => setTimeout(done, 300));
+    }
+  }
+}
+
 // a language's keys: its parts' files read into one; a part not there yet (a language translated in part) is left out,
 // its keys then read in English. English must have them all.
 async function loadLanguage(code) {
   const parts = await Promise.all(
     LOCALE_PARTS.map(async (part) => {
-      const r = await fetch(`locales/${code}/${part}.json`);
+      const r = await fetchText(`locales/${code}/${part}.json`);
       if (r.ok) return r.json();
       if (code === "en") throw new Error(`locales/en/${part}.json: ${r.status}`);
       return {};

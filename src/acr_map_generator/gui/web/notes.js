@@ -10,7 +10,7 @@ const notes = {
   layer: L.layerGroup(),
   view: null, // pacenote_view() of the selected stage
   saved: [], // the Route step's overlays, hidden while this step shows
-  undo: [], // edit lists before each change (Ctrl+Z)
+  undo: [], // {edits, versions, crests} before each change (Ctrl+Z)
 };
 
 const SEV_COLORS = {
@@ -49,8 +49,10 @@ const cutLabel = (c) => {
 // all the words of a corner, as chosen: the edit's own list, else the call's (said before it, and after it)
 const wordsOf = (c, mine) => [...preOf(c, mine), ...postOf(c, mine)];
 // a corner's words on each side: before it (caution, brake) and after it, as the edit has them, else as the call says
-const preOf = (c, mine) => [...((mine ? mine.pre : c.pre) || [])];
-const postOf = (c, mine) => [...((mine ? mine.extras : c.extras) || [])];
+// (an edit that says nothing about the words leaves the automatic ones, a crest found there)
+const saysWords = (e) => !!e && !!(e.no_words || (e.pre || []).length || (e.extras || []).length);
+const preOf = (c, mine) => [...((saysWords(mine) ? mine.pre : c.pre) || [])];
+const postOf = (c, mine) => [...((saysWords(mine) ? mine.extras : c.extras) || [])];
 // the side a word goes to when clicked: the warnings before the corner, as the game says them mostly
 const isPreWord = (w) => ((notes.view && notes.view.pre_words) || []).includes(w);
 // a place on the road with a call: a corner, or words alone with no corner (kind "note": "caution, jump")
@@ -212,6 +214,7 @@ notes.none = function (keepView = true) {
   notes.timelineMark(null);
   notes.layer.clearLayers();
   $("notes-timeline").hidden = true;
+  notes.showVersions();
   $("notes-title").textContent = "Pacenotes";
   $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: t("pacenotes.pickStage") }));
   $("notes-list").replaceChildren();
@@ -247,6 +250,7 @@ notes.select = async function (o, keepView = false) {
     $("notes-meta").replaceChildren(el("div", { className: "warning small", textContent: t("pacenotes.noCalls", { error: e.message }) }));
     // the stage shown before must not stay as if it were this one's: its calls, their line, the timeline
     notes.view = null;
+    notes.showVersions();
     notes.layer.clearLayers();
     $("notes-list").replaceChildren();
     $("notes-timeline").hidden = true;
@@ -274,6 +278,7 @@ notes.showSaved = function () {
   const v = notes.view || {};
   $("notes-based").textContent = t(v.unsaved ? "pacenotes.unsaved" : "pacenotes.saved");
   $("notes-based").classList.toggle("warn", !!v.unsaved);
+  notes.showVersions();
   const o = state.stage; // the one Save (Ctrl+S) saves them: it knows which stages have changes
   if (o && state.file) {
     const ids = new Set(state.file.pacenotes_unsaved || []);
@@ -282,6 +287,93 @@ notes.showSaved = function () {
     updateSave();
   }
 };
+
+// the stage's versions of its calls, listed: one is in use (shown, driven and, once saved, built), a click on another
+// changes to it. New ones: every call found again (automatic), or a copy of the one in use. Each step is a change like
+// any other (Ctrl+Z, and kept by Save)
+notes.version = () => {
+  const v = notes.view;
+  const { name, at, others } = v.versions;
+  const mine = { name: name || t("pacenotes.versions.first"), edits: notes.plain(v.edits), crests: v.crests };
+  return { at, list: [...others.slice(0, at), mine, ...others.slice(at)] };
+};
+// the list as it is to be, the one in use at `at`
+notes.setVersions = (list, at) => {
+  const { name, edits, crests } = list[at];
+  return notes.setEdits(edits, { name, at, others: list.filter((_, i) => i !== at) }, crests);
+};
+notes.freeName = (base, list) => {
+  const has = (n) => list.some((x) => x.name === n);
+  let n = 2;
+  if (!has(base)) return base;
+  while (has(`${base} ${n}`)) n++;
+  return `${base} ${n}`;
+};
+notes.addVersion = async function (automatic) {
+  const o = state.stage;
+  if (!o || !notes.view) return;
+  const { at, list } = notes.version();
+  const made = automatic ? { name: notes.freeName(t("pacenotes.versions.auto"), list), edits: [], crests: true } : { ...list[at], name: notes.freeName(list[at].name, list) };
+  await notes.setVersions([...list, made], list.length);
+  if (state.stage === o && notes.view.versions.name === made.name) setStatus(t("pacenotes.versions.made", { stage: shown(o), name: made.name }));
+};
+notes.useVersion = async function (i) {
+  const o = state.stage;
+  const { at, list } = notes.version();
+  if (i === at) return;
+  await notes.setVersions(list, i);
+  if (state.stage === o && notes.view.versions.at === i) setStatus(t("pacenotes.versions.used", { stage: shown(o), name: list[i].name }));
+};
+notes.removeVersion = function (i) {
+  const { at, list } = notes.version();
+  if (list.length < 2 || !confirm(t("pacenotes.versions.remove.confirm", { name: list[i].name, count: list[i].edits.length }))) return;
+  const rest = list.filter((_, k) => k !== i);
+  return notes.setVersions(rest, i === at ? Math.min(at, rest.length - 1) : at - (i < at ? 1 : 0));
+};
+// the name in a field, in its row: Enter or a click elsewhere keeps it, Esc leaves it as it was
+notes.renameVersion = function (i, row) {
+  const { at, list } = notes.version();
+  const field = el("input", { type: "text", value: list[i].name, maxLength: 40 });
+  let done = false;
+  const end = (keep) => {
+    if (done) return;
+    done = true;
+    const name = field.value.trim();
+    if (!keep || !name || name === list[i].name || list.some((x) => x.name === name)) return notes.showVersions();
+    notes.setVersions(list.map((x, k) => (k === i ? { ...x, name } : x)), at);
+  };
+  field.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") end(true);
+    if (e.key === "Escape") end(false);
+  };
+  field.onblur = () => end(true);
+  row.replaceChildren(field);
+  field.focus();
+  field.select();
+};
+notes.showVersions = function () {
+  const v = notes.view && notes.view.built && !notes.view.error ? notes.view : null;
+  $("notes-versions").hidden = !v;
+  if (!v) return $("notes-versions-list").replaceChildren();
+  const { at, list } = notes.version();
+  $("notes-versions-list").replaceChildren(
+    ...list.map((x, i) => {
+      const row = el("li", { className: i === at ? "on" : "" });
+      const use = el("button", { type: "button", className: "use", title: t(i === at ? "pacenotes.versions.inUse" : "pacenotes.versions.use") }, el("b", { textContent: x.name }), el("span", { textContent: t("pacenotes.versions.count", { count: x.edits.length }) }));
+      use.setAttribute("aria-pressed", i === at);
+      use.onclick = () => notes.useVersion(i);
+      const name = el("button", { type: "button", className: "icon", textContent: "✎", title: t("pacenotes.versions.rename") });
+      name.onclick = () => notes.renameVersion(i, row);
+      const del = el("button", { type: "button", className: "icon", textContent: "×", title: t("pacenotes.versions.remove"), disabled: list.length < 2 });
+      del.onclick = () => notes.removeVersion(i);
+      row.append(use, name, del);
+      return row;
+    })
+  );
+};
+$("notes-version-auto").onclick = () => notes.addVersion(true);
+$("notes-version-copy").onclick = () => notes.addVersion(false);
 // the map's legend: the corners' colours, then the map's boxes (boxes.js)
 notes.legend = function () {
   const v = notes.view;
@@ -433,12 +525,13 @@ notes.snap = function (latlng) {
 // the stage file's edits as the stage file takes them (no index)
 notes.plain = (eds) => eds.map(({ index, ...e }) => e);
 
-notes.setEdits = async function (edits) {
+// versions: the list of them (showVersions), crests: crests among the automatic ones; as they are when not given
+notes.setEdits = async function (edits, versions = notes.view && notes.view.versions, crests = notes.view && notes.view.crests) {
   const o = state.stage;
   if (!o || !notes.view) return;
-  notes.undo.push(notes.plain(notes.view.edits));
+  notes.undo.push({ edits: notes.plain(notes.view.edits), versions: notes.view.versions, crests: notes.view.crests });
   try {
-    const v = await api("set_pacenote_edits", o.label, notes.plain(edits));
+    const v = await api("set_pacenote_edits", o.label, notes.plain(edits), versions || null, !!crests);
     if (state.stage !== o) return;
     notes.view = v;
     notes.draw();
@@ -455,7 +548,7 @@ notes.undoLast = async function () {
   const prev = notes.undo.pop();
   if (!prev || !state.stage) return;
   try {
-    notes.view = await api("set_pacenote_edits", state.stage.label, prev);
+    notes.view = await api("set_pacenote_edits", state.stage.label, prev.edits, prev.versions || null, prev.crests);
     notes.draw();
     notes.showSaved();
     setStatus(t("pacenotes.status.undone", { stage: shown(state.stage) }));
@@ -557,7 +650,7 @@ notes.editBox = function (c, close, reopen) {
   for (const [val, text] of nextChoices()) next.append(el("option", { value: val, textContent: text, selected: val === ((mine && mine.link_next) || "") }));
   next.onchange = () => change({ link_next: next.value || null });
   cut.onchange = () => change({ cut: cut.value || null });
-  const sides = wordSides(preOf(c, mine), postOf(c, mine), (pre, extras) => change({ pre, extras }, true));
+  const sides = wordSides(preOf(c, mine), postOf(c, mine), (pre, extras) => change({ pre, extras, no_words: !pre.length && !extras.length }, true));
   // the road's radius says this hairpin may be an open (or acute) one: one click makes it so
   let suggest = "";
   if (c.suggest) {
@@ -593,34 +686,39 @@ notes.editBox = function (c, close, reopen) {
   );
 };
 
-// the box of a call of words alone (no corner): its words, made a corner instead, how the next follows, remove
+// the box of a call of words alone (no corner; added by hand, or a crest the app found): its words, made a corner
+// instead, how the next follows, remove
 notes.wordsBox = function (c, mine, close, reopen) {
   const v = notes.view;
   const change = async (patch, keep = false) => {
     close();
-    await notes.setEdits([...v.edits.filter((e) => e.index !== mine.index), { ...mine, ...patch }]);
+    await notes.setEdits([...v.edits.filter((e) => !mine || e.index !== mine.index), mine ? { ...mine, ...patch } : { at: c.mid, ...patch }]);
     if (keep && reopen) reopen();
   };
   const sev = sevSelect("", true);
   sev.onchange = () => sev.value && change({ severity: sev.value, ...(hasSide(sev.value) ? { direction: "left" } : {}) });
   const next = el("select", { title: t("pacenotes.next.wordsTitle") });
-  for (const [val, text] of nextChoices()) next.append(el("option", { value: val, textContent: text, selected: val === (mine.link_next || "") }));
+  for (const [val, text] of nextChoices()) next.append(el("option", { value: val, textContent: text, selected: val === ((mine && mine.link_next) || "") }));
   next.onchange = () => change({ link_next: next.value || null });
   // the last word cannot go (a call of words alone needs one): Remove takes the call away
   // no corner to be before or after: the words in one row, said in that order
   const words = wordsPicker(wordsOf(c, mine), (extras) => (extras.length ? change({ pre: [], extras }, true) : null), t("pacenotes.word.noWords"));
-  const remove = el("button", { className: "danger", textContent: t("pacenotes.remove.this") });
-  remove.onclick = () => {
+  const without = () => {
     close();
     notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
   };
+  const remove = el("button", { className: "danger", textContent: t(c.added ? "pacenotes.remove.this" : "pacenotes.remove.the") });
+  remove.onclick = () => (c.added ? without() : change({ delete: true }));
+  const back = el("button", { textContent: t("pacenotes.backAuto"), title: t("pacenotes.backAuto.title") });
+  back.onclick = without;
+  const by = c.added ? "pacenotes.call.addedByHand" : mine ? "pacenotes.call.changedByHand" : "pacenotes.call.found";
   return el(
     "div",
     { className: "note-popup" },
-    el("div", { className: "muted", textContent: `${t("pacenotes.call.n", { n: callNo(c) })} · ${t("pacenotes.call.wordsAlone")} · ${t("pacenotes.call.addedByHand")}` }),
+    el("div", { className: "muted", textContent: `${t("pacenotes.call.n", { n: callNo(c) })} · ${t("pacenotes.call.wordsAlone")} · ${t(by)}` }),
     el("div", { className: "row" }, sev, next),
     words,
-    el("div", { className: "row" }, remove)
+    el("div", { className: "row" }, remove, mine && !c.added ? back : "")
   );
 };
 
@@ -665,7 +763,7 @@ notes.move = function (c, latlng) {
   const at = [latlng.lng, latlng.lat];
   if (c.added && mine) return notes.setEdits(v.edits.map((e) => (e.index === mine.index ? { ...e, at } : e)));
   const rest = v.edits.filter((e) => !mine || e.index !== mine.index);
-  const moved = { at, add: true, severity: c.severity, direction: c.direction };
+  const moved = { at, add: true, severity: c.severity || null, direction: c.direction || null }; // a crest alone: words only
   if (cutOf(c)) moved.cut = cutOf(c);
   if (lengthOf(c)) moved.length = lengthOf(c);
   if (changeOf(c)) moved.change = changeOf(c);
@@ -1258,10 +1356,10 @@ notes.listAt = function (m) {
   if (r.top < b.top || r.bottom > b.bottom) li.scrollIntoView({ block: "center", behavior: "smooth" });
 };
 notes.playStop = function () {
+  if (notes.play.on) notes.playToggle(false); // draws the cards once more: hidden after it
   $("np-cards").hidden = true;
   notes.play.cardKey = null;
   notes.play.cardShown = null;
-  if (notes.play.on) notes.playToggle(false);
   if (notes.play.marker) notes.layer.removeLayer(notes.play.marker);
   notes.play.marker = null;
 };
@@ -1377,7 +1475,7 @@ notes.show3d = async function () {
   if (c) window.viewer3d.goToM(c.m);
   else if (from) window.viewer3d.goTo(from);
   if (notes.mode !== "map") window.viewer3d.drive(want === "drive");
-  if (c && c.playing && want === "drive") window.viewer3d.play(true);
+  if (c && c.playing && notes.mode !== "map") window.viewer3d.play(true);
 };
 // the point of the line (Stage IR x, z) nearest the map's centre, when the map is zoomed in (15+) on the road
 // (within 300 m of it); else null

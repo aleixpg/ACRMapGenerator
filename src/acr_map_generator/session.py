@@ -1209,10 +1209,10 @@ class Session:
 
     def set_roadside_runs(self, key: str, runs: list[dict] | None) -> dict:
         """The stage's placed runs as edited on the map ({kind, side, start: [lon, lat], end: [lon, lat]}, a ditch's
-        depth_m and finish when set; None: back to the rules at build), into the stage's Terrain draft (the stage file on
+        depth_m and finish, a fence's or barrier's offset_m, a tape's color when set; None: back to the rules at build), into the stage's Terrain draft (the stage file on
         Save); the view after."""
         st = self._roadside_stage(key)
-        keys = ("kind", "side", "start", "end", "depth_m", "finish")
+        keys = ("kind", "side", "start", "end", "depth_m", "finish", "offset_m", "color")
         clean = None if runs is None else [{k: r[k] for k in keys if r.get(k) is not None} for r in runs]
         self._edit_stage_file(st.name, lambda text: stage_mod.set_roadside_runs(text, clean))
         return self.roadside_view(key)
@@ -1226,7 +1226,7 @@ class Session:
 
     def set_rally(self, key: str, change: dict) -> dict:
         """Set some of the stage's [rally] keys (core.rally.SETTINGS, and objects: the whole list as edited on the map,
-        None: back to the rules) into its Terrain draft; the view after."""
+        None: nothing placed) into its Terrain draft; the view after."""
         from .core.rally import set_text
         from .export.rally_view import clean
 
@@ -1238,7 +1238,7 @@ class Session:
 
     def place_rally(self, key: str, kinds: list[str], change: dict | None = None) -> dict:
         """Place these kinds by the rules now (after setting some keys: the spectators' number, the seed), the others
-        as they are on the map; into the Terrain draft. The view after."""
+        as they are on the map; into the Terrain draft. The view after, with the rules' notes."""
         from .core.rally import set_text
         from .export.rally_view import replaced
 
@@ -1246,9 +1246,25 @@ class Session:
         if change:
             self._edit_stage_file(st.name, lambda text: set_text(text, change))
             st = self._roadside_stage(key)
-        objects = replaced(st, kinds)
+        objects, notes = replaced(st, kinds)
         self._edit_stage_file(st.name, lambda text: set_text(text, {"objects": objects}))
-        return self.rally_view(key)
+        return self.rally_view(key) | {"notes": notes}
+
+    # --- trees planted by hand (GUI Props step): [planting] ---
+    def planting(self, key: str) -> dict:
+        """The stage's trees planted by hand: {"trees": [{at, kind, height}], "most": how many it may have}."""
+        from .core.planting import MAX_TREES
+
+        st = self._roadside_stage(key)
+        return {"trees": [t.model_dump() for t in st.config.planting.trees], "most": MAX_TREES}
+
+    def set_planting(self, key: str, trees: list[dict]) -> dict:
+        """The trees planted by hand, the whole list as on the map, into the stage's Terrain draft; as planting()."""
+        from .core.planting import clean, set_text
+
+        st = self._roadside_stage(key)
+        self._edit_stage_file(st.name, lambda text: set_text(text, clean(trees)))
+        return self.planting(key)
 
     # --- trees and buildings from the LiDAR (GUI Terrain step): [scenery], kept like the roadside choices ---
     def scenery(self, key: str) -> dict:

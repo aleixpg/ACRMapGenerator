@@ -16,7 +16,11 @@ namespace AcrRef;
 ///   streamed in always loaded, as the service park is (ServicePark.AddStreamingLevel).
 /// - In the copy each marshal keeps its distance along the road to the marker it belongs to (car start, start line or
 ///   stop trigger), its side and its distance to the road's edge (to the centre line for those standing on the road),
-///   with its feet on this stage's collision. At the stop the group stands on the road (#233): the one who stops the
+///   with its feet on this stage's collision, beside the road at most BesideM from its edge: the ground is level that far
+///   at the start (ACRMapGenerator digs no ditch there when it makes the roadside); where it is not, within LevelM of
+///   the road, the marshal stands nearer, on the road's rim at last. The one who starts the car walks WalkM into the road in front of
+///   it and back, by his animation, at the height he is placed at: he always stands WalkM from the centre line, so that he stops
+///   in the middle of the road, at the road's height and not that of lower ground beside it (he sank in to his ankles). At the stop the group stands on the road (#233): the one who stops the
 ///   car at the middle of it, as the start's stands at its line, and the rest spread across the road, their place on
 ///   each side in Hafren compressed into it (Hafren's stop is an open place 30 to 45 m wide); one that would stand
 ///   within GapM of another stands further along the road instead. The marshal's animation
@@ -38,11 +42,15 @@ internal static class Marshals
     ];
 
     const double CarM = 1.9;          // nearest a marshal stands to the centre line
-    const double EdgeM = 0.3;         // a marshal beside the road: this far from its edge
+    const double BesideM = 0.9;       // a marshal beside the road: at most this far from its edge
+    const double OnEdgeM = 0.3;       // a marshal of the start with no level ground beside the road: this far inside its edge
+    const double WalkM = 3;           // how far he walks into the road (DA_StopMarshal_StSq_3mt_Left_Config, his class's own)
+    const double SinkM = 0.03;        // his feet at most this far below or above the road where he stops
     const double InsideM = 0.5;       // a marshal on the road: this far inside its edge at most
     const double GapM = 0.8;          // nearest two marshals of the stop stand to each other
     const double StepM = 1.2;         // ground further than this above or below the road: the marshal stands nearer to the road
-    const double MaxTiltDeg = 6;       // as Hafren's (up to 5.7), also on a steeper verge
+    const double LevelM = 0.15;       // ... at the start, where they stand beside the road
+    const double MaxTiltDeg = 2;       // people stand upright, whatever the ground's slope (Hafren's lean up to 5.7)
     const double EndMarginM = 3;      // no actor or trigger nearer than this to the ends of the road's line
 
     static string LevelFile(string name) => $@"acr\Content\Levels\{World}\{name}";
@@ -163,12 +171,13 @@ internal static class Marshals
 
         // sideways: on the road as far from its centre, beside it as far from its edge, on ground a person can stand on
         double hostHalf = host.HalfWidth(hs, hLat), half = road.HalfWidth(s, hLat), side = hLat < 0 ? -1 : 1, off = Math.Abs(hLat);
-        double edge = half + EdgeM * 100;
-        double want, nearest;
+        double want, nearest, step = StepM * 100;
         if (sides is null)   // the start's: as Hafren had it, on the road or beside it
         {
-            want = Math.Max(CarM * 100, off <= hostHalf ? off : half + off - hostHalf);
-            nearest = Math.Min(want, Math.Max(edge, CarM * 100));
+            want = Math.Max(CarM * 100, off <= hostHalf ? Math.Min(off, half + BesideM * 100) : half + Math.Min(off - hostHalf, BesideM * 100));
+            nearest = Math.Min(want, Math.Max(half - OnEdgeM * 100, CarM * 100));
+            if (IsStopper(pkg.ExportClass(actor))) want = nearest = WalkM * 100;   // always: his walk ends in the middle of the road
+            step = LevelM * 100;
         }
         else if (IsStopper(pkg.ExportClass(actor)))
         {
@@ -188,7 +197,7 @@ internal static class Marshals
             lat = want;
             roadZ = road.Line.At(s, 0, 0, out head).Z;
             double? Step(double l) => road.Ground(road.Line.At(s, side * l, 0, out _)) - roadZ;
-            while (lat > nearest && !(Math.Abs(Step(lat) ?? double.MaxValue) <= StepM * 100)) lat = Math.Max(nearest, lat - 25);
+            while (lat > nearest && !(Math.Abs(Step(lat) ?? double.MaxValue) <= step)) lat = Math.Max(nearest, lat - 25);
             // the stop's sides, compressed into the road, can bring two together: the later one stands further along it
             if (taken is null || s + 25 > hi || !taken.Any(t => double.Hypot(s - t.s, side * lat - t.lat) < GapM * 100)) break;
             s += 25;
@@ -198,6 +207,12 @@ internal static class Marshals
         // on the ground, whatever their height over Hafren's: there all stand on it but the one who starts the car, whose
         // place is on top of a START sign 0.7 m high (he floated here)
         double z = road.Ground(at) ?? roadZ;
+        // the one who starts the car keeps this height on his walk into the road: that of the road where he stops
+        if (sides is null && IsStopper(pkg.ExportClass(actor)))
+        {
+            double end = road.Ground(road.Line.At(s, side * (lat - WalkM * 100), 0, out _)) ?? roadZ;
+            z = Math.Clamp(z, end - SinkM * 100, end + SinkM * 100);
+        }
         var newLoc = at with { Z = z };
 
         // facing as it did relative to the road; tilted with the ground as Hafren's are, the sequence marshals upright

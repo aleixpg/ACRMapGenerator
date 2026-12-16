@@ -15,10 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   and which ones (a seed), and the map follows; kept in the stage file's `[rock_slopes]`. Perafort SS8: 4.1 ha of
   steep ground within 60 m of the road, 1.3 ha of it rock.
 - **Smooth the change between textures** (2 · Terrain, Ground look; off by default, and a stage without it is installed
-  as before): near the road, the game's grass, dirt and rock run into each other instead of meeting at a hard, jagged
-  edge. The checkbox says what it costs: FPS, for the triangles and up to about 100 MB of video memory it adds, so
-  leave it off for a long stage. It needs the game's own textures on, and only Install again. Perafort SS4 with rocky
-  slopes: 15 % more triangles.
+  as before): near the road, the game's grass, dirt and rock run into each other instead of one ending where the next
+  begins (along a smooth line: see The road's edge, below). The checkbox says what it costs: FPS, for the triangles and
+  up to about 100 MB of video memory it adds, so leave it off for a long stage. It needs the game's own textures on, and
+  only Install again. Perafort SS4 with rocky slopes: 14 % more triangles in its ground.
 - **Rocky slopes in the game** (2 · Terrain, Rocky slopes, Rocks in the game: the checkbox says what they cost, for long
   stages or more FPS; off by default, and a stage without it is built as before): the slopes the map shows as rock are rock in the stage, by that one answer instead of three
   rules that did not agree (the point cloud's, the rockfaces' and the game ground's). They are drawn with the game's
@@ -31,14 +31,194 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Sisteron stage and 3 to 10 m across, stand out of the slopes and lie under them, sunk into the ground and in the same
   rock. The car hits them and the solid boulders by their very shape, not by a box round them. Perafort SS8: 639 loose
   rocks, 103 of them solid, 108 big ones, 14 % more triangles in its terrain; its Stage IR takes 15 % longer to build.
+- **Crests and jumps in the automatic calls** (4 · Pacenotes): found from the road's heights and the speed a car has
+  there, "right 4, over crest" in a corner and "crest", "jump, maybe" or "jump" on a straight. They can be changed,
+  moved and removed as any call; words chosen by hand stay, and nothing is added near a crest called by hand. Calls
+  changed by hand before this version stay as they were: Generate new makes a version with them.
+- **The gentle bends in the automatic calls** (4 · Pacenotes): 6s, flats and kinks, until now nearly all left out.
+  Checked against the calls of the game's own stages: 90 of 100 of their 6s are found, from 22. Which of them
+  is a 6 and which is flat is the co-driver's taste, in the game too. As with crests, calls changed by hand before stay
+  as they were.
+- **Versions of a stage's pacenotes** (4 · Pacenotes): a list above the calls. Generate new makes one with every call as
+  the app finds it on the road, Copy this one starts from the calls in use; a click changes between them, on the map, in
+  3D and while driving. Each is changed on its own and has its own name; all are saved, and Build uses the one in use.
+- **Pacenotes' 3D view plays the stage** (4 · Pacenotes, 3D): the bar of Drive is there too, a car runs along the road
+  with the calls shown and read, and the view goes along with it, turned and zoomed with the mouse as you like. Going
+  between Map, 3D and Drive, it plays on from where it is. The 3D view of the other steps stays without it.
+
+- **Loose stones on gravel roads and along asphalt**, as many and of the sizes the game's own stages have. On gravel in
+  Greece's two looks (`greece`, `elatia`): patches of small stones, many along the road's sides and few in the middle. Along
+  asphalt in Alsace's two looks (`alsace`, `alsace_dark`): single stones where the asphalt ends, for long stretches on
+  both sides. To drive over, nothing to hit. A stage with such a road gets them at its next Build.
+
+### Changed
+
+- **Ground look: one choice, the regional style** (2 · Terrain, #340): Wales, Alsace, Monte Carlo or Greece sets the grass, banks,
+  steep faces and verge together. Turned on for the first time, a stage starts with the one for its country. The single
+  textures, their size, the slopes, patches and seed are in Advanced settings, now right below it. Stages already set up keep their look.
+- **No ditch at the start**: from where the car starts to just past the start line a roadside (Terrain) leaves the ground beside the road level,
+  so the marshals there no longer lean. A ditch placed there by hand is left out too. Build the stage again. The marshal
+  who starts the car no longer stands in the road to the ankles (Update).
+- **Dust and tyre marks on light gravel** (looks `greece` and `elatia`) are those of the game's Greek stages, not Wales'
+  dark mud (#345). A stage whose gravel is in both a Greek look and Wales' gets those of the longer part. Build the mod
+  again (Update).
+- **Wheel lines in hairpins** run round the bend instead of turning in sharp corners. Build the stage again.
+- **The road's edge** is worn into the ground, as on the game's own stages, instead of a straight line between road, verge
+  and ditch (#273): asphalt ends in loose stones, then the ground beside it; gravel thins out into it. The band of gravel
+  along the verge is no longer drawn beside such an edge. Grass, earth and rock meet along smooth lines too. Build the mod
+  again (Update).
+- **Where asphalt changes to gravel**, the two meet on one ragged line across the road, as on the game's own stages,
+  instead of mixing in round patches over 30 m.
+- **Plants right beside the road**, as on the game's own stages: a dense band of small plants in the first 2.5 m, small
+  at the road and larger further out, half as many or fewer beside gravel. They grow in earth ditches too, which were
+  bare, and every plant stands square to its slope. Grass density thins them as it does the rest. Build the stage again.
+- **Up to 400,000 grass clumps** (was 200,000). A stage with more is thinned evenly, rather than losing all the grass far
+  from the road.
+
+### Fixed
+
+- **Gravel far wider than the road**: where fields are as bright as the road to the LiDAR (all of a stage in Estonia,
+  parts of others on gravel), the ground up to 7 m either side of the road's middle was taken for road, with a jagged edge. There the
+  road now has its measured width. A stage gets it at its next Build.
+- **Orange posts in place of trees** ([#327](https://github.com/icq4ever/ACRMapGenerator/issues/327)): a tree planted by hand
+  close to the road, its branches over it, was drawn as a bare orange post. It is now the tree. Build the mod again
+  (Update).
+- **Call cards left on the screen**: the cards of Pacenotes stayed over the other steps when one was opened while the
+  stage was playing, and over Build's 3D view.
+- **The playback bar in a small window** went past both sides of the 3D view: it now fits.
+- **The map and the elevation profile beside the stage file** (1 · Route): opening it left them drawn at their old width, and
+  closing it could leave their right side empty. They are drawn again at their new width.
+- **Route's lists line up**: the distances and surface tags of Surfaces and Timing have the size of those of Checks, in one
+  column with them, and in Checks the distance stands closer to its marker.
+
+## [0.9.2] - 2026-12-16
+
+### Fixed
+
+- **"Read them" for the game's mappings** (7 · Install, [#341](https://github.com/icq4ever/ACRMapGenerator/issues/341))
+  stopped with "is not the build the signatures were verified on" on the game's current version (0.7, build 26756580),
+  so a first install could not go on. The mappings are now read whatever the game's version, and checked right after
+  by reading the game's own files with them; those that fail the check are not used.
+
+## [0.9.1] - 2026-12-16
+
+### Added
+
+- **Tape along the road** (3 · Props, Side props, Road lines): the rally day's red and white tape on its poles, in two
+  clicks along the road. It runs as far from the road's edge as its card says, 0 to 3 m (1.8 m unless changed), in red and
+  white, all red or all green.
+- **How far from the road, before drawing**: the tape's, fences' and crowd barriers' card opens with the tool, so the
+  first one already stands where you want it. A click on one placed still changes it.
+- **Theme** (Settings): light, dark, or as the system has it, as until now unless you choose. It changes at once.
+- **About links to Ko-fi and GitHub Sponsors**, for those who want to support the tool.
+
+### Changed
+
+- **Settings' header stays while the rest scrolls**, with the language and the theme at its right.
+- **The light colours are calmer**: a blue-grey instead of white and bright blue, and a softer orange on the buttons that
+  wait for work. The dark colours stay; the checkboxes are in the app's blue in both.
+
+### Fixed
+
+- **Calls changed by hand could not be read on a light background** (4 · Pacenotes): the list had them in yellow on
+  white. They are brown there now; on the dark background they stay yellow.
+- **Build and Install on an older CPU** ([#328](https://github.com/icq4ever/ACRMapGenerator/issues/328)): on one without
+  AVX2 and BMI2 (before about 2013, such as a Xeon E5 v2 or a third generation Core i7) they stopped with
+  `0xC000001D`. The Oodle library they used, which unpacks the game's files, does not run there. Another one that does, already
+  on the PC for another tool, is used on these CPUs.
+
+## [0.9.0] - 2026-12-16
+
+### Added
+
+- **Start, finish and stop in Props** (3 · Props): their badges as in Route, held up on a pin over the signs that
+  stand there, its foot on the road's centre line, with a box of their own in the map's legend to hide them.
+- **Spectator groups** (3 · Props, Free props, Spectators): one click puts eight spectators with the tape in front of
+  them, facing the road. A click on the group opens its card: how many people (4 to 30), where they look, one more like
+  it, or Split, after which each person and the tape are on their own. The group is dragged, turned (its handle, Q and
+  E) and removed as one. By rules puts its spectators in such groups too (those placed before are still one by one:
+  press it again). In the stage file: the same `group` number on its `spectator`s and `tape`.
+- **Trees planted by hand** (3 · Props, Free props, Trees): a click plants a broadleaf tree or a conifer, and the button
+  held down and moved plants a row of them; the right button moves the map meanwhile. The tool's card sets how high and how far apart; a tree planted is dragged to
+  move it, a click opens its card (kind, height), right-click removes it. They are built as on the map, also where a
+  country has no open LiDAR to find trees in. In the stage file: `[planting]`.
 - **The app in Korean** (Settings, Language; #234): every step, Settings, About and the dialogs; the language
   changes at once. English stays the default and the reference. The co-driver's calls
   stay in English, as the game's co-driver speaks them, and so does the log, which goes into issues as it is. The text
   is in `gui/web/locales/<lang>/`, a file per part of the app ([i18next](https://www.i18next.com), vendored), so
   other languages can be added, a part at a time ([CONTRIBUTING.md](CONTRIBUTING.md#translating-the-app)).
+- **Course marking** (3 · Props, Course marking): arrows for the junctions (left, right, straight on; orange or yellow),
+  distance boards (50 to 200 m, on a stake in the ground or a rubber foot on a road), jump measures (5 to 60 m) and
+  corner cut poles, the game's own. Course marking's By rules places the arrows and the boards as the game's stages
+  have them, at each junction an orange arrow the way the stage goes and a yellow one 100 m before, and boards 150,
+  100 and 50 m before a sharp bend after a straight; no stage gets them without it. Jump measures and corner cut
+  poles are by hand. Which way and which number are buttons on each one's card, and show on the map. The car knocks
+  them over.
+- **Parked vehicles** (3 · Props, Vehicles): parked cars (hatchback, saloon, estate, MPV, SUV, motorhome), crew vans and a
+  recovery tractor, the game's own, put anywhere by hand. Each gets a model and a colour by chance, both changed on its
+  card. Solid, as in the game's stages. In the stage file: `parked_car`, `crew_van`, `recovery_tractor` with `model`
+  and `color`.
+- **The ambulance's livery** (3 · Props): the stage's country's where the game has it, as until now (France, Monte
+  Carlo, Greece, Spain, Wales, Finland, Sweden, Japan), elsewhere the nearest in looks; its card has the eight to
+  choose another from. In the stage file: `model` on an `ambulance`.
+- **Fences and crowd barriers further from the road** (3 · Props, Side props): clicking one opens a card on the
+  map's right with its distance from the road's edge, 0.5 to 10 m (until now always 1.5 m a crowd barrier, 1.8 m a
+  fence), for it alone or for all of its kind; the next one put on the map has it too. In the stage file: `offset_m` on its run.
+- **The tape's colour** (3 · Props): clicking a tape opens its card, with red and white, red or green, the game's own
+  three; One more draws another of the same colour. In the stage file: `color` on a `tape`.
+- **Crowd barriers drawn anywhere** (3 · Props, Free props, Rally lines): click the line's points, as for the tape,
+  on the road too; drag a point to move it, a faint one to bend the line. The build stands the game's metal barriers
+  end to end along it, solid. In the stage file: `crowd_barrier` with a `line`, in `[rally] objects`. The one that
+  follows the road stays, in Side props.
+- **The route's points can be dragged**: while a stage is drawn, and on one there already with the new P tool in
+  Route. Drag a point and only the stretch between the point before and the one after is made again, along the roads
+  (straight with F); grab the line between two points and drag, and a new point is put in there; right-click takes one
+  out. The rest of the line stays as it was, refined or not, and so does a detour beside the point moved: the line
+  does not take a shorter way that it did not take before, unless the point between is taken out. A stage not drawn since the app started gets a point every
+  500 m. While drawing, Ctrl+Z takes back the last change. L still reshapes the line itself.
 
 ### Changed
 
+- **The legend is in the bottom right corner**, on the map and in the 3D view, away from the tools on the left. While
+  driving in 3D it stays at the left: the minimap has that corner.
+- **The LiDAR point cloud downloads faster in France**: each request waited for the answer to the one before, about
+  5 s each and 15 s or more when IGN's server did not answer at all. Up to 6 now wait for their answers at once; they still
+  start at least 1.1 s apart, as the server allows one a second, and all stop for a while when it says they are too many.
+- **Rally items are placed only when you ask** (3 · Props): a stage got signs, tape and up to 150 spectators at its
+  first build without being asked, as if they came with the trees and buildings. Now nothing is placed until By rules
+  is pressed, for one kind or with the new Place all by rules (in place of Back to the rules), or one is put on the
+  map by hand. A stage whose rally items were changed before keeps them; one that had them from the rules at each
+  build loses them at its next build: press Place all by rules to have them again.
+- **Fetch finds the trees and buildings** where they are ticked in Terrain, so they are on the map before the first
+  build; ticked after a Fetch, the Fetch button turns orange once saved (about a minute more for a 7 km stage, longer
+  where the LiDAR is still to download). By rules waits for them, as it keeps spectators out of woods and buildings; the
+  build warns of spectators that stand in a building all the same.
+- **Rally items in their shape in the 3D view**, low-poly, where each was a box: the vehicles by model and colour, the
+  ambulance in its country's livery, the signs with their pictures, the tape red and white, red or green, the
+  spectators as simple as an i. A stage built before shows them too, without building it again.
+- **▾ on the map's props buttons shows its category** (3 · Props): with the mouse over it, the category's name and the
+  kinds in it, where it showed the picture of the kind on the button.
+- **Face the stage** is what the button on a rally item's card (3 · Props) says, in place of Face the cars; it turns
+  the item as before.
+- **The map's tooltips stand clear of the mouse**: about 28 px beside it, where they covered the item pointed at, and a
+  rally item's follows the mouse as a line's does.
+- **The buttons say what is running**: Fetch, Build and Update read "Fetching SS2…", "Updating SS2…" until it is done,
+  Fetch all and Update all the stage they are at ("Updating SS2 (1/4)…"), and in 7 · Install the stage's own button
+  "Installing…", "Updating…" or "Removing…".
+- **A rally item's card on the map's right** (3 · Props): clicking one opens its card under + / −, the same place
+  for each, no longer over the item and its turning handle; × or Esc closes it. Q and E turn the one picked 5° left
+  and right, with Shift 1° (held, it keeps turning; one undo once the keys rest). One just put there
+  is picked by a click on it, its tool then done.
+- **The crowd barrier along the road is `crowd_barrier_line` in a stage file** (`[roadside] runs`), `crowd_barrier`
+  until now. The old name is still read, and saved as the new one; an older version of the app does not read a file
+  with the new name.
+- **Rally items by what they are for** (3 · Props): the map's one Rally items tool is now a tool each for control
+  signs, safety points, course marking, vehicles and spectators, beside Chicane and Rally lines, their names in the
+  language chosen. Each has a colour: under its button, and on the map. The map's Props tools are under two captions:
+  Side props, which follow the road (Road lines, the crowd barrier with them now), and Free props, put anywhere. There an item is a
+  dot of that colour far away, a round badge of that colour with its picture nearer (its nose where it looks), and
+  seen from above at its size once that is bigger than the badge, the vehicles in their shape (bonnet, windscreen, the
+  ambulance's cross and lights).
 - **The map's legend has the same boxes in Terrain, Props, Pacenotes and Build**
   ([#280](https://github.com/icq4ever/ACRMapGenerator/issues/280)): side roads, trees and buildings, surfaces, road
   edges drawn, along the road (guardrails and the other props) and rally items, in that order, each shown where there
@@ -57,6 +237,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **The 3D view shows the new build**: a stage opened in 3D before a build kept showing the one before it, without the
+  rally items and trees just built, until another stage was opened or the app restarted. It also says when the stage was
+  changed since the build it shows: rally items, trees and roadside come into 3D with a build.
+- **Cancel stops a LiDAR download at once**: it was looked at between steps only, so a Fetch or a build went on until the
+  step had all its point cloud, for minutes. What was downloaded is kept for the next time.
+- **Spectators take their tape along when removed** (3 · Props): Clear, or removing the last one behind it, left the
+  tape in front of them on the map. A tape that closes a side road or a bend stays.
+- **Spectators no longer stand in the woods**: a small clearing was enough, deep among the trees and with no view of
+  the road. A group's place now has at most one tree within 10 m, and none between it and the road. Where a stage has
+  few such places there are fewer spectators than asked for. Press By rules (3 · Props, Spectators) for a stage placed
+  before.
+- **The app's text no longer goes missing after a quick restart**: opened while the one before was still closing, the
+  app could show names like `map.box.side` in place of its text, and the language could not be changed. It now waits
+  for the other to end, and asks for its text again when it does not come.
+- **Install replaces a damaged Oodle library** ([#292](https://github.com/icq4ever/ACRMapGenerator/issues/292)): the
+  builder's tools download it once and never looked at it again, so a damaged one could stop every install with
+  `Fatal error. 0xC000001D`. It is now checked at each run and downloaded again when it is not right; a copy of your own
+  (offline) still works, with a warning. After that crash the log says what to do.
+- **A browser notice no longer shows as an error**: "ResizeObserver loop completed with undelivered notifications" in the
+  status bar and the log, for example with the height graph open ([#259](https://github.com/icq4ever/ACRMapGenerator/issues/259)).
+  Nothing was wrong; real errors still show.
 - **The 3D view turns and zooms around what is under the cursor**
   ([#276](https://github.com/icq4ever/ACRMapGenerator/issues/276)): a left drag turned the view around the orbit centre
   (on opening, the middle of the whole stage, often far off screen or in the air), and the wheel zoomed toward it, so

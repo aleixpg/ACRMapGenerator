@@ -34,13 +34,14 @@ class TreeMesh(NamedTuple):
 
 class CoverMesh(NamedTuple):
     """A ground cover plant of the game's: package, half its extent along x and across (m; an off-centre mesh's
-    farthest side from the origin), its top (m), LOD0 triangles."""
+    farthest side from the origin), its top (m), LOD0 triangles, the material it is drawn with (None: its own)."""
 
     path: str
     hx: float
     hy: float
     top: float
     tris: int
+    material: str | None = None
 
 
 # Houses (Props/*Buildings): name -> (package, extent along the mesh's x and across it (its y) in m, bottom and top (m,

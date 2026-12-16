@@ -165,7 +165,7 @@ def main(dump: Path) -> None:
 
     print("\nend to end (find_corners + severity on the stock splines, against the calls):")
     saved = pn.MAX_RADIUS, pn.MIN_TURN
-    for mr, mt in sorted({saved, (140, 20), (200, 8), (200, 12), (300, 12)}):
+    for mr, mt in sorted({saved, (140, 20), (200, 8), (200, 12), (300, 12), (400, 5)}):
         pn.MAX_RADIUS, pn.MIN_TURN = mr, mt
         rec, pre, err, hp = [0, 0], [0, 0], [], [0, 0]
         for p, _ in data.values():

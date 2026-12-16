@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -137,6 +138,8 @@ def test_a_dropped_connection_or_a_busy_server_still_waits_before_the_next_try(m
         return x
 
     monkeypatch.setattr(copc.requests, "get", get)
-    monkeypatch.setattr("time.sleep", lambda s: sleeps.append(s))
+    # a clock that only the sleeps move
+    clock = SimpleNamespace(monotonic=lambda: float(sum(sleeps)), sleep=sleeps.append)
+    monkeypatch.setattr(copc, "time", clock)
     assert copc.Reader().get("https://example.invalid/a.copc.laz", tmp_path, store=False) == b"chunk"
     assert sleeps == [5, 10]

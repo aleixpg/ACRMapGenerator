@@ -37,7 +37,7 @@ them into the game in seven steps:
 |---|---|
 | **1. Route** | Draw a stage on the map along the roads, or start from a KML or GPX. Place the start, splits, finish and stop, then **Fetch** the data around it and refine the line |
 | **2. Terrain** | The road's surfaces and look, the ground, the ditches, walls and rockfaces beside the road, the trees and buildings |
-| **3. Props** | Guardrails and fences, and the rally event's items: signs, tape, barriers, marshals and spectators, placed by safety rules |
+| **3. Props** | Guardrails and fences, and the rally event's items: signs, tape, barriers, marshals and spectators, placed by safety rules; trees planted by hand |
 | **4. Pacenotes** | Pacenotes suggested from the road: edit them yourself, and check them by driving the stage in 2D or 3D |
 | **5. Menu** | Images and texts for the game's menu (coming later) |
 | **6. Build** | Makes each stage's **Stage IR** (the stage as data) |
@@ -112,6 +112,7 @@ This tool is open source and free, but it is the work of its developer's time, p
 development time, testing in the game, and keeping up the tools it needs.
 
 - [GitHub Sponsors](https://github.com/sponsors/icq4ever)
+- [Ko-fi](https://ko-fi.com/studio42)
 - Kakao Pay: <br/>
 <img src="assets/kakaoDonation.jpg" alt="Kakao Pay" width="160">
 

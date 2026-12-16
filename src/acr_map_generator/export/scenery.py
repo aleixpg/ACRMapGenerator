@@ -32,9 +32,10 @@ from pathlib import Path
 import numpy as np
 
 from ..core import paths
+from ..core.planting import planted
 from ..core.raster import Ground
 from ..core.stage import SCENERY_CLEARANCE_M, Stage
-from ..process.scenery import SHRUB_MIN_H, EdgeDistance, town_lookup
+from ..process.scenery import EDGE_STEP, SHRUB_MIN_H, EdgeDistance, town_lookup
 from .facades import FACADE_COLOURS, facade_field, facade_template
 from .game_assets import HOUSE_STYLES, HOUSES, MORE_PALETTES, MORE_TREES, CoverMesh, TreeMesh
 from .ir_objects import box, collider, game_mesh, template, yaw_quat, yaw_quats
@@ -154,7 +155,15 @@ GROUND_COVER = {
     "WildGrass05": ("/Game/Foliage/GroundCover/WildGrass/SM_WildGrass05", 0.47, 0.51, 0.29, 110),  # dry tint
     "WildGrass01": ("/Game/Foliage/GroundCover/WildGrass/SM_WildGrass01", 0.4, 0.5, 0.3, 110),  # green
     "WildGrass02": ("/Game/Foliage/GroundCover/WildGrass/SM_WildGrass02", 0.5, 0.5, 0.3, 110),  # green
-    "Ribwort_01": ("/Game/Foliage/GroundCover/Ribwort/SM_Ribwort_01", 0.51, 0.49, 0.16, 102),  # green
+    # green; with the material the game draws it with at its own roadsides, whose colour is its own (RVT_COLOUR)
+    "Ribwort_01": (
+        "/Game/Foliage/GroundCover/Ribwort/SM_Ribwort_01",
+        0.51,
+        0.49,
+        0.16,
+        102,
+        "/Game/Foliage/GroundCover/Ribwort/MI_Ribwort_Var01",
+    ),  # fmt: skip
     "GrassClump_01": ("/Game/Foliage/GroundCover/Greece/GrassClump/SM_GrassClump_01", 0.26, 0.42, 0.14, 56),  # olive
     "GrassTall_01": ("/Game/Foliage/GroundCover/Greece/GrassTall/SM_GrassTall_01", 0.35, 0.36, 0.31, 97),  # olive
     "WildGrass03": ("/Game/Foliage/GroundCover/WildGrass/SM_WildGrass03", 0.38, 0.35, 0.14, 61),  # dry, flattened
@@ -195,33 +204,31 @@ GROUND_COVER = {
 GROUND_COVER = {n: CoverMesh(*v) for n, v in GROUND_COVER.items()}
 
 # The grass in zones by its distance beyond the road's edge, as the game's own stages lay theirs out (their PCG grass
-# types, measured on Loutraki, Elatia, Bollene, Munster, Hafren South): a dense band of short, flattened grass and
-# litter along the edge (EDGE_M), clumps and debris near the road (to NEAR_M), the taller grasses beyond (to
+# types, measured on Loutraki, Elatia, Bollene, Munster, Hafren South): a dense band of small plants along the edge (to
+# EDGE_M: the roadside band, ROADSIDE_MIX), clumps and debris near the road (to NEAR_M), the taller grasses beyond (to
 # [scenery] cover_band_m), and past the band one big grass scaled up, sparse, out to max_distance_m (FAR_GRASS).
 # palette -> zone -> (mesh, weight): summer-dry grass in the south, green elsewhere (looks from each material's base
-# texture and colour-variation tint). None of RVT_COLOUR.
+# texture and colour-variation tint). None of RVT_COLOUR without a material of its own.
 GRASS_MIX = {
     "mediterranean": {
-        "edge": (("WildGrass03", 0.55), ("Drygrass05", 0.3), ("PlantDebri_01", 0.15)),
         "near": (("DryStrawGrass_01", 0.35), ("Drygrass05", 0.2), ("PlantDebri_02", 0.15), ("FieldGrass_02", 0.15),
                  ("BranchDebri_03", 0.1), ("WildGrass03", 0.05)),
         "mid": (("WildGrass05", 0.25), ("DryStrawGrass_01", 0.25), ("Drygrass04", 0.15), ("GrassTall_01", 0.15),
                 ("FieldGrass_02", 0.1), ("HighGrass_01", 0.05), ("Drygrass07", 0.05)),
     },
     "temperate": {
-        "edge": (("Sorrel_01", 0.4), ("WildGrass02", 0.35), ("Starwort_01", 0.25)),
         "near": (("WildGrass02", 0.4), ("Willow_01", 0.2), ("GrassTall_01", 0.2), ("Sorrel_01", 0.2)),
         "mid": (("WildGrass02", 0.5), ("GrassTall_01", 0.25), ("Willow_01", 0.25)),
     },
     "boreal": {
-        "edge": (("Sorrel_01", 0.6), ("WildGrass02", 0.4)),
         "near": (("WildGrass02", 0.5), ("BareBushSweden_02", 0.25), ("GrassTall_01", 0.25)),
         "mid": (("WildGrass02", 0.55), ("GrassTall_01", 0.25), ("BareBushSweden_02", 0.2)),
     },
 }  # fmt: skip
 # meshes whose material takes its colour from the stage's runtime virtual texture (static switch UseRVTBaseColor on:
 # MI_GrassClump01, MI_FieldGrass01, MI_WildGrass01, MI_Ribwort): our stages have none, so they are drawn near black
-# (Perafort SS1: the short clumps along the edge). Kept out of the mixes.
+# (Perafort SS1: the short clumps along the edge). Kept out of the mixes, unless drawn with another material
+# (CoverMesh.material).
 RVT_COLOUR = frozenset({"GrassClump_01", "FieldGrass_01", "WildGrass01", "Ribwort_01"})
 FAR_GRASS = {
     "mediterranean": ("WildGrass05", 5.3, 7.7),
@@ -230,6 +237,35 @@ FAR_GRASS = {
 }  # palette -> (mesh, scale from, to): the game's "Far" grass types
 EDGE_M = 2.5
 NEAR_M = 6.0
+# The roadside band: the plants out to EDGE_M, laid out along the road's edge rather than on the point cloud's 1 m
+# samples, which are kept beyond it and say here where the ground is open (a sample within ROADSIDE_REACH m: no
+# building, rock or side road). Plants per m² at grass_density dense, up to each distance from the edge (m), on tarmac
+# and on any other road, as the game's own: Saverne and Munster (temperate tarmac), Hafren (gravel), Sisteron and
+# Elatia (dry, their litter counted in), moved 0.4 m towards the road, as theirs are counted from the clean asphalt and
+# the worn strip is road to the eye. Boreal was not measured: the temperate figures.
+_GREEN = {"tarmac": ((0.6, 0.3), (1.1, 3.0), (1.6, 2.7), (EDGE_M, 2.4)),
+          "loose": ((0.6, 0.05), (1.1, 0.85), (1.6, 1.6), (EDGE_M, 1.55))}  # fmt: skip
+ROADSIDE_PER_M2 = {
+    "mediterranean": {"tarmac": ((0.6, 0.1), (1.1, 0.65), (1.6, 1.0), (EDGE_M, 2.1)),
+                      "loose": ((0.6, 0.03), (1.1, 0.25), (1.6, 0.6), (EDGE_M, 1.7))},
+    "temperate": _GREEN,
+    "boreal": _GREEN,
+}  # fmt: skip
+ROADSIDE_KEEP = {"sparse": 0.3, "normal": 0.6, "dense": 1.0}  # of them, by [scenery] grass_density
+ROADSIDE_STEP = 0.5  # m: the band's lattice along and across the road, each point jittered half of it either way
+ROADSIDE_REACH = 0.9  # m
+# palette -> (up to this distance from the edge, (mesh, weight))
+ROADSIDE_MIX = {
+    "mediterranean": ((1.6, (("Drygrass05", 0.75), ("PlantDebri_02", 0.25))),
+                      (EDGE_M, (("WildGrass03", 0.6), ("Drygrass05", 0.25), ("PlantDebri_02", 0.15)))),
+    "temperate": ((EDGE_M, (("Ribwort_01", 0.45), ("WildGrass02", 0.35), ("Sorrel_01", 0.2))),),
+    "boreal": ((EDGE_M, (("Sorrel_01", 0.6), ("WildGrass02", 0.4))),),
+}  # fmt: skip
+# The game's plants are smaller the nearer the road: their scale by the distance from the edge (m), each a little
+# smaller or larger (ROADSIDE_VARY). The rest of the mix (ROADSIDE_OWN) keeps its COVER_SCALE
+ROADSIDE_SCALE = ((0.6, 0.9, 1.35, 2.1, 3.0), (0.78, 0.88, 1.03, 1.18, 1.25))
+ROADSIDE_VARY = (0.85, 1.15)
+ROADSIDE_OWN = frozenset({"WildGrass03", "PlantDebri_02"})
 # mesh -> (scale from, to): the game's own (10th-90th percentile of its instances in those stages); GRASS_SCALE for the
 # rest. Much of the game's ground cover is a small mesh scaled up 2-6 times
 COVER_SCALE = {
@@ -245,19 +281,18 @@ SHRUBS = ("Boxthorn01", "Boxthorn02", "Boxthorn03")  # bushes: the game's boxtho
 GRASS_SCALE = (0.8, 1.25)
 SHRUB_SCALE = (0.2, 1.0)
 MIN_FIT = 0.5  # a clump too close to the road is made smaller to clear it, down to this of its smallest scale
-# [scenery] grass_density: share of the 1 m samples drawn, near the road and beyond (GRASS_KEEP), along the edge
-# (EDGE_KEEP), and of the far samples (process/scenery.py's FAR_SAMPLE of them) past the band (FAR_KEEP)
+# [scenery] grass_density: share of the 1 m samples drawn beyond the roadside band (GRASS_KEEP), and of the far samples
+# (process/scenery.py's FAR_SAMPLE of them) past the grass's own band (FAR_KEEP)
 GRASS_KEEP = {"sparse": 0.2, "normal": 0.45, "dense": 1.0}
-EDGE_KEEP = {"sparse": 0.45, "normal": 0.85, "dense": 1.0}  # a third of them too close for even their smallest
-EDGE_FILL = 0.5  # m: each sample within EDGE_M gets a second this far off it on both axes (the 1 m lattice's gap),
-# as the game plants its edge band denser than the ground beyond (0.6-0.7 a m² at Loutraki and Bollène)
 FAR_KEEP = {"sparse": 0.15, "normal": 0.3, "dense": 0.5}
 ROCK_PLANTS = 0.04  # of the grass, low plants and bushes on a rocky slope ([rock_slopes]) kept, in its cracks
-DITCH_KEEP = 0.2  # m beyond a ditch (the whole verge, VERGE m) kept bare as well
+DITCH_KEEP = 0.2  # m beyond a concrete ditch (the whole verge, VERGE m) kept bare as well
+WALL_KEEP = 0.35  # m before a wall or a parapet, and behind it, without plants
 # Low plants among the grass: herbs, flowers and creepers on open ground; where the sample's canopy height is FLOOR_CHM
 # or more (under a crown: the forest floor) mostly the litter of leaves and twigs. Drawn on LOW_KEEP of the grass
-# samples ([scenery] grass_density), LOW_STEP m from the sample in a direction of its own (beside its clump, if any),
-# under the grass's cap after the clumps. A flat one (top under FLAT_TOP) lies on the ground's slope, FLAT_LIFT m up.
+# samples beyond the roadside band ([scenery] grass_density), LOW_STEP m from the sample in a direction of its own
+# (beside its clump, if any), under the grass's cap after the clumps. Every plant stands square to the ground, as the
+# game's do, up to TILT_MAX; a flat one (top under FLAT_TOP) FLAT_LIFT m above it, the others GRASS_SINK m in it.
 # palette -> {"open" | "floor": (mesh, weight)}
 LOW_MIX = {
     "mediterranean": {
@@ -285,6 +320,9 @@ LOW_STEP = 0.5
 FLOOR_CHM = 2.0
 FLAT_TOP = 0.1
 FLAT_LIFT = 0.02
+GRASS_SINK = 0.02
+TILT_MAX = np.radians(50)
+TILT_STEP = 0.25  # m either way of a plant the ground's slope is taken over
 MAX_GRASS = 9000  # clumps at most, the nearest the road kept (about 30-110 triangles each)
 MAX_SHRUBS = 120  # bushes at most (2,000-4,800 triangles, ~0.9 MB of visuals export each); with the grass
 # within the builder's [objects] max_decor_bytes (400 MB)
@@ -296,10 +334,11 @@ BUILDER_VISUALS = paths.INSTALL_DIR / "builder" / "config" / "visuals.toml"
 # LODs and impostors: the caps are then for the game's draw cost and the colliders (a trunk per tree), not bytes. The
 # grass fades out by 150 m (the builder's [objects] cover_cull_m), so its draw cost is the clumps that near the car,
 # not the stage's: enough for every sample a long stage keeps (Perafort SS4, 6 km: 135,000 at grass_density normal).
+# Past it they are thinned evenly, not from the far end: the roadside's plants alone are that many on a 20 km stage.
 # The trees' cap holds the far ones too ([scenery] far_trees_m: no collider, kept after the near ones)
 # The distant trees (DISTANT_M) have a cap of their own ("distant_trees"; the game's own stages have 100,000-120,000
 # trees); the trees' cap is the others, and the trunk colliders (the nearest that many within reach).
-CAPS_BY_REFERENCE = {"trees": 30000, "distant_trees": 100000, "grass": 200000, "shrub": 3000, "stone": 5000}
+CAPS_BY_REFERENCE = {"trees": 30000, "distant_trees": 100000, "grass": 400000, "shrub": 3000, "stone": 5000}
 BYTES_PER_INSTANCE = 200
 # Placed by reference, the trees more than DISTANT_M m from the road's edge are counted apart, with a cap of their own:
 # the game draws them with their own LODs as the screen size says, their impostor (7-8 triangles) from about 33-57 m
@@ -455,7 +494,7 @@ def _ring_points(c: np.ndarray, hx: np.ndarray, hy: np.ndarray, yaw: np.ndarray,
     return pts, start
 
 
-def _tilt(ge: np.ndarray, gn: np.ndarray, q: np.ndarray, most: float = np.radians(35)) -> np.ndarray:
+def _tilt(ge: np.ndarray, gn: np.ndarray, q: np.ndarray, most: float = TILT_MAX) -> np.ndarray:
     """Turns q ((n, 4) x, y, z, w) on to the slope: up turned to the ground's normal, for its rise ge east and gn north
     (m per m; at most `most` from the vertical). IR: x east, y up, z south, so the normal is (-ge, 1, gn)."""
     n = np.column_stack([-ge, np.ones_like(ge), gn])
@@ -671,14 +710,18 @@ def templates(used: set[str]) -> dict:
 
 def decor_templates(paths: dict) -> dict:
     """Templates of the ground cover: a game mesh with no collider ("decor": drawn, driven through; the builder's
-    fork extension). paths: template -> (package, kind, name, top)."""
+    fork extension), with its own materials or the plant's (CoverMesh.material). paths: template -> (package, kind,
+    name, top)."""
     out = {}
     for tpl, (path, kind, name, _top) in paths.items():
         off = [0.0, 0.0, 0.0]
         if kind == "stone":
             st = stones()[name]
             off = [-st.cx, 0.0, -st.cy]  # the stone's plan centred on the template's origin
-        out[tpl] = template(tpl, f"acr-map-generator scenery ({kind})", [], game_mesh(path, position=off), decor=True)
+        g = game_mesh(path, position=off)
+        if kind == "grass" and GROUND_COVER[name].material:
+            g["materials"] = [GROUND_COVER[name].material]
+        out[tpl] = template(tpl, f"acr-map-generator scenery ({kind})", [], g, decor=True)
     return out
 
 
@@ -703,13 +746,16 @@ def place(
 ) -> dict:
     """Which trees and buildings go in, where and how big (plan, working CRS): {"trees": [{x, y, ground, mesh,
     scale, yaw}], "buildings": [{x, y, length, width, angle, top, ground, house, facade}], "left_out": {reason: n}}.
-    by_ref: the builder places them by reference (caps). town: process/scenery.town_lookup's answer, or None."""
+    by_ref: the builder places them by reference (caps). town: process/scenery.town_lookup's answer, or None. A tree
+    planted by hand ("planted": True) goes in as it is, wherever it stands along the stage."""
     cfg = stage.config.scenery
     need = max(cfg.clearance_m, SCENERY_CLEARANCE_M) + SAFETY
     kinds = palette(stage)
     style = palette_name(stage)
     out_t, out_b, left = [], [], {"too far": 0, "too close": 0, "outside the stage": 0}
-    if cfg.trees and trees:
+    if not cfg.trees:
+        trees = [t for t in trees if t.get("planted")]
+    if trees:
         xy = np.array([[t["x"], t["y"]] for t in trees])
         d, m = edge(xy, with_along=True)
         rows = []  # (tree, mesh, scale, yaw, far) in the trees' order
@@ -725,6 +771,9 @@ def place(
             mh, hx, hy = m.height, m.hx, m.hy
             scale = float(np.clip(t["height"] / mh, *SCALE_RANGE))
             yaw = float(rng.uniform(0, 2 * np.pi))
+            if t.get("planted"):
+                rows.append((t, name, scale, yaw, False))
+                continue
             if dd - max(hx, hy) * scale * np.sqrt(2) > cfg.max_distance_m:  # wholly beyond the limit
                 if by_ref and dd <= cfg.far_trees_m:  # a far tree: as found, no collider (build_objects)
                     rows.append((t, name, scale, yaw, True))
@@ -733,7 +782,7 @@ def place(
                 continue
             rows.append((t, name, scale, yaw, False))
         # the near ones cleared of the road all at once (fit_trees: one edge query per step for them all)
-        near = [i for i, r in enumerate(rows) if not r[4]]
+        near = [i for i, r in enumerate(rows) if not r[4] and not r[0].get("planted")]
         fits = {}
         if near:
             ext = np.array([(TREE_MESHES[rows[i][1]].hx, TREE_MESHES[rows[i][1]].hy) for i in near])
@@ -742,12 +791,13 @@ def place(
                                    np.full(len(near), need))  # fmt: skip
             fits = {i: (float(a), float(b)) if k else None for i, a, b, k in zip(near, s, yaw, ok)}
         for i, (t, name, scale, yaw, far) in enumerate(rows):
-            fit = (scale, yaw) if far else fits[i]
+            fit = (scale, yaw) if far or t.get("planted") else fits[i]
             if fit is None:
                 left["too close"] += 1
                 continue
             out_t.append({"x": t["x"], "y": t["y"], "ground": t["ground"], "mesh": name, "scale": round(fit[0], 4),
-                          "yaw": round(fit[1], 4), "kind": t["kind"], **({"far": True} if far else {})})  # fmt: skip
+                          "yaw": round(fit[1], 4), "kind": t["kind"], **({"far": True} if far else {}),
+                          **({"planted": True} if t.get("planted") else {})})  # fmt: skip
     if out_t:
         out_t = _cap_trees(out_t, edge, caps(by_ref), left)
     if cfg.buildings and blds:
@@ -777,7 +827,7 @@ def place(
                 out_b.append({**p, "top": b["ground"] + b["height"], "house": house,
                               "facade": facade if house is None else None})  # fmt: skip
     if out_t and out_b:  # no tree's crown within HOUSE_GAP of a building
-        near = _near_buildings(out_t, out_b, HOUSE_GAP)
+        near = _near_buildings(out_t, out_b, HOUSE_GAP) & np.array([not t.get("planted") for t in out_t])
         left["near a building"] = int(near.sum())
         out_t = [t for t, n in zip(out_t, near) if not n]
     return {"trees": out_t, "buildings": out_b, "left_out": left}
@@ -915,17 +965,20 @@ def place_cover(
     by_ref: bool = False,
     keep_out=None,
     on_road=None,
+    walled=None,
+    loose=None,
     rock_at=None,
 ) -> dict:
     """Grass clumps, low plants, bushes and stones (plan): {"grass" | "shrub" | "stone": [{x, y, ground, mesh, yaw,
-    scale}], "zones": {zone: clumps}, "left_out": {reason: n}}. The grass by its zone (GRASS_MIX, FAR_GRASS), each
-    plant its mesh's scale (COVER_SCALE). Each one's plan box (its mesh's, turned and scaled) clears the road's edge by
+    scale}], "zones": {zone: clumps}, "left_out": {reason: n}}. The grass by its zone (the roadside band: _roadside;
+    GRASS_MIX, FAR_GRASS), each plant its mesh's scale (COVER_SCALE). Each one's plan box (its mesh's, turned and scaled) clears the road's edge by
     the clearance, and by keep_out(along, side) m where that is more (a ditch: _ditch_keep_out); a clump or low plant
     that does not is made smaller (down to MIN_FIT of its smallest scale), a bush turned or made smaller as a tree,
     else left out. on_road(points) -> bool: the road found as an area (side roads, junction corners, widenings),
-    which the mesh draws as road too; a box that comes within the clearance of it is left out. by_ref: the builder
-    places them by reference (caps). rock_at(E, N) -> bool: the slopes that are rock ([rock_slopes]), where only
-    ROCK_PLANTS of the plants grow, or None."""
+    which the mesh draws as road too; a box that comes within the clearance of it is left out. walled(d, along, side)
+    -> bool: where a wall or a rock face stands (_walls): no grass there. loose(along) -> bool: where the road is not
+    tarmac (its roadside is barer). rock_at(E, N) -> bool: the slopes that are rock ([rock_slopes]), where only
+    ROCK_PLANTS of the plants grow, or None. by_ref: the builder places them by reference (caps)."""
     cfg = stage.config.scenery
     clearance = max(cfg.clearance_m, SCENERY_CLEARANCE_M) + SAFETY
     style = palette_name(stage)
@@ -941,8 +994,15 @@ def place_cover(
     far = FAR_GRASS.get(style, FAR_GRASS["mediterranean"])
     dens = cfg.grass_density if cfg.grass_density in GRASS_KEEP else "normal"
     stone_meshes = stones()
-    grass = _edge_fill(np.asarray(cover.get("grass", []), float).reshape(-1, 4), edge)
-    low = _low_points(grass, LOW_KEEP[dens])
+    grass = np.asarray(cover.get("grass", []), float).reshape(-1, 4)
+    if len(grass):
+        far_off = edge(grass[:, :2]) > EDGE_M
+        band_pts = _roadside(grass, edge, style, ROADSIDE_KEEP[dens], loose)
+        grass = grass[far_off]
+        low = _low_points(grass, LOW_KEEP[dens])
+        grass = np.vstack([band_pts, grass])
+    else:
+        low = grass
     for kind, pts in (("grass", grass), ("low", low), ("stone", cover.get("stone", [])),
                       ("shrub", cover.get("shrub", []))):  # fmt: skip
         if not len(pts) or (kind == "stone" and not stone_meshes):
@@ -954,9 +1014,13 @@ def place_cover(
             need = np.maximum(need, keep_out(m, side))
         lim = cfg.max_distance_m if kind in ("grass", "shrub") else band
         ok = (along[0] <= m) & (m <= along[1]) & (d <= lim) & (d >= need)
+        if kind == "low":  # none moved into the roadside band: it has its own
+            ok &= d > EDGE_M
+        if walled is not None and kind in ("grass", "low"):
+            ok &= ~walled(d, m, side)
         zone = np.select([d <= EDGE_M, d <= NEAR_M, d <= band], [0, 1, 2], 3)
-        if kind == "grass":  # thinned: grass_density, per zone
-            keep = np.array([EDGE_KEEP[dens], GRASS_KEEP[dens], GRASS_KEEP[dens], FAR_KEEP[dens]])[zone]
+        if kind == "grass":  # thinned: grass_density, per zone (the roadside band is already)
+            keep = np.array([1.0, GRASS_KEEP[dens], GRASS_KEEP[dens], FAR_KEEP[dens]])[zone]
             ok &= _unit(q[:, 0], q[:, 1], 99) < keep
         if rock_at is not None and kind != "stone":
             k = np.flatnonzero(ok)
@@ -971,8 +1035,12 @@ def place_cover(
         lo = None
         if kind in ("grass", "low"):
             if kind == "grass":
-                parts = {z: mixes[z] for z in zones[:3]} | {"far": ((far[0], 1.0),)}
-                where = {z: zone == i for i, z in enumerate(zones)}
+                parts = {z: mixes[z] for z in zones[1:3]} | {"far": ((far[0], 1.0),)}
+                where = {z: zone == i for i, z in enumerate(zones) if i}
+                nearest = 0.0
+                for to, mix in ROADSIDE_MIX.get(style, ROADSIDE_MIX["mediterranean"]):
+                    parts[to], where[to] = mix, (zone == 0) & (d > nearest) & (d <= to)
+                    nearest = to
             else:
                 parts = LOW_MIX.get(style, LOW_MIX["mediterranean"])
                 floor = q[:, 3] >= FLOOR_CHM
@@ -987,6 +1055,8 @@ def place_cover(
             rng = np.array([COVER_SCALE.get(n, GRASS_SCALE) for n in mesh_names])[mesh]
             if kind == "grass":
                 rng[zone == 3] = far[1:]
+                small = (zone == 0) & ~np.isin(np.array(mesh_names)[mesh], list(ROADSIDE_OWN))
+                rng[small] = np.interp(d[small], *ROADSIDE_SCALE)[:, None] * ROADSIDE_VARY
             lo = rng[:, 0]
             s = lo + u_scale * (rng[:, 1] - lo)
         elif kind == "stone":
@@ -1028,7 +1098,9 @@ def place_cover(
         key = "grass" if kind == "low" else kind  # the low plants drawn as grass, under its cap after the clumps
         cap = caps(by_ref)[key] - len(out[key])
         out["left_out"]["over the limit"] += max(0, len(idx) - cap)
-        idx = idx[np.argsort(d[idx], kind="stable")[:cap]]
+        if by_ref and key == "grass" and len(idx) > cap:  # thinned evenly: the same share of every zone
+            idx = idx[np.argsort(_unit(x[idx], y[idx], 96), kind="stable")[: max(cap, 0)]]
+        idx = idx[np.argsort(d[idx], kind="stable")[: max(cap, 0)]]
         if kind == "grass":
             for i, z in enumerate(zones):
                 out["zones"][z] = int((zone[idx] == i).sum())
@@ -1038,16 +1110,44 @@ def place_cover(
     return out
 
 
-def _edge_fill(grass: np.ndarray, edge: EdgeDistance) -> np.ndarray:
-    """The grass samples [x, y, ground, chm] and, for each one within EDGE_M of the road's edge, a second in the
-    lattice's gap (EDGE_FILL m off on both axes, jittered a quarter of that): those that still lie within EDGE_M."""
-    if not len(grass):
-        return grass
-    e = grass[edge(grass[:, :2]) <= EDGE_M]
-    jit = np.column_stack([_unit(e[:, 0], e[:, 1], 7), _unit(e[:, 0], e[:, 1], 8)]) - 0.5
-    extra = e.copy()
-    extra[:, :2] += EDGE_FILL * (1 + 0.5 * jit)
-    return np.vstack([grass, extra[edge(extra[:, :2]) <= EDGE_M]])
+def _roadside(grass: np.ndarray, edge: EdgeDistance, style: str, share: float, loose=None) -> np.ndarray:
+    """The roadside band's plants ((n, 4) as the grass samples: x, y, ground, canopy height), out to EDGE_M from the
+    road's edge: a lattice of ROADSIDE_STEP m along both sides, jittered, thinned to share of ROADSIDE_PER_M2, kept
+    where a grass sample lies within ROADSIDE_REACH m (open ground), whose ground and canopy height they take.
+    loose(along) -> bool: not tarmac."""
+    from scipy.spatial import cKDTree
+
+    k = max(1, round(ROADSIDE_STEP / EDGE_STEP))
+    p, tan, t = edge.p[::k], edge.tan[::k], edge.t[::k]
+    tan = tan / np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-9)
+    turn = np.gradient(np.unwrap(np.arctan2(tan[:, 1], tan[:, 0])), t) if len(t) > 2 else np.zeros(len(t))
+    rows = np.arange(ROADSIDE_STEP / 2, EDGE_M, ROADSIDE_STEP)
+    per_m2 = ROADSIDE_PER_M2.get(style, ROADSIDE_PER_M2["mediterranean"])
+    out = []
+    for side, half in ((1, edge.hl[::k]), (-1, edge.hr[::k])):
+        i, r = (v.ravel() for v in np.meshgrid(np.arange(len(p)), rows, indexing="ij"))
+        key = p[i] + (side * r)[:, None] * 7.0  # a number per lattice point, the same at every build of the line
+        ju, jv = _unit(key[:, 0], key[:, 1], 7) - 0.5, _unit(key[:, 0], key[:, 1], 8) - 0.5
+        off = half[i] + r + jv * ROADSIDE_STEP
+        q = p[i] + tan[i] * (ju * ROADSIDE_STEP)[:, None]
+        q = q + np.column_stack([-tan[i, 1], tan[i, 0]]) * (side * off)[:, None]
+        # the lattice is wider on the outside of a bend and closer on the inside: its density made good
+        room = np.clip(1 - side * turn[i] * off, 0.0, 2.0)
+        d, m, s = edge(q, with_along=True, with_side=True)
+        ok = (s == side) & (np.abs(m - t[i]) < 2.0 + off) & (d > 0) & (d <= EDGE_M)
+        slack = np.zeros(len(q), bool) if loose is None else np.asarray(loose(m), bool)
+        want = np.zeros(len(q))
+        for kind, sel in (("tarmac", ~slack), ("loose", slack)):
+            upto, n = np.array(per_m2[kind]).T
+            want[sel] = n[np.minimum(np.searchsorted(upto, d[sel]), len(n) - 1)]
+        ok &= _unit(key[:, 0], key[:, 1], 9) < want * share * room * ROADSIDE_STEP**2
+        out.append(q[ok])
+    q = np.vstack(out)
+    if not len(q):
+        return np.zeros((0, 4))
+    far, j = cKDTree(grass[:, :2]).query(q)
+    near = far <= ROADSIDE_REACH
+    return np.column_stack([q[near], grass[j[near], 2:4]])
 
 
 def _road_areas(stage: Stage):
@@ -1061,15 +1161,33 @@ def _road_areas(stage: Stage):
     return lambda p: labels.label_at(p[:, 0], p[:, 1]) > 0
 
 
+def _drawn_roads(road_mesh, edge: EdgeDistance):
+    """on_road(points) -> bool from the road as the mesh has it (side roads, junctions, widenings), the route's own
+    road left out: its edge is measured (EdgeDistance). The road found as an area (_road_areas) reaches over the verge
+    in places where the mesh draws ground, and would leave the roadside bare there."""
+
+    def on_road(p):
+        out = edge(p) > SAFETY
+        out[out] = ~np.isnan(road_mesh.height(p[out], 0.0))
+        return out
+
+    return on_road
+
+
 def _ditch_keep_out(plan):
-    """keep_out for place_cover from the roadside plan (export/roadside.py Plan): along a ditch the whole verge
-    (VERGE m, the ditch and its lining) and DITCH_KEEP m more kept bare, by how far along the centre line and the side
-    (+1 left); None without ditches."""
+    """keep_out for place_cover from the roadside plan (export/roadside.py Plan), by how far along the centre line and
+    the side (+1 left): along a ditch lined with concrete the whole verge (VERGE m, the ditch and its lining) and
+    DITCH_KEEP m more kept bare, along a gravel one the verge; an earth ditch is ground like the rest, and grown over
+    as the game's are. None without ditches to keep out of."""
     if plan is None or not plan.ditch_depth:
         return None
     from .terrain_mesh import VERGE
 
-    w = {k: np.where(plan.ditch_depth[k] > 0, VERGE + DITCH_KEEP, 0.0) for k in ("left", "right")}
+    w = {}
+    for k in ("left", "right"):
+        dug = np.asarray(plan.ditch_depth[k]) > 0
+        fin = getattr(plan, "ditch_finish", {}).get(k, np.full(len(dug), None, dtype=object))
+        w[k] = np.where(dug, np.where(fin == "earth", 0.0, np.where(fin == "gravel", VERGE, VERGE + DITCH_KEEP)), 0.0)
     if not any(v.any() for v in w.values()):
         return None
 
@@ -1077,6 +1195,35 @@ def _ditch_keep_out(plan):
         return np.where(np.asarray(side) > 0, np.interp(m, plan.s, w["left"]), np.interp(m, plan.s, w["right"]))
 
     return keep_out
+
+
+def _walls(plan):
+    """walled for place_cover from the roadside plan: where a retaining wall, a parapet or a rock face stands, with
+    WALL_KEEP m on either side (a rock face: all the roadside band behind its foot); None without any."""
+    if plan is None:
+        return None
+    from .roadside import PARAPET_FOOT, PARAPET_THICK, WALL_FOOT, WALL_THICK
+
+    spans = []  # (from, to) m beyond the edge, whether it stands there per sample, per side
+    for name, lo, hi in (("wall_height", WALL_FOOT, WALL_FOOT + WALL_THICK + WALL_KEEP),
+                         ("parapet", PARAPET_FOOT, PARAPET_FOOT + PARAPET_THICK + WALL_KEEP),
+                         ("rockface", WALL_FOOT, max(EDGE_M, WALL_FOOT + WALL_KEEP))):  # fmt: skip
+        on = {k: np.asarray(v) > 0 for k, v in (getattr(plan, name, None) or {}).items()}
+        if any(v.any() for v in on.values()):
+            spans.append((lo - WALL_KEEP, hi, on))
+    if not spans:
+        return None
+
+    def walled(d, m, side):
+        i = np.clip(np.searchsorted(plan.s, m), 0, len(plan.s) - 1)
+        out = np.zeros(len(d), bool)
+        for lo, hi, on in spans:
+            for k, sd in (("left", 1), ("right", -1)):
+                if k in on:
+                    out |= (side == sd) & on[k][i] & (d >= lo) & (d <= hi)
+        return out
+
+    return walled
 
 
 def _low_points(grass: list, share: float) -> np.ndarray:
@@ -1091,23 +1238,35 @@ def _low_points(grass: list, share: float) -> np.ndarray:
 
 
 def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tuple[float, float], s0: float, s1: float,
-                  roadside=None, rock_at=None):  # fmt: skip
+                  roadside=None, mesh=None, loose=None, road_mesh=None, rock_at=None):  # fmt: skip
     """The IR `objects` block of the trees and buildings (None when there are none), the render prototypes
     (template -> (positions, normals, triangles, material)) and what was placed (plan; for the preview). roadside:
-    the roadside plan (export/roadside.py), whose ditches the ground cover keeps out of. rock_at: where the ground is
-    rock (process/rock_slopes.rock_at); the plants keep off it when it is [rock_slopes]' (the scenery step's own has
-    none on it)."""
-    trees, blds = load(stage)
-    cover_pts = load_cover(stage)
-    if not trees and not blds and not any(cover_pts.get(k) for k in ("grass", "shrub", "stone")):
+    the roadside plan (export/roadside.py), whose lined ditches and walls the ground cover keeps out of. mesh: the
+    ground as it is built (mesh_ground.MeshGround), which the grass stands on, in the ditches too (None: ground).
+    loose(along) -> bool: where the road is not tarmac (place_cover). road_mesh: mesh's road alone (a MeshGround too),
+    which the ground cover keeps off; without it, off the road found in the imagery and the points (_road_areas).
+    rock_at: where the ground is rock (process/rock_slopes.rock_at); the plants keep off it when it is
+    [rock_slopes]' (the scenery step's own has none on it)."""
+    on = stage.config.scenery.enabled  # off: the trees planted by hand only
+    trees, blds = load(stage) if on else ([], [])
+    cover_pts = load_cover(stage) if on else {}
+    found = bool(trees or blds or any(cover_pts.get(k) for k in ("grass", "shrub", "stone")))
+    by_hand = planted(stage)
+    if not found and not by_hand:
         return None, {}, None
+    if by_hand:  # on the ground as it is there; none beyond the terrain
+        g = ground.sample(np.array([t["x"] for t in by_hand]), np.array([t["y"] for t in by_hand]))
+        trees = trees + [{**t, "ground": float(z)} for t, z in zip(by_hand, g) if np.isfinite(z)]
     cfg = stage.config.scenery
     edge = EdgeDistance(cl, hw)
     along = (s0 - cfg.max_distance_m, s1 + cfg.max_distance_m)
     by_ref = by_reference()
-    placed = place(stage, trees, blds, edge, along, by_ref, town_lookup(stage))
+    placed = place(stage, trees, blds, edge, along, by_ref, town_lookup(stage) if blds else None)
+    placed["found"] = found
+    on_road = _road_areas(stage) if road_mesh is None else _drawn_roads(road_mesh, edge)
     rock_at = rock_at if getattr(rock_at, "decides", False) else None
-    cover = place_cover(stage, cover_pts, edge, along, by_ref, _ditch_keep_out(roadside), _road_areas(stage), rock_at)
+    cover = place_cover(stage, cover_pts, edge, along, by_ref, _ditch_keep_out(roadside), on_road,
+                        _walls(roadside), loose, rock_at)  # fmt: skip
     placed["cover"] = {k: cover[k] for k in ("grass", "shrub", "stone")}
     placed["grass_zones"] = cover["zones"]
     for k, v in cover["left_out"].items():
@@ -1164,7 +1323,7 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
                                         "rotation": yaw_quat(b["angle"]),
                                         "scale": [round(b["length"], 3), round(tall, 3), round(b["width"], 3)],
                                         "matrix": None}})  # fmt: skip
-    sink = {"grass": 0.05, "shrub": 0.1, "stone": None}
+    sink = {"grass": GRASS_SINK, "shrub": 0.1, "stone": None}
     stone_meshes = stones()
     for kind in ("grass", "shrub", "stone"):
         cs = cover[kind]
@@ -1175,13 +1334,19 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
         zs = height_at(cx, cy, np.array([c["ground"] for c in cs]))
         quats = yaw_quats(np.array([c["yaw"] for c in cs]))
         flat = np.zeros(len(cs), bool)
-        if kind == "grass":  # a flat low plant laid on the ground's slope (LOW_MIX)
+        if kind == "grass":  # on the ground as built, and square to it
             flat = np.array([GROUND_COVER[c["mesh"]].top < FLAT_TOP for c in cs])
-            if flat.any():
-                h, fx, fy, fz = 0.5, cx[flat], cy[flat], zs[flat]
-                ge = (height_at(fx + h, fy, fz) - height_at(fx - h, fy, fz)) / (2 * h)
-                gn = (height_at(fx, fy + h, fz) - height_at(fx, fy - h, fz)) / (2 * h)
-                quats[flat] = _tilt(ge, gn, quats[flat])
+
+            def built(x, y, near):
+                if mesh is None:
+                    return height_at(x, y, near)
+                z = mesh.height(np.column_stack([x, y]), near)
+                return np.where(np.isnan(z), near, z)
+
+            h, zs = TILT_STEP, built(cx, cy, zs)
+            ge = (built(cx + h, cy, zs) - built(cx - h, cy, zs)) / (2 * h)
+            gn = (built(cx, cy + h, zs) - built(cx, cy - h, zs)) / (2 * h)
+            quats = _tilt(ge, gn, quats)
         quats = quats.tolist()
         for i, c in enumerate(cs):
             if kind == "grass":
@@ -1267,7 +1432,7 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
 
 
 def merge(a: dict | None, b: dict | None) -> dict | None:
-    """Two IR `objects` blocks as one (the roadside's, the scenery's, the rally day's)."""
+    """Two IR `objects` blocks as one (the roadside's, the scenery's, the loose stones', the rally day's)."""
     if a is None or b is None:
         return a or b
     out = {**a}
@@ -1278,7 +1443,7 @@ def merge(a: dict | None, b: dict | None) -> dict | None:
     out["sources"] = {"producer": f"{a['sources']['producer']}; {b['sources']['producer']}"}
     out["render"] = {**a["render"], "prototypes": a["render"]["prototypes"] + b["render"]["prototypes"],
                      "triangles": a["render"]["triangles"] + b["render"]["triangles"]}  # fmt: skip
-    for k in ("runs", "scenery", "rally"):
+    for k in ("runs", "scenery", "rally", "pebbles"):
         if k in b:
             out[k] = b[k]
     out["corridor_m"] = b.get("corridor_m") or a.get("corridor_m")

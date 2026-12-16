@@ -80,6 +80,8 @@ ROAD_Z_SIGMA = 2.0  # m smoothing of road-band heights along the road
 DECK_BLEND = 2.0
 DECK_SIGMA = 0.7
 MOUTH_OUT = 0.25  # m past the verge's outer side where road beyond it is looked for (_mouths)
+BAND_REACH = 4.0  # m from the line: how far the road's area goes where only the line is known (process/surface.py: the
+# band of FALLBACK_M either side, in cells of up to 1 m); on a narrow road that is past the verge, and no side road
 BEHIND_M = 6.0  # m beyond the edge: road found behind a ditch within this is not road (a bank as bright as the tarmac)
 MOUTH_M = 2.0  # m along the road: a mouth at least this long, a gap in one closed up to it
 EDGE_CLEAR = 0.5  # m: ribbon points closer than this to a tile edge are dropped
@@ -284,9 +286,10 @@ def _smooth_rows(z: np.ndarray, sigma: float) -> np.ndarray:
 def _mouths(extra_road, cl: np.ndarray, out: np.ndarray, half: np.ndarray) -> np.ndarray:
     """Per dense centreline sample: the road surface that crosses the verge on one side (out: unit vectors to it), or
     None. Road crosses it where the road area goes on past its outer side (a side road's mouth, a widening) along
-    MOUTH_M at least; where it only frays into the verge (the area's 0.5 m cells along the tarmac's edge), the verge is
-    verge, not scattered triangles of tarmac in the ditch."""
-    p = cl + out * (half + VERGE + MOUTH_OUT)[:, None]
+    MOUTH_M at least; where it only frays into the verge (the area's 0.5 m cells along the tarmac's edge), or is the band
+    drawn along the line for want of better (BAND_REACH), the verge is verge, not scattered triangles of tarmac in the
+    ditch."""
+    p = cl + out * (np.maximum(half + VERGE, BAND_REACH) + MOUTH_OUT)[:, None]
     name = extra_road(p[:, 0], p[:, 1])
     on = name != None  # noqa: E711 (object array)
     n = 2 * int(round(MOUTH_M / 2 / 0.5)) + 1
@@ -612,6 +615,8 @@ def build_tiles(
                     ex[off & (dc < hc + BEHIND_M) & np.where(on_left, shut_d[0][jc], shut_d[1][jc])] = None
                 vg = off & (dc < hc + VERGE)  # the verge: road all the way across it or not at all
                 ex[vg] = np.where(on_left[vg], mouth_d[0][jc[vg]], mouth_d[1][jc[vg]])
+                band = off & ~vg & (dc < BAND_REACH)  # past a narrow road's verge: its band, or a mouth
+                ex[band & (np.where(on_left, mouth_d[0][jc], mouth_d[1][jc]) == None)] = None  # noqa: E711
                 for name in {n for n in ex[off] if n is not None}:
                     k = off & (ex == name)
                     mats[f"road_{name}"] = (

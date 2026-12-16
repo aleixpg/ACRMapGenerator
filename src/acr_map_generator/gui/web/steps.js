@@ -196,6 +196,7 @@ function wireProjects() {
   const showSettings = (s) => {
     shown = s;
     $("st-check-updates").checked = s.check_updates !== false;
+    $("st-theme").value = s.theme;
     $("st-language").replaceChildren(
       ...Object.entries(LANGUAGES).map(([code, name]) => el("option", { value: code, textContent: name, selected: code === s.language })),
     );
@@ -341,6 +342,12 @@ What was found in it stays, so its stages still build. It is downloaded again on
     shown = s; // drawn again in the new language with its own choice in the list
     const code = await setLanguage(s.language);
     setStatus(t("settings.language.changed", { name: LANGUAGES[code] }));
+  };
+  $("st-theme").onchange = async (e) => {
+    const s = await api("set_theme", e.target.value);
+    if (s.error) return reportError(s.error);
+    showSettings(s);
+    setTheme(s.theme);
   };
   for (const d of [np, sd, $("move-dialog")]) closeOnBackdrop(d);
 }

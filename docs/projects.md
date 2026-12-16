@@ -70,6 +70,7 @@ ACR Map Generator/              the work folder
           side_candidates/ junctions/   side roads: those that may be kept, those kept
           canopy/ pointcloud/ imagery/  canopy height, LiDAR ground intensity (read from the project's _cache/lidar/), aerial imagery
           centreline/                   the centre line measured on the data: width, profile, the LiDAR suggestion
+          scenery/                      the trees and buildings found in the point cloud ([scenery] on)
           surface/ package/             Build: the road surface as an area; the stage package (optional)
           viewer/ import/               pictures for the app's map
         stage_ir/<IR id>/             the results: the Stage IR the builder reads (docs/stage-ir.md), with its CREDITS.md
@@ -77,7 +78,7 @@ ACR Map Generator/              the work folder
       ...
 ```
 
-`terrain/` to `centreline/` are what **Fetch** makes; `surface/`, `package/` and `stage_ir/` what **Build** makes.
+`terrain/` to `scenery/` are what **Fetch** makes; `surface/`, `package/` and `stage_ir/` what **Build** makes.
 The tile folders keep what was fetched around an earlier line too (shown on the map, not used by the build).
 
 Outside the projects, the app data folder (`%LOCALAPPDATA%\ACRMapGenerator` on Windows) has the settings, the
@@ -118,7 +119,8 @@ The four, in plain words: [glossary.md](glossary.md#what-acrmg-makes).
   stage's route.
 - **Fetch** (Route) gets a stage's data around its line (terrain, OSM roads, canopy, point cloud, aerial imagery)
   and measures the line on it: the LiDAR suggestion and the stretches to check are listed under Checks, and the map's
-  LiDAR views turn on. It is on for a stage with no data yet or whose line changed; data is downloaded again only
+  LiDAR views turn on. With Place trees and buildings ticked (Terrain) it finds them too, so they show on the map before
+  a build. It is on for a stage with no data yet, whose line changed, or whose trees were turned on since; data is downloaded again only
   where the line moved more than 10 m from the line it was fetched around (those stretches show as red dashes).
   Edits are saved first.
 - **Delete stage** (right-click a stage in the tree): a new stage not saved yet is removed at once. A stage in the

@@ -23,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 from pyproj import Transformer
+from scipy.interpolate import CubicSpline
 from scipy.spatial import cKDTree
 
 from ..core import credits, manifest
@@ -38,7 +39,7 @@ from . import menu_images
 from .banks import BankGround, bank_rows
 from .gltf import write_glb
 from .ground_bake import write_ground_bake
-from .pacenotes import make_pacenotes
+from .pacenotes import make_pacenotes, road_grip
 from .pacenotes import summary as pacenote_summary
 from .rock_edge import cut
 from .rock_relief import DEPTH, ReliefGround, refine, shape
@@ -68,6 +69,7 @@ START_SEARCH = 1000.0  # m searched forward from the requested start
 PM = "/Game/Data/Gameplay/PhysicalMaterials/"
 # Mesh material -> IR surface code -> ACR physical material. Codes and materials as in acr-extrastages
 # config/surface-map.toml (the builder accepts only materials registered in DA_PhysMaterialsMappingCommon).
+ROAD_LINE_STEP = 1.0  # m
 # terrain-mesh material -> IR surface code (core/surfaces.py, and the looks of [rock_slopes])
 DEFAULT_SURFACES = mesh_codes() | {m: code for m, (code, _) in ROCK_MATERIALS.items()}
 CODE_TO_PM = code_materials() | dict(ROCK_MATERIALS.values())  # IR surface code -> ACR physical material
@@ -355,11 +357,19 @@ def _triggers(road: _Road, sec: _Section, g: _Gates, st: np.ndarray) -> list[dic
     ]
 
 
-def _roadside_and_ground(stage: Stage, road: _Road, dtm, rock_at, surface: np.ndarray):
+def start_line(stage: Stage) -> float | None:
+    """The start line of the whole stage as a build places it, m along the centre line; None while it cannot be placed."""
+    try:
+        return _section(stage, _read_road(stage), None, None).start
+    except ValueError:
+        return None
+
+
+def _roadside_and_ground(stage: Stage, road: _Road, dtm, rock_at, surface: np.ndarray, start: float):
     """The procedural roadside ([roadside]: ditches shape the verge in the mesh; guardrails, parapets, walls and
     rockfaces become objects), or None; and the ground beside the road as the mesh draws it: smooth along the road
     (banks.BankGround), the ditches' lips held down (terrain_mesh.HeldGround). The mesh, the roadside objects and the
-    scenery all stand on it. surface: the road's per centreline vertex."""
+    scenery all stand on it. surface: the road's per centreline vertex; start: the start line (no ditch round it)."""
     cl, s = road.cl, road.s
     rs_plan = None
     if stage.config.roadside.built:  # turned on, or runs placed (built whatever kind is ticked)
@@ -384,6 +394,7 @@ def _roadside_and_ground(stage: Stage, road: _Road, dtm, rock_at, surface: np.nd
             runs=placed,
             rock_at=rock_at,
             tarmac=np.array([SURFACES[x].category == "Tarmac" for x in surface]),
+            start_m=start,
         )
         print(f"  roadside (m): {rs_plan.summary() or 'nothing placed'}")
     ground = BankGround(dtm, cl, (road.hl, road.hr))
@@ -534,12 +545,23 @@ def _vista(area, out: Path, frame: Frame, st: np.ndarray, tree: cKDTree, c3: np.
 
 
 def _objects(
-    stage: Stage, out: Path, road: _Road, sec: _Section, dtm, ground, rs_plan, origin, rock_at, mesh
+    stage: Stage,
+    out: Path,
+    road: _Road,
+    sec: _Section,
+    dtm,
+    ground,
+    rs_plan,
+    origin,
+    rock_at,
+    mesh,
+    runs,
+    menu_surface: str,
 ) -> dict | None:
     """The IR's objects: the roadside's (guardrails, parapets, walls, rockfaces), the scenery's (trees, buildings,
-    ground cover found in the point cloud), the loose and the big rocks of the rocky slopes, and the rally day's, which
-    stands on the collision mesh (mesh: its positions and primitives); their prototypes written once to
-    render/objects.glb."""
+    ground cover found in the point cloud), the loose stones of its gravel (runs: the road's stretches; menu_surface:
+    the stage's kind), the loose and the big rocks of the rocky slopes, and the rally day's, which stands on the
+    collision mesh (mesh: its positions and primitives); their prototypes written once to render/objects.glb."""
     cl, hw = road.cl, (road.hl, road.hr)
     objects, proto, glb = None, None, None
     if rs_plan is not None:
@@ -552,17 +574,25 @@ def _objects(
                 f"  roadside objects: {objects['instances_total']} pieces ({', '.join(sorted(objects['templates']))})"
             )
         write_preview(out / "roadside.geojson", stage.area.crs, rs_plan, lines, cl, hw)
-    if stage.config.scenery.enabled:
+    if stage.config.scenery.enabled or stage.config.planting.trees:
+        from .mesh_ground import MeshGround
         from .scenery import build_objects as scenery_objects
         from .scenery import merge
 
-        sc_obj, sc_proto, sc_placed = scenery_objects(stage, ground, cl, hw, origin, sec.s0, sec.s1, rs_plan, rock_at)
-        if sc_placed is None:
+        paved = np.array([SURFACES[v].category == "Tarmac" for v in stage.surface_at(road.s, cl[:, :2], road.s)])
+        codes = {**DEFAULT_SURFACES, **stage.config.export.stage_ir.surfaces}
+        codes = {codes[v.mesh_material] for v in SURFACES.values()}
+        sc_obj, sc_proto, sc_placed = scenery_objects(
+            stage, ground, cl, hw, origin, sec.s0, sec.s1, rs_plan, MeshGround(*mesh, origin),
+            lambda m: ~paved[np.clip(np.searchsorted(road.s, m, side="right") - 1, 0, len(paved) - 1)],
+            MeshGround(mesh[0], {k: v for k, v in mesh[1].items() if k in codes}, origin), rock_at,
+        )  # fmt: skip
+        if sc_placed is None or (stage.config.scenery.enabled and not sc_placed["found"]):
             print(
                 "  WARNING: [scenery] is on but nothing was found (build the scenery step: it needs a LiDAR point cloud)"
             )
-        else:
-            print(f"  scenery: {len(sc_placed['trees'])} trees, {len(sc_placed['buildings'])} building pieces "
+        if sc_placed is not None:
+            print(f"  scenery: {len(sc_placed['trees'])} trees ({sum(bool(t.get('planted')) for t in sc_placed['trees'])} by hand), {len(sc_placed['buildings'])} building pieces "
                   f"(left out: {sc_placed['left_out']})")  # fmt: skip
             if any(t.get("far") for t in sc_placed["trees"]):
                 print(
@@ -581,15 +611,27 @@ def _objects(
                 print(
                     f"  facades: {sc_obj['scenery']['facades']} building pieces, atlas render/facades.dds ({kb:.0f} KB)"
                 )
+    pe_obj, pe_mesh = _pebbles(stage, road, rs_plan, origin, mesh, runs, menu_surface)
+    if pe_obj is not None:
+        from .scenery import merge
+
+        pe = pe_obj["pebbles"]
+        print(f"  loose stones: {', '.join(f'{n:,} on {st}' for st, n in pe['patches'].items())}"
+              + (f" (thinned to {pe['share']:.0%})" if pe["share"] < 1 else ""))  # fmt: skip
+        objects = merge(objects, pe_obj)
+        glb = {**(glb or {}), **pe_mesh}
+        est = (objects.get("scenery") or {}).get("mod_bytes")
+        if est:  # with the rest of what lies on the ground (the app's size estimate)
+            for k in ("ground_cover", "total"):
+                est[k] += pe["mod_bytes"]
     aside = np.empty((0, 2))  # E, N of what the rocks leave room for
-    if stage.config.rally.enabled:  # the rally day: signs, tape, spectators
+    along = any(r.kind == "tape_line" for r in stage.config.roadside.runs or ())  # tape along the road
+    if stage.config.rally.enabled or along:  # the rally day: signs, tape, spectators
         from .mesh_ground import MeshGround
         from .rally_objects import stage_objects, write_tape
         from .scenery import merge
 
-        ra_obj, ra_mesh, notes = stage_objects(
-            stage, road, sec, ground, rs_plan.runs if rs_plan is not None else [], origin, MeshGround(*mesh, origin)
-        )
+        ra_obj, ra_mesh, notes = stage_objects(stage, road, sec, ground, origin, MeshGround(*mesh, origin))
         for n in notes:
             print(f"  WARNING: rally day: {n}")
         if ra_obj is not None:
@@ -620,6 +662,38 @@ def _objects(
     return objects
 
 
+def road_line(s: np.ndarray, st: np.ndarray, width: np.ndarray, s0: float, s1: float) -> list[list[float]]:
+    """The road's centre line from s0 to s1 every ROAD_LINE_STEP m, [x, y, z, width] (m, the IR's frame): a smooth curve through
+    the built one's vertices (st, at s). The builder lays the road's picture along it: along the gates, 10 m apart, a
+    hairpin would be a corner."""
+    at = np.linspace(s0, s1, max(2, round((s1 - s0) / ROAD_LINE_STEP) + 1))
+    new = np.r_[True, np.diff(s) > 1e-6]
+    xyz = CubicSpline(s[new], st[new])(at) if new.sum() > 2 else np.column_stack([np.interp(at, s, c) for c in st.T])
+    return np.column_stack([xyz[:, 0], xyz[:, 2], xyz[:, 1], np.interp(at, s, width)]).round(3).tolist()
+
+
+def _pebbles(stage: Stage, road: _Road, rs_plan, origin, mesh, runs, menu_surface: str) -> tuple[dict | None, dict]:
+    """The loose stones on the road's gravel and along its asphalt (export/pebbles.py): (None, {}) where the builder
+    copies the game's meshes into the stage's own instead of placing them by reference (too many triangles)."""
+    from .mesh_ground import MeshGround
+    from .pebbles import build_objects, gravel_codes
+    from .scenery import _ditch_keep_out, _walls, by_reference
+
+    if not by_reference():
+        return None, {}
+    codes = {**DEFAULT_SURFACES, **stage.config.export.stage_ir.surfaces}
+
+    def part(want: set[str]):
+        prims = {k: v for k, v in mesh[1].items() if k in want}
+        return MeshGround(mesh[0], prims, origin) if prims else None
+
+    runs = [{**r, "style": look_style(r["surface"], r.get("look"))} for r in runs]
+    return build_objects(
+        runs, menu_surface, road.cl, (road.hl, road.hr), origin, MeshGround(*mesh, origin), part(gravel_codes(codes)),
+        part({codes[v.mesh_material] for v in SURFACES.values()}), _ditch_keep_out(rs_plan), _walls(rs_plan),
+    )  # fmt: skip
+
+
 def export_stage_ir(
     stage: Stage, from_m: float | None = None, to_m: float | None = None, ir_id: str | None = None
 ) -> Path:
@@ -647,7 +721,15 @@ def export_stage_ir(
     g = _gates(road, sec, st)
     # Pacenotes from the full-resolution centreline (plan = east, north)
     pacenotes = make_pacenotes(
-        np.column_stack([st[:, 0], -st[:, 1]]), s, start, finish, s0, edits=_pacenote_edits(stage, frame)
+        np.column_stack([st[:, 0], -st[:, 1]]),
+        s,
+        start,
+        finish,
+        s0,
+        edits=_pacenote_edits(stage, frame),
+        z=st[:, 2] if stage.config.pacenotes.crests else None,
+        grip=road_grip(stage.surface_runs(0.0, float(s[-1]), cl[:, :2], s), s),
+        gentle=stage.config.pacenotes.crests,
     )
     print(f"  pacenotes: {pacenote_summary(pacenotes)}")
     # Grade audit on the exported road: flag anything steeper than MAX_GRADE over 10 m
@@ -660,7 +742,7 @@ def export_stage_ir(
     dtm = load_terrain(area)
     rock_at = rock_at_of(stage)  # where the ground is rock (None: nowhere): drawn as rock, rockfaces on it
     surface = stage.surface_at(s, cl[:, :2], s)  # per centreline vertex (mixed stages)
-    rs_plan, ground = _roadside_and_ground(stage, road, dtm, rock_at, surface)
+    rs_plan, ground = _roadside_and_ground(stage, road, dtm, rock_at, surface, start)
     relief = None  # the ground with the rock's relief: what stands on it takes it from there, the mesh is shaped by it
     if getattr(rock_at, "decides", False) and DEPTH[rock_at.cfg.relief] and rock_at.faces:
         relief = ReliefGround(ground, rock_at)
@@ -699,7 +781,10 @@ def export_stage_ir(
     out.mkdir(parents=True)
     write_glb(out / "collision.glb", pos, None, None, prims, mesh_name="collision", extra=extra)
     render = _vista(area, out, frame, st, tree, g.c3)
-    objects = _objects(stage, out, road, sec, dtm, relief or ground, rs_plan, (ox, oy), rock_at, (pos, prims))
+    objects = _objects(
+        stage, out, road, sec, dtm, relief or ground, rs_plan, (ox, oy), rock_at, (pos, prims), runs,
+        menu_surface["category"],
+    )  # fmt: skip
     # Ground colour from aerial imagery (optional: needs the imagery layer)
     ge, gn = frame.to_proj(g.c3[:, 0], g.c3[:, 1])
     ground_bake = write_ground_bake(area, out, ox, oy, np.column_stack([ge, gn]))
@@ -750,6 +835,8 @@ def export_stage_ir(
             "start_geo": {"lat": round(lat, 7), "lon": round(lon, 7)},
         },
         "centreline": g.crossing.round(3).tolist(),
+        # extension: the same line, smooth and close (the builder's road UVs: RoadUv.cs)
+        "road_line": road_line(s, st, road.hl + road.hr, s0, s1),
         "gates": _gate_list(g),
         "timing": _timing(sec, g),
         "pacenotes": pacenotes,

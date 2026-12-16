@@ -150,10 +150,33 @@ failing to fetch `oo2core_9_win64.dll`, usually at the first build step or at va
   [WorkingRobot/OodleUE](https://github.com/WorkingRobot/OodleUE)).
 - The libraries are saved **next to each tool**: `oo2core_9_win64.dll` next to `retoc.exe`, and
   `oodle-data-shared.dll` next to `acr-ref.exe` and `acr-additive.exe`. A partial or empty download
-  of one of them can cause repeated failures: delete the file and retry.
+  of `oo2core_9_win64.dll` can cause repeated failures: delete the file and retry.
+- `acr-ref` and `acr-additive` check their `oodle-data-shared.dll` before loading it. One that is not the
+  expected file (damaged, or another version) is downloaded again, and the old one stays next to it as
+  `oodle-data-shared.dll.other`.
 - Offline or blocked: put your own copy of the library next to each tool, under the file name above.
-  The tools use it instead of downloading. Do not share or commit it; it is Oodle's software.
+  The tools use it instead of downloading. When it is another version than the expected one, `acr-ref` and
+  `acr-additive` say so at each run and try a download once a day; until one works, they use yours.
+  Do not share or commit it; it is Oodle's software.
+- A CPU without AVX2 and BMI2 (before about 2013) cannot run the `oodle-data-shared.dll` the tools download.
+  There `acr-ref` and `acr-additive` load retoc's `oo2core_9_win64.dll` from where it is (`bin\bin` of the work folder),
+  or else an older `oodle-data-shared.dll` (or `.other`) beside either tool, and say which. Nothing is downloaded
+  or replaced. `this PC's CPU has no AVX2 and BMI2` as an error: none of them is there, or it is damaged. Delete
+  `oo2core_9_win64.dll` if there is one and try again with internet on: retoc downloads it.
 - Permissions: install the launcher in a folder you can write to (not `C:\Program Files`).
+
+## A tool crashes with 0xC000001D (exit code -1073741795)
+
+`Fatal error. 0xC000001D` is an illegal instruction: the CPU was given something it cannot run. It was seen in
+`OodleDotNet.Oodle.Decompress`, when `acr-additive` opens the game's paks.
+
+1. On a CPU from before about 2013 (no AVX2 and BMI2, such as Intel's Ivy Bridge): update to ACR Map Generator
+   0.9.1 or later. Until then the tools used an Oodle library that does not run on these CPUs.
+2. If the log says that `oodle-data-shared.dll` is not the Oodle library expected, delete that file (next to the
+   tool that crashed, in `bin\acr-ref` or `bin\acr-additive` of the work folder) and try again with internet on.
+   Versions before the check (ACR Map Generator 0.8.0 and earlier) never say it: delete the file there too.
+3. If it does not stop at the same place each time, the CPU or the RAM may be unstable: turn off any overclock, undervolt and XMP/EXPO, and try again.
+4. If it still stops at the same place, report it with your CPU model and the log.
 
 ## A stage build says FAIL (advisory versus hard failures)
 

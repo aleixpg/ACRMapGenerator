@@ -1,7 +1,8 @@
 """IGN LiDAR HD classified point clouds (COPC.LAZ, 1 km tiles, ~34 points/m²) from the Géoplateforme.
 
 A tile is ~175 MB, so only the chunks near the road are read (core/copc.py). The tile list comes from the WFS layer
-IGNF_LIDAR-HD_METADONNEE:metadata (`url_npl`). The server allows 1 request per second: REQUEST_GAP s between them.
+IGNF_LIDAR-HD_METADONNEE:metadata (`url_npl`). The server allows 1 request per second: REQUEST_GAP s between them,
+WORKERS at most waiting for their answers at once.
 Licence: Etalab Licence Ouverte 2.0 (attribution: IGN). Notes: devnote/research/2026-11-29-pointcloud.
 """
 
@@ -21,7 +22,8 @@ from ..terrain.ign_lidarhd import CRS, ENVELOPE
 WFS_URL = "https://data.geopf.fr/wfs/ows"
 TILE_LAYER = "IGNF_LIDAR-HD_METADONNEE:metadata"
 REQUEST_GAP = 1.1  # s between requests (the server's limit is 1 per second)
-_reader = Reader(gap=REQUEST_GAP)
+WORKERS = 6  # an answer takes about 4 s, and 15 s are lost where none comes: the next ones do not wait for it
+_reader = Reader(gap=REQUEST_GAP, workers=WORKERS)
 
 
 class IgnLidarHDPointCloud:

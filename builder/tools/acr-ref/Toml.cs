@@ -32,6 +32,9 @@ internal sealed class Toml
         return t;
     }
 
+    /// fork extension: the sections' names (RoadEdges: whether any road look has a road_edge).
+    public IEnumerable<string> Sections() => _t.Keys;
+
     static string StripComment(string s)
     {
         bool q = false;

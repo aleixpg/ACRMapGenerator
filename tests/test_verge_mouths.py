@@ -92,3 +92,27 @@ def test_road_found_past_a_ditch_stays_out_of_it_except_at_a_side_road():
     assert len(d) and not ((d > 103) & (d < 117)).any()
     # without verge_open the ditch runs on
     assert not len(beyond(build(Ground(cut), extra_road=area, verge_look=look), "road_asphalt", 0.01, 5))
+
+
+def test_the_band_along_a_narrow_roads_line_is_no_road_beyond_its_edge():
+    """Where the LiDAR cannot tell the road, its area is a band either side of the line, wider than a narrow road and its
+    verge: the road keeps its measured width, and a side road is still joined to it."""
+    half, cl = 1.5, line()
+
+    def area(x, y):
+        e = np.asarray(x, float)
+        o = np.abs(off_road(e, -np.asarray(y, float)))
+        out = np.full(np.shape(e), None, dtype=object)
+        out[(o < 3.7) | ((e > 100) & (e < 106) & (o < 20))] = "asphalt"
+        return out
+
+    tiles = build_tiles(Ground(lambda e, n: 50.0 + 0 * e), FRAME, cl * [1, -1], half, "asphalt",
+                        road_z=np.full(len(cl), 50.0), verbose=False, zones=ZONES_LIGHT, extra_road=area)  # fmt: skip
+    c = np.vstack(
+        [t.positions[t.materials["road_asphalt"]].mean(axis=1) for t in tiles if "road_asphalt" in t.materials]
+    )
+    o = np.abs(off_road(c[:, 0], -c[:, 1]))
+    beyond = (o > half + 0.01) & (np.abs(c[:, 0]) < 290)
+    by_mouth = (c[:, 0] > 92) & (c[:, 0] < 114)
+    assert not (beyond & ~by_mouth).any()
+    assert (beyond & by_mouth & (o < half + VERGE)).any() and (beyond & by_mouth & (o > 10)).any()

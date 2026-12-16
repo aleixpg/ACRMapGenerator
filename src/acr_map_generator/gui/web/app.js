@@ -7,8 +7,8 @@
 // its language), app.js (the state, the map),
 // helpers.js (api, el, the log, the side panel: early, as the files after it use them as they load), map_tools.js
 // (tape measure, place search), view.js (the map's toggles, tools, keys; stage colours and names), project.js (the
-// tree and overview), fetch.js, stage.js (one stage), sideroads.js, marks.js (placemarks), line.js (the drawn line,
-// drawing a new stage), steps.js (the steps, projects), wiring.js; then edges.js, build.js and each step's own file.
+// tree and overview), fetch.js, stage.js (one stage), sideroads.js, marks.js (placemarks), points.js (the route's points, to
+// drag), line.js (the drawn line, drawing a new stage), steps.js (the steps, projects), wiring.js; then edges.js, build.js and each step's own file.
 // A function declared in a later file does not exist yet while an earlier one loads: call it from code that runs
 // later (a handler, a method), not at the top of a file.
 "use strict";
@@ -22,7 +22,11 @@ function reportError(msg) {
   // in the language chosen once its text is in (an error can come before)
   if (s) s.textContent = window.i18next && i18next.isInitialized ? t("map.error", { msg }) : "Error: " + msg;
 }
-window.addEventListener("error", (e) => reportError(`${e.message} (${e.filename}:${e.lineno})`));
+window.addEventListener("error", (e) => {
+  // not a fault: a size changed by a ResizeObserver's own callback is drawn in the next frame, and the browser says so
+  if (/^ResizeObserver loop/.test(e.message)) return;
+  reportError(`${e.message} (${e.filename}:${e.lineno})`);
+});
 window.addEventListener("unhandledrejection", (e) =>
   reportError(e.reason && e.reason.stack ? e.reason.stack : e.reason)
 );
@@ -39,6 +43,7 @@ const state = {
   opts: { gravel: "GravelHard" },
   edit: false, // placemarks of the selected stage can be moved, deleted, added
   lineEdit: false, // the selected stage's drawn line can be reshaped
+  linePoints: false, // ... by the route's points (P: points.js), not the line's own (L)
   undo: {}, // stage label -> earlier placemark lists, lines, side roads (Ctrl+Z)
   redo: {}, // stage label -> what Ctrl+Z undid (Ctrl+Y / Ctrl+Shift+Z), until the next edit
   stepNo: 1, // the app opens on Route (STEP.route)
@@ -57,6 +62,12 @@ const MAX_ZOOM = 22; // closer than the tiles go (19): to place points on a hair
 // the zoom range set here, not taken from the layers: a background made of layers with ranges of their own (the aerial
 // one: the OSM map up to zoom 10 under it) would otherwise pull the map out as they are added one by one;
 // no zoom on double-click: double-click edits (rounds a vertex, ends a line) and zooming in by mistake loses the place
+// what is under the mouse stays in sight: a tooltip at its side stands clear of it and of the pointer (one with a
+// direction of its own, a label, stays where that puts it)
+const TIP_CLEAR = 22; // px, and Leaflet's own 6
+L.Tooltip.addInitHook(function () {
+  if (this.options.direction === "auto" && !L.point(this.options.offset).x) this.options.offset = [TIP_CLEAR, 0];
+});
 const map = L.map("map", { zoomControl: true, minZoom: 0, maxZoom: MAX_ZOOM, doubleClickZoom: false }).setView([46.5, 2.5], 6);
 // a tile that failed (the server busy a moment, the connection dropped) is asked for again, up to 3 times, 1, 2 and
 // 3 s later: Leaflet leaves it grey otherwise until the map moves

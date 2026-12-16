@@ -35,7 +35,7 @@ def pacenote_view(stage_id: str) -> dict:
     from ..core.placement import PlacementError, place_timing
     from ..core.stage import PacenoteEdit
     from ..export import stage_ir as ir
-    from ..export.pacenotes import make_pacenotes
+    from ..export.pacenotes import make_pacenotes, road_grip
 
     st = load_stage(stage_id)
     path = manifest.layer_path(st.area, "centreline")
@@ -43,6 +43,7 @@ def pacenote_view(stage_id: str) -> dict:
         return {"stage_id": stage_id, "built": False}
     draft = pacenote_draft(stage_id)  # the edits not saved yet, when there are
     in_use = [PacenoteEdit.model_validate(e) for e in draft] if draft is not None else st.config.pacenotes.edits
+    crests = pacenote_crests(stage_id)
     feat = read_feature(path)
     cl = np.array(feat["geometry"]["coordinates"], dtype=float)
     n = len(cl)
@@ -64,7 +65,11 @@ def pacenote_view(stage_id: str) -> dict:
     for k, e in enumerate(in_use):
         x, y = fwd.transform(*e.at)
         edits.append({**e.model_dump(exclude={"at"}), "xy": (float(x), float(y)), "index": k})
-    pn = make_pacenotes(cl[:, :2], s, start, finish, 0.0, edits=edits)
+    runs = st.surface_runs(0.0, float(s[-1]), cl[:, :2], s)
+    z = cl[:, 2] if crests else None
+    pn = make_pacenotes(
+        cl[:, :2], s, start, finish, 0.0, edits=edits, z=z, grip=road_grip(runs, s), gentle=crests
+    )  # fmt: skip
 
     def ll(m) -> list[float]:
         m = np.atleast_1d(np.asarray(m, dtype=float))
@@ -102,10 +107,7 @@ def pacenote_view(stage_id: str) -> dict:
             c["at_m"] = round(float(tok["gate_distance"]), 1)
         calls.append(c)
     # the surface along the road (route.surface and its changes, as the build uses them): one tag where each starts
-    surfaces = [
-        {"from_m": round(r["from_m"], 1), "surface": r["surface"], "at": ll(r["from_m"])[0]}
-        for r in st.surface_runs(0.0, float(s[-1]), cl[:, :2], s)
-    ]
+    surfaces = [{"from_m": round(r["from_m"], 1), "surface": r["surface"], "at": ll(r["from_m"])[0]} for r in runs]
     along = np.arange(0, s[-1], 4.0)
     return {
         "stage_id": stage_id,
@@ -136,6 +138,8 @@ def pacenote_view(stage_id: str) -> dict:
         "cuts": CUTS,
         "plus_minus": PLUS_MINUS,
         "surfaces": surfaces,
+        "crests": crests,  # crests and jumps among the automatic calls (not in calls edited before there were any)
+        "versions": pacenote_versions(stage_id),  # the list: this one's name and place, and the others
         "unsaved": draft is not None,  # changes not saved yet (the draft): Save puts them in use
     }
 
@@ -163,6 +167,56 @@ def pacenote_guess(stage_id: str, lonlat: tuple[float, float]) -> dict:
     return guess_corner(cl[:, :2], s, (float(x), float(y)))
 
 
+KEEP = object()  # set_pacenote_edits: the other versions stay as they are
+MAX_VERSIONS = 20
+
+
+def pacenote_versions(stage_id: str) -> dict:
+    """The stage's versions of its calls (the app's list): {"name": of the one in use ("": none given), "at": its place
+    in the list, "others": [{"name", "edits", "crests"}, ...]}, from the edits not saved yet when there are, else the
+    saved ones. The build reads the one in use only."""
+    from ..core.stage import pacenotes_draft_path, read_pacenotes_file
+
+    data = read_pacenotes_file(pacenotes_draft_path(stage_id))
+    return _saved_versions(stage_id) if data is None else _norm_versions(data)
+
+
+def _saved_versions(stage_id: str) -> dict:
+    from ..core.stage import pacenotes_path, read_pacenotes_file
+
+    return _norm_versions(read_pacenotes_file(pacenotes_path(stage_id)))
+
+
+def _norm_versions(v: dict | None) -> dict:
+    v = v or {}
+    others = [
+        {"name": str(o.get("name") or ""), "edits": _norm_edits(o.get("edits")), "crests": _crests_of(o)}
+        for o in v.get("others") or []
+    ]
+    if len(others) >= MAX_VERSIONS:
+        raise ValueError(f"{MAX_VERSIONS} versions of a stage's pacenotes at most")
+    return {
+        "name": str(v.get("name") or ""),
+        "at": min(max(int(v.get("at") or 0), 0), len(others)),
+        "others": others,
+    }
+
+
+def _crests_of(data: dict) -> bool:
+    from ..core.stage import PacenotesConfig
+
+    return PacenotesConfig.model_validate({k: data[k] for k in ("edits", "crests") if k in data}).crests
+
+
+def pacenote_crests(stage_id: str) -> bool:
+    """Whether the stage's automatic calls have crests and jumps: of the edits not saved yet when there are, else of
+    the ones in use (core/stage.py PacenotesConfig.crests)."""
+    from ..core.stage import pacenotes_draft_path, read_pacenotes_file
+
+    data = read_pacenotes_file(pacenotes_draft_path(stage_id))
+    return load_stage(stage_id).config.pacenotes.crests if data is None else _crests_of(data)
+
+
 def _norm_edits(edits) -> list[dict]:
     from ..core.stage import PacenoteEdit
 
@@ -177,15 +231,19 @@ def pacenote_draft(stage_id: str) -> list[dict] | None:
     return None if data is None else data.get("edits", [])
 
 
-def change_pacenote_edits(stage_id: str, edits: list[dict]) -> Path | None:
+def change_pacenote_edits(stage_id: str, edits: list[dict], versions=KEEP, crests=KEEP) -> Path | None:
     """An edit in the app: into the edits not saved yet (the draft, <stage>.pacenotes.~draft.json), for the app's one
     Save (save_pacenote_drafts) to put in use. Back to the edits in use (Ctrl+Z): the draft goes, None."""
     from ..core.stage import load_stage
 
-    if _norm_edits(edits) == _norm_edits(load_stage(stage_id).config.pacenotes.edits):
+    versions = pacenote_versions(stage_id) if versions is KEEP else _norm_versions(versions)
+    crests = pacenote_crests(stage_id) if crests is KEEP else bool(crests)
+    saved = load_stage(stage_id).config.pacenotes
+    same = _norm_edits(edits) == _norm_edits(saved.edits) and crests == saved.crests
+    if same and versions == _saved_versions(stage_id):
         discard_pacenote_draft(stage_id)
         return None
-    return set_pacenote_edits(stage_id, edits, draft=True)
+    return set_pacenote_edits(stage_id, edits, draft=True, versions=versions, crests=crests)
 
 
 def discard_pacenote_draft(stage_id: str) -> None:
@@ -195,34 +253,51 @@ def discard_pacenote_draft(stage_id: str) -> None:
     pacenotes_draft_path(stage_id).unlink(missing_ok=True)
 
 
-def set_pacenote_edits(stage_id: str, edits: list[dict], draft: bool = False) -> Path:
-    """Write the stage's pacenote edits (each {at: [lon, lat], severity?, direction?, cut?, plus_minus?, extras?, delete?,
-    add?}) to <stage>.pacenotes.json beside its stage file, the ones in use (the next Stage IR export applies them), or
+def set_pacenote_edits(stage_id: str, edits: list[dict], draft: bool = False, versions=KEEP, crests=KEEP) -> Path:
+    """Write the stage's pacenote edits (each {at: [lon, lat], severity?, direction?, cut?, plus_minus?, extras?, no_words?,
+    delete?, add?}) to <stage>.pacenotes.json beside its stage file, the ones in use (the next Stage IR export applies them), or
     with draft, to the edits not saved yet (<stage>.pacenotes.~draft.json). Edits still in the stage file
-    ([[pacenotes.edits]], the earlier place) move out of it."""
+    ([[pacenotes.edits]], the earlier place) move out of it. versions: the list of versions (pacenote_versions),
+    None for none but this. crests: crests and jumps among the automatic calls."""
     from ..core.files import write_atomic
     from ..core.pacenote_words import PRE_WORDS
     from ..core.stage import PacenoteEdit, pacenotes_draft_path, pacenotes_path, parse_stage_file, stage_path
     from ..process.route_import import replace_blocks
 
-    checked = [PacenoteEdit.model_validate(e) for e in edits]
-    rows = []
-    for e in checked:
-        d = {"at": [round(e.at[0], 7), round(e.at[1], 7)]}
-        d.update({k: v for k, v in e.model_dump(exclude={"at"}).items() if v not in (None, False, [])})
-        if not e.pre and any(w in PRE_WORDS for w in e.extras):  # a warning put after: read back as it is
-            d["pre"] = []
-        rows.append("    " + json.dumps(d, ensure_ascii=False))
+    def rows_of(edits) -> str:
+        rows = []
+        for e in [PacenoteEdit.model_validate(e) for e in edits]:
+            d = {"at": [round(e.at[0], 7), round(e.at[1], 7)]}
+            d.update({k: v for k, v in e.model_dump(exclude={"at"}).items() if v not in (None, False, [])})
+            if not e.pre and any(w in PRE_WORDS for w in e.extras):  # a warning put after: read back as it is
+                d["pre"] = []
+            rows.append("    " + json.dumps(d, ensure_ascii=False))
+        return ("\n" + ",\n".join(rows) + "\n  ") if rows else ""
+
+    versions = pacenote_versions(stage_id) if versions is KEEP else _norm_versions(versions)
+    crests = pacenote_crests(stage_id) if crests is KEEP else bool(crests)
     head = {
         "schema": "acrmg/pacenotes",
         "version": 1,
         "stage": stage_id,
         **({"draft": True} if draft else {}),
         "note": "The co-driver's calls changed by hand (the app's Pacenotes step): the corner at each point.",
+        "crests": crests,
     }
     body = "".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)},\n" for k, v in head.items())
-    edits_text = ("\n" + ",\n".join(rows) + "\n  ") if rows else ""
-    text = "{\n" + body + '  "edits": [' + edits_text + "]\n}\n"
+    text = "{\n" + body + '  "edits": [' + rows_of(edits) + "]"
+    if versions["name"]:
+        text += f',\n  "name": {json.dumps(versions["name"], ensure_ascii=False)}'
+    if versions["others"]:  # the versions not in use: the build does not read them
+        text += f',\n  "at": {versions["at"]},\n  "others": ['
+        text += ", ".join(
+            f'{{"name": {json.dumps(o["name"], ensure_ascii=False)}, "crests": {json.dumps(o["crests"])}, "edits": ['
+            + rows_of(o["edits"])
+            + "]}"
+            for o in versions["others"]
+        )
+        text += "]"
+    text += "\n}\n"
     out = pacenotes_draft_path(stage_id) if draft else pacenotes_path(stage_id)
     write_atomic(out, text)
     if not draft:  # the earlier place: [[pacenotes.edits]] in the stage file goes

@@ -22,10 +22,12 @@ The DR2 path (`config/stages.toml`, `scripts/gen-stage-specs.ps1`, the launcher)
 - The usmap for the installed game build (starts ACR, reads it, closes it; read-only):
 
   ```powershell
-  work\bin\bin\acr-mappings.exe dump --game "<ACR dir>"
+  work\bin\bin\acr-mappings.exe dump --game "<ACR dir>" --allow-build-mismatch
   work\bin\bin\acr-mappings.exe validate --game "<ACR dir>" --tool work\bin\acr-additive\acr-additive.exe
   ```
 
+  `--allow-build-mismatch` is for a game build newer than the one in `tools\acr-mappings\signatures.toml`
+  (`verified_build`); `validate` then tells whether the file is good. ACRMG's app runs both the same way.
   It writes `work\mappings\<build>.usmap`. Point `ACR_USMAP` at it for `mods\additive\build.ps1`.
 - `mods\stage\build.ps1 -ExtractOnly` once (texture templates in `work\acr\legacy-vanilla`).
 
@@ -97,10 +99,14 @@ With a spec `Marshals` (fork extension, prototype, `Marshals.cs`), Hafren's 14 m
 zone. They are in two World Partition cells that only load near their place in Hafren, so stage-build saves a copy of each
 (`<Id>/MarshalsStart`, `<Id>/MarshalsStop`), without its gantries, spectators and sounds, and streams it in always loaded.
 Each marshal keeps its distance along the road to the marker it belongs to (car start, start trigger, stop trigger), its
-side, and its distance to the road's edge (or to the centre line when it stands on the road), feet on the collision mesh.
+side, and its distance to the road's edge (or to the centre line when it stands on the road), feet on the collision mesh,
+upright (2 degrees of tilt at most). Beside the road it is at most 0.9 m from the edge, where ACRMapGenerator keeps the
+ground level at the start when the stage has its `[roadside]`; where the ground is more than 0.15 m off the road's height
+it stands nearer, on the road's rim at last (1.9 m from the centre at least). The one who starts the car walks 3 m into the road and back, at the height he is placed
+at: he always stands 3 m from the centre line, whatever is there, at the road's height, and so stops in the middle of the road.
 At the stop the group stands on the road (#233): the one who stops the car at the middle of it, as the start's stands at
 its line, and the rest spread across it, their place on each side in Hafren compressed into the road (Hafren's stop is
-an open place 30 to 45 m wide); one that would stand within 0.8 m of another stands further along the road instead. Where the ground is more than 1.2 m off the road's height a marshal stands nearer to the
+an open place 30 to 45 m wide); one that would stand within 0.8 m of another stands further along the road instead. At the stop, where the ground is more than 1.2 m off the road's height a marshal stands nearer to the
 road. The triggers of their animations keep their distance
 too. Not checked: the IR's objects (a wall or a tree can be where one stands).
 The road is drawn with the material of the spec's `VisualStyle` when it names one (`--visuals-style`,
@@ -112,7 +118,8 @@ tarmac `tarmac_montecarlo`, `tarmac_alsace`, `tarmac_alsace_dark`, `tarmac_greec
 a section keeps
 Hafren's gravel road. A Stage IR whose `surface_segments` carry a `style` (ACRMapGenerator: the look chosen per surface
 stretch) has each stretch drawn in its own (`RoadLooks.cs`); `VisualStyle` and `VisualStyles` are then for the stretches
-without one. When the IR has `render/ground_bake/manifest.json`, the ground (the collision mesh minus the road)
+without one. Where most of the gravel is in one of Greece's looks, the wheels throw up Greece's light dust and leave its marks instead
+of Wales' (`WheelEffects.cs`: the look's `wheel_particles`, `skid_material` and `skid_gravel_row`), on the whole stage. When the IR has `render/ground_bake/manifest.json`, the ground (the collision mesh minus the road)
 gets those colour tiles (`--visuals-ground-bake`), as new Texture2D / MIC packages in the stage container.
 Fork extension: a spec with `NativeGround` (`gen-ir-spec.ps1 -NativeGround on`, or `"key=value;..."` with keys of
 `config/native-ground.toml`) draws the ground in the game's own tiling textures instead (`--visuals-native-ground`,
@@ -127,10 +134,13 @@ DR2 stages keep them.
 
 **Blend** (fork extension, `blend = true` in `config/native-ground.toml` or `blend=1` in the spec's `NativeGround`, off
 by default; `tools/acr-ref/NativeGround.Blend.cs`, `Visuals.NativeGroundBlend.cs`). A ground triangle has one opaque
-texture, so two textures meet at a hard edge as jagged as the triangles are big. Within `blend_reach_m` of the centre
+texture, so two textures meet at an edge: along a smooth line with `smooth_borders` (on by default, no more than a few
+triangles), which this takes further near the road, for FPS. It comes last, on the ground as `smooth_borders` and the
+road's worn edge (`road_edge...` in `config/visuals.toml`) have cut it: the worn edge stays as it is, and beyond the
+reach the smooth lines do. Within `blend_reach_m` of the centre
 line each point gets its share of rock (the IR's `_ROCK` in `collision.glb`; else the rock triangles' corners and
 `slope_rock_deg`) and of dirt (`slope_dirt_deg`), each over a band. The triangles in a band are split at the middle of
-their sides, with the neighbours' (the verge and the road beside them too, so there are no cracks), down to about
+their sides, with the neighbours' (the verge, the road and its worn edge beside them too, so there are no cracks), down to about
 `blend_side_m`, and drawn with one of five textures per pair mixed here from the game's two, colour, ORM and normal
 map. A pair of textures with few triangles (2%, or 1000) is drawn as the most used pair of its kind: five textures
 more would hardly be seen. Past `blend_max_extra_triangles` the reach is cut until it fits. Only the drawn mesh: the

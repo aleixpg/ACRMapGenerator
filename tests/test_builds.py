@@ -1,5 +1,6 @@
 """BuildJob (the GUI's background build) and the start check, without downloads: pipeline.build is replaced."""
 
+import threading
 import time
 
 import numpy as np
@@ -41,6 +42,13 @@ def test_job_builds_every_stage_and_captures_progress(monkeypatch):
     }
     assert "  tile 3/8" in lines  # the step's prints go to the log, not the console
     assert any(x.startswith("a: terrain") for x in lines)
+
+
+def test_a_fetch_is_told_from_a_build_of_some_steps():
+    def fetch(targets):
+        return builds.BuildJob(["a"], targets=targets).snapshot()["fetch"]
+
+    assert fetch(list(pipeline.FETCH_STEPS)) and not fetch(["stage_ir"]) and not fetch(None)
 
 
 def test_progress_is_read_from_the_prints():
@@ -139,3 +147,39 @@ def test_canopy_colours_by_height():
     assert c[0, 0, 3] == 0 and c[0, 1, 3] == 0  # no data, grass: not drawn
     assert 0 < c[0, 2, 3] < c[0, 3, 3]  # a shrub fainter than a tree over the road threshold
     assert c[0, 4, 1] < c[0, 3, 1] < c[0, 2, 1]  # taller is darker
+
+
+def test_cancel_stops_a_point_cloud_download(tmp_path, monkeypatch):
+    """Not only between steps: the requests waiting are left, and the step is not a failed one."""
+    from types import SimpleNamespace
+
+    from acr_map_generator.core import copc
+
+    asked = threading.Event()
+
+    def get(url, params=None, headers=None, timeout=None):
+        asked.set()
+        time.sleep(3)
+        return SimpleNamespace(status_code=206, content=bytes(100))
+
+    monkeypatch.setattr("requests.get", get)
+    reader = copc.Reader(merge_gap=-1, workers=2)
+    step = SimpleNamespace(
+        name="scenery",
+        deps=(),
+        optional=lambda st: True,
+        run=lambda st: reader.chunks("u", tmp_path, [(i * 100, 100, 1) for i in range(50)]),
+    )
+    monkeypatch.setattr(pipeline, "_resolve", lambda s: SimpleNamespace(area=None))
+    monkeypatch.setattr(pipeline, "_closure", lambda targets: ["scenery"])
+    monkeypatch.setattr(pipeline, "BY_NAME", {"scenery": step})
+    monkeypatch.setattr(pipeline.manifest, "load", lambda area: {})
+    monkeypatch.setattr(pipeline, "_fingerprint", lambda *a: "f")
+    monkeypatch.setattr(pipeline, "_state", lambda *a: ("missing", ""))
+    job = builds.BuildJob(["a"]).start()
+    assert asked.wait(5)
+    t0 = time.monotonic()
+    job.cancel()
+    job.wait(10)
+    assert time.monotonic() - t0 < 1.5
+    assert job.snapshot()["state"] == "cancelled" and not job.snapshot()["errors"]

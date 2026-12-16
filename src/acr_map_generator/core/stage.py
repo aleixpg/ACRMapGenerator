@@ -46,6 +46,7 @@ from . import paths
 from .area import Area
 from .curve import arc_length
 from .files import read_line
+from .planting import PlantingConfig
 from .rally import RallyConfig
 from .rock_slopes import RockSlopesConfig
 from .surfaces import (  # noqa: F401  ROAD_AUTO: re-exported (the app reads it from here)
@@ -206,6 +207,9 @@ class PacenoteEdit(_Strict):
     # before words had a side: every word in extras, the warnings (PRE_WORDS) said before (moved to pre on reading)
     pre: list[str] = []
     extras: list[str] = []
+    # no words at this corner, also where the app finds a crest or a jump (pre and extras empty alone say nothing: the
+    # automatic words stay when only the grade is changed)
+    no_words: bool = False
     delete: bool = False
     # a call where the detection found no corner: a corner (severity, and direction when the grade has a side), or
     # words alone with no corner (no severity, extras: "caution, jump", "keep middle", "over crest")
@@ -294,6 +298,15 @@ class PacenoteEdit(_Strict):
 
 class PacenotesConfig(_Strict):
     edits: list[PacenoteEdit] = []
+    # crests, jumps and the gentlest bends (6s, flats, kinks) among the automatic calls (export/pacenotes.py). Not set: yes when nothing is changed
+    # by hand; calls edited before there were any stay as they were until they are generated again
+    crests: bool | None = None
+
+    @model_validator(mode="after")
+    def _crests_of_before(self):
+        if self.crests is None:
+            self.crests = not self.edits
+        return self
 
 
 class SideRoad(_Strict):
@@ -354,15 +367,32 @@ class StageIrConfig(_Strict):
         return v.id or (self.id if v.name == "full" else f"{self.id}_{v.name}")
 
 
-ROADSIDE_KINDS = ("ditch", "guardrail", "parapet", "wall", "rockface", "wire_fence", "wooden_fence", "crowd_barrier")
+ROADSIDE_KINDS = (
+    "ditch",
+    "guardrail",
+    "parapet",
+    "wall",
+    "rockface",
+    "wire_fence",
+    "wooden_fence",
+    "crowd_barrier_line",
+    "tape_line",
+)
+
+
+TAPE_MOST = 3.0  # m beyond the road's edge: a tape_line at most (one set further out stands there)
 
 
 class RoadsideRun(_Strict):
     """One placed stretch of a roadside kind on one side of the road (left / right of the line's direction), from one
     point of the line to another (lon, lat; projected onto the centre line at build)."""
 
-    # wire_fence, wooden_fence, crowd_barrier: the game's pieces in a line, placed by hand only (export/roadside.py LINE_PROPS)
-    kind: Literal["ditch", "guardrail", "parapet", "wall", "rockface", "wire_fence", "wooden_fence", "crowd_barrier"]
+    # wire_fence, wooden_fence, crowd_barrier_line: the game's pieces in a line, placed by hand only (export/roadside.py LINE_PROPS)
+    # tape_line: the rally day's tape on its poles along the road, by hand only too
+    kind: Literal[
+        "ditch", "guardrail", "parapet", "wall", "rockface", "wire_fence", "wooden_fence", "crowd_barrier_line",
+        "tape_line",
+    ]  # fmt: skip
     side: Literal["left", "right"]
     start: tuple[float, float]
     end: tuple[float, float]
@@ -370,6 +400,28 @@ class RoadsideRun(_Strict):
     # [roadside] ditch_depth_m) and lining (None: [roadside] ditch_finish)
     depth_m: float | None = Field(default=None, ge=0.05, le=1.0)
     finish: Literal["concrete", "gravel", "earth"] | None = None
+
+    # the lines of the game's pieces only: m beyond the road's edge it stands (None: 1.8 m a fence or the tape, 1.5 m the crowd
+    # barrier); the tape 0 to TAPE_MOST, the others from 0.5
+    offset_m: float | None = Field(default=None, ge=0.0, le=10.0)
+    color: Literal["red", "green"] | None = None  # the tape only: all of it this (None: red and white)
+
+    @model_validator(mode="after")
+    def _how_far(self):
+        if self.color is not None and self.kind != "tape_line":
+            raise ValueError(f"{self.kind} has no color: only tape_line")
+        if self.offset_m is not None:
+            if self.kind == "tape_line":
+                self.offset_m = min(self.offset_m, TAPE_MOST)
+            elif self.offset_m < 0.5:
+                raise ValueError(f"{self.kind}: offset_m is 0.5 m at least")
+        return self
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _renamed(cls, v):
+        """Stage files up to 0.8.0 say crowd_barrier; [rally] has that name now, for the one drawn anywhere."""
+        return "crowd_barrier_line" if v == "crowd_barrier" else v
 
 
 class RoadsideConfig(_Strict):
@@ -545,6 +597,7 @@ class StageConfig(_Strict):
     install: InstallConfig = InstallConfig()  # how 7 · Install builds the mod (the road's look)
     # the ground in the game's own textures, not the aerial imagery (off by default; native_terrain_texturing.py)
     native_ground: NativeGroundConfig | None = None
+    planting: PlantingConfig = PlantingConfig()  # trees planted by hand (core/planting.py)
     rally: RallyConfig = RallyConfig()  # the rally day: signs, tape, spectators (on by default; core/rally.py)
     rock_slopes: RockSlopesConfig | None = None  # which steep slopes are rock (process/rock_slopes.py)
 
@@ -1197,8 +1250,10 @@ def roadside_block(rs: dict) -> str:
         block += "runs = [\n" if runs else "runs = []\n"
         for r in runs:
             ends = ", ".join(f"{k} = [{r[k][0]:.7f}, {r[k][1]:.7f}]" for k in ("start", "end"))
-            # a ditch's own depth and lining, when set
-            extra = "".join(f", {k} = {lit(r[k])}" for k in ("depth_m", "finish") if r.get(k) is not None)
+            # a ditch's own depth and lining, a line's own distance from the road, when set
+            extra = "".join(
+                f", {k} = {lit(r[k])}" for k in ("depth_m", "finish", "offset_m", "color") if r.get(k) is not None
+            )
             block += f'  {{ kind = "{r["kind"]}", side = "{r["side"]}", {ends}{extra} }},\n'
         block += "]\n" if runs else ""
     return block + "\n"
@@ -1589,6 +1644,7 @@ TERRAIN_TABLES = (
     "road_lines",
     "scenery",
     "native_ground",
+    "planting",
     "rally",
     "rock_slopes",
 )  # the stage file's tables the Terrain step edits
@@ -1679,7 +1735,11 @@ def load_stage(name: str) -> Stage:
     side = read_pacenotes_file(side_path)  # the pacenote edits beside the stage file take the place of its own
     if side is not None:
         try:
-            cfg = cfg.model_copy(update={"pacenotes": PacenotesConfig.model_validate({"edits": side.get("edits", [])})})
+            cfg = cfg.model_copy(
+                update={
+                    "pacenotes": PacenotesConfig.model_validate({k: side[k] for k in ("edits", "crests") if k in side})
+                }
+            )
         except ValidationError as e:
             raise StageError(f"{side_path}: {e}") from None
     from .route_store import read_line

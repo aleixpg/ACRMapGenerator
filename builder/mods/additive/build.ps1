@@ -47,12 +47,13 @@ if (-not $Stages) { $Stages = @(Join-Path $workRoot 'acr\specs') }
 if (-not $Retoc) { $Retoc = Join-Path $workRoot 'bin\bin\retoc.exe' }
 if (-not (Test-Path $Retoc)) { throw "retoc not found at $Retoc" }
 . (Join-Path $root 'mods\common\vanilla.ps1')
+. (Join-Path $root 'mods\common\exit-hint.ps1')   # fork extension
 . (Join-Path $root 'scripts\native-ground-lib.ps1')   # fork extension: the spec's NativeGround
 
 function Run([string]$exe) {
     # Out-Host: keep native stdout off the success stream so callers' return values stay clean
     & $exe @args 2>&1 | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "$exe failed ($LASTEXITCODE)" }
+    if ($LASTEXITCODE -ne 0) { throw "$exe failed ($LASTEXITCODE)$(Get-ExitHint $exe $LASTEXITCODE)" }
 }
 
 function Copy-Tree([string]$src, [string]$dst) {
@@ -194,7 +195,7 @@ function Build-PortedStage($s, [string]$legacy, [string]$vanillaGame, [string]$a
     $bake = Join-Path $ir 'render\ground_bake\manifest.json'
     # fork extension: an IR stage whose spec has NativeGround is drawn in the game's own textures, not the ground bake
     $nativeGround = if ($irMode) { New-NativeGroundConfig $s $root $work $idLower } else { $null }
-    if ($nativeGround) { $sbArgs += @('--visuals-native-ground', $nativeGround); Confirm-ReliefTemplate $stageLegacy $Retoc $paks }   # fork extension: the relief's MIC template
+    if ($nativeGround) { $sbArgs += @('--visuals-native-ground', $nativeGround); Confirm-ReliefTemplate $stageLegacy $Retoc $paks; 'edge_mic_template', 'edge_road_mic_template' | ForEach-Object { Confirm-ReliefTemplate $stageLegacy $Retoc $paks $_ } }   # fork extension: the relief's MIC template
     elseif (Test-Path $bake) { $sbArgs += @('--visuals-ground-bake', $bake) }
     Run $acrRef @sbArgs
 

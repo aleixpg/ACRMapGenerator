@@ -19,6 +19,7 @@ internal static partial class ProcMesh   // fork extension: partial (ProcMesh.By
     {
         public List<Vector3> Pos = new(), Nrm = new(), Tan = new();   // Tan optional (derived from the normal if empty)
         public List<Vector2> Uv = new();
+        public bool Uv3IsDistance;   // fork extension: UV3 is metres-like (RoadUv, road_ideal_line_per_m), no repeats to shift (UvWrap)
         public List<Vector2> Uv1 = new(), Uv2 = new(), Uv3 = new();  // optional: written when filled for every vertex
         public List<uint> Idx = new();
         public uint Color = 0xFFFFFFFF;            // BGRA bytes as written

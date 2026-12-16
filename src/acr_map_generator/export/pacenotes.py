@@ -32,8 +32,19 @@ Method:
   13-18 m, median 15) than a hairpin (9-15, median 10), an acute one tighter (7-8, 3 rows only). A hairpin found with
   a radius of OPEN_HP_RADIUS m or more is offered as an open hairpin: 10 of 11 open hairpins come out right, but so do
   8 of 41 plain ones, so it is a suggestion on the call, not its grade. Acute ones are not offered: 3 rows are too few,
-  and the La Fauge lines measure most hairpins under 7.5 m (4 of 5 on SS1 would have been "acute"). Kinks
-  and flats (turns of 1-12°, radii 80-430 m) overlap the 6s and mostly turn less than MIN_TURN: not told apart.
+  and the La Fauge lines measure most hairpins under 7.5 m (4 of 5 on SS1 would have been "acute").
+- **The gentle bends** (`gentle`): 70 % of the stock 6s, and nearly all kinks and flats, turn less than MIN_TURN. With
+  GENTLE_RADIUS and GENTLE_TURN instead, on the stock splines: 98 % of the calls found (6s 90 % from 22 %, flats 69 %
+  from 19 %, kinks 95 % from 42 %) at 93 % precision. **Kinks**: gentle bends one way and the other, close together, are
+  one call; of 19 such places on the stock stages 10 are called so, 4 have a call for each bend. **Flat**: the gentlest
+  bends (score under FLAT_SCORE). The stock calls name the same bends 6 or flat (there 10 and 4), so this one is a
+  choice of words, not a measure.
+- **Crests and jumps**: where the road falls away under the car. The measure is how much of its weight the car would
+  lose: v² · dg / (CREST_M · g), with dg the grade lost over CREST_M m either side and v a speed estimated from the
+  bends and the surface (`_speed`). On the stock stages with heights (8 directions, 97 km, 52 crest, jump and bump
+  calls) it tells the called crests from the others better than the shape alone (area under the curve 0.79 against
+  0.62); the game calls few of them, and not only by this, so the cuts are set to find the plain ones. A crest in a
+  corner is words after it ("right 4, over crest"), one on a straight a call of its own. Words chosen by hand win.
 """
 
 from __future__ import annotations
@@ -48,6 +59,12 @@ WINDOW_M = 5.0  # curvature window (± m)
 MAX_RADIUS = 200.0  # corners: radius below this (140 m left no room for 5s and 6s)
 MIN_TURN = 12.0  # degrees: the stock tables call bends down to ~10°; smaller turns are mostly residue
 MERGE_GAP = 10.0  # m between same-direction runs to merge
+GENTLE_RADIUS = 400.0  # m: MAX_RADIUS and MIN_TURN with the gentle bends
+GENTLE_TURN = 5.0  # degrees
+FLAT_SCORE = 0.010  # a gentle bend scoring less (severity()) is "flat"
+KINK_TURN = 13.0  # degrees: kinks are bends turning no more than this, no tighter than KINK_RADIUS,
+KINK_RADIUS = 90.0  # m
+KINK_GAP = 20.0  # m: ... one way and the other, less than this apart
 SCORE_CUTS = [(0.716, "1"), (0.208, "2"), (0.091, "3"), (0.036, "4"), (0.017, "5")]  # else "6"
 HAIRPIN_TURN = 125.0  # degrees
 HAIRPIN_RADIUS = 20.0  # m, on the smoothed line
@@ -61,6 +78,17 @@ FINISH_LEAD = 50.0  # m
 EDIT_SNAP = 15.0  # m: a hand edit applies to the corner whose span is within this of its point (along the road)
 ADDED_HALF = 10.0  # m: an added call's corner spans this either side of its point
 WORDS_HALF = 4.0  # m: an added call of words alone (no corner) spans this either side of its point
+CREST_M = 15.0  # m either side of a crest: the grade lost over it
+CREST_SMOOTH_M = 3.0  # Gaussian sigma (m along the road) applied to the heights
+CREST_MIN_DROP = 0.015  # grade lost (rise / run): less is not a crest, at any speed
+CREST_APART = 40.0  # m: the strongest crest within this either side is the one called
+CREST_IN_CORNER = 10.0  # m: a crest this near a corner's span goes with the corner
+CREST_HAND_M = 60.0  # m: no automatic crest this near a crest or jump called by hand
+# the share of the car's weight lost at the crest -> the words: in a corner, alone
+CREST_CUTS = [(0.65, "OverJump", "Jump"), (0.55, "JumpMaybe", "JumpMaybe"), (0.40, "OverCrest", "Crest")]
+GRIP = {"Tarmac": 0.95, "Gravel": 0.7, "Snow": 0.5}  # the speed estimate's grip, by the surface's category
+TOP_SPEED = 45.0  # m/s
+ACCEL, BRAKE = 4.0, 7.0  # m/s²
 
 
 def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
@@ -89,15 +117,75 @@ def hairpin_kind(turn_deg: float, min_radius: float) -> str | None:
     return None
 
 
-def find_corners(plan: np.ndarray, s: np.ndarray, i0: int, i1: int) -> list[tuple[int, int, float, float]]:
-    """plan: (n, 2) east/north points every STEP_M; s: distances. -> [(i_start, i_end, turn_deg, min_radius_m)]"""
+def _bends(plan: np.ndarray, s: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The road's heading (rad), curvature (1/m, + = left) and radius (m) at each point."""
     head = np.unwrap(np.arctan2(np.gradient(plan[:, 1]), np.gradient(plan[:, 0])))
     a = np.clip(np.searchsorted(s, s - WINDOW_M), 0, len(s) - 1)
     b = np.clip(np.searchsorted(s, s + WINDOW_M), 0, len(s) - 1)
     span = s[b] - s[a]
-    k = np.where(span > 1, (head[b] - head[a]) / np.maximum(span, 1e-9), 0.0)  # curvature, + = left
-    radius = np.where(np.abs(k) > 1e-6, 1 / np.maximum(np.abs(k), 1e-9), 1e9)
-    curvy = radius < MAX_RADIUS
+    k = np.where(span > 1, (head[b] - head[a]) / np.maximum(span, 1e-9), 0.0)
+    return head, k, np.where(np.abs(k) > 1e-6, 1 / np.maximum(np.abs(k), 1e-9), 1e9)
+
+
+def road_grip(runs: list[dict], s: np.ndarray) -> np.ndarray:
+    """The grip at each distance for the speed estimate, from the stage's surface runs (Stage.surface_runs)."""
+    from ..core.surfaces import SURFACES
+
+    out = np.full(len(s), GRIP["Tarmac"])
+    for r in runs:
+        out[s >= r["from_m"]] = GRIP[SURFACES[r["surface"]].category]
+    return out
+
+
+def _speed(radius: np.ndarray, grip: np.ndarray, i0: int) -> np.ndarray:
+    """A rally car's speed (m/s) at each point, roughly: what the bends and the grip allow, from standing at i0."""
+    v = np.minimum(TOP_SPEED, np.sqrt(grip * 9.81 * np.minimum(radius, 1e5)))
+    v[i0] = 0.0
+    for i in range(i0 + 1, len(v)):
+        v[i] = min(v[i], math.sqrt(v[i - 1] ** 2 + 2 * ACCEL * STEP_M))
+    for i in range(len(v) - 2, i0, -1):
+        v[i] = min(v[i], math.sqrt(v[i + 1] ** 2 + 2 * BRAKE * STEP_M))
+    return v
+
+
+def find_crests(
+    plan: np.ndarray, s: np.ndarray, z: np.ndarray, grip: np.ndarray, i0: int, i1: int
+) -> list[tuple[int, float]]:
+    """The crests the car feels between i0 and i1, points every STEP_M as in find_corners: [(i, share of the car's
+    weight lost there)], those over the lowest of CREST_CUTS."""
+    z = _smooth(np.asarray(z, dtype=float)[:, None], CREST_SMOOTH_M / STEP_M)[:, 0]
+    drop = (2 * z - np.interp(s - CREST_M, s, z) - np.interp(s + CREST_M, s, z)) / CREST_M
+    lost = _speed(_bends(plan, s)[2], grip, i0) ** 2 * drop / CREST_M / 9.81
+    n, h = int(round(CREST_APART / STEP_M)), int(math.ceil(CREST_M / STEP_M))
+    return [
+        (i, float(lost[i]))
+        for i in range(max(i0, h), min(i1, len(s) - 1 - h) + 1)
+        if lost[i] >= CREST_CUTS[-1][0]
+        and drop[i] >= CREST_MIN_DROP
+        and lost[i] == lost[max(i - n, 0) : i + n + 1].max()
+    ]
+
+
+def _crest_word(lost: float, corner: bool) -> str:
+    return next(w if corner else alone for cut, w, alone in CREST_CUTS if lost >= cut)
+
+
+def _is_crest_word(w: str) -> bool:
+    return "Crest" in w or "Jump" in w
+
+
+def _hand_words(ed: dict) -> bool:
+    """The edit says the call's words (or that there are none): the automatic ones don't apply."""
+    return bool(ed.get("pre") or ed.get("extras") or ed.get("no_words"))
+
+
+def find_corners(
+    plan: np.ndarray, s: np.ndarray, i0: int, i1: int, gentle: bool = False
+) -> list[tuple[int, int, float, float]]:
+    """plan: (n, 2) east/north points every STEP_M; s: distances; gentle: the gentlest bends too.
+    -> [(i_start, i_end, turn_deg, min_radius_m)]"""
+    head, k, radius = _bends(plan, s)
+    curvy = radius < (GENTLE_RADIUS if gentle else MAX_RADIUS)
 
     runs, i = [], i0
     while i <= i1:
@@ -118,9 +206,33 @@ def find_corners(plan: np.ndarray, s: np.ndarray, i0: int, i1: int) -> list[tupl
     out = []
     for i, j, _ in merged:
         turn = math.degrees(head[j] - head[i]) if j > i else math.degrees(k[i] * 10)
-        if abs(turn) >= MIN_TURN:
+        if abs(turn) >= (GENTLE_TURN if gentle else MIN_TURN):
             out.append((i, j, turn, float(radius[i : j + 1].min())))
     return out
+
+
+def join_kinks(corners: list[tuple[int, int, float, float]], s: np.ndarray) -> tuple[list, set[tuple[int, int]]]:
+    """Gentle bends one way and the other, close together, as one call with the first one's side.
+    -> (the corners, the spans of those that are kinks)"""
+    out, kinks, n = [], set(), 0
+    mild = [abs(turn) <= KINK_TURN and rmin >= KINK_RADIUS for _, _, turn, rmin in corners]
+    while n < len(corners):
+        m = n
+        while (
+            mild[m]
+            and m + 1 < len(corners)
+            and mild[m + 1]
+            and corners[m][2] * corners[m + 1][2] < 0
+            and s[corners[m + 1][0]] - s[corners[m][1]] < KINK_GAP
+        ):
+            m += 1
+        i, j, turn, rmin = corners[n]
+        if m > n:
+            j, rmin = corners[m][1], min(c[3] for c in corners[n : m + 1])
+            kinks.add((i, j))
+        out.append((i, j, turn, rmin))
+        n = m + 1
+    return out, kinks
 
 
 GUESS_HALF = 20.0  # m either side of a point: the bend that guesses a new call's direction and grade
@@ -181,17 +293,67 @@ def apply_edits(corners: list, t: np.ndarray, p: np.ndarray, edits: list[dict]) 
 
 
 def make_pacenotes(
-    plan: np.ndarray, s: np.ndarray, start_m: float, finish_m: float, gate_origin_m: float, edits: list | None = None
+    plan: np.ndarray,
+    s: np.ndarray,
+    start_m: float,
+    finish_m: float,
+    gate_origin_m: float,
+    edits: list | None = None,
+    z: np.ndarray | None = None,
+    grip: np.ndarray | None = None,
+    gentle: bool = False,
 ) -> dict:
     """plan: (n, 2) centreline east/north; s: its distances (m along the stage).
     start_m / finish_m: the start and finish lines (m along the stage); gate_origin_m: the stage distance of gate 0,
-    so that gate_distance = stage distance − gate_origin_m. edits: hand changes, see apply_edits. Returns the IR
-    `pacenotes` object."""
+    so that gate_distance = stage distance − gate_origin_m. edits: hand changes, see apply_edits. z: the road's heights
+    at s, for the crests and jumps (none without them); grip: road_grip at s (tarmac without it). gentle: the
+    gentlest bends too (6s, flats, kinks). Returns the IR `pacenotes` object."""
     t = np.arange(0.0, s[-1] + 1e-6, STEP_M)
     p = _smooth(np.column_stack([np.interp(t, s, plan[:, 0]), np.interp(t, s, plan[:, 1])]), SMOOTH_M / STEP_M)
     i0 = int(np.searchsorted(t, start_m))
     i1 = int(np.searchsorted(t, finish_m, side="right") - 1)
-    corners = apply_edits(find_corners(p, t, i0, i1), t, p, edits or [])
+    found = find_corners(p, t, i0, i1, gentle)
+    kinks: set[tuple[int, int]] = set()
+    if gentle:
+        found, kinks = join_kinks(found, t)
+    crests: dict[tuple[int, int], float] = {}  # a found call's span -> its crest: a corner's, or one alone
+    if z is not None:
+        mu = np.full(len(t), GRIP["Tarmac"]) if grip is None else np.interp(t, s, grip)
+        near, h = int(round(CREST_IN_CORNER / STEP_M)), int(round(WORDS_HALF / STEP_M))
+        alone = []
+        for i, lost in find_crests(p, t, np.interp(t, s, z), mu, i0, i1):
+            away = [(max(c[0] - i, i - c[1], 0), n) for n, c in enumerate(found)]
+            d, n = min(away, default=(near + 1, -1))
+            span = found[n][:2] if d <= near else (max(i - h, 0), min(i + h, len(t) - 1))
+            if d > near:
+                alone.append((*span, 0.0, 0.0))
+            crests[span] = max(lost, crests.get(span, 0.0))
+        found = sorted(found + alone)
+    corners = apply_edits(found, t, p, edits or [])
+    # a crest or a jump called by hand: the automatic ones near it are the same place
+    by_hand = [
+        t[int(np.argmin(np.hypot(p[:, 0] - e["xy"][0], p[:, 1] - e["xy"][1])))]
+        for e in edits or []
+        if any(_is_crest_word(w) for w in [*(e.get("pre") or []), *(e.get("extras") or [])])
+    ]
+    for a, b in [k for k in crests if any(t[k[0]] - CREST_HAND_M < m < t[k[1]] + CREST_HAND_M for m in by_hand)]:
+        del crests[a, b]
+
+    def grade(i: int, j: int, turn: float, rmin: float) -> str:
+        if (i, j) in kinks:
+            return "kinks_starting"
+        if gentle and math.sqrt(abs(turn)) / max(rmin, 1.0) < FLAT_SCORE:
+            return "flat"
+        return severity(turn, rmin)
+
+    def said(c) -> bool:
+        """A call found by its crest alone (turn 0) with neither a grade nor words left is none."""
+        ed = c[4] or {}
+        if c[2] or ed.get("severity"):
+            return True
+        return bool(ed.get("pre") or ed.get("extras")) or (c[:2] in crests and not ed.get("no_words"))
+
+    corners = [c for c in corners if said(c)]
 
     groups: list[list] = []
     # The builder places a call's corners by walking the road from the read point, so long chains drift: one missed
@@ -231,18 +393,22 @@ def make_pacenotes(
             ed = ed or {}
             asked_link = before.get("link_next") if sub > 1 else None
             before = ed
-            if ed.get("add") and not ed.get("severity"):
-                # words alone, no corner ("caution, jump"; "and keep middle"): a "note" token at its place
+            pre, extras = ed.get("pre") or [], ed.get("extras") or []
+            alone = not ed.get("severity") and (ed.get("add") or not turn)
+            if (i, j) in crests and not ed.get("add") and not _hand_words(ed):
+                extras = [_crest_word(crests[i, j], not alone)]
+            if alone:
+                # words alone, no corner ("caution, jump"; a crest on a straight): a "note" token at its place
                 tokens.append(
                     {
                         **base,
                         "subcall": sub,
                         "kind": "note",
-                        **_words(ed.get("extras") or [], ed.get("pre") or []),
+                        **_words(extras, pre),
                         **({"link": asked_link} if asked_link in ("into", "and") else {}),
-                        "edited": True,
+                        "edited": bool(ed),
                         **({"edit_index": ed["index"]} if "index" in ed else {}),
-                        "added": True,
+                        **({"added": True} if ed.get("add") else {}),
                         "corner_start_m": round(float(t[i] - start_m), 1),
                         "corner_end_m": round(float(t[j] - start_m), 1),
                         "corner_start_gate": gate(t[i]),
@@ -256,7 +422,7 @@ def make_pacenotes(
                     "subcall": sub,
                     "kind": "corner",
                     "direction": ed.get("direction") or ("left" if turn > 0 else "right"),
-                    "severity": ed.get("severity") or severity(turn, rmin),
+                    "severity": ed.get("severity") or grade(i, j, turn, rmin),
                     # a hairpin that may be an open / acute one: offered in the app, not the grade
                     **(
                         {"suggest": k}
@@ -266,8 +432,8 @@ def make_pacenotes(
                     # after the corner, in the game's order: plus / minus, its length, how it changes, the cut
                     "modifiers": _modifiers(ed),
                     # the words: "pre" said before the corner, "extras" after it (its shape first), as chosen; a
-                    # warning after it is an early call for the corner after
-                    **_words(ed.get("extras") or [], ed.get("pre") or []),
+                    # warning after it is an early call for the corner after; a crest found there when none are chosen
+                    **_words(extras, pre),
                     # the conjunction chosen on the corner before (the builder says it instead of its own rule)
                     **({"link": asked_link} if asked_link in ("into", "and") else {}),
                     "edited": bool(ed),

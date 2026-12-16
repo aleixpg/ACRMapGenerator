@@ -156,7 +156,10 @@ widening), and never a lined ditch nor the 6 m beyond the road's edge behind one
 That area (the surface step) is what the LiDAR's ground intensity shows as bright as the road, joined to it, within 7 m
 of the line. Dry soil and rock can be as bright, so it must be level with the road too: more than 2.5 m from the line,
 no steeper than 20°, and no further above or below the road at the nearest line point than 0.25 m plus 8 cm per metre
-from the line.
+from the line. And fields can be as bright as a gravel road for kilometres: where three quarters of the ground 8 to 16 m
+from the lines, further off than a road reaches, look like the road too (averaged over about 15 m), the intensity is not
+used, and the road is its measured width. On Vissi SS1 (Estonia) that is all of it: the area was 14 m wide where the road
+is 5 m.
 
 SS8 package: 56 tiles, 1.75 M vertices, 3.47 M triangles. Road |mesh − DTM| median 1.5 cm, p95 7 cm.
 
@@ -183,11 +186,20 @@ behind it.
 ## Pacenotes
 
 Corners come from the centreline, smoothed with an 8 m Gaussian first: the LiDAR line's ±0.2 m jitter otherwise reads
-as extra corners. Runs with a radius under 140 m over a ±5 m window that turn at least 20° become corners. Severity
+as extra corners. Runs with a radius under 400 m over a ±5 m window that turn at least 5° become corners (200 m and 12°
+in calls changed by hand before 0.10.0, which stay as they were): on the game's own stages this finds 98 % of the calls,
+90 % of the 6s instead of 22 %. Gentle bends one way and the other, less than 20 m apart, are called as kinks, and the
+gentlest bends flat; the game's authors call these 6 as often as flat. Severity
 comes from sqrt(turn°) / min radius, with cut points calibrated against stock ACR calls; hairpins and squares are
 detected separately. Corners less than 40 m apart are linked into one call, at most 4 per call, and none more than
 150 m past the read point. The builder walks a call's corners along the built road, so a long chain drifts onto the
 wrong bends. A straight of 40 m or more adds a distance call, and calls are read 90 m before the corner.
+
+Crests and jumps come from the road's heights: the grade lost over 15 m either side, and a speed estimated from the
+bends and the surface, give the share of its weight the car would lose there (v² · dg / (15 m · g)). From 0.40 it is a
+crest, from 0.55 "jump, maybe", from 0.65 a jump. On the game's own stages this tells the called crests from the others
+better than the shape alone, but the game's authors call few of them and by feel, so it is a first version to look
+through, not a copy of theirs.
 
 SS8 section, checked by the builder against the built road: the first version (10° minimum, unbounded chains) had
 2 of 145 calls on the wrong bend, both in one 8-corner chain. Now there are 60 calls, 70 corners (at most 2 per call)

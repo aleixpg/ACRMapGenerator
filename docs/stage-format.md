@@ -267,6 +267,13 @@ that is mostly `GravelFine`, else Hafren's. Other surfaces (concrete, cobbleston
 no look. The Stage IR carries each stretch's look and the builder's style for it (`surface_segments`), and the builder
 draws each road triangle in its stretch's style.
 
+A gravel stretch drawn as Loutraki's or Elatia's gets that road's loose stones (`export/pebbles.py`): the game's patches of a dozen
+small stones, lying on the road up to its edge, where the grass begins, as many as on the game's stages by the distance from the edge
+(dense along the sides, few in the middle). They have no collider, keep off side roads and their mouths, lined ditches and walls, and are at most 200,000,
+thinned evenly past that; a twentieth to a tenth of the road is swept clean; the builder fades them out 80-100 m from the camera (`[objects] pebble_cull_m`). Hafren's gravel has none yet.
+An asphalt stretch in either of Alsace's looks gets that region's single stones along the line where the asphalt ends (about 17,000 a
+km, as Munster; on both sides for stretches of about 300 m, on half of the road), under the same rules; Monte Carlo's and Greece's asphalt none.
+
 ### `[timing]`
 
 Points as `{ lat, lon, note }`. Every key is optional.
@@ -306,6 +313,13 @@ without touching it. The calls are computed from the line the build uses; each e
 point (`at`, `[lon, lat]`, within 15 m along the road), so it holds after a new build. The build reads the file when it
 is there.
 
+Crests and jumps are found from the road's heights and a speed estimated from its bends and surface: in a corner they
+are words after it (`OverCrest`, `JumpMaybe`, `OverJump`), elsewhere a call of words alone (`Crest`, `JumpMaybe`,
+`Jump`). Words chosen by hand at a call replace the automatic ones, and none are added within 60 m of a crest or a jump
+called by hand. The gentlest bends are called too: `6`, `flat`, and `kinks_starting` for gentle bends one way and the
+other, close together. `"crests"` (`true` / `false`, beside `"edits"`) says whether crests, jumps and these bends are
+looked for; a file without it has them only when it has no edits, so calls changed by hand before there were any stay as they were.
+
 ```json
 {
   "schema": "acrmg/pacenotes",
@@ -330,13 +344,16 @@ is there.
 | `cut` | `dont_cut` (DC), `cut`, `small_cut`, `big_cut`, `cut_in`. Earlier files' `dont_cut: true` reads as `cut: "dont_cut"` |
 | `pre` | the co-driver's words **before** the corner, in order ("caution, brake, right 4"): rows of the game's `DT_PacenoteTokens_EA` |
 | `extras` | the words **after** the corner, the corner's shape first (`Tightens`, `OverCrest`, `AtJunction`, `OnGravel`, ...; list in `src/acr_map_generator/core/pacenote_words.py`). A warning here (`Brake`, `Caution`) is an early call for the corner after ("right 4, brake, into left 3", as the game's own stages do). Files written before `pre` had every word here: on reading, `Caution`, `Brake`, `HeavyBrake` and `Handbrake` move to `pre`, as they were said. A file keeps `"pre": []` when a warning is put after the corner on purpose |
-| `delete` | no call here |
+| `no_words` | no words at this corner, also where the app finds a crest or a jump. An edit with no `pre`, `extras` or `no_words` leaves the automatic words |
+| `delete` | no call here (a corner, or a crest found on a straight) |
 | `add` | a call where none was found: a corner (`severity`, and `direction` when the grade has a side; it spans 10 m either side), or words alone with no `severity` (`extras` needed; it spans 4 m either side) |
 
 A call moved in the app is a `delete` where it was found and an `add` where it was dropped. In the app, each change
 goes into `<stage>.pacenotes.~draft.json` (the build does not read it) until the project's Save (Ctrl+S) puts it in
-`<stage>.pacenotes.json`, the edits the build uses; Ctrl+Z undoes a change. There are no named versions: the ones an
-earlier app kept beside it (`<stage>.pacenotes.<name>.json`) stay on disk but are not read, and Export this project
+`<stage>.pacenotes.json`, the edits the build uses; Ctrl+Z undoes a change. The stage's other versions of its calls are in
+the same file: `"name"` is the one in use, whose `"edits"` the build reads, `"others"` the rest (each `{"name": "Automatic",
+"crests": true, "edits": [...]}`), `"at"` the place of the one in use in the app's list. The named versions an earlier
+app kept beside it (`<stage>.pacenotes.<name>.json`) stay on disk but are not read, and Export this project
 leaves them out; to use one, copy its content into `<stage>.pacenotes.json`. A `"based_on"` key an earlier app wrote
 is ignored. Edits from the earlier place, `[[pacenotes.edits]]` in the stage file, still
 load and move to the JSON file the first time the app saves.
@@ -371,8 +388,8 @@ is on); its
 Advanced settings set `ditch_finish`, `ditch_concrete_hard`, `guardrail_bend_radius_m`, `guardrail_bend_drop_m`, `guardrail_sea`,
 `rockface_min_slope_deg` and `edge_strip_m` (Defaults takes them out of the file). A choice made before the stage has
 a stage file is written with it. The Terrain step's changes wait for Save in `<stage>.terrain.~draft.toml` beside the
-stage file (the build does not read it); Save puts its `[roadside]`, `[road_lines]`, `[scenery]`,
-`[native_ground]` and `[rock_slopes]` into the stage file.
+stage file (the build does not read it); Save puts its `[roadside]`, `[road_lines]`, `[scenery]`, `[native_ground]`,
+`[rock_slopes]`, `[planting]` and `[rally]` into the stage file.
 There, each kind's Place by terrain places that kind by the rules (keeping clear of the other kinds as placed: a ditch
 leaves a guardrail's shoulder alone, a parapet a guardrail's place) and writes where they go as `runs`, replacing that
 kind's runs and keeping the others'; on the map they are then moved (an end dragged along the road), added (the map's tools: Terrain's Roadside, Props' sets) or
@@ -415,7 +432,15 @@ Sampled every 2 m on both sides, 0.5 to 8 m beyond the edge:
 | rockface | a steep cut that is bare rock (found by `[scenery]`'s ground cover in the point cloud) or steeper than `rockface_min_slope_deg`; with [`[rock_slopes]`](#rock_slopes-optional) `enabled`, one that is rock there and no other (nor is there a wall on it) | the game's own boulders (six `ForestBoulder` meshes) side by side along the cut's foot, their front 1.5 m beyond the edge, each turned at random and scaled 1.5-4 times (5 m across at most) to about the height a wall would have, a quarter of it in the ground; a box collider 85 % of each one's bounds (`PM_WallRock`) |
 | wire_fence | placed by hand only (Props, Road lines): no rule places it | the game's wire fence, hexagonal netting on dark green posts (`AlsaceProps/FenceModularA`, 2 m modules, 1.7 m high) end to end 1.8 m beyond the edge, beyond the verge, each module standing on the ground under its ends; a box collider over each |
 | wooden_fence | placed by hand only (Props, Road lines): no rule places it | the game's wooden fence, two rough log rails on posts (`LivignoProps/ItaLivModualarFencingD`, 1.2 m high), a piece every 3 m, 1.8 m beyond the edge, on the ground; a box collider over each, wood (`sLogWood`) |
-| crowd_barrier | placed by hand only (Props, Rally lines): for the rally day | the service park's metal crowd barrier (`ServicePark/CrowdBarrier1`, 2.1 m, 1.1 m high) every 2 m, 1.5 m beyond the edge, on the ground; a box collider over each |
+| crowd_barrier_line | placed by hand only (Props, Side props, Road lines): for the rally day. `crowd_barrier` in a file up to 0.8.0: read as this, and saved as this | the service park's metal crowd barrier (`ServicePark/CrowdBarrier1`, 2.1 m, 1.1 m high) every 2 m, 1.5 m beyond the edge, on the ground; a box collider over each |
+| tape_line | placed by hand only (Props, Side props, Road lines): for the rally day, with or without `[rally]` | the rally day's red and white tape, or all `color = "red"` / `"green"`, as `[rally]`'s `tape`: 1 m high, a pole every 4 m, 1.8 m beyond the edge; the car breaks it. Inside a bend with no room for it, it cuts across |
+
+A fence, crowd barrier or tape stands further out (or nearer) with its run's own `offset_m`, 0.5 to 10 m (a tape 0 to 3 m) from the road's edge
+to its middle (the app: click it, From the road). The rally day's signs stand between the road and one more than 1.8 m
+out, behind a nearer one.
+
+No ditch is dug at the start, from 126 m before the start line to 14 m past it, by the rules or placed: the marshals
+stand beside the road there, on ground kept level for 1 m beyond the edge (as under a guardrail).
 
 By the rules, side-road mouths are left open and short runs are dropped. Placed runs keep the shapes: a ditch's
 depth (unless the run sets its own) and a wall's height still come from the terrain where they are. A lined ditch's
@@ -461,7 +486,8 @@ Trees and buildings beside the road, found in a classified LiDAR point cloud: th
 are. Only the stage IR uses it, and only where the data is good enough: a point cloud provider covers the stage
 whose points carry the vegetation classes (ASPRS 4/5) for trees and the building class (6) for buildings, at 4
 points/m² or more (`process/scenery.py` `data_support`, and checked again on the points read; what was found is in
-`build/scenery/index.json` under `check`). Today: Catalonia (ICGC), France (IGN LiDAR HD) and Estonia (Maa- ja
+`build/scenery/index.json` under `check`). Fetch finds them, where this is on (or the build, if it was not fetched
+since); the rally day's rules wait for them, to keep the spectators out of the woods and buildings. Today: Catalonia (ICGC), France (IGN LiDAR HD) and Estonia (Maa- ja
 Ruumiamet; its building class comes from the topographic map's outlines). Elsewhere the app says why not, and the
 build places nothing.
 
@@ -534,13 +560,15 @@ near trees alone used to fill the one cap of 30,000, and the far trees were left
   0.6 m, or the land cover's grassland) are grass, those 0.6-3 m shrubs, and bare, steep, rough ground rock. Grass
   is drawn within `cover_band_m` of the road, as dense as `grass_density`, and on the open verge (4 m, not across
   side roads) with the game's grass tufts (dry in the mediterranean palette, green elsewhere) and low plants among
-  them (herbs, flowers, creepers; under the trees' crowns leaves and twigs, the flat ones laid on the slope). As in
-  the game's own stages: in zones beyond the edge (a denser band of short, flattened grass and litter in the first
-  2.5 m, sampled twice as finely, clumps and debris to 6 m, taller grasses to `cover_band_m`, one big sparse grass past it to
+  them (herbs, flowers, creepers; under the trees' crowns leaves and twigs), each square to the slope it stands on. As in
+  the game's own stages: in zones beyond the edge (in the first 2.5 m a dense band of small plants, smaller the nearer
+  the road, laid out along the edge: at `dense` 2-3 a m² from 0.6 m beside tarmac, half of it or less beside gravel,
+  fewer in the mediterranean palette; clumps and debris to 6 m, taller grasses to `cover_band_m`, one big sparse grass past it to
   `max_distance_m`), each plant at the game's size for it (many 2-6 times the mesh); a plant too close to the road
-  made smaller to clear it, and none on a ditch's verge or on a side road's asphalt. Shrubs within
+  made smaller to clear it, and none on a concrete or gravel ditch's verge, in a wall or on a side road. An earth ditch is grown over like the
+  ground beside it. Shrubs within
   `max_distance_m` with the game's boxthorn, both without a collider (decor) and at most 9,000 and 120; loose stones
-  on rock, at most 1,500 (by reference: 200,000 grass clumps, which the builder fades out 100-150 m from the camera ([objects] cover_cull_m), 3,000 bushes, 5,000 stones). The terrain's triangles on rock become surface code `GroundRock` (`PM_SurfaceRock`, drawn with a rock
+  on rock, at most 1,500 (by reference: 400,000 grass clumps, thinned evenly past that, which the builder fades out 100-150 m from the camera ([objects] cover_cull_m), 3,000 bushes, 5,000 stones). The terrain's triangles on rock become surface code `GroundRock` (`PM_SurfaceRock`, drawn with a rock
   texture).
 - **Clearance**: no tree's, building's, tuft's or stone's plan footprint comes within `clearance_m` (never under
   0.30 m) of the road's edge (the built centre line and its edges, as the roadside's). A tree too close is turned,
@@ -554,7 +582,8 @@ build).
 ### `[rally]` (optional, on by default)
 
 The rally day along the stage: signs, tape, vehicles, spectators, chicanes (the app's 3 · Props, Rally items;
-`core/rally.py`). Without the table, or without `objects`, the build places it by the rules.
+`core/rally.py`). Without the table, or without `objects`, nothing is placed: the app's By rules and its map tools write
+`objects`. (Up to 0.8.0 the build then placed it by the rules itself.)
 
 ```toml
 [rally]
@@ -574,11 +603,15 @@ objects = [
 | max_spectators | 150 | at most this many spectators, in groups of 4 to 15; 0 to 1000, 0: none. Fewer where there is no safe place |
 | seed | 1 | where the groups of spectators go (the same seed, the same places); 0 to 999999 |
 | marshals | false | a prototype: the game's own marshals (Hafren South's 14) at the start and at the stop zone, moved to this road by the builder (`gen-ir-spec.ps1 -Marshals`, `builder/docs/ir-stages.md`), with `enabled`. Put in at the install, not in the Stage IR: a change needs installing again (7 · Install shows it), not building |
-| objects | by the rules | everything placed, at most 5000: the app writes the whole list on the first change made on the map, and from then on the build uses it as it is (an empty list: nothing). Delete the key to go back to the rules |
+| objects | none | everything placed, at most 5000: the app writes the list, by the rules when asked to and as changed on the map, and the build uses it as it is |
 
 An object has `at` (lon, lat) and `heading` (degrees clockwise from north: where a sign is read from, a vehicle's nose, a
 person's face); a `tape` has a `line` of two points or more, and the build puts its poles (at each point and every 4 m
-at most: the plastic pole on tarmac, the wooden stake in the ground).
+at most: the plastic pole on tarmac, the wooden stake in the ground); its `color`: "red" or "green" all over, red and
+white stripes without it. A `crowd_barrier` has a `line` too: the game's metal
+barriers stand end to end along it, about 2 m each, from point to point. `spectator`s and `tape`s with the same `group`
+number (1 or more) are one group on the app's map, moved, turned and removed together; the rules' groups have one
+each. The build takes no notice of it.
 
 | kinds | by the rules |
 |---|---|
@@ -586,8 +619,25 @@ at most: the plastic pole on tarmac, the wooden stake in the ground).
 | radio_point, radio_warning, medical_point, medical_warning | radio at the start, the finish and every radio_every_m; medical at the start and, from 15 km on, one per 15 km; those on the way warned 100 m before |
 | tape, plastic_barrier, no_public | each side road closed 3 m from the stage's edge, barriers behind the tape, a sign at its ends; the outside of bends under 45 m of radius, where there is ground to stand on; the front of each group of spectators. A tape stops 0.3 m short of a building's wall (a piece under 2 m is left out), and no barrier or sign stands in one |
 | ambulance, intervention_car, service_car | an ambulance and the intervention car by the start's medical point, an ambulance at each other one: level ground 6 to 14 m from the edge, clear of buildings, at a side road when there is one. service_car: by hand |
-| spectator | 25 m from the edge at the road's level, 10 m when 1 m above it, 3 m when 2 m above; never below the road, outside a bend under 120 m of radius, within 100 m after a crest, in a side road, among trees, on ground steeper than 1 in 2, or in a building `[scenery]` draws or within 1 m of its walls |
+| parked_car, crew_van, recovery_tractor | by hand only: the game's parked vehicles, each with a `model` and a `color` (below) |
+| junction_arrow, distance_sign | course marking, by its own By rules only (Place all by rules leaves it out). As the game's own stages have it, each with a `model` (below), beside the road only. At each junction (a side road kept) an orange arrow the way the stage goes (30° or more is a turn), on the outside of the turn, and a yellow one the same way 100 m before, unless another junction is nearer. Boards 150, 100 and 50 m before a bend of 110° or more after 60 m of straight road, or of 80° or more after 120 m. A distance board stands on a stake in the ground, on a rubber foot on a road |
+| jump_measure, corner_cut | by hand only: course marking, the first with a `model` (below). The corner cut pole is a prop: no penalty goes with it |
+| spectator | 25 m from the edge at the road's level, 10 m when 1 m above it, 3 m when 2 m above; never below the road, outside a bend under 120 m of radius, within 100 m after a crest, in a side road, in a wood or a clearing in one (a group's place has at most one tree within 10 m, and none in the way to the road), on ground steeper than 1 in 2, or in a building `[scenery]` draws or within 1 m of its walls |
+| crowd_barrier | by hand only: along the line drawn (Props, Free props, Rally lines), anywhere, on the road too. The one that follows the road is `crowd_barrier_line` in [`[roadside]`](#roadside-optional-off-unless-enabled-prototype) |
 | bale_left, bale_right, chevron_left, chevron_right, cone, hay_bale | by hand only: chicanes and bales, anywhere, on the road too. The bales' arrows point left or right as a driver sees them |
+
+A `model` and `color` are ones the game has; without them the first listed. The app writes them when one is put on the
+map, a vehicle's picked by chance.
+
+| kind | model: colors |
+|---|---|
+| parked_car | hatchback: white, black, blue, red; sedan: white, gray, black, blue, beige; estate: white, gray, black, blue, red; mpv: white, black, blue, beige, red; suv: white, gray, blue, red, beige, brown, yellow; motorhome: white, beige, gray, blue |
+| crew_van | cargo, passenger: white, gray, black, blue, red |
+| recovery_tractor | tractor: green, red, blue |
+| ambulance | france, monte_carlo, greece, spain, wales, finland, sweden, japan: its livery, no color. Without it the one of the stage's country (`[location] country`), or the nearest in looks where the game has none |
+| junction_arrow | left, right, straight (as the drivers see it): orange, yellow |
+| distance_sign | "50", "100", "150", "200": white (50 is red), yellow |
+| jump_measure | "5", "10", "15", "20", "25", "30", "40", "50", "60": white |
 
 The signs along the road stand beside it where the ground is level with it (within 0.15 m of its edge, no ditch), at
 most 10 m from where they belong; where it is not, just beyond the edge (the sign's middle 0.45 m out, behind a
@@ -595,16 +645,38 @@ guardrail there is), and on the asphalt at its edge only where there is no room 
 placed by the rules or by hand, stands on the ground as built (the collision mesh: ditches, verges and road included),
 and what has a flat foot lies on its slope.
 
-As in the game's own stages, the bales and vehicles are solid; signs, cones, plastic barriers and the tape's poles are
+As in the game's own stages, the bales, crowd barriers and vehicles are solid; signs, cones, plastic barriers and the tape's poles are
 loose, so the car knocks them over, and the tape between the poles waves and breaks. The car goes through people. What
 the rules had no room for is in the app's panel and the build's log. They are a help to dress a stage for the game, not
 a safety plan.
+
+### `[planting]` (optional)
+
+Trees planted by hand on the app's map (3 · Props, Free props, Trees), beside those `[scenery]` finds. They are built as
+they are, with `[scenery]` off too (where no LiDAR point cloud is open), at any distance from the road and beside a
+building: a tree on the road stands on the road. The rally day's rules keep the spectators out from under them.
+
+```toml
+[planting]
+trees = [  # at: lon, lat; kind: conifer or broadleaf; height: 2 to 40 m
+  { at = [3.0894636, 44.8920796], kind = "conifer", height = 14.0 },
+]
+```
+
+At most 5000. Each is drawn with a tree of `[scenery]`'s `palette` (by the stage's country without one) of about that
+height, solid as the others.
 
 ### `[native_ground]` (optional, off unless enabled)
 
 The ground in the game drawn with the game's own tiling textures instead of the aerial imagery (the app's
 2 · Terrain, Ground look; `native_terrain_texturing.py`). Only the look: heights, triangles and what the car drives on
 stay the same, so a change needs no new build, only installing the stage again (7 · Install says it is out of date).
+
+The app shows one choice, **Regional style**: Wales (the defaults), Alsace, Monte Carlo or Greece. It sets `grass`, `dirt`,
+`rock` and `verge` together, and is not in the file itself: textures that make none of the four show as "Your own". Turned
+on for the first time, a stage gets the style nearest to its country (France and central Europe Alsace, Italy and Monaco
+Monte Carlo; Greece, Cyprus, Spain, Andorra, Portugal and Croatia Greece; any other Wales). Turned off, the table stays with
+`enabled = false`, so it comes back as it was. The rest is in Advanced settings.
 
 ```toml
 [native_ground]
@@ -625,16 +697,20 @@ Install passes it to the builder (`gen-ir-spec.ps1 -NativeGround`, the builder's
 [ir-stages.md](../builder/docs/ir-stages.md)): each terrain triangle of the collision ground is drawn by its surface
 code (the verge), its slope or as grass, with box-projected UVs (no stretching on banks or cuttings). The aerial
 imagery is still fetched and baked (the menu's top-down view, the app's 3D view); the game's ground no longer shows it.
-The lined ditches, rock found by the scenery, the gravel edge strip and the painted lines keep their own textures.
-With [`[rock_slopes]`](#rock_slopes-optional) `enabled` the steep faces that are rock are too, in its `look`: `rock` and
+The lined ditches, rock found by the scenery, the gravel edge strip and the painted lines keep their own textures; beside
+a road whose edge the builder wears into the ground (`road_edge_ground` or `road_edge_blend` in its `config/visuals.toml`), an earth ditch
+and the edge strip are drawn as the ground around them.
+With [`[rock_slopes]`](#rock_slopes-optional) `enabled` the steep faces that are rock keep their own too, in its `look`: `rock` and
 `rock_slope_deg` are not used then, and the other steep ground is dirt.
 
-`blend` (the app: Smooth the change between textures) is for how it looks from the road: within 30 m of it, grass, dirt
-and rock change from one to the next in six steps, drawn with textures the builder mixes from the two. It splits the
-ground's triangles there and adds up to about 100 MB of textures, so it costs FPS: leave it off for a long stage or for
-more FPS. Perafort SS4 (7 km, rocky slopes on): 15 % more triangles, 93 MB, about 10 s more to install. With
-`[rock_slopes]` on, a Stage IR built before there was a `blend` has no share of rock (`_ROCK` in `collision.glb`): the
-rock's edge is then blended by its triangles alone until the next build.
+Grass, dirt and rock always meet along smooth lines cut through the ground's triangles (`smooth_borders` in the builder's
+`config/native-ground.toml`), which costs no FPS, but each still ends where the other begins. `blend` (the app: Smooth the
+change between textures) goes further near the road: within 30 m of it they change from one to the next in six steps,
+drawn with textures the builder mixes from the two. It splits the ground's triangles there and adds up to about 100 MB of
+textures, so it costs FPS: leave it off for a long stage or for more FPS. Perafort SS4 (7 km,
+rocky slopes on): 14 % more triangles in the ground, 64 MB, about 10 s more to install. The road's worn edge stays as it is
+with or without it. With `[rock_slopes]` on, a Stage IR built before there was a `blend` has no share of rock (`_ROCK` in
+`collision.glb`): the rock's edge is then blended by its triangles alone until the next build.
 
 ### `[rock_slopes]` (optional)
 

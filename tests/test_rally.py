@@ -69,6 +69,12 @@ def test_the_table_is_written_read_back_and_dropped():
     {"objects": [{"kind": "cone"}]},
     {"objects": [{"kind": "cone", "at": [1, 141]}]},
     {"objects": [{"kind": "tape", "line": [[1, 41]]}]},
+    {"objects": [{"kind": "crowd_barrier", "at": [1, 41]}]},
+    {"objects": [{"kind": "cone", "at": [1, 41], "color": "red"}]},
+    {"objects": [{"kind": "cone", "at": [1, 41], "model": "suv"}]},
+    {"objects": [{"kind": "parked_car", "at": [1, 41], "model": "tractor"}]},
+    {"objects": [{"kind": "parked_car", "at": [1, 41], "model": "sedan", "color": "yellow"}]},
+    {"objects": [{"kind": "tape", "line": [[1, 41], [1, 42]], "color": "blue"}]},
 ])  # fmt: skip
 def test_what_does_not_read_is_refused(bad):
     with pytest.raises(StageError):
@@ -77,7 +83,9 @@ def test_what_does_not_read_is_refused(bad):
 
 def test_every_kind_has_a_group_and_a_piece():
     assert sorted(k for g in GROUPS.values() for k in g) == sorted(KINDS)
-    assert set(KINDS) - {"tape", "spectator"} == set(ro.PIECES)
+    several = {f"{k}_{m}_{c}" for k, v in rally.MODELS.items() for m, cs in v.items() for c in cs if cs}
+    several |= {f"ambulance_{m}" for m in rally.MODELS["ambulance"]}
+    assert set(KINDS) - {"tape", "spectator"} - set(rally.MODELS) | several == set(ro.PIECES)
 
 
 def test_start_finish_and_stop_with_their_warnings():
@@ -110,6 +118,86 @@ def test_nothing_by_the_rules_stands_on_the_road():
     assert across and np.ptp(np.asarray(across[0]["line"])[:, 0]) > 5
     assert any(abs(o["xy"][0] - 2000) < 8 for o in of(objs, "no_public"))
     assert not of(objs, *(k for g in rally.BY_HAND for k in GROUPS[g]))  # what is placed by hand only
+
+
+def test_a_sign_stands_before_a_crowd_barrier_set_further_out():
+    def edge(**own):
+        run = {"kind": "crowd_barrier_line", "side": "right", "from_m": 0, "to_m": 300, **own}
+        t, objs, _ = rules(Where(100.0, 4700.0, 4900.0, 0.0, 5000.0, runs=[run]), max_spectators=0)
+        m, lat, off = t.locate([o["xy"] for o in of(objs, "start")])
+        return float(off[lat < 0][0])
+
+    assert (edge(), edge(offset_m=4.0)) == (
+        pytest.approx(1.75),
+        pytest.approx(1.0),
+    )  # behind it; between it and the road
+
+
+def test_vehicles_and_a_bends_tape_keep_off_the_side_of_a_fence_set_further_out():
+    def right(t, kind, **fence):
+        length = float(t.s[-1])
+        runs = [{"kind": "wire_fence", "side": "right", "from_m": 0, "to_m": length, **fence}] if fence else []
+        w = Where(100.0, length - 300, length - 100, 0.0, length, runs=runs)
+        return len(of(place(t, w, RallyConfig(max_spectators=0))[0], kind))
+
+    # the bank is on the left: a vehicle goes to the right or nowhere
+    assert right(road(), "ambulance") and not right(road(), "ambulance", offset_m=10.0)
+    left_bend = bent(-120.0)  # its outside is the right
+    assert right(left_bend, "tape") > right(left_bend, "tape", offset_m=2.5)
+
+
+def bent(degrees: float, straight=600.0, radius=14.0) -> Track:
+    """A road to the east that turns by so many degrees (to the right) after a straight, then goes on straight."""
+    s = np.arange(0, 1400, 2.0)
+    turned = np.clip((s - straight) / radius, 0, np.radians(abs(degrees))) * np.sign(degrees)
+    way = np.pi / 2 + turned  # clockwise from north
+    xy = np.cumsum(np.column_stack([np.sin(way), np.cos(way)]) * 2.0, axis=0)
+    half = np.full(len(s), HALF)
+    flat = SimpleNamespace(sample=lambda e, n: np.full(np.shape(e), 100.0))
+    return Track(np.column_stack([xy, np.full(len(s), 100.0)]), (half, half), np.zeros(len(s)), flat)
+
+
+def marking(t: Track, side_roads=()):
+    """(kind, model, color, m, side) of the course marking by the rules."""
+    w = Where(50.0, 1300.0, None, 0.0, t.s[-1], [(np.asarray(r, float), 2.5) for r in side_roads])
+    assert not of(place(t, w, RallyConfig(max_spectators=0))[0], *GROUPS["course"])  # only when asked for
+    objs, _ = place(t, w, RallyConfig(max_spectators=0), course=True)
+    out = []
+    for o in of(objs, "junction_arrow", "distance_sign"):
+        m, lat, edge = t.locate([o["xy"]])
+        assert edge[0] > 0.3  # beside the road
+        assert abs((o["heading"] - t.heading(m[0]) - 180 + 180) % 360 - 180) < 1  # facing the drivers
+        out.append((o["kind"], o["model"], o["color"], float(m[0]), "left" if lat[0] > 0 else "right"))
+    return out
+
+
+@pytest.mark.parametrize("degrees, way, outside", [(90, "right", "left"), (-90, "left", "right")])
+def test_a_junction_has_an_arrow_the_way_the_stage_goes_and_one_before_it(degrees, way, outside):
+    t = bent(degrees)
+    x, y = t.point(610.0, outside, 0.0)[0]
+    got = [g for g in marking(t, [[[x, y], [x + 100, y]]]) if g[0] == "junction_arrow"]
+    assert [(g[1], g[2], g[4]) for g in got] == [(way, "orange", outside), (way, "yellow", outside)]
+    assert 570 < got[0][3] < 612 and got[0][3] - got[1][3] == pytest.approx(95, abs=25)
+
+
+def test_a_junction_the_stage_goes_straight_through():
+    side = [[700.0, -3.0], [700.0, -100.0]]
+    got = marking(bent(0), [side, [[710.0, 3.0], [710.0, 100.0]], [[780.0, -3.0], [780.0, -100.0]]])
+    # two side roads together are one junction; the next one is too near for a yellow arrow of its own
+    assert [g[1] for g in got] == ["straight"] * 3 and [g[2] for g in got] == ["orange", "yellow", "orange"]
+
+
+@pytest.mark.parametrize("degrees, straight, boards", [
+    (90, 600, True), (-90, 600, True), (60, 600, False), (90, 90, False), (150, 600, True),
+])  # fmt: skip
+def test_distance_boards_before_a_sharp_bend_after_a_straight(degrees, straight, boards):
+    t = bent(degrees, straight)
+    got = marking(t)
+    assert [g[1] for g in got] == (["150", "100", "50"] if boards else [])
+    if boards:
+        middle = straight + np.radians(abs(degrees)) * 14 / 2
+        assert [middle - g[3] for g in got] == pytest.approx([150, 100, 50], abs=12)
+        assert {g[4] for g in got} == {"left" if degrees > 0 else "right"}  # on its outside
 
 
 def test_signs_stand_level_with_the_road_or_just_off_its_edge():
@@ -146,6 +234,20 @@ def test_radio_points_at_least_every_two_kilometres():
     t, objs, _ = rules(max_spectators=0)
     m = np.sort(np.unique(np.round(t.locate([o["xy"] for o in of(objs, "radio_point")])[0])))
     assert np.diff(np.r_[100, m, 4900]).max() <= 2000 + 30
+
+
+def test_spectators_stand_where_they_see_the_road():
+    """Not in a wood, nor in a clearing with trees between it and the road."""
+    x, y = np.meshgrid(np.arange(0.0, 2500.0, 4.0), np.r_[np.arange(-60.0, -11.0, 4.0), np.arange(12.0, 61.0, 4.0)])
+    wood = np.column_stack([x.ravel(), y.ravel()])  # along the first half, on both sides
+    row = np.column_stack([np.arange(2500.0, 3500.0, 2.0), np.full(500, 12.0)])  # then one row on the left
+    trees = np.vstack([wood, row])
+    _, objs, _ = rules(Where(100.0, 4700.0, 4900.0, 0.0, 5000.0, trees=trees), max_spectators=200)
+    at = np.array([o["xy"] for o in of(objs, "spectator")])
+    assert len(at) > 50
+    assert at[:, 0].min() > 2490  # none in the wood
+    beside = at[(at[:, 0] > 2510) & (at[:, 0] < 3490)]
+    assert len(beside) and (beside[:, 1] < 0).all()  # the row is in the way on the left
 
 
 def test_spectators_stand_high_or_far_behind_a_tape():
@@ -213,24 +315,24 @@ def test_objects_the_builder_reads():
         {"kind": "spectator", "xy": (140.0, 12.0), "heading": 180.0},
         {"kind": "tape", "line": np.array([[150.0, -5.0], [160.0, -5.0]])},
     ]
-    block, meshes = ro.build(objs, t, (50.0, 10.0), "Spain")
+    block, meshes = ro.build(objs, t, (50.0, 10.0), "spain")
     tpl, inst = block["templates"], {i["id"]: i for i in block["instances"]}
     assert set(tpl) == set(meshes) and {i["template"] for i in inst.values()} == set(tpl)
     assert all(v["on_road"] for v in tpl.values())
     # solid: the bales and the vehicle; decor: the cone, the person, the tape and its poles
     solid = {k for k, v in tpl.items() if any(b["shapes"] for b in v["bodies"])}
-    assert solid == {"acrmg_rally_bale_left", "acrmg_rally_bale_right", "acrmg_rally_ambulance"}
+    assert solid == {"acrmg_rally_bale_left", "acrmg_rally_bale_right", "acrmg_rally_ambulance_spain"}
     assert all(v.get("decor") for k, v in tpl.items() if k not in solid)
     # x east, y up, z south of the origin
     bale = next(i for i in inst.values() if i["template"] == "acrmg_rally_bale_left")
     assert bale["transform"]["position"] == [50.0, 100.0, 10.0]
     assert tpl["acrmg_rally_bale_right"]["acr_render"]["transform"]["rotation"] == [0.0, 0.0, 1.0, 0.0]
-    assert tpl["acrmg_rally_ambulance"]["acr_render"]["materials"][2].endswith("MI_VanAmbulanceSpain")
+    assert tpl["acrmg_rally_ambulance_spain"]["acr_render"]["materials"][2].endswith("MI_VanAmbulanceSpain")
     person = next(v for k, v in tpl.items() if "person" in k)
     assert len(person["acr_render"]["materials"]) == 4 and person["acr_render"]["materials"][3] is None
     strip = next(v["acr_strip"] for v in tpl.values() if "acr_strip" in v)
     line = np.array(strip["line"])
-    assert strip["texture"] == ro.TAPE_TEXTURE and np.ptp(line[:, 0]) == pytest.approx(10)
+    assert strip["texture"] == ro.TAPE_TEXTURE[None] and np.ptp(line[:, 0]) == pytest.approx(10)
     poles = [i for i in inst.values() if i["template"] in ("acrmg_rally_stake", "acrmg_rally_pole")]
     assert len(poles) == 4  # 10 m, one at most every 4 m
     assert line[:, 1].max() == pytest.approx(ro.TAPE_TOP) and line[:, 1].min() < ro.TAPE_TOP  # it hangs a little
@@ -241,6 +343,128 @@ def test_objects_the_builder_reads():
     feet = np.array([i["transform"]["position"] for i in poles])
     assert np.allclose(at + tape["ties"] - feet, [0, ro.TAPE_TOP - ro.TAPE_H / 2, 0], atol=2e-3)
     assert ro.build([], t, (0, 0)) == (None, {})
+
+
+def test_course_marking_as_the_game_has_it():
+    def one(kind, xy=(50.0, -12.0), **more):
+        return {"kind": kind, "xy": xy, "heading": 270.0, **more}
+
+    objs = [
+        *(one("junction_arrow", model=w) for w in ("left", "right", "straight")),
+        one("distance_sign", model="100", color="yellow"),
+        one("distance_sign", (60.0, 0.0), model="100"),  # on the road
+        one("jump_measure", model="60"),
+        one("corner_cut"),
+    ]
+    block, meshes = ro.build(objs, road(400.0), (0.0, 0.0))
+    tpl = block["templates"]
+    assert set(tpl) == set(meshes) and all(t["knock_over"] and t["decor"] for t in tpl.values())
+    mesh = {k.removeprefix(ro.PREFIX): t["acr_render"]["mesh"].split("SM_")[-1] for k, t in tpl.items()}
+    assert mesh["distance_sign_100_yellow"] == "DistanceSign100" and mesh["jump_measure_60_white"] == "JumpMeasure26"
+    assert mesh["distance_sign_100_white_foot"] == "DistanceSign100B"
+    assert sum(i["template"] == "acrmg_rally_arrow_pole" for i in block["instances"]) == 3
+    # the arrow's tip, at the mesh's -x, turned: seen from its front (+z) to the left (-x), the right, up
+    for way, tip in (("left", [-1, 0]), ("right", [1, 0]), ("straight", [0, 1])):
+        _, _, z, w = tpl[f"acrmg_rally_junction_arrow_{way}_orange"]["acr_render"]["transform"]["rotation"]
+        assert [-(1 - 2 * z * z), -2 * z * w] == pytest.approx(tip, abs=1e-6)
+
+
+def test_a_group_of_spectators_keeps_its_number():
+    at = {"at": [1.0, 41.0], "heading": 10.0}
+    tape = {"kind": "tape", "line": [[1.0, 41.0], [1.0001, 41.0]]}
+    objs = [{"kind": "spectator", **at, "group": 2}, {**tape, "color": "red", "group": 2}, {"kind": "spectator", **at}]
+    text = rally.set_text("", {"objects": objs})
+    assert text.count("group = 2") == 2
+    assert [o.group for o in rally.read(text).objects] == [2, 2, None]
+    assert [o.get("group") for o in rally_view.clean(objs)] == [2, 2, None]
+    with pytest.raises(StageError, match="cone in a group"):
+        rally.set_text("", {"objects": [{"kind": "cone", **at, "group": 1}]})
+
+
+def test_the_rules_put_spectators_in_groups():
+    """Each group's people and the tape in front of them have one number, none another's."""
+    t, objs, _ = rules(max_spectators=120, seed=3)
+    people, tapes = of(objs, "spectator"), [o for o in of(objs, "tape") if "group" in o]
+    groups = {o["group"] for o in people}
+    assert groups == set(range(1, len(groups) + 1)) and len(groups) > 8
+    assert len(tapes) == len({o["group"] for o in tapes}) and {o["group"] for o in tapes} <= groups
+    for o in tapes:
+        own = np.array([p["xy"] for p in people if p["group"] == o["group"]])
+        near = np.hypot(*(own[:, None] - np.asarray(o["line"])[:, :2]).transpose(2, 0, 1)).min(axis=1)
+        assert 2 <= len(own) <= 15 and near.max() < 8
+        assert np.ptp(own[:, 0]) < 15
+
+
+def test_the_tape_placed_again_keeps_the_groups(monkeypatch):
+    def person(lon, **g):
+        return {"kind": "spectator", "at": [lon, 41.0], "heading": 0.0, **g}
+
+    def tape(lon, **g):
+        return {"kind": "tape", "line": [[lon, 41.0], [lon + 1e-5, 41.0]], **g}
+
+    new = [
+        person(1.1, group=1),
+        tape(1.1, group=1),
+        tape(1.2, group=2),
+        tape(1.3, group=3),
+        tape(1.4, group=4),
+        tape(1.9),
+    ]
+    monkeypatch.setattr(rally_view, "generate", lambda stage, course=False: (new, []))
+    monkeypatch.setattr(rally_view, "unfound", lambda stage: False)
+    # 1.1: a group with its tape; 1.2: one without; 1.3: people in no group; 1.4: nobody
+    mine = [person(1.1, group=7), tape(1.1, group=7), person(1.2, group=8), person(1.3), tape(1.8)]
+    stage = SimpleNamespace(config=SimpleNamespace(rally=RallyConfig(objects=mine)))
+    got = [x for x in rally_view.replaced(stage, ["tape"])[0] if x["kind"] == "tape"]
+    assert sorted((x["line"][0][0], x.get("group")) for x in got) == [(1.1, 7), (1.2, 8), (1.3, None), (1.9, None)]
+    got = rally_view.replaced(stage, ["spectator"])[0]  # all the groups there were go
+    assert [x["group"] for x in got if "group" in x] == [1, 1]
+
+
+def test_parked_vehicles_keep_their_model_and_color():
+    at = {"at": [1.5, 41.0], "heading": 10.0}
+    objs = [{"kind": "parked_car", **at, "model": "suv", "color": "yellow"}, {"kind": "recovery_tractor", **at}]
+    text = rally.set_text("", {"objects": objs})
+    assert 'model = "suv", color = "yellow"' in text
+    assert [(o.model, o.color) for o in rally.read(text).objects] == [("suv", "yellow"), (None, None)]
+    # every model in every colour: its body painted, and solid
+    vehicles = {k: rally.MODELS[k] for k in GROUPS["parked"]}
+    every = [
+        {"kind": k, "model": m, "color": c, "xy": (20.0 + 8 * i, -12.0), "heading": 90.0}
+        for i, (k, m, c) in enumerate((k, m, c) for k, v in vehicles.items() for m, cs in v.items() for c in cs)
+    ]
+    block, meshes = ro.build(every, road(400.0), (0.0, 0.0))
+    tpl = block["templates"]
+    assert len(tpl) == len(every) and set(tpl) == set(meshes)
+    for o in every:
+        t = tpl[f"acrmg_rally_{o['kind']}_{o['model']}_{o['color']}"]
+        assert "Main" in "".join(m or "" for m in t["acr_render"]["materials"]) and t["bodies"][0]["shapes"]
+    assert block["rally"] == {k: sum(o["kind"] == k for o in every) for k in vehicles}
+    # without: the first model in its first colour
+    block, _ = ro.build([{"kind": "parked_car", "xy": (50.0, -12.0), "heading": 0.0}], road(400.0), (0.0, 0.0))
+    assert set(block["templates"]) == {"acrmg_rally_parked_car_hatchback_white"}
+
+
+def test_crowd_barriers_stand_end_to_end_along_their_line():
+    line = [[100.0, 0.0], [100.1, 0.0], [105.0, 0.0], [105.0, 4.0]]  # across the road too; a point too near is dropped
+    block, meshes = ro.build(
+        [{"kind": "crowd_barrier", "line": np.array(line)}], road(400.0), (0.0, 0.0),
+        stand=lambda xy: 50 + 0.1 * np.asarray(xy)[:, 0],
+    )  # fmt: skip
+    tpl = block["templates"]["acrmg_rally_crowd_barrier"]
+    assert set(block["templates"]) == set(meshes) and block["rally"] == {"crowd_barrier": 1}
+    assert tpl["on_road"] and "decor" not in tpl and any(b["shapes"] for b in tpl["bodies"])  # solid
+    assert tpl["acr_render"]["mesh"].endswith("SM_CrowdBarrier")
+    ends = []
+    for i in block["instances"]:
+        at, (x, y, z, w), scale = (i["transform"][k] for k in ("position", "rotation", "scale"))
+        along = np.array([1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)])
+        ends.append((np.array(at), np.array(at) + along * ro.BARRIER.seg * (scale or [1.0])[0]))
+    assert len(ends) == 4  # 5 m: two of 2.5 m; 4 m: two
+    assert np.allclose(ends[0][0], [100, 60, 0]) and np.allclose(ends[-1][1], [105, 60.5, -4], atol=0.01)
+    assert all(np.allclose(a[1], b[0], atol=0.01) for a, b in zip(ends, ends[1:]))  # each where the last one ends
+    short = [{"kind": "crowd_barrier", "line": np.array([[1.0, 0.0], [1.1, 0.0]])}]
+    assert ro.build(short, road(400.0), (0.0, 0.0)) == (None, {})
 
 
 def test_everything_stands_on_the_ground_as_built():
@@ -277,6 +501,21 @@ def test_everything_stands_on_the_ground_as_built():
     assert tilt == pytest.approx({"radio_point": 11.31, "hay_bale": 11.31, "no_public": 0.0}, abs=0.01)
 
 
+def test_an_ambulance_has_the_countrys_livery_or_the_one_chosen():
+    assert (rally.livery_of("FR"), rally.livery_of("MC"), rally.livery_of("KR")) == ("france", "monte_carlo", "spain")
+    assert set(rally.LIVERY.values()) == set(rally.MODELS["ambulance"])
+    one = {"kind": "ambulance", "xy": (100.0, -12.0), "heading": 90.0, "color": None}
+    block, _ = ro.build([{**one, "model": None}, {**one, "model": "monte_carlo"}], road(400.0), (0.0, 0.0), "japan")
+    tpl = {k.removeprefix(ro.PREFIX): v["acr_render"]["materials"] for k, v in block["templates"].items()}
+    assert sorted(tpl) == [f"ambulance_{c}{x}" for c in ("japan", "monte_carlo") for x in ("", "_lights")]
+    assert tpl["ambulance_monte_carlo"][2].endswith("MI_VanAmbulanceMonteCarlo")
+    assert [m.rsplit("/")[-1] for m in tpl["ambulance_japan_lights"]] == [
+        "MI_AmbulanceAccessoriesGlassJapan",
+        "MI_VanAmbulanceAccessoriesJapan",
+    ]
+    assert len(block["instances"]) == 4
+
+
 def test_the_car_knocks_over_what_the_game_has_loose():
     loose = {k for k, p in ro.PIECES.items() if p.loose}
     assert loose == {
@@ -287,9 +526,11 @@ def test_the_car_knocks_over_what_the_game_has_loose():
         "chevron_right",
         "cone",
         "plastic_barrier",
+        "corner_cut",
+        *(k for k in ro.PIECES if k.startswith(("junction_arrow_", "distance_sign_", "jump_measure_"))),
     }
     assert not any(ro.PIECES[k].solid for k in loose) and all(p.loose for p in ro.POLES.values())
-    tpl = ro.templates({"start", "hay_bale"}, (), "Spain")
+    tpl = ro.templates({"start", "hay_bale"}, ())
     assert tpl["acrmg_rally_start"]["knock_over"] is True and "knock_over" not in tpl["acrmg_rally_hay_bale"]
 
 
@@ -308,8 +549,26 @@ def test_the_heading_is_where_a_sign_is_read_from_and_a_car_points():
 
 def test_the_tape_texture_is_written(tmp_path):
     n = ro.write_tape(tmp_path)
-    f = tmp_path / ro.TAPE_TEXTURE
-    assert f.read_bytes()[:4] == b"DDS " and n == f.stat().st_size
+    files = [tmp_path / f for f in ro.TAPE_TEXTURE.values()]
+    assert all(f.read_bytes()[:4] == b"DDS " for f in files) and n == sum(f.stat().st_size for f in files)
+
+
+def test_a_tape_keeps_its_color_from_the_file_to_the_games_material():
+    line = [[1.5, 41.0], [1.6, 41.0]]
+    objs = [{"kind": "tape", "line": line}, {"kind": "tape", "line": line, "color": "red"},
+            {"kind": "tape", "line": line, "color": "green"}]  # fmt: skip
+    text = rally.set_text("", {"objects": objs})
+    assert [o.color for o in rally.read(text).objects] == [None, "red", "green"] and text.count("color = ") == 2
+    built = [{**o, "line": np.array([[150.0, -5.0 - k], [160.0, -5.0 - k]])} for k, o in enumerate(objs)]
+    block, meshes = ro.build(built, road(400.0), (0.0, 0.0))
+    for k, c in enumerate((None, "red", "green")):
+        tpl = block["templates"][f"acrmg_rally_tape_{k}"]
+        assert tpl["acr_tape"]["material"] == ro.TAPE_GAME[c] and tpl["acr_strip"]["texture"] == ro.TAPE_TEXTURE[c]
+    assert [meshes[f"acrmg_rally_tape_{k}"][-1] for k in range(3)] == [
+        "rally_tape",
+        "rally_tape_red",
+        "rally_tape_green",
+    ]
 
 
 def test_placing_some_kinds_again_keeps_the_others(monkeypatch):
@@ -320,16 +579,59 @@ def test_placing_some_kinds_again_keeps_the_others(monkeypatch):
         return {"kind": "tape", "line": [[lon, 41.0], [lon + 1e-5, 41.0]]}
 
     new = [o("start", 1.5), o("spectator", 1.6), tape(1.6), tape(1.7)]
-    monkeypatch.setattr(rally_view, "generate", lambda stage: (new, []))
+    monkeypatch.setattr(
+        rally_view, "generate", lambda stage, course=False: (new + [o("distance_sign", 1.8)] * course, [])
+    )
     mine = [o("bale_left", 1.1), o("spectator", 1.2), tape(1.2), tape(1.3), o("start", 1.4)]
     stage = SimpleNamespace(config=SimpleNamespace(rally=RallyConfig(objects=mine)))
-    got = rally_view.replaced(stage, ["spectator"])  # with the tape in front of them, and no other
+    monkeypatch.setattr(rally_view, "unfound", lambda stage: False)
+    got, _ = rally_view.replaced(stage, ["spectator"])  # with the tape in front of them, and no other
     places = sorted((x["kind"], round(x["at"][0] if "at" in x else x["line"][0][0], 1)) for x in got)
     assert places == [("bale_left", 1.1), ("spectator", 1.6), ("start", 1.4), ("tape", 1.3), ("tape", 1.6)]
+    stage.config.rally = RallyConfig(objects=[o("spectator", 1.2), tape(1.2), o("no_public", 1.2)])
+    got = [x["kind"] for x in rally_view.replaced(stage, ["spectator"])[0]]
+    assert got == ["tape", "no_public", "spectator", "tape"]  # a tape with a sign closes a road: it stays
+    mine = {"kind": "corner_cut", "at": [1.7, 41.0], "heading": 0.0}  # no rule: the group placed again keeps it
+    stage.config.rally = RallyConfig(objects=[mine])
+    assert [x["kind"] for x in rally_view.replaced(stage, GROUPS["course"])[0]] == ["corner_cut", "distance_sign"]
     stage.config.rally = RallyConfig()
-    assert rally_view.replaced(stage, ["start"]) == new  # not edited yet: the rules place everything
+    assert rally_view.replaced(stage, ["start"])[0] == new[:1]  # nothing placed yet: what was asked for only
+    assert [x["kind"] for x in rally_view.replaced(stage, GROUPS["course"])[0]] == ["distance_sign"]
+    assert len(rally_view.replaced(stage, ["spectator"])[0]) == 2  # with the tape in front of them
     with pytest.raises(ValueError):
         rally_view.replaced(stage, ["tank"])
+    monkeypatch.setattr(rally_view, "unfound", lambda stage: True)  # they could end up in a wood or a house
+    with pytest.raises(ValueError, match="Fetch"):
+        rally_view.replaced(stage, ["spectator"])
+
+
+def test_nothing_is_placed_until_asked_for(example_location, monkeypatch):
+    """Without objects the stage has no rally items, shown or built, and the rules are not run."""
+    from acr_map_generator.core import stage as stage_mod
+
+    example_location()
+    stage = stage_mod.load_stage("x_t")
+    monkeypatch.setattr(rally_view, "generate", lambda *a, **k: pytest.fail("the rules ran"))
+    assert stage.config.rally.enabled and stage.config.rally.objects is None
+    v = rally_view.view(stage)
+    assert (v["placed"], v["objects"]) == (False, [])
+    assert ro.placed(stage, stage.config.rally) == []
+
+
+def test_the_rules_wait_for_the_trees_and_buildings(example_location, monkeypatch):
+    from acr_map_generator import pipeline
+    from acr_map_generator.core import stage as stage_mod
+
+    example_location()
+    stage = stage_mod.load_stage("x_t")
+    monkeypatch.setattr(pipeline, "_provider", lambda st, kind: "x")
+    assert not rally_view.unfound(stage)  # none wanted: nothing to wait for
+    stage.config.scenery.enabled = True
+    assert rally_view.unfound(stage)
+    for f in pipeline.BY_NAME["scenery"].outputs(stage):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("{}", encoding="utf-8")
+    assert not rally_view.unfound(stage)
 
 
 def test_the_nearest_stretch_is_the_exact_one_beside_the_road():

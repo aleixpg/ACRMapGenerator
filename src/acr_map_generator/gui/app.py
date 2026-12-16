@@ -46,6 +46,7 @@ def main() -> None:
     from . import tile_cache
 
     tile_cache.prune_in_background()  # the map's tile cache under its size
+    wait_for_port(webview.settings["DEFAULT_HTTP_PORT"])
     webview.start(
         http_server=True,
         icon=str(ICON),
@@ -53,6 +54,24 @@ def main() -> None:
         private_mode=False,  # keeps per-viewer settings (panel width) between runs
         storage_path=str(storage_dir()),  # the app's own browser data: not shared with other WebView2 windows
     )
+
+
+def wait_for_port(port: int, seconds: float = 3.0) -> bool:
+    """Wait until nothing answers on the page's port: an app just closed may still be going. Windows lets the new one
+    share the port, so some of its page would be asked of the old one and lost as that ends (the page then showed the
+    keys of its texts). False when it is still taken after `seconds`: another window is open, and both work."""
+    import socket
+    import time
+
+    end = time.monotonic() + seconds
+    while True:
+        with socket.socket() as s:
+            s.settimeout(0.2)
+            if s.connect_ex(("127.0.0.1", port)) != 0:
+                return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.1)
 
 
 def confirm_close(api) -> bool:

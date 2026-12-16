@@ -34,7 +34,8 @@ def game_running() -> bool:
 
 
 def usmap(game: Path | None, work: Path) -> tuple[Path | None, bool]:
-    """The usmap of the installed game build in the work folder, and whether acr-mappings validated it."""
+    """The usmap of the installed game build in the work folder, and whether acr-mappings validated it. One that failed
+    the validation is as none; one never validated (made by hand) is taken."""
     tool = work / "bin" / "bin" / "acr-mappings.exe"
     if game is None or not tool.is_file():
         return None, False
@@ -43,9 +44,12 @@ def usmap(game: Path | None, work: Path) -> tuple[Path | None, bool]:
         return None, False
     found = Path(r.stdout.strip().splitlines()[-1].strip())
     try:
-        validated = bool(json.loads(found.with_suffix(".json").read_text(encoding="utf-8")).get("validated"))
+        result = json.loads(found.with_suffix(".json").read_text(encoding="utf-8")).get("validated")
     except (OSError, ValueError):
-        validated = False
+        result = None
+    validated = bool(result and result.get("ok"))
+    if result and not validated:
+        return None, False
     return (found if found.is_file() else None), validated
 
 

@@ -73,6 +73,7 @@ function projectBar() {
 function updateSave() {
   $("save").disabled = !anyEdits();
   projectBar();
+  note3d(); // an edit the 3D view does not show
 }
 function setStatus(text) {
   $("status").textContent = text || "";

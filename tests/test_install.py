@@ -4,6 +4,7 @@ builder or game: the commands run here are Python."""
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -376,6 +377,39 @@ def test_cancel_stops_the_running_step(tmp_path):
     snap = job.snapshot()
     assert snap["state"] == "cancelled"
     assert snap["steps"][1]["status"] == "waiting"
+
+
+def test_the_mappings_are_read_on_any_game_build_then_checked(builder, monkeypatch):
+    monkeypatch.setattr(install.needs, "game_running", lambda: False)
+    monkeypatch.setattr(install.needs, "dotnet_sdk", lambda: "10.0.100")
+    job = install.fix_job("mappings", log=lambda line: None)
+    assert [name for _, name, _ in job.plan] == ["check tool", "mappings", "validate"]
+    tool, dump, validate = (command for _, _, command in job.plan)
+    assert dump[1] == "dump" and "--allow-build-mismatch" in dump and "--force" in dump
+    assert validate[1] == "validate"
+    assert Path(validate[validate.index("--tool") + 1]).parent == Path(tool[tool.index("-o") + 1])
+
+
+def test_the_mappings_need_the_dotnet_sdk(builder, monkeypatch):
+    monkeypatch.setattr(install.needs, "game_running", lambda: False)
+    monkeypatch.setattr(install.needs, "dotnet_sdk", lambda: None)
+    with pytest.raises(RuntimeError, match="NET SDK"):
+        install.fix_job("mappings", log=lambda line: None)
+
+
+@pytest.mark.parametrize(
+    ("validated", "taken", "ok"), [(None, True, False), ({"ok": True}, True, True), ({"ok": False}, False, False)]
+)
+def test_mappings_that_failed_the_check_are_not_taken(tmp_path, monkeypatch, validated, taken, ok):
+    tool = tmp_path / "bin" / "bin" / "acr-mappings.exe"
+    tool.parent.mkdir(parents=True)
+    tool.write_bytes(b"")
+    usmap = tmp_path / "1.usmap"
+    usmap.write_bytes(b"")
+    usmap.with_suffix(".json").write_text(json.dumps({"validated": validated}))
+    done = subprocess.CompletedProcess([], 0, stdout=f"{usmap}\n")
+    monkeypatch.setattr(install.needs, "_run", lambda args: done)
+    assert install.needs.usmap(tmp_path, tmp_path) == (usmap if taken else None, ok)
 
 
 def test_uninstall_takes_the_stage_out_and_installs_the_rest(builder, monkeypatch):

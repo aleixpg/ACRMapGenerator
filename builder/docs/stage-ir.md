@@ -390,6 +390,7 @@ ACRMapGenerator): which keys the build reads, which it ignores, and what it expe
 |---|---|---|
 | `location.name` | menu location: the text before the first comma ("Corsica, FR" -> "Corsica"); also the location row (PascalCase) | the stage `name` |
 | `location.country` | flag and "Nation": an ISO 3166 alpha-2 code (`FR`) or an English country name, matched to a vanilla `DT_Countries` row | the template location's flag |
+| `road_line[]` (fork extension) | `[x, y, z, width]` (m) every metre or so along the road, optional: the road's UVs, its wheel lines among them, follow it instead of `centreline`, whose points 10 to 15 m apart make a corner of a hairpin; what lies over 1.5 m beyond the road's edge there (a side road) gets world-planar UVs |
 | `surface_segments[]` | `{from, to, surface}`: the longest `surface` picks the menu surface (asphalt / tarmac / concrete / paved -> Tarmac, snow / ice -> Snow, else Gravel) and the vanilla location copied for it (Alsace / Livigno / Wales). **Fork extension:** `style`, a `[textured.<style>]` of `config/visuals.toml`: that stretch's road is drawn in it (`RoadLooks.cs`); null or absent: its kind's (`--visuals-road-styles`), else the stage's (`--visuals-style`) | Gravel; one road look |
 | `sources.attribution[]` | the location's info-box text ("<location.name>. Built from <attribution>.") | `location.name` |
 | `sources.credit` | appended to the info-box text ("... <credit>."), e.g. the producer tool's credit line | nothing appended |
@@ -427,7 +428,8 @@ every render mesh: `road_overlap_tolerance_m`, from car height up to `overhang_h
 shapes. Tree templates (a shape with a `[objects] tree_shape_classes` class or a `PM_WallWoodTreeTrunks` wall), e.g.
 ACRMapGenerator's `acrmg_tree_<mesh>` with one `cylinder` trunk (`sSolidTreeLeafy`, `PM_WallWoodTreeTrunks`), are drawn
 with their game mesh the same way, and as trunk shapes otherwise (the glb proxy of a tree is never drawn, as for DR2
-trees). Instance transforms may scale non-uniformly (ACRMapGenerator's `acrmg_building`, a unit box with a
+trees). Placed by reference, a tree whose branches reach over the road is drawn with them
+(`trees_game_mesh_over_road`): only its trunk has to stand beside it. Instance transforms may scale non-uniformly (ACRMapGenerator's `acrmg_building`, a unit box with a
 `PM_WallConcrete` box collider). The report's `objects` block lists each game mesh (`game_meshes`), its sections
 (`game_mesh_sections`) and the trees drawn with it or not (`trees_game_mesh`, `trees_game_mesh_on_road`,
 `trees_game_mesh_too_heavy`; `render_mesh_road_fallback` per template).
@@ -536,6 +538,13 @@ A template with `"on_road": true` (ACRMapGenerator's rally day: chicane bales, c
 where the IR has it even on the road: its shapes are not dropped from BakedData nor its mesh from the visuals for
 reaching into the road corridor. `stage-check`'s road corridor checks skip what is within 4 m of one of its instances
 (`OnRoad.cs`).
+
+#### objects.templates.*.on_surface (fork extension)
+
+A `decor` template with `"on_surface": true` (ACRMapGenerator's loose stones on a gravel road and along an asphalt one) may lie on the road: an
+instance that stands at most 15 cm high as placed, square to the surface, is drawn there, where other decor that reaches
+into the road corridor is left out, and `stage-check` expects it. A higher one, or a template with shapes, is treated as
+any other. The checks around it stay on (`OnSurface.cs`).
 
 #### objects.templates.*.knock_over (fork extension)
 

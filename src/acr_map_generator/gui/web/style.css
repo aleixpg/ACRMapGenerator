@@ -10,32 +10,22 @@ code, pre, kbd, samp { font-family: "JetBrains Mono", ui-monospace, Consolas, mo
 * { scrollbar-width: thin; } /* not inherited: on every scrolling box */
 /* the browser's own parts (scrollbars, pickers) light or dark with the app; the scrollbars thin, in the panel's colours */
 :root {
-  color-scheme: light dark;
+  color-scheme: light dark; /* the system's; light or dark alone when chosen in Settings (theme.js) */
   scrollbar-color: #8888 transparent; /* inherited */
-  --bg: #f6f7f9;
-  --panel: #ffffff;
-  --text: #1d2228;
-  --muted: #69727d;
-  --line: #dfe3e8;
-  --accent: #1f6feb;
-  --accent-text: #ffffff;
-  --error: #c62828;
-  --warn: #a15c00;
-  --sel: #e8f0fe;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15181c;
-    --panel: #1d2127;
-    --text: #e6e9ed;
-    --muted: #9aa3ad;
-    --line: #2f353d;
-    --accent: #4c8dff;
-    --accent-text: #0b0d10;
-    --error: #ff6b6b;
-    --warn: #f0b35a;
-    --sel: #23324a;
-  }
+  --bg: light-dark(#e6ebf0, #15181c);
+  --panel: light-dark(#f9fbfc, #1d2127);
+  --text: light-dark(#1e2a35, #e6e9ed);
+  --muted: light-dark(#5b6977, #9aa3ad);
+  --line: light-dark(#cbd5de, #2f353d);
+  --accent: light-dark(#2b6a8f, #4c8dff);
+  --accent-text: light-dark(#ffffff, #0b0d10);
+  --error: light-dark(#c62828, #ff6b6b);
+  --warn: light-dark(#8f5000, #f0b35a);
+  --sel: light-dark(#dae7ef, #23324a);
+  --todo: light-dark(#f0bd66, #ffb300); /* a button with work waiting (Fetch, Build) */
+  --todo-hover: light-dark(#f5cb84, #ffc233);
+  --edited: light-dark(#8f5000, #ffd400); /* a call changed by hand */
+  accent-color: var(--accent); /* checkboxes, sliders */
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -150,8 +140,10 @@ body.resizing { cursor: col-resize; user-select: none; }
 .tbadge.stop { border-radius: 0; font-size: 7px; background: #c62828;
   clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); min-width: 18px; height: 18px; }
 
-/* Leaflet gives the scale a 5 px left margin and other controls 10 px: line the legend up with the scale */
-.leaflet-left #legend { margin-left: 5px; }
+/* Pacenotes' play buttons are in the legend's corner: the legend above them */
+#map-wrap:has(#notes-mapplay:not([hidden])) #legend { margin-bottom: 66px; }
+/* planting trees (planting.js): the items under the mouse are neither dragged nor picked */
+#map.planting .leaflet-interactive { pointer-events: none !important; }
 
 /* map tool buttons (R, M, B) under the zoom */
 .map-tools { display: flex; flex-direction: column; gap: 6px; }
@@ -204,6 +196,9 @@ body.resizing { cursor: col-resize; user-select: none; }
   border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; box-shadow: 0 2px 10px rgba(0,0,0,.4);
   font: 12px/1.4 Inter, system-ui, sans-serif; }
 .roadside-card[hidden] { display: none; }
+.set-kinds { margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
+.set-kinds div { display: flex; align-items: center; gap: 8px; }
+.roadside-card .set-kinds svg { width: 18px; height: 18px; flex: none; margin: 0; background: none; border-radius: 0; }
 /* Props' split buttons: the kind used last, ▾ its set's picker */
 .map-tools a.split { width: 44px; justify-content: flex-start; padding-left: 5px; box-sizing: border-box; }
 .map-tools a.split .caret { position: absolute; right: 0; top: 0; bottom: 0; width: 15px; display: flex; align-items: center;
@@ -218,6 +213,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .prop-list { display: flex; flex-direction: column; gap: 2px; }
 .prop-item { display: flex; align-items: center; gap: 8px; text-align: left; padding: 4px 6px; }
 .prop-item svg { width: 18px; height: 18px; flex: none; }
+.map-tools a.split .strip { position: absolute; left: 4px; right: 19px; bottom: 2px; height: 3px; border-radius: 2px; }
 .roadside-card svg { display: block; width: 100%; height: auto; margin: 6px 0; border-radius: 4px; background: #9ec5e8; }
 .roadside-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; font-size: 13px; }
 .roadside-acts { display: flex; gap: 4px; flex: none; }
@@ -254,6 +250,15 @@ div.measure-label { position: absolute; left: 0; bottom: 10px; transform: transl
 .mid.edge { border-color: #3ddc84; }
 .mid { width: 10px; height: 10px; background: rgba(255,255,255,.7); border: 1.5px solid #d93025; border-radius: 50%; box-sizing: border-box; opacity: .75; cursor: copy; }
 .mid:hover { opacity: 1; }
+/* the start, finish and stop in Props: the badge held up over its place (boxes.js) */
+.leaflet-marker-icon.timing-pin { pointer-events: none; }
+.timing-pin .badge { pointer-events: auto; }
+.timing-pin i { display: block; width: 2px; margin: 0 auto; background: #111; outline: 1px solid #fff; }
+/* the route's points (P, and while drawing): the roads are followed from one to the next */
+.way { width: 14px; height: 14px; background: #fff; border: 3px solid #111; border-radius: 50%; box-sizing: border-box; cursor: move; }
+.way.start { border-color: #2e7d32; }
+.way.end { border-color: #c62828; }
+.way.grab { width: 12px; height: 12px; border-width: 2px; opacity: .85; cursor: grab; }
 /* while the line is edited, the route by surface steps back */
 .line-editing .leaflet-overlay-pane { opacity: .45; }
 .add-menu button.current { outline: 3px solid var(--accent); outline-offset: 1px; }
@@ -586,10 +591,11 @@ body.no-profile #notes-mapplay { bottom: 30px; } /* above the map's attribution 
 #v3-hud button, #v3-hud select { background: var(--panel); }
 #v3-hud button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 #v3-hud .sep { width: 1px; height: 20px; background: var(--line); }
-/* the layers: a column at the bottom left, as the map's legend (#278); above the Drive bar when it is shown */
-#v3-layers { position: absolute; left: 10px; bottom: 14px; display: flex; flex-direction: column; gap: 4px;
+/* the layers: a column at the bottom right, as the map's legend (#278); while driving at the left, above the
+   Drive bar: the minimap has that corner */
+#v3-layers { position: absolute; right: 10px; bottom: 14px; display: flex; flex-direction: column; gap: 4px;
   background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
-#view3d:has(#v3-bar:not([hidden])) #v3-layers { bottom: 72px; }
+#view3d:has(#v3-bar:not([hidden])) #v3-layers { bottom: 72px; right: auto; left: 10px; }
 #v3-layers .v3-check { font-size: 12px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
 #v3-layers .v3-check input { margin: 0; }
 #v3-layers .v3-check::after { content: ""; width: 14px; height: 3px; border-radius: 2px; background: #3ddc84; margin-left: auto; }
@@ -600,7 +606,13 @@ body.no-profile #notes-mapplay { bottom: 30px; } /* above the map's attribution 
 #v3-layers #v3-rally::after { height: 6px; background: repeating-linear-gradient(90deg, #d50000 0 4px, #fff 4px 8px); border: 1px solid #888; }
 /* the map's legend (side roads, trees and buildings) is the map's: not over the 3D view, where the column above is */
 #map-wrap:has(#view3d:not([hidden])) #legend { display: none; }
-#v3-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
+/* the stage was changed since the build shown (build.js note3d): as the map's #view-note; beside the calls while driving */
+#v3-note { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); max-width: min(720px, 80%); padding: 4px 12px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--warn); border-radius: 6px; font-size: 12px; text-align: center;
+  box-shadow: 0 1px 4px rgba(0,0,0,.3); pointer-events: none; }
+#v3-note[hidden] { display: none; }
+body.notes-drive #v3-note { left: 10px; transform: none; max-width: 220px; text-align: left; }
+#v3-bar { position: absolute; left: 50%; bottom: 14px; width: max-content; max-width: calc(100% - 20px); box-sizing: border-box; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
   background: rgba(20,24,28,.84); color: #fff; border-radius: 12px; padding: 5px 10px; box-shadow: 0 2px 12px rgba(0,0,0,.35); }
 #v3-bar[hidden] { display: none; }
 #v3-bar button.icon { width: 32px; height: 32px; padding: 0; border: none; border-radius: 8px; background: transparent; color: #fff;
@@ -615,7 +627,7 @@ body.no-profile #notes-mapplay { bottom: 30px; } /* above the map's attribution 
 #v3-bar select option { color: #000; }
 #v3-voice-pick { max-width: 110px; }
 .v3-sep { width: 1px; height: 20px; background: rgba(255,255,255,.25); margin: 0 4px; }
-#v3-pos { width: min(640px, 44vw); accent-color: #7fc4ff; }
+#v3-pos { width: min(640px, 44vw); flex: 0 1 auto; min-width: 60px; accent-color: #7fc4ff; }
 #v3-bar #v3-km { background: none; color: #fff; min-width: 190px; white-space: nowrap; }
 #v3-km, #v3-status { background: var(--panel); color: var(--text); border-radius: 4px; padding: 2px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
 #v3-status:empty { display: none; }
@@ -711,7 +723,11 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 .actions.tight { margin-top: 4px; align-items: center; }
 #build-checks button.on { background: #ff2fb4; border-color: #ff2fb4; color: #fff; }
 #build-checks .notice { color: var(--warn); font-size: 12px; margin: 4px 0; }
-.checks-list li { font-size: 12px; align-items: baseline; }
+.checks-list li, #surface-list li, #marks li { font-size: 12px; }
+/* Route's lists: the distances of Checks, Surfaces and Timing in one column, close to the marker of Checks */
+:is(.checks-list, #surface-list, #marks) .km { width: 34px; }
+.checks-list .where::before { content: "⌖"; width: 12px; flex: none; margin-right: -4px; }
+:is(#surface-list, #marks) li:has(.km) { padding-left: 12px; }
 .checks-list .tag { flex: none; font-size: 10px; font-weight: 700; padding: 0 4px; border-radius: 3px; background: var(--line); }
 .check-off .tag { background: #ff2fb4; color: #fff; }
 .check-low .tag { background: #f57c00; color: #fff; }
@@ -766,7 +782,7 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 #notes-list li { display: flex; gap: 8px; padding: 2px 4px; cursor: pointer; border-radius: 3px; }
 #notes-list li:hover { background: var(--sel); }
 #notes-list li .n { width: 28px; flex: none; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
-#notes-list li.edited span:last-child { color: #ffd400; }
+#notes-list li.edited span:last-child { color: var(--edited); }
 #notes-list li.current { background: rgba(127,196,255,.22); box-shadow: inset 3px 0 0 #7fc4ff; }
 #notes-list li.surface-row { color: var(--muted); font-style: italic; align-items: center; }
 #notes-based { margin: 2px 0 4px; font-size: 12px; }
@@ -774,8 +790,8 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 /* a stage deleted, gone on Save */
 .node.stage.deleted .name { text-decoration: line-through; opacity: .55; }
 /* Fetch with something to fetch */
-button.todo { background: #ffb300; border-color: #ffb300; color: #1d1d1d; font-weight: 600; }
-button.todo:hover { background: #ffc233; border-color: #ffc233; }
+button.todo { background: var(--todo); border-color: var(--todo); color: #1d1d1d; font-weight: 600; }
+button.todo:hover { background: var(--todo-hover); border-color: var(--todo-hover); }
 /* finding a place (Ctrl+F): over the map, top left, level with the view switch */
 .place-search { position: relative; width: 170px; transition: width .15s; }
 /* above the map's tools below it: each Leaflet control is its own stack at z-index 800, the later one on top, so the
@@ -822,7 +838,8 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #terrain-list .swatch { width: 14px; height: 6px; border: 2px solid; border-radius: 2px; flex: none; }
 #terrain-list button.icon { padding: 0 6px; line-height: 1.2; }
 #terrain-list li.sel { background: var(--sel); font-weight: 600; }
-#terrain-ditch input[type="range"] { flex: 1; min-width: 8em; }
+:is(#terrain-ditch, .gap-row) input[type="range"] { flex: 1; min-width: 8em; }
+.gap-row > span { flex: none; white-space: nowrap; }
 #terrain-ditch select { font: inherit; font-size: 12px; }
 /* Terrain: advanced settings ([roadside] and [road_lines] keys beyond the kinds) */
 #terrain-advanced { margin-top: 10px; font-size: 13px; }
@@ -836,6 +853,7 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #terrain-advanced .adv-foot { justify-content: space-between; gap: 8px; margin-top: 8px; }
 /* Terrain: Ground look (native_ground.js) */
 #terrain-ground .field { margin: 2px 0; }
+#ground-advanced .field { margin: 2px 0; }
 #terrain-ground .field select { font: inherit; font-size: 13px; }
 #terrain-ground .row.tight { flex-wrap: nowrap; margin: 4px 0; }
 #terrain-ground .adv-label { flex: none; width: 7.5em; font-size: 12px; color: var(--muted); }
@@ -844,12 +862,28 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #scenery-far-row output { min-width: 4em; }
 #terrain-ground output { flex: none; width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
 #terrain-ground input[type="number"] { width: 7em; }
-/* Props' rally day (rally.js): seen from above, turned as they look; far away: dots */
+/* Props' rally day (rally.js): far away dots, nearer a badge with its picture, where bigger than that seen from above;
+   the colour is the category's (rally_kinds.js), the nose where it looks */
 .rally-mk { cursor: grab; }
 .rally-mk b { position: absolute; left: 50%; top: 50%; box-sizing: border-box; border: 1px solid #212121; border-radius: 1px;
   box-shadow: 0 0 2px rgba(255,255,255,.9); }
+.rally-mk.rk-dot b { width: 7px; height: 7px; transform: translate(-50%, -50%); border-radius: 50%; }
+.rally-mk.rk-badge b { width: 18px; height: 18px; transform: translate(-50%, -50%); border: 1.5px solid #fff; border-radius: 50%;
+  display: grid; place-items: center; box-shadow: 0 0 0 1px rgba(0,0,0,.55), 0 1px 3px rgba(0,0,0,.4); }
+.rally-mk.rk-badge b svg { width: 13px; height: 13px; }
+.rally-mk.rk-badge s { position: absolute; inset: -8px; text-decoration: none; pointer-events: none; }
+.rally-mk.rk-badge s i { position: absolute; left: 50%; top: 0; margin-left: -6px; border: 6px solid transparent; border-top: 0;
+  border-bottom: 9px solid #212121; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
+.rally-mk.rk-foot b { border-width: 2px; }
 .rally-mk.round b { border-radius: 50%; }
-.rally-mk b i { position: absolute; left: 50%; bottom: 100%; margin: 0 0 1px -4px; border: 4px solid transparent; border-top: 0;
+.rally-mk.rk-top b { border: 0; box-shadow: none; } /* a vehicle in its shape (rally_kinds.js RALLY_TOP) */
+.rally-mk.rk-top svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 1px #fff); }
+.rk-top svg .body { fill: currentColor; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.rk-top svg .roof { fill: currentColor; stroke: none; }
+.rk-top svg .glass { fill: #37474f; stroke: none; }
+.rk-top svg .line { fill: none; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.rk-top svg path:not([class]) { stroke: none; }
+.rally-mk.rk-foot b i { position: absolute; left: 50%; bottom: 100%; margin: 0 0 1px -4px; border: 4px solid transparent; border-top: 0;
   border-bottom: 5px solid #212121; filter: drop-shadow(0 0 1px #fff); }
 .rally-mk u { position: absolute; inset: 0; display: grid; place-items: center; text-decoration: none; font-size: 9px; color: #fff;
   text-shadow: 0 0 2px #000, 0 0 2px #000; }
@@ -858,6 +892,23 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 .rally-turn.faint span { opacity: .55; width: 7px; height: 7px; margin: 2px; }
 #rally-public { flex: 1; min-width: 60px; }
 .ditch-popup input[type=number] { width: 56px; }
+/* Props' card of the rally item picked (rally.js): on the map's right under + / −, never over the one picked */
+.rally-card { width: max-content; min-width: 230px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; box-shadow: 0 2px 12px rgba(0,0,0,.5); font: 12px/1.4 Inter, system-ui, sans-serif; display: flex;
+  flex-direction: column; gap: 6px; clear: both; }
+.rally-card[hidden] { display: none; }
+.rally-card input[type=number] { width: 56px; }
+.rally-card .row { flex-wrap: nowrap; white-space: nowrap; }
+.rally-models { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.rally-models button { padding: 3px 6px; white-space: nowrap; }
+.rally-models button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.rally-card .paint { width: 22px; height: 22px; padding: 0; border: 1px solid rgba(128,128,128,.8); border-radius: 50%; }
+.rally-card .paint.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rally-card-head { display: flex; align-items: center; gap: 6px; }
+.rally-card-head i { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+.rally-card-head b { flex: 1; font-size: 13px; }
+.rally-card-head .close { border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; padding: 0 2px; cursor: pointer; }
+.rally-card-head .close:hover { color: var(--text); }
 .roadside-end span { display: block; width: 8px; height: 8px; border: 2px solid; border-radius: 50%; cursor: grab; }
 /* Terrain: trees and buildings from the LiDAR ([scenery]) */
 #scenery-support { margin: 2px 0 4px; font-size: 12px; }
@@ -868,8 +919,13 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
 #scenery-data { margin: 4px 0; }
 #scenery-data button { margin-top: 3px; }
 /* Settings: the app's on the left, the open project's on the right */
-#settings-dialog { width: min(880px, 94vw); max-width: none; }
-#settings-dialog h2 { font-size: 22px; margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); } /* a header */
+/* the header, with the language and the theme at its right, stays; what is under it scrolls */
+#settings-dialog { width: min(880px, 94vw); max-width: none; padding: 0; overflow: hidden; }
+#settings-dialog form { display: flex; flex-direction: column; max-height: 90vh; padding: 0; }
+.st-head { display: flex; align-items: center; gap: 8px; flex: none; padding: 16px 24px 12px; border-bottom: 1px solid var(--line); }
+.st-head h2 { font-size: 22px; margin: 0 auto 0 0; }
+.st-head label { font-size: 12px; color: var(--muted); margin: 0 0 0 8px; }
+.st-body { overflow-y: auto; min-height: 0; padding: 16px 24px 20px; }
 .st-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
 .st-cols > section { min-width: 0; }
 .st-cols > section + section { border-left: 1px solid var(--line); padding-left: 28px; }
@@ -943,3 +999,16 @@ button.todo:hover { background: #ffc233; border-color: #ffc233; }
   background: rgba(29, 34, 40, 0.92); color: #fff; border-left: 4px solid #f5a623; border-radius: 6px; padding: 6px 12px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
 #download-notice[hidden] { display: none; }
 #download-notice .muted { color: #c9d1d9; margin-top: 2px; }
+
+/* Pacenotes: the stage's versions of its calls, one of them in use */
+#notes-versions { margin: 8px 0; }
+#notes-versions[hidden] { display: none; }
+#notes-versions-list { list-style: none; margin: 4px 0 6px; padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+#notes-versions-list li { display: flex; align-items: center; gap: 2px; padding-right: 4px; }
+#notes-versions-list li + li { border-top: 1px solid var(--line); }
+#notes-versions-list li.on { background: var(--sel); box-shadow: inset 3px 0 var(--accent); }
+#notes-versions-list .use { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 8px; border: 0; border-radius: 0; background: none; text-align: left; font-weight: 400; padding: 6px 10px; }
+#notes-versions-list .use b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#notes-versions-list li.on .use b { font-weight: 600; }
+#notes-versions-list .use span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+#notes-versions-list input { flex: 1; min-width: 0; margin: 3px 6px; }

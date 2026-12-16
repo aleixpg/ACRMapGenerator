@@ -59,7 +59,7 @@ internal static class UvWrap
             int Steps(float x, float y, float z, float by) => (int)MathF.Round((x + y + z) / 3 / by);
             var k = new Shift(Steps(o0[a].X, o0[b].X, o0[c].X, rep), Steps(o0[a].Y, o0[b].Y, o0[c].Y, rep),
                               u1 ? Steps(o1[a].Y, o1[b].Y, o1[c].Y, rep) : 0,
-                              u2 ? Steps(o2[a].Y, o2[b].Y, o2[c].Y, traj) : 0, u3 ? Steps(o3[a].Y, o3[b].Y, o3[c].Y, traj) : 0);
+                              u2 ? Steps(o2[a].Y, o2[b].Y, o2[c].Y, traj) : 0, u3 && !s.Uv3IsDistance ? Steps(o3[a].Y, o3[b].Y, o3[c].Y, traj) : 0);
             for (int j = 0; j < 3; j++)
             {
                 uint v = s.Idx[t + j];

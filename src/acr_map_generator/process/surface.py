@@ -9,7 +9,9 @@ says how far the surface goes. Per tile (with a margin from its neighbours):
    a line than MAX_MAIN_M (the route) or MAX_SIDE_M (a side road), on ground level with the road (level_with_road):
    bare soil, rock and a dry ditch are often as bright as worn tarmac, and a bank beside the road is none.
 3. Road: the candidates connected to the seeds, closed (gaps of CLOSE_M), holes filled, thin spurs opened away.
-4. Where there are few ground points (under trees), the band FALLBACK_M either side of the line is road.
+4. Where the intensity cannot tell, the band FALLBACK_M either side of the line is road, no more: where there are few
+   ground points (under trees), and where the ground further off than any road reaches is as bright as the road too
+   (nothing_tells: a gravel road between fields).
 
 Junction corners, widenings and lay-bys come out as they are, with no rule of their own. A first cut (issue #20): the
 result is for seeing in the app (Surface view); paved yards next to the road can come with it.
@@ -47,8 +49,11 @@ MAX_MAIN_M = 7.0  # m from the route guide at most
 MAX_SIDE_M = 5.0  # m from a side road at most
 CLOSE_M = 1.0  # m: gaps this wide are closed
 OPEN_M = 0.5  # m: spurs thinner than this go
-FALLBACK_M = 2.5  # m either side of the line where there are few ground points
+FALLBACK_M = 2.5  # m either side of the line where the intensity cannot tell (few ground points, or all alike)
 FEW_POINTS = 0.3  # share of cells with ground points (locally) under which the fallback band is used
+BESIDE_M = (8.0, 16.0)  # m from every line: ground that is surely not the road, to compare the road's intensity with
+BESIDE_SIGMA = 15.0  # m: ... its share that looks like road, a Gaussian average this wide
+SAME_SHARE = 0.75  # ... from this on the intensity says nothing about where the road ends
 LEVEL_SLOPE = 20.0  # degrees: steeper ground beside the road is a bank, not road
 LEVEL_DZ = 0.25  # m above or below the road at the nearest line point: road no further off than this ...
 LEVEL_FALL = 0.08  # ... and this much per metre from the line (a banked road's crossfall, a shoulder's)
@@ -132,6 +137,20 @@ def level_with_road(z: np.ndarray, on_line: np.ndarray, d_line: np.ndarray, res:
     return level
 
 
+def nothing_tells(like: np.ndarray, have: np.ndarray, d_line: np.ndarray, res: float) -> np.ndarray:
+    """Cells (bool) where the intensity does not tell the road from what is beside it: most of the ground BESIDE_M from
+    the lines, further off than a road reaches, is as bright as the road (like) too. have: cells with ground points."""
+    beside = have & (d_line > BESIDE_M[0]) & (d_line <= BESIDE_M[1])
+    if not beside.any():
+        return np.zeros(like.shape, bool)
+
+    def around(on):
+        return ndimage.gaussian_filter(on.astype(np.float32), BESIDE_SIGMA / res, truncate=2.0)
+
+    total = around(beside)
+    return (total > 1e-3) & (around(beside & like) >= SAME_SHARE * total)
+
+
 def road_mask(
     inten: np.ndarray, d_main: np.ndarray, d_side: np.ndarray, res: float, level: np.ndarray | None = None
 ) -> np.ndarray:
@@ -142,6 +161,7 @@ def road_mask(
     d_line = np.minimum(d_main, d_side)
     seed = have & (d_line <= SEED_M)
     road = np.zeros(inten.shape, bool)
+    blind = np.zeros(inten.shape, bool)  # no telling the road from the ground beside it
     if seed.any():
         sig = REF_SIGMA / res
         w = ndimage.gaussian_filter(seed.astype(np.float32), sig)
@@ -151,13 +171,16 @@ def road_mask(
         allowed = (d_main <= MAX_MAIN_M) | (d_side <= MAX_SIDE_M)
         if level is not None:
             allowed &= level
-        cand = (have & (np.abs(inten - ref) <= K_SPREAD * spread) & allowed & (w > 1e-3)) | seed
+        like = have & (np.abs(inten - ref) <= K_SPREAD * spread)
+        like &= w > 1e-3  # where the road's intensity is known
+        blind = nothing_tells(like, have, d_line, res)
+        cand = (like & allowed & ~blind) | seed
         lab, _ = ndimage.label(cand)
         keep = np.unique(lab[seed])
         road = np.isin(lab, keep[keep > 0])
-    # few ground points (under trees): the band along the line
+    # few ground points (under trees), or all of them alike: the band along the line
     dense = ndimage.uniform_filter(have.astype(np.float32), size=int(round(6 / res)) | 1)
-    road |= (dense < FEW_POINTS) & (d_line <= FALLBACK_M)
+    road |= ((dense < FEW_POINTS) | blind) & (d_line <= FALLBACK_M)
     k_close = max(1, int(round(CLOSE_M / res)))
     road = ndimage.binary_closing(road, structure=np.ones((2 * k_close + 1,) * 2), border_value=0)
     road = ndimage.binary_fill_holes(road)

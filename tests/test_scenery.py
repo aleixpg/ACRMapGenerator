@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from acr_map_generator.core.planting import PlantingConfig
 from acr_map_generator.core.stage import SceneryConfig
 from acr_map_generator.export import scenery as ex
 from acr_map_generator.process import scenery as sc
@@ -137,7 +138,11 @@ def test_a_long_building_split_into_equal_pieces_that_tile_it():
 
 def _stage(**cfg):
     return SimpleNamespace(
-        config=SimpleNamespace(scenery=SceneryConfig(enabled=True, **cfg), location=SimpleNamespace(country="ES"))
+        config=SimpleNamespace(
+            scenery=SceneryConfig(enabled=True, **cfg),
+            location=SimpleNamespace(country="ES"),
+            planting=PlantingConfig(),
+        )
     )
 
 
@@ -216,8 +221,16 @@ def test_distant_trees_have_a_cap_of_their_own(monkeypatch):
 def test_mixes_leave_out_the_plants_coloured_by_the_ground():
     used = {m for mix in (ex.GRASS_MIX, ex.LOW_MIX) for zones in mix.values() for z in zones.values() for m, _ in z}
     used |= {m for m, *_ in ex.FAR_GRASS.values()}
+    used |= {m for bands in ex.ROADSIDE_MIX.values() for _, mix in bands for m, _ in mix}
     assert used <= ex.GROUND_COVER.keys()
-    assert not used & ex.RVT_COLOUR
+    assert not {m for m in used & ex.RVT_COLOUR if ex.GROUND_COVER[m].material is None}
+    tpl = ex.decor_templates({"a": (ex.GROUND_COVER["Ribwort_01"].path, "grass", "Ribwort_01", 0.2),
+                              "b": (ex.GROUND_COVER["WildGrass02"].path, "grass", "WildGrass02", 0.2)})  # fmt: skip
+    assert tpl["a"]["acr_render"]["materials"] == [ex.GROUND_COVER["Ribwort_01"].material]
+    assert not tpl["b"]["acr_render"].get("materials")
+    for bands in ex.ROADSIDE_MIX.values():
+        assert [to for to, _ in bands][-1] == ex.EDGE_M
+        assert all(abs(sum(w for _, w in mix) - 1) < 1e-9 for _, mix in bands)
     for mix in (ex.GRASS_MIX, ex.LOW_MIX):
         for zones in mix.values():
             for z in zones.values():
@@ -317,7 +330,7 @@ def test_ground_cover_placed_clear_of_the_road():
     out = ex.place_cover(_stage(max_distance_m=30), {"grass": pts, "shrub": shrubs, "stone": []}, edge, (0, 400))
     assert out["grass"] and len(out["grass"]) <= ex.MAX_GRASS
     for g in out["grass"]:
-        _, hx, hy, _, _ = ex.GROUND_COVER[g["mesh"]]
+        _, hx, hy, *_ = ex.GROUND_COVER[g["mesh"]]
         ring = ex._box_ring(np.array([g["x"], g["y"]]), hx * g["scale"], hy * g["scale"], g["yaw"], 0.05)
         assert edge(ring).min() >= 0.30 - 0.03  # sampled at 0.5 m for the check, 0.05 here
         assert edge(np.array([[g["x"], g["y"]]]))[0] <= 30.0
@@ -363,7 +376,8 @@ def test_hardly_a_plant_on_the_rocky_slopes():
 
 
 def _grass_meshes(palette):
-    return {n for part in ex.GRASS_MIX[palette].values() for n, _ in part} | {ex.FAR_GRASS[palette][0]}
+    band = {n for _, part in ex.ROADSIDE_MIX[palette] for n, _ in part}
+    return band | {n for part in ex.GRASS_MIX[palette].values() for n, _ in part} | {ex.FAR_GRASS[palette][0]}
 
 
 def test_grass_zones_and_scales():
@@ -383,9 +397,13 @@ def test_grass_zones_and_scales():
         if d > 12:  # past the band: the far grass alone, scaled up
             assert g["mesh"] == far and lo <= g["scale"] <= hi
             continue
-        z = "edge" if d <= ex.EDGE_M else "near" if d <= ex.NEAR_M else "mid"
-        assert g["mesh"] in set(dict(zones[z])) | low
         a, b = ex.COVER_SCALE.get(g["mesh"], ex.GRASS_SCALE)
+        if d <= ex.EDGE_M:  # the roadside band's own plants, smaller the nearer the road
+            assert g["mesh"] in dict(next(mix for to, mix in ex.ROADSIDE_MIX["mediterranean"] if d <= to))
+            if g["mesh"] not in ex.ROADSIDE_OWN:
+                a, b = np.interp(d, *ex.ROADSIDE_SCALE) * np.array(ex.ROADSIDE_VARY)
+        else:
+            assert g["mesh"] in set(dict(zones["near" if d <= ex.NEAR_M else "mid"])) | low
         assert ex.MIN_FIT * a - 1e-3 <= g["scale"] <= b + 1e-3
         shrunk += g["scale"] < a - 1e-3
     assert shrunk > 0  # near the road, made smaller to clear it rather than left out
@@ -394,22 +412,26 @@ def test_grass_zones_and_scales():
     # the edge band, denser than beyond
     per_m2 = {z: out["zones"][z] / (2 * w * 380) for z, w in (("edge", ex.EDGE_M), ("mid", 12 - ex.NEAR_M))}
     assert per_m2["edge"] > per_m2["mid"]
-    # a ditch on the left: nothing on its verge (VERGE m and DITCH_KEEP more), the right as before
-    plan = SimpleNamespace(s=np.linspace(0, 400, 401), ditch_depth={"left": np.full(401, 0.15), "right": np.zeros(401)})
-    keep_out = ex._ditch_keep_out(plan)
-    assert keep_out(np.array([100.0, 100.0]), np.array([1, -1])) == pytest.approx([1.7, 0.0])
-    assert (
-        ex._ditch_keep_out(SimpleNamespace(s=plan.s, ditch_depth={"left": np.zeros(401), "right": np.zeros(401)}))
-        is None
+    # a concrete ditch on the left: nothing on its verge (VERGE m and DITCH_KEEP more), the right as before; a gravel
+    # one: the verge; an earth one: grown over
+    none = np.full(401, None, dtype=object)
+    dug = {"left": np.full(401, 0.15), "right": np.zeros(401)}
+    plan = lambda fin: SimpleNamespace(  # noqa: E731
+        s=np.linspace(0, 400, 401), ditch_depth=dug, ditch_finish={"left": np.full(401, fin, object), "right": none}
     )
-    dug = ex.place_cover(st, {"grass": pts}, edge, (0, 400), by_ref=True, keep_out=keep_out)
-    for g in dug["grass"]:
-        _, hx, hy, _, _ = ex.GROUND_COVER[g["mesh"]]
+    keep_out = ex._ditch_keep_out(plan("concrete"))
+    at = np.array([100.0, 100.0]), np.array([1, -1])
+    assert keep_out(*at) == pytest.approx([1.7, 0.0]) and ex._ditch_keep_out(plan(None))(*at)[0] == pytest.approx(1.7)
+    assert ex._ditch_keep_out(plan("gravel"))(*at) == pytest.approx([1.5, 0.0])
+    assert ex._ditch_keep_out(plan("earth")) is None
+    lined = ex.place_cover(st, {"grass": pts}, edge, (0, 400), by_ref=True, keep_out=keep_out)
+    for g in lined["grass"]:
+        _, hx, hy, *_ = ex.GROUND_COVER[g["mesh"]]
         ring = ex._box_ring(np.array([g["x"], g["y"]]), hx * g["scale"], hy * g["scale"], g["yaw"], 0.05)
         if g["y"] > 0:
             assert edge(ring).min() >= 1.7 - 0.03
     near_right = lambda o: sum(1 for g in o["grass"] if -3 - ex.EDGE_M < g["y"] < 0)  # noqa: E731
-    assert near_right(dug) == near_right(out)
+    assert near_right(lined) == near_right(out)
     # a side road 4 m wide crossing at x = 200 (road found as an area): nothing on it or within the clearance of it
     on_road = lambda p: np.abs(p[:, 0] - 200) <= 2.0  # noqa: E731
     side = ex.place_cover(st, {"grass": pts, "shrub": pts[::50]}, edge, (0, 400), by_ref=True, on_road=on_road)
@@ -423,19 +445,88 @@ def test_grass_zones_and_scales():
     )
 
 
-def test_edge_band_filled_between_the_samples():
+def _lattice():
+    """A grass sample every metre along the 400 m road, 12 m either side of its centre line."""
+    gx, gy = np.meshgrid(np.arange(0.0, 401.0), np.arange(-12.0, 13.0))
+    return np.column_stack([gx.ravel(), gy.ravel(), np.full(gx.size, 7.0), np.full(gx.size, 0.2)])
+
+
+def test_the_roadside_band_is_as_dense_as_the_games():
     cl, hw = _road()
     edge = ex.EdgeDistance(cl, hw)
-    gx, gy = np.meshgrid(np.arange(10.0, 390.0), np.arange(-12.0, 13.0))  # the 1 m lattice, from the centre line
-    grass = np.column_stack([gx.ravel(), gy.ravel(), np.zeros(gx.size), np.full(gx.size, 0.2)])
-    out = ex._edge_fill(grass, edge)
-    assert np.array_equal(out[: len(grass)], grass)
-    d0, d1 = edge(grass[:, :2]), edge(out[:, :2])
-    band = lambda d: ((d >= 0) & (d <= ex.EDGE_M)).sum()  # noqa: E731
-    assert band(d1) == pytest.approx(2 * band(d0), rel=0.15)  # twice the samples within the edge band
-    assert (d1 > ex.EDGE_M).sum() == (d0 > ex.EDGE_M).sum()  # none added beyond it
-    added = out[len(grass) :, :2]
-    assert edge(added).max() <= ex.EDGE_M and np.min(np.hypot(*(added[:, None] - grass[None, :, :2]).T)) > 0.25 - 1e-9
+    grass = _lattice()
+    for kind, loose in (("tarmac", None), ("loose", lambda m: np.ones(len(m), bool))):
+        q = ex._roadside(grass, edge, "temperate", 1.0, loose)
+        d = edge(q[:, :2])
+        assert d.min() > 0 and d.max() <= ex.EDGE_M and (q[:, 2] == 7.0).all()
+        lo = 0.0
+        for to, n in ex.ROADSIDE_PER_M2["temperate"][kind]:
+            got = ((d > lo) & (d <= to)).sum() / ((to - max(lo, 0.0)) * 2 * 400)
+            assert got == pytest.approx(n, rel=0.15, abs=0.1)
+            lo = to
+    assert np.array_equal(
+        q, ex._roadside(grass, edge, "temperate", 1.0, lambda m: np.ones(len(m), bool))
+    )  # the same again
+    assert len(ex._roadside(grass, edge, "temperate", 0.3)) < 0.4 * len(ex._roadside(grass, edge, "temperate", 1.0))
+    # no sample near (a building, rock, a side road): nothing there
+    gap = grass[np.abs(grass[:, 0] - 200) > 10]
+    assert np.abs(ex._roadside(gap, edge, "temperate", 1.0)[:, 0] - 200).min() > 10 - ex.ROADSIDE_REACH
+    # a bend: as dense on its inside as on its outside
+    a = np.linspace(0, np.pi, 600)
+    bend = ex.EdgeDistance(np.column_stack([20 * np.cos(a), 20 * np.sin(a)]), 3.0)
+    gx, gy = np.meshgrid(np.arange(-40.0, 41.0), np.arange(-40.0, 41.0))
+    q = ex._roadside(np.column_stack([gx.ravel(), gy.ravel(), 0 * gx.ravel(), 0 * gx.ravel()]), bend, "temperate", 1.0)
+    r = np.hypot(q[:, 0], q[:, 1])
+    inside, outside = (np.abs(r - c) < 0.7 for c in (15.2, 24.8))
+    assert inside.sum() / 15.2 == pytest.approx(outside.sum() / 24.8, rel=0.2)
+
+
+def test_no_grass_in_a_wall():
+    cl, hw = _road()
+    edge = ex.EdgeDistance(cl, hw)
+    high = np.where(np.arange(401) < 200, 1.5, 0.0)
+    plan = SimpleNamespace(s=np.arange(401.0), wall_height={"left": high, "right": 0 * high})
+    walled = ex._walls(plan)
+    out = ex.place_cover(_stage(max_distance_m=30, grass_density="dense"), {"grass": _lattice()}, edge, (0, 400),
+                         by_ref=True, walled=walled)  # fmt: skip
+    p = np.array([[g["x"], g["y"]] for g in out["grass"]])
+    at = lambda x0, x1, y0, y1: ((p[:, 0] > x0) & (p[:, 0] < x1) & (p[:, 1] > y0) & (p[:, 1] < y1)).sum()  # noqa: E731
+    assert at(0, 199, 4.5, 5.2) == 0 and at(0, 199, 3.5, 4.1) > 0  # the wall's face is 1.5 m beyond the 3 m half width
+    assert at(201, 400, 4.5, 5.2) > 0 and at(0, 199, -5.2, -4.5) > 0
+    assert ex._walls(SimpleNamespace(s=plan.s, wall_height={"left": 0 * high})) is None
+
+
+def test_grass_keeps_off_the_road_the_mesh_draws():
+    """A side road in the mesh, 4 m wide at x = 200: nothing within the clearance of it; the route's own road in the
+    mesh, a little wider than its measured edge, keeps nothing more away."""
+    from acr_map_generator.export.mesh_ground import MeshGround
+
+    def sheet(x0, x1, y0, y1):  # the mesh's z is south
+        return [[x0, 0, -y0], [x1, 0, -y0], [x1, 0, -y1], [x0, 0, -y1]]
+
+    pos = np.array(sheet(0, 400, -3.04, 3.04) + sheet(198, 202, 3, 30), float)
+    roads = MeshGround(pos, {"TSD+": np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]])}, (0.0, 0.0))
+    cl, hw = _road()
+    edge = ex.EdgeDistance(cl, hw)
+    st = _stage(max_distance_m=30, grass_density="dense")
+    alone = ex.place_cover(st, {"grass": _lattice()}, edge, (0, 400), by_ref=True)
+    out = ex.place_cover(st, {"grass": _lattice()}, edge, (0, 400), by_ref=True, on_road=ex._drawn_roads(roads, edge))
+    key = lambda o, far: {(g["x"], g["y"]) for g in o["grass"] if (abs(g["x"] - 200) > 12) == far}  # noqa: E731
+    assert key(out, True) == key(alone, True) and len(key(out, False)) < len(key(alone, False))
+    assert not any(abs(x - 200) < 2.3 and y > 3 for x, y in key(out, False))
+
+
+def test_grass_over_the_limit_is_thinned_evenly(monkeypatch):
+    cl, hw = _road()
+    edge = ex.EdgeDistance(cl, hw)
+    st = _stage(max_distance_m=30, grass_density="dense")
+    every = ex.place_cover(st, {"grass": _lattice()}, edge, (0, 400), by_ref=True)
+    most = sum(every["zones"].values()) // 2
+    monkeypatch.setattr(ex, "CAPS_BY_REFERENCE", {**ex.CAPS_BY_REFERENCE, "grass": most})
+    few = ex.place_cover(st, {"grass": _lattice()}, edge, (0, 400), by_ref=True)
+    assert len(few["grass"]) == most and few["left_out"]["over the limit"] > 0
+    for z in ("edge", "near", "mid"):
+        assert few["zones"][z] / every["zones"][z] == pytest.approx(0.5, abs=0.08)
 
 
 def test_far_samples_hash():
@@ -460,8 +551,8 @@ def test_flat_plants_tilted_to_the_slope():
     assert np.allclose(turn(q[2], up), n / np.linalg.norm(n), atol=1e-5)
     # the turn about its own up kept: its x across the slope where it was
     assert np.allclose(turn(q[1], np.array([0.0, 0.0, 1.0])) @ turn(yaw[1], np.array([0.0, 0.0, 1.0])), 1, atol=1e-2)
-    steep = ex._tilt(np.array([5.0]), np.array([0.0]), yaw[:1])  # a wall: 35 degrees at most
-    assert np.isclose(turn(steep[0], up)[1], np.cos(np.radians(35)), atol=1e-5)
+    steep = ex._tilt(np.array([5.0]), np.array([0.0]), yaw[:1])  # a wall: 50 degrees at most
+    assert np.isclose(turn(steep[0], up)[1], np.cos(np.radians(50)), atol=1e-5)
 
 
 def test_mod_bytes_estimate():

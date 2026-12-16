@@ -315,6 +315,15 @@ def test_roadside_runs_in_the_stage_file():
             "finish": "gravel",
         },
     ]
+    far = {
+        "kind": "crowd_barrier_line",
+        "side": "left",
+        "start": [1.25, 41.19],
+        "end": [1.251, 41.189],
+        "offset_m": 3.5,
+    }
+    own = parse_stage(set_roadside_runs(VALID, [far, far | {"offset_m": None}])).roadside.runs
+    assert [r.offset_m for r in own] == [3.5, None]  # a fence's or crowd barrier's own distance from the road
     text = set_roadside_runs(VALID, runs)
     rs = parse_stage(text).roadside
     assert (
