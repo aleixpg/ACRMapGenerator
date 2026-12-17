@@ -707,7 +707,7 @@ Grass, dirt and rock always meet along smooth lines cut through the ground's tri
 `config/native-ground.toml`), which costs no FPS, but each still ends where the other begins. `blend` (the app: Smooth the
 change between textures) goes further near the road: within 30 m of it they change from one to the next in six steps,
 drawn with textures the builder mixes from the two. It splits the ground's triangles there and adds up to about 100 MB of
-textures, so it costs FPS: leave it off for a long stage or for more FPS. Perafort SS4 (7 km,
+textures, so it costs FPS: leave it off for a long stage or for more FPS. Perafort SS4 (10.6 km,
 rocky slopes on): 14 % more triangles in the ground, 64 MB, about 10 s more to install. The road's worn edge stays as it is
 with or without it. With `[rock_slopes]` on, a Stage IR built before there was a `blend` has no share of rock (`_ROCK` in
 `collision.glb`): the rock's edge is then blended by its triangles alone until the next build.
