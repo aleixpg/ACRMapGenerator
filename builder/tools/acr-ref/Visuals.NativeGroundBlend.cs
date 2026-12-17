@@ -41,8 +41,8 @@ internal static partial class Visuals
         /// terrain, the rock's: the codes GroundRock...). Null when the config has no blend or there is no game to mix from.
         public static GroundBlend? Start(Options opt, ProcMesh.Section terrain, Dictionary<string, GroundLooks.Lining> looks, Func<DefaultFileProvider>? openGame)
         {
-            if (opt.NativeGround is not { } path || openGame is null || NativeGround.Load(path) is var ng && NativeGround.BlendOf(ng) is null) return null;
-            var g = new GroundBlend(ng, NativeGround.BlendOf(ng)!, looks.Where(x => x.Key.StartsWith("GroundRock")).Select(x => x.Value).Distinct().OrderBy(l => l.Name).ToList(), openGame);
+            if (opt.NativeGround is not { } path || openGame is null || NativeGround.Load(path) is var ng && NativeGround.BlendOf(ng) is not { } cfg) return null;
+            var g = new GroundBlend(ng, cfg, looks.Where(x => x.Key.StartsWith("GroundRock")).Select(x => x.Value).Distinct().OrderBy(l => l.Name).ToList(), openGame);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             // a code's class that slopes have too is blended as they are
             var coded = looks.Values.Distinct().Where(l => l.Name.StartsWith(NativeGround.LiningPrefix) && g.Blends(l.Name[NativeGround.LiningPrefix.Length..]));

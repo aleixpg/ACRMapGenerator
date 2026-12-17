@@ -20,6 +20,35 @@ internal static partial class StageSelfTest
         check(problem is null, "ground under what the car knocks over: on the road its prop stands on, over or under a bridge" + (problem is null ? "" : $": {problem}"));
     }
 
+    /// The ground levelled for the service park (ServicePark.FlattenGround): where two of its sections meet, on the slope
+    /// round the pad too, both have the same normal, so the light does not break between their textures.
+    static void PadLightTest(Action<bool, string> check)
+    {
+        static Vector3 Point(int i, int j) => new(i * 200, j * 200, 500 * MathF.Sin(i * 0.2f) * MathF.Cos(j * 0.17f));
+        var parts = new[] { new ProcMesh.Section(), new ProcMesh.Section() };   // in turns, 5 cells wide
+        var ids = new Dictionary<(int, int, int), uint>();
+        const int N = 60;
+        for (int j = 0; j < N; j++)
+            for (int i = 0; i < N; i++)
+            {
+                int of = i / 5 % 2; var s = parts[of];
+                uint At(int x, int y)
+                {
+                    if (ids.TryGetValue((of, x, y), out var v)) return v;
+                    s.Pos.Add(Point(x, y)); s.Nrm.Add(Vector3.UnitZ); s.Uv.Add(Vector2.Zero);
+                    return ids[(of, x, y)] = (uint)s.Pos.Count - 1;
+                }
+                s.Idx.AddRange([At(i, j), At(i, j + 1), At(i + 1, j), At(i + 1, j), At(i, j + 1), At(i + 1, j + 1)]);
+            }
+        var rep = ServicePark.FlattenGround(new ServicePark.Pad(0, 60, 60, 8, -15, 15, -15, 15), parts, new System.Text.Json.Nodes.JsonArray("terrain:a", "terrain:b"));
+        var other = new Dictionary<Vector3, Vector3>();
+        for (int i = 0; i < parts[0].Pos.Count; i++) other[parts[0].Pos[i]] = parts[0].Nrm[i];
+        int shared = 0, broken = 0;
+        for (int i = 0; i < parts[1].Pos.Count; i++)
+            if (other.TryGetValue(parts[1].Pos[i], out var n)) { shared++; if (Vector3.Distance(n, parts[1].Nrm[i]) > 1e-4f) broken++; }
+        check(rep.Count == 2 && shared > 0 && broken == 0, $"service park pad: {broken} of {shared} points shared by two ground sections with a normal of their own in each");
+    }
+
     /// The native ground's blend (NativeGround.Blend.cs): a bumpy slope of 4 x 1 m cells with a rock edge across it, and a
     /// strip beside it that is not ground (a verge). Split, the two still meet side to side (no cracks), keep their area
     /// and have no side in the band with its ends more than a step apart that is long enough to split; and BC5 keeps a

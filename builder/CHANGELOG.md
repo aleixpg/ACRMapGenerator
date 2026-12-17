@@ -9,6 +9,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- IR stages (fork extension): on the ground levelled for the service park each of the ground's sections took its normals from
+  its own triangles only, so the light broke where two textures meet. They are joined now, and the tangents there keep the
+  native ground's creases (`NativeGround.CreasedTangents`).
 - IR stages (fork extension): a tree whose branches reach over the road was drawn as a bare orange post, its trunk's
   collider (#327). It is now drawn as the tree it is; its trunk still has to stand beside the road. Counted in the
   report's `trees_game_mesh_over_road`.

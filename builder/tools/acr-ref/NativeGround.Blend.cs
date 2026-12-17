@@ -69,7 +69,8 @@ internal static partial class NativeGround
     static float Through(float v, float middle, float half) => (v - middle) / (2 * half) + 0.5f;
 
     /// Each point's shares, put in the sections' UV0 (rock, dirt; in their bands, as Mesh has them): by its slope, smoothed
-    /// over its neighbours, and its rock. ground: what is drawn by its slope; rocks: the codes that are rock.
+    /// over its neighbours, and its rock. ground: what is drawn by its slope; rocks: the codes that are rock; both with
+    /// their normals as of one surface (Weld in NativeGround.Borders.cs).
     internal static void Bands(Config cfg, IReadOnlyList<ProcMesh.Section> ground, IReadOnlyList<ProcMesh.Section> rocks)
     {
         var at = new Dictionary<(int, int, int), int>();
@@ -83,30 +84,24 @@ internal static partial class NativeGround
             for (int i = 0; i < id.Length; i++)
             {
                 var k = Key(s.Pos[i]);
-                if (!at.TryGetValue(k, out id[i])) { at[k] = id[i] = nrm.Count; nrm.Add(Vector3.Zero); share.Add(-1); isRock.Add(false); }
+                if (!at.TryGetValue(k, out id[i])) { at[k] = id[i] = nrm.Count; nrm.Add(s.Nrm[i]); share.Add(-1); isRock.Add(false); }
                 if (i < s.Rock.Count) share[id[i]] = Math.Max(share[id[i]], s.Rock[i]);
                 if (rocky) isRock[id[i]] = true;
             }
             for (int t = 0; t + 2 < s.Idx.Count; t += 3)
             {
-                var (i, j, k) = ((int)s.Idx[t], (int)s.Idx[t + 1], (int)s.Idx[t + 2]);
-                var (a, b, c) = (id[i], id[j], id[k]);
-                if (a == b || b == c || a == c) continue;
-                tri.Add((a, b, c));
-                var up = Vector3.Cross(s.Pos[k] - s.Pos[i], s.Pos[j] - s.Pos[i]);   // as Visuals.AddTri winds and sums them
-                nrm[a] += up; nrm[b] += up; nrm[c] += up;
+                var (a, b, c) = (id[s.Idx[t]], id[s.Idx[t + 1]], id[s.Idx[t + 2]]);
+                if (a != b && b != c && a != c) tri.Add((a, b, c));
             }
             ids.Add((s, id));
         }
         int n = nrm.Count;
-        for (int i = 0; i < n; i++) nrm[i] = nrm[i] == Vector3.Zero ? Vector3.UnitZ : Vector3.Normalize(nrm[i]);
-
         // the slope of the hillside, not of each bump the LiDAR has: those would break the bands into specks
         var smooth = nrm.ToArray();
         for (int time = 0; time < SlopeSmooth; time++)
         {
-            var last = time == 0 ? nrm.ToArray() : smooth.Select(Vector3.Normalize).ToArray();
-            smooth = last.ToArray();
+            var last = Array.ConvertAll(smooth, Vector3.Normalize);
+            smooth = [.. last];
             foreach (var (a, b, c) in tri)
             {
                 smooth[a] += last[b] + last[c]; smooth[b] += last[a] + last[c]; smooth[c] += last[a] + last[b];
