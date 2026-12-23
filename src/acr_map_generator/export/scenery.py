@@ -10,8 +10,8 @@
   One of at least two storeys (FACADE_MIN_H m high) and FACADE_DEPTH m deep, a block of flats rather than
   a shed, is drawn with façades instead (export/facades.py: windows, balconies and a ground floor, in one of
   FACADE_COLOURS plasters picked by its place, every piece of a split building alike).
-- **Houses as they stand** ([scenery] houses = "plaster" or "stone", where a buildings provider has their outlines)
-  take the place of those: export/houses.py.
+- **Houses as they stand** ([scenery] houses = "plaster", "stone" or "photos", where a buildings provider has
+  their outlines) take the place of those: export/houses.py.
 
 What is placed: whatever reaches within [scenery] max_distance_m of the road's edge, and nothing whose plan footprint
 comes closer than [scenery] clearance_m (at least SCENERY_CLEARANCE_M = 0.30 m) to it: a tree's footprint is its
@@ -37,6 +37,7 @@ from ..core import manifest, paths
 from ..core.planting import planted
 from ..core.raster import Ground
 from ..core.stage import SCENERY_CLEARANCE_M, Stage
+from ..process import house_photos
 from ..process.scenery import EDGE_STEP, SHRUB_MIN_H, EdgeDistance, town_lookup
 from . import houses
 from .facades import FACADE_COLOURS, facade_field, facade_template
@@ -1395,7 +1396,8 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
     own, textures, triangles = {}, set(), 0
     if real:
         photo = manifest.layer_path(stage.area, "imagery")
-        own, more, drawn, textures, triangles = houses.objects(real, edge, need, cfg.houses, origin, photo)
+        looks = house_photos.looks(stage) if cfg.houses == "photos" else None
+        own, more, drawn, textures, triangles = houses.objects(real, edge, need, cfg.houses, origin, photo, looks)
         instances += more
         meshes.update(drawn)
     placed["houses"], placed["house_textures"] = real, textures

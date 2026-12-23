@@ -603,7 +603,7 @@ enabled = true
 # palette = "auto"         # the game's trees, grasses and houses they are drawn with: mediterranean, temperate,
                            # boreal; auto: by country (mediterranean where the country has none yet, the app says so)
 # houses = "game"          # the game's own houses, or the real ones as they stand, with walls of "plaster" or
-                           # "stone" (Spain: from the Catastro)
+                           # "stone", or by "photos" of their fronts (Spain: from the Catastro)
 # ground_cover = true      # grass, shrubs, stones and rock ground found in the points
 # cover_band_m = 12        # grass within this of the road's edge (2-50; the app: 6, 12, 25, 50)
 # grass_density = "normal" # sparse (about 1 clump per 5 m² of grass), normal (1 per 2.2 m²), dense (1 per m²);
@@ -649,7 +649,7 @@ near trees alone used to fill the one cap of 30,000, and the far trees were left
   the land cover has towns (Catalonia), only in a town (old town, Eixample, residential areas: not farms or
   industrial estates) and up to 30 m high; elsewhere 6-25 m deep, up to 19 m high and not a tower. The atlas is drawn
   by the export (`render/facades.dds`, about 0.7 MB in the installed stage; no game pixels).
-- **Houses as they stand** (`houses = "plaster"` or `"stone"`; the app: Houses): each building within
+- **Houses as they stand** (`houses = "plaster"`, `"stone"` or `"photos"`; the app: Houses): each building within
   `max_distance_m` built from its real outline, storeys and use, where a country's map of its buildings has them
   (today Spain, the Catastro; not the Basque Country nor Navarre, which have their own), with or without a point
   cloud. They take the place of the houses found in the points. Walls stand on the outline, with nothing where a
@@ -662,6 +662,13 @@ near trees alone used to fill the one cap of 30,000, and the far trees were left
   into the clearance is cut back along the road. What the map gives no use for (a dam) is left out. Fetch (or
   Build) asks the Catastro for them: a square of 500 m takes about 20 s the first time, then it is kept in the stage's build folder;
   when it does not answer, the game's houses are placed, the app says so and the next Fetch asks again.
+- **Walls by photo** (`houses = "photos"`): the Catastro has a photo of each building's front. Those of the houses within
+  25 m of the road's edge, no sheds, the 40 nearest at most, are asked for one at a time with 1.5 s between them, and
+  none more once it refuses. An image network on this PC tells white plaster, coloured plaster, stone or brick; the
+  photo is not kept, only that. On photos of places it had not seen, the material was right in 90 %, and in 96 % of
+  those it is sure of. The other houses, and those it is not sure of, take the walls of the nearest sure one within
+  300 m, else plaster. The shade, the windows and the doors stay made up. The network (24 MB) is fetched the first time
+  into the app's folder and runs with ONNX Runtime (`--extra gui`).
 - **Ground cover** (`ground_cover`): where the ground is free of trees and buildings, low vegetation points (under
   0.6 m, or the land cover's grassland) are grass, those 0.6-3 m shrubs, and bare, steep, rough ground rock. Grass
   is drawn within `cover_band_m` of the road, as dense as `grass_density`, and on the open verge (4 m, not across

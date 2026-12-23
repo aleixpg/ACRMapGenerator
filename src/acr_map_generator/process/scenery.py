@@ -72,7 +72,7 @@ def data_support(stage: Stage) -> dict:
         out["outlines"] = None
     if out["outlines"] and not out["buildings"]:
         out.update(ok=True, buildings=True)
-        out["notes"].append(f"buildings only as they stand (Houses: plaster or stone), from {out['outlines']}")
+        out["notes"].append(f"buildings only as they stand (Houses: as they stand), from {out['outlines']}")
     return out
 
 

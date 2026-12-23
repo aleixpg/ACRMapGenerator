@@ -2,8 +2,8 @@
 their roofs. Drawn here (no game art, no photos), written to the Stage IR's render/ folder as BC1.
 
 The atlas (WALLS) has COLS cells across, each one bay (facades.BAY_M) by one storey (facades.FLOOR_M), and two rows per
-wall: its ground floor over its upper floors. The walls are those of the stage's [scenery] houses, "plaster" or
-"stone", then the shed's (SHED). The shed's ground floor uses few of its cells: the first four are plain colours
+wall: its ground floor over its upper floors. The walls are those of the stage's [scenery] houses, "plaster",
+"stone" or "photos" (some of each, by what a house's photo shows: LOOKS), then the shed's (SHED). The shed's ground floor uses few of its cells: the first four are plain colours
 (SWATCHES), for what stands out of a wall. It is written as two square halves (HALVES): the builder drops the mips over
 2048 a side.
 """
@@ -48,7 +48,8 @@ BLINDS = ((96, 66, 44), (200, 196, 186), (84, 112, 82), (120, 86, 56))
 STONE_FRAME = 1.13  # dressed stone: lighter than the wall
 MORTAR = (198, 186, 160)
 STONE_M = 0.19  # m: a rubble stone, about
-# (ground floor, upper floors): ("plain" | "rubble", colour)
+BRICK_M = (0.27, 0.075)  # m: a brick with its joint
+# (ground floor, upper floors): ("plain" | "rubble" | "brick", colour)
 PLASTER = (
     (("plain", (222, 214, 196)), ("plain", (232, 226, 210))),
     (("plain", (204, 184, 148)), ("plain", (216, 198, 162))),
@@ -67,7 +68,17 @@ STONE = (
     (("rubble", (172, 156, 128)), ("plain", (222, 212, 190))),
     (("rubble", (186, 166, 130)), ("rubble", (194, 174, 138))),
 )
-STYLES = {"plaster": PLASTER, "stone": STONE}
+PHOTOS = (
+    PLASTER[2],
+    PLASTER[5],
+    PLASTER[1],
+    PLASTER[4],
+    STONE[0],
+    STONE[2],
+    (("plain", (178, 170, 156)), ("brick", (158, 98, 74))),
+)
+LOOKS = {"white": (0, 1), "colour": (2, 3), "stone": (4, 5), "brick": (6,), None: (0, 1, 2, 3)}  # of PHOTOS' walls
+STYLES = {"plaster": PLASTER, "stone": STONE, "photos": PHOTOS}
 SHED = len(PLASTER)  # the wall after the style's own
 ROWS = 2 * (SHED + 1)
 
@@ -96,6 +107,19 @@ def _rubble(rng, rgb) -> np.ndarray:
     return (a * (np.asarray(rgb, float) / a.mean((0, 1)))).astype(np.float32)
 
 
+def _brick(rng, rgb) -> np.ndarray:
+    """A cell of brickwork that tiles across its edges, each course half a brick off the last, as light on the whole as
+    `rgb`."""
+    n, m = round(BAY_M / BRICK_M[0]), round(FLOOR_M / BRICK_M[1] / 2) * 2
+    u = (np.arange(CELL) + 0.5) / CELL
+    row, y = np.divmod(u * m, 1)
+    x = (u[None, :] * n + 0.5 * (row[:, None] % 2)) % n
+    joint = (y[:, None] < 0.16) | (x % 1 < 0.05)
+    tint = 1.0 + rng.normal(0, 0.07, (m, n))[row.astype(int)[:, None], x.astype(int)]
+    a = np.where(joint[..., None], np.asarray(MORTAR, float) * 0.9, np.asarray(rgb, float) * tint[..., None])
+    return (a * (np.asarray(rgb, float) / a.mean((0, 1)))).astype(np.float32)
+
+
 class _Wall:
     """Two rows of cells: a wall's ground floor (row 0) and its upper floors (row 1). Metres from the cell's lower
     left corner."""
@@ -107,7 +131,8 @@ class _Wall:
         self.under = (ground[1], upper[1])
         self.frame = frame or _shade(upper[1], 0.93)
         for row, (sort, rgb) in enumerate((ground, upper)):
-            cell = _rubble(rng, rgb) if sort == "rubble" else np.full((CELL, CELL, 3), rgb, np.float32)
+            made = {"rubble": _rubble, "brick": _brick}.get(sort)
+            cell = made(rng, rgb) if made else np.full((CELL, CELL, 3), rgb, np.float32)
             self.cv.px[row * CELL : (row + 1) * CELL] = np.tile(cell, (1, COLS, 1))
         # blotches and grain, one tile for every cell: the cells join in any order
         g = gaussian_filter(rng.normal(0, 1, (CELL, CELL)), 30, mode="wrap")
@@ -226,7 +251,7 @@ def walls(style: str) -> np.ndarray:
 
 
 def made_of(style: str, wall: int, floor: int = 1) -> str:
-    """What a wall's ground floor (0) or upper floors are of: "plain", "rubble", or "sheet" (the shed's)."""
+    """What a wall's ground floor (0) or upper floors are of: "plain", "rubble", "brick", or "sheet" (the shed's)."""
     return "sheet" if wall == SHED else STYLES[style][wall][min(floor, 1)][0]
 
 

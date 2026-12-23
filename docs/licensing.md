@@ -49,6 +49,20 @@ fewer than 100 features, not extracted systematically). So a built stage is a pr
 attribution but does not have to be released under ODbL. `<stage>/build/manifest.json` lists the attribution per
 stage.
 
+### Photos of fronts (Catastro)
+
+With `[scenery] houses = "photos"` the house_photos step looks at the Catastro's photos of the houses nearest the road.
+
+- **What is taken from them:** one word a house (white plaster, coloured plaster, stone, brick). The photo is looked at
+  in memory and never written to disk, so none reaches the Stage IR, the mod or anyone else.
+- **Why it may:** each building in the INSPIRE data carries its photo's address. The INSPIRE licence does not name the
+  photos; [asked by OpenStreetMap in 2017](https://wiki.openstreetmap.org/wiki/File:Autorizacion_fotos_fachadas_catastro.pdf),
+  the Catastro answered that they may be looked at to take a fact from them, naming the source, and never published.
+- **What is not settled:** its [conditions of use](https://www.catastro.hacienda.gob.es/ayuda/condicionesuso.htm) keep
+  automatic processes out of its interactive services and do not say whether the photos are one. It blocks an address
+  that asks for too much for about 10 days. So it is off unless chosen, asks for 40 photos a stage at most, one at a
+  time with a pause, and stops at the first refusal. The Catastro has not been asked about this use.
+
 ## Crediting the tool
 
 Exports carry a tool credit next to the data attribution: `sources.credit` / `sources.url` in the Stage IR and

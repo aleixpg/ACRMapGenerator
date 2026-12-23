@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..process.houses import _neighbours, _outward, area, inside, pieces
+from ..process.houses import _neighbours, _outward, area, inside, load, pieces  # noqa: F401 (load: the export)
 from . import house_textures as tex
 from .facades import BAY_M, FLOOR_M
 from .ir_objects import collider, template, yaw_quat
@@ -602,14 +602,6 @@ def build(b: dict, origin, wall: int, style: str, usual=(176, 128, 98), relief: 
 # --- the stage's ---
 
 
-def load(scenery_dir: Path) -> list[dict]:
-    """The buildings the scenery step planned (houses.json); none where it made none."""
-    try:
-        return json.loads((Path(scenery_dir) / "houses.json").read_text(encoding="utf-8"))["houses"]
-    except (OSError, ValueError, KeyError):
-        return []
-
-
 def roof_colours(buildings: list[dict], imagery: Path | None) -> None:
     """Each part's colour on the aerial photo ("rgb": the middle of its lighter pixels, so not the slope in the shade),
     from the sharpest tier of the imagery that covers it."""
@@ -731,10 +723,12 @@ def _single(b: dict) -> list[dict]:
     return [{**b, "parts": [p], "boxes": q} for p, q in zip(b["parts"], own) if q]  # no collider: not drawn
 
 
-def objects(placed: list[dict], edge, need: float, style: str, origin, imagery: Path | None = None):
+def objects(placed: list[dict], edge, need: float, style: str, origin, imagery: Path | None = None,
+            looks: dict | None = None):  # fmt: skip
     """The placed buildings as Stage IR objects: (templates, instances, meshes for render/objects.glb, textures used,
     triangles). Each building is its own template: its mesh with its textures (`acr_textures`, the builder's fork
-    extension) and a box collider per piece of its plan."""
+    extension) and a box collider per piece of its plan. looks: with style "photos", what each building's walls are of
+    (process/house_photos.looks)."""
     roof_colours(placed, imagery)
     usual = usual_tile(placed)
     templates, instances, meshes, used, total = {}, [], {}, set(), 0
@@ -748,7 +742,8 @@ def objects(placed: list[dict], edge, need: float, style: str, origin, imagery: 
         def free(pts, o=o):
             return float(edge(np.asarray(pts) + o[:2]).min()) >= need
 
-        wall = _hash(b["id"], 1) % tex.SHED
+        walls = tex.LOOKS[(looks or {}).get(b["id"])] if style == "photos" else range(tex.SHED)
+        wall = walls[_hash(b["id"], 1) % len(walls)]
         near = b["edge_m"] < RELIEF_M
         for relief, balconies in dict.fromkeys(((near, b["edge_m"] < BALCONY_M), (near, False), (False, False))):
             mesh = build(b, o, wall, style, usual, relief, free, balconies)

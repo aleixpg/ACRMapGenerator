@@ -103,6 +103,29 @@ def test_spain_has_it_and_its_neighbours_not():
         registry.select("buildings", _area(2.0, 47.0, "EPSG:2154"))
 
 
+@pytest.mark.parametrize(
+    "place, lon, lat, has",
+    [
+        ("Bilbao", -2.93, 43.26, False),
+        ("San Sebastián", -1.98, 43.31, False),
+        ("Vitoria", -2.67, 42.85, False),
+        ("Laguardia, south of Álava", -2.58, 42.55, False),
+        ("Pamplona", -1.64, 42.81, False),
+        ("Tudela, south of Navarre", -1.61, 42.06, False),
+        ("Castro Urdiales, Cantabria", -3.22, 43.38, True),
+        ("Miranda de Ebro, Burgos", -2.94, 42.68, True),
+        ("Haro, La Rioja", -2.85, 42.57, True),
+        ("Logroño", -2.45, 42.46, True),
+        ("Jaca, Aragon", -0.55, 42.57, True),
+    ],
+)
+def test_not_where_the_cadastre_is_another(place, lon, lat, has):
+    """The Basque Country and Navarre keep their own: the national one has no building there."""
+    info = catastro.Catastro.info
+    assert info.contains(lon, lat) is has
+    assert info.covers(_area(lon - 0.01, lat - 0.01)) is has
+
+
 def _stage(area, **cfg):
     return SimpleNamespace(area=area, config=SimpleNamespace(scenery=SceneryConfig(enabled=True, **cfg)))
 
@@ -134,6 +157,23 @@ def test_a_server_that_does_not_answer_is_asked_again_at_the_next_fetch(tmp_path
     assert pipeline._waiting(_stage(_area(-3.82, 41.12)), step) is None  # the game's houses: nothing to ask for
     index.write_text('{"houses_failed": null}', encoding="utf-8")
     assert pipeline._waiting(st, step) is None
+
+
+def test_the_houses_that_came_at_last_reach_the_stage_ir(tmp_path, monkeypatch):
+    """What depends on the scenery step is built again once the server that failed has answered."""
+    from acr_map_generator.core import road_edges
+
+    index = tmp_path / "index.json"
+    monkeypatch.setattr(sc, "_scenery_index", lambda st: index)
+    monkeypatch.setattr(sc, "_cell", lambda st: 1.0)
+    monkeypatch.setattr(road_edges, "read_edges", lambda path: [])
+    st = _stage(_area(-3.82, 41.12), houses="plaster")
+    st.path = None
+    before = pipeline._scenery_params(st)
+    index.write_text('{"houses_failed": "Catastro"}', encoding="utf-8")
+    failed = pipeline._scenery_params(st)
+    index.write_text('{"houses_failed": null}', encoding="utf-8")
+    assert before == pipeline._scenery_params(st) != failed
 
 
 def test_no_answer_stops_nothing(tmp_path, monkeypatch):

@@ -529,7 +529,7 @@ SCENERY_CLEARANCE_M = 0.30  # the least room between the road's edge and any tre
 SCENERY_PALETTES: tuple[str, ...] = ("auto", "mediterranean", "temperate", "boreal")
 # the app's choices for [scenery] cover_band_m (m beyond the road's edge the grass reaches; the verge's 4 m always)
 SCENERY_COVER_BANDS: tuple[int, ...] = (6, 12, 25, 50)
-SCENERY_HOUSES: tuple[str, ...] = ("game", "plaster", "stone")
+SCENERY_HOUSES: tuple[str, ...] = ("game", "plaster", "stone", "photos")
 SCENERY_GRASS_DENSITIES: tuple[str, ...] = ("sparse", "normal", "dense")
 
 
@@ -556,8 +556,9 @@ class SceneryConfig(_Strict):
     # by the stage's country
     palette: Literal["auto", "mediterranean", "temperate", "boreal"] = "auto"
     # the houses: "game", the game's own (the nearest in size to what the point cloud finds), or as they stand, from a
-    # country's map of its buildings where there is one (process/houses.py: Spain), with walls of "plaster" or "stone"
-    houses: Literal["game", "plaster", "stone"] = "game"
+    # country's map of its buildings where there is one (process/houses.py: Spain), with walls of "plaster" or
+    # "stone", or of what photos of their fronts show ("photos": process/house_photos.py)
+    houses: Literal["game", "plaster", "stone", "photos"] = "game"
     # grass clumps, bushes and stones beside the road (decoration, driven through) and bare rock on the ground
     ground_cover: bool = True
     cover_band_m: float = Field(default=12.0, ge=2.0, le=50.0)  # m beyond the road's edge the grass and stones reach

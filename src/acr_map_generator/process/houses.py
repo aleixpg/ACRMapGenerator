@@ -1,4 +1,4 @@
-"""The houses as they stand, from a buildings provider's outlines ([scenery] houses = "plaster" or "stone"): their plans
+"""The houses as they stand, from a buildings provider's outlines ([scenery] houses, but "game"): their plans
 cleaned, what each wall looks onto and which way the roof runs, for export/houses.py to build.
 
 A building is made of parts, each with its own outline and storeys. Of every wall of a part (an edge of its outline):
@@ -13,6 +13,9 @@ point cloud's height is taken where it has one.
 """
 
 from __future__ import annotations
+
+import json
+from pathlib import Path
 
 import numpy as np
 from scipy import ndimage as ndi
@@ -261,3 +264,11 @@ def pieces(buildings: list[dict], cell: float = 0.25) -> list[dict]:
                             "angle": round(angle, 5), "height": p["eaves"], "ground": p["ground"],
                             "area_m2": round(len(pts) * cell * cell, 1), "of": b["id"], "part": k})  # fmt: skip
     return out
+
+
+def load(scenery_dir: Path) -> list[dict]:
+    """The buildings the scenery step planned (houses.json); none where it made none."""
+    try:
+        return json.loads((Path(scenery_dir) / "houses.json").read_text(encoding="utf-8"))["houses"]
+    except (OSError, ValueError, KeyError):
+        return []

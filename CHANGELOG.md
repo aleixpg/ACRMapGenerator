@@ -24,6 +24,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   or stone walls, chosen for the stage; their colours, windows and doors are made up. In all of Spain but the Basque
   Country and Navarre, also where there is no point cloud. Off (The game's own) unless chosen; then Fetch, which asks
   the Catastro for them, and build. Seen in the game on one stage; frame rate not measured.
+- **Walls by photo** (Houses: As they stand, by photo): plaster, stone or brick as the Catastro's photos of the houses
+  nearest the road show (within 25 m, 40 at most, asked for slowly), the others like those near them. The photos are
+  looked at on your PC and not kept; the first time a 24 MB image network is fetched. Not seen in the game.
 - **Variants of a stage: a shorter one, and the other direction** (1 · Route, under the stage chosen in Stages): listed
   beside the stage in the game's menu, as the game's own stages have them, each with its own length, calls, times, map and elevation. + Shorter adds
   one whose start and finish are dragged along the road on the map; + Opposite direction adds the stage driven from its

@@ -11,6 +11,11 @@ Licence (INSPIRE licence of the DG del Catastro, v1.0, July 2016): commercial us
 transformed into a different work, naming the source; the original data may not be passed on. So the outlines stay in
 the stage's build folder and only the shapes made from them go into a stage; what is made from them must not be called
 "cartografía catastral". https://www.catastro.hacienda.gob.es/webinspire/documentos/Licencia.pdf
+
+Each building in the data carries the address of a photo of its front (bu-ext2d:documentLink). Asked in 2017, the
+cadastre said the photos may be looked at to take a fact from them, naming the source, and never published
+(https://wiki.openstreetmap.org/wiki/File:Autorizacion_fotos_fachadas_catastro.pdf). It blocks an address that asks for
+too much, for about 10 days: process/house_photos.py asks for few, slowly, and stops at the first refusal.
 """
 
 from __future__ import annotations
@@ -31,6 +36,7 @@ from ...core.files import write_atomic
 from ...core.registry import USER_AGENT, SourceInfo, register
 
 URL = "https://ovc.catastro.meh.es/INSPIRE/wfsBU.aspx"
+PHOTO_URL = "https://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet"
 SERVED = ("EPSG:25829", "EPSG:25830", "EPSG:25831")  # what it is asked in; another CRS is reprojected
 TILE = 500  # m
 WORKERS = 2  # squares asked for at once
@@ -93,6 +99,7 @@ class Catastro:
         attribution="Made from data of the Dirección General del Catastro (Spain), {date}",
         url="https://www.catastro.hacienda.gob.es/webinspire/index.html",
         country="ES",
+        without=("ES-PV", "ES-NA"),  # their own cadastres
         envelope=(-18.3, 27.5, 4.5, 43.9),
     )
 
@@ -127,6 +134,14 @@ class Catastro:
             back = Transformer.from_crs(asked, crs, always_xy=True)
             out = [{**p, "rings": [list(map(list, zip(*back.transform(*zip(*r))))) for r in p["rings"]]} for p in out]
         return out
+
+    def photo(self, building: str) -> bytes | None:
+        """The cadastre's photo of a building's front, None where it has none. One try: a server that refuses is not
+        asked again."""
+        r = requests.get(PHOTO_URL, params={"ReferenciaCatastral": building}, headers={"User-Agent": USER_AGENT},
+                         timeout=(10, 30))  # fmt: skip
+        r.raise_for_status()
+        return r.content if r.headers.get("Content-Type", "").startswith("image/") and len(r.content) > 2000 else None
 
     def _tile(self, tile: tuple[int, int], crs: str, cache: Path) -> list[dict]:
         i, j = tile
