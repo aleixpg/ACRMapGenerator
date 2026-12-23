@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
     from .copc import Points
 
-KINDS = ("terrain", "roads", "imagery", "canopy", "pointcloud", "landcover", "landuse")
+KINDS = ("terrain", "roads", "imagery", "canopy", "pointcloud", "landcover", "landuse", "buildings")
 
 USER_AGENT = "acr-map-generator/0.1"
 
@@ -189,6 +189,17 @@ class ImageryProvider(Provider, Protocol):
 
     def fetch_jpeg(self, bbox: tuple[float, float, float, float], px: int, crs: str) -> bytes:
         """A JPEG of bbox in `crs`, px x px."""
+        ...
+
+
+class BuildingsProvider(Provider, Protocol):
+    """buildings: the outlines of buildings and their storeys (process/houses.py, [scenery] houses)."""
+
+    def outlines(self, boxes: list[tuple[float, float, float, float]], crs: str, cache: Path) -> list[dict]:
+        """What stands in or reaches into any of the boxes, each once: {"id", "building" (parts of one building share
+        it), "floors" (above the ground, or None: not stated), "rings" (the outline, then its holes; in `crs`), "use"
+        ("residential", "industrial", "agriculture", "office", "retail", "publicServices"; None: not stated), "year"
+        (built, or None)}. Not what is known not to be a house (a dam)."""
         ...
 
 

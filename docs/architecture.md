@@ -103,6 +103,8 @@ src/acr_map_generator/
                      replay_cameras/1), from the Stage IR as written, round those set by hand ([replay]); each variant's own
                      too, round its own ([[variants]] replay)
     facades.py       the building boxes' façade atlas (render/facades.dds, procedural) and their acr_facade
+    houses.py        the houses as they stand ([scenery] houses) as meshes and objects, from process/houses.py's plans;
+                     house_textures.py their walls and roofs (render/house_*.dds, procedural)
     package.py       stage package; images.py menu images; gltf.py minimal glb writer
     kml.py           the built stages out to a clean KML (refined centre lines, start, finish, stop) to share
   pipeline.py      ordered build steps with fingerprints (the API for the CLI and a future web UI)
