@@ -89,7 +89,8 @@ function Get-Registries {
             continue
         }
         Add-OtherLevels $list   # fork extension
-        $has = @($Tables | ? { $p = TablePath $_; $list | Select-String -SimpleMatch $p -Quiet })
+        $text = $list -join "`n"   # fork extension: one search per table, not each line through Select-String
+        $has = @($Tables | ? { $text.Contains((TablePath $_), [StringComparison]::OrdinalIgnoreCase) })
         if (-not $has) { continue }
         $found += [pscustomobject]@{
             Name = $name; Utoc = $u.FullName; Number = Get-PakNumber $name; Order = Get-PakOrder $name; Tables = $has

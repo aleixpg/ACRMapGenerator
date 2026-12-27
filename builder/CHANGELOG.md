@@ -16,6 +16,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Install and `-Uninstall` also remove this prefix's registries, and the installed stages, from the folders in `~mods` (fork
   extension, `own-files-lib.ps1`): AcrLauncher moves them there, and a registry left behind had the same name and pak order
   as the new one.
+- Installing and `-Check` look for the menu tables in each mod's file list at once, not line by line (fork extension): 4 s
+  less with 18 mods.
+- `verify` finds a stage with variants' visuals in the package's export map, without decoding their meshes (fork extension,
+  `PackageExports.cs`): about 50 s less for each such stage.
 - `mods/stage/build.ps1 -ExtractOnly` returns before `surface-map-check` (fork extension): that map is of DR2's surfaces, and
   game build 26756580 has no `PM_SurfaceSnow` and `PM_SurfaceDeepSnow` any more. Building a DR2 stage still stops there.
 

@@ -363,7 +363,7 @@ internal static class Verify
     {
         var shared = $"{s.Level}/StageVisuals";
         bool streamed = level.Any(e => e.ExportType == "LevelStreamingAlwaysLoaded" && e.GetOrDefault<FSoftObjectPath>("WorldAsset").AssetPathName.Text == $"{shared}.{s.Level[(s.Level.LastIndexOf('/') + 1)..]}");
-        bool drawn = mod.TryLoadPackage(shared + ".umap", out var sp) && sp.GetExports().Any(e => e.ExportType == "ProceduralMeshComponent" && e.Outer?.Name.Text == "AcrMgStage");
+        bool drawn = mod.TryLoadPackage(shared + ".umap", out var sp) && PackageExports.Has(sp, "ProceduralMeshComponent", "AcrMgStage");   // fork extension: not decoded
         C(streamed && drawn, $"  variants: {shared} streamed in always {streamed}, with the stage's visuals {drawn}");
         // a DT_DataLayers row -> the layer asset -> the level's data layer -> the cells that load with it
         var assets = Rows(mod, "/Game/Data/Database/Main/Common/DT_DataLayers").ToDictionary(r => r.Key, r => r.Value);
