@@ -60,7 +60,11 @@ def _stage(tmp_path, monkeypatch, drives=("short",)):
         if d == "short":
             (folder / "variants" / d).mkdir(parents=True)
             (folder / "variants" / d / "stage.json").write_text(json.dumps(short), encoding="utf-8")
-    st = SimpleNamespace(stage_id="x_t")
+    st = SimpleNamespace(
+        stage_id="x_t",
+        area=SimpleNamespace(data_dir=tmp_path / "build"),
+        config=SimpleNamespace(planting=SimpleNamespace(trees=[])),
+    )
     monkeypatch.setattr(map_views, "load_stage", lambda sid: st)
     monkeypatch.setattr(scene3d, "load_stage", lambda sid: st)
     monkeypatch.setattr(map_views.view_cache, "ir_paths", lambda s: [folder / "stage.json"])
@@ -95,6 +99,55 @@ def test_a_variant_not_built_yet_says_so(tmp_path, monkeypatch):
     assert map_views.ir_view("x_t", None, "later")["drive_built"] is False
     assert map_views.ir_view("x_t", None, "nope")["drive_built"] is False  # not even listed: added since the build
     assert scene3d.ir_scene("x_t", None, "later") == {"stage_id": "x_t", "exists": False, "drive": "later"}
+
+
+def test_the_3d_scene_is_kept_until_what_it_is_made_from_changes(tmp_path, monkeypatch):
+    folder = _stage(tmp_path, monkeypatch)
+    monkeypatch.setattr(scene3d, "_ground_texture", lambda *a: None)
+    monkeypatch.setattr(scene3d, "_native_ground", lambda sid, st, head, ir_dir: head)
+    by_hand, reads = [], []
+    monkeypatch.setattr(scene3d, "planted", lambda st: list(by_hand))
+    read = scene3d._read_scene
+    monkeypatch.setattr(scene3d, "_read_scene", lambda *a: reads.append(1) or read(*a))
+
+    def ask(drive=None):
+        """The scene, and whether it was read from the Stage IR for it."""
+        n = len(reads)
+        return scene3d.ir_scene("x_t", None, drive), len(reads) > n
+
+    full, fresh = ask()
+    assert fresh and full["length_m"] == 200.0 and full["level_gates"] is None and full["drive"] is None
+    assert ask() == (full, False)
+    short, fresh = ask("short")  # beside the full stage's, not in its place
+    assert fresh and short["length_m"] == 100.0 and len(short["level_gates"]) == 21 and short["steep"] == [40.0]
+    assert ask("short") == (short, False) and ask() == (full, False)
+
+    v = folder / "variants" / "short" / "stage.json"
+    v.write_text(json.dumps(json.loads(v.read_text(encoding="utf-8")) | {"name": "New"}), encoding="utf-8")
+    assert ask("short")[0]["name"] == "New" and not ask()[1]  # the variant's alone
+    trees = tmp_path / "build" / "scenery" / "trees.json"
+    trees.parent.mkdir()
+    trees.write_text('{"trees": []}', encoding="utf-8")
+    assert ask()[1] and not ask()[1]
+    by_hand.append({"x": 1.0, "y": 2.0, "height": 5.0, "crown_r": 1.0, "kind": "conifer", "planted": True})
+    assert ask()[1] and not ask()[1]
+    monkeypatch.setattr(scene3d, "SCENE_CODE", ("builds/scene3d.py",))
+    assert ask()[1] and not ask()[1]
+    kept = tmp_path / "build" / "viewer" / "x_t_scene.json"
+    for broken in ("", "[]", "{}", '{"code": 1'):
+        kept.write_text(broken, encoding="utf-8")
+        assert ask() == (full, True)
+
+    def full_disk(path, text):
+        raise OSError("no space left")
+
+    kept.unlink()
+    with monkeypatch.context() as m:
+        m.setattr("acr_map_generator.core.files.write_atomic", full_disk)
+        assert ask() == (full, True)  # not kept, but shown
+    assert ask() == (full, True) and ask() == (full, False)
+    v.unlink()
+    assert ask("short")[0] == {"stage_id": "x_t", "exists": False, "drive": "short"}
 
 
 def test_a_variants_bridges_are_the_full_stages_on_its_road():

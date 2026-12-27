@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,8 @@ from ..core.stage import load_stage, terrain_text
 from . import view_cache
 
 GROUND_PX = 8192  # the 3D view's ground texture, longer side
+# what a kept scene is made by (_kept_scene)
+SCENE_CODE = ("builds/scene3d.py", "builds/map_views.py", "export/game_assets.py", "install/stage_spec.py")
 
 
 TREE_TEMPLATE = "acrmg_tree"  # the IR's scenery templates: trees, and the buildings (game houses, boxes, façades)
@@ -104,24 +107,16 @@ def ir_scene(stage_id: str, variant: str | None = None, drive: str | None = None
     drive: one of the stage's [[variants]] (by name): the full stage's level (its terrain, scenery, what stands
     beside the road) with that variant's road, gates, timing and own rally items (its stage.json, export/variants.py);
     "exists": False with "drive" before Build made it."""
-    from .map_views import drive_file, drive_steep
-
     st = load_stage(stage_id)
     paths = [p for p in view_cache.ir_paths(st) if p.exists()]
     if not paths:
         return {"stage_id": stage_id, "exists": False}
     path = next((p for p in paths if p.parent.name == variant), paths[0])
-    j = json.loads(path.read_text(encoding="utf-8"))
-    dj = None
-    if drive:
-        dp = drive_file(path, j, drive)
-        if dp is None:
-            return {"stage_id": stage_id, "exists": False, "drive": drive}
-        dj = json.loads(dp.read_text(encoding="utf-8"))
-    road = dj or j  # the road driven: the variant's, or the full stage's
+    sc = _kept_scene(st, path, drive)
+    if sc is None:
+        return {"stage_id": stage_id, "exists": False, "drive": drive}
     ir_dir = path.parent
-    b = j["collision"]["bounds"]
-    o = j["coordinates"]["origin"]
+    o, b, head = sc["origin"], sc.pop("bounds"), sc.pop("head")
     # the ground texture covers the collision mesh: easting / northing of its corners
     area = [
         o["easting"] + b["min"][0],
@@ -129,19 +124,92 @@ def ir_scene(stage_id: str, variant: str | None = None, drive: str | None = None
         o["easting"] + b["max"][0],
         o["northing"] - b["min"][2],
     ]
-    out = st.area.data_dir / "viewer" / f"{ir_dir.name}_ground.jpg"
-    ground = _ground_texture(st, area, out, path)
+    ground = _ground_texture(st, area, st.area.data_dir / "viewer" / f"{ir_dir.name}_ground.jpg", path)
     return {
         "stage_id": stage_id,
         "exists": True,
         "variant": ir_dir.name,
         "dir": str(ir_dir),
-        "origin": {"crs": o["crs"], "easting": o["easting"], "northing": o["northing"]},
         "collision": "collision.glb",
-        "vista": next((r["file"] for r in j.get("render", []) if r.get("kind") == "vista"), None),
         "ground": {"path": str(ground), "bounds_xz": [b["min"][0], b["min"][2], b["max"][0], b["max"][2]]}
         if ground
         else None,
+        "drive": drive or None,
+        "native_ground": _native_ground(stage_id, st, head, ir_dir),
+        **sc,
+    }
+
+
+def _kept_scene(st, path: Path, drive: str | None) -> dict | None:
+    """_read_scene, kept in <stage>/build/viewer/ until one of the files it is read from is written again, the trees
+    planted by hand change or the code that makes it does: a stage.json is some 100 MB, seconds to read each time the
+    3D view opens. The files by their place from there: a project copied elsewhere looks at its own."""
+    from ..core.files import write_atomic
+    from ..pipeline import _code_hash
+    from .map_views import drive_file
+
+    folder = st.area.data_dir / "viewer"
+    kept = folder / f"{path.parent.name}{f'_{drive}' if drive else ''}_scene.json"
+
+    def stamp(name: str) -> list | None:
+        try:
+            s = os.stat(os.path.normpath(folder / name))  # without its "..": on Linux they need the folder there
+        except OSError:
+            return None  # not there: it may come
+        return [s.st_size, s.st_mtime_ns]
+
+    by_hand = planted(st)
+    made = {"code": _code_hash(SCENE_CODE), "by_hand": by_hand}
+    try:
+        old = json.loads(kept.read_text(encoding="utf-8"))
+        if {k: old[k] for k in made} == made and all(stamp(f) == s for f, s in old["files"].items()):
+            return old["scene"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass  # none yet, or not one of these: made again
+    files = {}
+
+    def read(file: Path) -> dict:
+        files[_from(folder, file)] = stamp(_from(folder, file))  # before it is read: a build may be running
+        return json.loads(file.read_text(encoding="utf-8"))
+
+    trees = _from(folder, st.area.data_dir / "scenery" / "trees.json")  # ir_scenery's
+    files[trees] = stamp(trees)
+    j = read(path)
+    dj = None
+    if drive:
+        file = drive_file(path, j, drive)
+        if file is None:
+            return None
+        dj = read(file)
+    scene = _read_scene(st, path.parent, j, dj, by_hand)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        write_atomic(kept, json.dumps({**made, "files": files, "scene": scene}))
+    except OSError:
+        pass  # the disk is full, or the file held: read again the next time
+    return scene
+
+
+def _from(folder: Path, file: Path) -> str:
+    try:
+        return Path(os.path.relpath(file, folder)).as_posix()
+    except ValueError:  # on another drive (Windows)
+        return str(file)
+
+
+def _read_scene(st, ir_dir: Path, j: dict, dj: dict | None, by_hand: list[dict]) -> dict:
+    """The part of ir_scene that comes from the Stage IR's stage.json (j) and the variant's (dj), with `bounds` of the
+    collision mesh and `head`, what _native_ground needs of it."""
+    from ..install.stage_spec import road_style
+    from .map_views import drive_steep
+
+    road = dj or j  # the road driven: the variant's, or the full stage's
+    o = j["coordinates"]["origin"]
+    return {
+        "bounds": j["collision"]["bounds"],
+        "head": {k: j[k] for k in ("location", "surface_segments") if k in j} | {"style": road_style(ir_dir)},
+        "origin": {"crs": o["crs"], "easting": o["easting"], "northing": o["northing"]},
+        "vista": next((r["file"] for r in j.get("render", []) if r.get("kind") == "vista"), None),
         "centreline": road["centreline"],
         "gates": [[g["left"], g["right"], g["distance"]] for g in road["gates"]],
         "timing": [
@@ -154,12 +222,10 @@ def ir_scene(stage_id: str, variant: str | None = None, drive: str | None = None
         ],
         "length_m": road.get("length_m"),
         "name": road.get("name"),
-        "drive": drive if dj else None,
         # the level's own gates: its Ground look's worn edges are on their scale, whichever road is driven
         "level_gates": [[g["left"], g["right"], g["distance"]] for g in j["gates"]] if dj else None,
-        "scenery": ir_scenery(j, st.area.data_dir / "scenery", planted(st)),
+        "scenery": ir_scenery(j, st.area.data_dir / "scenery", by_hand),
         "roadside": ir_roadside(j, dj),
-        "native_ground": _native_ground(stage_id, st, j, ir_dir),
     }
 
 
@@ -167,15 +233,13 @@ def _native_ground(stage_id: str, st, ir: dict, ir_dir: Path) -> dict | None:
     """The stage's Ground look for the 3D view (builds/ground_look.py), `enabled` when the stage has it on (the view
     starts in it then, else in the aerial imagery, and switches between the two). Read from
     the stage file with its Terrain draft (as the Terrain step shows it): Install takes it from the stage file, and the
-    Stage IR needs no new build for it. `cover`: the land cover map's picture (path, bounds_xz), with land_cover and a
-    map in the Stage IR, else None."""
+    Stage IR needs no new build for it. ir: its stage.json, or the part read of it (_read_scene's head). `cover`: the
+    land cover map's picture (path, bounds_xz), with land_cover and a map in the Stage IR, else None."""
     from ..native_terrain_texturing import read
     from . import ground_look
 
     cfg = read(terrain_text(stage_id))
-    from ..install.stage_spec import road_style
-
-    out = {"enabled": cfg["enabled"]} | ground_look.look(cfg) | ground_look.worn_edges(ir, road_style(ir_dir))
+    out = {"enabled": cfg["enabled"]} | ground_look.look(cfg) | ground_look.worn_edges(ir, ir.get("style"))
     colours = out.pop("cover")
     out["cover"] = ground_look.cover_image(ir_dir, colours, st.area.data_dir / "viewer") if cfg["land_cover"] else None
     return out
