@@ -164,6 +164,9 @@ internal static class Registry
         ("TracksLocations", "TrackSelection/DT_TracksLocations", "DBTrackLocation"),
     ];
 
+    /// fork extension: the tables that make the stage list (OwnRows.cs)
+    public static IReadOnlyList<(string table, string file, string rowStruct)> StageTables => Tables;
+
     /// Only written when a spec has Menu.Images: new rows pointing at the stage container's menu textures.
     public static readonly (string table, string file, string rowStruct) TexturesTable = ("TracksTextures", "TrackSelection/DT_TracksTextures", "DBTexture");
 

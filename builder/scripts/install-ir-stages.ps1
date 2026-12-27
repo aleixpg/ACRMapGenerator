@@ -50,6 +50,7 @@ $work = Join-Path $workRoot 'acr\additive'
 $dist = Join-Path $work 'dist'
 $tool = Join-Path $workRoot 'bin\acr-additive\acr-additive.exe'
 New-Item -ItemType Directory -Force $installDir | Out-Null
+. (Join-Path $PSScriptRoot 'own-files-lib.ps1')   # fork extension: our stages in other tools' tables and folders
 
 function Run([string]$exe) {
     & $exe @args 2>&1 | Out-Host
@@ -87,6 +88,7 @@ function Get-Registries {
             Write-Warning "could not list $name (retoc $LASTEXITCODE): its menu tables, if any, are not stacked on; its stages may be missing from the menu"
             continue
         }
+        Add-OtherLevels $list   # fork extension
         $has = @($Tables | ? { $p = TablePath $_; $list | Select-String -SimpleMatch $p -Quiet })
         if (-not $has) { continue }
         $found += [pscustomobject]@{
@@ -147,8 +149,8 @@ function Get-OurRowsIn($registry, [string[]]$roots) {
         $rows = (Get-Content $out -Raw | ConvertFrom-Json -AsHashtable)
         if ($rows.ContainsKey('Rows')) { $rows = $rows['Rows'] }
         return @(foreach ($k in $rows.Keys) {
-            $path = [string]$rows[$k].AssetPathName
-            if (@($roots | ? { $path.StartsWith("/Game/$_/", [StringComparison]::OrdinalIgnoreCase) })) { $k }
+            $path = ([string]$rows[$k].Value.AssetPathName -split '\.')[0]   # fork extension: the path is under Value
+            if (Test-OwnLevel $path $roots) { $k }                            # fork extension
         })
     } finally {
         Remove-Item -Recurse -Force $view -ErrorAction SilentlyContinue
@@ -194,9 +196,8 @@ if ($Check) {
 if ($Uninstall) {
     Assert-GameClosed
     $state = Read-State
-    $ours = @(Get-ChildItem $mods -File -Filter "${Prefix}_*" -ErrorAction SilentlyContinue)
-    $ours | Remove-Item -Force
-    Write-Host "removed $($ours.Count) ${Prefix}_* file(s) from $mods"
+    $ours = Remove-OwnFiles @(if ($state) { $state.ids } else { try { Get-Specs | % { $_.Spec.Id } } catch { } })   # fork extension
+    Write-Host "removed $ours ${Prefix}_* file(s) from $mods"
     # a mod installed after us that stacked on our tables still lists our stages, whose containers are now gone
     $roots = @($(if ($state -and $state.roots) { $state.roots } else { Get-Specs | % { if ($_.Spec.Level -match '^/Game/([^/]+)/') { $Matches[1] } } }) | Sort-Object -Unique)
     $stale = @()
@@ -232,10 +233,6 @@ Write-Host "stage mods with menu tables in $paksDir"
 $regs = @(Get-Registries)
 $winners = Get-Winners $regs
 Show-Registries $regs $winners
-foreach ($r in $regs) {
-    $hits = @(Get-OurRowsIn $r $roots)
-    if ($hits) { throw "$($r.Name) already lists stages under /Game/$($roots -join ', /Game/') ($($hits -join ', ')): a mod stacked on an earlier install of ours. Uninstall it or reinstall it after removing ours." }
-}
 $priority = [math]::Max(1, ((@($regs | % Number) + 0) | Measure-Object -Maximum).Maximum + 1)
 $regName = "${Prefix}_registry_${priority}_P"
 
@@ -263,6 +260,7 @@ foreach ($g in @($Tables | ? { $winners[$_] } | Group-Object { $winners[$_].Name
     }
     Remove-Item -Recurse -Force $tmp
 }
+Remove-OwnRows $base $roots   # fork extension: instead of refusing to install over a mod that has our earlier rows
 
 # base view for -Verify: the vanilla paks plus one container with the base tables (exactly what our registry sits on)
 $baseView = Join-Path $installDir 'base-view'
@@ -289,7 +287,7 @@ if ($LASTEXITCODE -ne 0) { throw 'registry build / verify failed: nothing was in
 
 # install: drop our old files, link the registry and the specs' stage containers
 New-Item -ItemType Directory -Force $mods | Out-Null
-Get-ChildItem $mods -File -Filter "${Prefix}_*" | Remove-Item -Force
+[void](Remove-OwnFiles @(@($specs | % { $_.Spec.Id }) + @((Read-State).ids) | ? { $_ } | Sort-Object -Unique))   # fork extension
 $files = @(Get-ChildItem $dist -File -Filter "$regName.*")
 foreach ($s in $specs) { $files += Get-ChildItem $dist -File -Filter "${Prefix}_s_$($s.Spec.Id.ToLowerInvariant())_P.*" }
 $sameVolume = (Split-Path -Qualifier (Resolve-Path $dist).Path) -eq (Split-Path -Qualifier (Resolve-Path $mods).Path)

@@ -9,6 +9,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Install (fork extension, `OwnRows.cs`): a tool that merged our menu tables into its own (AcrLauncher) no longer stops
+  the next install with "row ... already exists in vanilla DT Levels". `strip-rows` takes the rows of the earlier install
+  out of the copied tables first; a stage of another mod under the same content root stays. The uninstall names the mods
+  that still list our stages again: it read the levels' paths from the wrong place and found none.
+- Install and `-Uninstall` also remove this prefix's registries, and the installed stages, from the folders in `~mods` (fork
+  extension, `own-files-lib.ps1`): AcrLauncher moves them there, and a registry left behind had the same name and pak order
+  as the new one.
 - `mods/stage/build.ps1 -ExtractOnly` returns before `surface-map-check` (fork extension): that map is of DR2's surfaces, and
   game build 26756580 has no `PM_SurfaceSnow` and `PM_SurfaceDeepSnow` any more. Building a DR2 stage still stops there.
 

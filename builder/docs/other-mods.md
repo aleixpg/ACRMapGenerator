@@ -23,13 +23,20 @@ So a mod that writes "vanilla tables + my stages" hides every other mod's stages
 1. Find every non-vanilla pak (in `Paks\` and `Paks\~mods\`) that ships a menu table.
 2. For each table, take the copy that currently wins. Tables can come from different mods: today Sando ships the logo
    and background tables, Thiérache the texture table, and both ship the stage list.
-3. Add our rows to those copies and ship them as `<prefix>_registry_<n>_P`, with n above every other mod's.
-4. Check that every row we copied is unchanged and only ours were added, before anything goes into `~mods`.
+3. Take the rows of an earlier install of ours out of those copies (see below).
+4. Add our rows and ship the tables as `<prefix>_registry_<n>_P`, with n above every other mod's.
+5. Check that every row we copied is unchanged and only ours were added, before anything goes into `~mods`.
 
 A copied table can carry a broken hard import: Thiérache's stage-list tables import `/Engine/UnknownPackage` where
 vanilla imports the `ST_Track` string table (what `retoc to-legacy` writes when the imported package is not mounted
 during conversion). The game tolerates it, but our build repairs such imports from the vanilla table
 (`registry --repair-from`), so our tables import exactly what vanilla's do.
+
+A copied table can also have our own stages: AcrLauncher merges every mod's tables, ours included, into
+`~mods\AcrLauncher Merged Tables\AcrLauncherTables_<n>_P`. `acr-additive strip-rows` (`OwnRows.cs`) takes them out of the
+copy first: the stages whose level is under our content root, with their tracks, variants, images and data layers, and a
+location left empty by that. A stage under the same root whose files another mod has (made with this tool by someone
+else) stays.
 
 The game then reads our tables, which hold everyone's stages. Other mods' files are only read, never changed.
 
@@ -37,9 +44,9 @@ The game then reads our tables, which hold everyone's stages. Other mods' files 
 
 A row's name is the table's key, so it is unique in a table, across every mod that stacks on it:
 
-- a stage (`DT_Tracks`, `DT_Levels`) or variant row whose name is already there stops our install ("row ... already
-  exists in vanilla DT", the stacked tables counting as vanilla there); ACR Stage Manager skips such a row, so one of the
-  two stages is not listed;
+- a stage (`DT_Tracks`, `DT_Levels`) or variant row of another mod whose name is already there stops our install
+  ("row ... already exists in vanilla DT", the stacked tables counting as vanilla there); ACR Stage Manager skips such a
+  row, so one of the two stages is not listed;
 - a location row that is already there is not added again: the stage joins that location (the game's own, or another
   mod's).
 
@@ -64,10 +71,11 @@ Our tables are a copy taken at install time. So:
 
 ## Removing ours
 
-`-Uninstall` deletes only `<prefix>_*` files. If a mod installed after us stacked on our tables, its tables still
-list our stages after we are gone (the menu would show stages without files); the uninstall finds and names such
-mods so they can be re-installed. (Stripping our rows out of such a mod's tables is planned: back up, rewrite only
-our rows, re-verify, restore on failure.)
+`-Uninstall` deletes only `<prefix>_*` files: those in `~mods`, and in its folders, where AcrLauncher moves them, the
+registries and the stages of the last install. An install does the same with the files of the one before
+(`scripts/own-files-lib.ps1`). If a mod installed after us stacked on our tables, its tables still list our stages after
+we are gone (the menu would show stages without files); the uninstall finds and names such mods so they can be
+re-installed (AcrLauncher: let it merge again).
 
 ## Notes on mods seen so far
 
@@ -77,5 +85,7 @@ our rows, re-verify, restore on failure.)
 - **Thiérache**: `~mods\zz_acrxs_thierache_registry_9_P` (order 1000); ships a separate "Sando compatibility" registry
   that already contains Sando's rows, i.e. a fixed copy taken at its build time. Its files start with `zz_acrxs_`, so
   ACR Extra Stages' own uninstall (which removes `zz_acrxs_*`) removes Thiérache as well.
+- **AcrLauncher**: seen with `AcrLauncherTables_9_P` (order 1000), above every mod it merged, so a mod installed after the
+  merge is hidden until it merges again. Our install stacks on that copy: merge first, then run our install.
 - **ACR Extra Stages** (upstream): builds its registry from vanilla only (`zz_acrxs_registry_P`, order 200) and removes
   every `zz_acrxs_*` file on uninstall. Use a different `-Prefix` (e.g. `zz_acrmg`) and content root for anything else.

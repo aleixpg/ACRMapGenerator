@@ -20,6 +20,7 @@ internal static class Program
                 "who-imports" => WhoImports(o),
                 "dt-selftest" => Registry.SelfTest(o),
                 "registry" => Registry.Run(o),
+                "strip-rows" => OwnRows.Run(o),   // fork extension
                 "relocate" => Relocate(o),
                 "verify" => Verify.Run(o),
                 "menu-dump" => Menu.Dump(o),
@@ -47,6 +48,7 @@ internal static class Program
           acr-additive dt-selftest --legacy <root>                         DB table decode/encode round trip
           acr-additive relocate --legacy <root> --out <mod> --map /Game/a=/Game/b... [--object A=B...]
           acr-additive registry --legacy <root> --out <mod> [--ir-root <work/ir>] <stage spec dir|json>...
+          acr-additive strip-rows --legacy <root> --root </Game/AcrMg>... [--keep-level <package>...]  rows of an earlier install of ours out of the tables
           acr-additive verify --vanilla <dir> --game <dir with mods> --spec <stage spec dir> [--ir-root <work/ir>] [--out <report>] [--prefix zz_acrxs]
           acr-additive menu-assets --ir <work/ir/stage> --id <AcrXsXX> --legacy <root> --out <mod> [--art <DR2 loading tpk>] [--preview <dir>] [--root /Game/AcrXs]
           acr-additive menu-locations --legacy <root> --out <mod> --art-dir <dir> --logo-dir <dir> [--preview <dir>] <stage spec dir|json>...

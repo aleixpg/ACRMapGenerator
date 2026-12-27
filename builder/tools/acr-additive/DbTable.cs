@@ -205,7 +205,7 @@ internal sealed class DbTable
 }
 
 /// Unversioned value sizes from the usmap schema (only the property kinds that occur in ACR database rows).
-internal sealed class Schema
+internal sealed partial class Schema   // fork extension: partial (OwnRows.cs)
 {
     readonly TypeMappings _m;
     public Schema(string usmap) => _m = new FileUsmapTypeMappingsProvider(usmap, StringComparer.OrdinalIgnoreCase).MappingsForGame!;
@@ -244,6 +244,7 @@ internal sealed class Schema
 
     public void SkipStruct(byte[] d, ref int p, string type, LegacyPackage pkg)
     {
+        _struct?.Invoke(d, p, type);   // fork extension (OwnRows.cs)
         if (NativeSizes.TryGetValue(type, out var n)) { p += n; return; }
         switch (type)
         {
