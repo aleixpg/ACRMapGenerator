@@ -85,3 +85,27 @@ def test_gen_ir_spec_reads_the_road_width_the_app_writes():
     additive = BUILDER / "tools" / "acr-additive"
     _one(r'"AverageRoadWidness"\);', (additive / "MenuRoadWidth.cs").read_text(encoding="utf-8"))
     _one(r"MenuRoadWidth\.Apply\(", (additive / "Registry.cs").read_text(encoding="utf-8"))
+
+
+def test_the_install_takes_its_earlier_rows_out_before_the_registry():
+    """AcrLauncher merges our tables into its own, which the install then stacks on: strip-rows, a command of
+    acr-additive, runs on the copied tables before the base that verify compares with is made from them."""
+    script = (BUILDER / "scripts" / "install-ir-stages.ps1").read_text(encoding="utf-8")
+    lib = (BUILDER / "scripts" / "own-files-lib.ps1").read_text(encoding="utf-8")
+    program = (BUILDER / "tools" / "acr-additive" / "Program.cs").read_text(encoding="utf-8")
+    assert '"strip-rows" => OwnRows.Run(o)' in program
+    _one(r"Run \$tool strip-rows --legacy \$base ", lib)
+    strip = _one(r"\nRemove-OwnRows \$base \$roots", script).start()
+    assert script.index("to-legacy") < strip < script.index("$baseTables = Join-Path")
+    # an app that comes with the tools has no .NET SDK to build them with
+    _one(r"if \(-not \$env:ACRXS_TOOLS_READY -and -not \(\(& \$tool --help\)", lib)
+
+
+def test_the_install_takes_away_its_files_that_were_moved_to_a_folder():
+    """AcrLauncher moves our files from ~mods to ~mods/Stages: left there, an old registry has the new one's name and
+    order. Both the install and the uninstall go through Remove-OwnFiles; the script deletes none of them by itself."""
+    script = (BUILDER / "scripts" / "install-ir-stages.ps1").read_text(encoding="utf-8")
+    assert len(re.findall(r"Remove-OwnFiles @\(", script)) == 2
+    assert not re.search(r'\$mods [^\n]*-Filter "\$\{Prefix\}_\*"[^\n]*Remove-Item', script)
+    built = _one(r"throw 'registry build / verify failed: nothing was installed'", script).start()
+    assert built < _one(r"\[void\]\(Remove-OwnFiles", script).start()  # a failed install leaves the game as it was

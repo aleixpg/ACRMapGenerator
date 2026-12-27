@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Install with AcrLauncher**: once AcrLauncher had merged the installed stages into its own menu tables, every further
+  install stopped with "row ... already exists in vanilla DT Levels" and nothing was installed. The earlier rows are now
+  taken out of its copy first; the other mods' stages stay.
+- Installing takes away the files of an earlier install that AcrLauncher had moved to a folder in `~mods`: left there, the
+  game could have shown an old menu or an old version of a stage.
+- The check at the end of an install no longer spends most of a minute on each stage with variants.
+
 ## [0.13.0] - 2026-12-26
 
 ### Added
