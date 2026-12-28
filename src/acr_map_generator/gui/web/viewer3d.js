@@ -6,6 +6,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { raycast } from "./ground_rays.js";
+import { rallyEdit } from "./rally_edit3d.js";
 import { rallyShape } from "./rally_shapes3d.js";
 
 const SKY = 0xbfd4e6;
@@ -29,6 +31,7 @@ const v3 = {
   drive: { on: false, playing: false, s: 0, speed: "auto", v: 0 }, // speed: km/h, or "auto" (the bends'); v: m/s now
   now: false, // the rally items: the stage's as they are now (3 · Props), not the last build's (setRally)
   rally: null, // those, while they show: ir_scene's `roadside` of them alone
+  edit: null, // what picks and moves them (rally_edit3d.js)
   many: false, // several stages shown together (the location): no drive
   ir: null, // the shown stage's {start, finish} (distances on the line), stage id and drive: runOn starts from them
   endS: null, // where the drive stops, when not at the end of the line (a variant's stop, runOn)
@@ -72,6 +75,7 @@ function init() {
   v3.controls.zoomToCursor = true; // the wheel zooms toward what is under the cursor (#276; its pace: wirePivot)
   canvas.addEventListener("dblclick", (e) => focusAt(e));
   canvas.addEventListener("click", (e) => pickCall(e));
+  v3.edit = rallyEdit(v3, wake, rayAt); // before the pivot: a drag of the one picked is not the view's
   wirePivot(canvas);
   new ResizeObserver(resize).observe(v3.box);
   wireHud();
@@ -222,6 +226,7 @@ async function show(keys, drive = null, now = false) {
         o.renderOrder = 0;
         inPieces(o);
       }
+      gl.scene.name = "ground"; // what the rally items are dragged over (rally_edit3d.js)
       groups[i].add(gl.scene);
       applyGround();
     } catch (e) {
@@ -276,6 +281,7 @@ function clear() {
   }
   v3.root = null;
   v3.rally = null;
+  if (v3.edit) v3.edit.drawn(null);
   v3.ir = null; // its timing (runOn)
   v3.endS = null;
   v3.car = null; // with the scene
@@ -381,6 +387,7 @@ function inPieces(mesh) {
     geo.boundingBox = new THREE.Box3(new THREE.Vector3(b[0], b[1], b[2]), new THREE.Vector3(b[3], b[4], b[5]));
     geo.boundingSphere = geo.boundingBox.getBoundingSphere(new THREE.Sphere());
     const piece = new THREE.Mesh(geo, mesh.material);
+    piece.raycast = raycast;
     piece.userData = mesh.userData;
     piece.renderOrder = mesh.renderOrder;
     mesh.parent.add(piece);
@@ -682,6 +689,7 @@ async function roadsidePieces(rs, loader) {
         m.compose(p.set(x, y, z), q.set(qx, qy, qz, qw), k.set(sx, sy, sz));
         mesh.setMatrixAt(i, m);
       });
+      if (rally) mesh.userData.of = (rs.items || {})[tpl] || pieces.map(() => null); // which item each is of (setRally)
       (rally ? day : group).add(mesh);
     }
   }
@@ -712,6 +720,7 @@ async function drawRally() {
   }
   stage.add(day);
   applyRally();
+  v3.edit.drawn(day, rs);
 }
 // their pictures stay: one for every sign of a kind (rally_shapes3d.js)
 const dropPieces = (day) =>
@@ -795,23 +804,25 @@ function placeCamera(scs, groups) {
 // to change)
 function pickCall(e) {
   if (!v3.drive.on || !v3.notes.group || !window.viewer3d.onCall) return;
-  const r = v3.renderer.domElement.getBoundingClientRect();
-  const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-  const ray = new THREE.Raycaster();
+  const ray = rayAt(e);
   ray.layers.enable(2); // the labels
-  ray.setFromCamera(ndc, v3.camera);
   const objs = v3.notes.group.children.filter((o) => o.userData.call && o.visible !== false && (o.isSprite || o.layers.isEnabled(0)));
   const hit = ray.intersectObjects(objs, false)[0];
   if (hit) window.viewer3d.onCall(hit.object.userData.call);
 }
 
-// the ground (or a tree, a building) under the cursor: the first mesh a ray from the camera meets, or null
-function groundAt(e) {
+// from the camera through a place on the screen (a mouse event's)
+function rayAt({ clientX, clientY }) {
   const r = v3.renderer.domElement.getBoundingClientRect();
-  const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, v3.camera);
-  return ray.intersectObjects(v3.root.children, true).find((h) => h.object.isMesh && h.object.visible) || null;
+  return ray;
+}
+
+// the ground (or a tree, a building) under the cursor: the first mesh a ray from the camera meets, or null
+function groundAt(e) {
+  return rayAt(e).intersectObjects(v3.root.children, true).find((h) => h.object.isMesh && h.object.visible) || null;
 }
 
 // turning (left drag) goes around the spot clicked, not the orbit centre (#276): the camera and the centre turn about
@@ -1351,6 +1362,8 @@ function setDrive(on) {
   showPlayer();
   document.getElementById("v3-mm").hidden = !v3.drive.on;
   if (window.viewer3d && window.viewer3d.onMode) window.viewer3d.onMode(v3.drive.on ? "drive" : "3d");
+  if (v3.edit) v3.edit.shown();
+  if (typeof rally !== "undefined") rally.place3d(); // the rally items are changed in the orbit view only
   showMinimap();
   if (v3.drive.on) placeDriver();
   else {
@@ -2289,6 +2302,7 @@ function applyRally() {
       any ||= on && o.children.length > 0;
     });
   document.getElementById("v3-rally").hidden = !any;
+  if (v3.edit) v3.edit.shown();
 }
 
 // the trees and buildings toggle: the map's box
@@ -2427,6 +2441,7 @@ function step(d) {
 window.viewer3d = {
   show,
   setRally,
+  arrangeRally: (places, picked, frame) => v3.edit && v3.edit.arrange(places, picked, frame),
   hide,
   tv,
   drive: (on) => setDrive(on),

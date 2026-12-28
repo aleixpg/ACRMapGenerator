@@ -12,7 +12,8 @@
 // points, vehicles and course marking are shown and changed (its [[variants]] rally), with its road and its start,
 // finish and stop; what every drive shares is seen, changed with the full stage picked; the full stage's and the other
 // variants' own, and what is outside its road, are faded (#530).
-// In 3D (rally.show3d) they are seen as they are now too, on the last build's ground; they are changed on the map.
+// In 3D (rally.show3d) they are seen as they are now too, on the last build's ground, and picked, moved, turned and
+// removed there (rally_3d.js); new ones are put on the map.
 // terrain.js calls load, render, draw, startAdd, cancelAdd.
 "use strict";
 
@@ -27,6 +28,7 @@ const rally = {
   marks: {}, // index -> what draws it: its marker, or a line's polylines (rally_groups.js moves them together)
   busy: 0,
   queue: Promise.resolve(), // the changes on their way to the draft, in the order made
+  reading: null, // the last rally.load
 };
 rally.has = (kind) => kind in RALLY;
 rally.here = () => state.stepNo === STEP.props && terrain.view && terrain.view.built && terrain.show !== "3d";
@@ -40,7 +42,8 @@ Object.defineProperty(rally, "drive", { get: () => variants.name() || "" });
 // the variant shown, as Route has it (its line and points), or null
 rally.driveShown = () => (rally.drive && rally.label === (state.stage || {}).label ? variants.chosen() : null);
 
-rally.load = async function (o) {
+rally.load = (o) => (rally.reading = rally.read(o));
+rally.read = async function (o) {
   if (rally.label !== o.label) Object.assign(rally, { label: o.label, data: null, hl: null });
   rally.busy++;
   const drive = rally.drive;
@@ -78,15 +81,19 @@ rally.show3d = async function () {
   const run = (rally.run3d = (rally.run3d || 0) + 1);
   const late = () => run !== rally.run3d || state.stage !== o || !onTerrainStep();
   await null; // the change that asks is queued after it (rally.change)
-  await rally.queue;
+  // nothing on its way: the list here is the draft's, whose items the pieces say they are of
+  for (let q, r; q !== rally.queue || r !== rally.reading; ) await Promise.all([(q = rally.queue), (r = rally.reading)]);
   if (late()) return;
+  const objects = state.stepNo === STEP.props && rally.label === o.label && rally.data ? rally.data.objects : null;
   let d = null;
   try {
     d = await api("rally_scene", o.label, drive || null);
   } catch (e) {
     if (!late()) reportError(e.message);
   }
-  if (!late()) window.viewer3d.setRally(o.label, drive, d && d.exists ? d : null);
+  if (late()) return;
+  if (objects && objects !== rally.data.objects) return rally.show3d(); // changed meanwhile
+  window.viewer3d.setRally(o.label, drive, d && d.exists ? { ...d, items: objects && d.items, objects } : null);
 };
 rally.show = function (o) {
   if (state.stage !== o || !onTerrainStep()) return;
@@ -373,8 +380,16 @@ rally.draw = function () {
   rally.layer.clearLayers();
   rally.marks = {};
   rally.handle = null;
+  if (rally.hl !== null && !boxOn("rally")) {
+    // hidden: Delete would remove one not seen
+    rally.settle();
+    rally.hl = null;
+  }
+  const in3d = rally.in3d();
+  if (in3d) rally.draw3d();
   if (!rally.on() || !rally.here() || rally.label !== (state.stage || {}).label || !boxOn("rally")) {
-    if (planting.hl === null && !rally.toolHasCard()) rally.box.hidden = true; // its card goes with them
+    // its card goes with them; in 3D it stays while one is picked there
+    if (planting.hl === null && !rally.toolHasCard() && !(in3d && rally.hl !== null && rally.on())) rally.box.hidden = true;
     return; // hidden: the legend's box
   }
   rally.layer.addTo(terrain.layer);
@@ -585,7 +600,7 @@ rally.card = function (i) {
   };
   const rows = [];
   if (o.line) {
-    setStatus(t("props.status.linePicked", { name: d.name }));
+    if (!rally.in3d()) setStatus(t("props.status.linePicked", { name: d.name }));
     if (o.kind === "tape") {
       const colours = el("div", { className: "row tight" }, t("props.card.color"), " ");
       for (const c of Object.keys(TAPE_COLORS)) {
@@ -666,14 +681,14 @@ rally.card = function (i) {
   more.onclick = () => rally.oneMore(i);
   const del = el("button", { textContent: t("props.card.remove") });
   del.onclick = () => rally.remove(i);
-  rows.push(el("div", { className: "row tight" }, more, del));
+  rows.push(el("div", { className: "row tight" }, ...(rally.in3d() ? [] : [more]), del)); // new ones are put on the map
   rally.showCard(d.name, cardColor(o.kind), rows);
 };
 rally.unpick = function () {
   if (rally.hl === null) return;
   rally.settle();
   rally.hl = null;
-  if (rally.here()) rally.draw();
+  if (rally.here() || rally.in3d()) rally.draw();
 };
 map.on("click", () => !rally.adding && !planting.adding && rally.closeCard()); // beside everything: nothing picked
 map.on("zoomend", () => rally.here() && rally.draw());
@@ -920,40 +935,39 @@ const WHEEL_TURN = 15; // degrees
 const WHEEL_FINE = 5; // degrees, with Ctrl
 const WHEEL_STEP = 50; // px
 let wheeled = { sum: 0, at: 0 };
-map.getContainer().addEventListener(
-  "wheel",
-  (e) => {
-    if (!e.shiftKey || e.altKey || e.metaKey || state.stepNo !== STEP.props || !rally.here()) return;
-    if (e.target.closest(".leaflet-control")) return;
-    const next = rally.placing();
-    if (!next && rally.hl === null) return;
-    e.preventDefault();
-    e.stopImmediatePropagation(); // no zoom
-    const by = (e.deltaY || e.deltaX) * (e.deltaMode ? 33 : 1);
-    if (e.timeStamp - wheeled.at > 300 || by * wheeled.sum < 0) wheeled.sum = 0;
-    wheeled = { sum: wheeled.sum + by, at: e.timeStamp };
-    if (Math.abs(wheeled.sum) < WHEEL_STEP) return;
-    const turn = (e.ctrlKey ? WHEEL_FINE : WHEEL_TURN) * Math.sign(wheeled.sum);
-    wheeled.sum = 0;
-    if (next) rally.turnNext(turn);
-    else rally.nudge(turn);
-  },
-  { capture: true, passive: false } // before Leaflet's zoom
-);
+const turnByWheel = (e) => {
+  if (!e.shiftKey || e.altKey || e.metaKey || state.stepNo !== STEP.props || !(rally.here() || rally.in3d())) return;
+  if (e.target.closest(".leaflet-control, .rally-card")) return;
+  const next = rally.placing();
+  if (!next && rally.hl === null) return;
+  e.preventDefault();
+  e.stopImmediatePropagation(); // no zoom
+  const by = (e.deltaY || e.deltaX) * (e.deltaMode ? 33 : 1);
+  if (e.timeStamp - wheeled.at > 300 || by * wheeled.sum < 0) wheeled.sum = 0;
+  wheeled = { sum: wheeled.sum + by, at: e.timeStamp };
+  if (Math.abs(wheeled.sum) < WHEEL_STEP) return;
+  const turn = (e.ctrlKey ? WHEEL_FINE : WHEEL_TURN) * Math.sign(wheeled.sum);
+  wheeled.sum = 0;
+  if (next) rally.turnNext(turn);
+  else rally.nudge(turn);
+};
+// before Leaflet's zoom, and the 3D view's
+for (const over of [map.getContainer(), $("view3d")]) over.addEventListener("wheel", turnByWheel, { capture: true, passive: false });
 addEventListener("keydown", (e) => {
   if (state.stepNo !== STEP.props) return;
   const field = e.target.closest && e.target.closest("input, textarea, select");
   // in the card's own fields Q, E, Ctrl+D and Esc work on (no letters go there)
   if (field && !(rally.box.contains(field) && ["KeyQ", "KeyE", "KeyD", "Escape"].includes(e.code))) return;
   if (e.key === "Enter" && rally.adding) rally.finishLine();
-  if (e.key === "Delete" && rally.hl !== null) rally.remove(rally.hl);
+  const seen = rally.here() || rally.in3d(); // not while driving, or over another view
+  if (e.key === "Delete" && rally.hl !== null && seen) rally.remove(rally.hl);
   if (e.key === "Escape" && !rally.adding && !rally.box.hidden) rally.closeCard();
   if (e.code === "KeyD" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
     e.preventDefault(); // not the browser's bookmark, with the page in one
     if (!e.repeat) rally.duplicate();
     return;
   }
-  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.ctrlKey || e.altKey || e.metaKey || !seen) return;
   const next = rally.placing();
   if ((e.code === "KeyQ" || e.code === "KeyE") && (next || rally.hl !== null)) {
     e.preventDefault();
@@ -973,8 +987,10 @@ rally.nudge = function (by) {
   const frame = o.group && rally.groupFrame(objects);
   const n = rally.nudging || (rally.nudging = { i, drive: rally.drive, h: (frame || o).heading || 0 });
   n.h = groupTurn(n.h + by);
-  const turned = frame && rally.turnedGroup(objects, frame.at, n.h - frame.heading);
-  if (frame) rally.groupShown(members, turned);
+  const turned = frame ? rally.turnedGroup(objects, frame.at, n.h - frame.heading) : [{ ...o, heading: n.h }];
+  Object.assign(n, { members, turned });
+  if (rally.in3d()) rally3d.show();
+  else if (frame) rally.groupShown(members, turned);
   else rally.turnShown((rally.marks[i] || [])[0], n.h);
   const deg = rally.box.querySelector('input[type="number"][max="359"]');
   if (deg) deg.value = Math.round(n.h);

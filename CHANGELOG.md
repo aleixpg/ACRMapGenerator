@@ -11,8 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **The 3D view of 3 · Props shows the rally items as they are now** (#420), saved or not, without a build: signs, tape,
   barriers, vehicles and spectators stand on the last build's ground just as the next build will place them, and each
-  change, By rules and Ctrl+Z show at once. With a variant picked, its own items on its own road. They are still changed
-  on the map. 2 · Terrain's 3D view shows them too; the guardrails, trees and the ground are the last build's, as before.
+  change, By rules and Ctrl+Z show at once. With a variant picked, its own items on its own road. 2 · Terrain's 3D view
+  shows them too; the guardrails, trees and the ground are the last build's, as before.
+- **Rally items are moved, turned and removed in the 3D view of 3 · Props** (#420): click one to pick it, drag it over the
+  ground, Q and E or Shift + wheel turn it, Delete removes it, and its card (model, colour, a group's people) is over the
+  view. A drag anywhere else turns the view as before. New items, and the points of a tape or of crowd barriers, are for
+  the map.
 
 ### Changed
 
