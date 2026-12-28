@@ -25,7 +25,7 @@ const edgeEdit = {
   async toggle(on) {
     const want = on === undefined ? !this.on : on;
     const o = state.stage;
-    if (want && !o) return setStatus(t("route.edges.selectFirst"));
+    if (want && !o) return start.stageFirst("route.edges.selectFirst");
     if (want) {
       if (state.edit) toggleEdit(false);
       if (state.lineEdit) toggleLine(false);

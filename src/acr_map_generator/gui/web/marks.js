@@ -100,7 +100,7 @@ function snapToRoute(latlng, px) {
 function toggleEdit(on) {
   const want = on === undefined ? !state.edit : on;
   if (want && !state.stage) {
-    setStatus(t("route.marks.selectFirst"));
+    start.stageFirst("route.marks.selectFirst");
     return;
   }
   if (want && state.lineEdit) toggleLine(false);

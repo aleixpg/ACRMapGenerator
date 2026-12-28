@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **The map says what to do first** (#590): with no project open, a panel over the map makes or opens one, and N or a tool that
+  needs a stage points to it. In a project with no stage yet, a card on the map has **Draw a stage**. **+ New stage** is
+  now a button under the project's tree too, in every step that shows it.
 - **The 3D view of 3 · Props shows the rally items as they are now** (#420), saved or not, without a build: signs, tape,
   barriers, vehicles and spectators stand on the last build's ground just as the next build will place them, and each
   change, By rules and Ctrl+Z show at once. With a variant picked, its own items on its own road. 2 · Terrain's 3D view
@@ -17,9 +20,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   ground, Q and E or Shift + wheel turn it, Delete removes it, and its card (model, colour, a group's people) is over the
   view. A drag anywhere else turns the view as before. New items, and the points of a tape or of crowd barriers, are for
   the map.
+- **The app in French** (Settings, Language: Français).
 
 ### Changed
 
+- **A new variant gets the corner cut poles** (1 · Route): a copy of the full stage's, or of those of the variant it is the
+  other direction of. They are its own then, moved or removed in 3 · Props without a change to the other's.
+- **The terms of use, for ACRMG Hub and for changes of the game** (TERMS.md, README, docs/licensing.md): the supporter
+  option of ACRMG Hub (in development) is not selling and needs no permission. The terms may change with Assetto Corsa
+  Rally's policy on mods and its licence agreement (EULA), which apply whatever these terms allow.
+- **The game files made from a stage are not to be shared** (TERMS.md, README, docs): the `.pak`, `.ucas` and `.utoc`
+  files hold the game's own assets and conflict with other mods. Share the stage's design
+  or its Stage IR. Each stage's CREDITS.md says so too.
 - **The 3D view opens sooner**: the page stands still for a fifth of the time while it makes a stage's ground, which
   looks just the same and takes less of the graphics card's memory, and what the view reads of a build is kept in the
   stage's `build/viewer` folder for the next time.
@@ -31,6 +43,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Linux: no more GTK error at each start** where the app opens its window with Qt, which `--extra gui` installs. Where
+  neither GTK nor Qt can be loaded, it says so, why, and what to install, in place of a traceback.
+- **Linux: the window shows the version that is installed** (#606): after an update, or in another branch of the source tree, the window
+  could still show the page of the version before, from Qt's or GTK's cache. The app clears it at its start, as on Windows.
+- **7 · Menu, + Your own image… for the logo and the door banner failed with many files**: an image with a space, an
+  accent, a parenthesis or an apostrophe in its name or in its folder's (`Screenshot 1.png`, `C:\Users\Ana López\…`) ended in
+  "reading the image failed". Any name works now, WebP too, and an image whose extension is not what it is. A phone's photo
+  is put in upright. A file that is not an image, or is damaged, says so by its name.
+- 7 · Menu: a stage's picture chosen and not saved yet was lost when the stage or the location was renamed before Save.
+- 7 · Menu: Save pressed while the logo's and the plates' previews were being drawn, just after an image was chosen, ended
+  in "The previews could not be drawn", and they stayed so with another image.
+- 7 · Menu: a 16-bit grey image came out nearly white as the location's tile or a stage's picture.
 - **The map's buttons lay over the 3D view** after going between 2 · Terrain and 3 · Props with 3D on, and a variant
   picked there kept the road of the one before it.
 

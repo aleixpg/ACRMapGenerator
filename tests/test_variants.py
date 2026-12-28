@@ -883,6 +883,11 @@ def test_the_export_writes_each_drives_own_items_into_its_own_file(tmp_path, cap
     assert files["short_one"]["drive_objects"]["instances"] == []
     assert "short_one: none of its own signs, points or vehicles placed yet" in said and "reverse: none" not in said
 
+    # the corner cut poles it got when it was made are not placed for it: said all the same
+    pole = {"kind": "corner_cut", "at": ro.lonlat(plain, full[:1])[0]["at"], "heading": 0.0}
+    export(_BOTH, tmp_path / "poles", {"reverse": [], "short_one": [pole]})
+    assert "short_one: none of its own signs, points or vehicles placed yet" in capsys.readouterr().out
+
     # emptied by hand: none, and nothing said; the full stage's own placed for another drive: said, and left out
     theirs = ro.lonlat(plain, [o for o in full if o["kind"] in DRIVE_KINDS])
     export(_BOTH, tmp_path / "emptied", {"reverse": [], "short_one": theirs})

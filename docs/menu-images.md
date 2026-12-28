@@ -124,7 +124,7 @@ install's log.
 
 ## Your own logo
 
-7 · Menu's last tile, the dashed plate **+ Your own image…**, takes an image of your own: PNG, JPG, SVG, BMP, GIF or
+7 · Menu's last tile, the dashed plate **+ Your own image…**, takes an image of your own: PNG, JPG, WebP, SVG, BMP, GIF or
 TIFF, any size. Saved, the app keeps it as the project's `logo.png` (written as PNG; an SVG is drawn 2400 px on its longer
 side) and shows it as the builder will draw it:
 
@@ -197,7 +197,7 @@ plate_border = false  # the door's rally plate banner without its border
 
 ### Your own image on the door banner
 
-Under the door plate, **+ Your own image…** puts an image of your own (PNG, JPG, SVG, BMP, GIF or TIFF) on the
+Under the door plate, **+ Your own image…** puts an image of your own (PNG, JPG, WebP, SVG, BMP, GIF or TIFF) on the
 **door banner**, apart from the logo. Saved, it is kept in the project's folder as `plate.png` and copied into the Stage
 IR's `menu/` folder on export.
 

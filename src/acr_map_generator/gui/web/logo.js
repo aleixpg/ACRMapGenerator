@@ -660,6 +660,7 @@ logo.choosePart = async function (part) {
     if (r.svg) r = await api("save_part_png", part, await rasterSvg(r.svg));
     pictures.kept(r.file); // the bar's Save lit: kept in 7 · Menu's draft until saved
     logo.partViews[part] = null; // a new image starts centred
+    logo.error = ""; // drawn again
     logo.render();
     setStatus(t("menu.plate.ownSet", { step: `${STEP.install} · ${t("steps.install")}` }));
   } catch (e) {
@@ -730,6 +731,7 @@ logo.chooseOwn = async function () {
     pictures.kept(r.file); // the bar's Save lit: kept in 7 · Menu's draft until saved
     logo.own = null;
     logo.view = null; // a new image starts centred, as the project file has it
+    logo.error = ""; // drawn again
     logo.render();
     setStatus(t("menu.logo.ownSet", { step: `${STEP.install} · ${t("steps.install")}` }));
   } catch (e) {

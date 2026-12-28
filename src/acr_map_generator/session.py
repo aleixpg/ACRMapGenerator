@@ -1363,16 +1363,28 @@ class Session:
         Terrain step's edits (the stage file on Save); as variants()."""
         from .builds.pacenotes import variant_edit_names
         from .builds.replay import copied
+        from .core.rally import COPIED_KINDS
         from .core.replay import ReplayConfig
-        from .core.variants import set_replay, set_text
+        from .core.variants import set_rally, set_replay, set_text
 
         st = self._roadside_stage(key)
         reserved = variant_edit_names(self.stage(key).stage_id)  # not given to a new variant
         had = {v.name for v in st.config.variants} | {v["name"] for v in variants if v.get("name")}
         self._edit_stage_file(st.name, lambda text: set_text(text, variants, reserved))
         # a new one: the full stage's cameras beside its road, its own from now on (#537)
-        for v in self._roadside_stage(key).config.variants:
-            if v.name not in had and v.replay is None:
+        cfg = self._roadside_stage(key).config
+        own = {v.name: v.rally for v in cfg.variants}
+        for given, v in zip(variants, cfg.variants, strict=True):
+            if v.name in had:
+                continue
+            # and the corner cut poles, those of the variant it is the other direction of or the full stage's: all of
+            # them, as its start and finish are still to be moved (the build leaves out those not beside its road)
+            of = own.get(given.get("turned_of"))
+            objs = (cfg.rally.objects if of is None else of) or []
+            poles = [o.model_dump(exclude_none=True) for o in objs if o.kind in COPIED_KINDS]
+            if poles and v.rally is None:
+                self._edit_stage_file(st.name, lambda text, n=v.name, p=poles: set_rally(text, n, p))
+            if v.replay is None:
                 try:
                     hand = copied(self._roadside_stage(key), v.name)
                 except (StageError, OSError, ValueError) as e:  # its road not measured yet, or not placed: none

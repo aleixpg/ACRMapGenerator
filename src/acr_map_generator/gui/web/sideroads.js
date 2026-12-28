@@ -333,7 +333,7 @@ const zone = {
     this.on ? this.cancel() : this.start();
   },
   start() {
-    if (!state.stage || !state.preview || !state.preview.side_roads) return setStatus(t("route.zone.selectFirst"));
+    if (!state.stage || !state.preview || !state.preview.side_roads) return start.stageFirst("route.zone.selectFirst");
     if (state.edit) toggleEdit(false);
     if (state.lineEdit) toggleLine(false);
     if (measure.on) measure.toggle();
@@ -391,7 +391,7 @@ const sideDraw = {
   },
   start() {
     const p = state.preview;
-    if (!state.stage || !p || !p.side_roads) return setStatus(t("route.sideDraw.selectFirst"));
+    if (!state.stage || !p || !p.side_roads) return start.stageFirst("route.sideDraw.selectFirst");
     if (zone.on) zone.cancel();
     if (state.edit) toggleEdit(false);
     if (state.lineEdit) toggleLine(false);

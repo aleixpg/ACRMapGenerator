@@ -24,10 +24,13 @@ from __future__ import annotations
 import base64
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 import tomllib
 from pathlib import Path
+
+from . import chosen_image
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -246,6 +249,13 @@ def plates_key(project: Path | None, loc: dict | None = None, draft: bool = True
     return "|".join(parts)
 
 
+def _own_copy(image: str | Path, folder: Path) -> str:
+    """A copy of one of the project's images in a preview's temporary folder, to draw from: PowerShell takes seconds,
+    and a Save meanwhile moves the image out of the draft (or cannot, the file being read)."""
+    folder.mkdir(exist_ok=True)
+    return str(shutil.copyfile(image, folder / Path(image).name))
+
+
 def plate_previews(
     builder: Path, name: str, style: str = DEFAULT, border: bool = True, project: Path | None = None, draft: bool = True
 ) -> dict[str, str]:
@@ -259,9 +269,14 @@ def plate_previews(
             loc["PlateBorder"] = False
         if project is not None:
             loc.update(logo_spec(project, draft))
+            if "LogoPng" in loc:
+                loc["LogoPng"] = _own_copy(loc["LogoPng"], tmp_dir / "own")
             f = part_file(project, "plate", draft)
             if f is not None:
-                loc["Plate"] = {"Png": str(f), **part_spec(part_args(_location(project, draft), "plate"))}
+                loc["Plate"] = {
+                    "Png": _own_copy(f, tmp_dir / "own"),
+                    **part_spec(part_args(_location(project, draft), "plate")),
+                }
         (tmp_dir / "spec.json").write_text(json.dumps({"Location": loc}, ensure_ascii=False), encoding="utf-8")
         out = tmp_dir / "out"
         _pwsh(["-File", str(builder / "scripts" / "rally-plates.ps1"), "-Specs", str(tmp_dir / "spec.json"),
@@ -596,19 +611,12 @@ def _pwsh(args: list[str], what: str) -> None:
 
 
 def save_own(project: Path, src: Path, name: str = "logo.png") -> Path:
-    """The image chosen as the location's own logo, into 7 · Menu's draft as logo.png (any format System.Drawing
-    reads, as the builder does, written as PNG; name: another of the project's images); saved, it is <project>/logo.png,
-    shared with the project's stages, as their files are."""
+    """The image chosen as the location's own logo, into 7 · Menu's draft as logo.png (any format Pillow reads, its
+    transparency kept: chosen_image.read; name: another of the project's images); saved, it is
+    <project>/logo.png, shared with the project's stages, as their files are."""
+    im = chosen_image.read(src)  # first: one that cannot be read leaves no draft folder
     (project / DRAFT_DIR).mkdir(exist_ok=True)
-    dst = project / DRAFT_DIR / name
-    tmp = project / DRAFT_DIR / f"{name}.part"  # beside it: replaced on the same drive
-    _pwsh(
-        ["-Command", "& { param($i, $o) $ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Drawing; "
-         "$b = [System.Drawing.Bitmap]::new($i); "
-         "$b.Save($o, [System.Drawing.Imaging.ImageFormat]::Png); $b.Dispose() }", str(src), str(tmp)],
-        "reading the image",
-    )  # fmt: skip
-    tmp.replace(dst)
+    dst = chosen_image.save_png(im, project / DRAFT_DIR / name)
     _choose_image(project, name)
     return dst
 
@@ -670,7 +678,7 @@ def own_preview(  # noqa: PLR0913 - every way the own logo is shown
             )
         else:
             args = ["-File", str(builder / "scripts" / "location-logo-png.ps1")]
-        _pwsh([*args, "-In", str(own), "-Out", str(out)], "drawing the logo")
+        _pwsh([*args, "-In", _own_copy(own, Path(tmp) / "own"), "-Out", str(out)], "drawing the logo")
         return "data:image/png;base64," + base64.b64encode(out.read_bytes()).decode("ascii")
 
 

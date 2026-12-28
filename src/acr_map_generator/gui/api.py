@@ -17,10 +17,9 @@ from ..session import Session
 
 PROJECT_FILES = ("ACR Map Generator projects (*.acrmg)",)
 ROUTE_FILES = ("Route files (*.kml;*.kmz;*.gpx;*.geojson)",)  # imported as a new project
-IMAGE_FILES = ("Images (*.png;*.jpg;*.jpeg;*.svg;*.bmp;*.gif;*.tif;*.tiff)",)  # the location's own logo
-PICTURE_FILES = (
-    "Images (*.png;*.jpg;*.jpeg;*.webp;*.svg;*.bmp;*.gif;*.tif;*.tiff)",
-)  # a menu picture (Pillow reads them)
+# an image chosen in 7 · Menu: the logo, the door banner, the tile, a stage's art (chosen_image.read; an SVG is
+# drawn by the page)
+IMAGE_FILES = ("Images (*.png;*.jpg;*.jpeg;*.webp;*.svg;*.bmp;*.gif;*.tif;*.tiff)",)
 # national servers (imagery, land use) that failed a stage's Fetch: provider id -> (when asked, whether it answered);
 # asked again after ANSWERS_S, and after a Fetch (Api._kept_answers)
 _answers: dict[str, tuple[float, bool]] = {}
@@ -1075,8 +1074,9 @@ class Api:
         from ..install import stage_spec
 
         name = stage_spec.menu_name(self._session.location)
+        key = logo_style.own_key(own, choice, opts)  # before it is drawn: a Save meanwhile moves the image
         preview = logo_style.own_preview(folders.BUILDER, own, choice, **opts, name=name)
-        return {"path": str(own), "key": logo_style.own_key(own, choice, opts), "preview": preview}
+        return {"path": str(own), "key": key, "preview": preview}
 
     @_safe
     def own_logo_layers(self) -> dict:
@@ -1655,7 +1655,7 @@ class Api:
         from .. import menu_pictures
 
         project, sid = self._picture_target(kind, key)
-        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=PICTURE_FILES)
+        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=IMAGE_FILES)
         if not paths:
             return None
         src = Path(paths[0])

@@ -11,7 +11,7 @@ What applies to this repository and to stages built with it. This is a summary, 
 | Example routes (`examples/*/*.kml`, `examples/*/*/*.route.geojson`) | ODbL 1.0: they follow OpenStreetMap roads ("© OpenStreetMap contributors") |
 | Documentation (`docs/`, README) | MIT OR Apache-2.0, like the code |
 | The name "ACR Map Generator" and its logo | not covered by the code licences: a modified version you distribute uses a different name, and may say it is based on ACR Map Generator |
-| Official builds (the installer on the releases page) | the code licences, plus the [terms of use](../TERMS.md): a stage distributed in any form, and a video, stream or pictures of one, must credit the tool; selling needs permission first |
+| Official builds (the installer on the releases page) | the code licences, plus the [terms of use](../TERMS.md): a stage distributed in any form, and a video, stream or pictures of one, must credit the tool; the game files made from a stage are not distributed; selling needs permission first |
 
 The licence of a program does not cover what it produces. Stages built with this tool carry the obligations of
 their **source data** and of the **stage definition** they were built from. Following them is the responsibility of
@@ -63,8 +63,9 @@ the installer asks you to accept: a stage made with one, whenever it is distribu
 must keep that credit ("Made with ACR Map Generator" and the repository's link) and name ACR Map Generator with a
 link to the repository where it is published (its download page, release notes or description). A video, a stream or
 pictures of such a stage name the tool the same way in their description, with the open data's attribution from the
-stage's `CREDITS.md`. Free distribution needs nothing more; sharing is the default, so selling needs permission first:
-ask in an issue.
+stage's `CREDITS.md`. The game files made from a stage are not distributed ([Built mods](#built-mods)). Free
+distribution needs nothing more; sharing is the default, so selling needs permission first: ask in an issue. The supporter option of ACRMG Hub (in development) is not selling and needs no permission
+([terms of use](../TERMS.md#stages-for-supporters-on-acrmg-hub)).
 
 ## CREDITS.md: the credits that go with a stage
 
@@ -76,7 +77,7 @@ its licence and link, from `build/manifest.json`), then what to keep when sharin
 - **Build** writes it into the Stage IR: `<stage>/stage_ir/<IR id>/CREDITS.md`.
 - **Install** writes it again from the project as it is then, beside the stage's files:
   `zz_acrmg_s_<id>_P.CREDITS.md`, named like them, so it goes into the game's `~mods` with them, comes out with
-  them on Remove, and goes along when someone shares the files. 8 · Install opens it (Credits) or shows it in its
+  them on Remove. 8 · Install opens it (Credits) or shows it in its
   folder.
 
 The [terms of use](../TERMS.md) ask whoever distributes a stage to keep it with the stage.
@@ -101,7 +102,10 @@ file and its contributors. If you publish a modified stage file, share it under 
 
 ## Built mods
 
-Building a Stage IR into Assetto Corsa Rally (acr-extrastages) uses assets from your own copy of the game.
+Building a Stage IR into Assetto Corsa Rally (acr-extrastages) uses assets from your own copy of the game, and the
+files it makes (`.pak`, `.ucas`, `.utoc`) hold them. The [terms of use](../TERMS.md) ask you not to distribute those
+files: the assets are the game's, and the files conflict with other mods
+([other-mods.md](../builder/docs/other-mods.md)). Share the stage's design or its Stage IR instead.
 Whether and how such mods may be distributed is governed by the game's terms, not by this repository: its end user
 licence agreement (EULA), <https://store.steampowered.com/eula/3917090_eula_0>.
 

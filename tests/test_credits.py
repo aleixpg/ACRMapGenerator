@@ -46,6 +46,7 @@ def test_the_credits_name_the_stage_its_author_the_tool_and_the_open_data(exampl
     assert "IGN LiDAR HD MNH, IGN LiDAR HD MNT (50 cm): used for terrain, trees." in text
     assert "Licence: ODbL 1.0. https://www.openstreetmap.org/copyright" in text
     assert "(zz_acrmg_s_x_t_P.*)" in text and "TERMS.md" in text
+    assert "Do not share the game files (.pak, .ucas, .utoc)" in text
     assert "|" not in text  # no tables: it reads as plain text too
 
 

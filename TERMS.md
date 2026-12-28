@@ -15,9 +15,8 @@ You may use an official build for free under these terms, and make stages with i
 ## Credit is always required when you distribute a stage
 
 You may distribute a stage made with an official build for free. Whenever a stage made with an official build is
-distributed (published, shared, uploaded or sold, free or paid, in any form: the stage mod, the files the game
-loads; the Stage IR it is built from; a stage package; or any file made from them, as docs/glossary.md, "What ACRMG
-makes", names them), without exception, you must:
+distributed (published, shared, uploaded or sold, free or paid, in any form: the Stage IR, a stage pack, or any
+file made from them, as docs/glossary.md, "What ACRMG makes", names them), without exception, you must:
 
 1. **keep the tool's credit** that the build puts in the stage: "Made with ACR Map Generator" and
    <https://github.com/icq4ever/ACRMapGenerator> (both written in the export files; the first is also shown in the
@@ -31,6 +30,20 @@ makes", names them), without exception, you must:
    anything out.
 
 Changing a stage by hand afterwards, or any permission to sell it, does not remove these conditions.
+
+## Do not distribute the game files made from a stage
+
+Do not distribute the stage mod: the files the game loads (.pak, .ucas and .utoc, named zz_acrmg_*), free or paid,
+your own stages' included.
+
+- They hold Assetto Corsa Rally's own assets, copied from your copy of the game. These terms cannot give you the
+  right to pass those on.
+
+- They conflict with other mods. The game's stage list can only be replaced as a whole, so the files made on one PC
+  can hide the stages installed on another.
+
+Share the stage's design, its Stage IR or a stage pack instead: they hold no game files, and each player's PC builds
+the stage from them with its own copy of the game, next to the mods installed there.
 
 ## Credit in videos, streams and pictures
 
@@ -55,7 +68,16 @@ project); you may add your own information beside theirs where needed.
 
 Sharing is the default, so selling a stage made with an official build, or offering it only for payment, needs
 permission first: ask in an issue at <https://github.com/icq4ever/ACRMapGenerator/issues>. The terms for selling
-are not set yet. A stage sold with permission must carry the credit above all the same.
+are not set yet. A stage sold with permission must carry the credit above all the same. The supporter option of
+ACRMG Hub, below, is not selling.
+
+## Stages for supporters on ACRMG Hub
+
+When you share a set of stages (a location in Assetto Corsa Rally) on ACRMG Hub, you may turn on the supporter
+option: then only people who have supported ACRMG's development can install it from there. You do not need to ask
+for permission. The support goes to ACRMG's development and servers, not to the stage's author, and a supporter's
+key works for every stage with the option, never for a single one. You can turn the option off at any time. The
+credit above is required all the same.
 
 ## If you do not follow these terms
 
@@ -64,11 +86,14 @@ these terms, your right to use the official builds ends. Putting the credit back
 
 ## Changes to these terms
 
-These terms stay as they are until Assetto Corsa Rally's development and its support for mods are settled. Then
-they will be looked at again, selling a stage and sharing the stage mods first.
+These terms may change with Assetto Corsa Rally (ACR): when its policy on mods is set or changes, or when an
+update of the game changes its end user licence agreement (EULA). Selling a stage, sharing the stage mods and the
+supporter option are looked at first then.
 
 Later official builds may come with changed terms; they are published with each release. The terms that came with
 the build you installed apply to it and to the stages made with it.
+
+Whatever these terms allow, ACR's own EULA and policies apply as they are at the time.
 
 ## What these terms do not change
 

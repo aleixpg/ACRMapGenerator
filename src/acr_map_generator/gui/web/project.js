@@ -111,6 +111,7 @@ function buildTree() {
   root.append(stages);
   tree.append(root);
   $("tree-box").hidden = false;
+  start.update();
 }
 
 function stageNode(o) {

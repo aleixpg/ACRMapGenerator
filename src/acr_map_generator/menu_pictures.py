@@ -24,7 +24,7 @@ import io
 import json
 from pathlib import Path
 
-from . import logo_style
+from . import chosen_image, logo_style
 
 # kind -> the slots cropped from it: (name, width, height), as the builder's Menu.Images / MenuLocations.Tile
 SLOTS = {
@@ -33,7 +33,6 @@ SLOTS = {
 }
 DEFAULT = {"zoom": 1.0, "x": 0.5, "y": 0.5}
 ZOOM_MAX = 8.0
-MAX_SIDE = 3840  # an image kept at most this long on its longer side: more than any slot needs, and the PNG stays small
 PREVIEW_SIDE = 1600  # the picture 7 · Menu moves the frames over
 DRAFT_DIR = logo_style.DRAFT_DIR  # 7 · Menu's changes not saved yet, in the project folder (the logo's too)
 
@@ -137,30 +136,25 @@ def for_stage(st) -> tuple[Path | None, dict]:
 
 
 def save(dst: Path, src: Path | None = None, data_url: str | None = None) -> Path:
-    """An image chosen as a menu picture, kept as dst: an 8-bit RGB PNG (what the builder reads), at most MAX_SIDE on
-    its longer side. src: a file Pillow reads (PNG, JPG, BMP, GIF, TIFF, WebP); data_url: a PNG the app drew (an SVG)."""
-    from PIL import Image, ImageOps
+    """An image chosen as a menu picture, kept as dst: an 8-bit RGB PNG (what the builder reads), at most
+    chosen_image.MAX_SIDE on its longer side. src: a file chosen_image.read reads; data_url: a PNG the app drew (an
+    SVG)."""
+    from PIL import Image
 
     if data_url is not None:
         head, _, body = data_url.partition(",")
         if head != "data:image/png;base64":
             raise ValueError("not a PNG data URL")
         im = Image.open(io.BytesIO(base64.b64decode(body, validate=True)))
+        im.thumbnail((chosen_image.MAX_SIDE, chosen_image.MAX_SIDE), Image.Resampling.LANCZOS)
     else:
-        im = Image.open(src)
-    im = ImageOps.exif_transpose(im)  # a photo as it is seen, not as the camera stored it
-    if im.mode in ("RGBA", "LA", "P"):
+        im = chosen_image.read(src)
+    if im.has_transparency_data:
         im = im.convert("RGBA")
         flat = Image.new("RGB", im.size, (0, 0, 0))  # transparent parts black: the game's pictures are opaque
         flat.paste(im, mask=im.getchannel("A"))
         im = flat
-    else:
-        im = im.convert("RGB")
-    im.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
-    tmp = dst.with_name(dst.name + ".part")  # beside it: replaced on the same drive
-    im.save(tmp, format="PNG")
-    tmp.replace(dst)
-    return dst
+    return chosen_image.save_png(im.convert("RGB"), dst)
 
 
 def remove(path: Path) -> bool:
@@ -278,7 +272,11 @@ def draft_choose(
     """An image chosen, into the draft (kept as save keeps it), its placement the default, which it returns."""
     key = _entry_key(kind, stage_id)
     (project / DRAFT_DIR).mkdir(exist_ok=True)
-    save(_draft_image(project, key), src=src, data_url=data_url)
+    try:
+        save(_draft_image(project, key), src=src, data_url=data_url)
+    except Exception:
+        logo_style.tidy_draft(project)  # not an image: no empty draft folder left
+        raise
     d = read_draft(project)
     d[key] = {"image": "chosen", "placement": dict(DEFAULT)}
     _write_draft(project, d)
@@ -306,6 +304,20 @@ def draft_remove(project: Path, kind: str, stage_id: str | None) -> None:
     _draft_image(project, key).unlink(missing_ok=True)
     d = read_draft(project)
     d[key] = {"image": "removed", "placement": dict(DEFAULT)}
+    _write_draft(project, d)
+
+
+def draft_follow(project: Path, old_id: str, new_id: str) -> None:
+    """A stage's id changed (it or its location renamed: core.stage): what the draft has of its art goes on under the
+    new one, or Save would leave it out as a stage no longer there."""
+    d = read_draft(project)
+    old, new = f"art:{old_id}", f"art:{new_id}"
+    if old not in d:
+        return
+    image = _draft_image(project, old)
+    if image.is_file():
+        image.replace(_draft_image(project, new))
+    d[new] = d.pop(old)
     _write_draft(project, d)
 
 

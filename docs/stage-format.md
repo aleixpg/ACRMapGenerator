@@ -357,7 +357,9 @@ Each drive has its own rally day items of five groups: the control signs with th
 points, the vehicles, the course marking and the chicanes. They are seen only when that drive is driven. The full stage's are in
 `[rally] objects`, a variant's in its `rally`; 3 · Props places them with that drive chosen (By rules, along it and
 facing its drivers, or by hand), and the build uses each list as it is: it places none of them by the rules. A new
-variant has none until they are placed. Its items stay where they are when its points are moved or it is turned round:
+variant gets a copy of the corner cut poles, the full stage's or those of the variant it is the other direction of, its
+own from then on: a change of the one's does not change the other's. It has nothing else until it is placed. Its items
+stay where they are when its points are moved or it is turned round:
 the build leaves out those not beside its road and says when its start or finish signs stand more than 30 m from its
 start or finish (By rules places them again). No rule places a chicane: Copy, on the Chicanes row with a variant chosen,
 puts the full stage's beside the variant's road in place of its own, a reversed one's turned round and pointing left for

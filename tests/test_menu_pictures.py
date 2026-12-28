@@ -253,3 +253,10 @@ def test_a_stage_that_does_not_load_still_shows_its_own_art_in_the_menu(tmp_path
     row = menu_preview.preview([("SS1", "vissi_ss1")], {"id": "vissi", "name": "Vissi"}, {})["stages"][0]
     assert "route" in row["error"]
     assert row["art"]["own"] and row["art"]["origin"] == "project"
+
+
+def test_a_16_bit_grey_image_keeps_its_greys(tmp_path):
+    src = tmp_path / "grey16.png"
+    Image.new("I;16", (60, 40), 0x8000).save(src)
+    with Image.open(menu_pictures.save(tmp_path / "tile.png", src=src)) as im:
+        assert im.mode == "RGB" and im.getpixel((5, 5)) == (128, 128, 128)

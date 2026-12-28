@@ -76,6 +76,9 @@ HAND_KINDS = (
     "corner_cut",
     "service_car",
 )  # kinds with no rule in a group that has them: placing it keeps these
+# what a new variant gets a copy of when it is made, its own from then on (session.set_variants): they stand on the
+# inside of a bend, and face no way, so they go as they are to a reversed one too
+COPIED_KINDS = ("corner_cut",)
 # the kinds there are several of: kind -> model (a board's number, an arrow's way) -> the colours the game has it in. Without a model or a
 # color: the first; an ambulance without a model: LIVERY's
 MODELS: dict[str, dict[str, tuple[str, ...]]] = {

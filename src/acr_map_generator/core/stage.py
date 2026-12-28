@@ -1487,10 +1487,11 @@ def install_block(inst: dict) -> str:
 
 def _follow_stage_id(f: Path, old_id: str, new_id: str) -> list[str]:
     """After a stage's id changed (its file `f` already where it now is): a Stage IR id that was the stage id becomes
-    the new one (its folders in <stage>/stage_ir/ renamed), and the stage id in its pacenote files too. Its build
-    folder moved with the stage folder. Returns what changed."""
+    the new one (its folders in <stage>/stage_ir/ renamed), and the stage id in its pacenote files and in 7 · Menu's
+    draft (its art not saved yet) too. Its build folder moved with the stage folder. Returns what changed."""
     import json
 
+    from .. import menu_pictures
     from ..process.route_import import set_keys
 
     text = f.read_text(encoding="utf-8")
@@ -1505,6 +1506,7 @@ def _follow_stage_id(f: Path, old_id: str, new_id: str) -> list[str]:
         if json.loads(pn.read_text(encoding="utf-8")).get("stage") == old_id:
             text = pn.read_text(encoding="utf-8").replace(f'"stage": "{old_id}"', f'"stage": "{new_id}"')
             pn.write_text(text, encoding="utf-8", newline="\n")
+    menu_pictures.draft_follow(project_of(f), old_id, new_id)
     return [f"{old_id} -> {new_id}"]
 
 

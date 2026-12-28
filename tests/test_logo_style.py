@@ -432,3 +432,105 @@ def test_the_door_banners_editor_gets_an_image_chosen_before_the_save(tmp_path, 
     assert not (project / "plate.png").exists()  # not saved yet
     r = api.part_layers("plate")
     assert r["image"] == png and r["key"].endswith("|maroon-white|P")
+
+
+@pytest.mark.parametrize(
+    "name", ["Captura de pantalla 1.png", "foto (1).jpg", "l'any $x & y;z.png", "Ana López/logo.png"]
+)
+def test_an_own_image_is_taken_whatever_its_path(tmp_path, name):
+    # read by PowerShell from a command line before: a space, an accent or a sign in the path and it was not found
+    from PIL import Image
+
+    src = tmp_path / name
+    src.parent.mkdir(exist_ok=True)
+    Image.new("RGB", (300, 120), (200, 30, 30)).save(src)
+    project = tmp_path / "p"
+    project.mkdir()
+    for dst in (logo_style.save_own(project, src), logo_style.save_part(project, "plate", src=src)):
+        with Image.open(dst) as im:
+            assert im.format == "PNG" and im.size == (300, 120)
+    assert logo_style.info(project)["own"] and logo_style.part_file(project, "plate", draft=True)
+
+
+def test_an_own_image_is_read_by_what_is_in_it_and_keeps_its_transparency(tmp_path):
+    from PIL import Image
+
+    project = tmp_path / "p"
+    project.mkdir()
+    webp = tmp_path / "downloaded.png"  # a WebP with a PNG's name, as browsers save some
+    Image.new("RGBA", (300, 120), (200, 30, 30, 0)).save(webp, format="WEBP", lossless=True)
+    with Image.open(logo_style.save_own(project, webp)) as im:
+        assert im.mode == "RGBA" and im.getpixel((5, 5))[3] == 0
+    exif = Image.Exif()
+    exif[0x112] = 6  # a phone held upright
+    Image.new("RGB", (300, 120)).save(tmp_path / "phone.jpg", exif=exif)
+    with Image.open(logo_style.save_own(project, tmp_path / "phone.jpg")) as im:
+        assert im.size == (120, 300)
+
+
+def test_a_file_that_is_no_image_says_so_and_leaves_no_draft(tmp_path):
+    from PIL import Image
+
+    from acr_map_generator import menu_pictures
+
+    project = tmp_path / "p"
+    project.mkdir()
+    src = tmp_path / "notes.png"
+    src.write_bytes(b"text")
+    takes = (
+        lambda: logo_style.save_own(project, src),
+        lambda: logo_style.save_part(project, "plate", src=src),
+        lambda: menu_pictures.draft_choose(project, "tile", None, src=src),
+    )
+    for take in takes:
+        with pytest.raises(ValueError, match="notes.png: not an image"):
+            take()
+    Image.effect_noise((300, 120), 50).save(src)
+    src.write_bytes(src.read_bytes()[:9000])  # a download cut off
+    for take in takes:
+        with pytest.raises(ValueError, match="notes.png: a damaged or incomplete image"):
+            take()
+    assert not (project / logo_style.DRAFT_DIR).exists()
+
+
+def test_the_previews_are_drawn_from_copies_so_a_save_meanwhile_does_not_stop_them(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    from acr_map_generator.gui.api import Api
+
+    project = tmp_path / "p"
+    project.mkdir()
+    stage_mod.location_file(project).write_text('[location]\nid = "p"\nname = "P"\ncountry = "EE"\n', encoding="utf-8")
+    src = tmp_path / "mine.png"
+    Image.new("RGB", (300, 120), (200, 30, 30)).save(src)
+    logo_style.save_own(project, src)
+    logo_style.save_part(project, "plate", src=src)
+    drawn = []
+
+    def pwsh(args, what):  # the project is saved while PowerShell draws
+        logo_style.save_draft(project)
+        if "-Specs" in args:
+            loc = json.loads(Path(args[args.index("-Specs") + 1]).read_text(encoding="utf-8"))["Location"]
+            images, out = [loc["LogoPng"], loc["Plate"]["Png"]], Path(args[args.index("-Out") + 1])
+            out.mkdir()
+            outs = [out / "Preview.round.png", out / "Preview.wide.png"]
+        else:
+            images, outs = [args[args.index("-In") + 1]], [Path(args[args.index("-Out") + 1])]
+        for f in images:
+            assert Path(f).read_bytes() and project not in Path(f).parents
+        for f in outs:
+            f.write_bytes(b"png")
+        drawn.append(what)
+
+    monkeypatch.setattr(logo_style, "_pwsh", pwsh)
+    logo_style.plate_previews(tmp_path, "P", project=project)
+    logo_style.save_own(project, src)
+    monkeypatch.setattr(stage_mod, "project_dir", lambda lid: project)
+    api = Api()
+    api._session = SimpleNamespace(location={"id": "p", "name": "P", "country": "EE"})
+    r = api.own_logo_preview()
+    assert "error" not in r and r["key"] == logo_style.info(project)["own_key"]  # the image saved is the one drawn
+    assert len(drawn) == 2 and (project / "logo.png").is_file() and (project / "plate.png").is_file()

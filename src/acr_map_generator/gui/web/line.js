@@ -4,7 +4,7 @@
 function toggleLine(on, points = false) {
   const want = on === undefined ? !(state.lineEdit && state.linePoints === points) : on;
   if (want && !state.stage) {
-    setStatus(t("route.line.selectFirst"));
+    start.stageFirst("route.line.selectFirst");
     return;
   }
   if (want && state.edit) toggleEdit(false);
@@ -259,6 +259,7 @@ const drawing = {
         )
       );
     }
+    start.update();
     this.draw();
     // the roads around the map's centre now, so the first legs come back fast
     this.hint(t("route.draw.gettingRoads"));
@@ -292,6 +293,7 @@ const drawing = {
   cancel() {
     if (this.pts.length + this.queue.length > 1 && !confirm(t("route.draw.cancel", { stage: this.name }))) return;
     this.stop();
+    start.update();
   },
   // the last point away
   undo() {
@@ -441,6 +443,7 @@ const drawing = {
       await reloadStages(r.label);
       setStatus(t("route.draw.added", { stage: name }));
     } catch (e) {
+      start.update();
       reportError(e.message);
     }
   },
@@ -536,7 +539,8 @@ function nextStageName() {
 }
 
 function newStage() {
-  if (!state.file || drawing.on) return;
+  if (!state.file) return start.stageFirst();
+  if (drawing.on) return;
   const name = (prompt(t("route.new.code"), nextStageName().trim()) || "").trim();
   if (!name) return;
   const asked = prompt(t("route.new.place", { stage: name }), "");
@@ -546,6 +550,7 @@ function newStage() {
     reportError(t("route.new.taken", { stage: name }));
     return;
   }
+  setStep(STEP.route); // drawn there, whichever step asked
   showAll();
   if (!routeOn.value) setRoute(true); // the lines hidden (R): the new one would not show once drawn
   drawing.start(name);

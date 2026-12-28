@@ -530,7 +530,7 @@ document.addEventListener("keydown", (e) => {
     drawing.undo();
   } else if (drawing.on && !e.repeat && k === "enter") drawing.finish();
   else if (drawing.on && !e.repeat && k === "escape") drawing.cancel();
-  else if (!e.repeat && k === "n" && state.file) newStage();
+  else if (!e.repeat && k === "n") newStage();
   else if (!e.repeat && k === "l") toggleLine();
   else if (!e.repeat && k === "p" && !drawing.on) toggleLine(undefined, true);
   else if (!e.repeat && e.key === "F2" && state.stage) {

@@ -81,6 +81,7 @@
         <span class="muted" id="colour-hint"></span>
       </div>
       <ul id="tree" class="tree"></ul>
+      <button id="new-stage" type="button" title="Draw a new stage on the map (N)" data-i18n-title="map.tree.addStage.title" data-i18n="map.tree.addStage">+ New stage</button>
     </section>
 
     <section id="location-edit" hidden>
@@ -360,6 +361,18 @@
   <div id="map-wrap">
     <div id="map"></div>
     <div id="download-notice" hidden></div>
+    <div id="start-none" hidden>
+      <div class="start-card">
+        <h2 data-i18n="map.start.none.title">Make your first stage</h2>
+        <p class="muted" data-i18n="map.start.none.help">A project is one location and its stages.</p>
+        <div class="actions"><button id="start-new" type="button" class="primary" data-i18n="map.start.new">New project</button><button id="start-open" type="button" data-i18n="map.start.open">Open a project</button></div>
+      </div>
+    </div>
+    <div id="start-empty" class="start-card" hidden>
+      <h2 id="start-empty-title"></h2>
+      <p class="muted" data-i18n="map.start.empty.help">Move the map to where the stage goes, then:</p>
+      <div class="actions"><button id="start-draw" type="button" class="primary" data-i18n="map.start.draw">Draw a stage</button></div>
+    </div>
     <div id="step-pane" hidden>
       <div class="step-card wide menu-card" data-step="7" hidden>
         <h2 data-i18n="menu.heading">7 · Menu</h2>
@@ -709,6 +722,7 @@
 <script src="variants.js"></script>
 <script src="line.js"></script>
 <script src="steps.js"></script>
+<script src="start.js"></script>
 <script src="wiring.js"></script>
 <script src="welcome.js"></script>
 <script src="edges.js"></script>

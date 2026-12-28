@@ -8,7 +8,8 @@
 // helpers.js (api, el, the log, the side panel: early, as the files after it use them as they load), map_tools.js
 // (tape measure, place search), view.js (the map's toggles, tools, keys; stage colours and names), project.js (the
 // tree and overview), fetch.js, stage.js (one stage), sideroads.js, marks.js (placemarks), points.js (the route's points, to
-// drag), variants.js (the stage's other ways to drive it), line.js (the drawn line, drawing a new stage), steps.js (the steps, projects), wiring.js; then edges.js, build.js and each step's own file.
+// drag), variants.js (the stage's other ways to drive it), line.js (the drawn line, drawing a new stage), steps.js (the steps, projects), start.js (what to do first, with no
+// project or no stage), wiring.js; then edges.js, build.js and each step's own file.
 // A function declared in a later file does not exist yet while an earlier one loads: call it from code that runs
 // later (a handler, a method), not at the top of a file.
 "use strict";

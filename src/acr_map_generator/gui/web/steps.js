@@ -29,6 +29,7 @@ function setStep(n) {
   for (const el of document.querySelectorAll("#step-pane .step-card")) el.hidden = +el.dataset.step !== n;
   const onMap = n === STEP.route || n === STEP.build || n === STEP.notes || n === STEP.replay || onTerrainStep(n);
   $("step-pane").hidden = onMap;
+  start.update();
   for (const id of ["map", "legend"]) $(id).style.visibility = onMap ? "" : "hidden";
   if (n === STEP.build) build.enter();
   if (n === STEP.notes) notes.enter();

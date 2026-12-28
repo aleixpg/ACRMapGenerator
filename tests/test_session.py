@@ -678,6 +678,34 @@ def test_a_renamed_stage_moves_with_its_files_and_data(tmp_path, monkeypatch):
     assert st.config.event.code == "SS4" and st.config.stage.title == "SS4 Test"
 
 
+def test_a_stages_picture_not_saved_yet_follows_its_rename_and_its_locations(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from acr_map_generator import menu_pictures
+    from acr_map_generator.core import stage as stage_mod
+    from acr_map_generator.export import menu_images
+
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    monkeypatch.setattr(menu_images, "LOCAL", tmp_path / "local")
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    s.write("SS1 Test")
+    s.save()
+    src = tmp_path / "photo.png"
+    Image.new("RGB", (300, 200), (200, 10, 10)).save(src)
+    project = tmp_path / "projects" / "testville"
+    menu_pictures.draft_choose(project, "art", "testville_ss1", src=src)
+    menu_pictures.draft_place(project, "art", "testville_ss1", {"zoom": 2})
+    s.rename("SS1 Test", "SS4 Test")
+    assert s.save_all(move=True)["menu"] == ["art:testville_ss4"]
+    assert (project / "ss4" / "ss4.art.png").is_file() and not (project / menu_pictures.DRAFT_DIR).exists()
+    assert stage_mod.load_stage("testville_ss4").config.install.art == {"zoom": 2.0}
+
+    menu_pictures.draft_place(project, "art", "testville_ss4", {"zoom": 3})
+    stage_mod.move_location("testville", "newtown")
+    assert list(menu_pictures.read_draft(tmp_path / "projects" / "newtown")) == ["art:newtown_ss4"]
+
+
 def test_import_makes_a_project_and_leaves_the_file(tmp_path):
     from acr_map_generator.gui.api import Api
 
@@ -901,6 +929,45 @@ def test_a_variant_removed_and_brought_back_by_undo(tmp_path, monkeypatch):
     s.set_variants("SS1 Test", [])
     (new,) = s.set_variants("SS1 Test", [{"reverse": True}])["variants"]  # a new one: neither its name nor its calls
     assert new["name"] == "reverse_2" and new["pacenotes"] == []
+
+
+def test_a_new_variant_gets_the_corner_cut_poles_as_its_own(tmp_path, monkeypatch):
+    kml, roads = _files(tmp_path)
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    s = Session(kml, roads_file=roads)
+    s.write("SS1 Test")
+
+    def pole(m):
+        lon, lat = _lonlat(m)
+        return {"kind": "corner_cut", "at": [round(lon, 7), round(lat, 7)], "heading": 90.0}
+
+    def own(name=None):
+        return json.loads(json.dumps(s.rally_view("SS1 Test", name)))["objects"]
+
+    full = [pole(300), pole(400)]
+    s.set_rally("SS1 Test", {"objects": [*full, {**pole(300), "kind": "start"}]})
+    s.set_variants("SS1 Test", [{"reverse": True}])
+    assert own("reverse") == full  # the poles alone, as they stand: they face no way
+    # its own from then on, either way
+    s.set_rally("SS1 Test", {"objects": full[:1]}, "reverse")
+    assert len(own()) == 3
+    s.set_rally("SS1 Test", {"objects": [*full, pole(500)]})
+    assert own("reverse") == full[:1]
+    # the other direction of a variant: that one's; those there already are not given any again
+    lon, lat = _lonlat(250)
+    back = {"name": "reverse", "reverse": True}  # as the app keeps them
+    forward = {"reverse": False, "start": {"lat": lat, "lon": lon}}
+    s.set_variants("SS1 Test", [back, forward | {"turned_of": "reverse"}])
+    forward["name"] = "reverse_forward"
+    assert own("reverse_forward") == full[:1] and own("reverse") == full[:1]
+    s.set_rally("SS1 Test", {"objects": []}, "reverse")
+    s.set_variants("SS1 Test", [back, forward])
+    assert own("reverse") == []
+    # removed and brought back by Undo: as it was
+    was = [v | {"rally": own(v["name"])} for v in (back, forward)]
+    s.set_variants("SS1 Test", [])
+    s.set_variants("SS1 Test", was)
+    assert own("reverse") == [] and own("reverse_forward") == full[:1]
 
 
 def test_the_rally_day_edited_from_the_app(tmp_path, monkeypatch):

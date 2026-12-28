@@ -300,6 +300,8 @@ window.addEventListener("pywebviewready", async () => {
       reportError(e.message);
     }
   }
+  start.ready = true;
+  start.update();
   // a project's file double-clicked while the app is open (gui/handover.py), taken from here on (true). Not under a
   // dialog: that one is about the project open
   window.openHanded = (path) => {
