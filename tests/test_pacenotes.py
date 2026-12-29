@@ -55,6 +55,9 @@ def test_severity_scale():
     assert severity(170, 6) == "hairpin"
     assert severity(170, 14) == "hairpin"  # smoothing widens hairpins
     assert severity(90, 12) == "1"  # no automatic square
+    # a wide bend that turns a lot is a 1, a tight one a hairpin a little sooner; snow and earlier calls as they were
+    assert (severity(150, 18), severity(150, 18, earlier=True)) == ("1", "hairpin")
+    assert (severity(121, 10.7), severity(121, 10.7, earlier=True)) == ("hairpin", "1")
 
 
 def test_long_chains_are_split():
@@ -159,8 +162,8 @@ def test_an_inherited_crest_word_before_the_start_clears_no_crest_of_its_own():
             if t["kind"] == "note"
         ]
 
-    assert notes([]) == [["Crest"]]
-    assert notes([{**jump, "inherited": True}]) == [["Crest"]]
+    assert notes([]) == [["OverCrest"]]
+    assert notes([{**jump, "inherited": True}]) == [["OverCrest"]]
     assert notes([jump]) == []  # the stage's own: the crest near it is the same place, as before
 
 
@@ -365,6 +368,21 @@ def test_wide_hairpins_are_offered_as_open_ones():
     assert hairpin_kind(170, 10.0) is None  # a plain hairpin
     assert hairpin_kind(170, 7.0) is None  # acute ones are not offered (too few in the stock tables)
     assert hairpin_kind(60, 15.0) is None  # not a hairpin at all
+    assert (hairpin_kind(170, 18.0), hairpin_kind(170, 18.0, earlier=True)) == (None, "open_hairpin")
+
+
+def test_a_wide_bend_is_a_hairpin_only_in_earlier_calls_and_on_snow():
+    plan, s = _road([("straight", 300), ("arc", 18.5, 160), ("straight", 300)])
+
+    def first(**k):
+        return next(
+            t for t in make_pacenotes(plan, s, 0.0, s[-1], 0.0, gentle=True, **k)["tokens"] if t["kind"] == "corner"
+        )
+
+    now, before = first(), first(rules=1)
+    assert 17.5 < now["min_radius_m"] < 20 and now["severity"] == "1" and "suggest" not in now
+    assert before["severity"] == "hairpin" and before["suggest"] == "open_hairpin"
+    assert first(grip=np.full(len(s), 0.5))["severity"] == "hairpin"
 
 
 def test_linked_corners_say_into_or_and_as_the_builder_does():
@@ -497,7 +515,7 @@ def test_versions_of_a_stages_calls(example_location):
     builds.save_pacenote_drafts(["x_t"])
     v = pacenote_versions("x_t")
     assert in_use() == [] and (v["name"], v["at"], v["others"][0]["name"]) == ("자동", 1, "Mine")
-    assert v["others"][0]["edits"][0]["severity"] == "3" and v["others"][0]["crests"] is False
+    assert v["others"][0]["edits"][0]["severity"] == "3" and v["others"][0]["rules"] == 0
     # a change that says nothing of the others leaves them
     builds.change_pacenote_edits("x_t", five)
     builds.save_pacenote_drafts(["x_t"])
@@ -546,13 +564,19 @@ def _notes(pn):
 
 
 def test_crests_and_jumps_are_found_from_the_heights():
-    from acr_map_generator.export.pacenotes import make_pacenotes
+    from acr_map_generator.export.pacenotes import GRIP, make_pacenotes
 
     plan, s = _bend_road()
     call = lambda z, **k: make_pacenotes(plan, s, 0.0, s[-1], 0.0, z=z, **k)  # noqa: E731
     assert _notes(call(np.zeros(len(s)))) == [] == _notes(make_pacenotes(plan, s, 0.0, s[-1], 0.0))
     crest, jump = _notes(call(_hump(s, 250.0, 0.035))), _notes(call(_hump(s, 250.0, 0.2)))
-    assert [t["extras"] for t in crest + jump] == [["Crest"], ["Jump"]]
+    assert [t["extras"] for t in crest + jump] == [["OverCrest"], ["Jump"]]
+    # by the earlier rules: only the sharp ones, "crest" when alone; and on snow still so
+    sharp = lambda z, **k: [t["extras"] for t in _notes(call(z, **k))]  # noqa: E731
+    snow = np.full(len(s), GRIP["Snow"])
+    assert sharp(_hump(s, 250.0, 0.035), rules=1) == [["Crest"]]
+    assert sharp(_hump(s, 250.0, 0.026)) == [["OverCrest"]] and sharp(_hump(s, 250.0, 0.026), rules=1) == []
+    assert sharp(_hump(s, 250.0, 0.026), grip=snow) == []
     assert abs((jump[0]["corner_start_m"] + jump[0]["corner_end_m"]) / 2 - 250.0) <= 4.0
     assert not jump[0]["edited"] and "added" not in jump[0]
     # the same crest right after the standing start is nothing: the car is slow there
@@ -602,22 +626,109 @@ def test_calls_edited_before_there_were_crests_stay_as_they_were(example_locatio
     import json
 
     from acr_map_generator import builds
-    from acr_map_generator.builds.pacenotes import pacenote_crests, pacenote_versions
+    from acr_map_generator.builds.pacenotes import pacenote_rules, pacenote_versions
+    from acr_map_generator.core.pacenote_words import RULES
 
     stages = example_location()
     mine = [{"at": [3.09, 44.87], "severity": "3"}]
-    assert pacenote_crests("x_t")  # nothing by hand: the automatic calls, with them
+    assert pacenote_rules("x_t") == RULES  # nothing by hand: the latest automatic calls
     builds.change_pacenote_edits("x_t", mine)
     builds.save_pacenote_drafts(["x_t"])
-    assert pacenote_crests("x_t")  # a first edit keeps them
+    assert pacenote_rules("x_t") == RULES  # a first edit keeps them
+    # changed by hand when there were crests but no "rules" yet: those of then
+    then = {"schema": "acrmg/pacenotes", "version": 1, "stage": "x_t", "crests": True, "edits": mine}
+    (stages / "t.pacenotes.json").write_text(json.dumps(then), encoding="utf-8")
+    assert pacenote_rules("x_t") == 1
+    builds.change_pacenote_edits("x_t", mine + [{"at": [3.1, 44.88], "delete": True}])
+    builds.save_pacenote_drafts(["x_t"])
+    saved = json.loads((stages / "t.pacenotes.json").read_text(encoding="utf-8"))
+    assert pacenote_rules("x_t") == 1 == saved["rules"] and saved["crests"] is True
     old = {"schema": "acrmg/pacenotes", "version": 1, "stage": "x_t", "edits": mine}
     (stages / "t.pacenotes.json").write_text(json.dumps(old), encoding="utf-8")
-    assert not pacenote_crests("x_t")
+    assert not pacenote_rules("x_t")
     builds.change_pacenote_edits("x_t", mine + [{"at": [3.1, 44.88], "delete": True}])
-    assert not pacenote_crests("x_t")
+    assert not pacenote_rules("x_t")
     # generated again: the new set has them, the earlier one beside it does not
     builds.change_pacenote_edits(
-        "x_t", [], {"name": "New", "at": 1, "others": [{"edits": mine, "crests": False}]}, True
+        "x_t", [], {"name": "New", "at": 1, "others": [{"edits": mine, "crests": False}]}, None
     )
     builds.save_pacenote_drafts(["x_t"])
-    assert pacenote_crests("x_t") and pacenote_versions("x_t")["others"][0]["crests"] is False
+    assert pacenote_rules("x_t") == RULES and pacenote_versions("x_t")["others"][0]["rules"] == 0
+
+
+def test_a_corner_tight_for_long_is_long():
+    from acr_map_generator.export.pacenotes import GRIP
+
+    plan, s = _road([("straight", 300), ("arc", 60, 120), ("straight", 300), ("arc", 60, -40), ("straight", 300)])
+    here = {"xy": tuple(plan[int(np.argmin(np.abs(s - 360.0)))]), "index": 0}
+
+    def mods(*edits, **k):
+        toks = make_pacenotes(plan, s, 0.0, s[-1], 0.0, gentle=True, edits=list(edits), **k)["tokens"]
+        return [t["modifiers"] for t in toks if t["kind"] == "corner"]
+
+    assert mods() == [["long"], []]
+    assert mods(rules=1) == [[], []] == mods(grip=np.full(len(s), GRIP["Snow"]))
+    # by hand: another length, none at all, or something else changed
+    assert mods({**here, "length": "very_long"})[0] == ["very_long"]
+    assert mods({**here, "length": "none"})[0] == []
+    assert mods({**here, "plus_minus": "minus", "cut": "dont_cut"})[0] == ["minus", "long", "dont_cut"]
+    assert mods({**here, "severity": "hairpin"})[0] == []
+
+
+def test_the_grades_of_snow_and_of_earlier_rules():
+    from acr_map_generator.export.pacenotes import GRIP, guess_corner
+
+    # between the limits of 2 and 3 of the earlier rules and of these
+    plan, s = _road([("straight", 300), ("arc", 40, 80), ("straight", 300)])
+    snow = np.full(len(s), GRIP["Snow"])
+
+    def grade(**k):
+        toks = make_pacenotes(plan, s, 0.0, s[-1], 0.0, **k)["tokens"]
+        return next(t["severity"] for t in toks if t["kind"] == "corner")
+
+    assert (grade(), grade(rules=1), grade(grip=snow)) == ("3", "2", "2")
+    xy = tuple(plan[int(np.argmin(np.abs(s - 328.0)))])
+    assert guess_corner(plan, s, xy)["severity"] >= guess_corner(plan, s, xy, snow)["severity"]
+
+
+def test_a_corner_that_may_tighten_is_suggested():
+    from acr_map_generator.export.pacenotes import GRIP
+
+    tighter = [("arc", 120, 35), ("arc", 80, 25), ("arc", 35, 50)]
+    plan, s = _road([("straight", 300), *tighter, ("straight", 300)])
+    back, s2 = _road([("straight", 300), *tighter[::-1], ("straight", 300)])
+    here = {"xy": tuple(plan[int(np.argmin(np.abs(s - 380.0)))]), "index": 0}
+
+    def corner(*edits, p=plan, s=s, **k):
+        toks = make_pacenotes(p, s, 0.0, s[-1], 0.0, gentle=True, edits=list(edits), **k)["tokens"]
+        return next(t for t in toks if t["kind"] == "corner")
+
+    found = corner()
+    assert found["suggest_change"] == "tightens" and "tightens" not in found["modifiers"]
+    assert "suggest_change" not in corner(p=back, s=s2)  # the other way it opens
+    assert "suggest_change" not in corner(rules=1)
+    assert "suggest_change" not in corner(grip=np.full(len(s), GRIP["Snow"]))
+    # another thing changed leaves it; accepted, or said no, it goes
+    assert corner({**here, "cut": "dont_cut"})["suggest_change"] == "tightens"
+    yes, no = corner({**here, "change": "tightens"}), corner({**here, "change": "none"})
+    assert "tightens" in yes["modifiers"] and "none" not in no["modifiers"]
+    assert "suggest_change" not in yes and "suggest_change" not in no
+
+
+def test_dont_cut_is_suggested_with_something_at_the_inside_edge():
+    plan, s = _road([("straight", 300), ("arc", 40, 80), ("straight", 300), ("arc", 200, -20), ("straight", 300)])
+    here = {"xy": tuple(plan[int(np.argmin(np.abs(s - 328.0)))]), "index": 0}
+
+    def corners(*edits, close=((328.0, 1, 0.21), (330.0, 1, 0.12)), **k):
+        toks = make_pacenotes(plan, s, 0.0, s[-1], 0.0, gentle=True, edits=list(edits), close=close, **k)["tokens"]
+        return [t for t in toks if t["kind"] == "corner"]
+
+    first = corners()[0]
+    assert first["suggest_cut"] == "dont_cut" and first["close_m"] == 0.12 and first["modifiers"] == []
+    assert "suggest_cut" not in corners(close=[(328.0, -1, 0.1)])[0]  # on the outside
+    assert "suggest_cut" not in corners(close=[(250.0, 1, 0.1)])[0]  # before the corner
+    assert "suggest_cut" not in corners(rules=1)[0]
+    assert "suggest_cut" not in corners(close=[(690.0, -1, 0.1)])[1]  # too fast a corner to cut
+    for cut in ("dont_cut", "none"):
+        c = corners({**here, "cut": cut})[0]
+        assert "suggest_cut" not in c and c["modifiers"] == [m for m in [cut] if m != "none"]

@@ -9,7 +9,7 @@
 const notes = {
   layer: L.layerGroup(),
   view: null, // pacenote_view() of the selected stage
-  undo: [], // {label, edits, versions, crests, variant} before each change (Ctrl+Z)
+  undo: [], // {label, edits, versions, rules, variant} before each change (Ctrl+Z)
 };
 // the stage's [[variants]] one whose calls are shown and changed ("": the full stage): the one picked in the list under
 // the stage (variants.js), every step's
@@ -43,6 +43,8 @@ const gradeSide = (c) => {
   const side = !g || g[3] ? (c.direction === "left" ? "L" : "R") : "";
   return `${g ? g[0] : c.severity}${side}${{ plus: "+", minus: "-" }[pmOf(c)] || ""}`;
 };
+// something is offered for the corner (an open hairpin, tightens, don't cut): "?" on the map
+const mayBe = (c) => !!(c.suggest || c.suggest_change || c.suggest_cut);
 const cutLabel = (c) => {
   const k = cutOf(c);
   return k ? ((notes.view && notes.view.cuts && notes.view.cuts[k]) || [k])[0] : "";
@@ -299,13 +301,13 @@ notes.showSaved = function () {
 notes.version = () => {
   const v = notes.view;
   const { name, at, others } = v.versions;
-  const mine = { name: name || t("pacenotes.versions.first"), edits: notes.plain(v.edits), crests: v.crests };
+  const mine = { name: name || t("pacenotes.versions.first"), edits: notes.plain(v.edits), rules: v.rules };
   return { at, list: [...others.slice(0, at), mine, ...others.slice(at)] };
 };
 // the list as it is to be, the one in use at `at`
 notes.setVersions = (list, at) => {
-  const { name, edits, crests } = list[at];
-  return notes.setEdits(edits, { name, at, others: list.filter((_, i) => i !== at) }, crests);
+  const { name, edits, rules } = list[at];
+  return notes.setEdits(edits, { name, at, others: list.filter((_, i) => i !== at) }, rules);
 };
 notes.freeName = (base, list) => {
   const has = (n) => list.some((x) => x.name === n);
@@ -318,7 +320,7 @@ notes.addVersion = async function (automatic) {
   const o = state.stage;
   if (!o || !notes.view) return;
   const { at, list } = notes.version();
-  const made = automatic ? { name: notes.freeName(t("pacenotes.versions.auto"), list), edits: [], crests: true } : { ...list[at], name: notes.freeName(list[at].name, list) };
+  const made = automatic ? { name: notes.freeName(t("pacenotes.versions.auto"), list), edits: [], rules: null } : { ...list[at], name: notes.freeName(list[at].name, list) };
   await notes.setVersions([...list, made], list.length);
   if (state.stage === o && notes.view.versions.name === made.name) setStatus(t("pacenotes.versions.made", { stage: shown(o), name: made.name }));
 };
@@ -477,8 +479,8 @@ notes.draw = function () {
         ? noteOnly(c)
         : esc(callText(c))
       : noteStyle()
-      ? `${(c.pre || []).includes("Caution") ? "!" : ""}${lengthOf(c) ? sup(NOTE_LENGTH[lengthOf(c)] || "") : ""}${esc(noteGradeSide(c))}${{ plus: sup("+"), minus: sup("−") }[pmOf(c)] || ""}${changeOf(c) ? NOTE_CHANGE[changeOf(c)] || ">" + (changeOf(c).match(/\d/) || [""])[0] : ""}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + esc(cutLabel(c)) : ""}${more}`
-      : `${gradeSide(c)}${c.suggest ? "?" : ""}${cutLabel(c) ? " " + cutLabel(c) : ""}${more}`;
+      ? `${(c.pre || []).includes("Caution") ? "!" : ""}${lengthOf(c) ? sup(NOTE_LENGTH[lengthOf(c)] || "") : ""}${esc(noteGradeSide(c))}${{ plus: sup("+"), minus: sup("−") }[pmOf(c)] || ""}${changeOf(c) ? NOTE_CHANGE[changeOf(c)] || ">" + (changeOf(c).match(/\d/) || [""])[0] : ""}${mayBe(c) ? "?" : ""}${cutLabel(c) ? " " + esc(cutLabel(c)) : ""}${more}`
+      : `${gradeSide(c)}${mayBe(c) ? "?" : ""}${cutLabel(c) ? " " + cutLabel(c) : ""}${more}`;
     const mark = L.marker(ll(c.mid), {
       draggable: true,
       icon: L.divIcon({ className: `note-label${c.edited ? " edited" : ""}`, html: short, iconSize: null }),
@@ -583,14 +585,14 @@ notes.snap = function (latlng) {
 // the stage file's edits as the stage file takes them (no index)
 notes.plain = (eds) => eds.map(({ index, ...e }) => e);
 
-// versions: the list of them (showVersions), crests: crests among the automatic ones; as they are when not given
-notes.setEdits = async function (edits, versions = notes.view && notes.view.versions, crests = notes.view && notes.view.crests) {
+// versions: the list of them (showVersions), rules: of the automatic ones (null: the latest); as they are when not given
+notes.setEdits = async function (edits, versions = notes.view && notes.view.versions, rules = notes.view && notes.view.rules) {
   const o = state.stage;
   if (!o || !notes.view) return;
-  const variant = notes.variant || null; // a variant's own edits (its versions and crests are the full stage's)
-  notes.undo.push({ label: o.label, edits: notes.plain(notes.view.edits), versions: notes.view.versions, crests: notes.view.crests, variant });
+  const variant = notes.variant || null; // a variant's own edits (its versions and rules are the full stage's)
+  notes.undo.push({ label: o.label, edits: notes.plain(notes.view.edits), versions: notes.view.versions, rules: notes.view.rules, variant });
   try {
-    const v = await api("set_pacenote_edits", o.label, notes.plain(edits), versions || null, !!crests, null, variant);
+    const v = await api("set_pacenote_edits", o.label, notes.plain(edits), versions || null, rules, null, variant);
     if (state.stage !== o || (notes.variant || null) !== variant) return; // another picked meanwhile: its calls show
     notes.view = v;
     notes.draw();
@@ -611,7 +613,7 @@ notes.undoLast = async function () {
   const [prev] = notes.undo.splice(k, 1);
   const was = notes.variant;
   try {
-    const v = await api("set_pacenote_edits", o.label, prev.edits, prev.versions || null, prev.crests, null, prev.variant || null);
+    const v = await api("set_pacenote_edits", o.label, prev.edits, prev.versions || null, prev.rules, null, prev.variant || null);
     if (state.stage !== o) return;
     notes.view = v;
     variants.pick(prev.variant || null, true); // the change undone may be another variant's: its calls show (here, not asked again)
@@ -691,8 +693,8 @@ notes.editBox = function (c, close, reopen) {
   const sev = sevSelect(c.severity, !!c.added),
     dir = dirSelect(c.direction, c.severity),
     pm = pmSelect(pmOf(c)),
-    len = lengthSelect(mine ? mine.length : lengthOf(c)),
-    chg = changeSelect(mine ? mine.change : changeOf(c)),
+    len = lengthSelect(lengthOf(c)),
+    chg = changeSelect(changeOf(c)),
     cut = cutSelect(cutOf(c));
   const change = async (patch, keep = false) => {
     const ed = mine ? { ...mine, ...patch } : { at: c.mid, ...patch };
@@ -715,19 +717,31 @@ notes.editBox = function (c, close, reopen) {
   }
   dir.onchange = () => change({ direction: dir.value });
   pm.onchange = () => change({ plus_minus: pm.value || null });
-  len.onchange = () => change({ length: len.value || null });
-  chg.onchange = () => change({ change: chg.value || null });
+  len.onchange = () => change({ length: len.value || (c.added ? null : "none") }); // none: not the automatic "long" either
+  chg.onchange = () => change({ change: chg.value || (c.added ? null : "none") }); // none: not suggested again
   const next = el("select", { title: t("pacenotes.next.title") });
   for (const [val, text] of nextChoices()) next.append(el("option", { value: val, textContent: text, selected: val === ((mine && mine.link_next) || "") }));
   next.onchange = () => change({ link_next: next.value || null });
-  cut.onchange = () => change({ cut: cut.value || null });
+  cut.onchange = () => change({ cut: cut.value || (c.added ? null : "none") });
   const sides = wordSides(preOf(c, mine), postOf(c, mine), (pre, extras) => change({ pre, extras, no_words: !pre.length && !extras.length }, true));
   // the road's radius says this hairpin may be an open (or acute) one: one click makes it so
-  let suggest = "";
+  const offers = [];
   if (c.suggest) {
-    suggest = el("button", { textContent: `${sevName(c.suggest)}?`, title: t(c.suggest === "open_hairpin" ? "pacenotes.suggest.wider" : "pacenotes.suggest.tighter", { radius: c.min_radius_m, name: sevName(c.suggest) }) });
+    const suggest = el("button", { textContent: `${sevName(c.suggest)}?`, title: t(c.suggest === "open_hairpin" ? "pacenotes.suggest.wider" : "pacenotes.suggest.tighter", { radius: c.min_radius_m, name: sevName(c.suggest) }) });
     suggest.onclick = () => change({ severity: c.suggest, direction: c.direction });
+    offers.push(suggest);
   }
+  // one click says it, the other that it is not so (and it is not offered again)
+  const offer = (key, value, spoken, title, noTitle) => {
+    const yes = el("button", { className: "one", textContent: `${spoken}?`, title });
+    const no = el("button", { className: "one", textContent: t("pacenotes.suggest.no"), title: noTitle });
+    yes.onclick = () => change({ [key]: value });
+    no.onclick = () => change({ [key]: "none" });
+    offers.push(yes, no);
+  };
+  // its shape says it may tighten; something stands right at its inside edge
+  if (c.suggest_change) offer("change", c.suggest_change, (viewOf("changes")[c.suggest_change] || ["", c.suggest_change])[1], t("pacenotes.suggest.tightens"), t("pacenotes.suggest.no.title"));
+  if (c.suggest_cut) offer("cut", c.suggest_cut, (viewOf("cuts")[c.suggest_cut] || ["", c.suggest_cut])[1], t("pacenotes.suggest.close", { cm: Math.round(c.close_m * 100) }), t("pacenotes.suggest.close.no"));
   const remove = el("button", { className: "danger", textContent: t(c.added ? "pacenotes.remove.this" : "pacenotes.remove.the") });
   remove.onclick = () => {
     close();
@@ -749,7 +763,7 @@ notes.editBox = function (c, close, reopen) {
       { className: "note-sides" },
       sides.before,
       // the corner in a grid, one width a column: grade, side, ± / length, change, cut / how the next follows
-      el("div", { className: "note-corner" }, sev, dir, pm, len, chg, cut, next, suggest || ""),
+      el("div", { className: "note-corner" }, sev, dir, pm, len, chg, cut, next, ...offers),
       sides.after
     ),
     sides.picker,

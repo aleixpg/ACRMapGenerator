@@ -152,6 +152,7 @@ def _write(
         z=st[:, 2] if crests else None,
         grip=road_grip(runs, s),
         gentle=crests,
+        rules=stage.config.pacenotes.rules,
     )
     mine = base.cut_runs(runs, sec.s0, sec.s1)
     menu = stage.menu_surface(base.cut_runs(mine, sec.start, sec.finish))

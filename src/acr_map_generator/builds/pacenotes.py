@@ -46,7 +46,7 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
         return {"stage_id": stage_id, "built": False}
     draft = pacenote_draft(stage_id)  # the edits not saved yet, when there are
     in_use = [PacenoteEdit.model_validate(e) for e in draft] if draft is not None else st.config.pacenotes.edits
-    crests = pacenote_crests(stage_id, st)
+    rules = pacenote_rules(stage_id, st)
     shown = app_variants(st)
     drives = [{"name": v.name, "title": v.title, "reverse": v.reverse} for v in shown]
     # "variants": the stage's other ways to drive it ([[variants]]), each one's calls its own
@@ -95,9 +95,10 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
     for k, e in enumerate(in_use):
         x, y = fwd.transform(*e.at)
         edits.append({**e.model_dump(exclude={"at"}), "xy": (float(x), float(y)), "index": k})
-    z = cl[:, 2] if crests else None
+    z = cl[:, 2] if rules else None
     pn = make_pacenotes(
-        cl[:, :2], s, start, finish, 0.0, edits=edits, z=z, grip=road_grip(runs, s), gentle=crests
+        cl[:, :2], s, start, finish, 0.0, edits=edits, z=z, grip=road_grip(runs, s), gentle=rules > 0, rules=rules,
+        close=_close_along(st, cl[:, :2], s) if rules >= 2 else [],
     )  # fmt: skip
 
     def ll(m) -> list[float]:
@@ -170,7 +171,7 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
         "cuts": CUTS,
         "plus_minus": PLUS_MINUS,
         "surfaces": surfaces,
-        "crests": crests,  # crests and jumps among the automatic calls (not in calls edited before there were any)
+        "rules": rules,  # the automatic calls' rules (core/pacenote_words.py RULES): calls edited before keep theirs
         "versions": pacenote_versions(stage_id),  # the list: this one's name and place, and the others
         "memo": pacenote_memo(stage_id),  # the note before the stage, printed under the header
         "unsaved": draft is not None,  # changes not saved yet (the draft): Save puts them in use
@@ -214,6 +215,36 @@ def _full_turned(st, shown, cl, hw, s, main, built: tuple[float, float]):
     return full_turned(((v, at(v)) for v in shown if v.reverse), main, built, float(s[-1]))
 
 
+# a Stage IR -> its time, and what stands close in it (reading takes seconds)
+_CLOSE: dict[Path, tuple[int, dict | None]] = {}
+
+
+def _close_along(st, line: np.ndarray, s: np.ndarray) -> list[tuple[float, int, float]]:
+    """What stands right at the road's edge in the last Stage IR (export/close_objects.py), along the line as it is
+    driven: [(m, side: 1 left / -1 right, m from the edge)]. None before one is built."""
+    from scipy.spatial import cKDTree
+
+    from ..export.close_objects import close_objects
+
+    path = next((p for p in view_cache.ir_paths(st) if p.exists()), None)
+    if path is None:
+        return []
+    time = path.stat().st_mtime_ns
+    if _CLOSE.get(path, (None,))[0] != time:
+        _CLOSE[path] = (time, close_objects(path))
+    c = _CLOSE[path][1]
+    if c is None or not len(c["gap"]):
+        return []
+    away, i = cKDTree(line).query(c["at"])
+    same = (np.gradient(line, axis=0)[i] * c["ahead"]).sum(1) > 0  # a variant may drive it the other way
+    side = np.where(same, c["side"], -c["side"])
+    on = away < CLOSE_LINE_M
+    return [(float(m), int(a), float(g)) for m, a, g in zip(s[i][on], side[on], c["gap"][on], strict=True)]
+
+
+CLOSE_LINE_M = 3.0  # m: the line has moved further than this from the built road: what stood there says nothing
+
+
 def _ir_origin(st) -> tuple[float, float] | None:
     """The first Stage IR's origin (easting, northing) in the stage's CRS, or None before one is built."""
     for p in view_cache.ir_paths(st):
@@ -237,7 +268,7 @@ def _drive_built(st, name: str) -> bool:
 def pacenote_guess(stage_id: str, lonlat: tuple[float, float], variant: str | None = None) -> dict:
     """The bend of the line the build uses at a point: a new call's direction and grade (export/pacenotes.guess_corner);
     variant: the [[variants]] one it is for, whose direction is the other way when it is driven from the end."""
-    from ..export.pacenotes import guess_corner
+    from ..export.pacenotes import guess_corner, road_grip
 
     st = load_stage(stage_id)
     path = manifest.layer_path(st.area, "centreline")
@@ -245,11 +276,13 @@ def pacenote_guess(stage_id: str, lonlat: tuple[float, float], variant: str | No
         return {}
     cl = read_line(path).astype(float)
     s = arc_length(cl)
+    grip = road_grip(st.surface_runs(0.0, float(s[-1]), cl[:, :2], s), s)
     x, y = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True).transform(*lonlat)
     if any(v.name == variant and v.reverse for v in app_variants(st)):
         cl = cl[::-1].copy()
         s = arc_length(cl)
-    return guess_corner(cl[:, :2], s, (float(x), float(y)))
+        grip = grip[::-1]
+    return guess_corner(cl[:, :2], s, (float(x), float(y)), grip, pacenote_rules(stage_id, st))
 
 
 KEEP = object()  # set_pacenote_edits: the other versions stay as they are
@@ -258,7 +291,7 @@ MAX_VERSIONS = 20
 
 def pacenote_versions(stage_id: str) -> dict:
     """The stage's versions of its calls (the app's list): {"name": of the one in use ("": none given), "at": its place
-    in the list, "others": [{"name", "edits", "crests"}, ...]}, from the edits not saved yet when there are, else the
+    in the list, "others": [{"name", "edits", "rules"}, ...]}, from the edits not saved yet when there are, else the
     saved ones. The build reads the one in use only."""
     from ..core.stage import pacenotes_draft_path, read_pacenotes_file
 
@@ -275,7 +308,7 @@ def _saved_versions(stage_id: str) -> dict:
 def _norm_versions(v: dict | None) -> dict:
     v = v or {}
     others = [
-        {"name": str(o.get("name") or ""), "edits": _norm_edits(o.get("edits")), "crests": _crests_of(o)}
+        {"name": str(o.get("name") or ""), "edits": _norm_edits(o.get("edits")), "rules": _rules_of(o)}
         for o in v.get("others") or []
     ]
     if len(others) >= MAX_VERSIONS:
@@ -287,19 +320,25 @@ def _norm_versions(v: dict | None) -> dict:
     }
 
 
-def _crests_of(data: dict) -> bool:
+def _rules_of(data: dict) -> int:
     from ..core.stage import PacenotesConfig
 
-    return PacenotesConfig.model_validate({k: data[k] for k in ("edits", "crests") if k in data}).crests
+    return PacenotesConfig.model_validate({k: data[k] for k in ("edits", "crests", "rules") if k in data}).rules
 
 
-def pacenote_crests(stage_id: str, st=None) -> bool:
-    """Whether the stage's automatic calls have crests and jumps: of the edits not saved yet when there are, else of
-    the ones in use (core/stage.py PacenotesConfig.crests). st: the stage, when the caller has it loaded."""
+def _norm_rules(rules: int | None) -> int:
+    from ..core.pacenote_words import RULES
+
+    return RULES if rules is None else min(max(int(rules), 0), RULES)
+
+
+def pacenote_rules(stage_id: str, st=None) -> int:
+    """The rules of the stage's automatic calls (core/pacenote_words.py RULES): of the edits not saved yet when there are,
+    else of the ones in use (core/stage.py PacenotesConfig.rules). st: the stage, when the caller has it loaded."""
     from ..core.stage import pacenotes_draft_path, read_pacenotes_file
 
     data = read_pacenotes_file(pacenotes_draft_path(stage_id))
-    return (st or load_stage(stage_id)).config.pacenotes.crests if data is None else _crests_of(data)
+    return (st or load_stage(stage_id)).config.pacenotes.rules if data is None else _rules_of(data)
 
 
 MEMO_MAX = 600  # characters: a few lines under the printed notes' header
@@ -359,7 +398,7 @@ def _norm_variants(variants: dict | None) -> dict[str, list[dict]]:
 
 def change_variant_pacenote_edits(stage_id: str, name: str, edits: list[dict], memo=KEEP) -> Path | None:
     """A variant's calls changed in the app (the Pacenotes step showing it): into the edits not saved yet, as
-    change_pacenote_edits; the full stage's edits, its versions and its crests stay as they are. memo: the note before
+    change_pacenote_edits; the full stage's edits, its versions and its rules stay as they are. memo: the note before
     the stage (one for the stage and its variants), changed while the variant is shown."""
     st = load_stage(stage_id)
     if name not in {v.name for v in app_variants(st)}:
@@ -380,24 +419,22 @@ def pacenote_draft(stage_id: str) -> list[dict] | None:
 
 
 def change_pacenote_edits(
-    stage_id: str, edits: list[dict], versions=KEEP, crests=KEEP, memo=KEEP, variants=KEEP, st=None
+    stage_id: str, edits: list[dict], versions=KEEP, rules=KEEP, memo=KEEP, variants=KEEP, st=None
 ) -> Path | None:
     """An edit in the app: into the edits not saved yet (the draft, <stage>.pacenotes.~draft.json), for the app's one
     Save (save_pacenote_drafts) to put in use. Back to the edits in use (Ctrl+Z): the draft goes, None. variants: each
     variant's edits ({name: edits}, variant_edits). st: the stage, when the caller has it loaded."""
     st = st or load_stage(stage_id)
     versions = pacenote_versions(stage_id) if versions is KEEP else _norm_versions(versions)
-    crests = pacenote_crests(stage_id, st) if crests is KEEP else bool(crests)
+    rules = pacenote_rules(stage_id, st) if rules is KEEP else _norm_rules(rules)
     memo = pacenote_memo(stage_id) if memo is KEEP else _norm_memo(memo)
     variants = variant_edits(stage_id, st) if variants is KEEP else _norm_variants(variants)
     saved = st.config.pacenotes
-    same = _norm_edits(edits) == _norm_edits(saved.edits) and crests == saved.crests and memo == _saved_memo(stage_id)
+    same = _norm_edits(edits) == _norm_edits(saved.edits) and rules == saved.rules and memo == _saved_memo(stage_id)
     if same and versions == _saved_versions(stage_id) and variants == _saved_variant_edits(st):
         discard_pacenote_draft(stage_id)
         return None
-    return set_pacenote_edits(
-        stage_id, edits, draft=True, versions=versions, crests=crests, memo=memo, variants=variants
-    )
+    return set_pacenote_edits(stage_id, edits, draft=True, versions=versions, rules=rules, memo=memo, variants=variants)
 
 
 def discard_pacenote_draft(stage_id: str) -> None:
@@ -408,13 +445,13 @@ def discard_pacenote_draft(stage_id: str) -> None:
 
 
 def set_pacenote_edits(
-    stage_id: str, edits: list[dict], draft: bool = False, versions=KEEP, crests=KEEP, memo=KEEP, variants=KEEP
+    stage_id: str, edits: list[dict], draft: bool = False, versions=KEEP, rules=KEEP, memo=KEEP, variants=KEEP
 ) -> Path:
     """Write the stage's pacenote edits (each {at: [lon, lat], severity?, direction?, cut?, plus_minus?, extras?, no_words?,
     delete?, add?}) to <stage>.pacenotes.json beside its stage file, the ones in use (the next Stage IR export applies them), or
     with draft, to the edits not saved yet (<stage>.pacenotes.~draft.json). Edits still in the stage file
     ([[pacenotes.edits]], the earlier place) move out of it. versions: the list of versions (pacenote_versions),
-    None for none but this. crests: crests and jumps among the automatic calls. memo: the note before the stage
+    None for none but this. rules: the automatic calls' (None: the latest). memo: the note before the stage
     (pacenote_memo), one for every version. variants: each [[variants]] one's edits ({name: edits}, variant_edits),
     written for all of them: they take the place of the stage file's [[variants.pacenotes]]."""
     from ..core.files import write_atomic
@@ -434,7 +471,7 @@ def set_pacenote_edits(
         return ("\n" + ",\n".join(rows) + f"\n{pad}") if rows else ""
 
     versions = pacenote_versions(stage_id) if versions is KEEP else _norm_versions(versions)
-    crests = pacenote_crests(stage_id) if crests is KEEP else bool(crests)
+    rules = pacenote_rules(stage_id) if rules is KEEP else _norm_rules(rules)
     memo = pacenote_memo(stage_id) if memo is KEEP else _norm_memo(memo)
     variants = variant_edits(stage_id) if variants is KEEP else _norm_variants(variants)
     head = {
@@ -443,7 +480,8 @@ def set_pacenote_edits(
         "stage": stage_id,
         **({"draft": True} if draft else {}),
         "note": "The co-driver's calls changed by hand (the app's Pacenotes step): the corner at each point.",
-        "crests": crests,
+        "crests": rules > 0,  # what an app from before "rules" reads
+        "rules": rules,
         **({"memo": memo} if memo else {}),
     }
     body = "".join(f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)},\n" for k, v in head.items())
@@ -453,7 +491,7 @@ def set_pacenote_edits(
     if versions["others"]:  # the versions not in use: the build does not read them
         text += f',\n  "at": {versions["at"]},\n  "others": ['
         text += ", ".join(
-            f'{{"name": {json.dumps(o["name"], ensure_ascii=False)}, "crests": {json.dumps(o["crests"])}, "edits": ['
+            f'{{"name": {json.dumps(o["name"], ensure_ascii=False)}, "crests": {json.dumps(o["rules"] > 0)}, "rules": {o["rules"]}, "edits": ['
             + rows_of(o["edits"])
             + "]}"
             for o in versions["others"]

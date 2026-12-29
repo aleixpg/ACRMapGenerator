@@ -928,6 +928,7 @@ body.notes-drive #v3-mode-orbit, body.notes-drive #v3-mode-drive { display: none
 .note-corner { display: grid; grid-template-columns: repeat(3, 124px); gap: 6px; align-content: start; }
 .note-corner select { width: 100%; }
 .note-corner button { grid-column: span 2; }
+.note-corner button.one { grid-column: span 1; }
 .word-zone { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px; padding: 4px; min-height: 64px;
   border: 1px dashed var(--line); }
 .word-zone.over { border-color: var(--accent); background: var(--sel); }

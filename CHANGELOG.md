@@ -86,6 +86,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   drawn again only when something changes. A graphics card that falls behind draws the view less sharp while it moves,
   and sharp once it rests.
 - **Changes to the rally items are quicker on the map**: the stage file is read once for each, not several times.
+- **The automatic calls are closer to the game's own on tarmac and gravel** (4 · Pacenotes): measured on the game's eight
+  tarmac and gravel stages. The grades' limits are set again; a wide bend that turns a lot is a 1 instead of a hairpin,
+  as the game calls it; crests are looked for over a longer stretch of road, so many more are found, called "over
+  crest"; and a corner that stays tight for 90 m or more is called long. A corner's length set back to none stays so.
+  Snow is as it was. Calls already changed by hand keep the automatic calls they had; Generate
+  new makes a version with the new ones.
+- **Corners that may tighten are suggested** (4 · Pacenotes): marked `?` on the map, as the hairpins that may be open ones
+  are. The call's box has a button that says "tightens" and one that says no. On tarmac and gravel only: about 2 in 3 of
+  them are called so on the game's own stages, so the app does not say it by itself.
+- **"Don't cut" is suggested where something stands at the road's edge** (4 · Pacenotes): marked `?` too, in hairpins and
+  1s to 4s with a guardrail, a wall, a rock or a trunk within 30 cm of the edge on the inside. It goes by the last build
+  (6 · Build), so a stage not built yet has none.
 
 ### Fixed
 

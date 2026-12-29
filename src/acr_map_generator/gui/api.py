@@ -2018,14 +2018,14 @@ class Api:
         key: str,
         edits: list,
         versions: dict | None = None,
-        crests: bool = True,
+        rules: int | None = None,
         memo: str | None = None,
         variant: str | None = None,
     ) -> dict:
         """The stage's pacenote edits, into its draft until Save (builds.change_pacenote_edits), with the
-        list of versions (builds.pacenotes.pacenote_versions) and whether the automatic ones have crests; memo: the
+        list of versions (builds.pacenotes.pacenote_versions) and the automatic ones' rules (None: the latest); memo: the
         note before the stage (None: as it is). Returns the calls again. variant: these are that [[variants]] one's
-        edits (versions and crests are the full stage's, and stay; the memo is the stage's, whichever is shown)."""
+        edits (versions and rules are the full stage's, and stay; the memo is the stage's, whichever is shown)."""
         from ..builds import change_pacenote_edits, pacenote_view
         from ..builds.pacenotes import KEEP, change_variant_pacenote_edits
 
@@ -2033,7 +2033,7 @@ class Api:
         if variant:
             change_variant_pacenote_edits(st.stage_id, variant, edits, KEEP if memo is None else memo)
             return pacenote_view(st.stage_id, variant)
-        change_pacenote_edits(st.stage_id, edits, versions, crests, KEEP if memo is None else memo)
+        change_pacenote_edits(st.stage_id, edits, versions, rules, KEEP if memo is None else memo)
         return pacenote_view(st.stage_id)
 
     @_safe
