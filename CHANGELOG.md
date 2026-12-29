@@ -92,6 +92,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   crest"; and a corner that stays tight for 90 m or more is called long. A corner's length set back to none stays so.
   Snow is as it was. Calls already changed by hand keep the automatic calls they had; Generate
   new makes a version with the new ones.
+- **Corners follow each other as the game says them** (4 · Pacenotes), on tarmac and gravel: "into" a corner tighter than
+  the one before, "and" to one as fast or faster, instead of by the metres between them. Between two calls with no
+  straight the word is said too, where there was silence, and the distance is said from 22 m between corners (as 40 at
+  least), not from 40. The distances shown are those the co-driver has. Build and install again to hear them.
+- **Two corners the same way are two calls** (4 · Pacenotes), on tarmac and gravel, when the road opens between them
+  ("left 3 and left 3"): they were one, with the tighter one's grade.
 - **Corners that may tighten are suggested** (4 · Pacenotes): marked `?` on the map, as the hairpins that may be open ones
   are. The call's box has a button that says "tightens" and one that says no. On tarmac and gravel only: about 2 in 3 of
   them are called so on the game's own stages, so the app does not say it by itself.

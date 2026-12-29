@@ -141,9 +141,10 @@ const noteHTML = (c) => {
   const words = (c.extras || []).map(noteWord).join(" ");
   return `${pre}${len}${esc(noteGradeSide(c))}${pm}${change}${cut}${words ? " " + words : ""}`;
 };
-// a whole call: its corners joined by / (into) and + (and), a distance after a gap
+// a whole call: its corners joined by / (into) and + (and), a distance after a gap; the first has one too when it follows
+// the call before without a straight between them
 const noteLine = (cs) =>
-  cs.map((c, i) => (i ? (c.link === "into" ? " / " : c.link === "and" ? " + " : "&nbsp;&nbsp;") : "") + noteHTML(c)).join("");
+  cs.map((c, i) => (c.link ? (i ? " " : "") + NOTE_CARD.link(c) + " " : i ? "&nbsp;&nbsp;" : "") + noteHTML(c)).join("");
 const noteStyle = () => view.noteStyle !== false;
 // the cards (map and drive) in the notation: text only, the corner with its side (ᴸᵍ4R⁻)
 const noteChange = (c) => {
@@ -181,7 +182,7 @@ const spokenCorner = (c) => {
   ];
   return parts.filter(Boolean).join(", ");
 };
-const spokenLine = (cs) => cs.map((c, i) => (i ? (c.link ? `, ${c.link} ` : ", ") : "") + spokenCorner(c)).join("");
+const spokenLine = (cs) => cs.map((c, i) => (i ? ", " : "") + (c.link ? `${c.link} ` : "") + spokenCorner(c)).join("");
 
 const callText = (c) =>
   c.kind === "corner"

@@ -231,9 +231,9 @@ in calls changed by hand before 0.10.0, which stay as they were): on the game's 
 gentlest bends flat; the game's authors call these 6 as often as flat. Severity
 comes from sqrt(turn°) / min radius, with cut points calibrated against stock ACR calls (the tarmac and gravel stages;
 snow keeps the earlier ones); hairpins are
-detected separately: 130° or more under a 17.5 m radius, or 120° under 12 m (snow and earlier calls: 125° under 20 m). Corners less than 40 m apart are linked into one call, at most 4 per call, and none more than
+detected separately: 130° or more under a 17.5 m radius, or 120° under 12 m (snow and earlier calls: 125° under 20 m). Corners less than 22 m apart (40 m on snow) are linked into one call, at most 4 per call, and none more than
 150 m past the read point. The builder walks a call's corners along the built road, so a long chain drifts onto the
-wrong bends. A straight of 40 m or more adds a distance call, and calls are read 90 m before the corner.
+wrong bends. A straight as long or longer adds a distance call, and calls are read 90 m before the corner.
 
 Crests and jumps come from the road's heights: the grade lost over 15 m either side, and a speed estimated from the
 bends and the surface, give the share of its weight the car would lose there (v² · dg / (15 m · g)). From 0.40 it is a
@@ -244,9 +244,14 @@ copy of theirs.
 
 A corner on tarmac or gravel that keeps at least half its tightest curvature for 90 m is "long": 7 in 10 of those are
 long or very long on the game's stages. One whose shape says it may tighten is only marked `?` in the app, to accept or
-not: about 2 in 3 of those are called so by the game. "Don't cut" is offered the same way where the last build has something
-solid (a guardrail, a wall, a rock, a trunk) within 30 cm of the road's edge on the inside of a hairpin or a 1 to 4. Calls changed by hand under earlier rules keep the rules they were made with
-([stage-format.md](stage-format.md), `"rules"`); a new automatic version of the calls uses the latest.
+not: about 2 in 3 of those are called so by the game. "Don't cut" is offered the same way where the last build has
+something solid (a guardrail, a wall, a rock, a trunk) within 30 cm of the road's edge on the inside of a hairpin or a
+1 to 4. Calls changed by hand under earlier rules keep the rules they were made with ([stage-format.md](stage-format.md),
+`"rules"`); a new automatic version of the calls uses the latest.
+
+How corners follow each other, on tarmac and gravel: "into" a corner tighter than the one before, "and" to one as fast or
+faster, which is so in 85 % of the game's own; corners 22 m apart or more have their distance said instead, 40 m at least,
+one of those the co-driver has. A corner that starts a call only because the one before was full keeps its word.
 
 SS8 section, checked by the builder against the built road: the first version (10° minimum, unbounded chains) had
 2 of 145 calls on the wrong bend, both in one 8-corner chain. Now there are 60 calls, 70 corners (at most 2 per call)

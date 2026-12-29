@@ -732,3 +732,76 @@ def test_dont_cut_is_suggested_with_something_at_the_inside_edge():
     for cut in ("dont_cut", "none"):
         c = corners({**here, "cut": cut})[0]
         assert "suggest_cut" not in c and c["modifiers"] == [m for m in [cut] if m != "none"]
+
+
+def _joints(plan, s, **k):
+    toks = make_pacenotes(plan, s, 0.0, s[-1], 0.0, gentle=True, **k)["tokens"]
+    return [(t["severity"], t.get("link"), t["subcall"]) if t["kind"] == "corner" else t["distance_call_m"]
+            for t in toks if t["kind"] != "finish"]  # fmt: skip
+
+
+def test_into_a_tighter_corner_and_to_one_as_fast_or_faster():
+    plan, s = _road([("straight", 300), ("arc", 120, 40), ("arc", 25, -90), ("arc", 25, 90), ("arc", 120, -40), ("straight", 300)])  # fmt: skip
+    joints = _joints(plan, s)
+    grades = [int(g) for g, _, _ in joints]
+    assert grades[0] > grades[1] and grades[2] < grades[3]
+    assert [link for _, link, _ in joints] == [None, "into", "into" if grades[2] < grades[1] else "and", "and"]
+    # snow and earlier calls: the builder's own rule, by the distance
+    for old in ({"rules": 1}, {"grip": np.full(len(s), 0.5)}):
+        assert all(x[1] is None for x in _joints(plan, s, **old))
+
+
+def test_a_full_call_gives_the_next_one_its_joining_word():
+    bends = [("arc", 40, 60 * (-1) ** n) for n in range(9)]
+    plan, s = _road([("straight", 300), *bends, ("straight", 300)])
+    joints = _joints(plan, s)
+    firsts = [n for n, (_, _, sub) in enumerate(joints) if sub == 1]
+    assert len(joints) == 9 and len(firsts) >= 3
+    assert joints[0][1] is None and all(link in ("into", "and") for _, link, _ in joints[1:])
+    assert [x[1] for x in _joints(plan, s, rules=1) if x[2] == 1] == [None] * len(firsts)
+    # a call of its own by hand: nothing said between them
+    n = firsts[1] - 1
+    toks = [t for t in make_pacenotes(plan, s, 0.0, s[-1], 0.0, gentle=True)["tokens"] if t["kind"] == "corner"]
+    k = int(np.argmin(np.abs(s - (toks[n]["corner_start_m"] + toks[n]["corner_end_m"]) / 2)))
+    own = _joints(plan, s, edits=[{"xy": tuple(plan[k]), "index": 0, "link_next": "none"}])
+    assert own[n + 1][1] is None and own[n + 1][2] == 1
+    # the word chosen by hand stands there too, whatever the grades say: here the first call is full, with 4 corners
+    mids = [int(np.argmin(np.abs(s - (c["corner_start_m"] + c["corner_end_m"]) / 2))) for c in toks]
+    for word in ("into", "and"):
+        by_hand = [{"xy": tuple(plan[k]), "index": n, "link_next": word} for n, k in enumerate(mids[:4])]
+        assert _joints(plan, s, edits=by_hand)[4][1:] == (word, 1)
+
+
+def test_a_short_straight_is_said_as_a_distance_the_game_has():
+    import tomllib
+
+    from acr_map_generator.core.paths import INSTALL_DIR
+    from acr_map_generator.export.pacenotes import SAID_M
+
+    layout = tomllib.loads((INSTALL_DIR / "builder/config/pacenote-map.toml").read_text(encoding="utf-8"))["layout"]
+    assert list(SAID_M) == layout["straight_values_m"]
+
+    def between(metres, **k):
+        road = [("straight", 300), ("arc", 30, 90), ("straight", metres), ("arc", 30, -90), ("straight", 300)]
+        return [x for x in _joints(*_road(road), **k)[1:-1] if isinstance(x, float)]
+
+    assert between(20) == [] and between(45) == [40.0] and between(45, rules=1) == []
+    assert between(135) == [100.0] and between(135, rules=1) == [110.0]  # the co-driver has no 110
+
+
+def test_two_corners_the_same_way_with_a_short_straight_are_two_calls():
+    def corners(road, edits=(), rules=2, **k):
+        plan, s = road
+        toks = make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=list(edits), rules=rules, gentle=rules > 0, **k)["tokens"]
+        return [t for t in toks if t["kind"] == "corner"]
+
+    two = _road([("straight", 200), ("arc", 60, 45), ("straight", 20), ("arc", 60, 45), ("straight", 200)])
+    now = corners(two)
+    assert [t["direction"] for t in now] == ["left", "left"] and now[0]["severity"] == now[1]["severity"]
+    assert now[1]["link"] == "and" and now[0]["corner_end_m"] == now[1]["corner_start_m"]
+    assert len(corners(two, rules=1)) == 1  # calls changed by hand on the earlier ones keep it
+    assert len(corners(two, grip=np.full(len(two[1]), 0.5))) == 1  # snow is as it was
+    # one bend all along, and one that only eases a little, stay one
+    assert len(corners(_road([("straight", 200), ("arc", 60, 100), ("straight", 200)]))) == 1
+    eases = [("straight", 200), ("arc", 60, 45), ("arc", 90, 20), ("arc", 60, 45), ("straight", 200)]
+    assert len(corners(_road(eases))) == 1
