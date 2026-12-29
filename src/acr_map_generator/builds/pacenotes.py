@@ -215,8 +215,32 @@ def _full_turned(st, shown, cl, hw, s, main, built: tuple[float, float]):
     return full_turned(((v, at(v)) for v in shown if v.reverse), main, built, float(s[-1]))
 
 
-# a Stage IR -> its time, and what stands close in it (reading takes seconds)
-_CLOSE: dict[Path, tuple[int, dict | None]] = {}
+_IR: dict[Path, tuple[tuple[int, int], dict]] = {}  # a stage.json -> its time and size, and what the calls need of it
+
+
+def _built_ir(st) -> tuple[Path, dict] | None:
+    """The first Stage IR (its stage.json) and what the calls need of it: {"origin", "variants", "close"
+    (export/close_objects.py)}; None before one is built. Kept until it is built again: reading it takes a second or
+    more on a long stage, and every change of a call asks for it."""
+    from ..export.close_objects import close_objects
+
+    path = next((p for p in view_cache.ir_paths(st) if p.exists()), None)
+    if path is None:
+        return None
+    file = path.stat()
+    key = (file.st_mtime_ns, file.st_size)
+    if _IR.get(path, (None,))[0] != key:
+        ir = json.loads(path.read_text(encoding="utf-8"))
+        o = ir["coordinates"]["origin"]
+        _IR[path] = (
+            key,
+            {
+                "origin": (float(o["easting"]), float(o["northing"])),
+                "variants": ir.get("variants") or [],
+                "close": close_objects(ir, path.parent),
+            },
+        )
+    return path, _IR[path][1]
 
 
 def _close_along(st, line: np.ndarray, s: np.ndarray) -> list[tuple[float, int, float]]:
@@ -224,16 +248,9 @@ def _close_along(st, line: np.ndarray, s: np.ndarray) -> list[tuple[float, int, 
     driven: [(m, side: 1 left / -1 right, m from the edge)]. None before one is built."""
     from scipy.spatial import cKDTree
 
-    from ..export.close_objects import close_objects
-
-    path = next((p for p in view_cache.ir_paths(st) if p.exists()), None)
-    if path is None:
-        return []
-    time = path.stat().st_mtime_ns
-    if _CLOSE.get(path, (None,))[0] != time:
-        _CLOSE[path] = (time, close_objects(path))
-    c = _CLOSE[path][1]
-    if c is None or not len(c["gap"]):
+    built = _built_ir(st)
+    c = built and built[1]["close"]
+    if not c or not len(c["gap"]):
         return []
     away, i = cKDTree(line).query(c["at"])
     same = (np.gradient(line, axis=0)[i] * c["ahead"]).sum(1) > 0  # a variant may drive it the other way
@@ -247,11 +264,8 @@ CLOSE_LINE_M = 3.0  # m: the line has moved further than this from the built roa
 
 def _ir_origin(st) -> tuple[float, float] | None:
     """The first Stage IR's origin (easting, northing) in the stage's CRS, or None before one is built."""
-    for p in view_cache.ir_paths(st):
-        if p.exists():
-            o = json.loads(p.read_text(encoding="utf-8"))["coordinates"]["origin"]
-            return float(o["easting"]), float(o["northing"])
-    return None
+    built = _built_ir(st)
+    return built[1]["origin"] if built else None
 
 
 def _drive_built(st, name: str) -> bool:
@@ -259,10 +273,8 @@ def _drive_built(st, name: str) -> bool:
     3D drive then goes on its road, either way."""
     from .map_views import drive_file
 
-    for p in view_cache.ir_paths(st):
-        if p.exists():
-            return drive_file(p, json.loads(p.read_text(encoding="utf-8")), name) is not None
-    return False
+    built = _built_ir(st)
+    return built is not None and drive_file(*built, name) is not None
 
 
 def pacenote_guess(stage_id: str, lonlat: tuple[float, float], variant: str | None = None) -> dict:

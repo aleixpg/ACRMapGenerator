@@ -98,6 +98,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   least), not from 40. The distances shown are those the co-driver has. Build and install again to hear them.
 - **Two corners the same way are two calls** (4 · Pacenotes), on tarmac and gravel, when the road opens between them
   ("left 3 and left 3"): they were one, with the tighter one's grade.
+- **4 · Pacenotes answers sooner**: a change to a call no longer reads the whole built stage again (over a second on a long
+  stage).
 - **Corners that may tighten are suggested** (4 · Pacenotes): marked `?` on the map, as the hairpins that may be open ones
   are. The call's box has a button that says "tightens" and one that says no. On tarmac and gravel only: about 2 in 3 of
   them are called so on the game's own stages, so the app does not say it by itself.

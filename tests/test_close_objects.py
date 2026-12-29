@@ -4,7 +4,11 @@ import json
 
 import numpy as np
 
-from acr_map_generator.export.close_objects import close_objects
+from acr_map_generator.export.close_objects import close_objects as _close_objects
+
+
+def close_objects(path):
+    return _close_objects(json.loads(path.read_text(encoding="utf-8")), path.parent)
 
 
 def _box(width, height, length, at=(0.0, 0.0, 0.0), **more):

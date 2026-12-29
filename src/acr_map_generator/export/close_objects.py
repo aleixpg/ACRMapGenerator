@@ -6,7 +6,6 @@ objects and the road's edges are the Stage IR's, so they fit each other also whe
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import numpy as np
@@ -55,11 +54,10 @@ def _meshes(folder: Path, objects: dict) -> dict[str, np.ndarray]:
     }
 
 
-def close_objects(path: Path) -> dict[str, np.ndarray] | None:
-    """What stands within CLOSE_M of the road's edge in the Stage IR at path (stage.json), as points of the road: at
+def close_objects(ir: dict, folder: Path) -> dict[str, np.ndarray] | None:
+    """What stands within CLOSE_M of the road's edge in the Stage IR (ir: its stage.json, in folder), as points of the road: at
     (n, 2: easting, northing), ahead (n, 2: the way the road goes there), side (1 left, -1 right) and gap (m from the
     edge; below 0 it stands on the road). None for a Stage IR with no road_line or no objects."""
-    ir = json.loads(path.read_text(encoding="utf-8"))
     objects = ir.get("objects") or {}
     if not ir.get("road_line") or not ir.get("centreline") or not objects.get("instances"):
         return None
@@ -86,7 +84,7 @@ def close_objects(path: Path) -> dict[str, np.ndarray] | None:
     for x in objects["instances"]:
         if solid.get(x["template"]):
             placed.setdefault(x["template"], []).append(x["transform"])
-    meshes = _meshes(path.parent, objects) if any(x["kind"] == "mesh" for v in solid.values() for x in v) else {}
+    meshes = _meshes(folder, objects) if any(x["kind"] == "mesh" for v in solid.values() for x in v) else {}
     found: list[tuple[np.ndarray, ...]] = []
     for name, transforms in placed.items():
         pos = np.array([t["position"] for t in transforms], float)
