@@ -2006,6 +2006,13 @@ class Api:
         return pacenote_view(st.stage_id, variant or None)
 
     @_safe
+    def pacenote_carried(self, key: str) -> dict:
+        """The stage's edits for the latest automatic calls (builds.pacenote_carried); nothing changes yet."""
+        from ..builds import pacenote_carried
+
+        return pacenote_carried(self._session.stage(key).stage_id)
+
+    @_safe
     def pacenote_guess(self, key: str, lonlat: list, variant: str | None = None) -> dict:
         """A new call's direction and grade from the bend of the road at a point (variant: as that variant drives it)."""
         from ..builds import pacenote_guess

@@ -247,7 +247,9 @@ long or very long on the game's stages. One whose shape says it may tighten is o
 not: about 2 in 3 of those are called so by the game. "Don't cut" is offered the same way where the last build has
 something solid (a guardrail, a wall, a rock, a trunk) within 30 cm of the road's edge on the inside of a hairpin or a
 1 to 4. Calls changed by hand under earlier rules keep the rules they were made with ([stage-format.md](stage-format.md),
-`"rules"`); a new automatic version of the calls uses the latest.
+`"rules"`); a new automatic version of the calls uses the latest, and **Update, keep my changes** makes one with the
+changes carried over (export/pacenotes.py `carry_edits`): each stays on its corner, a corner added by hand that is found
+now is not called twice, and where two corners are one now the app says so.
 
 How corners follow each other, on tarmac and gravel: "into" a corner tighter than the one before, "and" to one as fast or
 faster, which is so in 85 % of the game's own; corners 22 m apart or more have their distance said instead, 40 m at least,

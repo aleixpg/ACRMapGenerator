@@ -924,3 +924,35 @@ def test_pacenotes_read_the_stage_once_and_list_a_variant_not_saved_yet(example_
     del reads[:]
     assert [v["name"] for v in builds.pacenote_view("x_t")["variants"]] == ["reverse"]
     assert len(reads) == 2  # the stage file, then the draft's text
+
+
+def test_changes_made_on_an_earlier_apps_calls_go_onto_the_new_ones(example_location, monkeypatch):
+    import json
+
+    from acr_map_generator import builds
+    from acr_map_generator.builds.pacenotes import pacenote_versions
+    from acr_map_generator.core.pacenote_words import RULES
+
+    folder = example_location()
+    _with_centreline(folder, monkeypatch)
+    assert not builds.pacenote_view("x_t")["older"]  # nothing by hand: the latest already
+    builds.change_pacenote_edits("x_t", [], None, 0)
+    c = next(c for c in builds.pacenote_view("x_t")["calls"] if c["kind"] == "corner" and c["angle"] > 40)
+    mine = [{"at": c["mid"], "severity": "1", "extras": ["Narrows"]}]
+    then = {"schema": "acrmg/pacenotes", "version": 1, "stage": "x_t", "edits": mine}
+    builds.discard_pacenote_draft("x_t")
+    (folder / "t.pacenotes.json").write_text(json.dumps(then), encoding="utf-8")
+    view = builds.pacenote_view("x_t")
+    assert view["older"] and view["rules"] == 0
+
+    got = builds.pacenote_carried("x_t")
+    assert [e["severity"] for e in got["edits"]] == ["1"] and got["look"] == []
+    assert builds.pacenote_view("x_t")["older"] and not builds.unsaved_pacenotes()  # nothing changed yet
+    first = {"name": "Mine", "edits": mine, "rules": 0}
+    builds.change_pacenote_edits("x_t", got["edits"], {"name": "New", "at": 1, "others": [first]}, None)
+    view = builds.pacenote_view("x_t")
+    assert not view["older"] and view["rules"] == RULES
+    now = next(x for x in view["calls"] if x.get("edit_index") == 0)
+    assert now["severity"] == "1" and now["extras"] == ["Narrows"] and abs(now["at_m"] - c["at_m"]) < 40
+    builds.save_pacenote_drafts(["x_t"])
+    assert pacenote_versions("x_t")["others"][0]["rules"] == 0  # the first one is there, as it was

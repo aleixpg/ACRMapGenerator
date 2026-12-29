@@ -1191,6 +1191,9 @@ button.todo:hover { background: var(--todo-hover); border-color: var(--todo-hove
   padding: 4px 6px; resize: vertical; }
 #notes-versions { margin: 8px 0; }
 #notes-versions[hidden] { display: none; }
+#notes-older { margin: 0 0 6px; }
+#notes-older[hidden] { display: none; }
+#notes-older button { margin-top: 4px; }
 #notes-versions-list { list-style: none; margin: 4px 0 6px; padding: 0; border: 1px solid var(--line); overflow: hidden; }
 #notes-versions-list li { display: flex; align-items: center; gap: 2px; padding-right: 4px; }
 #notes-versions-list li + li { border-top: 1px solid var(--line); }

@@ -317,13 +317,35 @@ notes.freeName = (base, list) => {
   while (has(`${base} ${n}`)) n++;
   return `${base} ${n}`;
 };
-notes.addVersion = async function (automatic) {
+// one more version, in use: `make` gives it from the one in use. True once it is there
+notes.putVersion = async function (make) {
   const o = state.stage;
-  if (!o || !notes.view) return;
   const { at, list } = notes.version();
-  const made = automatic ? { name: notes.freeName(t("pacenotes.versions.auto"), list), edits: [], rules: null } : { ...list[at], name: notes.freeName(list[at].name, list) };
+  const made = make(list[at]);
+  made.name = notes.freeName(made.name, list);
   await notes.setVersions([...list, made], list.length);
-  if (state.stage === o && notes.view.versions.name === made.name) setStatus(t("pacenotes.versions.made", { stage: shown(o), name: made.name }));
+  if (state.stage !== o || notes.view.versions.name !== made.name) return false;
+  setStatus(t("pacenotes.versions.made", { stage: shown(o), name: made.name }));
+  return true;
+};
+notes.addVersion = async function (automatic) {
+  if (!state.stage || !notes.view) return;
+  await notes.putVersion((v) => (automatic ? { name: t("pacenotes.versions.auto"), edits: [], rules: null } : { ...v }));
+};
+// the calls as the app finds them now, with the changes by hand made on an earlier app's: a version of its own
+notes.addNewer = async function () {
+  const o = state.stage;
+  const seen = notes.view;
+  if (!o || !seen || !seen.older) return;
+  let r;
+  try {
+    r = await api("pacenote_carried", o.label);
+  } catch (e) {
+    return reportError(e.message);
+  }
+  if (state.stage !== o || notes.view !== seen) return; // another stage or a change meanwhile
+  const made = await notes.putVersion((v) => ({ name: t("pacenotes.older.name", { name: v.name }), edits: r.edits, rules: null }));
+  if (made && r.look.length) alert(t("pacenotes.older.look", { places: r.look.map((m) => along.text(seen, m)).join(", ") }));
 };
 notes.useVersion = async function (i) {
   const o = state.stage;
@@ -397,6 +419,7 @@ variants.onChange(({ picked }) => {
 notes.showVersions = function () {
   const v = notes.view && notes.view.built && !notes.view.error && !notes.view.variant ? notes.view : null;
   $("notes-versions").hidden = !v;
+  $("notes-older").hidden = !(v && v.older);
   if (!v) return $("notes-versions-list").replaceChildren();
   const { at, list } = notes.version();
   $("notes-versions-list").replaceChildren(
@@ -415,6 +438,7 @@ notes.showVersions = function () {
   );
 };
 $("notes-version-auto").onclick = () => notes.addVersion(true);
+$("notes-version-newer").onclick = () => notes.addNewer();
 $("notes-version-copy").onclick = () => notes.addVersion(false);
 // the map's legend: the corners' colours, then the map's boxes (boxes.js)
 notes.legend = function () {

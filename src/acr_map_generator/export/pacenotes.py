@@ -463,6 +463,100 @@ def _detect(plan, s, start_m: float, finish_m: float, z, grip, gentle: bool, rul
     return t, p, earlier, found, kinks, crests
 
 
+def carry_edits(
+    plan: np.ndarray,
+    s: np.ndarray,
+    start_m: float,
+    finish_m: float,
+    edits: list[dict],
+    z: np.ndarray,
+    grip: np.ndarray | None,
+    before: int,
+) -> tuple[list[dict], list[float]]:
+    """Hand edits made on the automatic calls of the rules `before`, for the ones of RULES (the rest as make_pacenotes
+    takes it): each stays on its corner, and its point ("xy") moves only when it would fall on another.
+    - A corner added where those rules found none is a change of the one found there now: it is not called twice.
+    - A corner that is two now: a removal takes both; another edit is on the one that has more of it, and the place is
+      told.
+    - Two corners that are one now: the second one's edit adds its own; a removal of one of them is left out. Told too.
+    -> (the edits, the places to look at by hand: m along the stage)"""
+    t, p, _, old, _, _ = _detect(plan, s, start_m, finish_m, z if before else None, grip, before > 0, before)
+    new = _detect(plan, s, start_m, finish_m, z, grip, True, RULES)[3]
+    was, now = _spans(old, t), _spans(new, t)
+    was_turn, now_turn = (np.array([c[2] for c in x], dtype=float) for x in (old, new))
+
+    def meet(spans, turns, a: float, b: float) -> np.ndarray:
+        """The corners (no crests alone) that touch a to b."""
+        return (turns != 0) & (spans[0] <= b) & (spans[1] >= a)
+
+    places = [float(t[_index_at(p, e["xy"])]) for e in edits]
+    acts: dict[int, int] = {}  # an earlier corner -> which of its edits counts, as in apply_edits
+    for n, (e, m) in enumerate(zip(edits, places, strict=True)):
+        o = None if e.get("add") else _nearest(was, m)
+        if o is not None and not (o in acts and edits[acts[o]].get("delete")):
+            acts[o] = n
+    corner_of = {n: o for o, n in acts.items()}
+
+    out, look, taken = [], [], set()  # taken: the corners of now with an edit
+    for number, (e, m) in enumerate(zip(edits, places, strict=True)):
+        n = _nearest(now, m)
+        if e.get("add"):
+            a, b, turn = m - ADDED_HALF, m + ADDED_HALF, {"left": 1, "right": -1}.get(e.get("direction"), 0)
+            if e.get("severity") and n is not None and n not in taken:
+                here = meet(now, now_turn, a, b) & (now_turn * turn > 0)
+                if here[n] and not (meet(was, was_turn, a, b) & (was_turn * turn > 0)).any():
+                    taken.add(n)
+                    e = {**e, "add": False}
+            out.append(e)
+            continue
+        if number not in corner_of:
+            continue  # another edit of its corner counts, or it had none
+        o = corner_of[number]
+        i, j, turn, rmin = old[o]
+        # the call found now where that one was, also when the edit's point is nearer to another
+        shared = np.minimum(t[j], now[1]) - np.maximum(t[i], now[0])
+        if turn:
+            shared = np.where(now_turn != 0, shared, -1.0)
+        if len(new) and shared.max() >= 0:
+            most = int(np.flatnonzero(shared == shared.max())[-1])
+            if most != n:
+                n = most
+                e = {**e, "xy": tuple(p[(max(i, new[n][0]) + min(j, new[n][1])) // 2].tolist())}
+        removed = bool(e.get("delete"))
+        if n is None:
+            if not removed:
+                look.append(m)
+            continue
+        rest = []  # the other parts of a corner that is more than one now
+        if turn * now_turn[n] > 0:
+            middle = (now[0] + now[1]) / 2
+            parts = np.flatnonzero((turn * now_turn > 0) & (t[i] <= middle) & (middle <= t[j]))
+            rest = [new[k] for k in parts if k != n]
+        if removed:
+            others = [k for k in np.flatnonzero(meet(was, was_turn, now[0][n], now[1][n])) if k != o]
+            if not turn and now_turn[n]:  # a crest alone, in a corner now: its words go, not the corner
+                e = {**e, "delete": False, "no_words": True}
+                rest = []
+            elif n in taken or any(k not in acts or not edits[acts[k]].get("delete") for k in others):
+                look.append(m)
+                continue
+        elif n in taken:  # two that are one now: this one's own call, when it says something
+            look.append(m)
+            e = {**e, "add": True}
+            if turn:
+                e["severity"] = e.get("severity") or severity(turn, rmin, True)
+                e["direction"] = e.get("direction") or ("left" if turn > 0 else "right")
+            elif not (e.get("extras") or e.get("pre")):
+                continue
+        elif rest:
+            look.append(m)
+        taken.add(n)
+        out.append(e)
+        if removed:
+            out += [{**e, "xy": tuple(p[(c[0] + c[1]) // 2].tolist())} for c in rest]
+    return out, [round(m, 1) for m in look]
+
+
 def make_pacenotes(
     plan: np.ndarray,
     s: np.ndarray,

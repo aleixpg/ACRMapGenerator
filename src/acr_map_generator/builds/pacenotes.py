@@ -32,13 +32,14 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
         PACENOTE_WORDS,
         PLUS_MINUS,
         PRE_WORDS,
+        RULES,
         SPECIAL_GRADES,
         modifier_words,
     )
-    from ..core.placement import PlacementError, TimingPlan, place_timing
+    from ..core.placement import PlacementError, TimingPlan
     from ..core.stage import PacenoteEdit
     from ..export import stage_ir as ir
-    from ..export.pacenotes import make_pacenotes, road_grip
+    from ..export.pacenotes import make_pacenotes, road_grip, snowy
 
     st = load_stage(stage_id)
     path = manifest.layer_path(st.area, "centreline")
@@ -54,18 +55,10 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
     mine = next((v for v in shown if v.name == variant), None)
     if variant and mine is None:
         return {**built, "error": f"no variant {variant!r}"}
-    feat = read_feature(path)
-    cl = np.array(feat["geometry"]["coordinates"], dtype=float)
-    n = len(cl)
-    s = arc_length(cl)
-    hw = np.array(feat["properties"].get("half_width_m", np.full(n, 3.0)), dtype=float)
     try:
-        plan = place_timing(st, cl[:, :2], s)
+        cl, hw, s, plan, start, finish = _timed_road(st, path)
     except PlacementError as e:
         return {**built, "error": str(e)}
-    requested = plan.start if plan.start is not None else 0.0
-    start, _ = ir.place_start(s, cl, hw, requested, plan.start is not None)
-    finish = plan.finish if plan.finish is not None else ir.default_finish(float(s[-1]), requested)
     fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
     runs = st.surface_runs(0.0, float(s[-1]), cl[:, :2], s)
@@ -96,8 +89,9 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
         x, y = fwd.transform(*e.at)
         edits.append({**e.model_dump(exclude={"at"}), "xy": (float(x), float(y)), "index": k})
     z = cl[:, 2] if rules else None
+    grip = road_grip(runs, s)
     pn = make_pacenotes(
-        cl[:, :2], s, start, finish, 0.0, edits=edits, z=z, grip=road_grip(runs, s), gentle=rules > 0, rules=rules,
+        cl[:, :2], s, start, finish, 0.0, edits=edits, z=z, grip=grip, gentle=rules > 0, rules=rules,
         close=_close_along(st, cl[:, :2], s) if rules >= 2 else [],
     )  # fmt: skip
 
@@ -172,6 +166,8 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
         "plus_minus": PLUS_MINUS,
         "surfaces": surfaces,
         "rules": rules,  # the automatic calls' rules (core/pacenote_words.py RULES): calls edited before keep theirs
+        # changed by hand under earlier rules than the latest, which would call some of its road otherwise
+        "older": rules < RULES and bool(in_use) and (rules == 0 or not snowy(grip).all()),
         "versions": pacenote_versions(stage_id),  # the list: this one's name and place, and the others
         "memo": pacenote_memo(stage_id),  # the note before the stage, printed under the header
         "unsaved": draft is not None,  # changes not saved yet (the draft): Save puts them in use
@@ -199,6 +195,50 @@ def _variant_drive(st, v, cl, hw, s, main, built: tuple[float, float]):
     if v.reverse:
         cl, hw, s = cl[::-1].copy(), hw[::-1].copy(), s[-1] - s[::-1]
     return cl, hw, s, place(st, v, cl[:, :2], s, main, built)
+
+
+def _timed_road(st, path: Path) -> tuple:
+    """The stage's line with its start and finish as the build places them: the line, its half widths, its distances, the
+    timing (core/placement.place_timing; PlacementError when a mark is off the road), the start and the finish."""
+    from ..core.placement import place_timing
+    from ..export import stage_ir as ir
+
+    feat = read_feature(path)
+    cl = np.array(feat["geometry"]["coordinates"], dtype=float)
+    s = arc_length(cl)
+    hw = np.array(feat["properties"].get("half_width_m", np.full(len(cl), 3.0)), dtype=float)
+    plan = place_timing(st, cl[:, :2], s)
+    requested = plan.start if plan.start is not None else 0.0
+    start, _ = ir.place_start(s, cl, hw, requested, plan.start is not None)
+    finish = plan.finish if plan.finish is not None else ir.default_finish(float(s[-1]), requested)
+    return cl, hw, s, plan, start, finish
+
+
+def pacenote_carried(stage_id: str) -> dict:
+    """The full stage's edits in use (the draft's, when there are) for the latest automatic calls instead of the ones they
+    were made on (export/pacenotes.carry_edits): {"edits", "look": [m along the line, ...] the places to look at by
+    hand}. Changes nothing: the app makes a version of them."""
+    from ..core.stage import PacenoteEdit
+    from ..export.pacenotes import carry_edits, road_grip
+
+    st = load_stage(stage_id)
+    path = manifest.layer_path(st.area, "centreline")
+    if path is None or not path.exists():
+        raise ValueError(f"{stage_id}: no road line yet")
+    cl, _, s, _, start, finish = _timed_road(st, path)
+    draft = pacenote_draft(stage_id)
+    edits = [PacenoteEdit.model_validate(e) for e in draft] if draft is not None else st.config.pacenotes.edits
+    fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
+    there = [{**e.model_dump(), "xy": tuple(float(v) for v in fwd.transform(*e.at))} for e in edits]
+    points = {e["xy"] for e in there}
+    grip = road_grip(st.surface_runs(0.0, float(s[-1]), cl[:, :2], s), s)
+    out, look = carry_edits(cl[:, :2], s, start, finish, there, cl[:, 2], grip, pacenote_rules(stage_id, st))
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    for e in out:
+        xy = e.pop("xy")
+        if xy not in points:  # moved onto its corner
+            e["at"] = tuple(round(float(v), 7) for v in inv.transform(*xy))
+    return {"edits": _norm_edits(out), "look": look}
 
 
 def _full_turned(st, shown, cl, hw, s, main, built: tuple[float, float]):

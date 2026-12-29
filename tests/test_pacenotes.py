@@ -789,7 +789,47 @@ def test_a_short_straight_is_said_as_a_distance_the_game_has():
     assert between(135) == [100.0] and between(135, rules=1) == [110.0]  # the co-driver has no 110
 
 
+def test_changes_by_hand_are_carried_to_the_newer_automatic_calls():
+    from acr_map_generator.export.pacenotes import carry_edits
+
+    # a tight corner, a gentle one the first rules do not find, and two the same way that are one now
+    plan, s = _road(
+        [("straight", 300), ("arc", 30, 90), ("straight", 200), ("arc", 250, -10), ("straight", 200)]
+        + [("arc", 150, 30), ("arc", 240, 14), ("arc", 150, 30), ("straight", 300)]
+    )
+    z = np.zeros(len(s))
+
+    def corners(edits, rules, **k):
+        toks = make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=edits, rules=rules, gentle=rules > 0, **k)["tokens"]
+        return [t for t in toks if t["kind"] == "corner"]
+
+    def at(c):
+        return tuple(plan[int(np.argmin(np.abs(s - (c["corner_start_m"] + c["corner_end_m"]) / 2)))])
+
+    old, new = corners([], 0), corners([], 2)
+    assert len(old) == 3 and len(new) == 3  # the gentle one more, and the last two as one
+    first = {"xy": at(old[0]), "cut": "cut"}
+    added = {"xy": at(new[1]), "add": True, "severity": "5", "direction": "right"}
+    edits, look = carry_edits(plan, s, 0.0, s[-1], [first, added], z, None, 0)
+    assert edits == [first, {**added, "add": False}] and look == []
+    now = corners(edits, 2)
+    assert len(corners([first, added], 2)) == 4 and len(now) == 3  # as they were, the gentle one would be there twice
+    assert "cut" in now[0]["modifiers"] and now[1]["severity"] == "5"
+    # one of the two that are one now taken away: it stays, and the place is told
+    edits, look = carry_edits(plan, s, 0.0, s[-1], [{"xy": at(old[2]), "delete": True}], z, None, 0)
+    assert edits == [] and len(look) == 1 and old[2]["corner_start_m"] <= look[0] <= old[2]["corner_end_m"]
+    # both changed: both still said
+    both = [{"xy": at(old[1]), "severity": "2"}, {"xy": at(old[2]), "severity": "square"}]
+    edits, look = carry_edits(plan, s, 0.0, s[-1], both, z, None, 0)
+    assert [t["severity"] for t in corners(edits, 2)][-2:] == ["2", "square"] and len(look) == 1
+    # both taken away: gone
+    edits, look = carry_edits(plan, s, 0.0, s[-1], [{**e, "delete": True} for e in both], z, None, 0)
+    assert len(corners(edits, 2)) == 2
+
+
 def test_two_corners_the_same_way_with_a_short_straight_are_two_calls():
+    from acr_map_generator.export.pacenotes import carry_edits
+
     def corners(road, edits=(), rules=2, **k):
         plan, s = road
         toks = make_pacenotes(plan, s, 0.0, s[-1], 0.0, edits=list(edits), rules=rules, gentle=rules > 0, **k)["tokens"]
@@ -805,3 +845,13 @@ def test_two_corners_the_same_way_with_a_short_straight_are_two_calls():
     assert len(corners(_road([("straight", 200), ("arc", 60, 100), ("straight", 200)]))) == 1
     eases = [("straight", 200), ("arc", 60, 45), ("arc", 90, 20), ("arc", 60, 45), ("straight", 200)]
     assert len(corners(_road(eases))) == 1
+
+    # changes by hand made when they were one: a removal takes both, another is on one of them and the place is told
+    plan, s = two
+    old = corners(two, rules=1)[0]
+    at = tuple(plan[int(np.argmin(np.abs(s - (old["corner_start_m"] + old["corner_end_m"]) / 2)))])
+    z = np.zeros(len(s))
+    edits, look = carry_edits(plan, s, 0.0, s[-1], [{"xy": at, "delete": True}], z, None, 1)
+    assert corners(two, edits) == [] and look == []
+    edits, look = carry_edits(plan, s, 0.0, s[-1], [{"xy": at, "cut": "cut"}], z, None, 1)
+    assert sum("cut" in t["modifiers"] for t in corners(two, edits)) == 1 and len(look) == 1

@@ -90,8 +90,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   tarmac and gravel stages. The grades' limits are set again; a wide bend that turns a lot is a 1 instead of a hairpin,
   as the game calls it; crests are looked for over a longer stretch of road, so many more are found, called "over
   crest"; and a corner that stays tight for 90 m or more is called long. A corner's length set back to none stays so.
-  Snow is as it was. Calls already changed by hand keep the automatic calls they had; Generate
-  new makes a version with the new ones.
+  Snow is as it was. Calls already changed by hand keep the automatic calls they had, and the
+  versions' box says so: **Update, keep my changes** makes a version with the new ones and your changes on them (the
+  first one stays), and tells the places to look at by hand, if any. Generate new makes one without your changes.
 - **Corners follow each other as the game says them** (4 · Pacenotes), on tarmac and gravel: "into" a corner tighter than
   the one before, "and" to one as fast or faster, instead of by the metres between them. Between two calls with no
   straight the word is said too, where there was silence, and the distance is said from 22 m between corners (as 40 at
