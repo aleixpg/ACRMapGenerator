@@ -101,7 +101,7 @@
   "pacenotes.next.own": "siguiente: nota propia",
   "pacenotes.suggest.wider": "Radio {{radius}} m: más ancha que la mayoría de las horquillas, como las {{name}} de los tramos propios del juego. Haz clic para llamarla así.",
   "pacenotes.suggest.tighter": "Radio {{radius}} m: más cerrada que la mayoría de las horquillas, como las {{name}} de los tramos propios del juego. Haz clic para llamarla así.",
-  "pacenotes.suggest.tightens": "La carretera se cierra más hacia el final de esta curva, como en las que los tramos propios del juego llaman «tightens» (unas 7 de cada 10 de las que se encuentran así). Haz clic para decirlo.",
+  "pacenotes.suggest.tightens": "La carretera se cierra más hacia el final de esta curva, como en las que los tramos propios del juego llaman «tightens» (unas 7 de cada 10 de las que se encuentran así). Haz clic para decirlo: el número pasa a ser el de su primera parte.",
   "pacenotes.suggest.opens": "Esta curva gira menos en su segunda mitad que en la primera, como en las que los tramos propios del juego llaman «opens» (unas 7 de cada 10 de las que se encuentran así). Haz clic para decirlo.",
   "pacenotes.suggest.no": "no",
   "pacenotes.suggest.no.title": "No decirlo ni volver a sugerirlo aquí",

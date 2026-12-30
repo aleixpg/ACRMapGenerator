@@ -691,6 +691,38 @@ def test_the_grades_of_snow_and_of_earlier_rules():
     assert guess_corner(plan, s, xy)["severity"] >= guess_corner(plan, s, xy, snow)["severity"]
 
 
+def test_a_corner_that_changes_has_the_number_of_its_first_part():
+    """The words say the rest: "4 tightens", "4 tightens 2", and one that opens from a 2 to a 4 is two corners."""
+
+    def corners(*arcs, edit=None, **k):
+        plan, s = _road([("straight", 300), *arcs, ("straight", 300)])
+        edits = [{"xy": tuple(plan[int(np.argmin(np.abs(s - 330.0)))]), "index": 0, **edit}] if edit else []
+        toks = make_pacenotes(plan, s, 0.0, s[-1], 0.0, gentle=True, edits=edits, **k)["tokens"]
+        return [(c["severity"], c["modifiers"]) for c in toks if c["kind"] == "corner"]
+
+    wide, tight = ("arc", 120, 25), ("arc", 50, 40)
+    # by one: the word alone, after the first part's number; opening, that is the tight one
+    assert corners(wide, tight, edit={"change": "none"}) == [("3", [])]
+    assert corners(wide, tight) == [("4", ["tightens"])] and corners(tight, wide) == [("3", ["opens"])]
+    # by two or more: to which number, or two corners
+    wide, tighter = ("arc", 90, 35), ("arc", 35, 60)
+    assert corners(wide, tighter) == [("4", ["tighten2"])]
+    assert corners(tighter, wide) == [("2", []), ("4", [])]
+    # only offered: the whole corner's number, until it is accepted
+    some = (("arc", 70, 30), ("arc", 35, 40))
+    (offered,), (accepted,) = corners(*some), corners(*some, edit={"change": "tightens"})
+    assert offered[1] == [] and accepted[1] == ["tightens"] and int(accepted[0]) > int(offered[0])
+    # a number chosen by hand stays, and it is the one the end is told from
+    assert corners(wide, tighter, edit={"severity": "3"}) == [("3", ["tightens"])]
+    # the next corner follows the number it ends as: a 3 after "4 tightens 2" is no tighter
+    plan, s = _road([("straight", 300), wide, tighter, ("straight", 14), ("arc", 50, -50), ("straight", 300)])
+    toks = make_pacenotes(plan, s, 0.0, s[-1], 0.0, gentle=True)["tokens"]
+    assert [(c["severity"], c.get("link")) for c in toks if c["kind"] == "corner"] == [("4", None), ("3", "and")]
+    # snow and the calls of earlier rules are as they were
+    for arcs in ((wide, tighter), (tighter, wide)):
+        assert corners(*arcs, rules=1) == [("2", [])]
+
+
 def test_a_corner_that_turns_more_at_its_end_tightens_and_less_opens():
     from acr_map_generator.export.pacenotes import GRIP
 

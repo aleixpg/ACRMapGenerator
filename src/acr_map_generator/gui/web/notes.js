@@ -782,7 +782,7 @@ notes.editBox = function (c, close, reopen) {
   const offer = (key, value, spoken, title, noTitle) =>
     offers.push(...offerButtons(spoken, title, noTitle, () => change({ [key]: value }), () => change({ [key]: "none" })));
   // its shape says it may tighten or open; something stands right at its inside edge
-  if (c.suggest_change) offer("change", c.suggest_change, (viewOf("changes")[c.suggest_change] || ["", c.suggest_change])[1], t(`pacenotes.suggest.${c.suggest_change}`), t("pacenotes.suggest.no.title"));
+  if (c.suggest_change) offer("change", c.suggest_change, (viewOf("changes")[c.suggest_change] || ["", c.suggest_change])[1], t(`pacenotes.suggest.${c.suggest_change === "opens" ? "opens" : "tightens"}`), t("pacenotes.suggest.no.title"));
   if (c.suggest_cut) offer("cut", c.suggest_cut, (viewOf("cuts")[c.suggest_cut] || ["", c.suggest_cut])[1], t("pacenotes.suggest.close", { cm: Math.round(c.close_m * 100) }), t("pacenotes.suggest.close.no"));
   const pre = preOf(c, mine);
   offers.push(...wordOffers(c, postOf(c, mine), (extras) => change({ pre, extras, no_words: !pre.length && !extras.length })));

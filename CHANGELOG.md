@@ -102,7 +102,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **4 · Pacenotes answers sooner**: a change to a call no longer reads the whole built stage again (over a second on a long
   stage).
 - **"Tightens" and "opens" are said** (4 · Pacenotes), on tarmac and gravel: in the corners that turn 15° more, or less, in
-  their second half than in their first. Set back to "opens / tightens" in the call's box, a corner says neither.
+  their second half than in their first. The number is the one of the first part ("4 tightens"). A corner that ends two
+  numbers tighter or more says to which ("4 tightens 2"), and one that opens so much is two ("2 and 4"). Set back to
+  "opens / tightens" in the call's box, a corner says neither.
 - **Corners that may tighten or open are suggested** (4 · Pacenotes): marked `?` on the map, as the hairpins that may be
   open ones are. The call's box has a button that says it and one that says no. On tarmac and gravel only: about 7 in 10
   of them are called so on the game's own stages, so the app does not say it by itself.

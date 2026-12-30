@@ -243,12 +243,15 @@ over 35 m either side adds the longer ones from 0.11, all "over crest". On the g
 copy of theirs.
 
 A corner on tarmac or gravel that keeps at least half its tightest curvature for 90 m is "long": 7 in 10 of those are
-long or very long on the game's stages. A 1 to 6 whose second half turns 15° more than its first "tightens", and one that
-turns 15° less there "opens": 93 % and 79 % of those are called so by the game, which says it of smaller differences too.
-The halves are those of the corner without its easy way in and out (less than 30 % of its tightest curvature). From 10°,
-or where its shape says so in another way, it is only marked `?` in the app, to accept or not: about 7 in 10 of those are
-called so. "Don't cut" is offered the same way where the last build has something solid (a guardrail, a wall, a rock, a
-trunk) within 30 cm of the road's edge on the inside of a hairpin or a 1 to 4.
+long or very long on the game's stages. A 1 to 6 whose second half turns 15° more than its first "tightens", and one
+that turns 15° less there "opens": 93 % and 79 % of those are called so by the game, which says it of smaller
+differences too. Its number is then that of the first half, as in the game's "left 4, tighten 2": the word says the
+rest. Where the end is two numbers tighter or more it is told ("left 4, tighten 2"), and a corner that opens by two
+numbers or more is two ("left 2 and left 4"). The halves are those of the corner without its easy way in and out (less
+than 30 % of its tightest curvature). From 10°, or where its shape says so in another way, it is only marked `?` in
+the app, to accept or not: about 7 in 10 of those are called so. "Don't cut" is offered the same way where the last
+build has something solid (a guardrail, a wall, a rock, a trunk) within 30 cm of the road's edge on the inside of a
+hairpin or a 1 to 4.
 
 "On gravel" and "on asphalt" are said where the stage's surface goes from one to the other for 20 m or more, in the
 corner there or alone. Three more words are only offered, with what was measured (export/road_hints.py): "narrows" and

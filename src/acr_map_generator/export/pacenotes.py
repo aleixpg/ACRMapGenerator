@@ -73,6 +73,10 @@ Method:
     79 %: few of the game's (7 % and 18 %), which says them of much smaller differences too. From CHANGE_MAYBE they
     are only offered, and so is "tightens" by tightens(): where the corner's tightest point and its curvature's middle
     lie along it, its length, radius and turn, weighed by a logistic fit. About 7 in 10 of those offered are called so.
+    The grade said with them is the first part's (first_part()), as in the game's "left 4, tighten 2": of 29 corners
+    said to tighten 14 have the game's grade so, 6 with the whole corner's. "Opens" is the same either way (20 of 29).
+    By CHANGE_GRADES or more the end is said too ("left 4, tighten 2"): the game's in 6 of the 7 where it says one. A
+    corner that opens so much is two (opens_to()): the game has no word for it and says most of them "opens".
   - *Don't cut, as a suggestion* (`close`): something solid within 0.3 m of the road's edge on the inside of a hairpin or a
     1 to 4 (export/close_objects.py). A warning for the driver, not the game's habit: on its own stages, with something solid
     within 0.6 m there, "don't cut" is said in 18 % of the corners (8 % of all), and trees make no difference.
@@ -136,6 +140,7 @@ CREST_CUTS = [(0.65, "OverJump", "Jump"), (0.55, "JumpMaybe", "JumpMaybe"), (0.4
 CHANGE_CORE = 0.3  # of its tightest curvature: the corner without its easy way in and out
 CHANGE_SAID = 15.0  # degrees: said
 CHANGE_MAYBE = 10.0  # degrees: a suggestion
+CHANGE_GRADES = 2  # grades or more between its two parts: "tightens" says to which, and one that opens is two corners
 # tightens(): the weights of the tightest point's and the curvature's middle place along the corner (0-1), and of the
 # logarithms of its length (m), tightest radius (m) and turn (degrees); then the constant
 TIGHTENS = (3.73, 0.98, 0.81, 0.67, 1.53, -15.70)
@@ -174,11 +179,43 @@ def hairpin_kind(turn_deg: float, min_radius: float, earlier: bool = False) -> s
     return None
 
 
+def _core(bend: np.ndarray) -> np.ndarray:
+    """A corner's curvature without its easy way in and out."""
+    tight = np.flatnonzero(bend >= CHANGE_CORE * bend.max())
+    return bend[tight[0] : tight[-1] + 1]
+
+
+def first_part(bend: np.ndarray, turn_deg: float, change: str) -> tuple[float, float]:
+    """The turn (degrees) and radius (m) that grade a corner said to change ("4 tightens"): the number is for how it
+    begins, the word for the rest. Its first half as if it went on so, by its usual radius when it tightens (its
+    tightest is already the change) and by its tightest when it opens."""
+    core = _core(bend)
+    first = core[: max(len(core) // 2, 1)]
+    turn = min(2 * math.degrees(float(first.sum()) * STEP_M), abs(turn_deg))
+    return turn, 1 / float(np.median(first) if change.startswith("tighten") else first.max())
+
+
+def opens_to(bend: np.ndarray, turn_deg: float, min_radius: float) -> tuple[int, str, str] | None:
+    """Where a corner that opens by CHANGE_GRADES or more is two, and the grade of each: its own, then what it opens to.
+    The place parts its curvature in the two that are most even."""
+    grade = severity(turn_deg, min_radius)
+    if len(bend) < 4 or not turn_deg or not grade.isdigit() or turns_later(bend) > -CHANGE_SAID:
+        return None
+    after = severity(*first_part(bend[::-1], turn_deg, "tightens"))  # its last part, as the first of the way back
+    if int(after) - int(grade) < CHANGE_GRADES:
+        return None
+    turned = np.degrees(np.cumsum(bend) * STEP_M)
+    at = np.flatnonzero((turned >= SPLIT_TURN) & (turned[-1] - turned >= SPLIT_TURN))
+    at = at[at > int(bend.argmax())]
+    if not len(at):
+        return None
+    return int(min(at, key=lambda m: bend[:m].var() * m + bend[m:].var() * (len(bend) - m))), grade, after
+
+
 def turns_later(bend: np.ndarray) -> float:
     """How many degrees more a corner turns in its second half than in its first (less than 0: fewer), by its curvature
     (1/m) every STEP_M. Without its easy way in and out (under CHANGE_CORE of its tightest), which hide the difference."""
-    tight = np.flatnonzero(bend >= CHANGE_CORE * bend.max())
-    core = bend[tight[0] : tight[-1] + 1]
+    core = _core(bend)
     half = max(len(core) // 2, 1)
     return math.degrees(float(core[-half:].sum() - core[:half].sum()) * STEP_M)
 
@@ -341,13 +378,20 @@ def find_corners(
     return out
 
 
-def split_corners(corners: list, bends: tuple[np.ndarray, np.ndarray, np.ndarray], whole: np.ndarray) -> list:
+def split_corners(
+    corners: list, bends: tuple[np.ndarray, np.ndarray, np.ndarray], whole: np.ndarray
+) -> tuple[list, dict]:
     """Two bends the same way with the road opening between them, found as one corner: one each, as the game calls them.
-    corners: find_corners'; bends: _bends of the same line; whole: where they stay as found."""
+    And one that opens a lot (opens_to). corners: find_corners'; bends: _bends of the same line; whole: where they stay
+    as found. -> (the corners, the grades of the spans parted because they open)"""
     head, k, radius = bends
-    out, left = [], corners[::-1]
+    out, left, graded = [], corners[::-1], {}
+
+    def part(a: int, b: int) -> tuple[int, int, float, float]:
+        return a, b, math.degrees(head[b] - head[a]), float(radius[a : b + 1].min())
+
     while left:
-        corner = i, j, _, _ = left.pop()
+        corner = i, j, turned, rmin = left.pop()
         if whole[(i + j) // 2]:
             out.append(corner)
             continue
@@ -357,12 +401,15 @@ def split_corners(corners: list, bends: tuple[np.ndarray, np.ndarray, np.ndarray
         turn = np.degrees(np.minimum(np.abs(h - h[0]), np.abs(h[-1] - h)))
         dip = np.where(turn >= SPLIT_TURN, c / np.maximum(peak, 1e-9), 1.0)
         m = i + int(np.argmin(dip))
-        if dip[m - i] >= SPLIT_VALLEY:
+        if dip[m - i] < SPLIT_VALLEY:
+            left += [part(m, j), part(i, m)]  # the first one is looked at next
+        elif opens := opens_to(c, turned, rmin):
+            m = i + opens[0]
+            graded[i, m], graded[m, j] = opens[1:]
+            out += [part(i, m), part(m, j)]
+        else:
             out.append(corner)
-            continue
-        for a, b in ((m, j), (i, m)):  # the first one is looked at next
-            left.append((a, b, math.degrees(head[b] - head[a]), float(radius[a : b + 1].min())))
-    return out
+    return out, graded
 
 
 def join_kinks(corners: list[tuple[int, int, float, float]], s: np.ndarray) -> tuple[list, set[tuple[int, int]]]:
@@ -480,7 +527,8 @@ def apply_edits(
 def _detect(plan, s, start_m: float, finish_m: float, z, grip, gentle: bool, rules: int, runs=()) -> tuple:
     """The calls the road has by itself (make_pacenotes' arguments): the distances every STEP_M and the smoothed line there,
     where the rules before 2 hold, the calls [(i, j, turn, rmin)] (turn 0: words alone), the spans of those that are
-    kinks, of those with a crest, with its words, and of those where the surface changes, with theirs."""
+    kinks, of those with a crest, with its words, of those where the surface changes, with theirs, and of the parts of
+    a corner that opens a lot, with their grades."""
     t = np.arange(0.0, s[-1] + 1e-6, STEP_M)
     p = _smooth(np.column_stack([np.interp(t, s, plan[:, 0]), np.interp(t, s, plan[:, 1])]), SMOOTH_M / STEP_M)
     i0 = int(np.searchsorted(t, start_m))
@@ -488,8 +536,9 @@ def _detect(plan, s, start_m: float, finish_m: float, z, grip, gentle: bool, rul
     found = find_corners(p, t, i0, i1, gentle)
     mu = np.full(len(t), GRIP["Tarmac"]) if grip is None else np.interp(t, s, grip)
     earlier = np.full(len(t), True) if rules < 2 else snowy(mu)  # where the rules before 2 hold
+    opened: dict[tuple[int, int], str] = {}
     if rules >= 2:
-        found = split_corners(found, _bends(p, t), earlier)
+        found, opened = split_corners(found, _bends(p, t), earlier)
     kinks: set[tuple[int, int]] = set()
     if gentle:
         found, kinks = join_kinks(found, t)
@@ -512,7 +561,7 @@ def _detect(plan, s, start_m: float, finish_m: float, z, grip, gentle: bool, rul
             if start_m < m < finish_m:
                 onto.setdefault(span_at(int(round(m / STEP_M)), found), []).append(word)
         found = _with_places(found, onto)
-    return t, p, earlier, found, kinks, crests, onto
+    return t, p, earlier, found, kinks, crests, onto, opened
 
 
 def _with_places(found: list, spans) -> list:
@@ -637,7 +686,9 @@ def make_pacenotes(
     close: what stands at the road's edge, [(m along the stage, side: 1 left / -1 right, m from the edge)], for the
     "don't cut" suggestions. runs: the stage's surface runs (Stage.surface_runs), for "on gravel" and "on asphalt" where it
     changes. Returns the IR `pacenotes` object."""
-    t, p, earlier, found, kinks, crests, onto = _detect(plan, s, start_m, finish_m, z, grip, gentle, rules, runs)
+    t, p, earlier, found, kinks, crests, onto, opened = _detect(
+        plan, s, start_m, finish_m, z, grip, gentle, rules, runs
+    )
     corners = apply_edits(found, t, p, edits or [], (start_m, finish_m))
     # a crest or a jump called by hand, or a new surface: the automatic ones near it are the same place; one a variant
     # inherits from outside its start and finish is not called in it (apply_edits), so it clears none of its own
@@ -655,6 +706,8 @@ def make_pacenotes(
     def grade(i: int, j: int, turn: float, rmin: float) -> str:
         if (i, j) in kinks:
             return "kinks_starting"
+        if (i, j) in opened:
+            return opened[i, j]
         if gentle and math.sqrt(abs(turn)) / max(rmin, 1.0) < FLAT_SCORE:
             return "flat"
         return severity(turn, rmin, bool(earlier[(i + j) // 2]))
@@ -676,6 +729,21 @@ def make_pacenotes(
         k = bend[i : j + 1]
         on = np.flatnonzero(k >= k.max() / 2)
         return (on[-1] - on[0]) * STEP_M >= LONG_M
+
+    def changing(c, whole: str, ed: dict) -> tuple[str, str | None, bool]:
+        """The grade to say of a corner graded `whole`, how it changes by itself (None: it does not, or that is chosen
+        by hand) and whether to say so. One said to change has its first part's grade; one that only may, its own."""
+        i, j, turn, rmin, _ = c
+        by_hand, change, sure = ed.get("severity"), None, False
+        if not ed.get("change") and (by_hand or whole).isdigit() and (i, j) not in opened:
+            change, sure = corner_change(bend[i : j + 1], turn, rmin)
+        told = change or ed.get("change") or "none"
+        if told == "none" or not whole.isdigit():
+            return by_hand or whole, change, sure
+        begins = by_hand or severity(*first_part(bend[i : j + 1], turn, told))
+        if change == "tightens" and int(begins) - int(whole) >= CHANGE_GRADES:
+            change = f"tighten{whole}"
+        return begins if sure or not change else by_hand or whole, change, sure
 
     def said(c) -> bool:
         """A call found by its words alone (turn 0) with neither a grade nor words left is none."""
@@ -763,21 +831,20 @@ def make_pacenotes(
                     }
                 )
                 continue
-            said_grade = ed.get("severity") or grade(i, j, turn, rmin)
-            last = (c, said_grade)
+            offer = not ed.get("add") and not earlier[(i + j) // 2]
+            whole = grade(i, j, turn, rmin)
+            said_grade, change, sure = changing(c, whole, ed) if offer else (ed.get("severity") or whole, None, False)
+            # the next one follows the grade this one ends as
+            last = (c, ed.get("severity") or whole)
             link = asked_link
             # joined in its call, or first of its own only because the last one was full
             if link is None and not earlier[i] and behind and behind[1] and (sub > 1 or (follows and asked != "none")):
                 link = _joined(behind[1], said_grade)
             side = ed.get("direction") or ("left" if turn > 0 else "right")
-            offer = not ed.get("add") and not earlier[(i + j) // 2]
             near = close_in(i, j, side) if offer and not ed.get("cut") and said_grade in CUT_GRADES else None
             shape = ed
             if not ed.get("add") and not ed.get("length") and is_long(i, j, said_grade):
                 shape = {**ed, "length": "long"}
-            change, sure = None, False
-            if offer and not ed.get("change") and said_grade.isdigit():
-                change, sure = corner_change(bend[i : j + 1], turn, rmin)
             if sure:
                 shape = {**shape, "change": change}
             tokens.append(

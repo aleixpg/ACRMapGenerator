@@ -101,7 +101,7 @@
   "pacenotes.next.own": "next: own call",
   "pacenotes.suggest.wider": "Radius {{radius}} m: wider than most hairpins, like the {{name}}s of the game's own stages. Click to call it that.",
   "pacenotes.suggest.tighter": "Radius {{radius}} m: tighter than most hairpins, like the {{name}}s of the game's own stages. Click to call it that.",
-  "pacenotes.suggest.tightens": "The road bends tighter towards the end of this corner, as in those the game's own stages call \"tightens\" (about 7 in 10 of the ones found so). Click to say it.",
+  "pacenotes.suggest.tightens": "The road bends tighter towards the end of this corner, as in those the game's own stages call \"tightens\" (about 7 in 10 of the ones found so). Click to say it: the number is then the one of its first part.",
   "pacenotes.suggest.opens": "This corner turns less in its second half than in its first, as in those the game's own stages call \"opens\" (about 7 in 10 of the ones found so). Click to say it.",
   "pacenotes.suggest.no": "no",
   "pacenotes.suggest.no.title": "Don't say it, and don't suggest it here again",
