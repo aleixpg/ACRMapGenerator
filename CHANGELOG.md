@@ -101,9 +101,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   ("left 3 and left 3"): they were one, with the tighter one's grade.
 - **4 · Pacenotes answers sooner**: a change to a call no longer reads the whole built stage again (over a second on a long
   stage).
-- **Corners that may tighten are suggested** (4 · Pacenotes): marked `?` on the map, as the hairpins that may be open ones
-  are. The call's box has a button that says "tightens" and one that says no. On tarmac and gravel only: about 2 in 3 of
-  them are called so on the game's own stages, so the app does not say it by itself.
+- **"Tightens" and "opens" are said** (4 · Pacenotes), on tarmac and gravel: in the corners that turn 15° more, or less, in
+  their second half than in their first. Set back to "opens / tightens" in the call's box, a corner says neither.
+- **Corners that may tighten or open are suggested** (4 · Pacenotes): marked `?` on the map, as the hairpins that may be
+  open ones are. The call's box has a button that says it and one that says no. On tarmac and gravel only: about 7 in 10
+  of them are called so on the game's own stages, so the app does not say it by itself.
 - **"Don't cut" is suggested where something stands at the road's edge** (4 · Pacenotes): marked `?` too, in hairpins and
   1s to 4s with a guardrail, a wall, a rock or a trunk within 30 cm of the edge on the inside. It goes by the last build
   (6 · Build), so a stage not built yet has none.

@@ -419,7 +419,7 @@ has the latest when it has no edits, else `1`, so the calls between those change
 | `direction` | `left` / `right` (not for `kinks`, `left_right`, `right_left`) |
 | `plus_minus` | `plus` / `minus` on the grade ("three minus") |
 | `length` | the corner's length: `short`, `long`, `very_long`; `none`: not even the `long` the app finds |
-| `change` | how it changes: `tightens`, `tightens_late`, `opens`, `opens_late`, `tighten1`..`tighten5` ("tightens two"), `tighten1_late`..`tighten5_late`; `none`: it does not, so the app stops suggesting `tightens`. Earlier files' shape words among the `extras` move here |
+| `change` | how it changes: `tightens`, `tightens_late`, `opens`, `opens_late`, `tighten1`..`tighten5` ("tightens two"), `tighten1_late`..`tighten5_late`; `none`: not even the `tightens` or `opens` the app finds, nor suggested. Earlier files' shape words among the `extras` move here |
 | `link_next` | how the next corner follows: `into` / `and` (in the same call, said so), `none` (a call of its own); not set: `into` a tighter corner, `and` to one as fast or faster (snow, and calls with earlier rules: by the distance between them) |
 | `cut` | `dont_cut` (DC), `cut`, `small_cut`, `big_cut`, `cut_in`; `none`: none of them, so the app stops suggesting `dont_cut`. Earlier files' `dont_cut: true` reads as `cut: "dont_cut"` |
 | `pre` | the co-driver's words **before** the corner, in order ("caution, brake, right 4"): rows of the game's `DT_PacenoteTokens_EA` |

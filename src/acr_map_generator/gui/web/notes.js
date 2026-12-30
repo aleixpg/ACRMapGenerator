@@ -43,7 +43,7 @@ const gradeSide = (c) => {
   const side = !g || g[3] ? (c.direction === "left" ? "L" : "R") : "";
   return `${g ? g[0] : c.severity}${side}${{ plus: "+", minus: "-" }[pmOf(c)] || ""}`;
 };
-// something is offered for the corner (an open hairpin, tightens, don't cut): "?" on the map
+// something is offered for the corner (an open hairpin, tightens or opens, don't cut): "?" on the map
 const mayBe = (c) => !!(c.suggest || c.suggest_change || c.suggest_cut);
 const cutLabel = (c) => {
   const k = cutOf(c);
@@ -743,7 +743,7 @@ notes.editBox = function (c, close, reopen) {
   dir.onchange = () => change({ direction: dir.value });
   pm.onchange = () => change({ plus_minus: pm.value || null });
   len.onchange = () => change({ length: len.value || (c.added ? null : "none") }); // none: not the automatic "long" either
-  chg.onchange = () => change({ change: chg.value || (c.added ? null : "none") }); // none: not suggested again
+  chg.onchange = () => change({ change: chg.value || (c.added ? null : "none") }); // none: not the automatic one, nor suggested again
   const next = el("select", { title: t("pacenotes.next.title") });
   for (const [val, text] of nextChoices()) next.append(el("option", { value: val, textContent: text, selected: val === ((mine && mine.link_next) || "") }));
   next.onchange = () => change({ link_next: next.value || null });
@@ -764,8 +764,8 @@ notes.editBox = function (c, close, reopen) {
     no.onclick = () => change({ [key]: "none" });
     offers.push(yes, no);
   };
-  // its shape says it may tighten; something stands right at its inside edge
-  if (c.suggest_change) offer("change", c.suggest_change, (viewOf("changes")[c.suggest_change] || ["", c.suggest_change])[1], t("pacenotes.suggest.tightens"), t("pacenotes.suggest.no.title"));
+  // its shape says it may tighten or open; something stands right at its inside edge
+  if (c.suggest_change) offer("change", c.suggest_change, (viewOf("changes")[c.suggest_change] || ["", c.suggest_change])[1], t(`pacenotes.suggest.${c.suggest_change}`), t("pacenotes.suggest.no.title"));
   if (c.suggest_cut) offer("cut", c.suggest_cut, (viewOf("cuts")[c.suggest_cut] || ["", c.suggest_cut])[1], t("pacenotes.suggest.close", { cm: Math.round(c.close_m * 100) }), t("pacenotes.suggest.close.no"));
   const remove = el("button", { className: "danger", textContent: t(c.added ? "pacenotes.remove.this" : "pacenotes.remove.the") });
   remove.onclick = () => {

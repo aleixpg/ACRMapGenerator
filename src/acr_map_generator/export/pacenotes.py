@@ -65,10 +65,12 @@ Method:
     6 in 10 are two in the game.
   - *Long*: a corner that keeps at least half its tightest curvature for LONG_M; 7 in 10 of them are long or very long
     on the stock stages, where those are 18 % of the corners.
-  - *Tightens, as a suggestion* (tightens()): where the corner's tightest point and its curvature's middle lie along it,
-    its length, radius and turn, weighed by a logistic fit. About 2 in 3 of the corners it picks are called so (some
-    kind of "tightens"), and it finds about 3 in 10 of the called ones: too few right to say it by itself. "Opens"
-    came out right half the time, so it is not offered.
+  - *Tightens and opens* (corner_change()): the corner's second half turns CHANGE_SAID degrees more or less than its
+    first, without its easy way in and out (under CHANGE_CORE of its tightest curvature; with them "opens" is
+    right 4 times in 10). Of 1,648 corners it says 28 "tightens", 93 % right (some kind of "tightens"), and 28 "opens",
+    79 %: few of the game's (7 % and 18 %), which says them of much smaller differences too. From CHANGE_MAYBE they
+    are only offered, and so is "tightens" by tightens(): where the corner's tightest point and its curvature's middle
+    lie along it, its length, radius and turn, weighed by a logistic fit. About 7 in 10 of those offered are called so.
   - *Don't cut, as a suggestion* (`close`): something solid within 0.3 m of the road's edge on the inside of a hairpin or a
     1 to 4 (export/close_objects.py). A warning for the driver, not the game's habit: on its own stages, with something solid
     within 0.6 m there, "don't cut" is said in 18 % of the corners (8 % of all), and trees make no difference.
@@ -126,6 +128,10 @@ CREST_IN_CORNER = 10.0  # m: a crest this near a corner's span goes with the cor
 CREST_HAND_M = 60.0  # m: no automatic crest this near a crest or jump called by hand
 # the share of the car's weight lost at the crest -> the words: in a corner, alone
 CREST_CUTS = [(0.65, "OverJump", "Jump"), (0.55, "JumpMaybe", "JumpMaybe"), (0.40, "OverCrest", "Crest")]
+# corner_change(): the second half of a corner turns so many degrees more ("tightens") or less ("opens") than its first
+CHANGE_CORE = 0.3  # of its tightest curvature: the corner without its easy way in and out
+CHANGE_SAID = 15.0  # degrees: said
+CHANGE_MAYBE = 10.0  # degrees: a suggestion
 # tightens(): the weights of the tightest point's and the curvature's middle place along the corner (0-1), and of the
 # logarithms of its length (m), tightest radius (m) and turn (degrees); then the constant
 TIGHTENS = (3.73, 0.98, 0.81, 0.67, 1.53, -15.70)
@@ -164,10 +170,28 @@ def hairpin_kind(turn_deg: float, min_radius: float, earlier: bool = False) -> s
     return None
 
 
-def tightens(bend: np.ndarray, turn_deg: float, min_radius: float) -> bool:
-    """Whether a corner may be one that tightens (a suggestion). bend: its curvature (1/m) every STEP_M."""
+def turns_later(bend: np.ndarray) -> float:
+    """How many degrees more a corner turns in its second half than in its first (less than 0: fewer), by its curvature
+    (1/m) every STEP_M. Without its easy way in and out (under CHANGE_CORE of its tightest), which hide the difference."""
+    tight = np.flatnonzero(bend >= CHANGE_CORE * bend.max())
+    core = bend[tight[0] : tight[-1] + 1]
+    half = max(len(core) // 2, 1)
+    return math.degrees(float(core[-half:].sum() - core[:half].sum()) * STEP_M)
+
+
+def corner_change(bend: np.ndarray, turn_deg: float, min_radius: float) -> tuple[str | None, bool]:
+    """How a corner changes, "tightens" or "opens" (None: neither), and whether to say it (else only a suggestion).
+    bend: its curvature (1/m) every STEP_M."""
     if len(bend) < 4 or not turn_deg:
-        return False
+        return None, False
+    later = turns_later(bend)
+    if abs(later) >= CHANGE_MAYBE:
+        return "tightens" if later > 0 else "opens", abs(later) >= CHANGE_SAID
+    return ("tightens" if tightens(bend, turn_deg, min_radius) else None), False
+
+
+def tightens(bend: np.ndarray, turn_deg: float, min_radius: float) -> bool:
+    """Whether a corner's shape says it may tighten, for corner_change()."""
     along = np.linspace(0.0, 1.0, len(bend))
     peak, middle = along[int(bend.argmax())], float((along * bend).sum() / bend.sum())
     logs = [math.log(x) for x in ((len(bend) - 1) * STEP_M, max(min_radius, 1.0), abs(turn_deg))]
@@ -711,6 +735,11 @@ def make_pacenotes(
             shape = ed
             if not ed.get("add") and not ed.get("length") and is_long(i, j, said_grade):
                 shape = {**ed, "length": "long"}
+            change, sure = None, False
+            if offer and not ed.get("change") and said_grade.isdigit():
+                change, sure = corner_change(bend[i : j + 1], turn, rmin)
+            if sure:
+                shape = {**shape, "change": change}
             tokens.append(
                 {
                     **base,
@@ -726,15 +755,8 @@ def make_pacenotes(
                         and (k := hairpin_kind(turn, rmin, bool(earlier[(i + j) // 2])))
                         else {}
                     ),
-                    # a corner that may tighten: offered too, until how it changes is chosen ("none": it does not)
-                    **(
-                        {"suggest_change": "tightens"}
-                        if offer
-                        and not ed.get("change")
-                        and said_grade.isdigit()
-                        and tightens(bend[i : j + 1], turn, rmin)
-                        else {}
-                    ),
+                    # a corner that may tighten or open: offered too, until how it changes is chosen ("none": it does not)
+                    **({"suggest_change": change} if change and not sure else {}),
                     # something solid right at the inside edge: offered, until a cut is chosen ("none": no warning)
                     **({"suggest_cut": "dont_cut", "close_m": round(max(near, 0.0), 2)} if near is not None else {}),
                     # after the corner, in the game's order: plus / minus, its length, how it changes, the cut

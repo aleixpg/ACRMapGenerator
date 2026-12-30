@@ -691,28 +691,36 @@ def test_the_grades_of_snow_and_of_earlier_rules():
     assert guess_corner(plan, s, xy)["severity"] >= guess_corner(plan, s, xy, snow)["severity"]
 
 
-def test_a_corner_that_may_tighten_is_suggested():
+def test_a_corner_that_turns_more_at_its_end_tightens_and_less_opens():
     from acr_map_generator.export.pacenotes import GRIP
 
-    tighter = [("arc", 120, 35), ("arc", 80, 25), ("arc", 35, 50)]
-    plan, s = _road([("straight", 300), *tighter, ("straight", 300)])
-    back, s2 = _road([("straight", 300), *tighter[::-1], ("straight", 300)])
-    here = {"xy": tuple(plan[int(np.argmin(np.abs(s - 380.0)))]), "index": 0}
+    def corner(arcs, *edits, **k):
+        plan, s = _road([("straight", 300), *arcs, ("straight", 300)])
+        if k.pop("snow", False):
+            k["grip"] = np.full(len(s), GRIP["Snow"])
+        edits = [{"xy": tuple(plan[int(np.argmin(np.abs(s - 330.0)))]), "index": 0, **e} for e in edits]
+        toks = make_pacenotes(plan, s, 0.0, s[-1], 0.0, gentle=True, edits=edits, **k)["tokens"]
+        c = next(t for t in toks if t["kind"] == "corner")
+        return c["modifiers"], c.get("suggest_change")
 
-    def corner(*edits, p=plan, s=s, **k):
-        toks = make_pacenotes(p, s, 0.0, s[-1], 0.0, gentle=True, edits=list(edits), **k)["tokens"]
-        return next(t for t in toks if t["kind"] == "corner")
-
-    found = corner()
-    assert found["suggest_change"] == "tightens" and "tightens" not in found["modifiers"]
-    assert "suggest_change" not in corner(p=back, s=s2)  # the other way it opens
-    assert "suggest_change" not in corner(rules=1)
-    assert "suggest_change" not in corner(grip=np.full(len(s), GRIP["Snow"]))
-    # another thing changed leaves it; accepted, or said no, it goes
-    assert corner({**here, "cut": "dont_cut"})["suggest_change"] == "tightens"
-    yes, no = corner({**here, "change": "tightens"}), corner({**here, "change": "none"})
-    assert "tightens" in yes["modifiers"] and "none" not in no["modifiers"]
-    assert "suggest_change" not in yes and "suggest_change" not in no
+    # by more than 15 degrees: said
+    much = [("arc", 120, 25), ("arc", 50, 40)]
+    assert corner(much) == (["tightens"], None) and corner(much[::-1]) == (["opens"], None)
+    # an easy way in does not hide it; a corner the same all along does neither
+    assert corner([("arc", 250, 20), *much[::-1]]) == (["opens"], None) and corner([("arc", 50, 60)]) == ([], None)
+    # by more than 10: only offered
+    some = [("arc", 70, 30), ("arc", 35, 40)]
+    assert corner(some) == ([], "tightens") and corner(some[::-1]) == ([], "opens")
+    # its tightest point late, the halves nearly the same: "tightens" is offered too, "opens" is not
+    late = [("arc", 200, 25), ("arc", 50, 50)]
+    assert corner(late) == ([], "tightens") and corner(late[::-1]) == ([], None)
+    for road in (much, some):
+        assert corner(road, rules=1) == ([], None) == corner(road, snow=True)
+        # another thing changed by hand leaves it; another change, none, or a grade without shape words does not
+        said, offered = corner(road)
+        assert corner(road, {"cut": "dont_cut"}) == ([*said, "dont_cut"], offered)
+        assert corner(road, {"change": "opens_late"}) == (["opens_late"], None)
+        assert corner(road, {"change": "none"}) == ([], None) == corner(road, {"severity": "hairpin"})
 
 
 def test_dont_cut_is_suggested_with_something_at_the_inside_edge():
