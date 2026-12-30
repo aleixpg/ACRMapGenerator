@@ -887,6 +887,35 @@ def _ids(insts: list[dict]) -> set[str]:
     return {i["template"].removeprefix(ro.PREFIX) for i in insts}
 
 
+def test_the_exports_counter_goes_on_over_every_stage_ir(monkeypatch, capsys):
+    """export_all, the ground flat and its mesh two triangles: each part said as it begins, those with nothing to do
+    passed over, and one count for the IRs exported together."""
+    from acr_map_generator.builds import BuildJob
+
+    st = _stage('[[export.stage_ir.variants]]\nname = "full"\n'
+                '[[export.stage_ir.variants]]\nname = "part"\nfrom_m = 500\nto_m = 1500\n')  # fmt: skip
+    pos = np.array([[x, 100.0, z] for z in (1600.0, -1600.0) for x in (-50.0, 50.0)])
+    road = np.array([[0, 1, 2], [1, 3, 2]])
+    monkeypatch.setattr(stage_ir, "_read_road", lambda stage: _road())
+    monkeypatch.setattr(stage_ir, "load_terrain", lambda area: _Level())
+    code = stage_ir.DEFAULT_SURFACES[stage_ir.SURFACES["TarmacSmooth"].mesh_material]
+    monkeypatch.setattr(stage_ir, "fit_terrain", lambda *a, **k: (pos, {code: road}))
+    made = stage_ir.export_all(st)
+    assert [json.loads(f.joinpath("stage.json").read_text(encoding="utf-8"))["id"] for f in made] == [
+        "test_stage", "test_stage_part"]  # fmt: skip
+    job, seen = BuildJob(["a"]), []
+    for line in capsys.readouterr().out.splitlines():
+        job._line(line)
+        if ", part " in line:
+            seen.append((line.split(":")[0].strip(), line.split(": ")[1].split(",")[0], job.progress))
+    n = len(stage_ir.PARTS)
+    counts = [p[0] for *_, p in seen]
+    assert counts == sorted(set(counts)) and counts[-1] == 2 * n and {p[1] for *_, p in seen} == {2 * n}
+    assert ("test_stage", "terrain mesh", [3, 2 * n]) in seen
+    assert ("test_stage_part", "terrain mesh", [n + 3, 2 * n]) in seen
+    assert "scenery" not in {part for _, part, _ in seen}  # not asked for: nothing said
+
+
 def test_the_export_writes_each_drives_own_items_into_its_own_file(tmp_path, capsys):
     """stage_ir._objects, the main stage.json's drive_objects and write_variants: the full stage's own items out of the
     shared objects into the main file's drive_objects, each variant's as placed into its file; none of it without

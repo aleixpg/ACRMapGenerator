@@ -1813,11 +1813,14 @@ $("scenery-clearance").onchange = (e) => {
 // garden: where a land cover map gives the kind) in one of their own
 const TREE_DOTS = { conifer: [TREES.tree_conifer.color, "#04262d"], broadleaf: [TREES.tree_broadleaf.color, "#4b6b12"], shrub: [TREES.tree_shrub.color, "#3c3d08"], other: ["#d9a441", "#7a5210"] };
 const treeDot = (kind) => (kind in TREE_DOTS ? kind : "other");
+// those the game has; the map shows the others too, as empty rings (left out for the road, a building or the distance:
+// builds/scenery_shown.py)
+terrain.treesIn = () => ((terrain.sceneryView && terrain.sceneryView.trees) || []).filter((x) => !x[4]);
 terrain.drawScenery = function () {
   const g = terrain.sceneryLayer;
   g.clearLayers();
   const v = terrain.sceneryView;
-  const nt = v && v.trees ? v.trees.length : 0;
+  const nt = terrain.treesIn().length;
   const nb = v && v.buildings ? v.buildings.length : 0;
   const on = !!(terrain.scenery && terrain.scenery.config && terrain.scenery.config.enabled);
   $("scenery-stats").textContent = nt + nb
@@ -1826,13 +1829,13 @@ terrain.drawScenery = function () {
       ? t("terrain.scenery.notPlaced")
       : "";
   $("scenery-show-row").hidden = !$("scenery-stats").textContent;
-  if (nt + nb) {
+  if (v && v.trees.length + nb) {
     for (const b of v.buildings)
       L.polygon(b.map(ll), { renderer: sceneryCanvas, color: "#5d4037", weight: 1, fillColor: "#a1887f", fillOpacity: 0.7, interactive: false }).addTo(g);
-    for (const [lon, lat, h, kind] of v.trees) {
+    for (const [lon, lat, h, kind, out] of [...v.trees.filter((x) => x[4]), ...terrain.treesIn()]) {
       const [fillColor, color] = TREE_DOTS[treeDot(kind)];
-      L.circleMarker([lat, lon], { renderer: sceneryCanvas, radius: 3, color, weight: 1, fillColor, fillOpacity: 0.9 })
-        .bindTooltip(`${TREES[`tree_${kind}`]?.name || kind || t("terrain.scenery.tree")}${h != null ? ` · ${Math.round(h)} m` : ""}`)
+      L.circleMarker([lat, lon], { renderer: sceneryCanvas, radius: 3, color: out ? fillColor : color, weight: out ? 1.5 : 1, fillColor, fillOpacity: out ? 0.05 : 0.9 })
+        .bindTooltip(`${TREES[`tree_${kind}`]?.name || kind || t("terrain.scenery.tree")}${h != null ? ` · ${Math.round(h)} m` : ""}${out ? `<br>${t(`terrain.scenery.out.${out}`)}` : ""}`)
         .addTo(g);
     }
   }
@@ -1842,12 +1845,13 @@ terrain.drawScenery = function () {
 // the box in the map's legend (boxes.js), or null when the last build placed none
 terrain.sceneryLegend = function () {
   const v = terrain.sceneryView;
-  const nt = (v && v.trees ? v.trees.length : 0) + planting.count();
+  const nt = terrain.treesIn().length + planting.count();
   const nb = v && v.buildings ? v.buildings.length : 0;
-  if (!(nt + nb) || terrain.sceneryFor !== state.stage) return null;
+  const out = v && v.trees ? v.trees.length - terrain.treesIn().length : 0;
+  if (!(nt + nb + out) || terrain.sceneryFor !== state.stage) return null;
   // under the box, how many of each kind, in its dots' colour
   const n = { conifer: 0, broadleaf: 0, shrub: 0, other: 0 };
-  for (const x of (v && v.trees) || []) n[treeDot(x[3])]++;
+  for (const x of terrain.treesIn()) n[treeDot(x[3])]++;
   if (planting.count()) for (const x of planting.trees) n[treeDot(x.kind)]++;
   const kinds = Object.keys(n).filter((k) => n[k]);
   const name = (k) => (k === "other" ? t("terrain.scenery.tree.other") : TREES[`tree_${k}`].plural);
@@ -1856,7 +1860,8 @@ terrain.sceneryLegend = function () {
   return el("div", { className: "legend-group" },
     boxRow("scenery", boxSwatch(`background:${both}`), t("map.box.scenery", { trees: nt, buildings: nb }), t("map.box.scenery.title")),
     ...(boxOn("scenery") ? kinds : []).map((k) =>
-      el("div", { className: "legend-kind" }, el("span", { className: k === "shrub" ? "dot diamond" : "dot", style: `background:${TREE_DOTS[k][0]};border-color:${TREE_DOTS[k][1]}` }), `${name(k)}: ${n[k]}`)));
+      el("div", { className: "legend-kind" }, el("span", { className: k === "shrub" ? "dot diamond" : "dot", style: `background:${TREE_DOTS[k][0]};border-color:${TREE_DOTS[k][1]}` }), `${name(k)}: ${n[k]}`)),
+    ...(boxOn("scenery") && out ? [el("div", { className: "legend-kind", title: t("terrain.scenery.out.title") }, el("span", { className: "dot out" }), t("terrain.scenery.out", { n: out }))] : []));
 };
 terrain.applyScenery = function () {
   planting.draw();

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from acr_map_generator.builds import rally_draft, rally_scene
+from acr_map_generator.builds import rally_draft, rally_scene, view_cache
 from acr_map_generator.core import manifest, raster
 from acr_map_generator.core import stage as stage_mod
 from acr_map_generator.core.rally import RallyConfig, RallyObject
@@ -148,12 +148,29 @@ def test_what_is_kept_is_made_again_when_its_files_change(tmp_path, monkeypatch)
     assert [ask(), ask("b"), ask()] == [3, 4, 5]  # the last one asked for only
 
 
-@pytest.mark.parametrize("before", ["", "x" * rally_draft.HEAD])
+@pytest.mark.parametrize("before", ["", "x" * view_cache.HEAD])
 def test_the_origin_is_found_wherever_it_is(tmp_path, before):
     path = tmp_path / "stage.json"
     ir = {"name": before, "coordinates": {"axes": "", "origin": {"easting": 5.0, "northing": 7.0}}, "centreline": []}
     path.write_text(json.dumps(ir), encoding="utf-8")
-    assert rally_draft._origin(path) == (5.0, 7.0)
+    assert view_cache.ir_origin(path) == (5.0, 7.0)
+
+
+def test_the_origin_does_not_need_the_rest_of_the_file(tmp_path):
+    """A change of a pacenote asks for it: some 100 MB would be read each time."""
+    path = tmp_path / "stage.json"
+    path.write_text('{"coordinates": {"origin": {"easting": 5, "northing": 7}}, "objects": [not read', encoding="utf-8")
+    assert view_cache.ir_origin(path) == (5.0, 7.0)
+
+
+def test_the_variants_listed_are_read_again_only_when_the_file_is_written(tmp_path, monkeypatch):
+    path, read = tmp_path / "stage.json", []
+    loads = json.loads
+    monkeypatch.setattr(view_cache.json, "loads", lambda text: read.append(1) or loads(text))
+    path.write_text('{"variants": [{"name": "a"}]}', encoding="utf-8")
+    assert [view_cache.ir_variants(path) for _ in range(2)] == [[{"name": "a"}]] * 2 and len(read) == 1
+    path.write_text('{"name": "none listed"}', encoding="utf-8")
+    assert view_cache.ir_variants(path) == [] and len(read) == 2
 
 
 def test_a_stage_file_read_again_is_the_callers_own():

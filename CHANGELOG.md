@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Living spectators, with sound** (3 · Props, Rally items; #344), on at first: the game's own crowd stands where the
+  still figures stood. They move, follow the car with their eyes, cheer as it comes, react to a crash, and put up umbrellas in
+  the rain; some film with their phone, some have a camera, a flag or a smoke flare; and each group is heard. They are
+  dressed for the place's weather. Untick it for the still figures, if the game runs slower. Build and install a
+  stage again to get them; ticking or unticking later needs only the install (`[rally] living_crowd`).
+- **Ctrl+, opens Settings**, in every step.
 - **Support** in the top bar, beside Log: a small box with Ko-fi and GitHub Sponsors, as in About.
 - **Draw first, name it after** (#590): with no project open, **Draw a stage** in the panel on the left (or N) starts at once:
   find the place, click along the road, Done. Then the project is named, its country filled in from the line, and the
@@ -36,6 +42,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **About shows the terms of use and the licences**: the terms open there, and each program, package and font the app uses
+  is listed with its licence; open one to read its text. It was a link to a page on GitHub.
+- **6 · Build shows how far more of the long steps are** (#662): its bar fills for the point cloud, the scenery and the
+  canopy made from the point cloud, by their files, and for the Stage IR, by its parts (the log names the one it is at).
+  A stage built before has its scenery and its Stage IR out of date once.
+- **The Build of a long stage makes its terrain once** (#677). Over 3 million triangles it takes a coarser grid far from
+  the road; the finer one was made in full first, only to be counted. The stage comes out the same.
+- **The app's name in the top bar is one word**, ACRMapGenerator, as in the window's title.
+- **The map tells which trees the game leaves out**: empty rings, with the reason on the mouse over (too close to the road,
+  against a building, too far away). They looked like any other, also those over the road, which never were in the game.
+  The legend counts them apart.
 - **Trees are conifers or broadleaves by the forest map, in France and Spain**: in a wood the map calls conifer or
   broadleaf, its trees are of that kind. They went by their shape, which hardly tells the two apart in a dense wood: on two
   stages in France, 82 % of the tall trees in beech woods stood as conifers. Mixed woods, hedges and gardens still go by
@@ -68,6 +85,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Square corners all over the app**: buttons, lists, cards, dialogs, the map's own controls and the 3D view's. Only the
   steps 1 to 8 at the top stay rounded; the map's round marks are round as before.
 - **The fields to write in look alike** in every step: a thin line around them, as the lists to choose from.
+- **8 · Install runs the builder's tools to check them**, and shows their versions (PowerShell, retoc, acr-mappings): one that
+  is there but does not run is listed as missing. From the source tree, with retoc or acr-mappings to build, it also lists
+  Rust and the C++ Build Tools, with the command that installs each.
 - **The map shows which trees are conifers**: dark blue-green dots, broadleaves light green, olives, orchards and garden
   trees ochre. The map's legend counts each kind. The trees planted by hand have the same colours.
 - **A new variant gets the corner cut poles** (1 · Route): a copy of the full stage's, or of those of the variant it is the
@@ -99,8 +119,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   least), not from 40. The distances shown are those the co-driver has. Build and install again to hear them.
 - **Two corners the same way are two calls** (4 · Pacenotes), on tarmac and gravel, when the road opens between them
   ("left 3 and left 3"): they were one, with the tighter one's grade.
-- **4 · Pacenotes answers sooner**: a change to a call no longer reads the whole built stage again (over a second on a long
-  stage).
 - **"Tightens" and "opens" are said** (4 · Pacenotes), on tarmac and gravel: in the corners that turn 15° more, or less, in
   their second half than in their first. The number is the one of the first part ("4 tightens"). A corner that ends two
   numbers tighter or more says to which ("4 tightens 2"), and one that opens so much is two ("2 and 4"). Set back to
@@ -119,6 +137,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **8 · Install could stop on a long stage** with "visuals road corridor: vista ... 1 over": a triangle of the distant
+  ground was kept under a gap a point wide in the ground beside the road, and crossed the road.
+- **4 · Pacenotes answers a change at once on a long stage**: each change of a call read the whole Stage IR again, a second or
+  more on a stage with many trees, and twice that with a variant picked.
 - **Snow on the trees of summer stages in the north** (Estonia, Finland, Sweden, Norway, Latvia, or Look: boreal): the
   spruces and the twigs under them were the game's Swedish ones, which have snow on them. They are now only on a stage whose
   road is snow or ice; the others get green spruces and pines, which the game can cover with snow in snowy weather. A stage built before changes with its next build.

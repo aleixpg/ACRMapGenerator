@@ -1611,7 +1611,7 @@ class Session:
 
     def scenery_view(self, key: str) -> dict:
         """The trees and buildings the stage's last build placed (process.scenery.scenery_view): {trees: [[lon, lat,
-        height_m, kind], ...], buildings: [[[lon, lat], ...], ...], stats}; none without a stage file or a build."""
+        height_m, kind, left_out], ...], buildings: [[[lon, lat], ...], ...], stats}; none without a stage file or a build."""
         none = {"trees": [], "buildings": [], "stats": None}
         st = self.stage(key)
         try:
@@ -1620,12 +1620,15 @@ class Session:
             return none
         if not stage_exists(st.stage_id):
             return none
+        from .builds.scenery_shown import left_out
         from .export.scenery import load
 
         stage = stage_mod.load_stage(st.stage_id)
         view = scenery_view(stage)
-        for shown, t in zip(view["trees"], load(stage)[0]):  # the kinds the stage is built with (low_as_forest)
-            shown[3] = t["kind"]
+        trees, buildings = load(stage)
+        # the kinds the stage is built with (low_as_forest, as_mapped), and why a tree is not in the game ("": it is)
+        for shown, t, why in zip(view["trees"], trees, left_out(stage, trees, buildings)):
+            shown[3:] = [t["kind"], why]
         return view
 
     def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:

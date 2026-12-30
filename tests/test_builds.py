@@ -4,6 +4,7 @@ import threading
 import time
 
 import numpy as np
+import pytest
 
 from acr_map_generator import builds, pipeline
 from acr_map_generator.export.stage_ir import start_check
@@ -55,6 +56,35 @@ def test_progress_is_read_from_the_prints():
     job = builds.BuildJob(["a"])
     job._line("  40/120")
     assert job.progress == [40, 120]
+
+
+@pytest.mark.parametrize(
+    ("line", "progress"),
+    [
+        ("  tile 3/8", [3, 8]),
+        ("  NAME (3/14): 1,200 points", [3, 14]),  # scenery
+        ("  tile NAME (3/14): 5 requests, 2.0 MB (4/9 chunks read before)", [3, 14]),  # pointcloud
+        ("  canopy from the point cloud: NAME (3/14), 1,200 points", [3, 14]),
+        ("  x_t: terrain mesh, part 3/10", [3, 10]),  # stage_ir
+        ("  5 requests, 2.0 MB (4/9 chunks read before)", None),
+        ("  canopy: asking for 900 x 800 m at once (1/1): can take several minutes", None),
+        ("  short: one split: left out, two at 1/3 and 2/3 (a stage of two sectors is not built yet)", None),
+        ("  WARNING: splits are not between the start and the finish; using 1/3 and 2/3 of the way", None),
+        ("  Overpass https://host/a/1/2 busy (429), retrying in 5 s", None),
+    ],
+)
+def test_only_the_steps_counters_are_progress(line, progress):
+    job = builds.BuildJob(["a"])
+    job._line(line)
+    assert job.progress == progress
+
+
+def test_the_bar_does_not_stand_full_once_the_files_are_read():
+    job = builds.BuildJob(["a"])
+    job._line("  A (1/2): 1,200 points")
+    assert job.progress == [1, 2]
+    job._line("  B (2/2): 900 points")
+    assert job.progress is None
 
 
 def test_a_failed_stage_does_not_stop_the_next(monkeypatch):

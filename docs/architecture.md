@@ -291,6 +291,8 @@ re-downloads; the corridor step lists only what it does to the tiles once here (
 
 API: `pipeline.build(stage_id, targets=None, force=False, on_event=callback)`, `pipeline.status(stage_id)`.
 Results are plain dicts and progress is reported through `on_event`, so a web front end can call the same functions.
+Within a step, the app's bar follows the counters the step prints: a line that ends in `3/8`, or `(3/8): 1,200 points`
+(`PROGRESS` in `builds/build_job.py`).
 
 A new processing step goes into `pipeline.STEPS` with its params, deps and code files, otherwise fingerprints go stale.
 `tests/test_pipeline_code.py` follows each listed module's imports inside the package and fails on one the list

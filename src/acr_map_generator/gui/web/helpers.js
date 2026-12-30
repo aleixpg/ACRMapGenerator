@@ -113,11 +113,11 @@ function videoCreditsButton(stageId, stage) {
   return b;
 }
 // Markdown as the release notes write it, built as nodes (never as HTML): headings, "- " lists, paragraphs, and
-// **bold**, `code` and [links](https://...) inside them; a link opens in the system browser
+// **bold**, `code`, [links](https://...) and <https://...> inside them; a link opens in the system browser
 function markdownNodes(text) {
   const inline = (s) => {
     const out = [];
-    const re = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+    const re = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|<(https?:\/\/[^>\s]+)>/g;
     let at = 0,
       m;
     while ((m = re.exec(s))) {
@@ -125,8 +125,8 @@ function markdownNodes(text) {
       if (m[1]) out.push(el("strong", {}, ...inline(m[1]))); // a link or code inside bold too
       else if (m[2]) out.push(el("code", { textContent: m[2] }));
       else {
-        const url = m[4];
-        const a = el("a", { href: "#", textContent: m[3], title: url });
+        const url = m[4] || m[5];
+        const a = el("a", { href: "#", textContent: m[3] || url, title: url });
         a.onclick = (e) => {
           e.preventDefault();
           window.pywebview.api.open_url(url);

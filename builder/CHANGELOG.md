@@ -9,6 +9,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A seam a point wide in the drawn ground no longer keeps the vista's triangle under it (fork extension,
+  `Visuals.VistaCover.cs`): one crossed the road on a 23 km stage and stopped the build ("visuals road corridor: vista ...
+  1 over"). `stage-selftest` covers it.
 - `mods/stage/build.ps1 -ExtractOnly` returns before `surface-map-check` (fork extension): that map is of DR2's surfaces, and
   game build 26756580 has no `PM_SurfaceSnow` and `PM_SurfaceDeepSnow` any more. Building a DR2 stage still stops there.
 
@@ -25,6 +28,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- The IR's spectators as the game's living crowd (fork extension, `Crowd.cs`, ACRMapGenerator #344): spec `Crowd` (`autumn`,
+  `summer` or `winter`; `gen-ir-spec.ps1 -Crowd`) gives the instances with a `crowd` to the game's crowd system, in groups
+  with their voices, in place of still meshes. `stage-check` reads them back; `stage-selftest --crowd-cell`.
 - An object template's render mesh in a texture of its own (fork extension, `VisualObjects.OwnTexture.cs`): `acr_texture`, a
   DDS in the Stage IR folder, drawn with the mesh's own UVs (ACRMapGenerator's concrete blocks, #601).
 - A stage's own data layers (fork extension, `DataLayers.cs`): spec `OwnLayers` [{`Asset`, `Cells`} or {`Asset`, `Drive`}] makes stage-build

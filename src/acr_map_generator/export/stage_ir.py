@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import shutil
 from dataclasses import dataclass
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 
@@ -42,7 +43,7 @@ from .ground_bake import write_ground_bake
 from .land_cover import write_land_cover
 from .pacenotes import make_pacenotes, road_grip
 from .pacenotes import summary as pacenote_summary
-from .terrain_mesh import ZONES_LIGHT, ZONES_LONG, Frame, build_tiles
+from .terrain_mesh import ZONES_LIGHT, ZONES_LONG, Frame, build_tiles, least_triangles
 from .vista import build_vista
 
 SCHEMA, VERSION = "acrxs/stage-ir", 2
@@ -50,8 +51,9 @@ CORRIDOR = 250.0  # m, as in the DR2 exporter
 GATE_STEP = 10.0  # m between gates (DR2 gates are ~10-15 m apart)
 MAX_GRADE = 0.20  # audit threshold for the longitudinal grade between gates
 # Collision triangles (the builder draws the collision ground as the visible mesh too) above which the terrain is
-# built again with ZONES_LONG: a long stage (Perafort SS7) only, the others keep ZONES_LIGHT.
+# built with ZONES_LONG: a long stage (Perafort SS7) only, the others keep ZONES_LIGHT.
 TERRAIN_BUDGET = 3_000_000
+SURELY_OVER = 1.01  # times the budget: least_triangles() above it settles ZONES_LONG (points at one place count twice)
 STOP_BOX_WHL = (4.0, 10.0)  # stop-zone trigger height and length (m); its width is the road's + 2 m
 # Where the start goes. A start placemark is used as it is (a warning when the road there is not plain). Without
 # one, the start is moved forward to the first point where START_PLAIN m either side of the line are straight,
@@ -121,21 +123,42 @@ def _rock_split(materials: dict, positions: np.ndarray, to_proj, at) -> dict:
     return out
 
 
-def export_variant(stage: Stage, variant) -> Path:
-    """Export one [[export.stage_ir.variants]] entry."""
+# What an export does, in order, as its counter names it (_say_part); one with nothing to do for a stage is passed over
+PARTS = (
+    "road and pacenotes",
+    "roadside",
+    "terrain mesh",
+    "distant ground",
+    "roadside objects",
+    "scenery",
+    "loose stones",
+    "rally day",
+    "ground colour and land cover",
+    "stage file",
+)
+
+
+def _say_part(ir_id: str, nth: int, of: int, part: str) -> None:
+    """The part begun, as a counter the app reads (builds/build_job.PROGRESS), over all the IRs exported together
+    (this one is the nth from 0, of `of`): it never goes back."""
+    print(f"  {ir_id}: {part}, part {nth * len(PARTS) + PARTS.index(part) + 1}/{of * len(PARTS)}", flush=True)
+
+
+def export_variant(stage: Stage, variant, nth: int = 0, of: int = 1) -> Path:
+    """Export one [[export.stage_ir.variants]] entry, the nth (from 0) of the `of` exported together."""
     irc = stage.config.export.stage_ir
     a, b = variant.from_m, variant.to_m
     if variant.fit_host:
         a, b = longest_fitting_section(stage)
         print(f"  {variant.name}: longest section fitting Hafren's safe region {a:.0f}-{b:.0f} m")
-    return export_stage_ir(stage, a, b, irc.variant_id(variant))
+    return export_stage_ir(stage, a, b, irc.variant_id(variant), nth, of)
 
 
 def export_all(stage: Stage) -> list[Path]:
     irc = stage.config.export.stage_ir
     if irc is None:
         raise ValueError(f"{stage.name}: no [export.stage_ir] section")
-    return [export_variant(stage, v) for v in irc.variants]
+    return [export_variant(stage, v, i, len(irc.variants)) for i, v in enumerate(irc.variants)]
 
 
 @dataclass
@@ -211,7 +234,9 @@ def _section(stage: Stage, road: _Road, from_m: float | None, to_m: float | None
         if start < plan.splits[0] and plan.splits[-1] < finish:
             splits = plan.splits
         else:
-            print("  WARNING: [timing] splits are not between the (moved) start and the finish; using 1/3 and 2/3")
+            print(
+                "  WARNING: [timing] splits are not between the (moved) start and the finish; using 1/3 and 2/3 of the way"
+            )
     return _Section(plan, requested, start, splits, finish, s0, s1)
 
 
@@ -406,11 +431,12 @@ def _drawn_at(s: np.ndarray, runs: list[dict], menu_surface: str) -> np.ndarray:
 
 
 def _terrain_tiles(
-    stage: Stage, road: _Road, ground, frame: Frame, st: np.ndarray, surface, rs_plan, zones, drawn=None
+    stage: Stage, road: _Road, ground, frame: Frame, st: np.ndarray, surface, rs_plan, zones, drawn=None, **coarser
 ):
     """The road-adaptive terrain mesh's tiles: the road found as an area (side roads, junction corners) is road in the
     mesh too; painted lines on the tarmac ([road_lines]); the roadside's ditches, verge looks and edge strips. drawn: the
-    road's style per centreline vertex (_drawn_at), which a gravel ditch beside a dirt road takes the soil of."""
+    road's style per centreline vertex (_drawn_at), which a gravel ditch beside a dirt road takes the soil of.
+    coarser: build_tiles' coarser and too_many."""
     from ..process.surface import SurfaceLabels
 
     labels = SurfaceLabels(stage.area)
@@ -444,6 +470,7 @@ def _terrain_tiles(
         edge_strip=rs_plan.edge_strip_widths() if rs_plan is not None else None,
         road_lines=paint,
         banks=banks,
+        **coarser,
     )
 
 
@@ -530,15 +557,18 @@ def _objects(
     runs,
     menu_surface: str,
     drives=(),
+    say_part=lambda part: None,
 ) -> tuple[dict | None, dict[str, list[dict]]]:
     """The IR's objects: the roadside's (guardrails, parapets, walls, rockfaces) and the scenery's (trees, buildings,
     ground cover found in the point cloud), the loose stones of its gravel (runs: the road's stretches; menu_surface:
     the stage's kind), the rally day's, which stands on the collision mesh (mesh: its positions and primitives); their
     prototypes written once to render/objects.glb. And with variants (drives), each drive's own rally day items as
-    placed (3 · Props), out of the objects: {drive: instances} (rally_objects.drive_objects), {} without."""
+    placed (3 · Props), out of the objects: {drive: instances} (rally_objects.drive_objects), {} without. say_part: told
+    the part begun (PARTS)."""
     cl, hw = road.cl, (road.hl, road.hr)
     objects, proto, glb, own = None, None, None, {}
     if rs_plan is not None:
+        say_part("roadside objects")
         from .mesh_ground import MeshGround
         from .roadside import build_objects, write_preview
 
@@ -556,6 +586,7 @@ def _objects(
             print(f"  concrete blocks: texture {TEXTURE} ({write_texture(out) / 1024:.0f} KB)")
         write_preview(out / "roadside.geojson", stage.area.crs, rs_plan, lines, cl, hw)
     if stage.config.scenery.enabled or stage.config.planting.trees:
+        say_part("scenery")
         from .mesh_ground import MeshGround
         from .scenery import build_objects as scenery_objects
         from .scenery import merge
@@ -594,6 +625,7 @@ def _objects(
                 print(
                     f"  facades: {sc_obj['scenery']['facades']} building pieces, atlas render/facades.dds ({kb:.0f} KB)"
                 )
+    say_part("loose stones")
     pe_obj, pe_mesh = _pebbles(stage, road, rs_plan, origin, mesh, runs, menu_surface)
     if pe_obj is not None:
         from .scenery import merge
@@ -610,6 +642,7 @@ def _objects(
     # tape, barbed wire or safety netting along the road
     along = any(r.kind in ("tape_line", "barbed_wire", "safety_net") for r in stage.config.roadside.runs or ())
     if stage.config.rally.enabled or along:  # the rally day: signs, tape, spectators
+        say_part("rally day")
         from .mesh_ground import MeshGround
         from .rally_objects import stage_objects, write_barbed, write_net, write_tape
         from .scenery import merge
@@ -712,7 +745,12 @@ def cut_runs(runs: list[dict], start: float, finish: float) -> list[dict]:
 
 
 def export_stage_ir(
-    stage: Stage, from_m: float | None = None, to_m: float | None = None, ir_id: str | None = None
+    stage: Stage,
+    from_m: float | None = None,
+    to_m: float | None = None,
+    ir_id: str | None = None,
+    nth: int = 0,
+    of: int = 1,
 ) -> Path:
     area, info, loc = stage.area, stage.config.stage, stage.config.location
     irc = stage.config.export.stage_ir
@@ -725,6 +763,8 @@ def export_stage_ir(
     sec = _section(stage, road, from_m, to_m)
     start, finish, s0, s1 = sec.start, sec.finish, sec.s0, sec.s1
     ir_id = ir_id or (irc.id if full else f"{irc.id}_{int(sec.requested)}_{int(finish)}")
+    say_part = partial(_say_part, ir_id, nth, of)
+    say_part("road and pacenotes")
     name = info.name + ("" if full else f" ({start / 1000:.1f}-{finish / 1000:.1f} km)")
 
     # Frame: integer origin at the bbox centre of the exported part, absolute elevation
@@ -765,24 +805,27 @@ def export_stage_ir(
         print(f"  WARNING: {len(steep)} gate steps steeper than {MAX_GRADE:.0%}: {steep[:5]}")
     start_check = _start_check(road, sec, g)
 
+    say_part("roadside")
     # Physics ground: the terrain mesh, cropped to the corridor around the exported centreline
     dtm = load_terrain(area)
     rock_at = rock_at_of(stage)  # bare rock the scenery step found (None: none): drawn as rock, rockfaces on it
     surface = stage.surface_at(s, cl[:, :2], s)  # per centreline vertex (mixed stages)
     rs_plan, ground = _roadside_and_ground(stage, road, dtm, rock_at, surface, start)
+    say_part("terrain mesh")
     runs = stage.surface_runs(s0, s1, cl[:, :2], s)
     menu_surface = stage.menu_surface(cut_runs(runs, start, finish))  # ACR menu category and mix over the timed length
     # the road's look per vertex: a gravel ditch beside dirt is drawn in its soil
     drawn = _drawn_at(s, runs, menu_surface["category"])
     tree = cKDTree(g.c3[:, :2])
     pos, prims = fit_terrain(
-        lambda zones: _collision(
-            _terrain_tiles(stage, road, ground, frame, st, surface, rs_plan, zones, drawn),
+        lambda zones, **coarser: _collision(
+            _terrain_tiles(stage, road, ground, frame, st, surface, rs_plan, zones, drawn, **coarser),
             tree,
             frame,
             rock_at,
             surfaces,
-        )
+        ),
+        lambda points, holes: least_triangles(points, holes, tree, CORRIDOR),
     )
     tri_total = sum(len(v) for v in prims.values())
 
@@ -791,10 +834,13 @@ def export_stage_ir(
         shutil.rmtree(out)
     out.mkdir(parents=True)
     write_glb(out / "collision.glb", pos, None, None, prims, mesh_name="collision")
+    say_part("distant ground")
     render = _vista(area, out, frame, st, tree, g.c3)
     objects, own = _objects(
-        stage, out, road, sec, dtm, ground, rs_plan, (ox, oy), (pos, prims), runs, menu_surface["category"], drives
-    )
+        stage, out, road, sec, dtm, ground, rs_plan, (ox, oy), (pos, prims), runs, menu_surface["category"], drives,
+        say_part,
+    )  # fmt: skip
+    say_part("ground colour and land cover")
     # Ground colour from aerial imagery (optional: needs the imagery layer)
     ge, gn = frame.to_proj(g.c3[:, 0], g.c3[:, 1])
     ground_bake = write_ground_bake(area, out, ox, oy, np.column_stack([ge, gn]))
@@ -803,6 +849,7 @@ def export_stage_ir(
     drawn = [v for code, v in prims.items() if code in road_codes - {surfaces["terrain"]}]
     land_cover = write_land_cover(area, out, ox, oy, pos, np.vstack(drawn)) if drawn else None
 
+    say_part("stage file")
     # Self-checks (same intent as the DR2 exporter's validation block)
     up = []
     for v in prims.values():
@@ -972,16 +1019,30 @@ def start_check(s: np.ndarray, cl: np.ndarray, hw: np.ndarray, at: float) -> dic
     }
 
 
-def fit_terrain(make, budget: int = TERRAIN_BUDGET):
-    """make(zones) -> (positions, primitives): with ZONES_LIGHT, and again with ZONES_LONG when that exceeds `budget`
-    triangles (said in the log)."""
-    pos, prims = make(ZONES_LIGHT)
-    n = sum(len(v) for v in prims.values())
-    if n <= budget:
-        return pos, prims
-    pos, prims = make(ZONES_LONG)
-    m = sum(len(v) for v in prims.values())
-    print(f"  terrain: {n:,} triangles is over {budget:,}: built again 8 m apart from 60 to 200 m off the road ({m:,})")
+def fit_terrain(make, least, budget: int = TERRAIN_BUDGET):
+    """The terrain with ZONES_LIGHT, or with ZONES_LONG when that exceeds `budget` triangles (said in the log).
+    make(zones, coarser=, too_many=) -> (positions, primitives), the last two as build_tiles'; least(points, holes): at
+    least how many triangles that mesh has, which settles most long stages before their mesh is made. Too close to the
+    budget to tell, the mesh is made and counted, and made again when it is over."""
+    told = 0
+
+    def too_many(points, holes) -> bool:
+        nonlocal told
+        n = least(points, holes)
+        told = n if n > SURELY_OVER * budget else 0
+        return told > 0
+
+    count = lambda prims: sum(len(v) for v in prims.values())  # noqa: E731
+    pos, prims = make(ZONES_LIGHT, coarser=ZONES_LONG, too_many=too_many)
+    over = f"over {told:,}" if told else f"{count(prims):,}"
+    if not told:
+        if count(prims) <= budget:
+            return pos, prims
+        pos, prims = make(ZONES_LONG)
+    print(
+        f"  terrain: {over} triangles 4 m apart from 60 to 200 m off the road, more than {budget:,}: "
+        f"built 8 m apart there ({count(prims):,})"
+    )
     return pos, prims
 
 

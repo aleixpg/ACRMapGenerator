@@ -2,6 +2,7 @@
 
 import json
 
+import numpy as np
 import pytest
 from test_session import _files, _saved
 
@@ -106,6 +107,34 @@ def test_the_map_shows_the_kinds_the_stage_is_built_with(tmp_path, monkeypatch):
     (d / "index.json").write_text('{"landcover": null}', encoding="utf-8")
     kinds = [t[3] for t in s.scenery_view("SS1 Test")["trees"]]
     assert kinds[:20] == ["conifer"] * 20 and 10 <= kinds[20:].count("conifer") < 20  # low_as_forest
+
+
+def test_the_map_tells_the_trees_the_game_leaves_out(tmp_path, monkeypatch):
+    from acr_map_generator.builds import scenery_shown
+    from acr_map_generator.core import stage as stage_mod
+    from acr_map_generator.process import centreline
+
+    s = _session(tmp_path, monkeypatch)
+    s.set_scenery("SS1 Test", {"enabled": True, "max_distance_m": 60})
+    path = s.write("SS1 Test").stage_path
+    st = stage_mod.load_stage(s.stage("SS1 Test").stage_id)
+    x = np.arange(0.0, 401.0, 2.0)
+    road = {"cl": np.column_stack([x, 0 * x, 0 * x]), "hw": (np.full(len(x), 2.0),) * 2, "s": x}
+    monkeypatch.setattr(centreline, "centreline_inputs", lambda stage: road)
+    tree = {"ground": 0.0, "height": 10.0, "crown_r": 3.0, "kind": "conifer"}
+    at = {"": (100, 20), "road": (150, 1), "far": (200, 245), "building": (300, 30)}
+    trees = [{"x": float(a), "y": float(b), **tree} for a, b in at.values()]
+    house = {"x": 300.0, "y": 30.0, "length": 10.0, "width": 8.0, "angle": 0.0, "height": 6.0, "ground": 0.0}
+    assert scenery_shown.left_out(st, trees, [house]) == list(at)
+    assert scenery_shown.left_out(st, trees, []) == ["", "road", "far", ""]
+    d = path.parent / "build" / "scenery"
+    d.mkdir(parents=True)
+    (d / "trees.json").write_text(json.dumps({"trees": trees}), encoding="utf-8")
+    (d / "buildings.json").write_text(json.dumps({"buildings": [house]}), encoding="utf-8")
+    (d / "index.json").write_text('{"landcover": null}', encoding="utf-8")
+    assert [t[4] for t in s.scenery_view("SS1 Test")["trees"]] == list(at)
+    monkeypatch.setattr(centreline, "centreline_inputs", lambda stage: None)  # no road yet: not known
+    assert [t[4] for t in s.scenery_view("SS1 Test")["trees"]] == [""] * 4
 
 
 def test_scenery_look_and_grass_choices(tmp_path, monkeypatch):

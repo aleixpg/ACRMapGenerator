@@ -212,8 +212,9 @@ stage mods. The original repository's licence files and notices are in `builder/
 The app's step 8 runs the commands below for you, and the Windows package has the builder's tools ready. From the source
 tree, or by hand, you need Windows, the game, the
 [.NET 10 SDK](https://dotnet.microsoft.com/), [PowerShell 7](https://github.com/PowerShell/PowerShell),
-[Rust](https://rustup.rs/) (for retoc and the mappings tool) and git. The builder reuses the game's files through
-hard links, so its work folder (`ACRXS_WORK`) must be **on the game's drive**. One-time setup:
+[Rust](https://rustup.rs/) with the Visual Studio C++ Build Tools (for retoc and the mappings tool) and git. The
+builder reuses the game's files through hard links, so its work folder (`ACRXS_WORK`) must be **on the game's drive**.
+One-time setup:
 [builder/docs/ir-stages.md](builder/docs/ir-stages.md#one-time-setup).
 
 ```powershell

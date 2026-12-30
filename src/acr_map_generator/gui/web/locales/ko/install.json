@@ -37,6 +37,7 @@
   "install.req.state": "설치 기록",
   "install.req.closed": "게임 닫힘",
   "install.req.notFound": "찾지 못함",
+  "install.req.doesNotRun": "{{path}}: 실행되지 않습니다",
   "install.req.game.notFound": "찾지 못함: 설정에서 폴더를 고르세요",
   "install.req.closed.running": "Assetto Corsa Rally가 실행 중",
   "install.req.usmap.none": "이 게임 빌드의 것이 없음",

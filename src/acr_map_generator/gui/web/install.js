@@ -19,7 +19,7 @@ function jobWords(kind) {
   return ["running", "done", "failed", "cancelled"].map((w) => (of ? t(`${of}.${w}`) : w === "running" ? kind : t(`install.job.${w}`)));
 }
 // the requirements' titles the app translates, by key (install/needs.py); the others are names (the game, PowerShell 7,
-// .NET SDK 10, retoc, acr-mappings), shown as the app gives them
+// .NET SDK 10, Rust, retoc, acr-mappings...), shown as the app gives them
 const REQ_TITLES = ["work", "usmap", "legacy", "state", "closed"];
 // a requirement's detail: a path, or a few fixed words (install/needs.py), these in the language chosen
 function reqDetail(d) {
@@ -36,6 +36,8 @@ function reqDetail(d) {
   const otherDrive = [" is not on the game's drive (", "): the builder hard-links the game's files"];
   const at = d.indexOf(otherDrive[0]);
   if (at > 0 && d.endsWith(otherDrive[1])) return t("install.req.work.otherDrive", { path: d.slice(0, at), game: d.slice(at + otherDrive[0].length, -otherDrive[1].length) });
+  const noRun = " does not run"; // a tool that is there (install/needs.py _tool)
+  if (d.endsWith(noRun)) return t("install.req.doesNotRun", { path: d.slice(0, -noRun.length) });
   const note = "; reading them starts the game and closes it";
   if (!d.endsWith(note)) return d;
   let head = d.slice(0, -note.length);

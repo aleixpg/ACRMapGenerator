@@ -40,6 +40,7 @@ ZONES_LIGHT = ((15.0, 1), (60.0, 2), (200.0, 4), (float("inf"), 16))
 # For a stage whose terrain with ZONES_LIGHT exceeds that budget (stage_ir.TERRAIN_BUDGET): 8 m from 60 m out, about
 # 9 k triangles per km there instead of 34 k. Only such a stage gets it: the others keep the finer ground.
 ZONES_LONG = ((15.0, 1), (60.0, 2), (200.0, 8), (float("inf"), 16))
+TRIANGLE = 32.0  # m, more than from a triangle's corner to its centre: the coarsest grid is 16 m apart
 RIBBON_STEP = 1.0  # m between cross rows in the road band
 VERGE = 1.5  # m of verge on each side of the road
 # m beyond the road edge of the rows along a bank (build_tiles, banks): from the verge's outer row as close as the
@@ -296,6 +297,18 @@ def plain_cells(keep: np.ndarray, other: np.ndarray, spacings) -> list[tuple[np.
     return out
 
 
+def least_triangles(points: np.ndarray, holes: np.ndarray, line: cKDTree, reach: float) -> int:
+    """At least how many triangles of build_tiles' mesh have their centre within `reach` m of the line, told from the
+    mesh's points alone ((n, 2); holes: those left out for want of a height). All the triangles round a point TRIANGLE m
+    inside that area are in it, and an area of triangles has more than twice as many as it has points inside (Euler).
+    0, nothing told, with a hole near the line: the triangles across it are larger than that."""
+    if len(holes) and np.isfinite(line.query(holes, distance_upper_bound=reach + TRIANGLE)[0]).any():
+        return 0
+    inner = ((points > points.min(axis=0) + TRIANGLE) & (points < points.max(axis=0) - TRIANGLE)).all(axis=1)
+    near = line.query(points[inner], distance_upper_bound=reach - TRIANGLE, workers=-1)[0]
+    return 2 * int(np.isfinite(near).sum())
+
+
 def triangulate_grid(xy: np.ndarray, n_grid: int, cells: np.ndarray) -> np.ndarray:
     """triangulate() of points whose first n_grid are the global grid's (whole metres); cells: (k, 3) x, y, spacing of
     the plain squares (plain_cells). Those are two triangles each, and only the points round them go to qhull: half the
@@ -368,6 +381,8 @@ def build_tiles(
     edge_strip: tuple[np.ndarray, np.ndarray] | None = None,
     road_lines: RoadLines | None = None,
     banks: tuple[np.ndarray, np.ndarray] | None = None,
+    coarser=None,
+    too_many=None,
 ) -> list[Tile]:
     """centre_xy: centreline in the stage frame (X, Y). half_width: road half width per centreline
     vertex (or one value), or (left, right): m from the line to each edge, left and right of travel. Per-centreline-
@@ -394,6 +409,9 @@ def build_tiles(
     road_lines: the painted lines (RoadLines): ribbon columns along their sides, their road triangles road_line.
     banks: (left, right) bool per centreline vertex: rows along the road beyond the verge there (BANK_OFFS) in place of
     the grid (export/banks.py bank_rows). None: the grid begins at the verge.
+    coarser: the zones taken instead of `zones` when too_many(points, holes) says so, before anything is triangulated:
+    the mesh's points and those left out for want of a height, (n, 2) in the stage frame. The same distances as `zones`,
+    each spacing a multiple of the one there, so that its grid is part of the other. None: always `zones`.
     """
     # Dense centreline for distances
     s = arc_length(centre_xy)
@@ -645,7 +663,8 @@ def build_tiles(
 
     # The grid, a tile's square at a time (the distance fields stay small); a point on two squares' edge is the later one's
     rib_cell = np.floor(rib[:, :2]).astype(np.int64)
-    grid, cells = [], []
+    corner = lambda x, y: ((x == x_lo) | (x == x_hi)) & ((y == y_lo) | (y == y_hi))  # noqa: E731
+    grid, away, holes, squares, cells = [], [], [], [], []
     for iy in range(int(np.floor(y_lo / TILE)), int(np.ceil(y_hi / TILE))):
         for ix in range(int(np.floor(x_lo / TILE)), int(np.ceil(x_hi / TILE))):
             tx0, ty0 = max(ix * TILE, x_lo), max(iy * TILE, y_lo)
@@ -677,9 +696,10 @@ def build_tiles(
                 wx, wy = np.meshgrid(np.arange(ox, ox + W, dtype=np.float64), np.arange(oy, oy + H, dtype=np.float64))
                 ex_mask = extra_road(wx, wy) != None  # noqa: E711 (object array)
                 d_ex = distance_transform_edt(~ex_mask) if ex_mask.any() else np.full((H, W), np.inf)
-                sp = _spacing(np.minimum(dd, d_ex[gy - oy, gx - ox]), zones)
+                d_road = np.minimum(dd, d_ex[gy - oy, gx - ox])
             else:
-                sp = _spacing(dd, zones)
+                d_road = dd
+            sp = _spacing(d_road, zones)
             band_here = np.zeros(dd.shape)  # m from the line the ribbon and the bank rows reach
             if near.any():
                 p = np.column_stack([gx[near], gy[near]]).astype(np.float64)
@@ -689,17 +709,29 @@ def build_tiles(
             c = c[(c[:, 0] >= 0) & (c[:, 0] < keep.shape[1]) & (c[:, 1] >= 0) & (c[:, 1] < keep.shape[0])]
             keep[c[:, 1], c[:, 0]] = False
             # the mesh's corners always, so it is the full rectangle
-            keep |= ((gx == x_lo) | (gx == x_hi)) & ((gy == y_lo) | (gy == y_hi))
+            keep |= corner(gx, gy)
             p = np.column_stack([gx[keep], gy[keep]]).astype(np.float64)
             z = height(p[:, 0], p[:, 1])
-            keep[keep] = ~np.isnan(z)
-            grid.append(np.column_stack([p, z])[~np.isnan(z)])
-            c = rib_cell - [int(tx0), int(ty0)]
-            c = c[(c[:, 0] >= 0) & (c[:, 0] < keep.shape[1]) & (c[:, 1] >= 0) & (c[:, 1] < keep.shape[0])]
-            other = np.zeros(keep.shape, dtype=bool)
-            other[c[:, 1], c[:, 0]] = True
-            for i, j, step in plain_cells(keep, other, sorted({z[1] for z in zones})):
-                cells.append(np.column_stack([j + int(tx0), i + int(ty0), np.full(len(i), step)]))
+            has_z = ~np.isnan(z)
+            grid.append(np.column_stack([p, z])[has_z])
+            away.append(d_road[keep][has_z])
+            holes.append(p[~has_z])
+            squares.append((int(tx0), int(ty0), keep.shape))
+
+    if coarser is not None and too_many(np.vstack([*grid, rib])[:, :2], np.vstack(holes)):
+        zones = coarser
+        for k, (p, d) in enumerate(zip(grid, away)):
+            sp = _spacing(d, zones)
+            grid[k] = p[((p[:, 0] % sp == 0) & (p[:, 1] % sp == 0)) | corner(p[:, 0], p[:, 1])]
+
+    for (x0, y0, shape), p in zip(squares, grid):
+        keep, other = np.zeros(shape, dtype=bool), np.zeros(shape, dtype=bool)
+        keep[p[:, 1].astype(np.int64) - y0, p[:, 0].astype(np.int64) - x0] = True
+        c = rib_cell - [x0, y0]
+        c = c[(c[:, 0] >= 0) & (c[:, 0] < shape[1]) & (c[:, 1] >= 0) & (c[:, 1] < shape[0])]
+        other[c[:, 1], c[:, 0]] = True
+        for i, j, step in plain_cells(keep, other, sorted({z[1] for z in zones})):
+            cells.append(np.column_stack([j + x0, i + y0, np.full(len(i), step)]))
 
     pts = np.vstack([*grid, rib])
     mesh = triangulate_grid(pts[:, :2], len(pts) - len(rib), np.vstack(cells))

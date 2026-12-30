@@ -338,15 +338,17 @@ def stage_states(
                 if head.get("start_width_of"):  # a variant's start (export/variants.py)
                     row["start_narrow_of"] = head["start_width_of"]
         # its road's look per surface, the ground in the game's own textures ([native_ground], when on), the game's
-        # marshals at the start and the stop zone ([rally] marshals; None: not known), its own art and its placement
-        # (menu_pictures.for_stage; None: not known). Without a stage file: the defaults; one that does not load: none
+        # marshals at the start and the stop zone ([rally] marshals; None: not known) and living crowd (its season;
+        # False: not known), its own art and its placement (menu_pictures.for_stage; None: not known). Without a stage file: the defaults; one that does not load: none
         look: dict[str, str] = {}
         native = marshals = art = None
+        crowd: str | bool | None = False
         if st is not None:
             look, native = stage_spec.road_look(st), ntt.stage_value(st)
             marshals, art = stage_spec.marshals(st), menu_pictures.for_stage(st)
+            crowd = stage_spec.crowd(st)
         elif not error:
-            marshals, art = False, (None, dict(menu_pictures.DEFAULT))
+            marshals, art, crowd = False, (None, dict(menu_pictures.DEFAULT)), None
         style = stage_spec.road_style(ir, look) if ir is not None else None
         styles = stage_spec.road_styles(ir, look) if ir is not None else None
         # road_look: the look of the IR's surface (an IR from before the looks per stretch), road_looks: every kind's;
@@ -416,6 +418,8 @@ def stage_states(
                     why.append("the edge posts changed")
                 if marshals is not None and bool(s.get("Marshals")) != marshals:  # a spec without: none
                     why.append("the marshals changed")
+                if crowd is not False and s.get("Crowd") != crowd:  # a spec without: still spectators, or none
+                    why.append("the living crowd changed")
                 if art is not None and menu_pictures.spec_changed(s.get("Menu") or {}, "art", *art):
                     why.append("the stage's menu picture changed")
                 if "tile_png" in options and loc.get("Template") and not loc.get("Tile"):  # a location of the app's

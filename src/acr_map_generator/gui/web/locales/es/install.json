@@ -39,6 +39,7 @@
   "install.req.state": "El registro de Install",
   "install.req.closed": "El juego cerrado",
   "install.req.notFound": "no encontrado",
+  "install.req.doesNotRun": "{{path}} no se ejecuta",
   "install.req.game.notFound": "no encontrado: elige su carpeta en Ajustes",
   "install.req.closed.running": "Assetto Corsa Rally está en ejecución",
   "install.req.usmap.none": "ninguno para esta versión del juego",

@@ -226,10 +226,13 @@ def test_i18n_js_knows_each_language_file(code):
 
 def test_the_work_folder_problems_are_the_english_install_js_translates(monkeypatch, tmp_path):
     """install.js reqDetail() knows folders.work_problem's text by its words: the English kept the same as the app's."""
-    from acr_map_generator.install import folders
+    from acr_map_generator.install import folders, needs
 
     en = _part("en", "install")
     assert folders.work_problem(None, None) == en["install.req.work.notChosen"]
+    tool = tmp_path / "retoc.exe"
+    tool.write_bytes(b"")
+    assert needs._tool(tool) == (False, en["install.req.doesNotRun"].replace("{{path}}", str(tool)))
     monkeypatch.setattr(folders, "same_drive", lambda a, b: False)  # CI's Linux has no drives
     work, game = tmp_path / "work", tmp_path / "game"  # absolute on every OS, outside the app's folder
     other = en["install.req.work.otherDrive"].replace("{{path}}", str(work)).replace("{{game}}", str(game))

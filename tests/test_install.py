@@ -384,7 +384,7 @@ def test_an_installed_stage_whose_ir_is_gone_stops_the_install_before_the_builds
 def test_the_game_is_looked_for_once(builder, monkeypatch, running):
     """The row and its detail are of the same look: the game may close between two."""
     looks = []
-    monkeypatch.setattr(install.needs, "_run", lambda args: None)
+    monkeypatch.setattr(install.needs, "_run", lambda args, **kw: None)
     monkeypatch.setattr(install.needs, "game_running", lambda: looks.append(1) or running)
     closed = [r for r in install.requirements() if r["key"] == "closed"]
     assert len(looks) == 1
@@ -586,6 +586,140 @@ def test_the_rows_with_a_fix_name_what_they_wait_for(builder, monkeypatch):
     assert reqs["usmap"]["after"] == ["dotnet", "mappings_tool"]
     assert "usmap" in reqs["legacy"]["after"]
     assert all(r.get("after") is None for r in reqs.values() if not r.get("fix"))
+
+
+SLOW = object()
+
+
+def _said(monkeypatch, answers: dict) -> list:
+    """The programs answer by their name: their output, their exit code, or SLOW; one not in `answers` does not start."""
+    asked = []
+
+    def run(args, **kw):
+        name = Path(args[0]).stem
+        asked.append((name, args[1]))
+        got = answers.get(name)
+        if callable(got):
+            got = got(args[1])
+        if got is None:
+            raise FileNotFoundError(args[0])
+        if got is SLOW:
+            raise subprocess.TimeoutExpired(args, kw["timeout"])
+        return subprocess.CompletedProcess(
+            args, got if isinstance(got, int) else 0, got if isinstance(got, str) else "", ""
+        )
+
+    monkeypatch.setattr(install.needs, "run_text", run)
+    monkeypatch.setattr(install.needs, "_versions", {})
+    monkeypatch.setattr(install.needs, "game_running", lambda: False)
+    return asked
+
+
+def _tools(tmp_path, monkeypatch, *names: str) -> None:
+    """These programs in the PATH, and no other."""
+    there = {n: tmp_path / "path" / f"{n}.exe" for n in names}
+    (tmp_path / "path").mkdir()
+    for f in there.values():
+        f.write_bytes(b"")
+    monkeypatch.setattr(install.needs.shutil, "which", lambda n, path=None: str(there[n]) if n in there else None)
+
+
+CARGO = "cargo 1.93.0 (abc 2026-11-01)\nrelease: 1.93.0\nhost: x86_64-pc-windows-{}\n"
+
+
+def test_the_tools_are_run_for_their_versions(builder, monkeypatch):
+    bin_dir = builder / "work" / "bin" / "bin"
+    bin_dir.mkdir(parents=True)
+    for n in ("retoc", "acr-mappings"):
+        (bin_dir / f"{n}.exe").write_bytes(b"")
+    _tools(builder, monkeypatch, "pwsh", "dotnet")
+    no_version = lambda option: 2 if option == "--version" else "Usage"  # noqa: E731
+    said = {
+        "pwsh": "PowerShell 7.7.1",
+        "dotnet": "10.0.405 [C:\\sdk]",
+        "retoc": no_version,
+        "acr-mappings": "acr-mappings 0.1.0",
+    }
+    asked = _said(monkeypatch, said)
+    reqs = {r["key"]: r for r in install.requirements()}
+    assert all(reqs[k]["ok"] for k in ("pwsh", "dotnet", "retoc", "mappings_tool"))
+    assert reqs["pwsh"]["detail"].startswith("7.7.1 (")
+    assert reqs["mappings_tool"]["detail"] == f"0.1.0 ({bin_dir / 'acr-mappings.exe'})"
+    assert reqs["retoc"]["detail"] == str(bin_dir / "retoc.exe")  # it runs, and does not tell its version
+    assert "cargo" not in reqs and "cpp" not in reqs  # nothing to build
+    install.requirements()
+    assert asked.count(("pwsh", "--version")) == 1  # not run again while its file is the same
+
+
+def test_a_tool_that_does_not_run_is_missing(builder, monkeypatch):
+    retoc = builder / "work" / "bin" / "bin" / "retoc.exe"
+    retoc.parent.mkdir(parents=True)
+    retoc.write_bytes(b"")
+    _tools(builder, monkeypatch, "pwsh")
+    _said(monkeypatch, {"pwsh": "PowerShell 6.2.0", "retoc": 0xC000001D})
+    reqs = {r["key"]: r for r in install.requirements()}
+    assert not reqs["pwsh"]["ok"]  # too old
+    assert not reqs["retoc"]["ok"] and reqs["retoc"]["detail"] == f"{retoc} does not run"
+    assert reqs["retoc"]["command"].endswith(" --force")  # cargo would leave it as it is
+    assert not reqs["mappings_tool"]["ok"] and "--force" not in reqs["mappings_tool"]["command"]
+
+
+def test_a_tool_slow_to_answer_is_taken(builder, monkeypatch):
+    bin_dir = builder / "work" / "bin" / "bin"
+    bin_dir.mkdir(parents=True)
+    for n in ("retoc", "acr-mappings"):
+        (bin_dir / f"{n}.exe").write_bytes(b"")
+    _tools(builder, monkeypatch, "pwsh")
+    answers = {"pwsh": SLOW, "retoc": SLOW, "acr-mappings": lambda option: SLOW if option == "--help" else 2}
+    _said(monkeypatch, answers)
+    reqs = {r["key"]: r for r in install.requirements()}
+    assert all(reqs[k]["ok"] for k in ("pwsh", "retoc", "mappings_tool")) and "cargo" not in reqs
+    assert reqs["retoc"]["detail"] == str(bin_dir / "retoc.exe")
+    answers["retoc"] = "retoc_cli 0.1.5"  # asked again: it answers now
+    assert {r["key"]: r for r in install.requirements()}["retoc"]["detail"].startswith("0.1.5 (")
+
+
+def test_rust_without_a_toolchain_is_told_from_no_rust(builder, monkeypatch):
+    def row():
+        return next(r for r in install.requirements() if r["key"] == "cargo")
+
+    _tools(builder, monkeypatch, "cargo", "rustup")
+    _said(monkeypatch, {"cargo": 1})
+    cargo = builder / "path" / "cargo.exe"
+    assert not row()["ok"] and row()["detail"] == f"{cargo} does not run"
+    assert row()["command"] == "rustup default stable"
+    _said(monkeypatch, {"cargo": SLOW})
+    assert row()["ok"] and row()["detail"] == str(cargo)
+    monkeypatch.setattr(install.needs.shutil, "which", lambda n, path=None: str(cargo) if n == "cargo" else None)
+    _said(monkeypatch, {"cargo": 1})  # not rustup's
+    assert "Rustlang.Rustup" in row()["command"]
+    monkeypatch.setattr(install.needs.shutil, "which", lambda n, path=None: None)
+    assert row()["detail"] == "not found" and "Rustlang.Rustup" in row()["command"]
+
+
+@pytest.mark.parametrize(
+    ("said", "ok"),
+    [
+        ({}, {"cargo": False, "cpp": False}),
+        ({"cargo": 1}, {"cargo": False, "cpp": False}),  # rustup with no toolchain
+        ({"cargo": CARGO.format("msvc")}, {"cargo": True, "cpp": False}),
+        ({"cargo": CARGO.format("msvc"), "vswhere": "17.14.1\n"}, {"cargo": True, "cpp": True}),
+        ({"cargo": CARGO.format("msvc"), "vswhere": "\n"}, {"cargo": True, "cpp": False}),  # without the C++ part
+        ({"cargo": CARGO.format("gnu")}, {"cargo": True}),
+    ],
+)
+def test_what_builds_the_tools_is_listed_before_them(builder, monkeypatch, said, ok):
+    _tools(builder, monkeypatch, *(["cargo"] if said else []))
+    _said(monkeypatch, said)
+    reqs = install.requirements()
+    assert {r["key"]: r["ok"] for r in reqs if r["key"] in ("cargo", "cpp")} == ok
+    keys = [r["key"] for r in reqs]
+    assert keys.index("cargo") < keys.index("retoc")
+    if ok["cargo"]:
+        assert reqs[keys.index("cargo")]["detail"] == "1.93.0"
+    assert all(r["command"].startswith("winget install") for r in reqs if r["key"] in ok)
+    if "cpp" in ok:  # winget passes it to Build Tools that are there without their C++ part
+        assert " --force --override " in reqs[keys.index("cpp")]["command"]
 
 
 def test_the_mappings_need_the_dotnet_sdk(builder, monkeypatch):
@@ -1099,6 +1233,18 @@ def test_a_stage_installed_with_other_marshals_is_out_of_date(builder, monkeypat
     spec_file.write_text(json.dumps({**spec, "Marshals": True}), encoding="utf-8")
     os.utime(spec_file, (now - 60, now - 60))
     assert install.stage_states(stages, "perafort", opts)["SS1"]["state"] == "installed"
+
+
+def test_a_stage_installed_with_another_crowd_is_out_of_date(builder, monkeypatch):
+    now = time.time()
+    ir = _ir(builder, "perafort_ss1", now - 100)
+    stages, opts = [("SS1", "perafort_ss1")], {"location_row": "AcrMgPerafort"}
+    _installed(builder, "AcrMgPerafortSS1", ir, now - 50)  # a spec without Crowd
+    asked = {"crowd": None}
+    monkeypatch.setattr(install.stage_spec, "crowd", lambda st: asked["crowd"])
+    assert install.stage_states(stages, "perafort", opts)["SS1"]["state"] == "installed"
+    asked["crowd"] = "autumn"
+    assert install.stage_states(stages, "perafort", opts)["SS1"]["why"] == ["the living crowd changed"]
 
 
 def test_the_stages_built_before_the_prefix_are_found(builder):

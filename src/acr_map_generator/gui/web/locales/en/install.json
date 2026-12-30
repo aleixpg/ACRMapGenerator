@@ -39,6 +39,7 @@
   "install.req.state": "The install record",
   "install.req.closed": "The game closed",
   "install.req.notFound": "not found",
+  "install.req.doesNotRun": "{{path}} does not run",
   "install.req.game.notFound": "not found: choose its folder in Settings",
   "install.req.closed.running": "Assetto Corsa Rally is running",
   "install.req.usmap.none": "none for this game build",

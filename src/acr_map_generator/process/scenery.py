@@ -697,10 +697,10 @@ def build_scenery(stage: Stage) -> Path:
           f"cloud files" + (f"; trees out to {far_m:.0f} m on {len(far_accs)} tiles at {FAR_RES:g} m" if far_m else ""))  # fmt: skip
     for k, f in enumerate(files, 1):
         p, _ = provider.read_near(f["url"], line, band, cache)
+        print(f"  {f['name']} ({k}/{len(files)}): {len(p.x):,} points", flush=True)
         if not len(p.x):
             continue
         gather(p, accs, far_accs, hist)
-        print(f"  {f['name']} ({k}/{len(files)}): {len(p.x):,} points", flush=True)
         del p
 
     check = _data_check(hist, accs, res, min_density(provider.info))

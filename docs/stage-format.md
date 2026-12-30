@@ -725,6 +725,7 @@ objects = [
 | radio_every_m | 2000 | a radio point at least this often, 500 to 10000 m (RFEDA: 2 km) |
 | max_spectators | 150 | at most this many spectators, in groups of 4 to 15; 0 to 1000, 0: none. Fewer where there is no safe place |
 | seed | 1 | where the groups of spectators go (the same seed, the same places); 0 to 999999 |
+| living_crowd | true | the spectators are the game's own crowd, moving and heard (`gen-ir-spec.ps1 -Crowd`, `builder/docs/ir-stages.md`), dressed for summer with Greece's weather, for winter on a snowy road, else for autumn (winter below 5 °C); false: still figures. Put in at the install, not in the Stage IR: a change needs installing again, not building |
 | marshals | false | a prototype: the game's own marshals (Hafren South's 14) at the start and at the stop zone, moved to this road by the builder (`gen-ir-spec.ps1 -Marshals`, `builder/docs/ir-stages.md`), with `enabled`. Put in at the install, not in the Stage IR: a change needs installing again (8 · Install shows it), not building |
 | objects | none | everything placed, at most 5000: the app writes the list, by the rules when asked to and as changed on the map, and the build uses it as it is |
 

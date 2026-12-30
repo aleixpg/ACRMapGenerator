@@ -176,7 +176,8 @@ Vertices:
   (`export/banks.py`).
 - **Elsewhere:** a global integer grid whose spacing grows with distance from the road. Package: 1 m within 40 m,
   4 m to 200 m, 16 m beyond. Stage IR (lighter, see below): 1 m to 15 m, 2 m to 60 m, 4 m to 200 m, 16 m beyond;
-  a stage whose terrain would exceed 3 M triangles (a long one) takes 8 m from 60 to 200 m, and its log says so.
+  a stage whose terrain would exceed 3 M triangles (a long one) takes 8 m from 60 to 200 m, and its log says so. The
+  mesh's points alone tell most such stages, before anything is triangulated.
 
 All of it is one Delaunay triangulation, cut into 1024 m tiles afterwards: each triangle is whole in the tile its
 centre is in. So the mesh is crack-free, normals have no seams, and the road's edges, lines and ditches run on over a
@@ -207,8 +208,8 @@ SS8 package: 56 tiles, 1.75 M vertices, 3.47 M triangles. Road |mesh − DTM| me
 A 25 m DTM ~5 km around the route (one WMS request) feeds one mesh. It uses a global grid of 16 m within 750 m of
 the route, 32 m to 3 km and 64 m beyond, the base DTM where it exists, one Delaunay piece, and a 300 m
 outward-facing skirt on the outer edge so its underside never shows sky. SS8: 15 × 13 km, ~318 k triangles,
-peaks up to 2,196 m. The builder drops its triangles where the drawn corridor covers them whole (those across its edge
-stay, their covered corners 1 m lower, so there is no gap between the two), so under the corridor (within 250 m less the
+peaks up to 2,196 m. The builder drops its triangles where the drawn corridor covers them whole, but for a seam a point
+wide in it (those across its edge stay, their covered corners 1 m lower, so there is no gap between the two), so under the corridor (within 250 m less the
 coarsest spacing of the exported part) the grid is 64 m: those triangles are never seen. The mesh is capped at
 600,000 triangles; a route long enough to exceed it all the same takes the next step of a ladder (the 16 m band
 narrowed to 500 m, then 350 m, then coarser grids), and the export says which. Perafort SS7 (34.8 km): 516,471

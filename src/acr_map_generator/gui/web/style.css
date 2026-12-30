@@ -438,6 +438,20 @@ body.resizing-height { cursor: row-resize; user-select: none; }
 .about dt { color: var(--muted); }
 .about dd { margin: 0; }
 .about .small { font-size: 11px; }
+#about-terms, #about-software { border: 1px solid var(--line); margin-bottom: 12px; font-size: 13px; }
+#about-software { height: min(260px, 28vh); overflow-y: auto; }
+#about-software details + details { border-top: 1px solid var(--line); }
+#about-terms summary, #about-software summary { padding: 6px 10px; cursor: pointer; }
+#about-software summary { display: flex; gap: 12px; justify-content: space-between; }
+#about-software summary span { text-align: right; }
+#about-terms summary:hover, #about-terms[open] summary, #about-software summary:hover, #about-software [open] summary { background: var(--bg); }
+#about-terms div { height: min(260px, 28vh); overflow-y: auto; padding: 0 10px; overflow-wrap: anywhere; }
+#about-terms h4 { margin: 14px 0 4px; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--text); }
+#about-terms p { margin: 6px 0; }
+#about-terms ul { margin: 4px 0; padding-left: 20px; list-style: disc; }
+#about-terms li { display: list-item; margin: 4px 0; }
+#about-software p { margin: 6px 10px; overflow-wrap: anywhere; }
+#about-software pre { margin: 0; padding: 8px 10px; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* New project, Settings */
 .small-dialog { border: 1px solid var(--line); padding: 0; background: var(--panel);
   color: var(--text); width: min(460px, 90vw); box-shadow: 0 10px 40px rgba(0,0,0,.4); }
@@ -756,6 +770,7 @@ body.replay-tv :is(#v3-legend, #v3-mode-orbit, #v3-mode-drive) { display: none; 
 #legend .legend-kind { margin: 1px 0 1px 40px; }
 .legend-kind .dot { width: 8px; height: 8px; border-radius: 50%; border: 1px solid; flex: none; }
 .legend-kind .dot.diamond { border-radius: 0; transform: rotate(45deg); }
+.legend-kind .dot.out { border-color: var(--muted, #999); opacity: .7; } /* the trees the game leaves out */
 #v3-layers #v3-scenery::after { height: 8px; width: 8px; border-radius: 50%; background: #43a047; }
 /* the same order and swatches as the map legend's boxes (boxes.js) */
 #v3-layers #v3-roadside::after { height: 6px; background: #cfd8dc; border: 1px solid #37474f; }

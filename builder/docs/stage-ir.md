@@ -504,6 +504,20 @@ read from the game's compiled shaders:
 A colour is 0 to 255 for 0 to 1, linear (no sRGB), and multiplies the cloth's texture: without `custom_data` it is 0 and
 the clothes are black. The game's pairs of colours are in its `DA_CrowdClothesCustomizations`.
 
+#### crowd (fork extension)
+
+An instance may have `"crowd": {"who": 7, "clothes": 3, "skin": 1, "holds": "phone"}`: a spectator who can be one of the
+game's living crowd. With a spec `Crowd` (`stage-build --crowd-legacy`, `Crowd.cs`, [ir-stages.md](ir-stages.md)) the game's
+crowd system places it, at the instance's origin and facing its +z, and nothing else of the instance is built. Without it the
+field is not read, and the instance is its template's still mesh, like any other.
+
+| key | meaning |
+|---|---|
+| who | 0 or more: which of the season's people, counted round (6 in summer and winter, 8 in autumn) |
+| clothes | 0 to 11: the pair of colours, in the order of the game's `DA_CrowdClothesCustomizations` |
+| skin | 0 to 3 |
+| holds | `phone`, `camera`, `flag`, `flag_long_pole` or `smoke`; nothing without it. Which flag is the game's choice |
+
 #### decor (fork extension)
 
 A template with `"decor": true`, an `acr_render` and **no shapes** is decor: drawn, never solid (grass clumps, small

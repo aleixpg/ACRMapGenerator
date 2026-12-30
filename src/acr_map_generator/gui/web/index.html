@@ -22,12 +22,12 @@
     <span id="file" class="muted">New project (empty, or from a route file: KML, GPX…), or Open one (.acrmg): a project is a location, its stages are its lines</span>
   </span>
   <div class="app-id">
-    <span id="app-name">ACR Map Generator</span>
+    <span id="app-name">ACRMapGenerator</span>
     <a href="#" id="app-update" class="app-update" hidden></a>
     <a href="#" id="app-github" title="The project on GitHub" data-i18n-title="bar.github.title" data-i18n="bar.github">GitHub</a>
     <button id="log-toggle" type="button" title="The log, under the map: what the app and its builds did (Ctrl+`)" data-i18n-title="bar.log.title" data-i18n="bar.log">Log</button>
     <button id="support-open" type="button" popovertarget="support"><span class="heart">♥</span> <span data-i18n="about.support">Support</span></button>
-    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder, the project's LiDAR download" data-i18n-title="bar.settings.title" data-i18n="bar.settings">Settings</button>
+    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder, the project's LiDAR download (Ctrl+,)" data-i18n-title="bar.settings.title" data-i18n="bar.settings">Settings</button>
     <button id="about" title="About this app" data-i18n-title="bar.about.title" data-i18n="bar.about">About</button>
   </div>
 </div>
@@ -209,6 +209,9 @@
             <div class="row tight" data-i18n-title="props.public.title" title="At most this many, in groups at random where it is safe">
               <span class="adv-label" data-i18n="props.public">Spectators at most</span><input type="range" id="rally-public" min="0" max="600" step="10"><output id="rally-public-v"></output>
               <button id="rally-shuffle" data-i18n="props.shuffle" data-i18n-title="props.shuffle.title" title="The same number of spectators in other places">Shuffle</button>
+            </div>
+            <div class="row tight" data-i18n-title="props.crowd.title" title="The game's own crowd in place of still figures: they move, look at the car, cheer as it comes, react to a crash, put up umbrellas in the rain, and are heard. Untick it if the game runs slower. Put in at the install ([rally] living_crowd in the stage file): a change needs installing again, not building">
+              <label><input type="checkbox" id="rally-crowd"> <span data-i18n="props.crowd">Living spectators, with sound</span></label>
             </div>
             <div class="row tight" data-i18n-title="props.marshals.title" title="A prototype: the game's own marshals (Hafren South's) at the start and at the stop zone, moved to this road by the builder: the one who calls the car to the line, the one who stops it after the finish, and those around them. Put in at the install ([rally] marshals in the stage file): a change needs installing again, not building">
               <label><input type="checkbox" id="rally-marshals"> <span data-i18n="props.marshals">Marshals at the start and the stop (prototype)</span></label>
@@ -562,8 +565,11 @@
       <dt data-i18n="about.support">Support</dt><dd><a href="#" class="ext" id="about-kofi">Ko-fi</a> · <a href="#" class="ext" id="about-sponsors">GitHub Sponsors</a></dd>
       <dt data-i18n="about.licence">Licence</dt><dd><span data-i18n="about.code">Code:</span> <span id="about-license">MIT OR Apache-2.0</span>. <span data-i18n="about.stages">Stage definitions: CC BY-SA 4.0.</span></dd>
       <dt data-i18n="about.data">Data</dt><dd data-i18n="about.dataText">Roads © OpenStreetMap contributors (ODbL 1.0). Terrain and aerial imagery © IGN (Etalab Licence Ouverte 2.0). Stages you build carry these attributions.</dd>
-      <dt data-i18n="about.uses">Uses</dt><dd><span data-i18n="about.usesText">Leaflet (BSD-2-Clause), pywebview (BSD-3-Clause) and the Python packages listed in</span> <a href="#" class="ext" id="about-notices">THIRD_PARTY_NOTICES</a>.</dd>
     </dl>
+    <details id="about-terms"><summary data-i18n="about.terms">Terms of use</summary><div></div></details>
+    <h3 data-i18n="about.software">Software and fonts used</h3>
+    <p class="muted small" data-i18n="about.softwareText">Each with its licence: open one to read it.</p>
+    <div id="about-software"></div>
     <p class="muted small" data-i18n="about.trademark">Assetto Corsa Rally is a trademark of its owners. This tool is not affiliated with them; mods are for offline play, at your own risk.</p>
     <div class="actions"><button id="about-close" class="primary" data-i18n="common.close">Close</button></div>
   </div>
@@ -765,6 +771,7 @@
 <script src="line.js"></script>
 <script src="steps.js"></script>
 <script src="start.js"></script>
+<script src="about.js"></script>
 <script src="wiring.js"></script>
 <script src="welcome.js"></script>
 <script src="edges.js"></script>

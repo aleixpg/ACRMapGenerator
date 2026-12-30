@@ -38,6 +38,24 @@ internal static partial class StageSelfTest
         check(barbed is null, "barbed wire: the game's tapes written again from their values are their bytes" + (barbed is null ? "" : $": {barbed}"));
     }
 
+    /// More race sectors than the host has (RaceSectors.cs): the host's four grown to eight, saved and read again.
+    static void RaceSectorsTest(string root, string usmap, Action<bool, string> check)
+    {
+        var problem = RaceSectors.SelfTest(HostPaths.Resolve(root, HostPaths.Cell), usmap);
+        check(problem is null, "race sectors: the host's four grown to eight, each with its index and components of its own" + (problem is null ? "" : $": {problem}"));
+    }
+
+    /// The living crowd: how people are put in groups; with --crowd-cell <a legacy cell of the game's with spectators>, its
+    /// people written again from their values are their bytes (Crowd.cs).
+    static void CrowdTest(Options o, Action<bool, string> check)
+    {
+        var groups = Crowd.SelfTestGroups();
+        check(groups is null, "crowd: groups of those near each other, a long one in parts" + (groups is null ? "" : $": {groups}"));
+        if (o.Named.GetValueOrDefault("crowd-cell") is not { } cell) return;
+        var baked = Crowd.SelfTest(cell, o.Usmap, out int people);
+        check(baked is null, $"crowd: the game's {people} people written again from their values are their bytes" + (baked is null ? "" : $": {baked}"));
+    }
+
     /// A mesh in a texture of its own (VisualObjects.OwnTexture.cs).
     static void OwnTextureTest(Action<bool, string> check)
     {

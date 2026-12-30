@@ -141,7 +141,8 @@ window.addEventListener("pywebviewready", async () => {
     e.preventDefault();
     window.pywebview.api.open_url(url);
   };
-  $("app-name").textContent = `${app.name || "ACR Map Generator"}${app.version ? ` v${app.version}` : ""}`;
+  const version = app.version ? ` v${app.version}` : "";
+  $("app-name").textContent = `ACRMapGenerator${version}`; // one word, as in the window's title
   $("app-github").onclick = openUrl(repo);
   // a newer release (core/update.py), asked once as the app starts; nothing when the check is off or offline
   api("check_update")
@@ -176,7 +177,7 @@ window.addEventListener("pywebviewready", async () => {
       a.hidden = false;
     })
     .catch(() => {});
-  $("about-title").textContent = $("app-name").textContent;
+  $("about-title").textContent = `${app.name || "ACR Map Generator"}${version}`;
   $("about-summary").textContent = app.summary || "";
   $("about-author").textContent = app.author || "";
   $("about-repo").textContent = repo.replace(/^https?:\/\//, "");
@@ -195,10 +196,9 @@ window.addEventListener("pywebviewready", async () => {
     const r = $("support-open").getBoundingClientRect();
     Object.assign($("support").style, { top: `${r.bottom + 6}px`, right: `${document.documentElement.clientWidth - r.right}px` });
   };
-  $("about-notices").onclick = openUrl(`${repo}/blob/main/THIRD_PARTY_NOTICES.md`);
   if (app.license) $("about-license").textContent = app.license;
   showWelcome(openUrl); // once after the app is installed or updated (welcome.js)
-  $("about").onclick = () => $("about-dialog").showModal();
+  $("about").onclick = openAbout; // about.js
   $("about-close").onclick = () => $("about-dialog").close();
   $("update-close").onclick = () => $("update-dialog").close();
   closeOnBackdrop($("update-dialog"));

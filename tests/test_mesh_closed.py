@@ -2,12 +2,15 @@
 
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
 from acr_map_generator.export.terrain_mesh import (
     TILE,
     ZONES_LIGHT,
+    ZONES_LONG,
     Frame,
     build_tiles,
+    least_triangles,
     plain_cells,
     triangulate,
     triangulate_grid,
@@ -177,3 +180,50 @@ def test_the_grids_plain_squares_fit_the_triangles_round_them():
     u, v = p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]
     area = (u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]) / 2
     assert (area > 0).all() and area.sum() == pytest.approx(128**2)
+
+
+def same_mesh(a, b):
+    return len(a) == len(b) and all(
+        np.array_equal(s.positions, t.positions)
+        and np.array_equal(s.normals, t.normals)
+        and s.materials.keys() == t.materials.keys()
+        and all(np.array_equal(s.materials[m], t.materials[m]) for m in s.materials)
+        for s, t in zip(a, b)
+    )
+
+
+def hollow(e, n):
+    """cut(), without a height in a square away from the road."""
+    return np.where((np.abs(e - 100) < 20) & (np.abs(n - 280) < 20), np.nan, cut(e, n))
+
+
+@pytest.mark.parametrize("z", [cut, hollow])
+@pytest.mark.parametrize("side_road", [None, lambda x, y: np.where(np.abs(x - 40) < 2.5, "asphalt", None)])
+def test_the_coarser_mesh_is_the_one_its_zones_give(z, side_road):
+    """Taken from the finer one's points, or built with its own zones: the same mesh. Not taken: the finer one's."""
+    kw = dict(extra_road=side_road)
+    light = build(Ground(z), **kw)
+    long = build_tiles(Ground(z), FRAME, line() * [1, -1], HALF, "asphalt", road_z=np.full(len(line()), 50.0),
+                       verbose=False, zones=ZONES_LONG, **kw)  # fmt: skip
+    assert not same_mesh(light, long)
+    assert same_mesh(build(Ground(z), coarser=ZONES_LONG, too_many=lambda points, holes: True, **kw), long)
+    assert same_mesh(build(Ground(z), coarser=ZONES_LONG, too_many=lambda points, holes: False, **kw), light)
+
+
+@pytest.mark.parametrize("reach", [60.0, 90.0, 140.0, 250.0])
+def test_the_points_tell_at_least_how_many_triangles_there_are(reach):
+    """Never more than the mesh has near the line, and most of them."""
+    road, told = cKDTree((line() * [1, -1])[60:-60:5]), []
+    tiles = build(Ground(cut), coarser=ZONES_LONG,
+                  too_many=lambda points, holes: told.append(least_triangles(points, holes, road, reach)))  # fmt: skip
+    centres = np.vstack([t.positions[m].mean(axis=1) for t in tiles for m in t.materials.values() if len(m)])
+    n = int((road.query(centres[:, :2])[0] <= reach).sum())
+    assert 0.5 * n < told[0] <= n
+
+
+def test_a_hole_near_the_line_leaves_the_points_nothing_to_tell():
+    grid = np.stack(np.meshgrid(np.arange(-200.0, 201.0, 4), np.arange(-200.0, 201.0, 4)), axis=-1).reshape(-1, 2)
+    line, hole = cKDTree([[0.0, 0.0]]), np.array([[0.0, 110.0]])
+    assert least_triangles(grid, np.zeros((0, 2)), line, 100.0) > 0
+    assert least_triangles(grid, hole, line, 100.0) == 0
+    assert least_triangles(grid, hole + [0, 60], line, 100.0) > 0  # too far to matter

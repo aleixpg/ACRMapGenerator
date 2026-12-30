@@ -201,6 +201,20 @@ def marshals(st: Stage) -> bool:
     return marshals_on(st.config.rally)
 
 
+def crowd(st: Stage) -> str | None:
+    """The season the stage's living crowd is dressed for (gen-ir-spec.ps1 -Crowd), or None: no spectators, or still ones
+    ([rally] living_crowd off). Read at the install, as the marshals. Winter on a snowy road and summer with Greece's
+    weather, as the game's own stages; else autumn's, which the game changes for winter's by itself below 5 °C."""
+    from ..core.rally import living_crowd_on
+    from ..core.stage import on_snow
+
+    if not living_crowd_on(st.config.rally):
+        return None
+    if on_snow(st):
+        return "winter"
+    return "summer" if weather.region(st.config.location.model_dump()) == "Greece" else "autumn"
+
+
 def set_road_look(stage_id: str, kind: str, look: str) -> None:
     """Keep the road's look for one surface kind (Tarmac, Gravel, Snow) in the stage file's [install] (auto: the kind
     goes), as 2 · Terrain writes it; the other kinds' stay."""
@@ -388,13 +402,14 @@ def spec_args(
     styles: str | None = None,
     native: str | None = None,
     marshals: bool = False,
+    crowd: str | None = None,
     art: tuple[Path | None, dict] | None = None,
 ) -> list[str]:
     """gen-ir-spec.ps1's arguments for a stage; time_zone: the legal time of its sky (sky_time_zone); style: its road
     look (road_style); out_dir: where the spec is written (specs_dir); styles: the other surface kinds' looks
     (road_styles); native: its ground in the game's own textures (native_terrain_texturing.stage_value); marshals: the
-    game's marshals at the start and the stop zone (marshals); art: the stage's own art and its placement
-    (menu_pictures.for_stage). The location's tile is in options (spec_options' tile_png and tile)."""
+    game's marshals at the start and the stop zone (marshals); crowd: the season of the living crowd (crowd); art: the
+    stage's own art and its placement (menu_pictures.for_stage). The location's tile is in options (spec_options' tile_png and tile)."""
     args = [
         "-Ir",
         str(ir),
@@ -457,5 +472,7 @@ def spec_args(
         args.append("-EdgePosts")
     if marshals:
         args.append("-Marshals")
+    if crowd:
+        args += ["-Crowd", crowd]
     args.append("-ReplayCameras")  # always: without it the replay's cameras stay beside the host level's road (#2)
     return args

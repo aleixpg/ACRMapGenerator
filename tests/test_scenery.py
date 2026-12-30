@@ -1063,3 +1063,43 @@ def test_class_lookup_reads_the_tiles(tmp_path, monkeypatch):
     monkeypatch.setattr(lc, "_index", lambda area: tmp_path / "index.json")
     out = lc.class_lookup(None)(np.array([[522.5, -0.5], [523.5, -0.5], [522.5, -1.5], [5000.0, 5000.0]]))
     assert out.tolist() == ["straw", "", "", ""]
+
+
+def test_every_point_cloud_file_counts_even_one_with_no_points_near_the_road(monkeypatch, tmp_path, capsys):
+    """The app's bar goes by these lines: without the last file's, it would stand short of the end all through the
+    search for trees and buildings."""
+    from acr_map_generator.builds import BuildJob
+    from acr_map_generator.core.copc import Points
+
+    class Searching(Exception):
+        """The files are read: the search begins."""
+
+    def search(*a):
+        raise Searching
+
+    def read_near(url, line, band, cache):
+        v = np.full(3 if url == "a" else 0, 10.0)
+        k = v.astype(np.uint8)
+        return Points(v, v, v, v.astype(np.uint16), k, k.astype(bool)), {}
+
+    cloud = SimpleNamespace(info=SimpleNamespace(density=10.0), read_near=read_near,
+                            tiles=lambda bbox, cache: [{"name": n, "url": n} for n in "ab"])  # fmt: skip
+    line = np.column_stack([np.arange(0.0, 100.0, 2.0), np.zeros(50), np.zeros(50)])
+    stage = SimpleNamespace(
+        config=SimpleNamespace(scenery=SimpleNamespace(max_distance_m=20.0, far_m=0.0)),
+        area=SimpleNamespace(kind_dir=lambda kind: tmp_path),
+    )
+    monkeypatch.setattr(sc, "data_support", lambda stage: {})
+    monkeypatch.setattr(sc, "needs_points", lambda sup, cfg: True)
+    monkeypatch.setattr(sc, "pointcloud_cache", lambda area: tmp_path)
+    monkeypatch.setattr(sc, "_cell", lambda stage: 1.0)
+    monkeypatch.setattr(sc, "_road", lambda stage: {"cl": line, "hw": 3.0, "s": line[:, 0]})
+    monkeypatch.setattr(sc, "_data_check", search)
+    monkeypatch.setattr(sc.registry, "select", lambda kind, area: cloud)
+    with pytest.raises(Searching):
+        sc.build_scenery(stage)
+    job, seen = BuildJob(["a"]), []
+    for text in capsys.readouterr().out.splitlines():
+        job._line(text)
+        seen.append(job.progress)
+    assert seen[-2:] == [[1, 2], None]

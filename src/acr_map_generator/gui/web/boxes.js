@@ -159,7 +159,7 @@ boxes.label3d = function () {
   };
   const on = state.stage && onBoxStep();
   const v = terrain.sceneryView;
-  const nt = ((v && v.trees && v.trees.length) || 0) + planting.count(),
+  const nt = terrain.treesIn().length + planting.count(),
     nb = (v && v.buildings && v.buildings.length) || 0;
   text("v3-scenery", on && nt + nb && terrain.sceneryFor === state.stage ? t("map.box.scenery", { trees: nt, buildings: nb }) : t("map.v3.scenery"));
   const { runs } = on ? boxes.propRuns() : { runs: [] };

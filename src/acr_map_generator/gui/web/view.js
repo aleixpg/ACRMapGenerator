@@ -387,6 +387,11 @@ document.addEventListener("keydown", (e) => {
     showLog();
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+    e.preventDefault();
+    if (!e.repeat && !document.querySelector("dialog[open]")) $("settings").click();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
     saveFile();
