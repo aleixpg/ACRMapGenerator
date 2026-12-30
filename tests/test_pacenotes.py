@@ -931,6 +931,13 @@ def test_bad_camber_is_suggested():
     assert _hinted(crossfall=-0.08) == (None, []) and _hinted(crossfall=0.06) == (None, [])
 
 
+def test_no_bad_camber_where_the_road_bed_is_not_clear():
+    """The line on the bank beside the road: its slope is the bank's."""
+    for doubtful, offered in ((430, None), (370, None), (200, 1)):  # in the corner (400 to 463 m), just before, far
+        hints, _ = _hinted(crossfall=lambda s, m=doubtful: np.where(np.abs(s - m) < 3, np.nan, 0.08))
+        assert (hints and len(hints)) == offered
+
+
 def test_words_chosen_at_the_next_corner_are_not_this_ones():
     from acr_map_generator.export.road_hints import add_hints
 

@@ -30,6 +30,7 @@ NARROW = 5.5  # m: ... to a width of this or less, or from it
 WIDTH_BEFORE = (4.0, 40.0)  # m before a point: the width there (its middle value)
 WIDTH_AFTER = (4.0, 20.0)  # m after it
 BAD_CAMBER = 0.07  # the slope down to the outside, in the tight half of a corner
+DOUBT_M = 50.0  # m: no bad camber this near a place where the terrain shows no clear road bed under the line
 HINT_AT_CALL = 20.0  # m: a place this near a call goes with it (over EDIT_SNAP: an edit on another finds no call)
 
 
@@ -44,7 +45,8 @@ def add_hints(
     crossfall: np.ndarray,
     edits: list[dict],
 ) -> list[dict]:
-    """tokens: make_pacenotes' for the same road and edits. width (m) and crossfall (rise per metre to the left) at s.
+    """tokens: make_pacenotes' for the same road and edits. width (m) and crossfall (rise per metre to the left; NaN
+    where the terrain shows no clear road bed: the line may be on the bank beside the road) at s.
     A call the road suggests words for gets "suggest_words": [{"word", what was measured}]; words chosen by hand there
     stand. -> the places without a call: [{"word", "at_m" (m along the stage), what was measured}], less those removed."""
     t = np.arange(0.0, s[-1] + 1e-6, STEP_M)
@@ -68,10 +70,12 @@ def add_hints(
         return bool(e.get("add")) or _hand_words(e)
 
     offered: dict[int, list[dict]] = {}
-    tilt = np.interp(t, s, crossfall)
+    tilt, near = np.interp(t, s, crossfall), int(round(DOUBT_M / STEP_M))
     for n, c in enumerate(calls):
         if c["kind"] == "corner" and not c.get("added"):
             i, j = np.searchsorted(t, (a[n], b[n]))
+            if np.isnan(tilt[max(i - near, 0) : j + near + 1]).any():
+                continue
             k = np.abs(bend[i : j + 1])
             tight = k >= k.max() / 2
             out = float(np.median(tilt[i : j + 1][tight])) * (1 if c["direction"] == "left" else -1)

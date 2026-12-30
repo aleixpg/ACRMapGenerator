@@ -99,7 +99,10 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
     hints = []
     if rules >= 2:
         width = _road_width(st, path, feat)
-        slope = np.array(feat["properties"].get("crossfall", np.zeros(len(width))), dtype=float)
+        slope, doubtful = (
+            np.array(feat["properties"].get(k, np.zeros(len(width)))) for k in ("crossfall", "low_confidence")
+        )
+        slope = np.where(doubtful > 0, np.nan, slope)
         if mine is not None and mine.reverse:
             width, slope = width[::-1], -slope[::-1]
         hints = add_hints(pn["tokens"], cl[:, :2], s, start, finish, grip, width, slope, edits)
