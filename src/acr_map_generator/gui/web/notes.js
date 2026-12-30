@@ -43,8 +43,19 @@ const gradeSide = (c) => {
   const side = !g || g[3] ? (c.direction === "left" ? "L" : "R") : "";
   return `${g ? g[0] : c.severity}${side}${{ plus: "+", minus: "-" }[pmOf(c)] || ""}`;
 };
-// something is offered for the corner (an open hairpin, tightens or opens, don't cut): "?" on the map
-const mayBe = (c) => !!(c.suggest || c.suggest_change || c.suggest_cut);
+// something is offered for the call (an open hairpin, tightens or opens, don't cut, a word for the road there): "?" on the map
+const mayBe = (c) => !!(c.suggest || c.suggest_change || c.suggest_cut || c.suggest_words);
+// the two buttons of what is offered: say it, or no (it is not offered again)
+const offerButtons = (spoken, title, noTitle, yes, no) => [
+  el("button", { className: "one", textContent: `${spoken}?`, title, onclick: yes }),
+  el("button", { className: "one", textContent: t("pacenotes.suggest.no"), title: noTitle, onclick: no }),
+];
+// a word the road's own measures suggest (export/road_hints.py), with what was measured. change(extras): the words after it
+const wordOffers = (c, words, change) =>
+  (c.suggest_words || []).flatMap((h) =>
+    offerButtons(wordLabel(h.word).toLowerCase(), hintText(h), t("pacenotes.suggest.no.title"), () => change([...words, h.word]), () => change(words))
+  );
+const hintText = (h) => t(`pacenotes.suggest.word.${h.word}`, { from: h.from_m, to: h.to_m, slope: h.slope_pct });
 const cutLabel = (c) => {
   const k = cutOf(c);
   return k ? ((notes.view && notes.view.cuts && notes.view.cuts[k]) || [k])[0] : "";
@@ -520,6 +531,17 @@ notes.draw = function () {
       });
     }
   }
+  // the words offered where there is no call
+  for (const h of v.hints || []) {
+    L.marker(ll(h.at), { icon: L.divIcon({ className: "note-label maybe", html: `${esc(wordLabel(h.word).toLowerCase())}?`, iconSize: null }) })
+      .bindTooltip(`${along.text(v, h.at_m)} · ${hintText(h)}`, { sticky: true })
+      .on("click", (e) => {
+        L.DomEvent.stop(e);
+        if (measure.on) return measure.add(e.latlng);
+        notes.hintPopup(h);
+      })
+      .addTo(notes.layer);
+  }
   // the surface tags where each surface starts (a legend checkbox shows or hides them, and the list's surface rows)
   const showSurf = boxOn("surfaces");
   notes.surfLayer = L.layerGroup();
@@ -757,16 +779,13 @@ notes.editBox = function (c, close, reopen) {
     offers.push(suggest);
   }
   // one click says it, the other that it is not so (and it is not offered again)
-  const offer = (key, value, spoken, title, noTitle) => {
-    const yes = el("button", { className: "one", textContent: `${spoken}?`, title });
-    const no = el("button", { className: "one", textContent: t("pacenotes.suggest.no"), title: noTitle });
-    yes.onclick = () => change({ [key]: value });
-    no.onclick = () => change({ [key]: "none" });
-    offers.push(yes, no);
-  };
+  const offer = (key, value, spoken, title, noTitle) =>
+    offers.push(...offerButtons(spoken, title, noTitle, () => change({ [key]: value }), () => change({ [key]: "none" })));
   // its shape says it may tighten or open; something stands right at its inside edge
   if (c.suggest_change) offer("change", c.suggest_change, (viewOf("changes")[c.suggest_change] || ["", c.suggest_change])[1], t(`pacenotes.suggest.${c.suggest_change}`), t("pacenotes.suggest.no.title"));
   if (c.suggest_cut) offer("cut", c.suggest_cut, (viewOf("cuts")[c.suggest_cut] || ["", c.suggest_cut])[1], t("pacenotes.suggest.close", { cm: Math.round(c.close_m * 100) }), t("pacenotes.suggest.close.no"));
+  const pre = preOf(c, mine);
+  offers.push(...wordOffers(c, postOf(c, mine), (extras) => change({ pre, extras, no_words: !pre.length && !extras.length })));
   const remove = el("button", { className: "danger", textContent: t(c.added ? "pacenotes.remove.this" : "pacenotes.remove.the") });
   remove.onclick = () => {
     close();
@@ -826,7 +845,7 @@ notes.wordsBox = function (c, mine, close, reopen) {
     "div",
     { className: "note-popup" },
     el("div", { className: "muted", textContent: `${t("pacenotes.call.n", { n: callNo(c) })} · ${t("pacenotes.call.wordsAlone")} · ${t(by)}` }),
-    el("div", { className: "row" }, sev, next),
+    el("div", { className: "row" }, sev, next, ...wordOffers(c, wordsOf(c, mine), (extras) => change({ pre: [], extras }))),
     words,
     el("div", { className: "row" }, remove, mine && !c.added ? back : "")
   );
@@ -851,6 +870,18 @@ function keepClicks(box) {
   L.DomEvent.disableClickPropagation(box);
   box.addEventListener("click", (e) => e.stopPropagation());
 }
+
+// a word offered where there is no call: said there, or no (a removal, brought back as any other with a click on the road)
+notes.hintPopup = function (h) {
+  const add = (edit) => () => {
+    map.closePopup();
+    notes.setEdits([...notes.view.edits, { at: h.at, ...edit }]);
+  };
+  const buttons = offerButtons(wordLabel(h.word).toLowerCase(), t("pacenotes.suggest.say"), t("pacenotes.suggest.no.title"), add({ add: true, extras: [h.word] }), add({ delete: true }));
+  const box = el("div", { className: "note-popup" }, el("div", { className: "muted", textContent: hintText(h) }), el("div", { className: "row" }, ...buttons));
+  keepClicks(box);
+  L.popup({ closeButton: true, className: "app-popup" }).setLatLng(ll(h.at)).setContent(box).openOn(map);
+};
 
 notes.editPopup = function (c) {
   const box = notes.editBox(

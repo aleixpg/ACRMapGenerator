@@ -863,3 +863,103 @@ def test_two_corners_the_same_way_with_a_short_straight_are_two_calls():
     assert corners(two, edits) == [] and look == []
     edits, look = carry_edits(plan, s, 0.0, s[-1], [{"xy": at, "cut": "cut"}], z, None, 1)
     assert sum("cut" in t["modifiers"] for t in corners(two, edits)) == 1 and len(look) == 1
+
+
+def _runs(*parts):
+    """[(surface, to_m)] -> Stage.surface_runs' stretches."""
+    starts = [0.0, *(b for _, b in parts)]
+    return [{"from_m": a, "to_m": b, "surface": surface} for a, (surface, b) in zip(starts, parts, strict=False)]
+
+
+def _said(runs, edits=None, **k):
+    p, s = _road([("straight", 400), ("arc", 40, 90), ("straight", 400)])
+    pn = make_pacenotes(p, s, 50.0, s[-1] - 50.0, 0.0, edits=edits, gentle=True, runs=runs, **k)
+    return [(t["kind"], t.get("extras")) for t in pn["tokens"] if t["kind"] in ("corner", "note")], p
+
+
+def test_a_new_surface_is_said_where_it_starts():
+    corner = ("corner", None)
+    # on the straight, by itself; in the corner, with it
+    assert _said(_runs(("TarmacSmooth", 200), ("GravelFine", 900)))[0] == [("note", ["OnGravel"]), corner]
+    assert _said(_runs(("GravelFine", 430), ("TarmacSmooth", 900)))[0] == [("corner", ["OnAsphalt"])]
+    # not for a short stretch, another kind of tarmac, snow, nor in calls of earlier rules
+    for runs in (
+        _runs(("TarmacSmooth", 200), ("GravelFine", 210), ("TarmacSmooth", 900)),
+        _runs(("TarmacSmooth", 200), ("Concrete", 900)),
+        _runs(("TarmacSmooth", 200), ("SnowSweden", 900)),
+    ):
+        assert _said(runs)[0] == [corner]
+    assert _said(_runs(("TarmacSmooth", 200), ("GravelFine", 900)), rules=1)[0] == [corner]
+
+
+def test_a_new_surface_goes_by_hand_as_any_other_word():
+    runs = _runs(("TarmacSmooth", 200), ("GravelFine", 900))
+    _, p = _said(runs)
+    there, near = tuple(p[400]), tuple(p[460])
+    assert _said(runs, [{"xy": there, "delete": True}])[0] == [("corner", None)]
+    by_hand = [{"xy": near, "add": True, "extras": ["Caution", "OnGravel"]}]
+    assert _said(runs, by_hand)[0] == [("note", ["Caution", "OnGravel"]), ("corner", None)]
+
+
+def _hinted(width=6.0, crossfall=0.0, grip=0.95, edits=()):
+    """A straight, a left corner (400 to 463 m) and a straight: (the corner's suggested words, those with no call)."""
+    from acr_map_generator.export.road_hints import add_hints
+
+    p, s = _road([("straight", 400), ("arc", 40, 90), ("straight", 400)])
+    width, crossfall, grip = (np.broadcast_to(v(s) if callable(v) else v, s.shape) for v in (width, crossfall, grip))
+    edits = [{**e, "xy": tuple(p[int(np.searchsorted(s, e["m"]))])} for e in edits]
+    a, b = 50.0, float(s[-1]) - 50.0
+    tokens = make_pacenotes(p, s, a, b, 0.0, edits=edits, grip=grip, gentle=True)["tokens"]
+    alone = add_hints(tokens, p, s, a, b, grip, width, crossfall, edits)
+    corner = next(t for t in tokens if t["kind"] == "corner")
+    return corner.get("suggest_words"), alone
+
+
+def test_narrows_and_widens_are_suggested():
+    offered, alone = _hinted(width=lambda s: np.where((s > 200) & (s < 300), 4.0, 7.0))
+    assert offered is None and [h["word"] for h in alone] == ["Narrows", "Widens"]
+    assert [(h["from_m"], h["to_m"]) for h in alone] == [(7.0, 4.0), (4.0, 7.0)]
+    assert abs(alone[0]["at_m"] - 200) < 15 and abs(alone[1]["at_m"] - 300) < 15
+    assert _hinted(width=lambda s: np.where(s > 430, 4.0, 7.0))[0][0]["word"] == "Narrows"  # in the corner
+    assert _hinted(width=lambda s: np.where(s > 200, 7.0, 10.0)) == (None, [])  # wide still
+    assert _hinted(width=lambda s: np.where(s > 200, 5.0, 6.5)) == (None, [])  # hardly narrower
+
+
+def test_bad_camber_is_suggested():
+    # a left corner: its left side higher tilts the road to the outside
+    assert _hinted(crossfall=0.08) == ([{"word": "BadCamber", "slope_pct": 8}], [])
+    assert _hinted(crossfall=-0.08) == (None, []) and _hinted(crossfall=0.06) == (None, [])
+
+
+def test_words_chosen_at_the_next_corner_are_not_this_ones():
+    from acr_map_generator.export.road_hints import add_hints
+
+    p, s = _road([("straight", 300), ("arc", 30, 90), ("straight", 14), ("arc", 30, -90), ("straight", 300)])
+    flat = np.zeros(len(s))
+    tilt = np.where(s < 354, 0.08, -0.08)  # to the outside in both
+    grip = np.full(len(s), 0.95)
+
+    def suggested(*edits):
+        edits = [{**e, "xy": tuple(p[int(np.searchsorted(s, e["m"]))])} for e in edits]
+        tokens = make_pacenotes(p, s, 50.0, s[-1] - 50.0, 0.0, edits=edits, grip=grip, gentle=True)["tokens"]
+        add_hints(tokens, p, s, 50.0, s[-1] - 50.0, grip, flat + 6.0, tilt, edits)
+        return [bool(t.get("suggest_words")) for t in tokens if t["kind"] == "corner"]
+
+    assert suggested() == [True, True]
+    grade, words = {"m": 325, "severity": "3"}, {"m": 362, "extras": ["Caution"]}  # 10 m or so from the first corner
+    assert suggested({**grade, "index": 0}, {**words, "index": 1}) == [True, False]
+    assert suggested(grade, words) == [True, False]  # a variant's, from the full stage
+
+
+def test_what_is_suggested_waits_for_the_stage_maker():
+    def narrow(s):
+        return np.where(s > 200, 4.0, 7.0)
+
+    at = _hinted(width=narrow)[1][0]["at_m"]
+    assert _hinted(width=narrow, edits=[{"m": at, "delete": True}]) == (None, [])  # no
+    assert _hinted(width=narrow, edits=[{"m": at, "add": True, "extras": ["Narrows"]}]) == (None, [])  # said
+    # the corner's words chosen, or none: not offered again; its grade alone changed: still offered
+    assert _hinted(crossfall=0.08, edits=[{"m": 430, "extras": ["BadCamber"]}])[0] is None
+    assert _hinted(crossfall=0.08, edits=[{"m": 430, "no_words": True}])[0] is None
+    assert _hinted(crossfall=0.08, edits=[{"m": 430, "severity": "3"}])[0]
+    assert _hinted(width=narrow, crossfall=0.08, grip=0.3) == (None, [])  # not on snow

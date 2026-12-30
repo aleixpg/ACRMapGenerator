@@ -414,6 +414,69 @@ def _with_centreline(folder, monkeypatch):
     monkeypatch.setattr(bp.manifest, "layer_path", lambda area, kind: path)
 
 
+def test_the_road_tilts_the_other_way_for_the_other_direction(example_location, monkeypatch):
+    """Bad camber is suggested in the same corners both ways: the road's slope and the corner both turn round."""
+    import json
+
+    from acr_map_generator import builds
+
+    folder = example_location()
+    toml = folder / "t.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8") + '\n[[variants]]\nname = "reverse"\nreverse = true\n', encoding="utf-8"
+    )
+    _with_centreline(folder, monkeypatch)
+    path = folder / "centreline.geojson"
+    line = json.loads(path.read_text(encoding="utf-8"))
+    points = len(line["features"][0]["geometry"]["coordinates"])
+    line["features"][0]["properties"]["crossfall"] = [0.08] * points  # the left side higher
+    path.write_text(json.dumps(line), encoding="utf-8")
+
+    def tilted(variant=None):
+        calls = [c for c in builds.pacenote_view("x_t", variant)["calls"] if c["kind"] == "corner"]
+        assert {c["direction"] for c in calls} == {"left", "right"}
+        return {c["direction"] for c in calls if any(h["word"] == "BadCamber" for h in c.get("suggest_words", []))}
+
+    assert tilted() == {"left"} and tilted("reverse") == {"right"}
+
+
+def test_an_edge_drawn_by_hand_changes_the_width_the_calls_go_by(example_location, monkeypatch):
+    import json
+
+    from pyproj import Transformer
+
+    from acr_map_generator import builds
+    from acr_map_generator.core import stage as stage_mod
+
+    folder = example_location()
+    _with_centreline(folder, monkeypatch)
+
+    def words():
+        view = builds.pacenote_view("x_t")
+        return {h["word"] for h in [*view["hints"], *(h for c in view["calls"] for h in c.get("suggest_words", []))]}
+
+    assert not words() & {"Narrows", "Widens"}
+    # half way, for some 150 m, the left edge 0.4 m from the line and the right one where it was
+    view = builds.pacenote_view("x_t")
+    k = len(view["line"]) // 2
+    route = folder / "t.route.geojson"
+    data = json.loads(route.read_text(encoding="utf-8"))
+    t = Transformer.from_crs("EPSG:4326", stage_mod.load_stage("x_t").area.crs, always_xy=True)
+    xy = np.column_stack(t.transform(*np.array(view["line"][k : k + 38]).T))
+    ahead = np.gradient(xy, axis=0)
+    left = np.column_stack([-ahead[:, 1], ahead[:, 0]]) / np.hypot(*ahead.T)[:, None]
+    edge = np.column_stack(t.transform(*(xy + 0.4 * left).T, direction="INVERSE"))
+    data["features"].append(
+        {
+            "type": "Feature",
+            "geometry": {"type": "LineString", "coordinates": edge.tolist()},
+            "properties": {"role": "edge", "side": "left"},
+        }
+    )
+    route.write_text(json.dumps(data), encoding="utf-8")
+    assert {"Narrows", "Widens"} <= words()
+
+
 def test_a_variants_calls_are_its_own(example_location, monkeypatch):
     from acr_map_generator import builds
     from acr_map_generator.builds import pacenotes as bp

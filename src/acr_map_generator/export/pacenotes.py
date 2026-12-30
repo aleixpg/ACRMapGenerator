@@ -63,6 +63,8 @@ Method:
   - *Two corners the same way* (split_corners): where the road opens between them they were one call. With SPLIT_VALLEY
     and SPLIT_TURN, 155 of the game's 186 pairs with less than 40 m between are two (108 before); of the corners parted
     6 in 10 are two in the game.
+  - *On gravel, on asphalt* (new_surfaces()): where the stage's surface changes, in the corner there or alone on a
+    straight, as the game's one stage with both says it (6 times).
   - *Long*: a corner that keeps at least half its tightest curvature for LONG_M; 7 in 10 of them are long or very long
     on the stock stages, where those are 18 % of the corners.
   - *Tightens and opens* (corner_change()): the corner's second half turns CHANGE_SAID degrees more or less than its
@@ -80,6 +82,7 @@ Method:
 from __future__ import annotations
 
 import math
+from itertools import groupby
 
 import numpy as np
 
@@ -125,7 +128,8 @@ CREST_SMOOTH_M = 3.0  # Gaussian sigma (m along the road) applied to the heights
 CREST_MIN_DROP = 0.015  # grade lost (rise / run): less is not a crest, at any speed
 CREST_APART = 40.0  # m: the strongest crest within this either side is the one called
 CREST_IN_CORNER = 10.0  # m: a crest this near a corner's span goes with the corner
-CREST_HAND_M = 60.0  # m: no automatic crest this near a crest or jump called by hand
+CREST_HAND_M = 60.0  # m: no automatic crest (or new surface) this near one called by hand
+SURFACE_MIN = 20.0  # m: a shorter stretch of another surface is not called
 # the share of the car's weight lost at the crest -> the words: in a corner, alone
 CREST_CUTS = [(0.65, "OverJump", "Jump"), (0.55, "JumpMaybe", "JumpMaybe"), (0.40, "OverCrest", "Crest")]
 # corner_change(): the second half of a corner turns so many degrees more ("tightens") or less ("opens") than its first
@@ -273,6 +277,23 @@ def find_crests(
         if not snow[i] and all(abs(i - k) > n for k in sharp)
     ]
     return sorted(out)
+
+
+def new_surfaces(runs: list[dict]) -> list[tuple[float, str]]:
+    """Where the road goes from tarmac to gravel or back: [(m along the stage, the co-driver's word)]. runs:
+    Stage.surface_runs. Not to or from snow, and not for a stretch under SURFACE_MIN."""
+    from ..core.surfaces import SURFACES
+
+    said = {"Tarmac": "OnAsphalt", "Gravel": "OnGravel"}
+    out, last = [], None
+    for kind, stretch in groupby(runs, key=lambda r: SURFACES[r["surface"]].category):
+        first, *more = stretch
+        if kind == last or (more or [first])[-1]["to_m"] - first["from_m"] < SURFACE_MIN:
+            continue
+        if last in said and kind in said:
+            out.append((float(first["from_m"]), said[kind]))
+        last = kind
+    return out
 
 
 def snowy(grip: np.ndarray) -> np.ndarray:
@@ -456,10 +477,10 @@ def apply_edits(
     return sorted((c for c in out if not (c[4] and c[4].get("delete"))), key=lambda c: c[0])
 
 
-def _detect(plan, s, start_m: float, finish_m: float, z, grip, gentle: bool, rules: int) -> tuple:
+def _detect(plan, s, start_m: float, finish_m: float, z, grip, gentle: bool, rules: int, runs=()) -> tuple:
     """The calls the road has by itself (make_pacenotes' arguments): the distances every STEP_M and the smoothed line there,
-    where the rules before 2 hold, the calls [(i, j, turn, rmin)] (turn 0: a crest alone), the spans of those that are
-    kinks, and of those with a crest, with its words."""
+    where the rules before 2 hold, the calls [(i, j, turn, rmin)] (turn 0: words alone), the spans of those that are
+    kinks, of those with a crest, with its words, and of those where the surface changes, with theirs."""
     t = np.arange(0.0, s[-1] + 1e-6, STEP_M)
     p = _smooth(np.column_stack([np.interp(t, s, plan[:, 0]), np.interp(t, s, plan[:, 1])]), SMOOTH_M / STEP_M)
     i0 = int(np.searchsorted(t, start_m))
@@ -472,19 +493,31 @@ def _detect(plan, s, start_m: float, finish_m: float, z, grip, gentle: bool, rul
     kinks: set[tuple[int, int]] = set()
     if gentle:
         found, kinks = join_kinks(found, t)
+    near, h = int(round(CREST_IN_CORNER / STEP_M)), int(round(WORDS_HALF / STEP_M))
+
+    def span_at(i: int, calls: list) -> tuple[int, int]:
+        """The call at a point, or a place of its own there."""
+        d, n = min(((max(c[0] - i, i - c[1], 0), n) for n, c in enumerate(calls)), default=(near + 1, -1))
+        return calls[n][:2] if d <= near else (max(i - h, 0), min(i + h, len(t) - 1))
+
     crests: dict[tuple[int, int], tuple] = {}  # a found call's span -> its crest: a corner's, or one alone
     if z is not None:
-        near, h = int(round(CREST_IN_CORNER / STEP_M)), int(round(WORDS_HALF / STEP_M))
-        alone = []
         for i, *crest in find_crests(p, t, np.interp(t, s, z), mu, i0, i1, rules):
-            away = [(max(c[0] - i, i - c[1], 0), n) for n, c in enumerate(found)]
-            d, n = min(away, default=(near + 1, -1))
-            span = found[n][:2] if d <= near else (max(i - h, 0), min(i + h, len(t) - 1))
-            if d > near:
-                alone.append((*span, 0.0, 0.0))
+            span = span_at(i, found)
             crests[span] = max(tuple(crest), crests.get(span, (0.0, "", "")))
-        found = sorted(found + alone)
-    return t, p, earlier, found, kinks, crests
+        found = _with_places(found, crests)
+    onto: dict[tuple[int, int], list[str]] = {}  # ... -> the surfaces that begin there
+    if rules >= 2:
+        for m, word in new_surfaces(runs):
+            if start_m < m < finish_m:
+                onto.setdefault(span_at(int(round(m / STEP_M)), found), []).append(word)
+        found = _with_places(found, onto)
+    return t, p, earlier, found, kinks, crests, onto
+
+
+def _with_places(found: list, spans) -> list:
+    """The calls and, as calls of words alone (turn 0), the spans that are none of theirs."""
+    return sorted(found + [(*x, 0.0, 0.0) for x in set(spans) - {c[:2] for c in found}])
 
 
 def carry_edits(
@@ -496,6 +529,7 @@ def carry_edits(
     z: np.ndarray,
     grip: np.ndarray | None,
     before: int,
+    runs: list[dict] = (),
 ) -> tuple[list[dict], list[float]]:
     """Hand edits made on the automatic calls of the rules `before`, for the ones of RULES (the rest as make_pacenotes
     takes it): each stays on its corner, and its point ("xy") moves only when it would fall on another.
@@ -504,8 +538,8 @@ def carry_edits(
       told.
     - Two corners that are one now: the second one's edit adds its own; a removal of one of them is left out. Told too.
     -> (the edits, the places to look at by hand: m along the stage)"""
-    t, p, _, old, _, _ = _detect(plan, s, start_m, finish_m, z if before else None, grip, before > 0, before)
-    new = _detect(plan, s, start_m, finish_m, z, grip, True, RULES)[3]
+    t, p, _, old, *_ = _detect(plan, s, start_m, finish_m, z if before else None, grip, before > 0, before)
+    new = _detect(plan, s, start_m, finish_m, z, grip, True, RULES, runs)[3]
     was, now = _spans(old, t), _spans(new, t)
     was_turn, now_turn = (np.array([c[2] for c in x], dtype=float) for x in (old, new))
 
@@ -593,6 +627,7 @@ def make_pacenotes(
     gentle: bool = False,
     rules: int = RULES,
     close: list[tuple[float, int, float]] = (),
+    runs: list[dict] = (),
 ) -> dict:
     """plan: (n, 2) centreline east/north; s: its distances (m along the stage).
     start_m / finish_m: the start and finish lines (m along the stage); gate_origin_m: the stage distance of gate 0,
@@ -600,20 +635,22 @@ def make_pacenotes(
     at s, for the crests and jumps (none without them); grip: road_grip at s (tarmac without it). gentle: the
     gentlest bends too (6s, flats, kinks). rules: the grades, crests and long corners as of RULES.
     close: what stands at the road's edge, [(m along the stage, side: 1 left / -1 right, m from the edge)], for the
-    "don't cut" suggestions. Returns the IR `pacenotes` object."""
-    t, p, earlier, found, kinks, crests = _detect(plan, s, start_m, finish_m, z, grip, gentle, rules)
+    "don't cut" suggestions. runs: the stage's surface runs (Stage.surface_runs), for "on gravel" and "on asphalt" where it
+    changes. Returns the IR `pacenotes` object."""
+    t, p, earlier, found, kinks, crests, onto = _detect(plan, s, start_m, finish_m, z, grip, gentle, rules, runs)
     corners = apply_edits(found, t, p, edits or [], (start_m, finish_m))
-    # a crest or a jump called by hand: the automatic ones near it are the same place; one a variant inherits from
-    # outside its start and finish is not called in it (apply_edits), so it clears none of its own
-    by_hand = [
-        m
-        for e in edits or []
-        if any(_is_crest_word(w) for w in [*(e.get("pre") or []), *(e.get("extras") or [])])
-        for m in [t[_index_at(p, e["xy"])]]
-        if not (e.get("inherited") and not start_m <= m <= finish_m)
-    ]
-    for a, b in [k for k in crests if any(t[k[0]] - CREST_HAND_M < m < t[k[1]] + CREST_HAND_M for m in by_hand)]:
-        del crests[a, b]
+    # a crest or a jump called by hand, or a new surface: the automatic ones near it are the same place; one a variant
+    # inherits from outside its start and finish is not called in it (apply_edits), so it clears none of its own
+    for of, theirs in ((crests, _is_crest_word), (onto, {"OnAsphalt", "OnGravel"}.__contains__)):
+        by_hand = [
+            m
+            for e in edits or []
+            if any(theirs(w) for w in [*(e.get("pre") or []), *(e.get("extras") or [])])
+            for m in [t[_index_at(p, e["xy"])]]
+            if not (e.get("inherited") and not start_m <= m <= finish_m)
+        ]
+        for a, b in [k for k in of if any(t[k[0]] - CREST_HAND_M < m < t[k[1]] + CREST_HAND_M for m in by_hand)]:
+            del of[a, b]
 
     def grade(i: int, j: int, turn: float, rmin: float) -> str:
         if (i, j) in kinks:
@@ -641,11 +678,13 @@ def make_pacenotes(
         return (on[-1] - on[0]) * STEP_M >= LONG_M
 
     def said(c) -> bool:
-        """A call found by its crest alone (turn 0) with neither a grade nor words left is none."""
+        """A call found by its words alone (turn 0) with neither a grade nor words left is none."""
         ed = c[4] or {}
         if c[2] or ed.get("severity"):
             return True
-        return bool(ed.get("pre") or ed.get("extras")) or (c[:2] in crests and not ed.get("no_words"))
+        return bool(ed.get("pre") or ed.get("extras")) or (
+            (c[:2] in crests or c[:2] in onto) and not ed.get("no_words")
+        )
 
     corners = [c for c in corners if said(c)]
 
@@ -702,8 +741,9 @@ def make_pacenotes(
             asked_link = asked if asked in ("into", "and") and (sub > 1 or (follows and not earlier[i])) else None
             pre, extras = ed.get("pre") or [], ed.get("extras") or []
             alone = wordless(c)
-            if (i, j) in crests and not ed.get("add") and not _hand_words(ed):
-                extras = [crests[i, j][2 if alone else 1]]
+            if not ed.get("add") and not _hand_words(ed):
+                crest = [crests[i, j][2 if alone else 1]] if (i, j) in crests else []
+                extras = crest + onto.get((i, j), [])
             if alone:
                 # words alone, no corner ("caution, jump"; a crest on a straight): a "note" token at its place
                 tokens.append(

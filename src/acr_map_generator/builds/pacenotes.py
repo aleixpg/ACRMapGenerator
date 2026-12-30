@@ -40,6 +40,7 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
     from ..core.stage import PacenoteEdit
     from ..export import stage_ir as ir
     from ..export.pacenotes import make_pacenotes, road_grip, snowy
+    from ..export.road_hints import add_hints
 
     st = load_stage(stage_id)
     path = manifest.layer_path(st.area, "centreline")
@@ -55,8 +56,9 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
     mine = next((v for v in shown if v.name == variant), None)
     if variant and mine is None:
         return {**built, "error": f"no variant {variant!r}"}
+    feat = read_feature(path)
     try:
-        cl, hw, s, plan, start, finish = _timed_road(st, path)
+        cl, hw, s, plan, start, finish = _timed_road(st, feat)
     except PlacementError as e:
         return {**built, "error": str(e)}
     fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
@@ -92,8 +94,15 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
     grip = road_grip(runs, s)
     pn = make_pacenotes(
         cl[:, :2], s, start, finish, 0.0, edits=edits, z=z, grip=grip, gentle=rules > 0, rules=rules,
-        close=_close_along(st, cl[:, :2], s) if rules >= 2 else [],
+        close=_close_along(st, cl[:, :2], s) if rules >= 2 else [], runs=runs,
     )  # fmt: skip
+    hints = []
+    if rules >= 2:
+        width = _road_width(st, path, feat)
+        slope = np.array(feat["properties"].get("crossfall", np.zeros(len(width))), dtype=float)
+        if mine is not None and mine.reverse:
+            width, slope = width[::-1], -slope[::-1]
+        hints = add_hints(pn["tokens"], cl[:, :2], s, start, finish, grip, width, slope, edits)
 
     def ll(m) -> list[float]:
         m = np.atleast_1d(np.asarray(m, dtype=float))
@@ -151,6 +160,8 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
         # drive's end on the full stage's line; None for the full stage (its Stage IR's line ends there)
         "end_m": None if mine is None else round(min(float(s[-1]), (finish if stop is None else stop) + ir.RUN_OUT), 1),
         "calls": calls,
+        # words the road suggests where there is no call (export/road_hints.py); those at a call are in it, "suggest_words"
+        "hints": [{**h, "at": ll(h["at_m"])[0]} for h in hints],
         "edits": [{**e.model_dump(), "index": k} for k, e in enumerate(in_use)],
         "words": PACENOTE_WORDS,
         # the grades (value: [label, spoken, game token, has a side]), cuts and plus / minus, as the game has them
@@ -197,13 +208,13 @@ def _variant_drive(st, v, cl, hw, s, main, built: tuple[float, float]):
     return cl, hw, s, place(st, v, cl[:, :2], s, main, built)
 
 
-def _timed_road(st, path: Path) -> tuple:
-    """The stage's line with its start and finish as the build places them: the line, its half widths, its distances, the
-    timing (core/placement.place_timing; PlacementError when a mark is off the road), the start and the finish."""
+def _timed_road(st, feat: dict) -> tuple:
+    """The stage's line (feat: the centreline feature) with its start and finish as the build places them: the line, its
+    half widths, its distances, the timing (core/placement.place_timing; PlacementError when a mark is off the road), the
+    start and the finish."""
     from ..core.placement import place_timing
     from ..export import stage_ir as ir
 
-    feat = read_feature(path)
     cl = np.array(feat["geometry"]["coordinates"], dtype=float)
     s = arc_length(cl)
     hw = np.array(feat["properties"].get("half_width_m", np.full(len(cl), 3.0)), dtype=float)
@@ -225,14 +236,15 @@ def pacenote_carried(stage_id: str) -> dict:
     path = manifest.layer_path(st.area, "centreline")
     if path is None or not path.exists():
         raise ValueError(f"{stage_id}: no road line yet")
-    cl, _, s, _, start, finish = _timed_road(st, path)
+    cl, _, s, _, start, finish = _timed_road(st, read_feature(path))
     draft = pacenote_draft(stage_id)
     edits = [PacenoteEdit.model_validate(e) for e in draft] if draft is not None else st.config.pacenotes.edits
     fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
     there = [{**e.model_dump(), "xy": tuple(float(v) for v in fwd.transform(*e.at))} for e in edits]
     points = {e["xy"] for e in there}
-    grip = road_grip(st.surface_runs(0.0, float(s[-1]), cl[:, :2], s), s)
-    out, look = carry_edits(cl[:, :2], s, start, finish, there, cl[:, 2], grip, pacenote_rules(stage_id, st))
+    runs = st.surface_runs(0.0, float(s[-1]), cl[:, :2], s)
+    was = pacenote_rules(stage_id, st)
+    out, look = carry_edits(cl[:, :2], s, start, finish, there, cl[:, 2], road_grip(runs, s), was, runs)
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
     for e in out:
         xy = e.pop("xy")
@@ -267,8 +279,7 @@ def _built_ir(st) -> tuple[Path, dict] | None:
     path = next((p for p in view_cache.ir_paths(st) if p.exists()), None)
     if path is None:
         return None
-    file = path.stat()
-    key = (file.st_mtime_ns, file.st_size)
+    key = _stamp(path)
     if _IR.get(path, (None,))[0] != key:
         ir = json.loads(path.read_text(encoding="utf-8"))
         o = ir["coordinates"]["origin"]
@@ -281,6 +292,30 @@ def _built_ir(st) -> tuple[Path, dict] | None:
             },
         )
     return path, _IR[path][1]
+
+
+_WIDTH: dict[Path, tuple] = {}  # a centreline -> (the files it was worked out from, the road's width along it)
+
+
+def _road_width(st, path: Path, feat: dict) -> np.ndarray:
+    """The road's width along the centreline (path; feat: its feature), as the build has it. Kept until either file
+    changes: crossing the edges drawn by hand takes over half a second on a long stage."""
+    from ..core.route_store import route_file
+    from ..process.centreline import stage_edges
+
+    pkg = st.config.export.package
+    key = (_stamp(path), _stamp(route_file(st.path.parent)), pkg and pkg.road_width)
+    if _WIDTH.get(path, (None,))[0] != key:
+        _WIDTH[path] = (key, sum(stage_edges(st, feat)))
+    return _WIDTH[path][1]
+
+
+def _stamp(path: Path) -> tuple[int, int] | None:
+    """What tells a file has been written again; None: there is none."""
+    if not path.is_file():
+        return None
+    file = path.stat()
+    return file.st_mtime_ns, file.st_size
 
 
 def _close_along(st, line: np.ndarray, s: np.ndarray) -> list[tuple[float, int, float]]:

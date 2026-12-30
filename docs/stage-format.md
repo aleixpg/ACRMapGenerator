@@ -424,8 +424,8 @@ has the latest when it has no edits, else `1`, so the calls between those change
 | `cut` | `dont_cut` (DC), `cut`, `small_cut`, `big_cut`, `cut_in`; `none`: none of them, so the app stops suggesting `dont_cut`. Earlier files' `dont_cut: true` reads as `cut: "dont_cut"` |
 | `pre` | the co-driver's words **before** the corner, in order ("caution, brake, right 4"): rows of the game's `DT_PacenoteTokens_EA` |
 | `extras` | the words **after** the corner, the corner's shape first (`Tightens`, `OverCrest`, `AtJunction`, `OnGravel`, ...; list in `src/acr_map_generator/core/pacenote_words.py`). A warning here (`Brake`, `Caution`) is an early call for the corner after ("right 4, brake, into left 3", as the game's own stages do). Files written before `pre` had every word here: on reading, `Caution`, `Brake`, `HeavyBrake` and `Handbrake` move to `pre`, as they were said. A file keeps `"pre": []` when a warning is put after the corner on purpose |
-| `no_words` | no words at this corner, also where the app finds a crest or a jump. An edit with no `pre`, `extras` or `no_words` leaves the automatic words |
-| `delete` | no call here (a corner, or a crest found on a straight) |
+| `no_words` | no words at this corner, also where the app finds a crest, a jump or a new surface. An edit with no `pre`, `extras` or `no_words` leaves the automatic words |
+| `delete` | no call here (a corner, or a crest or new surface found on a straight), nor a word suggested here |
 | `add` | a call where none was found: a corner (`severity`, and `direction` when the grade has a side; it spans 10 m either side), or words alone with no `severity` (`extras` needed; it spans 4 m either side) |
 
 A call moved in the app is a `delete` where it was found and an `add` where it was dropped. In the app, each change

@@ -248,8 +248,16 @@ turns 15° less there "opens": 93 % and 79 % of those are called so by the game,
 The halves are those of the corner without its easy way in and out (less than 30 % of its tightest curvature). From 10°,
 or where its shape says so in another way, it is only marked `?` in the app, to accept or not: about 7 in 10 of those are
 called so. "Don't cut" is offered the same way where the last build has something solid (a guardrail, a wall, a rock, a
-trunk) within 30 cm of the road's edge on the inside of a hairpin or a 1 to 4. Calls changed by hand under earlier rules keep the rules they were made with ([stage-format.md](stage-format.md),
-`"rules"`); a new automatic version of the calls uses the latest, and **Update, keep my changes** makes one with the
+trunk) within 30 cm of the road's edge on the inside of a hairpin or a 1 to 4.
+
+"On gravel" and "on asphalt" are said where the stage's surface goes from one to the other for 20 m or more, in the
+corner there or alone. Three more words are only offered, with what was measured (export/road_hints.py): "narrows" and
+"widens" where the road loses or gains 2.5 m and its narrow side is 5.5 m or less, and "bad camber" where a corner slopes
+7 % or more to the outside. The game's own tarmac and gravel stages have about 80 such places in 187 km and it calls 13 of
+them so: the measure tells where to look, not what to say. They are worked out for the app only, and are not in the Stage
+IR.
+
+Calls changed by hand under earlier rules keep the rules they were made with ([stage-format.md](stage-format.md), `"rules"`); a new automatic version of the calls uses the latest, and **Update, keep my changes** makes one with the
 changes carried over (export/pacenotes.py `carry_edits`): each stays on its corner, a corner added by hand that is found
 now is not called twice, and where two corners are one now the app says so.
 

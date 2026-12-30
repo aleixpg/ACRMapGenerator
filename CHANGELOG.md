@@ -106,6 +106,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Corners that may tighten or open are suggested** (4 · Pacenotes): marked `?` on the map, as the hairpins that may be
   open ones are. The call's box has a button that says it and one that says no. On tarmac and gravel only: about 7 in 10
   of them are called so on the game's own stages, so the app does not say it by itself.
+- **"On gravel" and "on asphalt" are said where the road changes** (4 · Pacenotes) from tarmac to gravel or back, in the
+  corner there or by themselves on a straight.
+- **More words are suggested** (4 · Pacenotes), on tarmac and gravel: "narrows" and "widens" by the road's edges, and "bad
+  camber" where a corner tilts to the outside. Marked `?` on the map, also where there is no call, with what was measured.
+  None is said until it is accepted: the game does not say most of them on its own stages.
 - **"Don't cut" is suggested where something stands at the road's edge** (4 · Pacenotes): marked `?` too, in hairpins and
   1s to 4s with a guardrail, a wall, a rock or a trunk within 30 cm of the edge on the inside. It goes by the last build
   (6 · Build), so a stage not built yet has none.
