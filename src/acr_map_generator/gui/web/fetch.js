@@ -14,7 +14,7 @@ async function refreshFetch(tries = 3) {
   } catch (e) {
     // e.g. while the project opens and its stages are matched to the roads: tried again, then said
     if (tries > 1) setTimeout(() => refreshFetch(tries - 1), 1500);
-    else reportError(t("route.fetch.statesFailed", { error: e.message }));
+    else reportText("route.fetch.statesFailed", { error: e.message });
     return;
   }
   updateFetchButtons();
@@ -450,6 +450,7 @@ function showLocation() {
   renderWeather(); // weather.js
   logo.render(); // logo.js
   locMeta();
+  exporting.render(); // export.js
   $("location-edit").hidden = false;
 }
 // the location's id and country, under its fields
@@ -464,12 +465,38 @@ onLanguage(() => {
   renderLicence();
 });
 
+// a card of text over the map, beside a row of the location's panel, while the mouse is over the row: what a choice there
+// means. The roadside pictures' card (terrain.js), wider
+function showTextCard(at, ...parts) {
+  const card = terrain.rowCard;
+  card.classList.add("text-card");
+  card.replaceChildren(...parts);
+  terrain.placeRowCard(at);
+  card.style.left = `${$("map-wrap").getBoundingClientRect().left + 8}px`;
+}
+function hideTextCard() {
+  terrain.rowCard.hidden = true;
+  terrain.rowCard.classList.remove("text-card");
+}
+
+// each licence of a design (core/stage.py LICENCES) and the key of what it means: in a few words beside its name in the
+// list, in a sentence on the card the mouse over the field shows
+const LICENCE_KEYS = { "CC BY-SA 4.0": "bySa", "CC BY 4.0": "by", "CC0 1.0": "cc0", "Personal use only": "personal", "": "unlicensed" };
+$("licence-field").onmouseenter = () => {
+  const now = $("loc-licence").value;
+  const row = ([name, key]) =>
+    el("div", { className: `line${name === now ? " now" : ""}` }, el("b", { textContent: name || t("route.licence.none") }), ` · ${t(`route.licence.${key}.short`)}`, el("div", { textContent: t(`route.licence.${key}.text`) }));
+  showTextCard($("licence-field"), el("b", { textContent: t("route.licence.card") }), ...Object.entries(LICENCE_KEYS).map(row), el("span", { textContent: t("route.licence.note") }));
+};
+$("licence-field").onmouseleave = hideTextCard;
+
 // the licence of the project's design: the project file's [project] licence, set at once (set_licence)
 function renderLicence() {
   const f = state.file;
   const pick = $("loc-licence");
   const names = f.licences || [];
-  pick.replaceChildren(el("option", { value: "", textContent: t("route.licence.none") }), ...names.map((n) => el("option", { value: n, textContent: n })));
+  const choice = (n) => el("option", { value: n, textContent: `${n || t("route.licence.none")} · ${t(`route.licence.${LICENCE_KEYS[n]}.short`)}` });
+  pick.replaceChildren(...["", ...names].map(choice));
   pick.value = f.licence || "";
   pick.disabled = !f.project;
   pick.onchange = async () => {

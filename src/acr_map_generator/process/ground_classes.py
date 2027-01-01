@@ -34,7 +34,19 @@ from .landuse import BAND, TILE, load_features, tiles_near
 
 CELL = 1.0  # m
 # later ones lie over earlier ones, where the source's outlines overlap on one level (LandUseProvider.level)
-ORDER = ("meadow", "soil", "straw", "crop", "forest", "forest_conifer", "scrub", "wetland", "yard", CLEAR)
+ORDER = (
+    "meadow",
+    "soil",
+    "straw",
+    "crop",
+    "forest",
+    "forest_broadleaf",
+    "forest_conifer",
+    "scrub",
+    "wetland",
+    "yard",
+    CLEAR,
+)
 # the field's colour: red / green of the medians. Under GREEN green for sure; up to DRY green too, but not sure (mown,
 # olive green); over it ripe, harvested or dry
 GREEN = 0.985

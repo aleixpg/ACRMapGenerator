@@ -41,6 +41,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 $env:Path += ";$HOME\.cargo\bin"
 
 # retoc (https://github.com/trumank/retoc, MIT only) is built from this exact commit: the one in THIRD_PARTY_NOTICES.md

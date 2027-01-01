@@ -38,12 +38,22 @@ def in_app_folder(folder: Path) -> bool:
     return Path(folder).resolve().is_relative_to(paths.INSTALL_DIR.resolve())
 
 
+# What the builder's scripts cannot have in the work folder's path: they take a list of specs as one text with , or ;
+# between, and PowerShell reads [ ] in a path as a pattern.
+UNREADABLE = frozenset(",;[]")
+
+
 def work_problem(work: Path | None, game: Path | None) -> str | None:
     """Why the builder cannot work in this folder, None when it can."""
     if work is None:
         return WORK_NOT_CHOSEN
     if in_app_folder(work):
         return f"{work} is in the app's own folder, which is read only: choose another one on the game's drive"
+    if UNREADABLE.intersection(str(work)):
+        return (
+            f"{work} has a character in its path that the builder cannot use (one of {' '.join(sorted(UNREADABLE))}): "
+            "choose another one on the game's drive"
+        )
     if game is not None and not same_drive(work, game):
         return f"{work} is not on the game's drive ({game}): the builder hard-links the game's files"
     return None
@@ -80,6 +90,16 @@ def content_dir(work: Path | None = None) -> Path:
     return (work or require_work()) / "acr" / "install" / "ir-content"
 
 
+def kept_dir(work: Path | None = None) -> Path:
+    """Per installed stage, what the menu tables take of the Stage IR it was built from (kept.keep), <acr id>/."""
+    return (work or require_work()) / "acr" / "install" / "ir-kept"
+
+
+def menu_specs_dir(work: Path | None = None) -> Path:
+    """The installed stages' specs as the install step reads them (kept.menu_specs), written again for each install."""
+    return (work or require_work()) / "acr" / "install" / "specs-menu"
+
+
 def state_path(work: Path | None = None) -> Path:
     return (work or require_work()) / "acr" / "install" / "state.json"
 
@@ -87,6 +107,16 @@ def state_path(work: Path | None = None) -> Path:
 def container(acr: str, folder: Path) -> Path:
     """A stage's container (its .utoc; .ucas and .pak beside it)."""
     return folder / f"{PREFIX}_s_{acr.lower()}_P.utoc"
+
+
+def built(acr: str, folder: Path) -> bool:
+    """Whether a stage's whole container is in the folder: one with a file missing or empty stops the install of every
+    stage, as the builder reads them all."""
+    utoc = container(acr, folder)
+    try:
+        return all(utoc.with_suffix(ext).stat().st_size > 0 for ext in (".utoc", ".ucas", ".pak"))
+    except OSError:
+        return False
 
 
 def credits_file(acr: str, folder: Path) -> Path:

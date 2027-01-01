@@ -41,7 +41,7 @@ NOTES = (
 # the panels: CRS, what of the world is drawn (lon/lat), shown extent (lon/lat corners), place in the picture, the
 # names on it
 PANELS = (
-    ("ESRI:54030", (-180, -57, 180, 84), (-180, -56, 180, 79), (0, 0, 960, 428), ("US", "CA-QC", "JP")),
+    ("ESRI:54030", (-180, -57, 180, 84), (-180, -56, 180, 79), (0, 0, 960, 428), ("US", "CA-QC", "JP", "RE")),
     ("EPSG:3035", (-45, 20, 75, 80), (-10.5, 36.0, 28.5, 60.0), (0, 440, 560, 420), None),
 )
 EUROPE = (-11.0, 35.5, 32.0, 61.0)  # the second panel's place on the first
@@ -50,6 +50,7 @@ LABELS = {  # key: name, lon, lat (Europe and the insets)
     "GB-WLS": ("Wales", -3.8, 52.3), "EE": ("Estonia", 25.8, 58.7), "PL": ("Poland*", 19.3, 52.1),
     "CZ": ("Czechia", 15.3, 49.75), "AT": ("Austria", 14.6, 47.45), "CH": ("Switzerland", 8.2, 46.8),
     "US": ("USA", -99, 39.5), "CA-QC": ("Québec", -73, 52.5), "JP": ("Japan", 139.0, 36.4),
+    "RE": ("La Réunion", 55.53, -21.13),
 }  # fmt: skip
 OUTSIDE = {
     "GB-WLS": (-34, 0),
@@ -57,7 +58,14 @@ OUTSIDE = {
     "CH": (-6, -24),
     "EE": (0, 30),
     "JP": (12, 34),
+    "RE": (0, 26),
 }  # px: names that do not fit, beside their place
+DOTS = ("RE",)  # too small to see on the map: a dot
+
+
+def _key(i: registry.SourceInfo) -> str:
+    """The country or region a provider's data shows as: one of France's overseas departments by its own code."""
+    return PARTS.get(i.id) or (i.region if "-" in i.region else i.country)
 
 
 def levels(by_hand: bool = False) -> dict[str, int]:
@@ -68,7 +76,7 @@ def levels(by_hand: bool = False) -> dict[str, int]:
         i = p.info
         if not i.country or (i.by_hand and not by_hand):
             continue
-        key = PARTS.get(i.id) or i.region or i.country
+        key = _key(i)
         fine = i.kind != "terrain" or i.res <= FINE
         kinds.setdefault(key, set()).add(i.kind if fine else "coarse terrain")
     out = {}
@@ -112,7 +120,12 @@ def main() -> None:
             regions.setdefault("GB-WLS", []).append(g)
     level, better = levels(), {k for k, v in levels(by_hand=True).items() if v < levels().get(k, 3)}
     shapes = {k: unary_union(v) for k, v in lands.items()}
-    ours = {(p.info.region or p.info.country): p.info.envelope for p in registry.providers() if p.info.envelope}
+    ours = {_key(p.info): p.info.envelope for p in registry.providers() if p.info.envelope}
+    # Natural Earth has an overseas department in its country's shape: cut out as its own
+    for i in (p.info for p in registry.providers()):
+        if i.region and "-" not in i.region and _key(i) not in shapes:
+            shapes[_key(i)] = shapes[i.region].intersection(box(*i.envelope))
+            shapes[i.region] = shapes[i.region].difference(box(*i.envelope))
     for key in level:
         if "-" in key:
             shapes[key] = unary_union([shape(g) for g in regions[key]])
@@ -163,6 +176,8 @@ def main() -> None:
                 continue
             dx, dy = OUTSIDE.get(key, (0, 0))
             light = level[key] == 0 and not (dx or dy)
+            if key in DOTS:
+                body.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.5" fill="{LEVELS[level[key]][0]}"/>')
             halo = "" if light else ' stroke="#fcfcfb" stroke-width="3" paint-order="stroke" stroke-linejoin="round"'
             if dx or dy:
                 body.append(

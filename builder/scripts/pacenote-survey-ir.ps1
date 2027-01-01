@@ -11,6 +11,7 @@ param(
     [string]$Out = (Join-Path (Split-Path $PSScriptRoot) 'work\acr\batch\pacenote-survey.md')
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 $root = Split-Path $PSScriptRoot
 . (Join-Path $PSScriptRoot 'stages-lib.ps1')
 

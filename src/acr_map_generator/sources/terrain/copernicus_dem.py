@@ -15,6 +15,7 @@ the Copernicus WorldDEM-30") with any distribution, and no suggestion of endorse
 from __future__ import annotations
 
 import math
+import time
 from pathlib import Path
 
 import requests
@@ -25,6 +26,7 @@ from ...core.area import Area
 from ...core.registry import USER_AGENT, SourceInfo, register
 
 BUCKET = "https://copernicus-dem-30m.s3.amazonaws.com"
+TRIES = 3
 DISCLAIMER = (
     "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for "
     "any use of the Copernicus WorldDEM-30"
@@ -72,10 +74,18 @@ class CopernicusDem:
         return self.fetch_bbox(area.projected_bbox(), area.resolution, out, area.crs, quiet=False)
 
     def _url(self, name: str) -> str | None:
-        """The tile's URL, or None where there is none (the sea)."""
-        if name not in self._exists:
+        """The tile's URL, or None where there is none (the sea): the server's 404 only. Another answer is asked for again,
+        then stops the fetch: taken for the sea, it would leave a hole in the terrain."""
+        for attempt in range(TRIES):
+            if name in self._exists:
+                break
+            time.sleep(2 * attempt)
             r = requests.head(f"{BUCKET}/{name}/{name}.tif", headers={"User-Agent": USER_AGENT}, timeout=30)
-            self._exists[name] = r.ok
+            if r.ok or r.status_code == 404:
+                self._exists[name] = r.ok
+        else:
+            if name not in self._exists:
+                raise RuntimeError(f"the Copernicus DEM server answered {r.status_code} for {name}: try again later")
         return f"{BUCKET}/{name}/{name}.tif" if self._exists[name] else None
 
     def fetch_bbox(
@@ -87,7 +97,7 @@ class CopernicusDem:
         names = tiles_over(min(lons), min(lats), max(lons), max(lats))
         urls = [u for u in (self._url(n) for n in names) if u]
         if not urls:
-            raise RuntimeError(f"no Copernicus DEM tile over {bbox} ({crs}): the sea?")
+            raise warp.NoData(f"no Copernicus DEM tile over {bbox} ({crs}): the sea?")
         if not quiet:
             print(f"Copernicus DEM: {len(urls)} tile(s), warped to {res} m in {crs}")
         return warp.write_grid(urls, bbox, res, crs, out)

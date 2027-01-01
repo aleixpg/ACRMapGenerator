@@ -1,8 +1,8 @@
 # Data sources
 
 Survey of open data for real-world rally stages, and the decisions behind what this tool uses.
-Currently implemented: IGN LiDAR HD (terrain, canopy height, point cloud) and BD ORTHO (aerial imagery) in France,
-the national 1 m terrain and canopy height of Wales and Estonia, the ICGC's 50 cm terrain in Catalonia,
+Currently implemented: IGN LiDAR HD (terrain, canopy height, point cloud) and BD ORTHO (aerial imagery) in France and La Réunion,
+the national 1 m terrain and canopy height of Wales and Estonia, swisstopo's terrain, canopy height and point cloud in Switzerland, the ICGC's 50 cm terrain in Catalonia, GSI's terrain in Japan (1 m, else 5 m or 10 m),
 Copernicus DEM (30 m) terrain elsewhere,
 OpenStreetMap (roads) everywhere, national aerial imagery in the countries of [Aerial imagery](#aerial-imagery)
 below, and Copernicus Sentinel-2 (10 m true colour, from Earth Search on AWS) as the imagery wherever no aerial
@@ -12,9 +12,11 @@ imagery serves. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerat
 
 | Data | Source | Licence |
 |---|---|---|
-| Terrain (0.5–25 m) | IGN LiDAR HD (France incl. Corsica) | Etalab Licence Ouverte 2.0 |
+| Terrain (0.5–25 m) | IGN LiDAR HD (France incl. Corsica, La Réunion) | Etalab Licence Ouverte 2.0 |
 | Terrain and vegetation height in Wales (1 m) | Welsh Government LiDAR 2020-2023 (DataMapWales) | Open Government Licence v3.0 |
 | Terrain, vegetation height and road surface in Estonia (1 m) | Maa- ja Ruumiamet elevation models (DTM, nDSM) and classified LiDAR point cloud (the board's geoportal) | the board's open data licence (commercial use allowed, with the source and date) |
+| Terrain (50 cm), vegetation height and classified point cloud (12 points/m² and more) in Switzerland | swisstopo swissALTI3D, swissSURFACE3D Raster and swissSURFACE3D ([below](#switzerland)) | swisstopo free geodata (commercial use allowed, "© swisstopo") |
+| Terrain in Japan (1 m, else 5 m or 10 m) | GSI elevation tiles ([below](#japan)) | Public Data License 1.0 (commercial use allowed, with the credit) |
 | Terrain in Catalonia (50 cm) | ICGC LiDAR terrain model 2021-2023 | CC BY 4.0 |
 | Terrain in the rest of Spain (5 m) | IGN / CNIG terrain model MDT05 (WCS) | CC BY 4.0 |
 | The same at 50 cm, and its point cloud (~5 points/m²): files the user downloads | CNIG MDT50cm and PNOA-LiDAR, 3rd coverage 2022-2025 ([below](#spain-files-downloaded-by-hand)) | CC BY 4.0 |
@@ -22,6 +24,7 @@ imagery serves. Other countries: [#38](https://github.com/icq4ever/ACRMapGenerat
 | Road surface area, side roads (~34 points/m²) | IGN LiDAR HD classified point clouds | Etalab Licence Ouverte 2.0 |
 | Vegetation height (50 cm) | IGN LiDAR HD canopy height model (MNH) | Etalab Licence Ouverte 2.0 |
 | Vegetation height in Catalonia and the rest of Spain (1 m) | made by the app from the classified point cloud above | as the point cloud's |
+| Tree height elsewhere (about 1 m, estimated from satellite images, not measured) | Canopy Height Maps v2, Meta and World Resources Institute (AWS) | CC BY 4.0 |
 | Land cover in France (fields, meadows, vineyards, forest, scrub, wetland) | IGN BD TOPO, BD CARTO, BD Forêt V2, the farm parcels (RPG, by the ASP) and the protected wetlands (BCAE 2, by the ministry of agriculture) | Etalab Licence Ouverte 2.0 |
 | Land cover in Estonia (fields, meadows, forest, yards, wetland) | Estonian Topographic Database, ETAK (Maa- ja Ruumiamet) | the board's open data licence (commercial use allowed, with the source and date) |
 | Land cover in Spain (fields, orchards and vineyards, meadows, forest, scrub, yards, wetland) | SIOSE AR, reference year 2017 (IGN and the regions), and the crops farmers declare in SIGPAC (FEGA) | CC BY 4.0, both |
@@ -58,11 +61,11 @@ needs is listed in its `build/manifest.json` ([licensing.md](licensing.md)).
 | Sardegna | IT | Sardinia regional geoportal | partial, check |
 | Central Europe | CZ/AT/DE | ČÚZK DMR 5G, Austrian states, some German states | ~1 m |
 | Wales | UK | DataMapWales, Environment Agency | up to 25 cm, OGL |
-| Japan | JP | Shizuoka point-cloud DB, GSI 5 m DEM | regional |
+| Japan | JP | GSI elevation tiles (1 m in most of it, else 5 m or 10 m), Shizuoka point-cloud DB | **GSI's tiles implemented** (terrain): [Japan](#japan) |
 | New Zealand | NZ | LINZ / OpenTopography | CC BY 4.0 |
 
-Also: Switzerland swissSURFACE3D, Slovenia, Norway hoydedata.no, Denmark, USGS 3DEP, OpenTopography (global catalogue).
-Korea is restricted: NGII LiDAR needs an application or security review, and only a 5 m DEM is generally open.
+Also: Switzerland (**implemented**, [below](#switzerland)), Slovenia, Norway hoydedata.no, Denmark, USGS 3DEP, OpenTopography (global catalogue).
+South Korea: no source in the app; sharing what is made from the national data needs a review first ([below](#south-korea)).
 
 Trees and buildings (`[scenery]`) need classified points (vegetation 3/4/5, building 6) at 4 pts/m² or more,
 checked 2026-12: **France** IGN LiDAR HD (classes 3-6, COPC, ~10-65 pts/m²; IRC ortho and BD Forêt for kinds),
@@ -70,8 +73,32 @@ checked 2026-12: **France** IGN LiDAR HD (classes 3-6, COPC, ~10-65 pts/m²; IRC
 outlines, ~4 pts/m²): supported. **Rest of Spain** ([by hand](#spain-files-downloaded-by-hand)) CNIG PNOA-LiDAR 3rd coverage (2022-2026: classes 3/4/5 at 1 and
 3 m, 6, ~5 pts/m², LAZ in 1 x 1 km tiles; no direct links, so the user downloads the files,
 [#63](https://github.com/icq4ever/ACRMapGenerator/issues/63); the 2nd coverage, 0.5-2 pts/m², is too thin; Mapa
-Forestal de España for kinds). **Poland** GUGiK ([below](#poland)): trees and buildings found on one real stage. **Wales**: no point cloud open (DSM - DTM only: trees could come from the canopy height, buildings
-from OSM; not done). Copernicus elsewhere: not enough.
+Forestal de España for kinds). **Poland** GUGiK ([below](#poland)): trees and buildings found on one real stage. **Switzerland** swisstopo ([below](#switzerland)): 5 = all vegetation as the app reads it, 6, 12 pts/m² or more: supported. **Wales**: no point cloud open: trees only, from the canopy height (below).
+
+### Trees without a point cloud
+
+Where no point cloud covers a stage, its trees come from a map of tree heights (`process/tree_heights.py`): trees only,
+no buildings and no ground cover. The better map is taken:
+
+1. **The country's measured canopy height** (Wales: DSM - DTM, 1 m): a tree at each peak, and the woods filled between
+   them. A surface model has roofs in it: flat patches, and what the map below sees no tree near, get none.
+2. **Canopy Height Maps v2** (Meta and World Resources Institute, CC BY 4.0, worldwide): heights estimated from
+   satellite images by a model trained on airborne LiDAR. One GeoTIFF per level 10 web map tile, whole metres,
+   `s3://dataforgood-fb-data/forests/v2/global/dinov3_global_chm_v2_ml3/chm/<quadkey>.tif`, no account. The woods are
+   filled at about 200 trees a hectare, each as high as the map says there. It is used for the trees only, not to tell
+   which road is under trees: it shows trees over most narrow roads.
+
+Checked on four stages with measured heights, 1 to 20 m from the road's edge (2026-12-31):
+
+| Stage | Ground under trees: measured / v2 | Measured tree cover v2 finds | Median height where both have trees: measured / v2 | Trees placed: point cloud / measured heights / v2 |
+|---|---|---|---|---|
+| France, Vercors | 25% / 23% | 73% | 11.6 / 12.0 m | 1,078 / 1,237 / 902 |
+| France, Alps foothills | 20% / 20% | 71% | 11.7 / 12.0 m | 673 / 1,227 / 1,162 |
+| Switzerland, Valais | 12% / 9% | 41% | 10.0 / 7.0 m | 377 / 367 / 173 |
+| Wales | 34% / 33% | 82% | 11.2 / 8.0 m | none / 1,676 / 1,091 |
+
+So the woods are about where they are; single trees and rows are often missing, and in the mountains more than half.
+Roofs in Wales, on 69 buildings beside one stage: 22 trees still stand on 13 of them.
 
 ### Spain: files downloaded by hand
 
@@ -134,6 +161,89 @@ are):
 sources = { terrain = "copernicus_dem30" }
 ```
 
+### Switzerland
+
+swisstopo's elevation data, in 1 x 1 km tiles, listed by its STAC API (no account). A tile is flown again every few years: the
+newest year is used. All of it is in LV95 (EPSG:2056), heights in LN02.
+
+- **Terrain**: swissALTI3D, 0.5 m, read only where it is needed.
+- **Canopy height**: the surface model (swissSURFACE3D Raster, 0.5 m) minus the terrain.
+- **Point cloud**: swissSURFACE3D, with ground (2), vegetation (3) and buildings (6). Its 3 is all the
+  vegetation, not only the low: the app reads it as 5. The tiles seen from
+  2025 on are COPC files: only what lies near the road is read. The older ones are zipped LAS files without an index, so a tile
+  the road comes near is downloaded whole: 138 to 203 MB in the Jura and near Bern, 437 to 626 MB at Champex in the Valais (2026-12-31).
+  They are kept, zipped, in the project's `_cache/lidar/`, so each is downloaded once.
+
+The intensity's scale differs from one tile to the next (3 to 13 near Bern, 25 000 to 50 000 in the COPC tiles). The road is
+told from the ground beside it by that intensity, so the files a stage crosses are first brought to one scale, by the
+brightness of the road in each.
+
+The data ends at the border. A stage near it, and the distance around one, has the worldwide 30 m terrain beyond (the Log says
+so, and the stage credits it). A road that crosses the border is rough there.
+
+### Japan
+
+The terrain comes from the [elevation tiles](https://maps.gsi.go.jp/development/ichiran.html) of GSI, the national mapping
+agency ([#726](https://github.com/icq4ever/ACRMapGenerator/issues/726)): PNG web map tiles,
+`https://cyberjapandata.gsi.go.jp/xyz/<set>/{z}/{x}/{y}.png`, no account. They give the height of the ground, without
+buildings; GSI's pages do not say how trees are treated. The finest set with a value is used at each place:
+
+| Set | Cell | Made from | Last zoom | Best there is, share of the land |
+|---|---|---|---|---|
+| `dem1a_png` | 1 m | airborne laser | 17 | about 74% |
+| `dem5a_png` | 5 m | airborne laser | 15 | about 18% |
+| `dem5b_png`, `dem5c_png` | 5 m | aerial photographs | 15 | under 2% |
+| `dem_png` | 10 m | contour lines | 14 | about 7% |
+
+(Counted on the tiles of zoom 8, pixels of some 500 m, 2026-12-31.) The Log says how much of a stage came from each.
+
+- **Where one set ends,** the next one is brought to its height, less and less over 20 m, so that no step crosses the road.
+  At three places the 1 m and 5 m models were mostly within 0.5 m of each other, the 5 m and 10 m ones within 11 m.
+- **On 5 m and 10 m ground** the shape of the land is right, but a cell is as wide as the road: no ditches or camber.
+- **The sea** has no tiles: the worldwide 30 m model there, credited too.
+- **Trees** come from estimated heights ([how](#trees-without-a-point-cloud)); **buildings** need a point cloud, not there yet.
+
+**Terms** (GSI's pages as we read them; they do not mention games):
+
+- GSI [lists](https://maps.gsi.go.jp/development/ichiran.html) the elevation tiles, like the seamless photo, under "not
+  Basic Survey Results, usable with the credit only" (基本測量成果以外で出典の記載のみで利用可能なもの): no application.
+  Its [Q&A](https://www.gsi.go.jp/LAW/2930-qa.html) (Q1-19) says the same of making maps from such tiles.
+- The [site's terms](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html) apply, PDL 1.0: commercial use and
+  changes allowed. The credit must say that the data was processed; their example for these tiles is
+  「地理院タイル（標高タイル（基盤地図情報数値標高モデル））を加工して作成」.
+- The original files (基盤地図情報) from GSI's download site are Basic Survey Results. Relief maps and 3D models
+  [made from them](https://www.gsi.go.jp/LAW/2930-sample.html) need approval under the Survey Act (測量法, article 30).
+  So a provider should read the tiles, not those files.
+
+Shizuoka and Hyōgo publish data of their own (CC BY; Shizuoka's point cloud is ODbL in the centre and west). Whether the
+Survey Act asks for an approval there is still to be checked.
+
+### South Korea
+
+The app has no source for Korean data: a stage there uses the worldwide data. The public DEM of the National Geographic
+Information Institute (NGII) is 90 m, coarser than Copernicus; finer elevation, point clouds and georeferenced orthophotos
+fall under the national spatial data security rules (surveyed 2026-12-19).
+
+I asked NGII, an institute of the Ministry of Land, Infrastructure and Transport (국토교통부), about using its
+elevation, orthophotos and aerial LiDAR. Its answer (December 2026):
+
+- **Use**: allowed, commercial or not, with the source named. Individuals may apply for the aerial LiDAR too.
+- **Distribution** of what is made from it, free or paid: a publication review first (Act on the Establishment and
+  Management of Spatial Data, Art. 15 (4)), by the Spatial Information Quality Management Institute
+  ([SIQMS](https://www.siqms.or.kr)), which also says whether a work needs it.
+- **A site people abroad can download from**: counts as taking the data out of the country, and needs an export permission
+  review. A 3D model made from the data counts too, LiDAR included.
+- **The program**: not an export as long as it is developed with other countries' open data only. Developed with NGII's
+  data, it would need the export review as well.
+- **Credit**: NGII (국토지리정보원) named where users see it.
+
+I am going to ask whether ACRMG's stages need the publication review, the export permission review or both. Until that is
+answered, these are not allowed:
+
+- NGII data, or anything made from it, in this repository, its tests, examples or installers.
+- A provider for it. What "developed with" covers (test data too?) has to be asked as well.
+- Sharing a stage made from it: its Stage IR and stage pack hold the terrain with its real position and heights.
+
 ## Aerial imagery
 
 Aerial imagery colours the ground of a built stage (the ground bake) and is the app's map background. Outside France
@@ -194,7 +304,7 @@ day. A Build does not wait for the server; `build <stage> --to landuse` asks it.
 
 ### France
 
-With Corsica, not the overseas departments. From IGN's Géoplateforme WFS (`https://data.geopf.fr/wfs/ows`, no key;
+With Corsica; of the overseas departments La Réunion only, [below](#la-réunion). From IGN's Géoplateforme WFS (`https://data.geopf.fr/wfs/ows`, no key;
 checked 2026-12-17). No map of France has all of it, so seven layers are laid over each other, the upper ones first (but crops, vines
 and sown grass lie over the woods, below):
 
@@ -202,7 +312,8 @@ and sown grass lie over the woods, below):
 |---|---|---|
 | `BDTOPO_V3:cimetiere` | cemeteries | yard |
 | `BDTOPO_V3:surface_hydrographique` | lakes, ponds, lagoons, rivers, reservoirs | none, whatever lies below |
-| `BDTOPO_V3:zone_de_vegetation` | Forêt fermée de feuillus, mixte, Bois, Peupleraie | forest |
+| `BDTOPO_V3:zone_de_vegetation` | Forêt fermée mixte, Bois | forest |
+| | Forêt fermée de feuillus, Peupleraie | forest (broadleaf) |
 | | Forêt fermée de conifères | forest (conifer) |
 | | Forêt ouverte (single trees over grass and bushes), Lande ligneuse | scrub |
 | | Lande herbacée | meadow |
@@ -241,6 +352,25 @@ and sown grass lie over the woods, below):
   would fail every Fetch), the BD TOPO's sports grounds and zones of activity (next to
   nothing on the stages it was tried on, and no class that looks like them).
 
+### La Réunion
+
+IGN's data covers the island too (#687; asked 2026-12-31), under the same licence and on the same services, but in its own
+projection: RGR92 / UTM 40S (EPSG:2975), with layers of their own for the terrain and the canopy height
+(`...RGR92UTM40S`). What differs from one territory to the next is in `sources/ign.py`.
+
+- **LiDAR HD:** terrain and canopy height at 50 cm, and the classified point cloud in COPC tiles of 1 km.
+- **BD ORTHO:** the same layer as in France.
+- **Land cover:** BD TOPO, BD CARTO, the farm parcels (RPG) and the wetlands (BCAE 2, 64 ha). The BD Forêt V2 has nothing
+  there and is not asked for. Sugar cane and banana groves (BD TOPO) are fields.
+- **Its country is `RE`**, its own ISO code, so the sky is on the island's time (UTC+4). The game has no flag for it and
+  shows France's. Auto picks the temperate plants, Alsace's ground and Greece's weather, the game's warmest and the only one
+  without snow: the game has nothing tropical. A project whose country is `FR` gets the same data and time there, but France's
+  weather and plants.
+- **A stage made there before** (0.14.1 or older) is in EPSG:32740, which IGN's data does not come in: write `crs = "EPSG:2975"`
+  in its stage file's `[terrain]`, then Fetch.
+
+The other overseas departments (Guadeloupe, Martinique, Guyane, Mayotte) have not been checked.
+
 ### Estonia
 
 ETAK, the Estonian Topographic Database, from the board's WFS
@@ -270,7 +400,7 @@ With Catalonia, the Balearics and the Canaries. Two sources (no key; checked 202
 | | olives, vines, almonds, citrus and other fruit, nuts | grass or bare earth between the rows (meadow or soil), by the aerial photo |
 | | lucerne, clover, sown grass | meadow |
 | | planted woods | forest |
-| SIOSE AR | bosque de frondosas, mixto; de coníferas | forest; forest (conifer) |
+| SIOSE AR | bosque mixto; de frondosas; de coníferas | forest; forest (broadleaf); forest (conifer) |
 | | matorral, combinación de vegetación | scrub, or forest where trees have half of it |
 | | wetlands, bogs, salt marshes | wetland |
 | SIGPAC again | permanent pasture; with bushes | meadow; scrub |

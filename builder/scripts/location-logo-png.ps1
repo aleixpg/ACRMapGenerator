@@ -16,6 +16,7 @@ param(
     [switch]$KeepBackground
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 Add-Type -AssemblyName System.Drawing
 # pixel work only (int ARGB arrays): no System.Drawing types in the compiled code
 if (-not ('LogoPixels' -as [type])) {

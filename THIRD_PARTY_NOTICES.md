@@ -7,7 +7,8 @@ from memory.
 
 **This repository contains no game files** (no assets, archives or mappings from *Assetto Corsa Rally* or any
 other game) and no downloaded geodata. Data is fetched at run time into the git-ignored `data/` folder. The only
-game imagery is three menu screenshots in `builder/docs/media/`, part of the upstream builder documentation.
+game imagery is three menu screenshots in `builder/docs/media/`, part of the upstream builder documentation, and the
+README's screenshot of the app, whose 3D view draws the stage with the installed game's models and textures.
 
 ## Bundled source: `builder/`
 
@@ -26,7 +27,7 @@ licence texts in `_internal\prebuilt\LICENCES.txt`.
 
 | Program | Licence | Made from |
 |---|---|---|
-| `acr-ref`, `acr-additive`, `acr-play`, `acr-mappings` | MIT OR Apache-2.0 | `builder/tools/`, with NuGet packages ([CUE4Parse](https://github.com/FabianFG/CUE4Parse), Apache-2.0, and others under MIT, BSD and Apache-2.0) and Rust crates |
+| `acr-ref`, `acr-additive`, `acr-play`, `acr-textures`, `acr-mappings` | MIT OR Apache-2.0 | `builder/tools/`, with NuGet packages ([CUE4Parse](https://github.com/FabianFG/CUE4Parse), Apache-2.0, and others under MIT, BSD and Apache-2.0) and Rust crates |
 | `codriver-voice` | MIT OR Apache-2.0 | `tools/codriver-voice/`, with [Fmod5Sharp](https://github.com/SamboyCoding/Fmod5Sharp) (MIT) |
 | [retoc](https://github.com/trumank/retoc) at commit `885a8dae740c` (v0.1.5) | MIT, © 2025 Truman Kilen and Archengius | its own source, unchanged; one of its crates, `webpki-roots`, is under MPL-2.0 (source: [crates.io](https://crates.io/crates/webpki-roots)) |
 | Microsoft's .NET 10 runtime | MIT; `coreclr.dll` and a few others the [.NET Library License](https://dotnet.microsoft.com/dotnet_library_license.htm) | Microsoft's own files, unchanged; its terms are in `prebuilt\dotnet\LICENSE.txt` and apply to your use of it |
@@ -48,9 +49,10 @@ Installed by `uv` from PyPI; none of their code is copied into this repository.
 | [lazrs](https://github.com/laz-rs/laz-rs-python) | 0.9.0 | MIT | decompressing LiDAR point cloud chunks (COPC/LAZ) |
 | [Requests](https://requests.readthedocs.io) | 2.34.2 | Apache-2.0 | HTTP downloads |
 | [pydantic](https://github.com/pydantic/pydantic) (+ pydantic-core 2.50.4) | 2.14.3 | MIT | stage file schema |
+| [cryptography](https://github.com/pyca/cryptography) | 51.0.1 | Apache-2.0 OR BSD-3-Clause | the author's key and the signature of a stage pack |
 
 Native libraries inside the binary wheels: rasterio's wheels bundle **GDAL 3.12.2** (MIT) and its dependencies;
-pyproj's wheels bundle **PROJ 9.8.1** (MIT). Their licence files ship inside the wheels.
+pyproj's wheels bundle **PROJ 9.8.1** (MIT); cryptography's wheels bundle **OpenSSL** (Apache-2.0). Their licence files ship inside the wheels.
 
 ## GUI (optional, `--extra gui`)
 
@@ -115,12 +117,15 @@ look at the map.
 | Data | Provider | Licence | Attribution |
 |---|---|---|---|
 | Terrain (LiDAR HD MNT) | IGN, via the Géoplateforme WMS-R | Etalab Licence Ouverte 2.0 | © IGN – LiDAR HD (Etalab 2.0) |
+| Terrain, surface model and point cloud in Switzerland (swissALTI3D, swissSURFACE3D Raster, swissSURFACE3D) | swisstopo, via data.geo.admin.ch | swisstopo free geodata (commercial use allowed, with the source named) | © swisstopo |
+| Terrain in Japan (elevation tiles, DEM1A to DEM10B) | GSI (国土地理院), via cyberjapandata.gsi.go.jp | Public Data License 1.0 (commercial use allowed) | 地理院タイル（標高タイル（基盤地図情報数値標高モデル））を加工して作成 |
 | Roads | OpenStreetMap, via the Overpass API (overpass-api.de, else overpass.openstreetmap.fr and other public instances) | ODbL 1.0 | © OpenStreetMap contributors |
 | Aerial imagery (BD ORTHO) | IGN, via the Géoplateforme WMS-R | Etalab Licence Ouverte 2.0 | © IGN – BD ORTHO (Etalab 2.0) |
 | Aerial imagery of other countries | swisstopo, basemap.at, IGN Spain, ČÚZK, Estonian Land Board, USGS, GSI Japan, MRNF Québec | each its own: [docs/data-sources.md](docs/data-sources.md#aerial-imagery) | as listed there |
 | Land cover in France (BD TOPO, BD CARTO, BD Forêt V2, RPG, BCAE 2) | IGN; ASP (RPG); the ministry of agriculture (BCAE 2); via IGN's Géoplateforme WFS | Etalab Licence Ouverte 2.0 | © IGN – BD TOPO, BD CARTO, BD Forêt; ASP/IGN – RPG; Ministère de l'Agriculture/IGN – BCAE 2; with the date (Etalab 2.0) |
 | Land cover in Estonia (ETAK) | Maa- ja Ruumiamet (Estonian Land and Spatial Development Board) | the board's open data licence | Estonian Topographic Database, with the date and the licence link: [docs/licensing.md](docs/licensing.md#source-data) |
 | Land cover in Spain (SIOSE AR; the crops declared in SIGPAC) | IGN Spain and the regions (SIOSE AR), via the IDEE's INSPIRE WFS; FEGA (SIGPAC), via its OGC API | CC BY 4.0, both | Obra derivada de sioseAR 2016-2018 CC-BY 4.0 scne.es; SIGPAC, with the date, CC-BY 4.0 FEGA |
+| Tree height where there is no point cloud | Canopy Height Maps v2, Meta and World Resources Institute, via the Registry of Open Data on AWS | CC BY 4.0 | Canopy Height Maps v2 (CHMv2), Meta and World Resources Institute, 2026. Source imagery © 2016 Vantor |
 | Satellite imagery | Copernicus Sentinel-2, via Earth Search on AWS | Copernicus Sentinel data (free, with attribution) | Contains modified Copernicus Sentinel data |
 
 Bundled data: `src/acr_map_generator/core/borders.geojson`, simplified from [Natural Earth](https://www.naturalearthdata.com/)

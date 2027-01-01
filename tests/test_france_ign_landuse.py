@@ -44,11 +44,13 @@ def test_classes():
     assert len(fr.CROPS) == 144  # every code of the 2025 edition, each once
     for kind, name in {
         "PPH": "meadow", "PTR": "meadow", "SPH": "meadow", "SPL": "scrub", "BTH": "field", "MIS": "field",
-        "VRC": "vineyard", "CAE": "forest", "SNE": "",
+        "VRC": "vineyard", "CAE": "forest_broadleaf", "SBO": "forest", "SNE": "",
     }.items():  # fmt: skip
         assert p.classify(_land(CROP, kind)) == name, kind
     assert p.classify(_land(CROP, "ZZZ")) is None  # a code of a later edition: warned of
     assert p.classify(_land(WOOD, "Forêt fermée de conifères")) == "forest_conifer"
+    assert p.classify(_land(WOOD, "Forêt fermée de feuillus")) == "forest_broadleaf"
+    assert p.classify(_land(WOOD, "Forêt fermée mixte")) == p.classify(_land(WOOD, "Bois")) == "forest"
     assert p.classify(_land(WOOD, "Haie")) == ""
     assert p.classify(_land("cimetiere")) == "yard"
     assert p.classify(_land(WATER, "Lagune")) == p.classify(_land(ROCK, "Rocher, éboulis")) == land_cover.CLEAR
@@ -98,7 +100,8 @@ def test_area():
 
     assert at(3.08, 44.86) == at(9.15, 42.15) == "ign_bdtopo_rpg"  # La Fauge, Corsica
     assert at(3.08, 44.86, "EPSG:32631") == "ign_bdtopo_rpg"  # a stage made in UTM
-    assert at(55.5, -21.2, "EPSG:32740") is None  # Réunion
+    assert at(55.5, -21.2, "EPSG:2975") == "ign_bdtopo_rpg_re"
+    assert at(-61.0, 14.6, "EPSG:32620") is None  # Martinique
     assert at(9.1, 41.0) is None and at(7.7, 45.7) is None  # Sardinia, Aosta
     assert at(2.1, 41.6) == "es_siose_sigpac"  # Catalonia
 

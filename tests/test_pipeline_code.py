@@ -38,6 +38,7 @@ UNTRACKED = {
     "core/borders.py": "which country a point is in (picks the data sources)",
     "core/crs.py": "the stage's projection",
     "core/copc.py": "reading COPC point clouds",
+    "core/warp.py": "the grids the data sources write, and which tile of theirs is empty",
     "gui/satellite.py": "satellite tile grid (imagery fallback)",
 }
 

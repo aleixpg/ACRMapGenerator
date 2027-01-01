@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +33,7 @@ CRS = {
     30: "EPSG:25830",
     31: "EPSG:25831",
 }  # by UTM zone; 28: the Canaries (REGCAN95)
+ALSO = {28: "EPSG:32628"}  # a stage's CRS that is the zone's to less than a millimetre: a Canary stage's (WGS 84)
 NAME = re.compile(r"PNOA[-_](\d{4})[-_]([A-Z]+)[-_](\d{3})[-_](\d{4})[-_]H(\d\d)[-_]NPC(\d\d)\.la[sz]", re.IGNORECASE)
 
 
@@ -122,7 +123,8 @@ class SpainPnoa:
         )
 
     def covers(self, area: Area) -> bool:
-        return self.info.covers(area) and bool(self._over(area.projected_bbox(), area.root))
+        info = replace(self.info, crs=area.crs) if area.crs == ALSO.get(self.zone) else self.info
+        return info.covers(area) and bool(self._over(area.projected_bbox(), area.root))
 
     def state(self, area: Area) -> list[str]:
         """The files a stage there is built from: one added makes its steps out of date (pipeline)."""

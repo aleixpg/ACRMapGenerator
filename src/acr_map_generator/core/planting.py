@@ -1,8 +1,8 @@
-"""A stage file's [planting]: the trees planted by hand on the app's map (3 · Props, Trees).
+"""A stage file's [planting]: the trees and shrubs planted by hand on the app's map (3 · Props, Trees and shrubs).
 
 They are built as they are, where the app's map shows them: with [scenery] off too (a country without a LiDAR point
 cloud), at any distance from the road and beside a building. export/scenery.py draws them with the stage's palette, as
-the trees found in the point cloud.
+the trees found in the point cloud; a shrub is the game's boxthorn in every country (#604).
 """
 
 from __future__ import annotations
@@ -11,22 +11,26 @@ import json
 import tomllib
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_TREES = 5000
-MIN_HEIGHT, MAX_HEIGHT = 2.0, 40.0  # m
+HEIGHTS = {
+    "conifer": (2.0, 40.0),
+    "broadleaf": (2.0, 40.0),
+    "shrub": (0.5, 3.0),
+}  # m; rally_kinds.js TREES has them too
 # a crown's radius per m of height: what an ordinary one has (the mesh is picked by both)
-CROWN = {"conifer": 0.2, "broadleaf": 0.35}
+CROWN = {"conifer": 0.2, "broadleaf": 0.35, "shrub": 0.55}
 
 
 class PlantedTree(BaseModel):
-    """One tree: its place (lon, lat), kind and height."""
+    """One tree or shrub: its place (lon, lat), kind and height."""
 
     model_config = ConfigDict(extra="forbid")
 
     at: tuple[float, float]
-    kind: Literal["conifer", "broadleaf"]
-    height: float = Field(ge=MIN_HEIGHT, le=MAX_HEIGHT)
+    kind: Literal["conifer", "broadleaf", "shrub"]
+    height: float
 
     @field_validator("at")
     @classmethod
@@ -35,9 +39,16 @@ class PlantedTree(BaseModel):
             raise ValueError(f"{v[0]}, {v[1]} is not a lon, lat")
         return v
 
+    @model_validator(mode="after")
+    def _high(self):
+        low, high = HEIGHTS[self.kind]
+        if not low <= self.height <= high:
+            raise ValueError(f"height {self.height}: a {self.kind} is {low:g} to {high:g} m high")
+        return self
+
 
 class PlantingConfig(BaseModel):
-    """[planting]: the trees planted by hand; none unless the app (or the file's author) puts them."""
+    """[planting]: the trees and shrubs planted by hand; none unless the app (or the file's author) puts them."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -66,12 +77,14 @@ def set_text(text: str, trees: list[dict]) -> str:
             f'  {{ at = [{t.at[0]:.7f}, {t.at[1]:.7f}], kind = "{t.kind}", height = {t.height:.1f} }},\n'
             for t in cfg.trees
         )
-        block = f"[planting]  # trees planted by hand (3 · Props; docs/stage-format.md)\ntrees = [\n{rows}]\n\n"
+        block = (
+            f"[planting]  # trees and shrubs planted by hand (3 · Props; docs/stage-format.md)\ntrees = [\n{rows}]\n\n"
+        )
     return replace_blocks(text, {"planting": block})
 
 
 def planted(stage) -> list[dict]:
-    """The trees planted by hand as process/scenery.py's: {x, y (working CRS), height, crown_r, kind, planted}."""
+    """The trees and shrubs planted by hand as process/scenery.py's: {x, y (working CRS), height, crown_r, kind, planted}."""
     from pyproj import Transformer
 
     trees = stage.config.planting.trees

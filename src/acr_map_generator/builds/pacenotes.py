@@ -69,7 +69,7 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
     fwd = Transformer.from_crs("EPSG:4326", st.area.crs, always_xy=True)
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
     runs = st.surface_runs(0.0, float(s[-1]), cl[:, :2], s)
-    stop = plan.stop
+    stop, splits = plan.stop, plan.splits
     base = []  # the edits a variant takes, under its own (no index: not its own to change)
     if mine is not None:
         try:
@@ -80,6 +80,7 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
         except PlacementError as e:
             return {**built, "error": str(e)}
         start, finish, stop = at["start"], at["finish"], at.get("stop")
+        splits = [m for name, m in at.items() if name.startswith("split")]
         if mine.reverse:
             from ..export.variants import reversed_runs
 
@@ -145,6 +146,7 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
         "line_z": [round(float(z), 1) for z in np.interp(along, s, cl[:, 2])],
         "start_m": round(float(start), 1),
         "finish_m": round(float(finish), 1),
+        "splits_m": sorted(round(float(m), 1) for m in splits),  # those given: empty without any
         "start": ll(start)[0],
         "finish": ll(finish)[0],
         # the stop zone's place (the stage file's stop placemark), where the car stops after the finish; None: none
@@ -216,8 +218,7 @@ def _ir_origin(st) -> tuple[float, float] | None:
     """The first Stage IR's origin (easting, northing) in the stage's CRS, or None before one is built."""
     for p in view_cache.ir_paths(st):
         if p.exists():
-            o = json.loads(p.read_text(encoding="utf-8"))["coordinates"]["origin"]
-            return float(o["easting"]), float(o["northing"])
+            return view_cache.ir_origin(p)
     return None
 
 
@@ -228,7 +229,7 @@ def _drive_built(st, name: str) -> bool:
 
     for p in view_cache.ir_paths(st):
         if p.exists():
-            return drive_file(p, json.loads(p.read_text(encoding="utf-8")), name) is not None
+            return drive_file(p, {"variants": view_cache.ir_variants(p)}, name) is not None
     return False
 
 

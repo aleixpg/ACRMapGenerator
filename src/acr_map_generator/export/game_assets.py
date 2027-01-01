@@ -889,17 +889,17 @@ MORE_PALETTES = {
     },
     "boreal": {
         "conifer": [
-            "SpruceSweden07",
-            "SpruceSweden04",
-            "SpruceSweden08",
-            "Blackpine05",
-            "SpruceSweden06",
-            "Blackpine03",
-            "SpruceSweden02",
-            "SpruceSweden09",
-            "Blackpine09",
-            "Blackpine01",
-            "SpruceSweden01",
+            "SpruceMonteCarlo07",
+            "SpruceMonteCarlo04",
+            "SpruceMonteCarlo08",
+            "BlackpineMonteCarlo05",
+            "SpruceMonteCarlo06",
+            "BlackpineMonteCarlo03",
+            "SpruceMonteCarlo02",
+            "SpruceMonteCarlo05",
+            "BlackpineMonteCarlo09",
+            "BlackpineMonteCarlo01",
+            "SpruceMonteCarlo01",
         ],
         "broadleaf": [
             "Silverbirch08",
@@ -914,8 +914,15 @@ MORE_PALETTES = {
         ],
         "olive": ["Silverbirch04", "Silverbirch11", "Silverbirch14"],
         "orchard": ["Silverbirch04", "Silverbirch11", "Blackmaple02"],
-        "garden": ["Silverbirch04", "Silverbirch11", "SpruceSweden08", "SpruceSweden06", "Silverbirch12"],
+        "garden": ["Silverbirch04", "Silverbirch11", "SpruceMonteCarlo08", "SpruceMonteCarlo06", "Silverbirch12"],
     },
+}
+# The boreal palette's spruces and pines are Monte Carlo's: green, and their materials let the game's weather lay snow on
+# them (EnableSnowLayer), which the plain ones' do not. The Swedish spruces have snow painted on their needles whatever
+# the weather: they stand in for Monte Carlo's, the same shapes, only on a stage of snow (core/stage.on_snow)
+SNOWY_TREES = {
+    **{f"SpruceMonteCarlo{n}": f"SpruceSweden{n}" for n in ("01", "02", "04", "06", "07", "08")},
+    "SpruceMonteCarlo05": "SpruceSweden09",
 }
 
 # More houses, as HOUSES: Sweden (SweVar*), Livigno (ItaLiv*, not the chapel nor the church) and Wales. Each folder's

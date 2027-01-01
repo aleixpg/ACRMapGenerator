@@ -8,24 +8,26 @@ from pathlib import Path
 
 from ...core.area import Area
 from ...core.registry import SourceInfo, register
-from ..terrain.ign_lidarhd import CRS, ENVELOPE, IgnLidarHD
-
-LAYER = "IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93"
+from ..ign import MAINLAND, TERRITORIES, Territory
+from ..terrain.ign_lidarhd import IgnLidarHD
 
 
 class IgnLidarHDCanopy:
-    info = SourceInfo(
-        id="ign_lidarhd_mnh",
-        kind="canopy",
-        title="IGN LiDAR HD MNH canopy height (50 cm)",
-        coverage="France incl. Corsica (progressive national coverage)",
-        licence="Etalab Licence Ouverte 2.0",
-        attribution="© IGN – LiDAR HD (Etalab 2.0)",
-        url="https://geoservices.ign.fr/lidarhd",
-        country="FR",
-        envelope=ENVELOPE,
-        crs=CRS,
-    )
+    def __init__(self, territory: Territory = MAINLAND):
+        self._service = IgnLidarHD(territory)
+        self.info = SourceInfo(
+            id="ign_lidarhd_mnh" + territory.suffix,
+            kind="canopy",
+            title="IGN LiDAR HD MNH canopy height (50 cm)",
+            coverage=f"{territory.coverage} (progressive national coverage)",
+            licence="Etalab Licence Ouverte 2.0",
+            attribution="© IGN – LiDAR HD (Etalab 2.0)",
+            url="https://geoservices.ign.fr/lidarhd",
+            country=territory.country,
+            region=territory.region,
+            envelope=territory.envelope,
+            crs=territory.crs,
+        )
 
     def covers(self, area: Area) -> bool:
         return self.info.covers(area)
@@ -34,9 +36,15 @@ class IgnLidarHDCanopy:
         raise NotImplementedError("canopy is fetched along the route only: process/canopy.py")
 
     def fetch_bbox(
-        self, bbox: tuple[float, float, float, float], res: float, out: Path, crs: str = CRS, quiet: bool = True
+        self,
+        bbox: tuple[float, float, float, float],
+        res: float,
+        out: Path,
+        crs: str | None = None,
+        quiet: bool = True,
     ) -> Path:
-        return IgnLidarHD().fetch_bbox(bbox, res, out, crs, quiet=quiet, layer=LAYER)
+        return self._service.fetch_bbox(bbox, res, out, crs, quiet=quiet, model="MNH")
 
 
-register(IgnLidarHDCanopy())
+for _t in TERRITORIES:
+    register(IgnLidarHDCanopy(_t))

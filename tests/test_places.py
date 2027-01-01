@@ -58,3 +58,17 @@ def test_a_stage_is_named_after_the_places_at_its_ends(monkeypatch):
     assert places.stage_names(line) and len(calls) == 2  # each end asked once
     assert places.stage_names([[9.1, 44.9], [9.1, 44.9]]) == ["Muracciole"]
     assert places.stage_names([[9.1, 44.9]]) == []
+
+
+def test_the_country_of_a_point(monkeypatch):
+    asked = []
+
+    def ask(url, params):
+        asked.append(params)
+        return {"address": {"country_code": "kr"}}
+
+    monkeypatch.setattr(places, "_ask", ask)
+    assert places.country(44.6, 4.4) == "FR" and not asked  # a national source's borders: nothing asked
+    assert places.country(37.5, 128.2) == "KR" and len(asked) == 1
+    monkeypatch.setattr(places, "_ask", lambda url, params: {"error": "Unable to geocode"})
+    assert places.country(0.0, -30.0) == ""  # the sea

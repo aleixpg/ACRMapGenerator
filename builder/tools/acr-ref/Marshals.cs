@@ -117,7 +117,7 @@ internal static class Marshals
         foreach (var (name, cell, pkg, marshals, left) in MoveGroups(fullLegacy, stage, host, road, mappings))
         {
             AsLevel(pkg, name, cell, mappings);
-            var removed = RemoveActors(pkg, left);
+            var removed = RemoveActors(pkg, mappings, left);
             pkg.SaveTo(Path.Combine(outRoot, LevelFile(name) + ".umap"));
             ServicePark.AddStreamingLevel(persistent, $"/Game/Levels/{World}/{name}", World, name + "Streaming", 0, 0, 0, 0);
             levels[name] = new JsonObject { ["host_cell"] = cell, ["marshals"] = marshals, ["left_out"] = LeftOut(removed) };
@@ -191,7 +191,7 @@ internal static class Marshals
                 V3 lo = new(at.Min(p => p.X) - b, at.Min(p => p.Y) - b, at.Min(p => p.Z) - b), hi = new(at.Max(p => p.X) + b, at.Max(p => p.Y) + b, at.Max(p => p.Z) + b);
                 string taken = spare.Dequeue();
                 Variants.RenameCell(pkg, cell, taken);
-                var removed = RemoveActors(pkg, left);
+                var removed = RemoveActors(pkg, mappings, left);
                 pkg.SaveTo(Path.Combine(outRoot, Cells + taken + ".umap"));
                 d.MarshalCells[taken] = (lo, hi);
                 groups[name] = new JsonObject
@@ -334,11 +334,11 @@ internal static class Marshals
 
     /// Empties the actors' entries in the level's actor list (null, as a deleted actor's), so the level never registers
     /// or starts them. Returns their classes.
-    internal static List<string> RemoveActors(LegacyPackage pkg, List<int> actors)
+    internal static List<string> RemoveActors(LegacyPackage pkg, TypeMappings mappings, List<int> actors)
     {
         int level = Level(pkg);
         var d = (byte[])pkg.GetExportData(level).Clone();
-        var (at, count) = RaceSectors.ActorList(pkg, level, [.. actors], pkg.ExportCount);
+        var (at, count) = RaceSectors.ActorList(pkg, mappings, level, [.. actors], pkg.ExportCount);
         var gone = actors.Select(a => a + 1).ToHashSet();
         for (int k = 0; k < count; k++)
             if (gone.Contains(BitConverter.ToInt32(d, at + 4 + 4 * k))) BitConverter.GetBytes(0).CopyTo(d, at + 4 + 4 * k);
@@ -391,7 +391,7 @@ internal static class Marshals
         int level = Level(pkg);
         var actors = Scenery.LevelActors(pkg).ToDictionary(a => pkg.ExportName(a.actor), a => a);
         var must = wanted.Select(m => actors[m!["actor"]!.GetValue<string>()].actor).ToArray();
-        var strange = RaceSectors.Actors(pkg, level, must).Except(must).Select(pkg.ExportClass).Where(c => c is not ("WorldSettings" or "SplineEventTrigger")).ToList();
+        var strange = RaceSectors.Actors(pkg, mappings, level, must).Except(must).Select(pkg.ExportClass).Where(c => c is not ("WorldSettings" or "SplineEventTrigger")).ToList();
         int placed = wanted.Count(m =>
         {
             int body = actors[m!["actor"]!.GetValue<string>()].comps.Single(c => pkg.ExportName(c) == "BodySkeletalMesh");

@@ -102,7 +102,7 @@ class Sheets:
     def grid(self, bbox: tuple[float, float, float, float], res: float, out: Path, crs: str, what: str) -> Path:
         urls = self.urls(bbox, crs)
         if not urls:
-            raise RuntimeError(f"no Estonian {what} sheet over {bbox} ({crs}): outside Estonia, or the sea?")
+            raise warp.NoData(f"no Estonian {what} sheet over {bbox} ({crs}): outside Estonia, or the sea?")
         return warp.write_grid(urls, bbox, res, crs, out, env=GDAL_ENV)
 
 

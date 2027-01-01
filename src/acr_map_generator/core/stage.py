@@ -416,6 +416,7 @@ ROADSIDE_KINDS = (
     "tape_line",
     "barbed_wire",
     "safety_net",
+    "concrete_block",
 )
 
 
@@ -429,9 +430,10 @@ class RoadsideRun(_Strict):
     # wire_fence, wooden_fence, barbed_net, crowd_barrier_line: the game's pieces in a line, placed by hand only (export/roadside.py LINE_PROPS)
     # tape_line: the rally day's tape on its poles along the road, by hand only too; barbed_wire: the game's barbed wire
     # on branches or wooden posts, as the tape; safety_net: the game's orange safety netting on wooden stakes, as the tape
+    # concrete_block: white concrete blocks spaced along the edge, by hand only too (export/concrete_blocks.py)
     kind: Literal[
         "ditch", "guardrail", "parapet", "wall", "rockface", "wire_fence", "wooden_fence", "barbed_net",
-        "crowd_barrier_line", "tape_line", "barbed_wire", "safety_net",
+        "crowd_barrier_line", "tape_line", "barbed_wire", "safety_net", "concrete_block",
     ]  # fmt: skip
     side: Literal["left", "right"]
     start: tuple[float, float]
@@ -541,7 +543,7 @@ class SceneryConfig(_Strict):
     """Trees and buildings beside the road, detected in a classified LiDAR point cloud (process/scenery.py) and placed
     as objects in the Stage IR: trees as the game's own foliage meshes, buildings as boxes. Off unless enabled; built
     only where the data is good enough (process/scenery.data_support: a classified point cloud with vegetation and
-    building classes); otherwise the build says why and places none."""
+    building classes); without a point cloud, trees only, from a map of tree heights (process/tree_heights.py)."""
 
     enabled: bool = False
     trees: bool = True
@@ -555,6 +557,9 @@ class SceneryConfig(_Strict):
     far_trees_m: float = Field(default=100.0, ge=0.0, le=240.0)
     # m: no tree (its crown) or building (its walls) nearer the road's edge than this; never under 0.30 m
     clearance_m: float = Field(default=SCENERY_CLEARANCE_M, ge=SCENERY_CLEARANCE_M, le=5.0)
+    # % of the trees that are conifers where they come from a map of tree heights, which does not tell the kind
+    # (process/tree_heights.py); a point cloud's are told by their shape
+    conifer_pct: float = Field(default=50.0, ge=0.0, le=100.0)
     # the game's trees, grasses and houses to draw them with (export/scenery.PALETTES, HOUSE_STYLES, GRASS_MIX); auto:
     # by the stage's country
     palette: Literal["auto", "mediterranean", "temperate", "boreal"] = "auto"
@@ -563,6 +568,14 @@ class SceneryConfig(_Strict):
     cover_band_m: float = Field(default=12.0, ge=2.0, le=50.0)  # m beyond the road's edge the grass and stones reach
     # how many grass clumps where grass was found: sparse (about 1 per 5 m²), normal (1 per 2.2 m²), dense (1 per m²)
     grass_density: Literal["sparse", "normal", "dense"] = "normal"
+    # the fields filled out to max_distance_m with the game's wide patches of tall grass, where the land use map has them
+    # (process/ground_classes.py): the green ones (crops, meadows), the ripe ones (cereal, by the aerial photo)
+    fill_green_fields: bool = True
+    fill_ripe_fields: bool = True
+    # their grass right up to the road (clearance_m from its edge), not only beyond the verge's first 2.5 m
+    fields_to_road: bool = True
+    # there, the clumps smaller the nearer the road; false: as tall as in the field
+    fields_smaller_by_road: bool = True
 
     @property
     def far_m(self) -> float:
@@ -705,7 +718,7 @@ class StageConfig(_Strict):
     install: InstallConfig = InstallConfig()  # how 8 · Install builds the mod (the road's look)
     # the ground in the game's own textures, not the aerial imagery (off by default; native_terrain_texturing.py)
     native_ground: NativeGroundConfig | None = None
-    planting: PlantingConfig = PlantingConfig()  # trees planted by hand (core/planting.py)
+    planting: PlantingConfig = PlantingConfig()  # trees and shrubs planted by hand (core/planting.py)
     replay: ReplayConfig = ReplayConfig()  # the replay's cameras set by hand (core/replay.py)
     rally: RallyConfig = RallyConfig()  # the rally day: signs, tape, spectators (on by default; core/rally.py)
 
@@ -845,6 +858,12 @@ class Stage:
         return {"category": category, "mix_pct": mix}
 
 
+def on_snow(stage: Stage) -> bool:
+    """A winter stage: its road's own surface ([route] surface) is snow or ice. Its spectators wear winter clothes, its
+    northern trees have snow on them."""
+    return CATEGORY.get(stage.config.route.surface) == "Snow"
+
+
 def _is_stage_file(p: Path) -> bool:
     """<project>/<stage>/<stage>.toml."""
     return (
@@ -945,8 +964,8 @@ def stage_file_for(stage_id: str, location_id: str | None = None) -> Path:
         prefixes = sorted((n for n in folders if stage_id.startswith(n + "_")), key=len, reverse=True)
         if not prefixes:
             raise StageError(
-                f"stage id {stage_id!r}: no project for it (a stage id is <location>_<stage>; "
-                "make the project or give the location)"
+                f"stage id {stage_id!r}: no project for it (a stage id is <project>_<stage>; "
+                "make the project first, in the app or with: new <project> --name NAME --country CC)"
             )
         location_id = prefixes[0]
     rest = stage_id[len(location_id) + 1 :]
@@ -977,8 +996,9 @@ def read_location(folder: Path) -> dict | None:
     return {**loc, "id": folder.name}
 
 
-def _q(value: str) -> str:
-    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
+def toml_str(value) -> str:
+    """A value as TOML writes it. A JSON string is a TOML one, but for DEL, which only TOML wants escaped."""
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 def author_text(author: dict | None) -> str:
@@ -986,10 +1006,10 @@ def author_text(author: dict | None) -> str:
     if not (author or {}).get("name"):
         return ""
     out = "# Who made the location's routes (the route file's author): a name or nickname, an email and a website.\n"
-    out += "[author]\n" + f"name = {_q(author['name'])}\n"
+    out += "[author]\n" + f"name = {toml_str(author['name'])}\n"
     for key in ("email", "url"):
         if author.get(key):
-            out += f"{key} = {_q(author[key])}\n"
+            out += f"{key} = {toml_str(author[key])}\n"
     return out
 
 
@@ -1016,10 +1036,12 @@ def set_location_author(folder: Path, author: dict | None) -> bool:
 
 # The licence of a project's stage design (its routes, stage files, placements), in the project file's [project]
 # licence: one of these (the app's choice), or none. A new project starts with DEFAULT_LICENCE, as examples/ are.
+PERSONAL = "Personal use only"  # install and drive, not pass on: also of a pack while it is for supporters only
 LICENCES = {
     "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
     "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/",
     "CC0 1.0": "https://creativecommons.org/publicdomain/zero/1.0/",
+    PERSONAL: "https://github.com/icq4ever/ACRMapGenerator/blob/main/docs/licensing.md#personal-use-only",
 }
 DEFAULT_LICENCE = "CC BY-SA 4.0"
 
@@ -1044,9 +1066,9 @@ def project_block(description: str = "", licence: str = "") -> str:
         return ""
     out = "[project]\n"
     if description:
-        out += f"description = {_q(description)}\n"
+        out += f"description = {toml_str(description)}\n"
     if licence:
-        out += f"licence = {_q(licence)}  # of the stage design: shown in each stage's CREDITS.md\n"
+        out += f"licence = {toml_str(licence)}  # of the stage design: shown in each stage's CREDITS.md\n"
     return out
 
 
@@ -1100,7 +1122,7 @@ def location_text(location: dict, author: dict | None = None) -> str:
     """A new project file: the [location] keys given, the rest as TODOs; [author] when given."""
 
     def q(key: str) -> str:
-        return _q(location.get(key) or "TODO")
+        return toml_str(location.get(key) or "TODO")
 
     return (
         (
@@ -1108,7 +1130,7 @@ def location_text(location: dict, author: dict | None = None) -> str:
             "# under. Each folder <stage>/ with a <stage>.toml is one of its stages; logo.png and tile.png here are its\n"
             "# menu images (docs/menu-images.md).\n\n"
             'schema = "acrmg/project"\nversion = 1\n'
-            f"app_version = {_q(paths.app_version())}  # the app that saved the project last\n\n"
+            f"app_version = {toml_str(paths.app_version())}  # the app that saved the project last\n\n"
             "[location]\n"
             f'id = {q("id")}  # lowercase id, e.g. "lozere"\n'
             f'name = {q("name")}  # menu name, e.g. "Lozère"\n'
@@ -1135,7 +1157,7 @@ def stamp_app_version(folder: Path) -> None:
     if not path.is_file():
         return
     text = path.read_text(encoding="utf-8")
-    line = f"app_version = {_q(paths.app_version())}"
+    line = f"app_version = {toml_str(paths.app_version())}"
     if re.search(r"(?m)^app_version = ", text):
         new = re.sub(r'(?m)^app_version = "[^"\n]*"', lambda m: line, text, count=1)
     elif re.search(r"(?m)^version = \d+[ \t]*$", text):
@@ -1172,12 +1194,14 @@ def project_route_file(folder: Path) -> Path:
     return location_file(folder)
 
 
-def new_project(name: str, country: str, parent: Path | None = None) -> Path:
+def new_project(name: str, country: str, parent: Path | None = None, pid: str | None = None) -> Path:
     """A new, empty project <parent>/<id>/ (parent: the projects folder by default; one elsewhere is remembered):
-    its project file. Returns the project folder."""
+    its project file. pid: its id (default: from the name). Returns the project folder."""
     from ..process.route_import import slug
 
-    pid = slug(name)
+    if pid is not None and pid != slug(pid):
+        raise StageError(f"{pid!r}: a project's id has lowercase letters, digits and _ only")
+    pid = slug(name) if pid is None else pid
     if not pid:
         raise StageError(f"{name!r}: a project name needs letters or digits")
     country = country.strip().upper()

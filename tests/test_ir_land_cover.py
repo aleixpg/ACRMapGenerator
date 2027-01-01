@@ -67,7 +67,11 @@ def test_the_map_lies_where_the_ground_does(stage, use, tmp_path):  # noqa: F811
     _made(stage, LAND, use)
     said = lc.write_land_cover(stage.area, tmp_path, OX, OY, POS, TRI)
     m, at = _reader(tmp_path)
-    assert (m["schema"], m["cell_m"], m["classes"]) == ("land_cover/1", 1.0, list(land_cover.CLASSES))
+    assert (m["schema"], m["cell_m"], m["classes"]) == (
+        "land_cover/1",
+        1.0,
+        [c for c in land_cover.CLASSES if c not in lc.FLOOR],
+    )
     assert m["source"]["provider"] == "fake" and "{date}" not in m["source"]["attribution"]
     # the mesh's box on the CRS's whole metres
     assert (m["min_x"], m["min_z"]) == (880 - OX, OY - 1161) and (m["width"], m["height"]) == (441, 321)
@@ -80,6 +84,15 @@ def test_the_map_lies_where_the_ground_does(stage, use, tmp_path):  # noqa: F811
     assert at(952, 952) == "crop" and at(953, 1053) == "yard" and at(1010, 1003) == "crop"
     assert said["manifest"] == "render/land_cover/manifest.json" and said["area_m2"]["yard"] == 36
     assert set(said["area_m2"]) == {"crop", "forest", "yard"}
+
+
+def test_broadleaf_woods_have_the_floor_of_the_mixed(stage, use, tmp_path):  # noqa: F811
+    land = LAND | {"wood": ("forest_broadleaf", LAND["wood"][1])}
+    _made(stage, land, use)
+    assert "forest_broadleaf" in json.loads(manifest.layer_path(stage.area, "ground_classes").read_text())["area_m2"]
+    said = lc.write_land_cover(stage.area, tmp_path, OX, OY, POS, TRI)
+    _, at = _reader(tmp_path)
+    assert at(1101, 901) == at(1299, 1099) == "forest" and set(said["area_m2"]) == {"crop", "forest", "yard"}
 
 
 def test_the_same_map_is_the_same_file(stage, use, tmp_path):  # noqa: F811

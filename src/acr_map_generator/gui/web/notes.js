@@ -9,7 +9,10 @@
 const notes = {
   layer: L.layerGroup(),
   view: null, // pacenote_view() of the selected stage
+  viewOf: null, // whose it is: notes.key()
   undo: [], // {label, edits, versions, crests, variant} before each change (Ctrl+Z)
+  queue: Promise.resolve(), // the changes on their way to the draft, one after the other
+  waiting: 0, // how many
 };
 // the stage's [[variants]] one whose calls are shown and changed ("": the full stage): the one picked in the list under
 // the stage (variants.js), every step's
@@ -233,15 +236,30 @@ notes.none = function (keepView = true) {
   stageLines(notes.layer, notes.select, keepView);
 };
 
+notes.key = (o, variant) => `${o.stage_id}|${variant || ""}`;
+// no calls: those shown before must not stay as if they were the stage's picked now (their line, the timeline, an open
+// box), and a change must not take their edits for its own
+notes.blank = function () {
+  if (notes.view) notes.playStop();
+  notes.view = notes.viewOf = null;
+  notes.showVersions();
+  notes.layer.clearLayers();
+  map.closePopup();
+  $("notes-list").replaceChildren();
+  notes.showMemo();
+  $("notes-timeline").hidden = true;
+};
 notes.select = async function (o, keepView = false) {
   state.stage = o;
   notes.lastError = null; // the stage before's, not this one's
   markSelected(); // another stage: its variants' list, its full stage picked (variants.follow)
+  if (notes.view && notes.viewOf !== notes.key(o, notes.variant)) notes.blank();
   $("notes-title").textContent = shown(o);
   $("notes-meta").replaceChildren(el("div", { className: "muted", textContent: t("pacenotes.computing") }));
   const asked = notes.variant;
   let v;
   try {
+    await notes.queue; // with the changes made so far
     v = await api("pacenote_view", o.label, asked || null);
   } catch (e) {
     reportError(e.message);
@@ -249,13 +267,7 @@ notes.select = async function (o, keepView = false) {
     if (state.stage !== o) return;
     notes.lastError = e.message; // kept to say it again in another language (onLanguage)
     $("notes-meta").replaceChildren(el("div", { className: "warning small", textContent: t("pacenotes.noCalls", { error: e.message }) }));
-    // the stage shown before must not stay as if it were this one's: its calls, their line, the timeline
-    notes.view = null;
-    notes.showVersions();
-    notes.layer.clearLayers();
-    $("notes-list").replaceChildren();
-    notes.showMemo();
-    $("notes-timeline").hidden = true;
+    notes.blank();
     if (!keepView && o.trace && o.trace.length) map.fitBounds(L.latLngBounds(o.trace.map(ll)).pad(0.08));
     return;
   }
@@ -264,6 +276,7 @@ notes.select = async function (o, keepView = false) {
   if (notes.view && (notes.view.variant || {}).name !== (v.variant || {}).name) notes.playStop(); // another road
   notes.lastError = null;
   notes.view = v;
+  notes.viewOf = notes.key(o, asked);
   notes.showDrive();
   notes.draw();
   boxes.load(o); // the props, rally items and side roads the legend shows: the calls do not wait for them
@@ -497,7 +510,7 @@ notes.draw = function () {
   const showSurf = boxOn("surfaces");
   notes.surfLayer = L.layerGroup();
   for (const r of v.surfaces || []) {
-    mapBadge({ lat: r.at[1], lon: r.at[0], surface: r.surface }, null, { title: `${t("pacenotes.surface.fromHere", { surface: r.surface })} (${km(r.from_m / 1000)})` }).addTo(notes.surfLayer);
+    mapBadge({ lat: r.at[1], lon: r.at[0], surface: r.surface }, null, { title: `${t("pacenotes.surface.fromHere", { surface: r.surface })} (${along.text(v, r.from_m)})` }).addTo(notes.surfLayer);
   }
   if (showSurf) notes.surfLayer.addTo(notes.layer);
   // the list, call by call in driving order
@@ -583,23 +596,47 @@ notes.snap = function (latlng) {
 // the stage file's edits as the stage file takes them (no index)
 notes.plain = (eds) => eds.map(({ index, ...e }) => e);
 
+// A change into the draft, after those before it: next {edits, versions, crests, memo}, the edits as plain() gives them.
+// The calls computed again, or null when they are not to be shown: another change waits (its answer has this one too), or
+// another stage was picked meanwhile.
+notes.send = function (o, variant, { edits, versions, crests, memo = null }) {
+  notes.waiting++;
+  const answer = notes.queue.then(async () => {
+    try {
+      const v = await api("set_pacenote_edits", o.label, edits, versions || null, !!crests, memo, variant);
+      return notes.waiting === 1 && state.stage === o ? v : null;
+    } finally {
+      notes.waiting--;
+    }
+  });
+  notes.queue = answer.catch(() => {});
+  return answer;
+};
+// one refused: the calls as the draft has them
+notes.refused = function (o, e) {
+  reportError(e.message);
+  if (state.stage === o && state.stepNo === STEP.notes && !notes.waiting) notes.select(o, true);
+};
+
 // versions: the list of them (showVersions), crests: crests among the automatic ones; as they are when not given
 notes.setEdits = async function (edits, versions = notes.view && notes.view.versions, crests = notes.view && notes.view.crests) {
   const o = state.stage;
   if (!o || !notes.view) return;
   const variant = notes.variant || null; // a variant's own edits (its versions and crests are the full stage's)
-  notes.undo.push({ label: o.label, edits: notes.plain(notes.view.edits), versions: notes.view.versions, crests: notes.view.crests, variant });
+  const before = { label: o.label, edits: notes.plain(notes.view.edits), versions: notes.view.versions, crests: notes.view.crests, variant };
+  notes.undo.push(before);
+  Object.assign(notes.view, { edits, versions, crests }); // at once: the next change, made before the answer, keeps this one
   try {
-    const v = await api("set_pacenote_edits", o.label, notes.plain(edits), versions || null, !!crests, null, variant);
-    if (state.stage !== o || (notes.variant || null) !== variant) return; // another picked meanwhile: its calls show
+    const v = await notes.send(o, variant, { edits: notes.plain(edits), versions, crests });
+    if (!v || (notes.variant || null) !== variant) return;
     notes.view = v;
     notes.draw();
     notes.showSaved();
     if (state.stepNo === STEP.notes) setStatus(t("pacenotes.status.changed", { stage: shown(o) }));
     refreshStates();
   } catch (e) {
-    notes.undo.pop();
-    reportError(e.message);
+    notes.undo = notes.undo.filter((x) => x !== before);
+    notes.refused(o, e);
   }
 };
 
@@ -610,10 +647,13 @@ notes.undoLast = async function () {
   if (k < 0) return;
   const [prev] = notes.undo.splice(k, 1);
   const was = notes.variant;
+  const { edits, versions, crests } = prev;
+  if (notes.view && (prev.variant || "") === was) Object.assign(notes.view, { edits, versions, crests });
   try {
-    const v = await api("set_pacenote_edits", o.label, prev.edits, prev.versions || null, prev.crests, null, prev.variant || null);
-    if (state.stage !== o) return;
+    const v = await notes.send(o, prev.variant || null, prev);
+    if (!v) return;
     notes.view = v;
+    notes.viewOf = notes.key(o, prev.variant);
     variants.pick(prev.variant || null, true); // the change undone may be another variant's: its calls show (here, not asked again)
     if (notes.variant !== was) {
       notes.playStop(); // another road
@@ -624,7 +664,7 @@ notes.undoLast = async function () {
     notes.showSaved();
     setStatus(t("pacenotes.status.undone", { stage: shown(state.stage) }));
   } catch (e) {
-    reportError(e.message);
+    notes.refused(o, e);
   }
 };
 
@@ -682,11 +722,14 @@ function cutSelect(value) {
   return s;
 }
 
+// the edit of a call (null: none); one made a moment ago, not answered yet, by the place it was made for
+notes.editOf = (c) => notes.view.edits.find((e) => (e.index == null ? e.at === c.mid : e.index === c.edit_index)) || null;
+
 // the box to change a call: in a map popup, or in the 3D drive's Recce panel. close() closes it; reopen() opens
 // it again on the same call after a word is added (the picker stays at hand)
 notes.editBox = function (c, close, reopen) {
   const v = notes.view;
-  const mine = c.edit_index != null ? v.edits.find((e) => e.index === c.edit_index) : null;
+  const mine = notes.editOf(c);
   if (c.kind === "note") return notes.wordsBox(c, mine, close, reopen);
   const sev = sevSelect(c.severity, !!c.added),
     dir = dirSelect(c.direction, c.severity),
@@ -696,7 +739,7 @@ notes.editBox = function (c, close, reopen) {
     cut = cutSelect(cutOf(c));
   const change = async (patch, keep = false) => {
     const ed = mine ? { ...mine, ...patch } : { at: c.mid, ...patch };
-    const rest = v.edits.filter((e) => !mine || e.index !== mine.index);
+    const rest = v.edits.filter((e) => !mine || e !== mine);
     close();
     await notes.setEdits([...rest, ed]);
     if (keep && reopen) reopen();
@@ -731,13 +774,13 @@ notes.editBox = function (c, close, reopen) {
   const remove = el("button", { className: "danger", textContent: t(c.added ? "pacenotes.remove.this" : "pacenotes.remove.the") });
   remove.onclick = () => {
     close();
-    if (c.added) notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
+    if (c.added) notes.setEdits(v.edits.filter((e) => e !== mine));
     else change({ delete: true });
   };
   const back = el("button", { textContent: t("pacenotes.backAuto"), title: t("pacenotes.backAuto.title") });
   back.onclick = () => {
     close();
-    notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
+    notes.setEdits(v.edits.filter((e) => e !== mine));
   };
   // the words before the corner | the corner | the words after it, as the call is said
   return el(
@@ -763,7 +806,7 @@ notes.wordsBox = function (c, mine, close, reopen) {
   const v = notes.view;
   const change = async (patch, keep = false) => {
     close();
-    await notes.setEdits([...v.edits.filter((e) => !mine || e.index !== mine.index), mine ? { ...mine, ...patch } : { at: c.mid, ...patch }]);
+    await notes.setEdits([...v.edits.filter((e) => !mine || e !== mine), mine ? { ...mine, ...patch } : { at: c.mid, ...patch }]);
     if (keep && reopen) reopen();
   };
   const sev = sevSelect("", true);
@@ -776,7 +819,7 @@ notes.wordsBox = function (c, mine, close, reopen) {
   const words = wordsPicker(wordsOf(c, mine), (extras) => (extras.length ? change({ pre: [], extras }, true) : null), t("pacenotes.word.noWords"));
   const without = () => {
     close();
-    notes.setEdits(v.edits.filter((e) => e.index !== mine.index));
+    notes.setEdits(v.edits.filter((e) => e !== mine));
   };
   const remove = el("button", { className: "danger", textContent: t(c.added ? "pacenotes.remove.this" : "pacenotes.remove.the") });
   remove.onclick = () => (c.added ? without() : change({ delete: true }));
@@ -830,10 +873,10 @@ notes.editPopup = function (c) {
 // dropped, with its grade, direction and words
 notes.move = function (c, latlng) {
   const v = notes.view;
-  const mine = c.edit_index != null ? v.edits.find((e) => e.index === c.edit_index) : null;
+  const mine = notes.editOf(c);
   const at = [latlng.lng, latlng.lat];
-  if (c.added && mine) return notes.setEdits(v.edits.map((e) => (e.index === mine.index ? { ...e, at } : e)));
-  const rest = v.edits.filter((e) => !mine || e.index !== mine.index);
+  if (c.added && mine) return notes.setEdits(v.edits.map((e) => (e === mine ? { ...e, at } : e)));
+  const rest = v.edits.filter((e) => !mine || e !== mine);
   const moved = { at, add: true, severity: c.severity || null, direction: c.direction || null }; // a crest alone: words only
   if (cutOf(c)) moved.cut = cutOf(c);
   if (lengthOf(c)) moved.length = lengthOf(c);
@@ -1052,7 +1095,7 @@ notes.addBox = async function (lonlat, close) {
     back = el("button", { textContent: t("pacenotes.add.bringBack"), title: t("pacenotes.add.bringBack.title") });
     back.onclick = () => {
       close();
-      notes.setEdits(notes.view.edits.filter((e) => e.index !== removed.index));
+      notes.setEdits(notes.view.edits.filter((e) => e !== removed));
     };
   }
   return el(
@@ -1092,8 +1135,8 @@ notes.timeline = function () {
   box.hidden = false;
   map.invalidateSize();
   const W = Math.max(200, box.clientWidth),
-    H = box.clientHeight || 118;
-  const pad = { l: 44, r: 12, t: 22, b: 18 };
+    H = box.clientHeight || 150;
+  const pad = { l: 44, r: 14, t: 56, b: 18 }; // above: the timing points' signs, then the calls' bars
   const m0 = Math.max(0, v.start_m - 30),
     m1 = Math.min(4 * (v.line_z.length - 1), Math.max(v.finish_m, v.stop_m || 0) + 30); // the stage (to the stop), and a little either side
   const i0 = Math.floor(m0 / 4),
@@ -1122,15 +1165,13 @@ notes.timeline = function () {
   add("path", { d, class: "t-line" });
   for (const z of [zmin, zmax]) add("text", { x: pad.l - 6, y: y(z) + 4, class: "t-axis", "text-anchor": "end" }, `${z.toFixed(0)} m`);
   for (let k = 0; k <= (v.finish_m - v.start_m) / 1000; k++) add("text", { x: x(v.start_m + k * 1000), y: H - 4, class: "t-axis", "text-anchor": "middle" }, `${k} km`);
-  for (const [m, cls, label, color] of [[v.start_m, "start", "S", "#2e9d47"], [v.finish_m, "finish", "F", "#d93025"], [v.stop_m, "stop", t("pacenotes.timeline.stop"), "#b71c1c"]]) {
-    if (m == null) continue;
-    add("line", { x1: x(m), x2: x(m), y1: pad.t - 14, y2: H - pad.b, class: "t-sf", stroke: color });
-    add("text", { x: x(m) + 3, y: H - pad.b - 3, class: "t-label", fill: color }, label);
-  }
+  // the timing points as on the map, as the elevation graph has them
+  const signs = [[v.start_m, "start", "#2e9d47"], ...v.splits_m.map((m, i) => [m, "split", "#e08a00", i + 1]), [v.stop_m, "stop", "#b71c1c"], [v.finish_m, "finish", "#d93025"]].filter(([m]) => m != null);
+  for (const [m, , color] of signs) add("line", { x1: x(m), x2: x(m), y1: pad.t - 24, y2: H - pad.b, class: "t-sf", stroke: color });
   // the calls: a bar in its grade's colour over each corner, at the top; distances as a thin tick
   for (const c of v.calls) {
     if (isSpot(c) && c.s0_m != null) {
-      const r = add("rect", { x: x(c.s0_m), y: 4, width: Math.max(2, x(c.s1_m) - x(c.s0_m)), height: 12, rx: 2, fill: SEV_COLORS[c.severity] || "#90a4ae" });
+      const r = add("rect", { x: x(c.s0_m), y: pad.t - 18, width: Math.max(2, x(c.s1_m) - x(c.s0_m)), height: 12, rx: 2, fill: SEV_COLORS[c.severity] || "#90a4ae" });
       const tt = document.createElementNS(ns, "title");
       tt.textContent = `${t("pacenotes.call.n", { n: callNo(c) })}: ${callText(c)}`;
       r.append(tt);
@@ -1199,7 +1240,7 @@ notes.timeline = function () {
     cur.setAttribute("x1", x(m));
     cur.setAttribute("x2", x(m));
     cur.setAttribute("visibility", "visible");
-    tip.textContent = `${((m - v.start_m) / 1000).toFixed(2)} km · ${v.line_z[i].toFixed(0)} m · ${g >= 0 ? "+" : ""}${g.toFixed(1)} %`;
+    tip.textContent = `${along.text(v, m)} · ${v.line_z[i].toFixed(0)} m · ${g >= 0 ? "+" : ""}${g.toFixed(1)} %`;
     tip.setAttribute("x", Math.min(x(m) + 6, W - 200));
     tip.setAttribute("visibility", "visible");
   };
@@ -1221,7 +1262,7 @@ notes.timeline = function () {
       if (p) map.setView(ll(p), Math.max(map.getZoom(), 16));
     }
   };
-  box.replaceChildren(svg);
+  box.replaceChildren(svg, ...signs.map(([m, timing, , n]) => graphSign(x(m), timing, n)));
   if (notes.drive || notes.play.on) notes.timelineCar(notes.tlCarM);
 };
 // --- Map: the calls played along the road, without the 3D view. A car marker goes at the speed the bends allow
@@ -1283,7 +1324,7 @@ notes.playDraw = function () {
   if (!notes.layer.hasLayer(P.marker)) P.marker.addTo(notes.layer); // a call changed: the calls were drawn again without it
   if (P.on) notes.playFollow(at);
   if (notes.timelineCar) notes.timelineCar(P.m);
-  $("np-km").textContent = `${((P.m - v.start_m) / 1000).toFixed(2)} km${P.on ? ` · ${Math.round(P.v * 3.6)} km/h` : ""}`;
+  $("np-km").textContent = `${along.text(v, P.m)}${P.on ? ` · ${Math.round(P.v * 3.6)} km/h` : ""}`;
   notes.playCards();
   notes.listAt(P.m);
 };
@@ -1446,9 +1487,11 @@ notes.timelineMark = function (i) {
   if (i == null || notes.drive || !notes.view || !notes.view.line[i]) return;
   notes.tlMark = L.circleMarker(ll(notes.view.line[i]), { pane: "car", radius: 7, color: "#fff", weight: 3, fillColor: "#111", fillOpacity: 1, interactive: false }).addTo(notes.layer);
 };
-new ResizeObserver(() => {
+// drawn again as wide as the map, and as high as its edge is dragged
+const timelineSize = new ResizeObserver(() => {
   if (state.stepNo === STEP.notes && notes.view && notes.view.built) notes.timeline();
-}).observe($("map-wrap"));
+});
+for (const id of ["map-wrap", "notes-timeline"]) timelineSize.observe($(id));
 
 // the view of Pacenotes: "map", "3d" (the stage from above, orbiting) or "drive"; notes.drive: a 3D one shows
 notes.mode = "map";
@@ -1509,7 +1552,7 @@ notes.setMode = async function (mode) {
 notes.ensureIr = (o, mode) =>
   ensureStageIr(o, "pacenotes", async () => {
     if (state.stepNo !== STEP.notes) return;
-    await notes.select(o, true); // the calls again, now with their places in 3D (line_xz)
+    await notes.select(state.stage, true); // the calls again, now with their places in 3D (line_xz)
     notes.setMode(mode);
   });
 notes.show3d = async function () {
@@ -1646,13 +1689,4 @@ window.addEventListener("pywebviewready", () => {
   };
   $("np-voice-pick").onchange = () => window.viewer3d && window.viewer3d.pickVoice($("np-voice-pick").value);
   notes.voiceShow();
-  $("export-kml").onclick = async () => {
-    try {
-      const r = await api("export_kml");
-      if (r && r.error) return reportError(r.error);
-      if (r) setStatus(t("pacenotes.exportKml.done", { count: r.stages, path: r.path }));
-    } catch (e) {
-      reportError(e.message);
-    }
-  };
 });

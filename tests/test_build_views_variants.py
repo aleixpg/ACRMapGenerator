@@ -78,6 +78,7 @@ def test_a_variants_stage_ir_is_its_own_with_the_full_stages_terrain_and_credits
     s = v["summary"]
     assert (s["name"], s["length_m"], s["gates"]) == ("Full (Short)", 100.0, 11)
     assert s["start_line"] == {"grade": 0.03, "width_m": 3.5}  # its own start line, as the build measured it
+    assert v["start_m"] == 0.0  # where the page counts its distances from
     # the level is the full stage's: its terrain, gate spacing and credits
     assert s["collision_triangles"] == 2_000_000 and s["ground_tiles"] == {"high": 3, "low": 4}
     assert s["gate_spacing_m"] == 10.0 and v["credits"]
@@ -145,6 +146,15 @@ def test_the_3d_scene_is_kept_until_what_it_is_made_from_changes(tmp_path, monke
     with monkeypatch.context() as m:
         m.setattr("acr_map_generator.core.files.write_atomic", full_disk)
         assert ask() == (full, True)  # not kept, but shown
+    assert ask() == (full, True) and ask() == (full, False)
+
+    def no_room(ir, file):
+        raise OSError("no space left")
+
+    kept.unlink()
+    with monkeypatch.context() as m:
+        m.setattr(scene3d, "ir_cover", no_room)
+        assert ask() == ask() == (full, True)  # without its grass, and not kept so
     assert ask() == (full, True) and ask() == (full, False)
     v.unlink()
     assert ask("short")[0] == {"stage_id": "x_t", "exists": False, "drive": "short"}

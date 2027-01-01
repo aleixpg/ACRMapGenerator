@@ -6,8 +6,23 @@ here later leaves what was made before readable."""
 
 from __future__ import annotations
 
-# "": no class, the ground as it is drawn without a map (water, rock, sand, quarries and other open land too, for now)
-CLASSES = ("", "soil", "straw", "crop", "meadow", "forest", "forest_conifer", "scrub", "yard", "wetland")
+# "": no class, the ground as it is drawn without a map (water, rock, sand, quarries and other open land too, for now).
+# "forest": mixed, or a map that does not say of what
+CLASSES = (
+    "",
+    "soil",
+    "straw",
+    "crop",
+    "meadow",
+    "forest",
+    "forest_conifer",
+    "scrub",
+    "yard",
+    "wetland",
+    "forest_broadleaf",
+)
+# the woods of one kind of tree -> that kind (export/scenery.py: the trees found there are of it)
+TREE_KIND = {"forest_broadleaf": "broadleaf", "forest_conifer": "conifer"}
 # what a provider calls arable land: the ground_classes step makes it "crop" or "straw" by the aerial photo
 FIELD = "field"
 # ... and vineyards: between the rows there is grass ("meadow") or bare earth ("soil"), by the photo too

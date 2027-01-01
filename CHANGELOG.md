@@ -7,23 +7,199 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-31
+
+### Fixed
+
+- **8 · Install stopped with "the level's actor list is not in its data"** (#736) on a stage whose spectators stand in 40, 45,
+  50 ... groups, two or more of them with voices.
+
+## [0.15.0] - 2026-12-31
+
 ### Added
 
-- **The map says what to do first** (#590): with no project open, a panel over the map makes or opens one, and N or a tool that
-  needs a stage points to it. In a project with no stage yet, a card on the map has **Draw a stage**. **+ New stage** is
-  now a button under the project's tree too, in every step that shows it.
-- **The 3D view of 3 · Props shows the rally items as they are now** (#420), saved or not, without a build: signs, tape,
-  barriers, vehicles and spectators stand on the last build's ground just as the next build will place them, and each
-  change, By rules and Ctrl+Z show at once. With a variant picked, its own items on its own road. 2 · Terrain's 3D view
-  shows them too; the guardrails, trees and the ground are the last build's, as before.
-- **Rally items are moved, turned and removed in the 3D view of 3 · Props** (#420): click one to pick it, drag it over the
-  ground, Q and E or Shift + wheel turn it, Delete removes it, and its card (model, colour, a group's people) is over the
-  view. A drag anywhere else turns the view as before. New items, and the points of a tape or of crowd barriers, are for
-  the map.
-- **The app in French** (Settings, Language: Français).
+- **Trees where there is no LiDAR point cloud** (#636): 2 · Terrain's Trees and buildings can now be turned on for a stage
+  anywhere. In Wales the trees come from its measured 1 m canopy height. Elsewhere, as in Japan, they come from tree
+  heights estimated worldwide from satellite images (Meta and WRI): the woods are about where they are and as high, but
+  not each tree. Trees only: no buildings and no grass. A new slider, **Conifers**, sets their share. Stages with a point
+  cloud keep their trees as they are.
+- **3D view: the ground in the game's own textures** (#704): with a Ground look, the "game" ground shows the grass, banks,
+  rock, verge, land cover and roads (asphalt, gravel, snow, with their wheel tracks and worn edges) in the textures the game
+  draws them in, no longer in plain colours. They are read from your installed game the first time and stay on this PC.
+  Until 8 · Install has got the builder ready, or without the game, the plain colours stay, and a line in the legend says
+  why.
+- **3D view: the game's own trees, houses and objects** (#704): the trees, houses, guardrails, fences, rocks and rally items
+  (vehicles, signs, bales, barriers) of the stage are drawn with the game's models and textures, read and kept as the
+  ground's; farther away the houses are the game's lighter versions of them, and the trees pictures of themselves, at the
+  distances the game changes to them. The simple shapes stay where a model is missing, and a line in the legend says why.
+  The far trees and the shrubs, which had no shape, show up too, and around the camera the grass, flowers and stones. The
+  small map of the drive has the same models. Spectators, tapes and nets keep their simple shapes. Settings, The 3D view:
+  whether the game's are used at all, how far the ground has its textures, how many triangles at most, and whether the view
+  may be less sharp while it moves on a slow graphics card.
+- **3D view: light, sky and shadows** (#704): the sun and the moon where they are over the stage on the day and at the hour
+  picked in the legend, a sky with clouds, stars and haze by the weather picked there; the shadows they cast around the
+  camera, and the relief of the game's walls, vehicles and roads. The last two can be turned off for a slow graphics card
+  (Settings, The 3D view).
+- **From a route file to the game on the command line** (#723): `install` puts built stages in the game, as 8 · Install does, and
+  `uninstall` takes them out; both take stage ids, or `--all` and a project. `new` with `--name` and
+  `--country` makes a new project. `list`, `install` and `uninstall` have `--json`, for scripts and AI tools.
+- **Japan's own terrain** (#726): Fetch gets it from the elevation tiles of GSI, the national mapping agency, instead of the
+  worldwide 30 m model: 1 m from airborne laser in most of the country, else 5 m or 10 m. The Log says how much of a stage came
+  from each. A stage made before gets it at its next Fetch. Its trees come from estimated heights (above), and there are no buildings yet
+  ([more](docs/data-sources.md#japan)).
+- **6 · Build says when a stage's trees and buildings are off** (#731), with a button to the setting in 2 · Terrain. The
+  status line says it after a Fetch too. Only where the stage's data can place them; they stay off by default.
+- **Switzerland has its own LiDAR data** (#38): terrain at 50 cm, the canopy height, and trees and buildings from
+  swisstopo's classified point cloud, fetched by the app. Older point cloud files have to be downloaded whole, 140 to
+  630 MB per square kilometre the road passes; the newer ones are read near the road only.
+- **La Réunion has IGN's LiDAR data** (#687), as mainland France: terrain at 50 cm, the canopy height, trees and buildings, aerial
+  imagery and land cover. A stage there is in the island's own projection, with its own time for the sky. One made there before
+  needs `crs = "EPSG:2975"` in its stage file ([docs/data-sources.md](docs/data-sources.md#la-réunion)). Thanks to Toilal, who found
+  that the data is there and how to serve it.
 
 ### Changed
 
+- **Look, Auto in Japan** is now temperate, not mediterranean (#636).
+- After this update, every stage asks for a new Build, and one with LiDAR data for a Fetch first: the code of those steps has changed.
+
+### Fixed
+
+- **The command line's `new` gave every stage France's projection** (#689): outside mainland France, the route imported next
+  measured wrong and the country's own terrain was not used. The projection is now the country's at the start of the line.
+  `import-route` with `--crs` now changes it in a stage that exists too: import such a stage's route again with it. The
+  next Build then makes the route again, and fetches again the terrain and the other data that were in the old projection.
+- **`import-route` into a stage made by `new`** left its name as "TODO", and the stage could not be built until it was filled in by
+  hand (#723). The name now comes from the route file, as for a new stage.
+- **`import-route <stage> <file>`** took the stage's code from the first word of the line's name, not from the stage (#723): the app did
+  not find the stage, and a project with two such lines did not open. The code is now the stage's, and the line's whole name is its name.
+- **8 · Install stopped with "distance calls became a row"** on a stage with many crests, jumps or other calls without a
+  corner (#729). The pacenotes were right; the check after the build counted their distances wrongly.
+- **Pits hundreds of metres deep along the coast** in IGN's terrain (Corsica, the mainland's coasts): the cells at the edge of the data
+  were mixed with its "no data" value. A stage fetched before keeps them: delete `terrain`, `terrain_fine` and `terrain_vista` in
+  its `build` folder, then Fetch again.
+
+## [0.14.2] - 2026-12-31
+
+### Fixed
+
+- **Fetch failed in the northern hemisphere outside UTM zones 28 to 38** (North America, Japan, Korea, Iceland for
+  instance) with `Invalid projection: EPSG:258…`, whatever the project's country (#663).
+
+## [0.14.1] - 2026-12-31
+
+### Fixed
+
+- **Installing next to a mod manager that merges the stage mods' menus** (seen with an `AcrLauncherTables_9_P` file in the
+  game; #701): such a file lists your ACRMG stages too, and every install stopped with "registry build / verify failed: nothing
+  was installed". They are now left out of that list and written again. Other mods' stages stay in the menu, also one in
+  the same location as yours.
+
+## [0.14.0] - 2026-12-31
+
+### Added
+
+- **Export .acrmgpack files** (#243): **Export .acrmgpack…** in 8 · Install, or `acr-map-generator pack`, puts the built stages
+  you pick in one file (`.acrmgpack`), with their variants, credits, the location's logo and tile. Each stage needs its
+  pacenotes. The aerial photo is left out where the ground is in the game's own textures, which makes the file much
+  smaller. The file is signed with your own key, made in Settings or at the first export, with a password if you want
+  one, and kept in the work folder's `.keys`: keep a backup of it (Settings, **Back up the key…**), as only that key can
+  update your stages on the hub. Never share `.keys` or the backup: whoever has the key can publish stages as you. Your
+  email is in the file only when you tick it. You choose whether ACRMG Hub gives the stages to everyone (as it is at first) or only to
+  those who support ACRMG with a donation: they are then encrypted in the file. A file for
+  everyone has your project's licence. One for supporters is for their own use (the new licence **Personal use only**)
+  until you open it to everyone on ACRMG Hub, then it has your project's too. The export window names them. ACRMG Hub, an app of its own, installs the file: once it is written,
+  **Share on ACRMG Hub…** opens it there to be shared, or says where to get the app ([format](docs/acrmgpack.md)). During the hub's beta, new locations there need approval first: write
+  to hub@acrmg.com.
+- **Log in to ACRMG Hub** (#243): Settings, **ACRMG Hub account**. The login is on the hub's own page in your browser, so
+  the app never sees a password. The name shown can be changed there, and the account deleted. After the first
+  login your author's key is registered as yours, so that the ACRMG Hub app can share the stages you export. A key that
+  was stolen is reported there too: a new one is made, and your stages on the hub are signed again with it.
+- **Living spectators, with sound** (3 · Props, Rally items; #344), on at first: the game's own crowd stands where the
+  still figures stood. They move, follow the car with their eyes, cheer as it comes, react to a crash, and put up umbrellas in
+  the rain; some film with their phone, some have a camera, a flag or a smoke flare; and each group is heard. They are
+  dressed for the place's weather. Untick it for the still figures, if the game runs slower. Build and install a
+  stage again to get them; ticking or unticking later needs only the install (`[rally] living_crowd`).
+- **Ctrl+, opens Settings**, in every step.
+- **Support** in the top bar, beside Log: a small box with Ko-fi and GitHub Sponsors, as in About.
+- **Draw first, name it after** (#590): with no project open, **Draw a stage** in the panel on the left (or N) starts at once:
+  find the place, click along the road, Done. Then the project is named, its country filled in from the line, and the
+  stage goes into it; Cancel there comes back to the line. A route file or a project to open are under it. In a project with no stage yet, a card on the map has **Draw a stage**. **+ New stage** is
+  now a button under the project's tree too, in every step that shows it.
+- **The 3D view of 3 · Props shows the rally items as they are now** (#420), saved or not, without a build: signs, tape,
+  barriers, vehicles and spectators stand on the last build's ground just as the next build will place them, and each
+  change, By rules and Ctrl+Z show at once. With a variant picked, its own items on its own road. They are still changed
+  on the map. 2 · Terrain's 3D view shows them too; the guardrails, trees and the ground are the last build's, as before.
+- **The fields are filled with tall grass** (2 · Terrain, under Grass density): **Fill the green fields** (green crops,
+  meadows) and **Fill the ripe fields** (yellow cereal), each its own box and on at first, as far as the near trees go
+  (100 m from the road at most). **Up to the road**, on at first, brings that grass right beside the road; without it
+  the first 2.5 m keep the roadside's own small plants only. Under it, one of two sizes: **Smaller near the road, taller
+  farther away** (at first), or **Tall all over**, for a road with an overgrown verge.
+  With the mouse over each box, a small picture shows the roadside as it leaves it.
+  Where there is a land use map: France, Estonia and Spain. The game has more to draw:
+  untick them if it runs slower. A stage built before gets them with its next build.
+- **The app in French** (Settings, Language: Français).
+- **Shrubs planted by hand** (3 · Props, Free props, Trees and shrubs; #604): bushes 0.5 to 3 m high, one with a click or a
+  row with the button held down, one every 1.5 m at first, for a hedge right beside the road. From 1.2 m up they are
+  solid; the car drives through lower ones. On the map they are olive squares standing on a corner. A row, of trees too,
+  now keeps its distance however fast the mouse moves.
+- **Concrete blocks along the road** (3 · Props, Road lines; #601): the white blocks of Spain's mountain passes (malecones),
+  1.5 m long with gaps of 0.5 m, worn: the paint peeling, some corners broken off. Placed by hand, solid as a wall.
+
+### Changed
+
+- **Installing is faster with stages that have variants** (a reverse or a shorter drive): each install checks every
+  installed stage, and that took from 18 to 74 s for each one with variants. With nine stages, four of them with
+  variants, the check takes 18 s, not 175 s. It checks the same things.
+- **Build writes the builder's level into the Stage IR** (#243), for the .acrmgpack files. The Stage IR of every stage made
+  before is out of date once: the next Build writes it again, without downloading anything.
+- **About shows the terms of use and the licences**: the terms open there, and each program, package and font the app uses
+  is listed with its licence; open one to read its text. It was a link to a page on GitHub.
+- **6 · Build shows how far more of the long steps are** (#662): its bar fills for the point cloud, the scenery and the
+  canopy made from the point cloud, by their files, and for the Stage IR, by its parts (the log names the one it is at).
+  A stage built before has its scenery and its Stage IR out of date once.
+- **The Build of a long stage makes its terrain once** (#677). Over 3 million triangles it takes a coarser grid far from
+  the road; the finer one was made in full first, only to be counted. The stage comes out the same.
+- **The app's name in the top bar is one word**, ACRMapGenerator, as in the window's title.
+- **The map tells which trees the game leaves out**: empty rings, with the reason on the mouse over (too close to the road,
+  against a building, too far away). They looked like any other, also those over the road, which never were in the game.
+  The legend counts them apart.
+- **Trees are conifers or broadleaves by the forest map, in France and Spain**: in a wood the map calls conifer or
+  broadleaf, its trees are of that kind. They went by their shape, which hardly tells the two apart in a dense wood: on two
+  stages in France, 82 % of the tall trees in beech woods stood as conifers. Mixed woods, hedges and gardens still go by
+  the shape, and so do other countries. A stage built before gets it with a new Build and an Update (one made without the
+  land cover map: Fetch first). The Land cover view shows broadleaf forest in its own colour (#653).
+- **The mouse over a props button's ▾ opens the list to pick from** (3 · Props): it showed the kinds first, and a click
+  opened the list. A click on ▾ keeps the list open, and its search takes what is typed with the mouse over the map too.
+- **A long list of props goes on in the next column**: ten kinds one under another at most, and the recent ones at the
+  left of the others, not over them. The card with a kind's picture stands level with the list.
+- **The weather's Auto goes by the latitude in a country it does not know**: Sweden's from 57°, Alsace's from 45°, Greece's
+  below. It was Greece's in every such country, Poland and Canada too. The countries it knows keep theirs. A stage
+  installed from another country with Auto may ask for an Update. With the mouse over Auto (the location's panel), a card
+  says which region it picks and why.
+- **The licences of a stage's design are explained** (the location's panel): a few words beside each in the list, and with
+  the mouse over the field, a card on what each lets others do.
+- **The two exports are together in the location's panel** (a click on the location's name in the tree, or a right-click on
+  it): **Routes as KML**, from the top bar, to look at in Google My Maps or Google Earth, and **Project as a zip**, from
+  Settings, to go on with in the app.
+- **The window's title has the app's version**: ACRMapGenerator v0.13.0.
+- **The top bar's texts are level with its buttons**: the project's line and the app's name sat a little higher.
+- **The steps after Route wait for a stage**: 2 to 8 are greyed until the project has one, their tooltip says so.
+- **Closing the app asks first while a line is being drawn**: it was lost without a word.
+- **Enter in a new project's name makes it**; it was the same as Cancel.
+- **Distances count from the start line**: 0 km on the elevation graph is the start, no longer the first point of the line,
+  and so is every distance along the stage: with the mouse over the road, in the lists of surfaces, roadside and checks, on
+  the map's marks and in the 3D view. The run-up before the start is less than 0. With a variant picked, from its own start.
+- **The elevation graph marks the start, the splits and the finish with the map's own signs**, over the graph, and
+  so does Pacenotes' timeline, with the stop. Both are a little taller, and their top edge can be dragged: one height for
+  both, kept between runs. A double click on the edge puts the usual height back.
+- **Square corners all over the app**: buttons, lists, cards, dialogs, the map's own controls and the 3D view's. Only the
+  steps 1 to 8 at the top stay rounded; the map's round marks are round as before.
+- **The fields to write in look alike** in every step: a thin line around them, as the lists to choose from.
+- **8 · Install runs the builder's tools to check them**, and shows their versions (PowerShell, retoc, acr-mappings): one that
+  is there but does not run is listed as missing. From the source tree, with retoc or acr-mappings to build, it also lists
+  Rust and the C++ Build Tools, with the command that installs each.
+- **The map shows which trees are conifers**: dark blue-green dots, broadleaves light green, olives, orchards and garden
+  trees ochre. The map's legend counts each kind. The trees planted by hand have the same colours.
 - **A new variant gets the corner cut poles** (1 · Route): a copy of the full stage's, or of those of the variant it is the
   other direction of. They are its own then, moved or removed in 3 · Props without a change to the other's.
 - **The terms of use, for ACRMG Hub and for changes of the game** (TERMS.md, README, docs/licensing.md): the supporter
@@ -43,6 +219,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **8 · Install could stop on a long stage** with "visuals road corridor: vista ... 1 over": a triangle of the distant
+  ground was kept under a gap a point wide in the ground beside the road, and crossed the road.
+- **4 · Pacenotes answers a change at once on a long stage**: each change of a call read the whole Stage IR again, a second or
+  more on a stage with many trees, and twice that with a variant picked.
+- **Snow on the trees of summer stages in the north** (Estonia, Finland, Sweden, Norway, Latvia, or Look: boreal): the
+  spruces and the twigs under them were the game's Swedish ones, which have snow on them. They are now only on a stage whose
+  road is snow or ice; the others get green spruces and pines, which the game can cover with snow in snowy weather. A stage built before changes with its next build.
 - **Linux: no more GTK error at each start** where the app opens its window with Qt, which `--extra gui` installs. Where
   neither GTK nor Qt can be loaded, it says so, why, and what to install, in place of a traceback.
 - **Linux: the window shows the version that is installed** (#606): after an update, or in another branch of the source tree, the window
@@ -51,6 +234,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   accent, a parenthesis or an apostrophe in its name or in its folder's (`Screenshot 1.png`, `C:\Users\Ana López\…`) ended in
   "reading the image failed". Any name works now, WebP too, and an image whose extension is not what it is. A phone's photo
   is put in upright. A file that is not an image, or is damaged, says so by its name.
+- **Low trees in northern forests are young spruces and pines too** (Estonia, Finland, Sweden, Norway, Latvia, or the
+  boreal look): every tree under 8 m was a birch, even in a wood of nothing but spruces. Its kind now comes from the tall trees
+  around it. Build the stage again to see it; no data is downloaded again for it.
+- **8 · Install stopped on another stage built again since its install**, with a variant added or removed ("the spec's
+  variants are not those of…"): no other stage could be installed or taken out until that one was installed again. The
+  app now keeps what the game's menu needs of each stage as it is installed, a few MB at most. A stage whose project was deleted or moved
+  no longer stops the others either, once installed with this version.
 - 7 · Menu: a stage's picture chosen and not saved yet was lost when the stage or the location was renamed before Save.
 - 7 · Menu: Save pressed while the logo's and the plates' previews were being drawn, just after an image was chosen, ended
   in "The previews could not be drawn", and they stayed so with another image.

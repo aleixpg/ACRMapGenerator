@@ -44,7 +44,7 @@ def main() -> None:
     migrate_old_work()  # before anything reads the projects
     api = Api(file)
     window = webview.create_window(
-        "ACR Map Generator", str(WEB / "index.html"), js_api=api, width=1400, height=900, min_size=(900, 600)
+        window_title(), str(WEB / "index.html"), js_api=api, width=1400, height=900, min_size=(900, 600)
     )
     api._window = window
     window.events.closing += lambda: confirm_close(api)
@@ -139,11 +139,21 @@ def wait_for_port(port: int, seconds: float = 3.0) -> bool:
         time.sleep(0.1)
 
 
+def window_title() -> str:
+    """The window's title: the app and its version ("ACRMapGenerator v0.13.0"), the name alone where it has none."""
+    from ..core import paths
+
+    version = paths.app_version()
+    return f"ACRMapGenerator v{version}" if version else "ACRMapGenerator"
+
+
 def closing_need(api) -> dict | None:
-    """What closing would stop or lose (#542): {"running", "installing": a build or an install going on, "edited":
-    1 · Route's edits not saved, "drafts": {"pacenotes", "terrain": stage ids, "menu"}}; None when nothing."""
+    """What closing would stop or lose (#542): {"running", "installing": a build or an install going on, "packing": a
+    stage pack being written, "drawing": the stage whose line is being drawn, "edited": 1 · Route's edits not saved,
+    "drafts": {"pacenotes", "terrain": stage ids, "menu"}}; None when nothing."""
     job = getattr(api, "_job", None)
     inst = getattr(api, "_install", None)
+    pack = getattr(api, "_pack", None)
     session = getattr(api, "_session", None)
     edited = list(session.edited) if session else []
     if session is not None and getattr(session, "location_edited", False):
@@ -155,11 +165,14 @@ def closing_need(api) -> dict | None:
     need = {
         "running": bool(job and job.running),
         "installing": bool(inst and inst.running),
+        "packing": bool(pack and pack.running),
+        "drawing": getattr(api, "_drawing", ""),
         "edited": edited,
         "drafts": {k: drafts.get(k, d) for k, d in (("pacenotes", []), ("terrain", []), ("menu", False))},
     }
     d = need["drafts"]
-    if need["running"] or need["installing"] or edited or d["pacenotes"] or d["terrain"] or d["menu"]:
+    going = need["running"] or need["installing"] or need["packing"] or need["drawing"]
+    if going or edited or any(d.values()):
         return need
     return None
 
@@ -217,7 +230,7 @@ def _ask_page(api, need: dict) -> None:
 
 def confirm_close_natively(api, need: dict) -> bool:
     """The close question in the system's message box: Yes (save), No (drop, the temporary files too), Cancel; with
-    nothing unsaved, a build or an install running, OK / Cancel. True: close (saved or dropped)."""
+    nothing unsaved, a build or an install running or a line being drawn, OK / Cancel. True: close (saved or dropped)."""
     lines = []
     if need["installing"]:
         lines.append("An install is running. Closing now may leave it unfinished: install the stage again next time.")
@@ -226,6 +239,8 @@ def confirm_close_natively(api, need: dict) -> bool:
             "A build is running. Closing stops it where it is: what it fetched so far is kept, and the next Update"
             " goes on from there."
         )
+    if need["drawing"]:
+        lines.append(f"The line of {need['drawing']} is still being drawn. Closing throws it away.")
     d = need["drafts"]
     what = []
     if need["edited"]:

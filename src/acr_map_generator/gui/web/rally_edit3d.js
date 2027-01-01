@@ -16,12 +16,13 @@ export function rallyEdit(v3, wake, rayAt) {
   const canvas = v3.renderer.domElement;
   const page = () => (typeof rally === "undefined" ? null : rally.view3d);
   let day = null, // the group of pieces, their `items` and `lonlat` in its userData.rs
-    pieces = new Map(), // item -> [{mesh, i, at: its matrix as placed}]
+    pieces = new Map(), // item -> [{mesh, i, at: its matrix as placed, now: as it is, by: from one to the other}]
     places = new Map(), // items not where the pieces were placed: {from, to: [lon, lat], turn: degrees}, or null: gone
     picked = [], // items
     frame = null, // where the ring goes: {at: [lon, lat], heading}
     drag = null,
     down = null; // where the button went down, and whether it dragged one
+  const models = () => v3.sets.rallyNow.models; // the game's, drawn in place of the pieces near the camera (gameModels)
   const on = () => !!(day && day.visible && !v3.drive.on && page() && page().on());
 
   // --- places: longitude and latitude (the stage file's) and x, z (the view's), by the server's sums ---
@@ -82,7 +83,6 @@ export function rallyEdit(v3, wake, rayAt) {
     frame = where;
     if (!picked.length) drag = null; // removed or undone while it was dragged
     if (!day) return;
-    const touched = new Set();
     for (const k of new Set([...places.keys(), ...next.keys()])) {
       const place = next.get(k),
         mine = pieces.get(k) || [];
@@ -98,24 +98,34 @@ export function rallyEdit(v3, wake, rayAt) {
         m.makeTranslation(q.x, is === null ? 0 : is - was, q.z).multiply(turned).multiply(away);
       } else if (place === null) m.makeScale(0, 0, 0);
       else m.identity();
-      for (const { mesh, i, at } of mine) {
-        mesh.setMatrixAt(i, turned.multiplyMatrices(m, at));
-        touched.add(mesh);
+      for (const piece of mine) {
+        piece.now.multiplyMatrices(piece.by.copy(m), piece.at);
+        put(piece);
       }
     }
-    for (const mesh of touched) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.boundingSphere = null; // worked out again when asked for
-    }
     places = next;
+    v3.rallyDrawn++; // their shadows too
+    glow();
+  }
+  // a piece drawn where it is now, and the game's model that stands for it
+  const ball = new THREE.Sphere();
+  function put({ mesh, i, now, by }) {
+    mesh.boundingSphere.union(ball.copy(mesh.geometry.boundingSphere).applyMatrix4(now));
+    if (models()?.move(mesh, i, now, by)) return;
+    mesh.setMatrixAt(i, now);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  // the game's models came, where the pieces were placed, or went
+  function modelled() {
+    for (const mesh of models()?.group.children || []) mesh.renderOrder = 4; // as the pieces'
+    for (const k of places.keys()) (pieces.get(k) || []).forEach(put);
     glow();
   }
 
   // a place on the ground, by the height one of its item's pieces is at
   function standing(k, at) {
     const p = xz(at),
-      { mesh, i } = pieces.get(k)[0],
-      near = mesh.instanceMatrix.array[16 * i + 13];
+      near = pieces.get(k)[0].now.elements[13];
     p.y = height(p, near) ?? near;
     return p;
   }
@@ -146,12 +156,19 @@ export function rallyEdit(v3, wake, rayAt) {
       middle = new THREE.Vector3(),
       scale = new THREE.Vector3();
     let least = 0.8; // m
-    for (const { mesh, i } of picked.flatMap((k) => pieces.get(k))) {
-      const box = mesh.geometry.boundingBox || (mesh.geometry.computeBoundingBox(), mesh.geometry.boundingBox);
+    // the game's model, or the simple shape's pieces
+    const shapes = new Map();
+    for (const { mesh, i, now } of picked.flatMap((k) => pieces.get(k))) {
+      const p = models()?.placeOf(mesh, i);
+      if (p) shapes.set(p, [p.levels[0].mesh.geometry, p.matrix]);
+      else shapes.set(now, [mesh.geometry, now]);
+    }
+    for (const [geometry, now] of shapes.values()) {
+      const box = geometry.boundingBox || (geometry.computeBoundingBox(), geometry.boundingBox);
       box.getSize(size);
       box.getCenter(middle);
-      const o = new THREE.Mesh(mesh.geometry, hull);
-      mesh.getMatrixAt(i, o.matrix);
+      const o = new THREE.Mesh(geometry, hull);
+      o.matrix.copy(now);
       scale.setFromMatrixScale(o.matrix);
       if (picked.length === 1) least = Math.max(least, 0.3 + Math.hypot(size.x * scale.x, size.z * scale.z) / 2);
       const grow = new THREE.Vector3(...["x", "y", "z"].map((a) => 1 + (2 * HULL) / Math.max(size[a] * scale[a], 0.02)));
@@ -168,7 +185,12 @@ export function rallyEdit(v3, wake, rayAt) {
   }
 
   // --- the mouse ---
-  const itemOf = ({ object, instanceId }) => object.userData.of[instanceId];
+  function itemOf({ object, instanceId: n }) {
+    const { places, shown, of } = object.userData;
+    if (!places) return of[shown ? shown[n] : n];
+    const [{ mesh, i }] = places[n].shapes; // a game's model
+    return mesh.userData.of[i];
+  }
   const there = (k) => k !== null && k !== undefined && places.get(k) !== null;
   // the item under the cursor, or the nearest within NEAR; null: none, or the ground is before it
   function itemAt(e) {
@@ -177,7 +199,7 @@ export function rallyEdit(v3, wake, rayAt) {
       const g = ground(ray);
       return !g || d < g.distance * 1.02 + 2;
     };
-    const hit = ray.intersectObjects(day.children, false).find((h) => there(itemOf(h)));
+    const hit = ray.intersectObjects([...day.children, ...(models()?.group.children || [])], false).find((h) => there(itemOf(h)));
     if (hit) return seen(hit.distance) ? itemOf(hit) : null;
     const r = canvas.getBoundingClientRect();
     const x = e.clientX - r.left,
@@ -189,11 +211,10 @@ export function rallyEdit(v3, wake, rayAt) {
       far = 0;
     for (const [k, mine] of pieces) {
       if (!there(k)) continue;
-      for (const { mesh, i } of mine) {
-        mesh.getMatrixAt(i, m);
+      for (const { mesh, now } of mine) {
         const [p, q] = (mesh.userData.ends ||= longest(mesh.geometry));
-        a.copy(p).applyMatrix4(m);
-        b.copy(q).applyMatrix4(m);
+        a.copy(p).applyMatrix4(now);
+        b.copy(q).applyMatrix4(now);
         const d = a.distanceTo(v3.camera.position);
         a.project(v3.camera);
         b.project(v3.camera);
@@ -285,10 +306,9 @@ export function rallyEdit(v3, wake, rayAt) {
           mesh.renderOrder = 4; // over their glow
           mesh.userData.of.forEach((k, i) => {
             if (k === null) return;
-            const at = new THREE.Matrix4();
-            mesh.getMatrixAt(i, at);
+            const at = new THREE.Matrix4().fromArray(mesh.userData.at, 16 * i);
             if (!pieces.has(k)) pieces.set(k, []);
-            pieces.get(k).push({ mesh, i, at });
+            pieces.get(k).push({ mesh, i, at, now: at.clone(), by: new THREE.Matrix4() });
           });
         }
       }
@@ -296,6 +316,7 @@ export function rallyEdit(v3, wake, rayAt) {
       if (page()) page().drawn(group ? rs.objects : null);
     },
     arrange,
+    modelled,
     shown, // the pieces came or went (the legend's box, driving)
   };
 }

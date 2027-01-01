@@ -28,12 +28,20 @@ def version_key(v: str) -> tuple[int, ...] | None:
     return tuple(int(x) for x in m.group(1).split(".")) if m else None
 
 
+def _beta_of(v: str) -> str | None:
+    """The version a beta comes before: "0.14.0" of "0.14.0-beta" and "0.14.0-beta.2"; None for what is no beta."""
+    m = re.fullmatch(r"(v?\d+(?:\.\d+)*)-beta(?:\.\d+)?", (v or "").strip())
+    return m and m[1]
+
+
 def is_newer(latest: str, current: str) -> bool:
-    a, b = version_key(latest), version_key(current)
+    beta = _beta_of(current)
+    a, b = version_key(latest), version_key(beta or current)
     if a is None or b is None:
         return False
     n = max(len(a), len(b))
-    return a + (0,) * (n - len(a)) > b + (0,) * (n - len(b))
+    a, b = a + (0,) * (n - len(a)), b + (0,) * (n - len(b))
+    return a >= b if beta else a > b
 
 
 def enabled() -> bool:
@@ -92,7 +100,7 @@ def check(current: str | None = None) -> dict | None:
 
     if not enabled():
         return why("off in Settings (Updates)")
-    if version_key(current) is None:
+    if version_key(_beta_of(current) or current) is None:
         return why("not a plain version")
     rels = releases()
     if rels is None:

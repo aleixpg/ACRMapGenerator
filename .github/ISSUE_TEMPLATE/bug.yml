@@ -5,15 +5,19 @@ body:
   - type: markdown
     attributes:
       value: |
+        This form is for ACR Map Generator, the app that makes stages. A problem with **ACRMG Hub**, the app that finds and installs them, goes to [its own issues](https://github.com/icq4ever/ACRMG.Hub-release/issues).
+
         Thanks for telling us. The log is what helps most: open it with **Log** at the top of the app (or Ctrl+\`), then **Copy**, and paste it below.
 
-        A stage shows what the open data shows. Trees the LiDAR saw that were cut later, or a road OpenStreetMap draws a little off, come from the data, not from a bug in the app. Tell us anyway, with the place. Hand-made detail is out of scope (see **An idea**).
+        A stage shows what the open data shows. Trees the LiDAR saw that were cut later, or a road OpenStreetMap draws a little off, come from the data, not from a bug in the app. Tell us anyway, with the place.
+
+        Issues are public: do not post a licence key, your author's key or an email address here.
   - type: input
     id: version
     attributes:
       label: App version
       description: In About, at the top of the app, or in the installer's name.
-      placeholder: "0.8.0"
+      placeholder: "0.14.0"
     validations:
       required: true
   - type: input
@@ -32,9 +36,10 @@ body:
         - 3 · Props
         - 4 · Pacenotes
         - 5 · Cameras
-        - 6 · Menu
-        - 7 · Build
+        - 6 · Build
+        - 7 · Menu
         - 8 · Install
+        - Export .acrmgpack, or the ACRMG Hub account
         - In the game
         - Other, or not sure
     validations:
@@ -50,9 +55,11 @@ body:
     id: log
     attributes:
       label: Log
-      description: Log, Copy, paste here. It is shown as plain text.
+      description: "**Log** at the top of the app, then **Copy**, and paste it here. Without it the cause can rarely be found. If there is none (the app does not start, or it is about how a stage looks), write \"none\"."
       render: text
+    validations:
+      required: true
   - type: markdown
     attributes:
       value: |
-        If the problem is in one project, **Settings, Export this project…** makes a small zip of it (without the downloads) that you can attach here.
+        If the problem is in one project, you can attach a small zip of it (without the downloads): in 1 · Route, click the location's name, then **Project as a zip…**. In 0.13.0 and older it is in Settings, **Export this project…**.

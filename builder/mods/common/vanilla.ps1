@@ -47,5 +47,6 @@ function Test-VanillaStamp([string]$Legacy) {
 function Write-VanillaStamp([string]$Legacy, [string]$ViewPaks) {
     New-Item -ItemType Directory -Force $Legacy | Out-Null
     $list = Get-ChildItem $ViewPaks -File -Filter '*.utoc' | % { "$($_.BaseName) $($_.Length)" }
-    @{ vanilla = $true; containers = $list; created = (Get-Date).ToString('s') } | ConvertTo-Json | Set-Content (Join-Path $Legacy '.source.json')
+    # whole: written by a build that stops when a file could not be extracted (extract.ps1; fork extension, #741)
+    @{ vanilla = $true; whole = $true; containers = $list; created = (Get-Date).ToString('s') } | ConvertTo-Json | Set-Content (Join-Path $Legacy '.source.json')
 }

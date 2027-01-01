@@ -2,6 +2,7 @@
 // --- steps: 1 Route, 2 Terrain, 3 Props, 4 Pacenotes, 5 Cameras, 6 Build, 7 Menu, 8 Install (STEP); the stage tree stays, the
 // toolbar and the main view change ---
 function setStep(n) {
+  if (n !== STEP.route && !(state.file && state.outlines.length)) return start.stageFirst(); // Ctrl+2 to 8 too
   if (n !== STEP.route) {
     if (drawing.on) drawing.cancel();
     if (drawing.on) return; // kept: the user did not want to throw the line away
@@ -171,6 +172,8 @@ async function askSave(heading, drafts, note = "", refresh = false) {
 // another project replaces the one open (Open, New project, Import): its changes not saved are saved or dropped
 // first, asked
 async function leaveOk() {
+  if (drawing.on) drawing.cancel(); // a line half drawn is this project's (or none's yet): not the next one's
+  if (drawing.on) return false;
   const f = state.file;
   if (!f || !anyEdits()) return true;
   const drafts = { pacenotes: f.pacenotes_unsaved, terrain: f.terrain_unsaved, menu: f.menu_unsaved };
@@ -178,10 +181,10 @@ async function leaveOk() {
 }
 
 // the window's close button, asked by app.confirm_close (the window closes once answered, Api.close_app): need is
-// {running, installing, edited, drafts}. True: asked (the page shows its dialog)
+// {running, installing, packing, drawing, edited, drafts}. True: asked (the page shows its dialog)
 function askClose(need) {
   (async () => {
-    const note = [need.installing ? t("map.close.install") : "", need.running ? t("map.close.build") : ""].filter(Boolean).join(" ");
+    const note = [need.installing ? t("map.close.install") : "", need.running ? t("map.close.build") : "", need.packing ? t("map.close.pack") : "", need.drawing ? t("map.close.drawing", { stage: need.drawing }) : ""].filter(Boolean).join(" ");
     const d = need.drafts;
     const unsaved = anyEdits() || need.edited.length || d.pacenotes.length || d.terrain.length || d.menu;
     if (unsaved) {
@@ -201,6 +204,7 @@ function askClose(need) {
   })().catch((e) => reportError(e.message));
   return true;
 }
+let nameProject = () => {}; // names the project of a first stage just drawn, and makes it (wireProjects)
 function wireProjects() {
   const np = $("new-project-dialog");
   let npFolder = ""; // the projects folder the dialog names
@@ -268,9 +272,11 @@ function wireProjects() {
   // the dialog's text for the route file being imported (or none), drawn again in another language
   const npTexts = () => {
     const imp = importing;
-    $("np-title").textContent = t(imp ? "map.np.importTitle" : "map.np.title");
-    $("np-from").textContent = imp ? t("map.np.from", { file: imp.file, count: imp.stages }) : "";
+    const drawn = !!imp && imp.drawn;
+    $("np-title").textContent = t(drawn ? "map.np.drawnTitle" : imp ? "map.np.importTitle" : "map.np.title");
+    $("np-from").textContent = drawn ? t("map.np.drawn", { stage: drawing.name, length: drawing.lengthText() }) : imp ? t("map.np.from", { file: imp.file, count: imp.stages }) : "";
     $("np-from").hidden = !imp;
+    $("np-source").hidden = drawn;
   };
   onLanguage(() => {
     if (!np.open) return;
@@ -283,21 +289,45 @@ function wireProjects() {
     npTexts();
     $("np-name").value = imp ? imp.name : "";
     if (imp && imp.country) pickCountry(imp.country);
+    if (imp && imp.drawn) pickCountry((cq.value = "")); // looked up from the line (nameProject)
     $("np-error").textContent = imp && imp.exists ? t("map.np.exists") : "";
     $("np-error").hidden = !(imp && imp.exists);
     await showFolder();
     if (!np.open) np.showModal();
     $("np-name").focus();
   };
-  $("new-project").onclick = () => showDialog(null); // the project open is asked about as the new one is made
-  $("np-file").onclick = async () => {
+  // a first stage drawn with no project open: the project named and made, then the stage added to it. Cancel: back to
+  // the line, still being drawn
+  nameProject = async () => {
+    const drawn = { drawn: true, name: "" };
+    drawing.naming = true;
+    np.addEventListener("close", () => (drawing.naming = false), { once: true });
+    try {
+      await showDialog(drawn);
+    } catch (err) {
+      drawing.naming = false;
+      return reportError(err.message);
+    }
+    const { country } = await api("draw_country", drawing.pts[0].p).catch(() => ({}));
+    if (country && np.open && importing === drawn && !cq.value) pickCountry(country);
+  };
+  // the project open is asked about as the new one is made; a first stage half drawn is what the new one is for
+  $("new-project").onclick = () => (drawing.on && !state.file && drawing.pts.length > 1 ? drawing.finish() : showDialog(null));
+  $("np-file").onclick = $("start-file").onclick = async () => {
     try {
       const imp = await api("choose_import");
       if (imp) await showDialog(imp);
     } catch (err) {
+      if (!np.open) return reportError(err.message);
       $("np-error").textContent = err.message;
       $("np-error").hidden = false;
     }
+  };
+  // Enter in the name makes the project: the form's own Enter is its first button, Cancel
+  $("np-name").onkeydown = (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    $("np-make").click();
   };
   $("np-make").onclick = async (e) => {
     e.preventDefault(); // the dialog stays open on an error
@@ -308,9 +338,22 @@ function wireProjects() {
       cq.setCustomValidity("");
       return;
     }
-    if (!(await leaveOk())) return; // the project open: its changes not saved, saved or dropped first (#542)
+    const drawn = !!importing && importing.drawn;
+    if (!drawn && !(await leaveOk())) return; // the project open: its changes not saved, saved or dropped first (#542)
     try {
       const name = $("np-name").value;
+      if (drawn) {
+        $("np-make").disabled = true; // a second click would find the project there already
+        try {
+          await openFile(await api("new_project", name, $("np-country").value, true), true);
+        } finally {
+          $("np-make").disabled = false;
+        }
+        np.close();
+        drawing.naming = false; // before the dialog's close event
+        await drawing.finish(); // the project is there now: the stage goes into it
+        return;
+      }
       const r = importing ? await api("import_route", importing.path, name, $("np-country").value) : await api("new_project", name, $("np-country").value);
       np.close();
       await openFile(r);
@@ -321,11 +364,25 @@ function wireProjects() {
     }
   };
   const sd = $("settings-dialog");
+  const view3dInputs = document.querySelectorAll("#st-view3d input");
+  const unitOf = (e) => (e.dataset.option === "triangles" ? 1e6 : 1);
+  let view3dSaving = 0;
+  // the field being typed in is left alone, but the one named
+  const drawView3d = (option) => {
+    for (const e of view3dInputs) {
+      if (e.type === "number") e.disabled = !shown.view3d.game;
+      if (e === document.activeElement && e.dataset.option !== option) continue;
+      const value = shown.view3d[e.dataset.option];
+      if (e.type === "checkbox") e.checked = value;
+      else e.value = value / unitOf(e);
+    }
+  };
   let shown = null; // the settings last shown: drawn again in another language
   const showSettings = (s) => {
     shown = s;
     $("st-check-updates").checked = s.check_updates !== false;
     $("st-theme").value = s.theme;
+    if (!view3dSaving) drawView3d();
     $("st-language").replaceChildren(
       ...Object.entries(LANGUAGES).map(([code, name]) => el("option", { value: code, textContent: name, selected: code === s.language })),
     );
@@ -342,11 +399,13 @@ function wireProjects() {
   };
   // the open project's LiDAR download (shared by its stages: read through the first one with a stage file)
   let lidarOf = null; // {label, bytes}
+  let lidarText = () => ""; // its line, again in the language chosen
+  const sayLidar = (text) => ($("st-lidar").textContent = (lidarText = text)());
   const showLidar = async () => {
     lidarOf = null;
     $("st-lidar-delete").disabled = true;
-    if (!state.file) return ($("st-lidar").textContent = "No project open.");
-    $("st-lidar").textContent = "…";
+    if (!state.file) return sayLidar(() => t("settings.lidar.noProject"));
+    sayLidar(() => "…");
     for (const o of state.outlines) {
       const s = await api("scenery", o.label).catch(() => null);
       if (s && s.data) {
@@ -354,51 +413,29 @@ function wireProjects() {
         break;
       }
     }
-    $("st-lidar").textContent = !lidarOf || !lidarOf.bytes ? "Nothing downloaded." : `${fmtBytes(lidarOf.bytes)} on this computer`;
+    const size = lidarOf && lidarOf.bytes ? fmtBytes(lidarOf.bytes) : null;
+    sayLidar(() => (size ? t("settings.lidar.size", { size }) : t("settings.lidar.none")));
     $("st-lidar-delete").disabled = !lidarOf || !lidarOf.bytes;
   };
   $("st-lidar-delete").onclick = async () => {
     if (!lidarOf || !lidarOf.bytes) return;
     const freed = fmtBytes(lidarOf.bytes);
-    if (!confirm(`Delete this project's LiDAR download (${freed}), shared by all its stages?
-
-What was found in it stays, so its stages still build. It is downloaded again only when a stage's trees, buildings or road surface must be found again. For a project in Spain, you would have to download it by hand again.`)) return;
+    if (!confirm(t("settings.lidar.delete.confirm", { size: freed }))) return;
     try {
       await api("delete_scenery_data", lidarOf.label);
-      setStatus(`The project's LiDAR download deleted (${freed} freed)`);
+      setStatus(t("settings.lidar.deleted", { size: freed }));
       if (onTerrainStep() && state.stage) terrain.select(state.stage, true);
     } catch (e) {
       reportError(e.message);
     }
     showLidar();
   };
-  // the open project as saved, as one zip without its downloads and builds (core/pack.py)
-  $("st-pack").onclick = async () => {
-    const out = $("st-pack-result");
-    out.hidden = true;
-    if (anyEdits()) {
-      if (!confirm("There are edits not saved. The zip holds the project as saved.\n\nSave now, then make the zip?")) return;
-      await saveFile();
-      if (anyEdits()) return; // not saved (cancelled or failed)
-    }
-    try {
-      const r = await api("pack_project"); // who made it goes with it: a design shared keeps its authors
-      if (r && r.error) return reportError(r.error);
-      if (!r) return;
-      const what = `${r.files.length} file${r.files.length > 1 ? "s" : ""} (${fmtBytes(r.bytes)}) zipped to ${r.path}`;
-      out.textContent = what + (r.left_out.length ? `. Left out: ${r.left_out.join(", ")}` : "");
-      out.hidden = false;
-      setStatus(what);
-    } catch (e) {
-      reportError(e.message);
-    }
-  };
   state.showSettings = async () => {
     showSettings(await api("settings"));
     if (!sd.open) sd.showModal();
-    $("st-pack").disabled = !(state.file && state.file.project);
-    $("st-pack-result").hidden = true;
     showLidar();
+    authorKey.show(); // pack.js
+    hubAccount.show(); // account.js
   };
   $("settings").onclick = () => state.showSettings();
   // the log, whole, to the clipboard (to paste in an issue); the old way when the page may not use the clipboard API
@@ -426,6 +463,7 @@ What was found in it stays, so its stages still build. It is downloaded again on
       if (s && s.ask) {
         const mode = await askMove(s.ask);
         if (mode !== "move" && mode !== "copy") return;
+        if (!(await leaveOk())) return; // the project open is opened again where it goes: its edits saved or dropped first
         setStatus(t(mode === "move" ? "map.mv.moving" : "map.mv.copying", { folder: s.ask.folder }));
         s = await api("set_work_dir", s.ask.folder, mode);
         setStatus(t(mode === "move" ? "map.projectsMoved" : "map.projectsCopied", { folder: s.projects_dir }) + (s.notes.length ? ` (${s.notes.join("; ")})` : ""));
@@ -456,7 +494,10 @@ What was found in it stays, so its stages still build. It is downloaded again on
   $("st-builder-change").onclick = install("choose_builder_work");
   $("st-check-updates").onchange = async (e) => showSettings(await api("set_check_updates", e.target.checked));
   // the app's language: kept in the settings, and the page in it at once
-  onLanguage(() => shown && showSettings(shown));
+  onLanguage(() => {
+    if (shown) showSettings(shown);
+    $("st-lidar").textContent = lidarText();
+  });
   $("st-language").onchange = async (e) => {
     const s = await api("set_language", e.target.value);
     if (s.error) return reportError(s.error);
@@ -470,5 +511,30 @@ What was found in it stays, so its stages still build. It is downloaded again on
     showSettings(s);
     setTheme(s.theme);
   };
+  let view3dSaved = Promise.resolve(); // one change after the other: each is written with the others
+  const setView3d = (change, option) => {
+    view3dSaving++;
+    view3dSaved = view3dSaved.then(async () => {
+      let refused = false;
+      try {
+        shown = await api("set_view3d", change);
+        state.info.view3d = shown.view3d;
+        window.viewer3d?.optionsChanged();
+      } catch (err) {
+        refused = true;
+        reportError(err.message);
+      }
+      if (!--view3dSaving) drawView3d(refused && option);
+    });
+  };
+  for (const e of view3dInputs)
+    e.onchange = () => {
+      const option = e.dataset.option;
+      if (e.type === "checkbox") return setView3d({ [option]: e.checked }, option);
+      if (Number.isNaN(e.valueAsNumber)) return drawView3d(option); // left empty
+      e.value = Math.min(+e.max, Math.max(0, e.valueAsNumber));
+      setView3d({ [option]: e.valueAsNumber * unitOf(e) }, option);
+    };
+  $("st-view3d-default").onclick = () => setView3d(null);
   for (const d of [np, sd, $("move-dialog")]) closeOnBackdrop(d);
 }

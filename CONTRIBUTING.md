@@ -24,12 +24,20 @@ By submitting a contribution you agree that it is licensed under the licence of 
   (Street View, Google 3D Tiles, ...).
 - **Shipped geometry comes from LiDAR/DEM, not OSM.** OSM may locate the route and suggest attributes. It must not
   end up in exported geometry.
-- **No game files, no generated data.** This tool never reads or writes game data. Don't commit game assets, `.pak` /
-  `.ucas` / `.utoc` / `.uasset` files, `.usmap` mappings, Oodle libraries, screenshots showing game art, logs with
-  personal paths, or anything from `data/` (downloaded geodata, meshes) or `out/` (Stage IRs). `scripts/check_repo_content.py`
-  enforces this for tracked files.
-- **Stops at Stage IR.** Building, packaging and installing game mods is acr-extrastages' job. Don't add tooling here
-  that builds, bundles or uploads game paks.
+- **The user's own game stays on the user's PC.** The app may read from the user's own copy of the game what it shows or
+  plays to that user, such as the co-driver's voices. What it reads is kept on that PC, in the app data folder. It never goes in
+  the repository, a project, a Stage IR or an `.acrmgpack`, and is not sent to another PC or a server. When it cannot be
+  read, the app works without it. Stages are still made from open data only.
+- **No game files in the repository.** Don't commit game assets, `.pak` / `.ucas` / `.utoc` / `.uasset` files, `.usmap`
+  mappings, Oodle libraries or new screenshots showing game art.
+- **No downloaded data or build results in the repository.** What the app downloads for a stage, or makes from it, is large
+  and can be made again: LiDAR tiles, terrain grids, point clouds, meshes, Stage IRs. Logs with personal paths stay out
+  too. Small files the app or the docs need are fine, such as the borders in `core/borders.geojson` or the example in
+  `examples/`.
+- **`scripts/check_repo_content.py` checks both** for tracked files: the file types, the folders, and 1 MB at most for each file.
+- **The generator stops at the Stage IR.** Turning it into a game mod is the job of the builder (`builder/`, from
+  acr-extrastages), which the app runs on the user's PC to install the stage. Don't add anything that shares or uploads
+  the game files made that way (`.pak`, `.ucas`, `.utoc`): what is shared is the project, the Stage IR or the `.acrmgpack`.
 - **Offline, single-player.** Stages are meant for offline, single-player play, the same policy as acr-extrastages.
   Don't add features aimed at multiplayer, leaderboards or competitive modes, or at hiding stages from the game or
   from anti-cheat.
@@ -84,10 +92,14 @@ uv sync
 uv run pytest                                # tests run offline on synthetic data
 uv run ruff check . && uv run ruff format .
 uv run python scripts/check_repo_content.py  # no game data, generated data or big files
+uv run python scripts/changelog.py check     # the changelog files
 ```
 
-CI runs the same checks on every push and pull request. User-visible changes go into `CHANGELOG.md`
-under `[Unreleased]`.
+CI runs the same checks on every push and pull request.
+
+A user-visible change has its changelog entry in a file of its own in `changelogs/`
+([how to write it](changelogs/README.md)), or in `builder/changelogs/` for one in `builder/`. Pull requests don't change
+`CHANGELOG.md`: the files are put in it at the release.
 
 Start each pull request from `main`, one feature per pull request, so it can be reviewed and merged on its own. If
 it can only work on top of another open pull request, say so at the top and keep it to its own commits; once that

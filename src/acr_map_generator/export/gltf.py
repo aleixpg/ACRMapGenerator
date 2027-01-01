@@ -105,9 +105,9 @@ def write_glb(
         f.write(struct.pack("<I4s", len(bin_), b"BIN\0") + bin_)
 
 
-def write_glb_meshes(path: Path, meshes: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, str]]) -> None:
+def write_glb_meshes(path: Path, meshes: dict[str, tuple]) -> None:
     """Several meshes, one node each, named by key: name -> (positions (n, 3), normals (n, 3), triangles (m, 3),
-    material name). Positions in the glTF frame (Y-up, metres)."""
+    material name[, UVs (n, 2)]). Positions in the glTF frame (Y-up, metres)."""
     blobs: list[bytes] = []
     views: list[dict] = []
     accessors: list[dict] = []
@@ -125,7 +125,7 @@ def write_glb_meshes(path: Path, meshes: dict[str, tuple[np.ndarray, np.ndarray,
 
     materials: dict[str, int] = {}
     nodes, gmeshes = [], []
-    for name, (pos, nrm, tri, mat) in meshes.items():
+    for name, (pos, nrm, tri, mat, *uv) in meshes.items():
         pos = np.asarray(pos, dtype=np.float32)
         idx = np.asarray(tri, dtype=np.uint32).ravel()
         attrs = {
@@ -146,6 +146,12 @@ def write_glb_meshes(path: Path, meshes: dict[str, tuple[np.ndarray, np.ndarray,
                 {"componentType": FLOAT, "count": len(pos), "type": "VEC3"},
             ),
         }
+        if uv:
+            attrs["TEXCOORD_0"] = add(
+                np.asarray(uv[0], dtype=np.float32),
+                ARRAY_BUFFER,
+                {"componentType": FLOAT, "count": len(pos), "type": "VEC2"},
+            )
         a_idx = add(
             idx,
             ELEMENT_ARRAY_BUFFER,

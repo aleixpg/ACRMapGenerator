@@ -341,7 +341,41 @@ def _centreline(st: Stage):
 def _scenery(st: Stage):
     from .process.scenery import build_scenery
 
-    return build_scenery(st)
+    out = build_scenery(st)
+    for layer in ("tree_heights", "tree_heights_roofs"):  # its trees are gone, its credit with them
+        manifest.drop(st.area, layer)
+    return out
+
+
+def _scenery_outputs(st: Stage, heights: bool) -> list[Path | None]:
+    """The files of the trees and buildings; None (missing) where the other step made them, the point cloud's
+    (scenery) or the map of tree heights' (tree_heights): both write them in the same place."""
+    from .process.tree_heights import made_here
+
+    d = st.area.data_dir / "scenery"
+    files = [d / f for f in ("index.json", "trees.json", "buildings.json", "cover.json")]
+    return files if made_here(st) == heights or not files[0].exists() else [None]
+
+
+def _tree_heights(st: Stage):
+    from .process.tree_heights import build_tree_heights
+
+    return build_tree_heights(st)
+
+
+def _height_source(st: Stage):
+    from .process.tree_heights import source
+
+    return source(st)
+
+
+def _tree_heights_params(st: Stage) -> dict:
+    from .core.road_edges import read_edges
+
+    cfg, p = st.config.scenery, _height_source(st)
+    return {"max_distance_m": cfg.max_distance_m, "far_trees_m": cfg.far_m, "clearance_m": cfg.clearance_m,
+            "conifer_pct": cfg.conifer_pct, "edges": read_edges(st.path),
+            "provider": p.info.id if p else None}  # fmt: skip
 
 
 def _scenery_params(st: Stage) -> dict:
@@ -590,15 +624,26 @@ STEPS: list[Step] = [
         ("centreline", "junctions"),  # reads the point cloud itself ({pointcloud}), not the pointcloud step's output
         _scenery_params,
         _scenery,
-        lambda st: [
-            st.area.data_dir / "scenery" / f for f in ("index.json", "trees.json", "buildings.json", "cover.json")
-        ],
+        lambda st: _scenery_outputs(st, False),
         code=_code(
             ("process/scenery.py", "{pointcloud}", "{landcover}", "core/laz.py", "process/pointcloud.py"),
             CENTRELINE_CODE,
         ),
         doc="trees and buildings beside the road, found in a classified LiDAR point cloud ([scenery])",
         optional=lambda st: st.config.scenery.enabled and _provider(st, "pointcloud") is not None,
+    ),
+    Step(
+        "tree_heights",
+        ("terrain", "corridor", "centreline", "junctions"),
+        _tree_heights_params,
+        _tree_heights,
+        lambda st: _scenery_outputs(st, True),
+        code=_code(
+            ("process/tree_heights.py", "core/warp.py", "process/scenery.py", "core/laz.py", "process/pointcloud.py"),
+            CENTRELINE_CODE,
+        ),
+        doc="trees beside the road from a map of tree heights, where no point cloud covers the stage ([scenery])",
+        optional=lambda st: st.config.scenery.enabled and _height_source(st) is not None,
     ),
     Step(
         "package",
@@ -625,7 +670,18 @@ STEPS: list[Step] = [
     ),
     Step(
         "stage_ir",
-        ("terrain", "corridor", "vista", "imagery", "ground_classes", "centreline", "surface", "junctions", "scenery"),
+        (
+            "terrain",
+            "corridor",
+            "vista",
+            "imagery",
+            "ground_classes",
+            "centreline",
+            "surface",
+            "junctions",
+            "scenery",
+            "tree_heights",
+        ),  # fmt: skip
         lambda st: {
             **_stage_params(st),
             "links": [x.model_dump() for x in st.config.links],
@@ -633,9 +689,10 @@ STEPS: list[Step] = [
             "menu_images": _menu_fingerprint(st),
             "roadside": st.config.roadside.model_dump(),
             "road_lines": st.config.road_lines.model_dump(),
-            "scenery": st.config.scenery.model_dump(),
+            # the conifers' share is the tree_heights step's, which this one waits for
+            "scenery": st.config.scenery.model_dump(exclude={"conifer_pct"}),
             **({"planting": st.config.planting.model_dump()} if st.config.planting.trees else {}),
-            "rally": st.config.rally.model_dump(exclude=set(rally_mod.INSTALL_ONLY)),  # the marshals: the install's
+            "rally": st.config.rally.model_dump(exclude=set(rally_mod.INSTALL_ONLY)),  # the install's
             # the builder places the game's meshes by reference: the scenery's caps (export/scenery.caps)
             "game_mesh_by_reference": _by_reference(),
         },
@@ -644,6 +701,7 @@ STEPS: list[Step] = [
         code=_code(
             (
                 "export/stage_ir.py",
+                "core/ir_level.py",
                 "export/variants.py",
                 "core/variants.py",
                 "core/section.py",
@@ -651,6 +709,7 @@ STEPS: list[Step] = [
                 "core/pacenote_words.py",
                 "process/surface.py",
                 "export/roadside.py",
+                "export/concrete_blocks.py",
                 "core/planting.py",
                 "core/rally.py",
                 "export/rally.py",
@@ -672,6 +731,7 @@ STEPS: list[Step] = [
                 "export/vista.py",
                 "export/ground_bake.py",
                 "export/land_cover.py",
+                "core/land_cover.py",
                 "export/menu_images.py",
                 "export/difficulty.py",
                 "core/image.py",
@@ -713,6 +773,7 @@ FETCH_STEPS = (
     "ground_classes",
     "centreline",
     "scenery",
+    "tree_heights",
 )
 
 
@@ -805,6 +866,8 @@ def _state(st: Stage, step: Step, recorded: dict, fps: dict) -> tuple[str, str]:
         return "missing", "never built" if rec is None else "outputs missing"
     if step.source and (changed := source_changed(st, *step.source)):
         return "stale", f"data source changed: {changed[0]} -> {changed[1]}"
+    if step.name == "route" and (made := manifest.made_in(st.area, "route")) and made != st.area.crs:
+        return "stale", f"projection changed: {made} -> {st.area.crs}"
     if step.name == "imagery" and (fb := _imagery_fallback(st)):
         return "stale", FELL_BACK.format(**fb)
     if rec.get("fingerprint") != fps[step.name]:
@@ -813,6 +876,24 @@ def _state(st: Stage, step: Step, recorded: dict, fps: dict) -> tuple[str, str]:
     if why := _waiting(st, step):
         return "stale", why
     return "ok", ""
+
+
+# the files a step keeps from one run to the next, named by their place on the working CRS's grid: step -> its layer
+# (and folder), their names
+KEPT_BY_PLACE = {
+    "canopy": ("canopy", ("*tile_*.tif",)),
+    "corridor": ("terrain_fine", ("*tile_*.tif",)),
+    "pointcloud": ("pointcloud", ("int_*.tif", "old_int_*.tif")),
+    "imagery": ("imagery", ("*/*.jpg",)),
+    "landuse": ("landuse", ("*/sq_*.json",)),
+    "scenery": ("scenery", ("lc_*.tif",)),
+    "tree_heights": ("scenery", ("h_*.tif",)),
+}
+
+
+def _drop_other_crs(st: Stage, step: Step) -> None:
+    if step.name in KEPT_BY_PLACE:
+        manifest.drop_other_crs(st.area, *KEPT_BY_PLACE[step.name])
 
 
 def _resolve(stage: Stage | str) -> Stage:
@@ -897,6 +978,7 @@ def build(
         emit({"step": name, "event": "start", "reason": "forced" if force and state == "ok" else reason})
         t0 = time.perf_counter()
         try:
+            _drop_other_crs(st, step)
             out = step.run(st)
         except Cancelled:  # the user's, not the step's failure
             raise

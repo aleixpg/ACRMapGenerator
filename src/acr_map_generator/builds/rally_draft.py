@@ -19,7 +19,6 @@ from . import view_cache
 from .scene3d import ir_roadside
 
 CELL = 8.0  # m: the grid of _Ground
-HEAD = 1 << 16  # characters of a stage.json that hold its origin: it comes before the centre line
 
 _kept: dict[str, tuple] = {}  # what -> (what it was made from, it): the last stage's
 # the page's calls come in threads of their own
@@ -78,19 +77,6 @@ class _Ground(MeshGround):
         return out
 
 
-def _origin(path: Path) -> tuple[float, float]:
-    """The origin (E, N) of a Stage IR, from the beginning of its stage.json: the whole of it is some 100 MB, over a
-    second to read."""
-    with path.open(encoding="utf-8") as f:
-        head = f.read(HEAD)
-    try:
-        at = head.index('"origin":') + len('"origin":')
-        o = json.JSONDecoder().raw_decode(head[at:].lstrip())[0]
-    except ValueError:  # not where the exporter puts it
-        o = json.loads(path.read_text(encoding="utf-8"))["coordinates"]["origin"]
-    return o["easting"], o["northing"]
-
-
 def _keep(what: str, key: tuple, files, make):
     """make(), kept until it is asked for with another key or one of its files is written again: the last stage's ground,
     road and terrain take seconds to read, and each change on the map asks for them."""
@@ -107,7 +93,7 @@ def _built_level(path: Path, crs: str):
     from ..export.replay_cameras import _glb, _read
 
     def make():
-        origin = _origin(path)
+        origin = view_cache.ir_origin(path)
         gltf, blob = _glb(path.parent / "collision.glb")
         prims = gltf["meshes"][0]["primitives"]
         pos = _read(gltf, blob, prims[0]["attributes"]["POSITION"])
@@ -234,6 +220,7 @@ def rally_scene(stage, drive: str | None = None) -> dict:
         "exists": True,
         "file": _glb_url(meshes) if rs else None,
         "pieces": rs["pieces"] if rs else {},
+        "models": rs["models"] if rs else {},
         "items": _items(instances, f"rally_{drive}_" if drive else "rally_", numbers, objects),
         "lonlat": lonlat,
         "notes": notes,

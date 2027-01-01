@@ -7,13 +7,39 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `tools/acr-textures` (fork extension): textures of the installed game as `.dds` files, in their own compression with every
+  mip, and its static meshes, with their lighter LODs and what their materials are, for ACR Map Generator's 3D view. A
+  material asked for on its own is written as a `.model` without a vertex: what it is drawn with. It only reads the game.
+- A spec's `Location.PlateName` (fork extension): the name drawn on the location's logo and rally plates, when the menu's
+  `Location.Name` has something more in it. Without it both are `Name`, as before.
+- IR stages (fork extension): a stage on La Réunion (`RE`) has France's flag; the game has none for the island.
+
 ### Fixed
 
+- **A build stopped at "the level's actor list is not in its data" on a stage with many spectators** (#736): with 40, 45, 50 ...
+  groups of living spectators, the copies of their voices were written at the wrong place in the crowd's level. The list is
+  now looked for behind the level's properties. `stage-selftest --crowd-cell` covers up to 100 groups.
+- **A build stopped at "distance calls became a row" on a stage with many crests** (#729): a call without a corner splits
+  the distance round it in two, and the check counted those as dropped, though their rows were in the table. They are
+  now counted. The pacenotes themselves do not change. `stage-selftest --pacenote-map <config/pacenote-map.toml>` covers it.
+- `scripts/install-ir-stages.ps1` stacks on menu tables that have our own stages' rows, as a mod manager's merged ones do
+  (fork extension, `acr-additive own-rows`): it stopped at "row ... already exists in vanilla DT". Those rows are taken out
+  of the base and written again; so are those of our stages that no container has any more. A location of ours that another
+  mod's stage is in keeps that stage. The check meant to find such tables read the rows' paths from the wrong field and
+  never did; `-Uninstall` uses it, and names such mods now.
+
+- A seam a point wide in the drawn ground no longer keeps the vista's triangle under it (fork extension,
+  `Visuals.VistaCover.cs`): one crossed the road on a 23 km stage and stopped the build ("visuals road corridor: vista ...
+  1 over"). `stage-selftest` covers it.
 - `mods/stage/build.ps1 -ExtractOnly` returns before `surface-map-check` (fork extension): that map is of DR2's surfaces, and
   game build 26756580 has no `PM_SurfaceSnow` and `PM_SurfaceDeepSnow` any more. Building a DR2 stage still stops there.
 
 ### Changed
 
+- `acr-additive verify` finds the drawn mesh of a stage with variants in the package's export map, without reading the mesh
+  itself (fork extension, `Verify.cs`): the same checks of nine stages, four of them with variants, take 18 s, not 175 s.
 - With `ACRXS_TOOLS_READY` set, `mods/additive/build.ps1`, `mods/stage/build.ps1` and `scripts/play-session.ps1` do not build
   `acr-additive`, `acr-ref` and `acr-play`, and use those in `<work>\bin` (fork extension): for an app that comes with the
   tools finished (ACRMapGenerator #98). Without it nothing changes.
@@ -23,6 +49,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- The IR's spectators as the game's living crowd (fork extension, `Crowd.cs`, ACRMapGenerator #344): spec `Crowd` (`autumn`,
+  `summer` or `winter`; `gen-ir-spec.ps1 -Crowd`) gives the instances with a `crowd` to the game's crowd system, in groups
+  with their voices, in place of still meshes. `stage-check` reads them back; `stage-selftest --crowd-cell`.
+- An object template's render mesh in a texture of its own (fork extension, `VisualObjects.OwnTexture.cs`): `acr_texture`, a
+  DDS in the Stage IR folder, drawn with the mesh's own UVs (ACRMapGenerator's concrete blocks, #601).
 - A stage's own data layers (fork extension, `DataLayers.cs`): spec `OwnLayers` [{`Asset`, `Cells`} or {`Asset`, `Drive`}] makes stage-build
   copy Hafren's forward gameplay `DataLayerAsset` below the level under each name, add a `DataLayerInstanceWithAsset`
   for it to `WorldDataLayers` after Hafren's four, and move the listed cells to it; spec `DataLayers` [{`Row`, `Asset`}]

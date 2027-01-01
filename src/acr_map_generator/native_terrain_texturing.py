@@ -74,7 +74,7 @@ STYLES: dict[str, dict[str, str]] = {
 }
 # the region nearest in looks to a country (ISO 3166-1 alpha-2); any other: wales, the defaults
 COUNTRY_STYLE = {
-    **dict.fromkeys(("FR", "DE", "BE", "LU", "NL", "CH", "AT", "CZ", "PL", "SI"), "alsace"),
+    **dict.fromkeys(("FR", "DE", "BE", "LU", "NL", "CH", "AT", "CZ", "PL", "SI", "RE"), "alsace"),
     **dict.fromkeys(("MC", "IT"), "monte_carlo"),
     **dict.fromkeys(("GR", "CY", "ES", "AD", "PT", "HR"), "greece"),
 }
@@ -102,6 +102,25 @@ LAND_COVER_STYLES: dict[str, dict[str, tuple[tuple[str, ...], float]]] = {
         "forest_conifer": ((_GR + "T_PineNeedles_BC",), 2),
     },
 }
+
+# what the builder draws ditches, bare rock and the edge strip in, whatever the Ground look ([textured] ground_look_<code>
+# in its config/visuals.toml), besides those of the classes
+LINING_TEXTURES = (
+    "/Game/Environments/MonteCarloShared/TileableMaterialsTextures/T_ConcreteWall01_B",
+    _W + "T_GravelOnSoil_00_BC",
+    _GR + "T_TrampledSoil_BC",
+    "/Game/Environments/GreeceShared/GravelTextures/T_SoilAndGravel_01_BC",
+    _AL + "T_ForestPathXdmpferga_B",
+    _AL + "T_DryMudGroundVbigfc2lw_C",
+    "/Game/Props/MonteCarloProps/MonBolRockfaces/T_Rock_Surface_rmshykp0_2K_D",
+)
+
+# every texture the ground can have with a Ground look
+TEXTURES: frozenset[str] = frozenset(LINING_TEXTURES).union(
+    *(textures for by in CHOICES.values() for textures, _ in by.values()),
+    *(textures for textures, _ in LAND_COVER.values()),
+    *(textures for by in LAND_COVER_STYLES.values() for textures, _ in by.values()),
+)
 
 TILE_SCALES = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0)  # the app's Texture size choices (x the builder's metres per repeat)
 

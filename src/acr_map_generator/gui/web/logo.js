@@ -664,7 +664,7 @@ logo.choosePart = async function (part) {
     logo.render();
     setStatus(t("menu.plate.ownSet", { step: `${STEP.install} · ${t("steps.install")}` }));
   } catch (e) {
-    reportError(e.message);
+    reportError(e.message, e.logged);
   }
 };
 
@@ -735,7 +735,7 @@ logo.chooseOwn = async function () {
     logo.render();
     setStatus(t("menu.logo.ownSet", { step: `${STEP.install} · ${t("steps.install")}` }));
   } catch (e) {
-    reportError(e.message);
+    reportError(e.message, e.logged);
   }
 };
 
@@ -744,7 +744,7 @@ async function rasterSvg(url) {
   const im = new Image();
   await new Promise((ok, bad) => {
     im.onload = ok;
-    im.onerror = () => bad(new Error(t("menu.logo.svgError")));
+    im.onerror = () => bad(Object.assign(new Error(t("menu.logo.svgError")), { logged: inEnglish("menu.logo.svgError") }));
     im.src = url;
   });
   const w = im.naturalWidth || 300,
@@ -799,7 +799,7 @@ logo.saveTemplate = async function (preview) {
 
 logo.applyTemplate = async function (tp) {
   const info = logoInfo();
-  if (info.own_where === "local") return reportError(t("menu.logo.ownLocal", { file: info.own }));
+  if (info.own_where === "local") return reportText("menu.logo.ownLocal", { file: info.own });
   if (!confirm(t("menu.logo.templateApply", { name: tp.name, replace: info.own ? t("menu.logo.templateReplace") : "" }))) return;
   try {
     const r = await api("apply_logo_template", tp.id);

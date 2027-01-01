@@ -118,15 +118,16 @@ const viewCache = {
   got: {}, // "api name|label" -> the view
   async get(name, o, saying) {
     const key = `${name}|${o.label}`;
-    if (!this.got[key]) {
+    const got = this.got; // cleared meanwhile: the answer is not kept
+    if (!got[key]) {
       if (saying) setStatus(t("map.lidar.loading", { stage: shown(o), what: saying }));
       try {
-        this.got[key] = await api(name, o.label);
+        got[key] = await api(name, o.label);
       } finally {
         if (saying) setStatus("");
       }
     }
-    return this.got[key];
+    return got[key];
   },
   clear() {
     this.got = {};

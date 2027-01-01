@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..core import manifest, registry
+from ..core import manifest, registry, warp
 from ..core.files import read_line
 from ..core.stage import Stage
 
@@ -92,6 +92,7 @@ def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
     for line in side_road_lines(stage):  # and around the side roads (they are measured on it too)
         keys |= set(route_tiles(line, SIDE_BUFFER, TILE))
     keys = sorted(keys)
+    under, empty = set(route_tiles(cl, 0.0, TILE)), 0  # the tiles the road itself is in
 
     out_dir = area.kind_dir("terrain_fine")
     state = getattr(provider, "state", None)
@@ -105,12 +106,19 @@ def fetch_corridor(stage: Stage, res: float = FINE_RES) -> Path:
     print(f"  {len(keys)} tiles of {TILE:.0f} m at {res} m ({len(keys) * (TILE / res) ** 2 / 1e6:.0f} M cells)")
     for n, (ix, iy) in enumerate(keys, 1):
         f = out_dir / f"tile_{ix}_{iy}.tif"
-        if not tile_fits(f, res, TILE + 2 * OVERLAP):
+        # the sea beside a coast road; but the road's own ground is asked for, whatever the tile was before
+        may_be_empty = (ix, iy) not in under
+        if not tile_fits(f, res, TILE + 2 * OVERLAP) or (not may_be_empty and warp.is_empty(f)):
             bbox = (ix * TILE - OVERLAP, iy * TILE - OVERLAP, (ix + 1) * TILE + OVERLAP, (iy + 1) * TILE + OVERLAP)
-            provider.fetch_bbox(bbox, res, f, area.crs)
+            if may_be_empty:
+                empty += not warp.fetch_or_empty(provider, bbox, res, f, area.crs)
+            else:
+                provider.fetch_bbox(bbox, res, f, area.crs)
         tiles.append({"file": f.name, "ix": ix, "iy": iy})
         if n % 10 == 0 or n == len(keys):
             print(f"  {n}/{len(keys)}")
+    if empty:
+        print(f"  {empty} tiles beside the road have no heights in {provider.info.id}: the sea, or beyond its data")
 
     index = out_dir / "index.json"
     index.write_text(

@@ -10,8 +10,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import rasterio
 
-from ..core import manifest, registry
+from ..core import manifest, registry, warp
 from ..core.files import read_line
 from ..core.stage import Stage
 
@@ -38,4 +39,10 @@ def fetch_vista(stage: Stage, margin: float = MARGIN, res: float = RES) -> Path:
     out = area.kind_dir("terrain_vista") / f"{provider.info.id}_{int(res)}m.tif"
     provider.fetch_bbox(bbox, res, out, area.crs, quiet=False)
     manifest.record(area, provider, out, kind="terrain_vista", extra={"resolution_m": res, "margin_m": margin})
+    with rasterio.open(out) as src:
+        beyond = src.tags().get(warp.BEYOND)
+    if beyond:  # another source filled what lies beyond the country's: credited too
+        manifest.record(area, registry.get("terrain", beyond), out, kind="terrain_beyond")
+    else:
+        manifest.drop(area, "terrain_beyond")
     return out

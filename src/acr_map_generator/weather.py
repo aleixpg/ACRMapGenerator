@@ -4,7 +4,8 @@ and clear skies hardly ever, whatever the place.
 
 The choice is the project's, saved as [location] weather in its file: "auto" (the default) or a region. Auto goes by
 the place's climate, as the scenery's palette does (export.scenery.COUNTRY_PALETTE), for a summer's day as the sky
-is: Greece by the Mediterranean, Alsace in temperate Europe (Wales in Britain and Ireland), Sweden up north.
+is: Greece by the Mediterranean, Alsace in temperate Europe (Wales in Britain and Ireland), Sweden up north. A country
+the palettes do not list goes by its latitude (LATITUDE_REGION).
 """
 
 from __future__ import annotations
@@ -31,15 +32,26 @@ REGIONS: dict[str, dict] = {
 }  # fmt: skip
 TEMPLATE = "Wales"  # what a stage has without a region: its template's (gen-ir-spec.ps1's Hafren South)
 PALETTE_REGION = {"mediterranean": "Greece", "temperate": "Alsace", "boreal": "Sweden"}
-COUNTRY_REGION = {"GB": "Wales", "IE": "Wales"}  # nearer than the palette's
+# nearer than the palette's; La Réunion is green, but warm and without snow
+COUNTRY_REGION = {"GB": "Wales", "IE": "Wales", "RE": "Greece"}
+# a country not listed: from this latitude on (°, north or south), the first that holds. The limits lie between the listed
+# countries: Estonia is north of 57.5°, Germany between 47° and 55°, Greece south of 42°
+LATITUDE_REGION = ((57.0, "Sweden"), (45.0, "Alsace"), (0.0, "Greece"))
 
 
-def auto_region(country: str | None) -> str:
-    """The region "auto" picks for a country: its own (COUNTRY_REGION), else its palette's."""
+def country_regions() -> dict[str, str]:
+    """The region of each country auto knows: its own (COUNTRY_REGION), else its palette's."""
     from .export.scenery import COUNTRY_PALETTE
 
-    c = (country or "").upper()
-    return COUNTRY_REGION.get(c) or PALETTE_REGION[COUNTRY_PALETTE.get(c, "mediterranean")]
+    return {**{c: PALETTE_REGION[p] for c, p in COUNTRY_PALETTE.items()}, **COUNTRY_REGION}
+
+
+def auto_region(country: str | None, lat: float | None = None) -> str:
+    """The region "auto" picks: the country's (country_regions), else the latitude's; Greece with neither."""
+    known = country_regions().get((country or "").upper())
+    if known:
+        return known
+    return next(r for least, r in LATITUDE_REGION if abs(lat or 0.0) >= least)
 
 
 def check(choice: str) -> str:
@@ -50,9 +62,23 @@ def check(choice: str) -> str:
 
 
 def region(location: dict) -> str:
-    """The region a location's stages get: its [location] weather, or auto's for its country."""
+    """The region a location's stages get: its [location] weather, or auto's for its country and latitude ("lat")."""
     choice = location.get("weather") or AUTO
-    return auto_region(location.get("country")) if choice == AUTO else check(choice)
+    return auto_region(location.get("country"), location.get("lat")) if choice == AUTO else check(choice)
+
+
+def of_project(project: Path, location: dict) -> dict:
+    """The location with its "lat" where auto needs it: the latitude the project's first stage starts at, from its
+    files (the app's own is Session.latitude), so that an export and an install get the same region."""
+    choice, country = location.get("weather") or AUTO, (location.get("country") or "").upper()
+    if choice != AUTO or country in country_regions() or location.get("lat") is not None:
+        return location
+    from .core.stage import project_route_file
+    from .core.trace import read_trace, stage_entries
+
+    route = project_route_file(project)
+    lines = [e.line.coords for e in stage_entries(read_trace(route))] if route.is_file() else []
+    return location | {"lat": next((round(c[0][1], 4) for c in lines if c), None)}
 
 
 def info(location: dict) -> dict:
@@ -62,12 +88,19 @@ def info(location: dict) -> dict:
     try:
         got, error = region(location), None
     except ValueError as e:
-        got, error = auto_region(location.get("country")), str(e)
+        got, error = auto_region(location.get("country"), location.get("lat")), str(e)
     return {
         "choice": choice,
         "region": got,
         "error": error,
-        "auto": auto_region(location.get("country")),
+        "auto": auto_region(location.get("country"), location.get("lat")),
+        "auto_by": {  # why, for its card: the country (known: listed), the latitude, and the rule itself
+            "country": (location.get("country") or "").upper(),
+            "known": (location.get("country") or "").upper() in country_regions(),
+            "lat": location.get("lat"),
+            "countries": country_regions(),
+            "latitudes": LATITUDE_REGION,
+        },
         "template": TEMPLATE,
         "regions": REGIONS,
     }

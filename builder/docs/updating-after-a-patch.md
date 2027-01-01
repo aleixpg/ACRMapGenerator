@@ -151,6 +151,6 @@ tool code in `tools/acr-ref` or `tools/acr-additive` needs updating. The notes i
 ### 5. Record the result
 
 - Set `verified_build` in `signatures.toml` (both copies) to the new build id.
-- Add a line under `[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md): the ACR build now supported.
+- Add a file in [changelogs/](../changelogs/README.md) (fork extension): the ACR build now supported.
 - Update the README's "Known limitations" and the release notes if behaviour changed.
 - Run the [release checklist](release-checklist.md) before publishing a new release.

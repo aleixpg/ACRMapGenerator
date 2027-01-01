@@ -15,6 +15,8 @@ def test_versions_are_compared_as_numbers():
     assert not update.is_newer("0.7.3", "0.7.3")
     assert not update.is_newer("v0.7.2", "0.7.3")
     assert not update.is_newer("0.8.0-beta.1", "0.7.3")  # not a plain version: never offered
+    assert update.is_newer("0.8.0", "0.8.0-beta.1") and update.is_newer("0.8.1", "0.8.0-beta")  # a beta is told
+    assert not update.is_newer("0.7.3", "0.8.0-beta")
     assert not update.is_newer("0.8.0", "")  # a source tree without a version: never told
 
 
@@ -92,3 +94,11 @@ def test_the_app_can_check_as_an_older_version_to_try_the_notice(monkeypatch):
     assert update.check() is None
     monkeypatch.setenv(update.AS_VERSION, "0.6.0")
     assert update.check()["current"] == "0.6.0" and len(update.check()["releases"]) == 2
+
+
+def test_a_betas_version_is_shown_as_it_is_written(monkeypatch):
+    from importlib import metadata
+
+    for given, shown in (("0.14.0b0", "0.14.0-beta"), ("0.14.0b2", "0.14.0-beta.2"), ("0.14.0", "0.14.0")):
+        monkeypatch.setattr(metadata, "version", lambda _, v=given: v)
+        assert update.paths.app_version() == shown

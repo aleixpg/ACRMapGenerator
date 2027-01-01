@@ -1,6 +1,7 @@
 """Stage IR: the stretch of road built around the timing points (no stage, plain numbers)."""
 
 import numpy as np
+import pytest
 
 from acr_map_generator.export.stage_ir import ROAD_LINE_STEP, RUN_OUT, RUN_UP, kept_road, road_line
 
@@ -16,26 +17,30 @@ def test_line_end_and_run_up_without_timing():
     assert kept_road(5000.0, 300.0, 4800.0, True, 4950.0) == (0.0, 5000.0)  # stop 50 m before the line end
 
 
-def test_the_terrain_is_lighter_only_for_a_stage_over_the_budget(capsys):
+@pytest.mark.parametrize(
+    "n_light, least, tried, n",
+    [
+        (100, 90, ["light"], 100),  # within the budget: the 4 m ground, built once
+        (101, 90, ["light", "long"], 40),  # over it, but too close to tell from the points: counted, then built again
+        (101, 101, ["light", "long"], 40),
+        (130, 120, ["long"], 40),  # surely over it: 8 m from 60 to 200 m at once
+    ],
+)
+def test_the_terrain_is_lighter_only_for_a_stage_over_the_budget(n_light, least, tried, n, capsys):
     from acr_map_generator.export.stage_ir import fit_terrain
     from acr_map_generator.export.terrain_mesh import ZONES_LIGHT, ZONES_LONG
 
-    calls = []
+    built = []
 
-    def make(n_light, n_long):
-        def build(zones):
-            calls.append(zones)
-            n = n_light if zones == ZONES_LIGHT else n_long
-            return None, {"terrain": [(0, 1, 2)] * n}
+    def make(zones, coarser=None, too_many=None):
+        if coarser is not None and too_many(None, None):
+            zones = coarser
+        built.append({ZONES_LIGHT: "light", ZONES_LONG: "long"}[zones])
+        return None, {"terrain": [(0, 1, 2)] * (n_light if zones == ZONES_LIGHT else 40)}
 
-        return build
-
-    _, prims = fit_terrain(make(100, 40), budget=100)  # within the budget: the 4 m ground, built once
-    assert calls == [ZONES_LIGHT] and len(prims["terrain"]) == 100
-    calls.clear()
-    _, prims = fit_terrain(make(101, 40), budget=100)  # over it: built again, 8 m from 60 to 200 m
-    assert calls == [ZONES_LIGHT, ZONES_LONG] and len(prims["terrain"]) == 40
-    assert "built again 8 m apart" in capsys.readouterr().out
+    _, prims = fit_terrain(make, lambda points, holes: least, budget=100)
+    assert built == tried and len(prims["terrain"]) == n
+    assert ("built 8 m apart there (40)" in capsys.readouterr().out) == (n == 40)
 
 
 def test_every_split_is_a_timing_point():

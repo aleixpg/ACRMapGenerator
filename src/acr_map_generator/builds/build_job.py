@@ -1,5 +1,5 @@
 """BuildJob: pipeline.build for the GUI in a background thread, with the steps' prints sent to its log and
-their download progress read from them."""
+their progress read from them."""
 
 from __future__ import annotations
 
@@ -11,9 +11,13 @@ import time
 from collections.abc import Callable
 
 from .. import pipeline
+from ..core.english import in_english
 from ..job import Cancelled, Job
 
-PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)\s*$")  # "  40/120", "  tile 3/8": the steps' download progress
+# The steps' progress: a counter that ends its line ("  40/120", "  tile 3/8"), or one in brackets with the figures of
+# the file just read after it ("  NAME (3/14): 1,200 points"). Not "(1/2): can take several minutes", said before the
+# work: the bar would stand full all through it.
+PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)(?:\s*$|(?P<read>\)[:,] \d))")
 
 
 class _ThreadOut(io.TextIOBase):
@@ -97,7 +101,9 @@ class BuildJob(Job):
         m = PROGRESS.search(line)
         if m:
             with self._lock:
-                self.progress = [int(m.group(1)), int(m.group(2))]
+                k, n = int(m.group(1)), int(m.group(2))
+                # the last file read, the step works on what they gave: no count for that
+                self.progress = None if m["read"] and k >= n else [k, n]
         self.log(line)
 
     def _event(self, e: dict) -> None:
@@ -115,7 +121,7 @@ class BuildJob(Job):
                 row[name] = "built"
             elif ev == "error":
                 row[name] = "failed"
-                self.errors[self.stage] = f"{name}: {e['error']}"
+                self.errors[self.stage] = in_english(f"{name}: {e['error']}")
         if ev == "start":
             self.log(f"{self.stage}: {name}" + (f" ({e['reason']})" if e.get("reason") else ""))
         elif ev == "done":
@@ -145,7 +151,7 @@ class BuildJob(Job):
                     break
                 except Exception as e:  # noqa: BLE001 - shown in the app; the next stage still builds
                     with self._lock:
-                        self.errors[sid] = f"{type(e).__name__}: {e}"
+                        self.errors[sid] = in_english(f"{type(e).__name__}: {e}")
                     self.log(f"{sid}: FAILED: {type(e).__name__}: {e}")
                     state = "failed"
                     continue

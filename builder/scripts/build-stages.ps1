@@ -51,6 +51,7 @@ param(
     [string]$Config = (Join-Path (Split-Path $PSScriptRoot) 'config\stages.toml')
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 if ($Only) { $Only = @($Only | % { $_ -split '[,;\s]+' } | ? { $_ }) }   # `pwsh -File ... -Only a,b` arrives as one string
 $root = Split-Path $PSScriptRoot
 . (Join-Path $PSScriptRoot 'stages-lib.ps1')

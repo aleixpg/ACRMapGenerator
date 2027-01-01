@@ -1,6 +1,7 @@
 # Clones the third-party libraries tools/dr2-extract builds against into third_party/ at pinned commits.
 # Re-running is safe: existing clones are fetched and checked out at the pinned commit.
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 
 $root = Split-Path -Parent $PSScriptRoot
 $thirdParty = Join-Path $root 'third_party'

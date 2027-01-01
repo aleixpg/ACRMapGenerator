@@ -9,8 +9,12 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { raycast } from "./ground_rays.js";
 import { rallyEdit } from "./rally_edit3d.js";
 import { rallyShape } from "./rally_shapes3d.js";
+import { FLAT, ROAD, SORTED, classNumber, groundFar, groundMaterial, loadGroundTextures, wantedTextures } from "./ground_textures3d.js";
+import { loadMaterials, roadLayers, roadBorder, roadMaterials, roadPlaces } from "./road_textures3d.js";
+import { dressed, gameModels, loadModels, loadPictures, modelKey, texturesOf } from "./game_models3d.js";
+import { groundCover } from "./ground_cover3d.js";
+import { WEATHERS, light, moonAt, sunAt } from "./light3d.js";
 
-const SKY = 0xbfd4e6;
 const EYE = 1.4; // m above the road when driving
 const AHEAD = 18; // m the camera looks ahead when driving
 // the replay cameras' lens as the game's zoom sets it (builder ReplayCameras.cs): metres; the sensor's width and the focal
@@ -18,6 +22,13 @@ const AHEAD = 18; // m the camera looks ahead when driving
 const LENS = { car: 0.75, frame: 8, sensor: 23.76, min: 24, max: 260 };
 const LABEL_AHEAD = 350; // m: corner labels over the road show this far ahead
 
+// what the game's own models are drawn for: places ({mesh, materials, path: its modelKey, x, y, z, matrix, house, shapes: the simple
+// ones it stands for}; the cover's: a stage's {meshes, rows, offset}); models: those there (gameModels, groundCover), chosen
+// again as the camera goes, with urls: what they were loaded from; run: counts the times they were asked for (an earlier
+// one stops); asked: the loading they were asked for, as mapsFor
+function modelSet() {
+  return { places: [], models: null, run: 0, asked: 0 };
+}
 const v3 = {
   box: null,
   renderer: null,
@@ -43,6 +54,14 @@ const v3 = {
   loading: 0,
   tv: null, // Cameras: {camera, car, ahead} (the IR's x, y, z): the view through a replay camera's lens
   orbit: null, // the view it was taken from
+  grounds: [], // the stages' ground with a Ground look: {ng, cover, looks: [a mesh's {aerial, native, own}, ...],
+  // codes: its meshes' surface codes, material}
+  maps: null, // the game's textures for them (loadGroundTextures), and `urls` they were made from
+  sets: { scenery: modelSet(), roadside: modelSet(), rally: modelSet(), rallyNow: modelSet(), cover: modelSet() }, // the game's own models
+  mapsFor: 0, // the loading (v3.loading) they were asked for; 0 to ask again, when some did not come
+  mapsTurn: 0, // raised for the textures being read to be left: others are wanted
+  lowest: 0, // the lowest the road goes (m)
+  rallyDrawn: 0, // how many times the rally items of now were drawn
 };
 
 function el(tag, props = {}, ...kids) {
@@ -59,15 +78,12 @@ function init() {
   v3.renderer.setPixelRatio(window.devicePixelRatio);
   v3.renderer.outputColorSpace = THREE.SRGBColorSpace;
   v3.scene = new THREE.Scene();
-  v3.scene.background = new THREE.Color(SKY);
-  v3.scene.fog = new THREE.Fog(SKY, 3000, 9000);
   v3.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 20000);
   v3.camera.layers.enable(2); // the labels over the road: not on the minimap (layer 1 is the minimap's own)
   initMinimap();
-  v3.scene.add(new THREE.HemisphereLight(0xffffff, 0x556655, 1.6));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-  sun.position.set(-1, 2, -0.6);
-  v3.scene.add(sun);
+  v3.light = light(v3.scene, v3.renderer);
+  wireSky();
+  v3.relief = options().relief;
   v3.controls = new OrbitControls(v3.camera, canvas);
   v3.controls.enableDamping = true;
   v3.controls.maxPolarAngle = Math.PI * 0.495;
@@ -103,6 +119,9 @@ function status(key, opts) {
   document.getElementById("v3-status").textContent = key ? t(key, opts) : "";
 }
 
+// it marks where the corridor's terrain is drawn: the coarse distant terrain stays out of there
+const STENCIL = { stencilWrite: true, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp };
+
 // --- loading stages: one (orbit or drive) or several together (the location) ---
 // drive: one stage's [[variants]] one (by name), its road on the full stage's level (6 · Build, #530)
 // now: one stage's rally items as they are now, which setRally brings: the last build's are not shown meanwhile
@@ -119,6 +138,8 @@ async function show(keys, drive = null, now = false) {
   v3.now = now;
   if (v3.key === id && v3.root) {
     applyRally();
+    applyGround(); // the textures that were missing may be there since
+    if (v3.groundsReady === v3.loading) gameScenery();
     return showPlayer(); // another step may show it now
   }
   v3.key = id;
@@ -155,6 +176,8 @@ async function show(keys, drive = null, now = false) {
   document.getElementById("v3-ground").hidden = !scs.some((sc) => sc.native_ground); // the game's Ground look to switch to
   v3.groundChoice = null; // each stage as its own Ground look setting, until a button says otherwise
   v3.groundOwn = scs.some((sc) => sc.native_ground && sc.native_ground.enabled);
+  v3.where = scs[0].where;
+  applySky();
   const groups = scs.map((sc) => {
     const g = new THREE.Group();
     g.position.set(sc.origin.easting - o0.easting, 0, -(sc.origin.northing - o0.northing));
@@ -204,10 +227,14 @@ async function show(keys, drive = null, now = false) {
     const ng = sc.native_ground;
     const cover = ng && ng.cover ? await loadCover(ng.cover) : null;
     if (run !== v3.loading) return;
+    const ground = { ng, cover, looks: [], codes: new Set() };
+    if (ng) v3.grounds.push(ground);
     status("map.v3.loadingTerrain", what);
     try {
       const gl = await loader.loadAsync(sc.collision);
       if (run !== v3.loading) return;
+      const parts = meshesOf(gl.scene).map(({ geometry: g, material: m }) => ({ code: m?.name, position: g.attributes.position.array, index: g.index.array }));
+      const roadAt = ng?.roads ? roadPlaces(ng.roads, roadBorder(parts, ng.roads.codes)) : null;
       for (const o of meshesOf(gl.scene)) {
         const g = o.geometry;
         const code = o.material && o.material.name; // the collision mesh's material: the surface code
@@ -215,15 +242,16 @@ async function show(keys, drive = null, now = false) {
         g.computeVertexNormals();
         markCovered(g, groups[i].position, covered);
         if (tex) drapeUV(g, sc.ground.bounds_xz);
-        // the stencil marks where the corridor's terrain is drawn: the coarse distant terrain stays out of there
-        const stencil = { stencilWrite: true, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp };
-        const aerial = new THREE.MeshLambertMaterial({ map: tex, color: tex ? 0xffffff : 0x8a9a70, ...stencil });
+        const aerial = new THREE.MeshLambertMaterial({ map: tex, color: tex ? 0xffffff : 0x8a9a70, ...STENCIL });
         o.material = aerial;
         if (ng) {
-          groundColours(g, code, ng, cover, sc.level_gates || sc.gates); // a variant's: on the level's gates (#530)
-          o.userData.looks = { aerial, native: new THREE.MeshLambertMaterial({ vertexColors: true, ...stencil }), own: ng.enabled };
+          groundColours(g, code, ng, cover, sc.level_gates || sc.gates, roadAt); // a variant's: on the level's gates (#530)
+          o.userData.looks = { aerial, native: new THREE.MeshLambertMaterial({ vertexColors: true, ...STENCIL }), own: ng.enabled };
+          ground.looks.push(o.userData.looks);
+          ground.codes.add(code);
         }
         o.renderOrder = 0;
+        o.receiveShadow = true;
         inPieces(o);
       }
       gl.scene.name = "ground"; // what the rally items are dragged over (rally_edit3d.js)
@@ -265,6 +293,14 @@ async function show(keys, drive = null, now = false) {
     } catch (_) {}
   }
   status(scs.length > 1 ? "map.v3.stages" : null, { count: scs.length });
+  for (let i = 0; i < scs.length; i++) {
+    const cover = scs[i].ground_cover && (await loadRows(scs[i].ground_cover, groups[i].position));
+    if (run !== v3.loading) return;
+    if (cover) v3.sets.cover.places.push(cover);
+  }
+  v3.groundsReady = run;
+  applyGround();
+  gameScenery();
 }
 
 function clear() {
@@ -279,6 +315,13 @@ function clear() {
       }
     });
   }
+  for (const g of v3.grounds) for (const m of [g.material, ...g.looks.map((l) => l.native)]) m?.dispose();
+  v3.grounds = [];
+  dropMaps();
+  dropModels();
+  for (const set of Object.values(v3.sets)) set.places = [];
+  groundNote(null);
+  modelsNote(null);
   v3.root = null;
   v3.rally = null;
   if (v3.edit) v3.edit.drawn(null);
@@ -390,6 +433,7 @@ function inPieces(mesh) {
     piece.raycast = raycast;
     piece.userData = mesh.userData;
     piece.renderOrder = mesh.renderOrder;
+    piece.receiveShadow = mesh.receiveShadow;
     mesh.parent.add(piece);
   });
   mesh.parent.remove(mesh);
@@ -468,6 +512,16 @@ async function loadCover(cover) {
   }
 }
 
+// the grass and stones of a stage (ground_cover3d.js), from its scene's ground_cover; null when they do not load
+async function loadRows({ url, meshes }, offset) {
+  try {
+    const r = await fetch(url);
+    return r.ok ? { meshes, rows: new Float32Array(await r.arrayBuffer()), offset } : null;
+  } catch {
+    return null;
+  }
+}
+
 // the distance along the line (the gates' scale) of the gate nearest a point: gates [[left, right, distance]] in cells
 // of GATE_CELL m, looked up in the cell and the eight around it (gates are 10 m apart; a verge is a few metres off them)
 const GATE_CELL = 25;
@@ -498,13 +552,16 @@ function nearestGate(gates) {
 // (NativeGround.cs): a code with a colour of its own (the road, the verge, the linings), else on the terrain by its slope
 // (rock, then dirt), else by the land cover map, else grass. Beside a road whose look has a worn edge (ng.worn), the
 // verge, the edge strip and the unlined ditches (ng.open) are the terrain there too, as the builder draws them. The
-// builder sorts whole triangles; the colours here run between the vertices.
-function groundColours(g, code, ng, cover, gates) {
+// builder sorts whole triangles; the colours here run between the vertices. groundClass is the same for the material with
+// the game's textures (ground_textures3d.js), which sorts each point.
+function groundColours(g, code, ng, cover, gates, roadAt) {
   const c = (hex) => new THREE.Color(hex);
   const cls = { grass: c(ng.classes.grass), dirt: c(ng.classes.dirt), rock: c(ng.classes.rock) };
   const p = g.attributes.position,
     n = g.attributes.normal;
   const out = new Float32Array(p.count * 3);
+  const kinds = new Float32Array(p.count).fill(SORTED);
+  const kind = code !== ng.terrain ? classNumber(ng, code) : SORTED;
   const own = code !== ng.terrain ? c(ng.codes[code] || ng.classes.grass) : null;
   const opens = own && ng.worn.length && ng.open.includes(code); // drawn as the ground where the edge is worn
   const gateAt = opens ? nearestGate(gates) : null;
@@ -512,6 +569,7 @@ function groundColours(g, code, ng, cover, gates) {
   const tmp = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
     let col = opens && worn(gateAt(p.getX(i), p.getZ(i))) ? null : own;
+    if (col) kinds[i] = kind;
     if (!col) {
       const deg = (Math.acos(Math.min(1, Math.abs(n.getY(i)))) * 180) / Math.PI;
       if (deg >= ng.rock_slope_deg) col = cls.rock;
@@ -532,9 +590,21 @@ function groundColours(g, code, ng, cover, gates) {
     out[3 * i + 2] = col.b;
   }
   g.setAttribute("color", new THREE.BufferAttribute(out, 3));
+  const road = roadAt && ng.roads.codes[code];
+  if (road) {
+    const places = new Float32Array(p.count * 4);
+    for (let i = 0; i < p.count; i++) {
+      const at = roadAt(p.getX(i), p.getZ(i), road);
+      places.set(at.slice(0, 4), 4 * i);
+      kinds[i] = ROAD - at[4];
+    }
+    g.setAttribute("groundRoad", new THREE.BufferAttribute(places, 4));
+  }
+  g.setAttribute("groundClass", new THREE.BufferAttribute(kinds, 1));
 }
 
-// the ground: the game's Ground look as plain colours, or the aerial imagery. Each stage starts as its own setting
+// the ground: the game's Ground look, in its textures once they are there and in plain colours until then, or the aerial
+// imagery. Each stage starts as its own setting
 // (2 · Terrain); a button shows every stage the other way, until the view loads again
 function applyGround() {
   wake();
@@ -544,6 +614,244 @@ function applyGround() {
     const l = o.userData.looks;
     if (l) o.material = (v3.groundChoice ?? l.own) ? l.native : l.aerial;
   });
+  groundFar.value = options().ground_m;
+  document.getElementById("v3-ground-note").hidden = !native || !groundSaid || !groundFar.value;
+  if (native && groundFar.value && v3.root && v3.groundsReady === v3.loading) gameTextures();
+}
+
+// files of the game by their /Game/ path (api.ground_textures): those kept, or `read` from it first
+async function gameFiles(wanted, read) {
+  const r = await window.pywebview.api.ground_textures(wanted, read).catch((e) => ({ error: String(e) }));
+  return r.error ? { urls: {}, why: "failed", detail: r.error } : r;
+}
+
+// the day, the hour and the weather it is seen in (the legend), kept: the game has its own, chosen before a drive
+const seenIn = { day: 172, hour: 16, weather: "clear" };
+const SOMEWHERE = { lat: 46, lon: 2 }; // a stage that does not say where it is
+function wireSky() {
+  try {
+    const kept = JSON.parse(localStorage.getItem("acrmg.sky")) || {};
+    for (const k of ["day", "hour"]) if (Number.isFinite(kept[k])) seenIn[k] = kept[k];
+    if (kept.weather in WEATHERS) seenIn.weather = kept.weather;
+  } catch {}
+  for (const k of Object.keys(seenIn)) {
+    const e = document.getElementById(`v3-${k}`);
+    e.value = seenIn[k];
+    e.oninput = () => {
+      seenIn[k] = k === "weather" ? e.value : e.valueAsNumber;
+      localStorage.setItem("acrmg.sky", JSON.stringify(seenIn));
+      applySky();
+    };
+  }
+  onLanguage(applySky);
+  applySky();
+}
+function applySky() {
+  const { day, hour, weather } = seenIn;
+  const on = new Date(new Date().getFullYear(), 0, day, Math.floor(hour), Math.round((hour % 1) * 60)),
+    says = (id, how) => (document.getElementById(id).textContent = on.toLocaleString(window.i18next?.language, how));
+  says("v3-day-says", { day: "numeric", month: "short" });
+  says("v3-hour-says", { hour: "2-digit", minute: "2-digit" });
+  const where = v3.where || SOMEWHERE;
+  v3.light.set(sunAt(day, hour, where), moonAt(day, hour, where), weather);
+  wake();
+}
+
+// Settings, The 3D view (gui/view3d.py)
+const options = () => {
+  const o = state.info.view3d;
+  return o.game ? o : { ...o, ground_m: 0 };
+};
+function optionsChanged() {
+  wake();
+  const { game, relief } = options(),
+    other = v3.relief !== relief; // other textures
+  v3.relief = relief;
+  if (!v3.root) return;
+  if (!game) modelsNote(null);
+  if (!game || other) {
+    dropModels();
+    v3.edit.modelled();
+  }
+  if (other) {
+    dropMaps();
+    v3.mapsFor = 0;
+    v3.mapsTurn++;
+  }
+  if (v3.groundsReady !== v3.loading) return;
+  applyGround();
+  gameScenery();
+}
+
+// the game's own models for the stages shown: with the files kept at once, then with those read from the game, or from the PC
+// that has it. Asked for once for each loading, and again (show) when some did not come. The trees and houses first, as
+// they are most of what is seen; the note is theirs
+async function gameScenery() {
+  const run = v3.loading;
+  for (const name of ["scenery", "roadside", "rally", "rallyNow", "cover"]) if (run === v3.loading) await gameSet(name);
+}
+async function gameSet(name) {
+  const set = v3.sets[name],
+    { places } = set,
+    { relief } = options(),
+    note = name === "scenery" ? modelsNote : () => {};
+  if (!options().game || set.asked === v3.loading || !places.length || !window.pywebview.api.ground_textures) return;
+  set.asked = v3.loading;
+  const run = ++set.run;
+  const wanted = name === "cover" ? places.flatMap((c) => c.meshes) : places;
+  const paths = [...new Set(wanted.flatMap((p) => [p.mesh, ...(p.materials || [])]).filter(Boolean))];
+  for (const read of [false, true]) {
+    if (read && set.models?.drawn !== places.length) note("map.v3.models.reading");
+    const files = await gameFiles(paths, read);
+    if (run !== set.run) return;
+    const models = dressed(wanted, await loadModels(files.urls));
+    const textures = await gameFiles(texturesOf(models, relief), read);
+    if (run !== set.run) return;
+    const urls = JSON.stringify([files.urls, textures.urls]);
+    if (models.size && urls !== set.models?.urls) {
+      const pictures = await loadPictures(textures.urls, v3.renderer);
+      if (run !== set.run) return pictures.forEach((p) => p.dispose());
+      set.models?.dispose();
+      const { root, renderer } = v3;
+      set.models = {
+        ...(name === "cover" ? groundCover(models, pictures, places, root) : gameModels(models, pictures, places, root, renderer, name === "rallyNow" ? "rally" : name)),
+        urls,
+      };
+      set.models.group.userData.now = name === "rallyNow";
+      if (name === "rallyNow") v3.edit.modelled();
+      applyShown();
+    }
+    if (!read) continue;
+    if (set.models?.drawn === places.length) return note(null);
+    const r = files.why ? files : textures;
+    const lacking = Object.keys(files.urls).length < paths.length || r.why;
+    note(`map.v3.models.why.${r.why || (lacking ? "failed" : "undrawable")}`, { error: r.detail || "" });
+    set.asked = 0;
+  }
+}
+function dropModels(sets = Object.values(v3.sets)) {
+  for (const set of sets) {
+    set.models?.dispose();
+    set.models = null;
+    set.asked = 0;
+    set.run++; // one still asking stops there
+  }
+}
+// draws the nearest of each, the trees and houses with the triangles the others leave; returns what tells two choices apart
+const SHARE = 0.25; // of the triangles, at most: what stands along the road, the rally items, the grass and stones
+function chooseModels() {
+  const { triangles } = options(),
+    { scenery, ...others } = v3.sets,
+    used = [];
+  for (const { models } of Object.values(others)) if (models?.group.visible) used.push(models.choose(v3.camera, Math.round(SHARE * triangles)));
+  const left = used.reduce((n, u) => n - u, triangles);
+  if (scenery.models?.group.visible) used.push(scenery.models.choose(v3.camera, left));
+  return Object.values(v3.sets)
+    .map(({ models }) => models?.picked)
+    .join(" ");
+}
+// the game's textures for the stages shown: those kept at once, then read from the game, or from the PC that has it, what is
+// not there or has changed. Asked for once for each loading, and again (applyGround) as long as some are missing
+async function gameTextures() {
+  const run = v3.loading,
+    turn = v3.mapsTurn,
+    stale = () => run !== v3.loading || turn !== v3.mapsTurn,
+    api = window.pywebview.api;
+  if (v3.mapsFor === run || !api.ground_textures) return;
+  v3.mapsFor = run;
+  const own = [...new Set(v3.grounds.flatMap((g) => wantedTextures(g.ng, g.codes)))],
+    roads = [...new Set(v3.grounds.flatMap((g) => roadMaterials(g.ng.roads)))];
+  if (!own.length) return;
+  let wanted = [...own, ...roads];
+  const get = async (read) => {
+    const files = roads.length ? await gameFiles(roads, read) : { urls: {} };
+    const materials = await loadMaterials(files.urls);
+    const layers = v3.grounds.map((g) => Object.values(g.ng.roads?.styles || {}).map((s) => roadLayers(s, materials.get(s.material))));
+    const paved = [...new Set(layers.flat(2).flatMap((l) => (l ? [l.texture] : [])))];
+    const relief = options().relief ? [...new Set(layers.flat(2).flatMap((l) => l?.relief || []))] : [];
+    wanted = [...own, ...paved, ...roads.filter((p) => !materials.has(p))];
+    const r = await gameFiles([...new Set([...own, ...paved, ...relief])], read);
+    return { ...r, why: r.why || files.why, detail: r.detail || files.detail, own, paved, relief, layers };
+  };
+  const lacking = () => wanted.filter((p) => !v3.maps?.layers.has(p) && !v3.maps?.roads?.layers.has(p));
+  const stopped = () => {
+    if (stale()) return true;
+    if (options().ground_m) return false;
+    v3.mapsFor = 0; // asked for again once the settings want them
+    return true;
+  };
+  const kept = await get(false);
+  if (stopped()) return;
+  await drawTextures(kept, stale);
+  if (stopped()) return;
+  if (lacking().length) groundNote("map.v3.ground.reading");
+  const r = await get(true);
+  if (stopped()) return;
+  await drawTextures(r, stale);
+  if (stopped()) return;
+  const left = lacking();
+  if (!left.length) return groundNote(null);
+  const undrawn = left.some((p) => p in r.urls);
+  groundNote(`map.v3.ground.why.${undrawn ? "undrawable" : r.why || "failed"}`, { error: r.detail || left[0] });
+  v3.mapsFor = 0;
+}
+
+async function drawTextures({ urls, own, paved, relief, layers }, stale) {
+  const drawn = (p) => v3.maps?.urls[p] === urls[p] && (v3.maps.layers.has(p) || v3.maps.roads?.layers.has(p) || v3.maps.faces?.layers.has(p));
+  if (stale() || !Object.keys(urls).length || Object.keys(urls).every(drawn)) return;
+  const of = (paths) => Object.fromEntries(paths.flatMap((p) => (urls[p] ? [[p, urls[p]]] : [])));
+  let maps = null,
+    roads = null,
+    faces = null; // which way the roads' textures face, on their own where some could not be read
+  try {
+    maps = await loadGroundTextures(of(own), v3.renderer);
+    roads = await loadGroundTextures(of(paved), v3.renderer);
+    faces = roads && (await loadGroundTextures(of(relief), v3.renderer, false));
+  } catch (e) {
+    console.warn(e);
+  }
+  if (!maps || stale()) {
+    maps?.texture.dispose();
+    roads?.texture.dispose();
+    faces?.texture.dispose();
+    return;
+  }
+  dropMaps();
+  v3.maps = { ...maps, roads, faces, urls };
+  for (const [i, g] of v3.grounds.entries()) {
+    const material = groundMaterial(g.ng, maps, roads && { maps: roads, faces, layers: layers[i] }, g.cover, STENCIL);
+    for (const l of g.looks) {
+      l.native.dispose();
+      l.native = material;
+    }
+    g.material = material;
+  }
+  applyGround();
+}
+function dropMaps() {
+  v3.maps?.texture.dispose();
+  v3.maps?.roads?.texture.dispose();
+  v3.maps?.faces?.texture.dispose();
+  v3.maps = null;
+}
+
+// the line under the ground's buttons: a key (map.json) and what goes in it, kept to draw it again in another language
+let groundSaid = null;
+function groundNote(key, opts) {
+  wake();
+  groundSaid = key ? [key, opts] : null;
+  const e = document.getElementById("v3-ground-note");
+  e.textContent = key ? t(key, opts) : "";
+  e.hidden = !key || !groundFar.value || !(v3.groundChoice ?? v3.groundOwn);
+}
+// and the one under the trees and buildings' box
+let modelsSaid = null;
+function modelsNote(key, opts) {
+  wake();
+  modelsSaid = key ? [key, opts] : null;
+  const e = document.getElementById("v3-models-note");
+  e.textContent = key ? t(key, opts) : "";
+  e.hidden = !key;
 }
 
 // planar UVs: the aerial texture is north up over bounds (x0, z0, x1, z1)
@@ -617,6 +925,8 @@ const ROADSIDE_COLOURS = {
   guardrail_metal: 0xb4b9be,
   retaining_wall_stone: 0x9e9384,
   parapet_stone: 0xcbb68f,
+  concrete_block: 0xdad8d0, // white paint, worn
+  concrete_block_bare: 0x98948b,
   rockface_rock: 0x6f6658,
   fence_wire: 0x24432f,
   fence_wood: 0x7a5a3c,
@@ -649,23 +959,28 @@ const ROADSIDE_COLOURS = {
 };
 const RALLY_TEMPLATE = "acrmg_rally_"; // export/rally_objects.py PREFIX
 async function addRoadside(rs, parent, loader) {
-  const [group, day] = await roadsidePieces(rs, loader);
+  const [group, day, places] = await roadsidePieces(rs, loader, parent.position);
+  if (!v3.root || parent.parent !== v3.root) return dropPieces(group), dropPieces(day); // another stage is shown meanwhile
+  v3.sets.roadside.places.push(...places.roadside);
+  v3.sets.rally.places.push(...places.rally);
   group.name = "roadside";
   parent.add(group, day);
   applyRoadside();
   applyRally();
 }
 // the pieces of a Stage IR's roadside, and in a group of their own the rally day's (acrmg_rally_*): the legend's rally
-// items box; both empty when their file does not load
-async function roadsidePieces(rs, loader) {
+// items box; both empty when their file does not load. Then those that have a model of the game's (modelSet's places, moved by
+// offset)
+async function roadsidePieces(rs, loader, offset) {
   const group = new THREE.Group(),
-    day = new THREE.Group();
+    day = new THREE.Group(),
+    places = { roadside: [], rally: [] };
   day.name = "rally";
   let gl;
   try {
     gl = await loader.loadAsync(rs.file);
   } catch (_) {
-    return [group, day];
+    return [group, day, places];
   }
   const m = new THREE.Matrix4(),
     q = new THREE.Quaternion(),
@@ -683,17 +998,28 @@ async function roadsidePieces(rs, loader) {
     }
     const colour = ROADSIDE_COLOURS[node.material?.name] ?? 0x9a9a9a;
     shape = shape || [{ geometry: node.geometry, material: new THREE.MeshLambertMaterial({ color: colour, side: THREE.DoubleSide }) }];
-    for (const { geometry, material } of shape) {
+    const placed = ([x, y, z, qx, qy, qz, qw, sx, sy, sz]) => m.compose(p.set(x, y, z), q.set(qx, qy, qz, qw), k.set(sx, sy, sz));
+    const meshes = shape.map(({ geometry, material }) => {
       const mesh = new THREE.InstancedMesh(geometry, material, pieces.length);
-      pieces.forEach(([x, y, z, qx, qy, qz, qw, sx, sy, sz], i) => {
-        m.compose(p.set(x, y, z), q.set(qx, qy, qz, qw), k.set(sx, sy, sz));
-        mesh.setMatrixAt(i, m);
-      });
-      if (rally) mesh.userData.of = (rs.items || {})[tpl] || pieces.map(() => null); // which item each is of (setRally)
+      pieces.forEach((piece, i) => mesh.setMatrixAt(i, placed(piece)));
+      mesh.computeBoundingSphere(); // with all of them: the game's models hide some later
+      mesh.castShadow = mesh.receiveShadow = true;
+      // which item each is of (setRally), and where: the game's models put them in another order
+      if (rally) Object.assign(mesh.userData, { of: rs.items?.[tpl] || pieces.map(() => null), at: mesh.instanceMatrix.array.slice() });
       (rally ? day : group).add(mesh);
-    }
+      return mesh;
+    });
+    const model = rs.models?.[tpl];
+    if (!model) continue;
+    const within = placed(model.at).clone();
+    pieces.forEach((piece, i) => {
+      const matrix = placed(piece).clone().multiply(within);
+      matrix.premultiply(new THREE.Matrix4().makeTranslation(offset));
+      const at = new THREE.Vector3().setFromMatrixPosition(matrix);
+      places[rally ? "rally" : "roadside"].push({ ...model, path: modelKey(model), x: at.x, y: at.y, z: at.z, matrix, house: true, shapes: meshes.map((mesh) => ({ mesh, i })) });
+    });
   }
-  return [group, day];
+  return [group, day, places];
 }
 
 // the rally items as the stage has them now, in place of the last build's (3 · Props, rally.show3d): rs as addRoadside's,
@@ -709,18 +1035,23 @@ async function drawRally() {
   const rs = v3.rally,
     root = v3.root;
   if (!rs || !root) return; // show draws them once the stage is there
-  const day = rs.file ? (await roadsidePieces(rs, new GLTFLoader()))[1] : new THREE.Group();
+  const stage = root.children[0]; // one stage's (show)
+  const [, day, { rally }] = rs.file ? await roadsidePieces(rs, new GLTFLoader(), stage.position) : [null, new THREE.Group(), { rally: [] }];
   day.name = "rally";
   day.userData.now = true;
   if (v3.rally !== rs || v3.root !== root) return dropPieces(day); // changed again meanwhile
-  const stage = root.children[0]; // one stage's (show)
+  const set = v3.sets.rallyNow;
+  dropModels([set]);
+  set.places = rally;
   for (const old of stage.children.filter((o) => o.userData.now)) {
     stage.remove(old);
     dropPieces(old);
   }
   stage.add(day);
+  v3.rallyDrawn++;
   applyRally();
   v3.edit.drawn(day, rs);
+  if (v3.groundsReady === v3.loading) gameSet("rallyNow");
 }
 // their pictures stay: one for every sign of a kind (rally_shapes3d.js)
 const dropPieces = (day) =>
@@ -737,7 +1068,8 @@ const SCENERY_COLOURS = { conifer: 0x2f5a35, broadleaf: 0x5d8a3a, trunk: 0x6b4a2
 function addScenery(sc, parent) {
   const trees = sc.scenery?.trees || [],
     blds = sc.scenery?.buildings || [];
-  if (!trees.length && !blds.length) return;
+  if (!trees.length && !blds.length && !sc.scenery?.models?.at.length) return;
+  const shapes = new Map(); // a tree's or a building's (its array in the scene): [{mesh, i}]
   const group = new THREE.Group();
   group.name = "scenery";
   group.visible = sceneryShown();
@@ -761,7 +1093,11 @@ function addScenery(sc, parent) {
       its.forEach((it, i) => {
         place(it);
         mesh.setMatrixAt(i, m);
+        if (!shapes.has(it)) shapes.set(it, []);
+        shapes.get(it).push({ mesh, i });
       });
+      mesh.computeBoundingSphere(); // with all of them: the game's models hide some later
+      mesh.castShadow = mesh.receiveShadow = true;
       group.add(mesh);
     }
   };
@@ -784,6 +1120,13 @@ function addScenery(sc, parent) {
   many(up(new THREE.BoxGeometry(1, 1, 1)), SCENERY_COLOURS.building, blds, ([x, y, z, len, wid, angle, h]) => {
     m.compose(p.set(x, y, z), q.setFromAxisAngle(Y, angle), k.set(len, h, wid));
   });
+  const { meshes = [], at = [] } = sc.scenery.models || {};
+  for (const [mesh, x, y, z, angle, sx, sy, sz, tree, house] of at) {
+    p.set(x, y, z).add(parent.position);
+    const matrix = new THREE.Matrix4().compose(p, q.setFromAxisAngle(Y, angle), k.set(sx, sy, sz));
+    const simple = tree >= 0 ? trees[tree] : blds[house];
+    v3.sets.scenery.places.push({ mesh: meshes[mesh], path: meshes[mesh], x: p.x, y: p.y, z: p.z, matrix, house: house >= 0, shapes: shapes.get(simple) || [] });
+  }
 }
 
 function placeCamera(scs, groups) {
@@ -795,6 +1138,7 @@ function placeCamera(scs, groups) {
   const c = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
   const r = Math.max(size.x, size.z) * 0.7 + 200;
+  v3.lowest = box.min.y;
   v3.camera.position.set(c.x - r * 0.3, c.y + r * 0.8, c.z + r * 0.9);
   v3.controls.target.copy(c);
   v3.controls.update();
@@ -822,7 +1166,8 @@ function rayAt({ clientX, clientY }) {
 
 // the ground (or a tree, a building) under the cursor: the first mesh a ray from the camera meets, or null
 function groundAt(e) {
-  return rayAt(e).intersectObjects(v3.root.children, true).find((h) => h.object.isMesh && h.object.visible) || null;
+  const shown = (o) => !o || (o.visible && shown(o.parent));
+  return rayAt(e).intersectObjects(v3.root.children, true).find((h) => h.object.isMesh && shown(h.object)) || null;
 }
 
 // turning (left drag) goes around the spot clicked, not the orbit centre (#276): the camera and the centre turn about
@@ -993,8 +1338,21 @@ function drawMinimap() {
   r.setViewport(x, y, S, S);
   const fog = v3.scene.fog;
   v3.scene.fog = null;
+  v3.light.sky.visible = false;
+  const far = groundFar.value;
+  if (far) groundFar.value = 1e9; // its camera is high above the car
+  // the game's models there too; the grass, around the view's camera only, is left out
+  const { cover, ...others } = v3.sets,
+    back = Object.values(others).map(({ models }) => models?.above({ x: cx, z: cz }, MM.R));
+  const grass = cover.models?.group,
+    grassy = grass?.visible;
+  if (grass) grass.visible = false;
   r.render(v3.scene, MM.cam);
+  if (grass) grass.visible = grassy;
+  for (const b of back) b?.();
+  groundFar.value = far;
   v3.scene.fog = fog;
+  v3.light.sky.visible = true;
   r.setScissorTest(false);
   r.setViewport(0, 0, w, v3.box.clientHeight);
 }
@@ -1331,8 +1689,9 @@ function hud() {
   if (window.viewer3d.onMove) window.viewer3d.onMove(v3.drive.s - (v3.notes.shift || 0)); // the timeline follows
   document.getElementById("v3-pos").value = Math.round(v3.drive.s);
   const kmh = v3.drive.playing ? ` · ${Math.round(v3.drive.v * 3.6)} km/h` : "";
-  const total = v3.line.s[v3.line.s.length - 1] / 1000;
-  document.getElementById("v3-km").textContent = `${(v3.drive.s / 1000).toFixed(2)} / ${total.toFixed(2)} km${kmh}`;
+  // from the start line, of the timed length (a scene without them: of its road)
+  const road = { start_m: v3.startS };
+  document.getElementById("v3-km").textContent = `${along.num(road, v3.drive.s)} / ${along.text(road, v3.finishS ?? v3.line.s[v3.line.s.length - 1])}${kmh}`;
   // the labels of the corners ahead along the road (25 .. LABEL_AHEAD m): close by one would fill the view, the ones
   // further on or passed are clutter
   if (v3.notes.group && v3.drive.on)
@@ -1676,9 +2035,7 @@ function sprite(text, color) {
   cv.height = 128;
   const x = cv.getContext("2d");
   x.fillStyle = "rgba(20,24,28,0.82)";
-  x.beginPath();
-  x.roundRect(8, 8, 240, 112, 22);
-  x.fill();
+  x.fillRect(8, 8, 240, 112);
   x.fillStyle = color || "#fff";
   x.fillRect(8, 104, 240, 16);
   x.fillStyle = "#fff";
@@ -2120,7 +2477,8 @@ const viewNow = () => {
   return [...c.position, ...c.quaternion, c.fov, c.aspect, v3.drive.s].map((x) => x.toFixed(5)).join();
 };
 
-// A graphics card that takes long for a frame draws fewer pixels while the view moves, and all of them once it rests.
+// A graphics card that takes long for a frame draws fewer pixels while the view moves, and all of them once it rests
+// (Settings, The 3D view: or always all of them).
 // By the time the card itself says it took (the frames a second also drop in a covered window); no such clock: always
 // whole
 const SHARES = [1, 0.75, 0.5]; // of the pixels of each side
@@ -2196,17 +2554,22 @@ function tick(t) {
   }
   const now = viewNow();
   if (now !== seen.view) card.moved = t;
-  const moving = t - card.moved < REST,
-    step = moving ? card.step : 0;
+  const eased = t - card.moved < REST && options().less_sharp,
+    step = eased ? card.step : 0;
   if (now === seen.view && step === card.drawn && !seen.woken && t > seen.until && t - seen.at < 1000) return;
   seen.woken = false;
   seen.view = now;
   seen.at = t;
   drawShare(step);
-  if (moving) timed(drawView);
+  if (eased) timed(drawView);
   else drawView(); // at rest the card runs slower: says nothing of how it moves
 }
 function drawView() {
+  const drawn = chooseModels();
+  const ground = v3.drive.on ? v3.camera.position.y - EYE : Math.min(v3.controls.target.y, v3.camera.position.y);
+  const boxes = [sceneryShown(), roadsideShown(), rallyShown(), v3.now, v3.rallyDrawn];
+  v3.light.through(v3.drive.on || v3.tv ? 0 : v3.camera.position.y - v3.lowest);
+  if (!v3.light.cast(v3.camera, ground, `${drawn} ${v3.groundsReady} ${boxes}`, options().shadows)) wake();
   v3.renderer.render(v3.scene, v3.camera);
   if (v3.drive.on && MM.on && v3.line) drawMinimap();
 }
@@ -2215,7 +2578,7 @@ function drawView() {
 const ICONS = {
   play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z" fill="currentColor"/></svg>',
-  stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg>',
+  stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" fill="currentColor"/></svg>',
   start: '<svg viewBox="0 0 24 24"><path d="M5 4.5h2.5v15H5zM19.5 4.5v15L9 12z" fill="currentColor"/></svg>',
   countdown:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M9.5 2.5h5M18.5 6l1.5-1.5"/></svg>',
@@ -2224,7 +2587,7 @@ const ICONS = {
   mute:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 9.5h3.5l5-4v13l-5-4H3.5z" fill="currentColor" stroke="none"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg>',
   minimap:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M12 7.5l3.5 8-3.5-2-3.5 2z" fill="currentColor" stroke="none"/></svg>',
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17"/><path d="M12 7.5l3.5 8-3.5-2-3.5 2z" fill="currentColor" stroke="none"/></svg>',
   recce:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z"/><path d="M14 7l3.5 3.5"/></svg>',
 };
@@ -2309,6 +2672,12 @@ function applyRally() {
 function sceneryShown() {
   return boxShown("mapScenery");
 }
+// the legend's boxes on what is drawn now
+function applyShown() {
+  applyScenery();
+  applyRoadside();
+  applyRally();
+}
 function applyScenery() {
   wake();
   const box = document.querySelector("#v3-scenery input");
@@ -2345,6 +2714,8 @@ onLanguage(() => {
   labelVoices();
   if (!v3.renderer) return;
   if (statusShown) status(...statusShown);
+  if (groundSaid) groundNote(...groundSaid);
+  if (modelsSaid) modelsNote(...modelsSaid);
   playIcon();
   voiceShow();
   showMinimap();
@@ -2440,6 +2811,7 @@ function step(d) {
 
 window.viewer3d = {
   show,
+  optionsChanged,
   setRally,
   arrangeRally: (places, picked, frame) => v3.edit && v3.edit.arrange(places, picked, frame),
   hide,

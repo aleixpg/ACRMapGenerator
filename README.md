@@ -8,7 +8,7 @@ Builds rally stages for **Assetto Corsa Rally** from real roads, with open geoda
 OpenStreetMap roads. Made so that anyone can build the stages they want to drive, share them and enjoy them
 together.
 
-[![The app's Pacenotes step: one pacenote being changed on a stage over aerial imagery, the list of pacenotes on the left, the stage's height below](docs/media/app-pacenotes-edit.jpg)](docs/media/app-pacenotes-edit.jpg)
+[![The app's Pacenotes step in 3D: the car before a hairpin on a forest road, seen from above, the calls ahead, one pacenote being changed, the list of pacenotes on the left, the stage's height below](docs/media/app-pacenotes-3d.jpg)](docs/media/app-pacenotes-3d.jpg)
 
 > [!CAUTION]
 > ## Never run a command from an issue that the maintainer has not confirmed
@@ -41,7 +41,7 @@ on the wiki.
 >   the open data. Each stage's CREDITS.md holds both.
 > - **Do not share the game files (pak).** They hold the game's own assets and conflict with other mods. Share the
 >   stage's design instead.
-> - **Selling needs permission first.** Ask in an issue. The supporter option of ACRMG Hub (in development) is not
+> - **Selling needs permission first.** Ask in an issue. The supporter option of ACRMG Hub is not
 >   selling and needs none.
 > - **Unofficial fan tool.** Not affiliated with or endorsed by the game's makers. Stages are for offline,
 >   single-player play.
@@ -63,7 +63,7 @@ them into the game in eight steps:
 | **5. Cameras** | The replay's cameras beside the road, placed where they see the car: move one, put it on the other side or higher, turn it off, and watch the stage from them |
 | **6. Build** | Makes each stage's **Stage IR** (the stage as data) |
 | **7. Menu** | The location's logo, tile and stage pictures, the cars' rally plates, and what the game's menu will show: each stage's length, start, sectors and surfaces |
-| **8. Install** | Builds the stage mod from the Stage IR with your own installed copy of Assetto Corsa Rally, and installs it next to other stage mods. **Test play** opens the game straight at an installed stage's service park |
+| **8. Install** | Builds the stage mod from the Stage IR with your own installed copy of Assetto Corsa Rally, and installs it next to other stage mods. **Test play** opens the game straight at an installed stage's service park. **Export .acrmgpack…** puts built stages in one signed file to share |
 
 For what the app makes, see [What ACRMG makes](docs/glossary.md#what-acrmg-makes).<br/>
 For each step in detail, see [the app on the wiki](https://github.com/icq4ever/ACRMapGenerator/wiki/App).<br/>
@@ -72,10 +72,10 @@ folder, then open `la_fauge.acrmg` in it.
 
 ## Where it works
 
-![Map of where the app has detailed data: LiDAR terrain, trees and buildings in France, Catalonia, Estonia and Poland; the country's own terrain in Wales and the rest of Spain (from files you download by hand, with trees and buildings); its own aerial imagery in Czechia, Austria, Switzerland, the USA, Québec and Japan; everywhere else works too, with worldwide data](docs/media/coverage.svg)
+![Map of where the app has detailed data: LiDAR terrain, trees and buildings in France, Catalonia, Estonia, Poland and Switzerland; the country's own terrain in Wales, Japan and the rest of Spain (from files you download by hand, with trees and buildings); its own aerial imagery in Czechia, Austria, the USA and Québec; everywhere else works too, with worldwide data](docs/media/coverage.svg)
 
-The terrain comes from the country's own open LiDAR in **France** (Corsica included), **Wales**, **Estonia** and
-**Catalonia**, in the rest of **Spain** at 50 cm, from files you download by hand, and elsewhere from a 30 m worldwide model, which is rougher. The map and the ground's colour use the
+The terrain comes from the country's own open LiDAR in **France** (Corsica and La Réunion included), **Wales**, **Estonia**,
+**Switzerland** and **Catalonia**, in most of **Japan** (1 m, else 5 m or 10 m), in the rest of **Spain** at 50 cm, from files you download by hand, and elsewhere from a 30 m worldwide model, which is rougher. The map and the ground's colour use the
 country's own aerial imagery in France, Switzerland, Austria, Spain, Czechia, Estonia, the USA, Japan and Québec,
 and satellite imagery elsewhere. All of it: [docs/data-sources.md](docs/data-sources.md#what-the-tool-uses).
 
@@ -97,12 +97,12 @@ For what changed, see the [CHANGELOG](CHANGELOG.md); for what is next, the [road
   description) name ACR Map Generator with a link here, and the open data. The data's licences require their
   credit; it is not optional. Removing the tool's credit breaks the terms and ends your right to use the official
   builds. Free distribution needs nothing more. Selling needs permission first: ask in an issue. The supporter option
-  of ACRMG Hub (in development) is not selling and needs none.
+  of ACRMG Hub is not selling and needs none.
 - **Do not share the game files made from a stage** (`.pak`, `.ucas`, `.utoc`): they hold Assetto Corsa Rally's own
   assets, and conflict with other mods. Share its design or its Stage IR: each player's PC builds the stage with its
   own copy of the game.
 - **In a video, a stream or pictures of a stage,** write the same credits in the description.
-- **Sharing a stage's design** (Settings, Export this project) lets others build from it. The original author's
+- **Sharing a stage's design** (the location's name, Export, Project as a zip) lets others build from it. The original author's
   details and the design's licence are kept as they are.
 - The code's and the designs' licences: [Licence](#licence) below. Everything: [docs/licensing.md](docs/licensing.md).
 
@@ -145,6 +145,10 @@ development time, testing in the game, and keeping up the tools it needs.
 Besides donating, you can help like this:
 
 - Star the repository, and share the stages you make together with their credits.
+- If you make stages, you can share them on [ACRMG Hub](https://hub.acrmg.com) as supporter stages: only people who
+  support ACRMG on Ko-fi can install them. Free is the default, and the choice is yours: you can also open them to
+  supporters first, and make them free for everyone later. The support goes to ACRMG's development and servers, not to
+  the stage's author ([terms](TERMS.md#stages-for-supporters-on-acrmg-hub)).
 - When something goes wrong, tell us in an [issue](https://github.com/icq4ever/ACRMapGenerator/issues) with the log.
 - If you know of open LiDAR or aerial imagery in your country or any other, tell us in [#38](https://github.com/icq4ever/ACRMapGenerator/issues/38).
 
@@ -160,8 +164,8 @@ open data (LiDAR, OSM) ──► generator ──► Stage IR ──► builder 
 With this one repository, a real road becomes a stage you can drive in the game. The **generator** (`src/`,
 Python) makes the road's shape, the physics ground the car drives on, the gates, the timing points (splits) and the
 distant terrain from open data, and writes them as a **Stage IR**. The **builder** (`builder/`) builds the Stage IR
-into an ACR stage mod with its own menu entry and installs it alongside other stage mods. The generator uses only
-open data and never reads or writes game files. The builder runs on your PC with your own copy of the game. No game
+into an ACR stage mod with its own menu entry and installs it alongside other stage mods. The generator makes
+stages from open data only, never from game files. The builder runs on your PC with your own copy of the game. No game
 files are part of this repository.
 
 This project is developed with the help of AI coding assistants. Every change is reviewed by the maintainer.
@@ -174,11 +178,21 @@ Windows and Linux; on Linux, `--extra gui` brings Qt WebEngine and Piper for the
 ```
 uv run --extra gui acr-map-generator-gui [project]       # the app
 uv run acr-map-generator import-route --all rally.kml   # or the command line: stage files from a KML/KMZ/GPX/GeoJSON route
-uv run acr-map-generator list                            # all stages, by id: <location>_<stage>, e.g. rally_ss1
+uv run acr-map-generator new rally --name Rally --country FR   # or a new project,
+uv run acr-map-generator import-route rally_ss1 road.gpx       # then a stage in it from its route file
+uv run acr-map-generator list                            # all stages, by id: <project>_<stage>, e.g. rally_ss1
 uv run acr-map-generator validate rally_ss1              # check a stage file (docs/stage-format.md)
 uv run acr-map-generator build rally_ss1                 # download data and run every step
 uv run acr-map-generator status rally_ss1                # what is built, what is out of date
+uv run acr-map-generator install rally_ss1               # put one stage in the game
+uv run acr-map-generator install --all rally             # all the stages built in the project rally
+uv run acr-map-generator uninstall rally_ss1             # take one stage out of the game
+uv run acr-map-generator uninstall --all rally           # all the stages of the project rally
 ```
+
+`install` does what 8 · Install does, with the folders chosen in the app's Settings, and needs what that step lists. `list`,
+`status`, `install` and `uninstall` take `--json`, for scripts. The Windows installer has the same commands, as
+`acr-map-generator.exe` in the app's folder.
 
 `build` only reruns what changed. Editing the line rebuilds the centre line and everything after it; while it stays
 within 10 m of where the data was fetched, nothing is downloaded again. Projects live in the projects folder (by
@@ -212,8 +226,9 @@ stage mods. The original repository's licence files and notices are in `builder/
 The app's step 8 runs the commands below for you, and the Windows package has the builder's tools ready. From the source
 tree, or by hand, you need Windows, the game, the
 [.NET 10 SDK](https://dotnet.microsoft.com/), [PowerShell 7](https://github.com/PowerShell/PowerShell),
-[Rust](https://rustup.rs/) (for retoc and the mappings tool) and git. The builder reuses the game's files through
-hard links, so its work folder (`ACRXS_WORK`) must be **on the game's drive**. One-time setup:
+[Rust](https://rustup.rs/) with the Visual Studio C++ Build Tools (for retoc and the mappings tool) and git. The
+builder reuses the game's files through hard links, so its work folder (`ACRXS_WORK`) must be **on the game's drive**.
+One-time setup:
 [builder/docs/ir-stages.md](builder/docs/ir-stages.md#one-time-setup).
 
 ```powershell
@@ -251,6 +266,7 @@ folder, never in the repository ([docs/menu-images.md](docs/menu-images.md)).
 - [docs/route-import.md](docs/route-import.md): a stage's route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file
 - [docs/how-it-works.md](docs/how-it-works.md): centreline, road width and profile, bridges, terrain mesh, vista
 - [docs/stage-ir.md](docs/stage-ir.md): the Stage IR export and building it with acr-extrastages
+- [docs/acrmgpack.md](docs/acrmgpack.md): the stage pack (`.acrmgpack`), a location's stages in one file to share
 - [docs/stage_package.md](docs/stage_package.md): stage package format
 - [docs/data-sources.md](docs/data-sources.md): the open data used, the LiDAR survey and data decisions
 - [docs/roadmap.md](docs/roadmap.md): status and next steps

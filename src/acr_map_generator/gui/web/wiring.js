@@ -141,7 +141,8 @@ window.addEventListener("pywebviewready", async () => {
     e.preventDefault();
     window.pywebview.api.open_url(url);
   };
-  $("app-name").textContent = `${app.name || "ACR Map Generator"}${app.version ? ` v${app.version}` : ""}`;
+  const version = app.version ? ` v${app.version}` : "";
+  $("app-name").textContent = `ACRMapGenerator${version}`; // one word, as in the window's title
   $("app-github").onclick = openUrl(repo);
   // a newer release (core/update.py), asked once as the app starts; nothing when the check is off or offline
   api("check_update")
@@ -176,17 +177,28 @@ window.addEventListener("pywebviewready", async () => {
       a.hidden = false;
     })
     .catch(() => {});
-  $("about-title").textContent = $("app-name").textContent;
+  $("about-title").textContent = `${app.name || "ACR Map Generator"}${version}`;
   $("about-summary").textContent = app.summary || "";
   $("about-author").textContent = app.author || "";
   $("about-repo").textContent = repo.replace(/^https?:\/\//, "");
   $("about-repo").onclick = openUrl(repo);
-  $("about-kofi").onclick = openUrl("https://ko-fi.com/studio42");
-  $("about-sponsors").onclick = openUrl("https://github.com/sponsors/icq4ever");
-  $("about-notices").onclick = openUrl(`${repo}/blob/main/THIRD_PARTY_NOTICES.md`);
+  for (const [name, url] of [["kofi", "https://ko-fi.com/studio42"], ["sponsors", "https://github.com/sponsors/icq4ever"]]) {
+    const open = openUrl(url);
+    $(`about-${name}`).onclick = open;
+    $(`support-${name}`).title = url;
+    $(`support-${name}`).onclick = (e) => {
+      $("support").hidePopover();
+      open(e);
+    };
+  }
+  // under its button, its right edge in line with it
+  $("support").onbeforetoggle = () => {
+    const r = $("support-open").getBoundingClientRect();
+    Object.assign($("support").style, { top: `${r.bottom + 6}px`, right: `${document.documentElement.clientWidth - r.right}px` });
+  };
   if (app.license) $("about-license").textContent = app.license;
   showWelcome(openUrl); // once after the app is installed or updated (welcome.js)
-  $("about").onclick = () => $("about-dialog").showModal();
+  $("about").onclick = openAbout; // about.js
   $("about-close").onclick = () => $("about-dialog").close();
   $("update-close").onclick = () => $("update-dialog").close();
   closeOnBackdrop($("update-dialog"));

@@ -1,5 +1,6 @@
 """[scenery]: trees and buildings found in a point cloud's grids, and the rules they are placed by (offline)."""
 
+import json
 from types import SimpleNamespace
 
 import numpy as np
@@ -137,13 +138,99 @@ def test_a_long_building_split_into_equal_pieces_that_tile_it():
 
 
 def _stage(**cfg):
+    cfg = {"fill_green_fields": False, "fill_ripe_fields": False, **cfg}  # they need a land use map
     return SimpleNamespace(
         config=SimpleNamespace(
             scenery=SceneryConfig(enabled=True, **cfg),
             location=SimpleNamespace(country="ES"),
+            route=SimpleNamespace(surface="GravelHard"),
             planting=PlantingConfig(),
         )
     )
+
+
+def _forest(kind, x0=0.0):
+    """A wood of tall trees of one kind every 5 m, 100 m square, with 400 low ones among them."""
+    tall = [_tree(x0 + 5 * i, 5 * j, 15.0) | {"kind": kind} for i in range(21) for j in range(21)]
+    low = [_tree(x0 + 5 * i + 2, 5 * j + 2, 4.0) | {"kind": "broadleaf"} for i in range(20) for j in range(20)]
+    return tall, low
+
+
+def test_low_trees_are_of_the_forest_around_them():
+    (pines, under), (birches, under_b) = _forest("conifer"), _forest("broadleaf", 1000.0)
+    alone = [_tree(500.0, 50.0, 4.0) | {"kind": "broadleaf"}]
+    trees = [*pines, *under, *birches, *under_b, *alone]
+    got = ex.low_as_forest(trees)
+    changed = [i for i, (a, b) in enumerate(zip(trees, got)) if a != b]
+    low = range(len(pines), len(pines) + len(under))
+    assert set(changed) <= set(low)  # no tall tree, none among birches, none on its own
+    assert 0.7 < len(changed) / len(under) < 0.9  # LOW_CONIFERS: some birches stay
+    assert all(got[i] == {**trees[i], "kind": "conifer"} for i in changed)
+    assert trees[changed[0]]["kind"] == "broadleaf"  # the list given is left alone
+    back = ex.low_as_forest(trees[::-1])[::-1]
+    assert back == got  # by the tree's place, not its turn in the list
+    assert ex.low_as_forest([]) == [] and ex.low_as_forest(under) == under
+
+
+@pytest.mark.parametrize(
+    "palette, landcover, changes",
+    [("boreal", None, True), ("temperate", None, False), ("mediterranean", None, False), ("boreal", "a_map", False)],
+)
+def test_low_trees_only_by_shape_and_in_the_north(tmp_path, monkeypatch, palette, landcover, changes):
+    monkeypatch.setattr(ex, "class_lookup", lambda area: None)  # no land use map
+    tall, low = _forest("conifer")
+    d = tmp_path / "scenery"
+    d.mkdir()
+    (d / "trees.json").write_text(json.dumps({"trees": tall + low}), encoding="utf-8")
+    (d / "buildings.json").write_text(json.dumps({"buildings": []}), encoding="utf-8")
+    st = _stage(palette=palette)
+    st.area = SimpleNamespace(data_dir=tmp_path)
+    assert ex.load(st)[0] == tall + low  # no index.json: as found
+    (d / "index.json").write_text(json.dumps({"landcover": landcover}), encoding="utf-8")
+    assert (ex.load(st)[0] != tall + low) is changes
+
+
+def _woods(points):
+    """Broadleaf up to x 100, conifers to 200, a mixed wood to 300, a meadow to 400; no class north of y 50."""
+    x, y = np.asarray(points, float).T
+    names = np.array(["forest_broadleaf", "forest_conifer", "forest", "meadow", ""])
+    return names[np.where((y > 50) | (x < 0) | (x >= 400), 4, np.clip(x // 100, 0, 3).astype(int))]
+
+
+@pytest.mark.parametrize(
+    ("x", "y", "kinds"),  # of a tree that its shape makes a conifer, and of one it makes a broadleaf
+    [
+        (50, 20, ("broadleaf", "broadleaf")),
+        (150, 20, ("conifer", "conifer")),
+        (250, 20, ("conifer", "broadleaf")),  # mixed: by its shape
+        (350, 20, ("conifer", "broadleaf")),  # in a field
+        (50, 54, ("broadleaf", "broadleaf")),  # beside the wood, within WOOD_EDGE
+        (150, 54, ("conifer", "conifer")),
+        (150, 57, ("conifer", "broadleaf")),
+        (201, 20, ("conifer", "broadleaf")),  # in the mixed wood, not beside the conifers
+    ],
+)
+def test_trees_are_of_the_wood_the_map_says(x, y, kinds):
+    trees = [_tree(x, y, 15.0) | {"kind": k} for k in ("conifer", "broadleaf")]
+    got = ex.as_mapped(trees, _woods)
+    assert tuple(t["kind"] for t in got) == kinds
+    assert [t["kind"] for t in trees] == ["conifer", "broadleaf"]  # the list given is left alone
+    assert ex.as_mapped(trees, None) == trees and ex.as_mapped([], _woods) == []
+
+
+@pytest.mark.parametrize(("landcover", "mapped"), [(None, True), ("a_map", False)])
+def test_the_wood_says_the_kind_only_where_the_shape_did(tmp_path, monkeypatch, landcover, mapped):
+    d = tmp_path / "scenery"
+    d.mkdir()
+    trees = [_tree(50, 20, 15.0) | {"kind": k} for k in ("conifer", "olive")]
+    (d / "trees.json").write_text(json.dumps({"trees": trees}), encoding="utf-8")
+    (d / "buildings.json").write_text(json.dumps({"buildings": []}), encoding="utf-8")
+    (d / "index.json").write_text(json.dumps({"landcover": landcover}), encoding="utf-8")
+    monkeypatch.setattr(ex, "class_lookup", lambda area: _woods)
+    st = _stage(palette="temperate")
+    st.area = SimpleNamespace(data_dir=tmp_path)
+    kinds = [t["kind"] for t in ex.load(st)[0]]
+    assert kinds == (["broadleaf"] * 2 if mapped else ["conifer", "olive"])
 
 
 def test_place_keeps_max_distance_and_clearance():
@@ -277,6 +364,25 @@ def test_every_palette_mesh_is_known():
     for kinds in ex.PALETTES.values():
         for names in kinds.values():
             assert names and set(names) <= set(ex.TREE_MESHES)
+
+
+def test_the_swedish_plants_with_snow_on_them_only_on_a_stage_of_snow():
+    def drawn(surface, palette="boreal"):
+        st = _stage(palette=palette)
+        st.config.route.surface = surface
+        names = [n for kind in ex.palette(st).values() for n in kind]
+        return names + [n for mix in ex.low_mix(st).values() for n, _ in mix]
+
+    snowy = {*ex.SNOWY_TREES.values(), *ex.SNOWY_LOW.values()}
+    plain = {*ex.SNOWY_TREES, *ex.SNOWY_LOW}
+    for surface in ("GravelHard", "GravelFine", "TarmacSmooth"):
+        assert not snowy & set(drawn(surface)) and plain <= set(drawn(surface))
+    for surface in ("SnowSweden", "IceLivigno"):
+        assert snowy <= set(drawn(surface)) and not plain & set(drawn(surface))
+        assert not snowy & set(drawn(surface, "temperate"))
+    assert snowy <= {*ex.TREE_MESHES, *ex.GROUND_COVER}
+    # the conifers of the others: those whose materials take the snow of the game's weather
+    assert all("MonteCarlo" in n for n in ex.PALETTES["boreal"]["conifer"])
 
 
 def test_merge_objects():
@@ -800,3 +906,200 @@ def test_far_trees_and_ground_cover_never_share_a_decor_template():
     trees = {ex.decor_template(n) for n in ex.TREE_MESHES}
     cover = {ex.decor_template(n) for n in ex.GROUND_COVER}
     assert not trees & cover
+
+
+def _fields(classes, height=lambda x, y: np.zeros(np.shape(x)), room=10**6, to_road=False, smaller=True, **kw):
+    cl, hw = _road()
+    st = _stage(
+        max_distance_m=60,
+        fill_green_fields=True,
+        fill_ripe_fields=True,
+        fields_to_road=to_road,
+        fields_smaller_by_road=smaller,
+    )
+    edge = ex.EdgeDistance(cl, hw)
+    out = ex.place_fields(st, classes, edge, (0.0, 400.0), height, room, **kw)
+    return out, np.array([(g["x"], g["y"]) for g in out["grass"]]).reshape(-1, 2), edge
+
+
+def _halves(p):  # south of the road ripe, north of it green, a yard at the end of both
+    p = np.asarray(p, float)
+    return np.where(p[:, 0] > 300, "yard", np.where(p[:, 1] < 0, "straw", "crop"))
+
+
+def test_fields_filled_each_with_its_grass_off_the_road_and_the_yard():
+    out, p, edge = _fields(_halves)
+    mesh = np.array([g["mesh"] for g in out["grass"]])
+    green, ripe = "GreengrassExtendedLong_01", "Drygrass03"
+    assert (p[np.isin(mesh, [green, "GrassTall_01"]), 1] > 0).all() and (
+        p[np.isin(mesh, [ripe, "Drygrass04"]), 1] < 0
+    ).all()
+    m = (mesh == green).sum() * 4.4**2, (mesh == ripe).sum() * 2.2**2  # m² of the fields each fills, of about 300 x 57
+    assert min(m) > 0.75 * 300 * 57
+    assert p[:, 0].max() <= 300 and p[np.isin(mesh, [green, ripe]), 0].max() < 299.5  # a patch: all of it in the field
+    for g in out["grass"]:
+        c = ex.GROUND_COVER[g["mesh"]]
+        box = ex._box_ring(np.array([g["x"], g["y"]]), c.hx * g["scale"], c.hy * g["scale"], g["yaw"], 0.5)
+        assert edge(box).min() >= ex.EDGE_M - 1e-6
+    # nothing bare in the middle of a field
+    from scipy.spatial import cKDTree
+
+    gx, gy = np.meshgrid(np.arange(20, 280, 1.0), np.arange(12, 50, 1.0))
+    q = np.column_stack([gx.ravel(), gy.ravel()])
+    assert cKDTree(p).query(q)[0].max() < 4.6 and cKDTree(p).query(q * (1, -1))[0].max() < 2.6
+    assert _fields(_halves)[0] == out  # the same at every build
+
+
+def test_fields_up_to_the_road():
+    wall = lambda d, along, side: (np.asarray(d) < 1.0) & (np.asarray(along) < 100)  # noqa: E731
+    off, p0, edge = _fields(_halves, walled=wall)
+    out, p, _ = _fields(_halves, walled=wall, to_road=True)
+    assert off == _fields(_halves)[0]  # the option off: as before, a wall in the verge no matter
+    boxes = [
+        ex._box_ring(np.array([g["x"], g["y"]]), c.hx * g["scale"], c.hy * g["scale"], g["yaw"], 0.5)
+        for g in out["grass"]
+        for c in [ex.GROUND_COVER[g["mesh"]]]
+    ]
+    gap = np.array([edge(b).min() for b in boxes])
+    assert ex.SCENERY_CLEARANCE_M <= gap.min() < 0.6  # up to the clearance, never nearer
+    before_wall = np.array([b[:, 0].max() < 99 for b in boxes])
+    assert gap[before_wall].min() >= 1.0 - 1e-6
+    # the strip filled, on both sides, where it was bare
+    from scipy.spatial import cKDTree
+
+    x = np.arange(120, 280, 0.5)
+    for y in (4.5, -4.5):  # 1.5 m from the road's edge
+        q = np.column_stack([x, np.full(len(x), y)])
+        at = np.vstack([b for b, g in zip(boxes, gap) if g < ex.EDGE_M])
+        assert (cKDTree(at).query(q)[0] < 1.5).mean() > 0.9
+    assert (edge(p0) > ex.EDGE_M).all()
+
+
+def test_fields_as_tall_beside_the_road_as_in_the_field():
+    small, tall = (_fields(_halves, to_road=True, smaller=v)[0]["grass"] for v in (True, False))
+    edge = ex.EdgeDistance(*_road())
+
+    def beside(grass, mesh):  # (scale, its box's distance to the road) of the clumps in the verge
+        c, out = ex.GROUND_COVER[mesh], []
+        for g in grass:
+            at = np.array([g["x"], g["y"]])
+            if g["mesh"] == mesh and edge(at[None])[0] < ex.EDGE_M:
+                out.append(
+                    (g["scale"], edge(ex._box_ring(at, c.hx * g["scale"], c.hy * g["scale"], g["yaw"], 0.25)).min())
+                )
+        return np.array(out)
+
+    for mesh in ("GrassTall_01", "Drygrass04"):
+        lo = ex.COVER_SCALE.get(mesh, ex.GRASS_SCALE)[0]
+        a, b = beside(small, mesh), beside(tall, mesh)
+        assert a[:, 0].min() < lo <= b[:, 0].min() + 1e-4 and np.median(a[:, 0]) < np.median(b[:, 0])
+        assert min(a[:, 1].min(), b[:, 1].min()) >= ex.SCENERY_CLEARANCE_M and len(b) > 0.5 * len(a)
+
+
+def test_a_field_on_uneven_ground_gets_single_clumps_and_a_slope_patches():
+    slope, _, _ = _fields(_halves, lambda x, y: 0.3 * np.asarray(y))
+    rough, _, _ = _fields(_halves, lambda x, y: np.sin(np.asarray(x)) + np.sin(np.asarray(y)))
+    patches = {v[1] for v in ex.FIELDS.values()}
+    count = lambda out: sum(g["mesh"] in patches for g in out["grass"])  # noqa: E731
+    assert count(slope) == count(_fields(_halves)[0]) and count(rough) < 0.05 * count(slope)
+    assert len(rough["grass"]) > count(slope)
+
+
+def test_fields_keep_off_buildings_and_side_roads_and_under_the_limit():
+    b = {"x": 100.0, "y": 25.0, "length": 20.0, "width": 8.0, "angle": 0.5}
+    _, p, _ = _fields(_halves, buildings=[b], on_road=lambda q: np.abs(q[:, 0] - 200) < 2)
+    c, s = np.cos(0.5), np.sin(0.5)
+    d = p - (100, 25)
+    assert not ((np.abs(d[:, 0] * c + d[:, 1] * s) < 10.5) & (np.abs(d[:, 1] * c - d[:, 0] * s) < 4.5)).any()
+    assert np.abs(p[:, 0] - 200).min() > 2.3
+    out, p, _ = _fields(_halves, room=500)
+    assert len(p) == 500 and out["over the limit"] > 0 and np.ptp(p[:, 0]) > 250
+    assert _fields(_halves, room=-3)[0]["grass"] == []
+
+
+def test_filled_fields_in_the_objects_block(monkeypatch):
+    cl, hw = _road()
+    x, y = np.meshgrid(np.arange(5, 395, 2.0), np.arange(-55, 56, 2.0))
+    grass = np.column_stack([x.ravel(), y.ravel(), np.zeros(x.size), np.full(x.size, 0.2)]).tolist()
+    monkeypatch.setattr(ex, "load", lambda st: ([], []))
+    monkeypatch.setattr(ex, "load_cover", lambda st: {"grass": grass})
+    monkeypatch.setattr(ex, "_road_areas", lambda st: None)
+    monkeypatch.setattr(ex, "class_lookup", lambda area: _halves)
+
+    def build(by_ref=True, **cfg):
+        monkeypatch.setattr(ex, "by_reference", lambda: by_ref)
+        st = _stage(max_distance_m=60, **cfg)
+        st.area = None
+        return ex.build_objects(st, _Flat(), cl, hw, (0.0, 0.0), 0.0, 400.0)
+
+    plain, _, _ = build()
+    assert plain["scenery"]["fields"] == {}
+    obj, meshes, placed = build(fill_ripe_fields=True)
+    assert set(placed["fields"]) == {"ripe"} and obj["scenery"]["fields"] == placed["fields"]
+    assert {i["template"] for i in obj["instances"]} <= obj["templates"].keys() & meshes.keys()
+    left = [c for c in placed["cover"]["grass"] if c["y"] < -(3 + ex.EDGE_M + ex.FIELD_VERGE) and c["x"] <= 300]
+    assert left and {c["mesh"] for c in left} <= {"Drygrass03", "Drygrass04"}  # no green clump in the ripe field
+    north = lambda pl: sum(c["y"] > 0 for c in pl["cover"]["grass"])  # noqa: E731
+    assert north(placed) == north(build()[2])  # the other half as before
+    assert build(by_ref=False, fill_ripe_fields=True)[2].get("fields") is None
+    assert build(ground_cover=False, fill_ripe_fields=True)[2].get("fields") is None
+
+
+def test_class_lookup_reads_the_tiles(tmp_path, monkeypatch):
+    import json
+
+    import rasterio
+    from rasterio.transform import from_origin
+
+    from acr_map_generator.export import land_cover as lc
+
+    a = np.zeros((256, 256), np.uint8)
+    a[0, 10] = 2  # the north-west corner's row
+    with rasterio.open(tmp_path / "tile_2_-1.tif", "w", driver="GTiff", width=256, height=256, count=1, dtype="uint8",
+                       transform=from_origin(512, 0, 1, 1)) as d:  # fmt: skip
+        d.write(a, 1)
+    (tmp_path / "index.json").write_text(json.dumps({"classes": ["", "soil", "straw"], "tile_m": 256, "cell_m": 1.0,
+                                                     "tiles": [{"ix": 2, "iy": -1, "file": "tile_2_-1.tif"}]}))  # fmt: skip
+    monkeypatch.setattr(lc, "_index", lambda area: tmp_path / "index.json")
+    out = lc.class_lookup(None)(np.array([[522.5, -0.5], [523.5, -0.5], [522.5, -1.5], [5000.0, 5000.0]]))
+    assert out.tolist() == ["straw", "", "", ""]
+
+
+def test_every_point_cloud_file_counts_even_one_with_no_points_near_the_road(monkeypatch, tmp_path, capsys):
+    """The app's bar goes by these lines: without the last file's, it would stand short of the end all through the
+    search for trees and buildings."""
+    from acr_map_generator.builds import BuildJob
+    from acr_map_generator.core.copc import Points
+
+    class Searching(Exception):
+        """The files are read: the search begins."""
+
+    def search(*a):
+        raise Searching
+
+    def read_near(url, line, band, cache):
+        v = np.full(3 if url == "a" else 0, 10.0)
+        k = v.astype(np.uint8)
+        return Points(v, v, v, v.astype(np.uint16), k, k.astype(bool)), {}
+
+    cloud = SimpleNamespace(info=SimpleNamespace(density=10.0), read_near=read_near,
+                            tiles=lambda bbox, cache: [{"name": n, "url": n} for n in "ab"])  # fmt: skip
+    line = np.column_stack([np.arange(0.0, 100.0, 2.0), np.zeros(50), np.zeros(50)])
+    stage = SimpleNamespace(
+        config=SimpleNamespace(scenery=SimpleNamespace(max_distance_m=20.0, far_m=0.0)),
+        area=SimpleNamespace(kind_dir=lambda kind: tmp_path),
+    )
+    monkeypatch.setattr(sc, "data_support", lambda stage: {})
+    monkeypatch.setattr(sc, "needs_points", lambda sup, cfg: True)
+    monkeypatch.setattr(sc, "pointcloud_cache", lambda area: tmp_path)
+    monkeypatch.setattr(sc, "_cell", lambda stage: 1.0)
+    monkeypatch.setattr(sc, "_road", lambda stage: {"cl": line, "hw": 3.0, "s": line[:, 0]})
+    monkeypatch.setattr(sc, "_data_check", search)
+    monkeypatch.setattr(sc.registry, "select", lambda kind, area: cloud)
+    with pytest.raises(Searching):
+        sc.build_scenery(stage)
+    job, seen = BuildJob(["a"]), []
+    for text in capsys.readouterr().out.splitlines():
+        job._line(text)
+        seen.append(job.progress)
+    assert seen[-2:] == [[1, 2], None]

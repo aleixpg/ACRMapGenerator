@@ -175,10 +175,11 @@ def test_the_land_cover_follows_the_region():
 
 def test_every_land_cover_class_has_a_texture_in_every_style():
     from acr_map_generator.core import land_cover
+    from acr_map_generator.export.land_cover import FLOOR
 
     for style in ng.STYLES:
         by = ng.land_cover_textures(style)
-        assert list(by) == list(land_cover.CLASSES[1:])
+        assert list(by) == [c for c in land_cover.CLASSES[1:] if c not in FLOOR]  # those are drawn as another
         for textures, tile in by.values():
             assert textures and all(t.startswith("/Game/") and "." not in t for t in textures) and 1 <= tile <= 5
 

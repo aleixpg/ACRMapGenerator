@@ -15,7 +15,6 @@
     <button id="new-project" title="A new project (one location) in the projects folder: empty (then draw its stages: right-click the location, New stage) or from a route file (KML, KMZ, GPX or GeoJSON)" data-i18n-title="bar.new.title" data-i18n="bar.new">New project…</button>
     <button id="open" class="primary" title="Open a project (its .acrmg file)" data-i18n-title="bar.open.title" data-i18n="bar.open">Open…</button>
     <button id="save" title="Save the edits (Ctrl+S) into the project (each stage's route file, &lt;stage&gt;.route.geojson); a route file opened from elsewhere stays as it was" disabled data-i18n-title="bar.save.title" data-i18n="bar.save">Save</button>
-    <button id="export-kml" title="All the location's stages as one KMZ to share (Google My Maps, Google Earth): their lines, start, splits, finish and stop, with each stage's length, surfaces and author. No surface tags or side roads: to pass on the project itself, use Export this project in Settings" disabled data-i18n-title="bar.exportKml.title" data-i18n="bar.exportKml">Export KML…</button>
   </div>
   <span id="project-title">
     <span id="project-name" title="The project open: its location and stages" data-i18n-title="bar.projectName.title"></span>
@@ -23,11 +22,12 @@
     <span id="file" class="muted">New project (empty, or from a route file: KML, GPX…), or Open one (.acrmg): a project is a location, its stages are its lines</span>
   </span>
   <div class="app-id">
-    <span id="app-name">ACR Map Generator</span>
+    <span id="app-name">ACRMapGenerator</span>
     <a href="#" id="app-update" class="app-update" hidden></a>
     <a href="#" id="app-github" title="The project on GitHub" data-i18n-title="bar.github.title" data-i18n="bar.github">GitHub</a>
     <button id="log-toggle" type="button" title="The log, under the map: what the app and its builds did (Ctrl+`)" data-i18n-title="bar.log.title" data-i18n="bar.log">Log</button>
-    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder, the project's LiDAR download, exporting the project as a zip" data-i18n-title="bar.settings.title" data-i18n="bar.settings">Settings</button>
+    <button id="support-open" type="button" popovertarget="support"><span class="heart">♥</span> <span data-i18n="about.support">Support</span></button>
+    <button id="settings" title="Settings: the projects folder, the game's folder, the builder's work folder, the project's LiDAR download (Ctrl+,)" data-i18n-title="bar.settings.title" data-i18n="bar.settings">Settings</button>
     <button id="about" title="About this app" data-i18n-title="bar.about.title" data-i18n="bar.about">About</button>
   </div>
 </div>
@@ -68,11 +68,34 @@
     <span class="sep"></span>
     <button id="uninstall-all" title="Take every stage of this project out of the game (other projects' stay)" data-i18n-title="install.uninstallAll.title" disabled data-i18n="install.uninstallAll">Uninstall all</button>
     <button id="install-check" title="Whether the install is still current: the other stage mods it is stacked on unchanged since (after installing, updating or removing another stage mod, or a game update: install again)" data-i18n-title="install.check.title" data-i18n="install.check">Check</button>
+    <span class="sep"></span>
+    <button id="pack-open" title="The project's built stages in one file, for others to install and drive" data-i18n-title="pack.open.title" disabled data-i18n="pack.open">Export .acrmgpack…</button>
   </div>
 </div>
 <div id="file-warnings" hidden></div>
 <main>
   <aside id="aside">
+    <section id="start-none" hidden>
+      <div id="start-choose">
+        <h2 data-i18n="map.start.none.title">Make your first stage</h2>
+        <p class="muted" data-i18n="map.start.none.help">Find the road on the map, then draw the stage along it. The project it goes into is named afterwards.</p>
+        <p id="start-zoom" class="start-zoom" data-i18n="map.start.zoom" hidden>Go to the place first: type its name in the box on the map, or zoom in until the roads show.</p>
+        <div class="actions">
+          <button id="start-first" type="button" class="primary" data-i18n="map.start.draw">Draw a stage</button>
+          <button id="start-file" type="button" title="A route file (KML, KMZ, GPX or GeoJSON): its lines become the stages. The file itself is left as it is: the project keeps its own copy" data-i18n-title="map.np.file.title" data-i18n="map.np.file">From a route file…</button>
+          <button id="start-open" type="button" data-i18n="map.start.open">Open a project</button>
+        </div>
+      </div>
+      <div id="start-drawing" hidden>
+        <h2 data-i18n="map.start.drawing.title">Drawing your first stage</h2>
+        <p id="start-length" class="start-length"></p>
+        <p class="muted" data-i18n="map.start.drawing.help">Click along the road, from the start to the finish: the line follows the roads. Drag a point to move it. Done names the project and keeps the stage.</p>
+        <div class="actions">
+          <button id="start-done" type="button" class="primary" data-i18n="map.start.done">Done</button>
+          <button id="start-cancel" type="button" data-i18n="map.cancel">Cancel</button>
+        </div>
+      </div>
+    </section>
     <section id="tree-box" hidden>
       <h3 data-i18n="map.tree.heading">Stages</h3>
       <div class="row colour-row">
@@ -93,12 +116,20 @@
       <label class="field"><span data-i18n="map.loc.author">Name or nickname</span><input id="author-name" placeholder="shown with the stages" data-i18n-placeholder="map.loc.author.placeholder"></label>
       <label class="field"><span data-i18n="map.loc.email">Email (optional)</span><input id="author-email" type="email" placeholder="published with the files" data-i18n-placeholder="map.loc.email.placeholder"></label>
       <label class="field"><span data-i18n="map.loc.url">Website (optional)</span><input id="author-url" type="url" placeholder="https://…"></label>
-      <label class="field" title="Under which licence others may use and change the stage's design (its line, timing, surfaces and placements). Each stage's CREDITS.md names it; kept in the project file at once" data-i18n-title="map.loc.licence.title"><span data-i18n="map.loc.licence">Licence of the design</span><select id="loc-licence"></select></label>
+      <label class="field" id="licence-field"><span><span data-i18n="map.loc.licence">Licence of the design</span> <span class="info-mark" aria-hidden="true">ⓘ</span></span><select id="loc-licence"></select></label>
       <h4 title="Which of the game's regions the stages' weather comes from: how often it rains, clouds over, fogs or snows, and how warm it is" data-i18n-title="map.loc.weather.title" data-i18n="map.loc.weather">Weather in the game</h4>
       <div class="muted small" data-i18n="map.loc.weather.help">For every stage of the location; kept in the project file at once (installed stages: Update).</div>
       <div id="loc-weather" hidden></div>
       <div id="loc-meta" class="muted"></div>
       <div class="actions"><button id="loc-apply" class="primary" title="Apply the name, description and author; Save (Ctrl+S) keeps them (a new name moves the location's folder then: it asks first)" data-i18n-title="map.loc.apply.title" data-i18n="map.loc.apply">Apply</button></div>
+      <h4 data-i18n="map.export">Export</h4>
+      <div class="loc-export">
+        <button id="export-kml" type="button" title="All the location's stages as one KMZ to share (Google My Maps, Google Earth): their lines, start, splits, finish and stop, with each stage's length, surfaces and author. No surface tags or side roads: to pass on the project itself, export the project" data-i18n-title="map.export.kml.title" data-i18n="map.export.kml">Routes as KML…</button>
+        <span class="muted small" data-i18n="map.export.kml.help">To look at: Google My Maps, Google Earth.</span>
+        <button id="export-project" type="button" title="The project as saved, as one zip to send to someone (a bug report, a stage to build on another computer): its project file and its stages' files, without what Fetch and Build get again (_cache, each stage's build and stage_ir). Unzipped into the projects folder, it opens as it was." data-i18n-title="map.export.project.title" data-i18n="map.export.project">Project as a zip…</button>
+        <span class="muted small" data-i18n="map.export.project.help">To go on with in this app: someone else, another computer, a bug report.</span>
+      </div>
+      <p id="export-result" class="small" hidden></p>
     </section>
 
     <section id="stage-box" hidden>
@@ -180,6 +211,9 @@
             <div class="row tight" data-i18n-title="props.public.title" title="At most this many, in groups at random where it is safe">
               <span class="adv-label" data-i18n="props.public">Spectators at most</span><input type="range" id="rally-public" min="0" max="600" step="10"><output id="rally-public-v"></output>
               <button id="rally-shuffle" data-i18n="props.shuffle" data-i18n-title="props.shuffle.title" title="The same number of spectators in other places">Shuffle</button>
+            </div>
+            <div class="row tight" data-i18n-title="props.crowd.title" title="The game's own crowd in place of still figures: they move, look at the car, cheer as it comes, react to a crash, put up umbrellas in the rain, and are heard. Untick it if the game runs slower. Put in at the install ([rally] living_crowd in the stage file): a change needs installing again, not building">
+              <label><input type="checkbox" id="rally-crowd"> <span data-i18n="props.crowd">Living spectators, with sound</span></label>
             </div>
             <div class="row tight" data-i18n-title="props.marshals.title" title="A prototype: the game's own marshals (Hafren South's) at the start and at the stop zone, moved to this road by the builder: the one who calls the car to the line, the one who stops it after the finish, and those around them. Put in at the install ([rally] marshals in the stage file): a change needs installing again, not building">
               <label><input type="checkbox" id="rally-marshals"> <span data-i18n="props.marshals">Marshals at the start and the stop (prototype)</span></label>
@@ -265,7 +299,7 @@
           <ol id="terrain-list" class="list"></ol>
         </details>
         <div data-part="terrain">
-        <h4 class="terrain-sub" data-i18n="terrain.scenery">Trees and buildings (LiDAR)</h4>
+        <h4 class="terrain-sub" data-i18n="terrain.scenery">Trees and buildings</h4>
         <div id="scenery-box">
           <div id="scenery-support" class="small"></div>
           <div class="row tight">
@@ -285,6 +319,9 @@
           <label class="field" data-i18n-title="terrain.scenery.clearance.title" title="No tree or building nearer the road's edge than this (never under 0.30 m)"><span data-i18n="terrain.scenery.clearance">Clearance from the road (m)</span>
             <input type="number" id="scenery-clearance" min="0.30" max="5" step="0.05">
           </label>
+          <label class="field" id="scenery-conifers-row" hidden data-i18n-title="terrain.scenery.conifers.title" title="How many of the trees are conifers, the rest broadleaf: a map of tree heights does not tell them apart. Where a land use map knows the wood, its word is taken"><span data-i18n="terrain.scenery.conifers">Conifers</span>
+            <span class="row tight"><input type="range" id="scenery-conifers" min="0" max="100" step="10"><output id="scenery-conifers-out"></output></span>
+          </label>
           <label class="field" data-i18n-title="terrain.scenery.palette.title" title="Which of the game's trees, grasses and houses they are drawn with: mediterranean (Monte Carlo, Greece, Spain), temperate (France, Wales, Livigno) or boreal (Sweden); Auto: by the location's country"><span data-i18n="terrain.scenery.palette">Look</span>
             <select id="scenery-palette"></select>
           </label>
@@ -294,13 +331,22 @@
           <label class="field" data-i18n-title="terrain.scenery.density.title" title="How many grass clumps where grass was found (at most 9000 per stage, the nearest the road)"><span data-i18n="terrain.scenery.density">Grass density</span>
             <select id="scenery-grass-density"></select>
           </label>
+          <div class="row tight">
+            <label data-i18n-title="terrain.scenery.green.title" title="Fields of green crops and meadows filled with tall green grass, out to the near trees' distance (100 m at most). More for the game to draw"><input type="checkbox" id="scenery-green"> <span data-i18n="terrain.scenery.green">Fill the green fields</span></label>
+            <label data-i18n-title="terrain.scenery.ripe.title" title="Ripe cereal fields (yellow in the aerial photo) filled with tall dry grass, out to the near trees' distance (100 m at most). More for the game to draw"><input type="checkbox" id="scenery-ripe"> <span data-i18n="terrain.scenery.ripe">Fill the ripe fields</span></label>
+            <label data-i18n-title="terrain.scenery.toRoad.title" title="The fields' tall grass right beside the road too, not only beyond the first 2.5 m. It can hide the road's edge and what lies ahead in a bend"><input type="checkbox" id="scenery-to-road"> <span data-i18n="terrain.scenery.toRoad">Up to the road</span></label>
+          </div>
+          <div id="scenery-road-size">
+            <label data-i18n-title="terrain.scenery.smaller.title" title="The clumps are smaller the nearer the road and as tall as the rest farther out"><input type="radio" name="scenery-road-size" id="scenery-smaller"> <span data-i18n="terrain.scenery.smaller">Smaller near the road, taller farther away</span></label>
+            <label data-i18n-title="terrain.scenery.tall.title" title="As tall beside the road as in the field, for a road with an overgrown verge"><input type="radio" name="scenery-road-size" id="scenery-tall"> <span data-i18n="terrain.scenery.tall">Tall all over</span></label>
+          </div>
           <div id="scenery-data" class="small" hidden>
             <div id="scenery-data-mod" class="muted"></div>
           </div>
           <div class="row tight" id="scenery-show-row" hidden>
             <span id="scenery-stats" class="muted small"></span>
           </div>
-          <p class="muted small" data-i18n="terrain.scenery.save">Save (Ctrl+S) keeps the changes; Build (7) places them.</p>
+          <p class="muted small" data-i18n="terrain.scenery.save">Save (Ctrl+S) keeps the changes; Build (6) places them.</p>
         </div>
         </div>
       </div>
@@ -342,6 +388,7 @@
       <div id="build-meta"></div>
       <div id="build-progress" hidden><div class="bar"><span id="build-bar"></span></div><span id="build-progress-text" class="muted"></span></div>
       <div id="build-errors"></div>
+      <div id="build-trees"></div>
       <h4 data-i18n="build.head.steps">Steps</h4>
       <ol id="build-steps" class="list steps"></ol>
       <h4>Stage IR</h4>
@@ -361,13 +408,6 @@
   <div id="map-wrap">
     <div id="map"></div>
     <div id="download-notice" hidden></div>
-    <div id="start-none" hidden>
-      <div class="start-card">
-        <h2 data-i18n="map.start.none.title">Make your first stage</h2>
-        <p class="muted" data-i18n="map.start.none.help">A project is one location and its stages.</p>
-        <div class="actions"><button id="start-new" type="button" class="primary" data-i18n="map.start.new">New project</button><button id="start-open" type="button" data-i18n="map.start.open">Open a project</button></div>
-      </div>
-    </div>
     <div id="start-empty" class="start-card" hidden>
       <h2 id="start-empty-title"></h2>
       <p class="muted" data-i18n="map.start.empty.help">Move the map to where the stage goes, then:</p>
@@ -465,8 +505,11 @@
       <div id="v3-note" data-i18n="map.v3.older" hidden>This is the last build: what you changed since shows here once the stage is built again (Build).</div>
       <!-- the 3D view's layers: a column at the bottom right, as the map's legend (#278); their words are the map's boxes' (boxes.js label3d) -->
       <div id="v3-layers">
-        <div id="v3-ground" hidden><span data-i18n="map.v3.ground">ground</span><span class="v3-seg"><button data-look="aerial" title="The aerial imagery on the ground, as the game draws it with Ground look off" data-i18n-title="map.v3.ground.aerial.title" data-i18n="map.v3.ground.aerial">aerial</button><button data-look="native" title="The ground as the game draws it with Ground look (2 · Terrain): each kind in the colour of its texture (grass, banks, rock, the verge, the land cover map's fields and forest floor). Plain colours, so what stands beside the road shows well: where each goes, not how it looks up close" data-i18n-title="map.v3.ground.native.title" data-i18n="map.v3.ground.native">game</button></span></div>
-        <label id="v3-scenery" class="v3-check" title="The trees and buildings the Stage IR places, as simple shapes at their measured height: a conifer a cone, a broadleaf a round crown, a building a box" data-i18n-title="map.v3.scenery.title"><input type="checkbox" checked> <span>trees, buildings</span></label>
+        <div id="v3-sky" title="The light the view is seen in: the sun and the moon where they are over the stage on that day and at that hour, and the weather. The game has its own, chosen before a drive" data-i18n-title="map.v3.sky.title"><select id="v3-weather"><option value="clear" data-i18n="map.v3.sky.clear">clear</option><option value="clouds" data-i18n="map.v3.sky.clouds">cloudy</option><option value="overcast" data-i18n="map.v3.sky.overcast">overcast</option><option value="fog" data-i18n="map.v3.sky.fog">fog</option></select><input id="v3-day" type="range" min="1" max="365"><span id="v3-day-says"></span><input id="v3-hour" type="range" min="0" max="23.75" step="0.25"><span id="v3-hour-says"></span></div>
+        <div id="v3-ground" hidden><span data-i18n="map.v3.ground">ground</span><span class="v3-seg"><button data-look="aerial" title="The aerial imagery on the ground, as the game draws it with Ground look off" data-i18n-title="map.v3.ground.aerial.title" data-i18n="map.v3.ground.aerial">aerial</button><button data-look="native" title="The ground as the game draws it with Ground look (2 · Terrain): each kind in the game's own texture (grass, banks, rock, the verge, the land cover map's fields and forest floor), read from the installed game the first time. Until they are there, each kind is in the plain colour of its texture" data-i18n-title="map.v3.ground.native.title" data-i18n="map.v3.ground.native">game</button></span></div>
+        <div id="v3-ground-note" hidden></div>
+        <label id="v3-scenery" class="v3-check" title="The trees and buildings the Stage IR places: near the camera the game's own, read from the installed game the first time; beyond, and until they are there, simple shapes at their measured height (a conifer a cone, a broadleaf a round crown, a building a box)" data-i18n-title="map.v3.scenery.title"><input type="checkbox" checked> <span>trees, buildings</span></label>
+        <div id="v3-models-note" hidden></div>
         <label id="v3-edges" class="v3-check" title="The road's edges as the Stage IR has them (those drawn by hand, W in Route, once built)" data-i18n-title="map.v3.edges.title"><input type="checkbox" checked> <span data-i18n="map.v3.edges">road edges</span></label>
         <label id="v3-roadside" class="v3-check" title="What stands beside the road as the Stage IR places it: guardrails, parapets, walls, rockfaces, fences and barriers (simple stand-ins: the game draws its own meshes)" data-i18n-title="map.v3.roadside.title"><input type="checkbox" checked> <span>roadside</span></label>
         <label id="v3-rally" class="v3-check" title="The rally day's items the Stage IR places: signs, tape, barriers, vehicles, marshals, spectators (simple stand-ins)" data-i18n-title="map.v3.rally.title" hidden><input type="checkbox" checked> <span>rally items</span></label>
@@ -497,12 +540,21 @@
       <div id="replay-road" data-i18n-title="cameras.strip.title" title="The stage from start to finish: each camera's road, and in red where the car is out of its sight. Click or drag to move the car"></div>
     </div>
     <div id="profile" hidden title="Elevation along the stage: move over it to see the place on the map, click to go there" data-i18n-title="map.profile.title"></div>
+    <div id="graph-resize" title="Drag to make the graph taller or lower; double-click for the usual height" data-i18n-title="map.graph.resize.title"></div>
     <div id="toml-panel" hidden>
       <div class="toml-head"><span id="toml-name"></span><button id="close-toml" data-i18n="common.close">Close</button></div>
       <pre id="toml"></pre>
     </div>
   </div>
 </main>
+<div id="support" popover>
+  <span class="heart">♥</span>
+  <div>
+    <b data-i18n="welcome.support">ACRMG is free and open source</b>
+    <p><span data-i18n="welcome.support.work">It is the work of its developer's time, passion and effort.</span> <span data-i18n="welcome.support.ask">If it has helped you, please consider supporting it.</span></p>
+    <div class="row"><button id="support-kofi" type="button" class="primary">Ko-fi</button><button id="support-sponsors" type="button">GitHub Sponsors</button></div>
+  </div>
+</div>
 <dialog id="about-dialog">
   <div class="about">
     <div class="about-head">
@@ -518,8 +570,11 @@
       <dt data-i18n="about.support">Support</dt><dd><a href="#" class="ext" id="about-kofi">Ko-fi</a> · <a href="#" class="ext" id="about-sponsors">GitHub Sponsors</a></dd>
       <dt data-i18n="about.licence">Licence</dt><dd><span data-i18n="about.code">Code:</span> <span id="about-license">MIT OR Apache-2.0</span>. <span data-i18n="about.stages">Stage definitions: CC BY-SA 4.0.</span></dd>
       <dt data-i18n="about.data">Data</dt><dd data-i18n="about.dataText">Roads © OpenStreetMap contributors (ODbL 1.0). Terrain and aerial imagery © IGN (Etalab Licence Ouverte 2.0). Stages you build carry these attributions.</dd>
-      <dt data-i18n="about.uses">Uses</dt><dd><span data-i18n="about.usesText">Leaflet (BSD-2-Clause), pywebview (BSD-3-Clause) and the Python packages listed in</span> <a href="#" class="ext" id="about-notices">THIRD_PARTY_NOTICES</a>.</dd>
     </dl>
+    <details id="about-terms"><summary data-i18n="about.terms">Terms of use</summary><div></div></details>
+    <h3 data-i18n="about.software">Software and fonts used</h3>
+    <p class="muted small" data-i18n="about.softwareText">Each with its licence: open one to read it.</p>
+    <div id="about-software"></div>
     <p class="muted small" data-i18n="about.trademark">Assetto Corsa Rally is a trademark of its owners. This tool is not affiliated with them; mods are for offline play, at your own risk.</p>
     <div class="actions"><button id="about-close" class="primary" data-i18n="common.close">Close</button></div>
   </div>
@@ -559,7 +614,7 @@
     <h2 id="np-title">New project</h2>
     <p id="np-from" class="small" hidden></p>
     <p class="muted small" data-i18n="map.np.help">One project is one location: the menu entry its stages are listed under. It is made in the projects folder (Settings).</p>
-    <p class="small"><button type="button" id="np-file" title="A route file (KML, KMZ, GPX or GeoJSON): its lines become the stages. The file itself is left as it is: the project keeps its own copy" data-i18n-title="map.np.file.title" data-i18n="map.np.file">From a route file…</button> <span class="muted" data-i18n="map.np.orEmpty">or an empty one, to draw its stages</span></p>
+    <p id="np-source" class="small"><button type="button" id="np-file" title="A route file (KML, KMZ, GPX or GeoJSON): its lines become the stages. The file itself is left as it is: the project keeps its own copy" data-i18n-title="map.np.file.title" data-i18n="map.np.file">From a route file…</button> <span class="muted" data-i18n="map.np.orEmpty">or an empty one, to draw its stages</span></p>
     <label><span data-i18n="map.np.name">Name</span> <input id="np-name" required placeholder="e.g. Ardèche" data-i18n-placeholder="map.np.name.placeholder" autocomplete="off"></label>
     <label><span data-i18n="map.np.country">Country</span> <span class="country-pick"><input id="np-country-q" autocomplete="off" spellcheck="false" placeholder="Type its name or code" title="Type the country's name (or its ISO code, e.g. FR) and pick it from the list" data-i18n-placeholder="map.np.country.placeholder" data-i18n-title="map.np.country.title"><span id="np-country-tag" class="country-tag"></span><ul id="np-country-list" class="pick-list" hidden></ul></span></label>
     <input type="hidden" id="np-country" value="FR">
@@ -596,6 +651,28 @@
     <p id="st-builder-warning" class="warning small" hidden></p>
     <p id="st-install-error" class="error small" hidden></p>
     <div class="actions"><button type="button" id="st-builder-change" data-i18n="settings.change">Change…</button></div>
+    <label data-i18n="pack.key.heading">Author's key</label>
+    <p id="st-key-state" class="small"></p>
+    <p class="muted small" data-i18n="pack.key.help">Each .acrmgpack file is signed with your key, so people know that a new version is yours. Keep a backup off this PC: without the key you cannot update your stages on the hub from another PC.</p>
+    <p class="warning small"><b data-i18n="pack.key.never">Never share the .keys folder or its backup with anyone: whoever has the key can publish stages as you.</b></p>
+    <p class="small"><code id="st-key-folder"></code></p>
+    <p id="st-key-error" class="error small" hidden></p>
+    <div class="actions"><button type="button" id="st-key-restore" data-i18n="pack.key.restore">Use a key from a backup…</button><button type="button" id="st-key-make" data-i18n="pack.key.make">Make the key</button><button type="button" id="st-key-backup" data-i18n="pack.key.backup">Back up the key…</button></div>
+    <label data-i18n="account.heading">ACRMG Hub account</label>
+    <p class="muted small" data-i18n="account.help">To share your stages on ACRMG Hub, log in here once: your author's key is then registered as yours. The stages themselves are shared in the ACRMG Hub app. Nothing else needs the login. During the beta, new locations need approval first: write to hub@acrmg.com with your ID.</p>
+    <div id="hub-account"></div>
+    <div id="hub-key"></div>
+    <label data-i18n="settings.view3d">The 3D view</label>
+    <div id="st-view3d">
+      <label class="wide" title="Unticked: simple shapes and plain colours, and nothing is read from the game." data-i18n-title="settings.view3d.game.title"><input type="checkbox" data-option="game"> <span data-i18n="settings.view3d.game">Use the game's resources</span></label>
+      <label for="st-v3-ground" data-i18n="settings.view3d.ground">Ground textures up to (m)</label><input id="st-v3-ground" data-option="ground_m" type="number" min="0" max="10000" step="50">
+      <label for="st-v3-triangles" data-i18n="settings.view3d.triangles">Triangles in view at most (millions)</label><input id="st-v3-triangles" data-option="triangles" type="number" min="0" max="20" step="0.5">
+      <label class="wide"><input type="checkbox" data-option="shadows"> <span data-i18n="settings.view3d.shadows">Shadows of the sun</span></label>
+      <label class="wide"><input type="checkbox" data-option="relief"> <span data-i18n="settings.view3d.relief">Relief of the game's textures</span></label>
+      <label class="wide" title="Less sharp but smoother; the view is sharp again as soon as it rests. Unticked: always sharp." data-i18n-title="settings.view3d.lessSharp.title"><input type="checkbox" data-option="less_sharp"> <span data-i18n="settings.view3d.lessSharp">Lower the resolution while moving if the graphics card is slow</span></label>
+    </div>
+    <p class="muted small" data-i18n="settings.view3d.help">Beyond that distance the ground is in plain colours. Fewer triangles make the view quicker.</p>
+    <div class="actions"><button type="button" id="st-view3d-default" data-i18n="settings.default">Default</button></div>
     <label data-i18n="settings.updates">Updates</label>
     <label><input type="checkbox" id="st-check-updates"> <span data-i18n="settings.updates.check">Check for a new version when the app starts</span></label>
     <p class="muted small" data-i18n="settings.updates.help">The app asks GitHub for the latest release and shows a link to it at the top when it is newer. Nothing is downloaded or installed, and nothing about you or your projects is sent.</p>
@@ -606,14 +683,53 @@
     <p id="st-lidar" class="small"></p>
     <p class="muted small" data-i18n="settings.lidar.help">The classified point cloud, downloaded for the trees, buildings and the road's surface (shared by the project's stages; often hundreds of MB). What was found in it stays, so the stages still build without it; it is downloaded again only when they must be found again (other choices for them, or a new line).</p>
     <div class="actions"><button type="button" id="st-lidar-delete" data-i18n="settings.lidar.delete">Delete it</button></div>
-    <label data-i18n="settings.export">Export</label>
-    <p class="muted small" data-i18n="settings.export.help">The project as saved, as one zip to send to someone (a bug report, a stage to build on another computer): its project file and its stages' files, without what Fetch and Build get again (_cache, each stage's build and stage_ir). Unzipped into the projects folder, it opens as it was.</p>
-    <p id="st-pack-result" class="small" hidden></p>
-    <div class="actions"><button type="button" id="st-pack" disabled data-i18n="settings.export.button">Export this project…</button></div>
     </section>
     </div>
-    <div class="actions"><button value="close" class="primary" data-i18n="common.close">Close</button></div>
+    <div class="actions"><button value="close" formnovalidate class="primary" data-i18n="common.close">Close</button></div>
     </div>
+  </form>
+</dialog>
+<dialog id="pack-dialog" class="small-dialog">
+  <form method="dialog">
+    <h2 data-i18n="pack.heading">Export an .acrmgpack file</h2>
+    <p class="muted small" data-i18n="pack.help">One .acrmgpack file with the stages ticked, for others to install and drive with ACRMG Hub. They cannot open or change the stages in it.</p>
+    <p id="pk-problem" class="error small" hidden></p>
+    <div id="pk-stages"></div>
+    <fieldset id="pk-access" class="small">
+      <legend data-i18n="pack.access">Who can install it from ACRMG Hub</legend>
+      <label><input type="radio" name="pk-access" value="free" checked> <span data-i18n="pack.access.free">Everyone</span></label>
+      <label><input type="radio" name="pk-access" value="supporter"> <span data-i18n="pack.access.supporter">Only those who support ACRMG with a donation</span></label>
+    </fieldset>
+    <p id="pk-sealed" class="muted small" hidden data-i18n="pack.sealed">The stages in the file are encrypted: only ACRMG Hub opens them, for those people. Until you open it to everyone on ACRMG Hub, nobody may pass on the file. The game files (.pak) made from it are never to be passed on. Not for a stage made from another author's design, unless they agree.</p>
+    <p id="pk-licence" class="small" hidden></p>
+    <label id="pk-email-row" class="small"><input type="checkbox" id="pk-email"> <span data-i18n="pack.email">Put my email in the file, for all to see</span></label>
+    <div id="pk-progress" hidden><div class="bar"><span id="pk-bar"></span></div><span id="pk-progress-text" class="muted small"></span></div>
+    <p id="pk-error" class="error small" hidden></p>
+    <div id="pk-result" hidden>
+      <p><b id="pk-done"></b></p>
+      <p class="small"><code id="pk-path"></code></p>
+      <p class="small muted">SHA-256 <code id="pk-sha"></code></p>
+      <p id="pk-private" class="small warning" hidden></p>
+      <p id="pk-nologo" class="small warning" hidden data-i18n="pack.noLogo">The logo's picture for the hub's lists could not be drawn: that needs PowerShell 7, as Install does.</p>
+      <p><button type="button" id="pk-share" class="primary" data-i18n="pack.share" data-i18n-title="pack.share.title" title="Opens the file in ACRMG Hub. The hub keeps a link, not the file: put the file online first (Google Drive, Dropbox, ...), share it with anyone who has the link, then give that link to the hub. During the beta, new locations need approval first: write to hub@acrmg.com with your ID" hidden>Share on ACRMG Hub…</button> <button type="button" id="pk-show" data-i18n="pack.show">Show in its folder</button></p>
+      <p id="pk-get-hub" class="small" hidden><span data-i18n="pack.getHub">To share it with everyone, install ACRMG Hub. During the beta, new locations need approval first: write to hub@acrmg.com with your ID.</span> <button type="button" id="pk-get" data-i18n="pack.getHub.open">Get ACRMG Hub</button></p>
+    </div>
+    <div class="pk-key">
+      <p id="pk-key-state" class="small"></p>
+      <p><button type="button" id="pk-key" data-i18n="pack.key.manage">Author's key…</button></p>
+    </div>
+    <div class="actions"><button id="pk-close" value="cancel" formnovalidate data-i18n="pack.close">Close</button><button type="button" id="pk-stop" hidden data-i18n="map.cancel">Cancel</button><button type="button" id="pk-export" class="primary" data-i18n="pack.export">Export…</button></div>
+  </form>
+</dialog>
+<dialog id="key-dialog" class="small-dialog">
+  <form method="dialog">
+    <h2 id="key-heading"></h2>
+    <p id="key-help" class="muted small"></p>
+    <p id="key-never" class="warning small"><b data-i18n="pack.key.never">Never share the .keys folder or its backup with anyone: whoever has the key can publish stages as you.</b></p>
+    <label class="small"><span data-i18n="pack.key.password">Password</span> <input type="password" id="key-pass" autocomplete="off"></label>
+    <label id="key-again-row" class="small"><span data-i18n="pack.key.again">The same again</span> <input type="password" id="key-again" autocomplete="off"></label>
+    <p id="key-error" class="error small" hidden></p>
+    <div class="actions"><button type="button" id="key-cancel" data-i18n="map.cancel">Cancel</button><button id="key-ok" class="primary" data-i18n="pack.key.ok">OK</button></div>
   </form>
 </dialog>
 <dialog id="move-dialog" class="small-dialog">
@@ -714,23 +830,30 @@
 <script src="rally_kinds.js"></script>
 <script src="view.js"></script>
 <script src="project.js"></script>
+<script src="export.js"></script>
 <script src="fetch.js"></script>
 <script src="stage.js"></script>
 <script src="sideroads.js"></script>
 <script src="marks.js"></script>
 <script src="points.js"></script>
 <script src="variants.js"></script>
+<script src="along.js"></script>
 <script src="line.js"></script>
 <script src="steps.js"></script>
 <script src="start.js"></script>
+<script src="about.js"></script>
 <script src="wiring.js"></script>
 <script src="welcome.js"></script>
 <script src="edges.js"></script>
 <script src="build.js"></script>
+<script src="install_words.js"></script>
 <script src="install.js"></script>
 <script src="play.js"></script>
 <script src="weather.js"></script>
 <script src="logo.js"></script>
+<script src="pack.js"></script>
+<script src="account.js"></script>
+<script src="hub_key.js"></script>
 <script src="menu.js"></script>
 <script src="pictures.js"></script>
 <script src="notes.js"></script>

@@ -19,12 +19,12 @@ ANSWER_S = 5.0  # the app open answers at once; one that does not is taken as go
 PAGE_S = 30.0  # its page may still be loading, or opening the project it was started with
 
 
-def address() -> str:
+def address(app: str = "acr-map-generator") -> str:
     key = hashlib.sha256(f"{paths.INSTALL_DIR}|{paths.app_data_dir()}".lower().encode()).hexdigest()[:16]
-    return rf"\\.\pipe\acr-map-generator-{key}"
+    return rf"\\.\pipe\{app}-{key}"
 
 
-def hand_over(file: str) -> bool:
+def hand_over(file: str, pipe: str | None = None) -> bool:
     """Give the file to the app that is open. False: none is, or it is just closing: open it here."""
     if sys.platform != "win32":
         return False
@@ -32,7 +32,7 @@ def hand_over(file: str) -> bool:
     from multiprocessing.connection import Client
 
     try:
-        with Client(address(), "AF_PIPE") as c:
+        with Client(pipe or address(), "AF_PIPE") as c:
             ctypes.windll.user32.AllowSetForegroundWindow(-1)  # this one was just clicked: it may pass the front on
             c.send_bytes(str(Path(file).resolve()).encode())
             return c.poll(ANSWER_S) and c.recv_bytes() == b"ok"
@@ -40,7 +40,7 @@ def hand_over(file: str) -> bool:
         return False
 
 
-def listen(take: Callable[[str], bool]) -> None:
+def listen(take: Callable[[str], bool], address_: str | None = None) -> None:
     """Take the files of apps started later, in the background: take(file) says whether it does. With another window of
     this copy open already (started without a file), that one takes them."""
     if sys.platform != "win32":
@@ -48,7 +48,7 @@ def listen(take: Callable[[str], bool]) -> None:
     from multiprocessing.connection import Listener
 
     try:
-        pipe = Listener(address(), "AF_PIPE")
+        pipe = Listener(address_ or address(), "AF_PIPE")
     except OSError:
         return
 

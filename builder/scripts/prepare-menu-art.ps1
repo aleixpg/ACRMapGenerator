@@ -9,6 +9,7 @@ param(
     [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 $root = Split-Path $PSScriptRoot
 $workRoot = if ($env:ACRXS_WORK) { $env:ACRXS_WORK } else { Join-Path $root 'work' }   # ACRXS_WORK: work folder elsewhere (on the game's drive)
 $out = Join-Path $workRoot 'dr2\menu-art'

@@ -130,6 +130,21 @@ def test_set_keys_keeps_comments():
     assert new.endswith('[event]\ncode = ""\n')
 
 
+@pytest.mark.parametrize("old", ['Col "du Nord"', "Col d'Eze", "back\\slash", 'ends in "', "", "La Fauge # 2"])
+@pytest.mark.parametrize("new", ['La "Fauge"', "La Fauge", ""])
+def test_set_keys_with_quotes_in_the_value(old, new):
+    """A name with a double quote is written as \\" in the file: the next change takes the whole value, not up to it."""
+    text = set_keys('[stage]\nname = "x"  # menu name\n', "stage", {"name": old})
+    text = set_keys(text, "stage", {"name": new})
+    assert tomllib.loads(text) == {"stage": {"name": new}}
+    assert text.endswith("  # menu name\n")
+
+
+def test_set_keys_leaves_a_multi_line_string_alone():
+    text = "[stage]\nname = \"\"\"a\"\"\"\ntitle = '''b'''\n"
+    assert set_keys(text, "stage", {"name": "c", "title": "d"}) == text
+
+
 def test_package_id():
     assert package_id("la_fauge_ss1") == "LaFaugeSs1"
     assert package_id("lozere_maurines") == "LozereMaurines"

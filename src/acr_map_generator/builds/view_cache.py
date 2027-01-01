@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -68,6 +69,34 @@ def ir_paths(st) -> list[Path]:
     from ..core.stage import ir_dir
 
     return [ir_dir(st, irc.variant_id(v)) / "stage.json" for v in irc.variants]
+
+
+HEAD = 1 << 16  # characters of a stage.json that hold its origin: it comes before the centre line
+
+
+def ir_origin(path: Path) -> tuple[float, float]:
+    """The origin (E, N) of a Stage IR, from the beginning of its stage.json: the whole of it is some 100 MB, over a
+    second to read."""
+    with path.open(encoding="utf-8") as f:
+        head = f.read(HEAD)
+    try:
+        at = head.index('"origin":') + len('"origin":')
+        o = json.JSONDecoder().raw_decode(head[at:].lstrip())[0]
+    except ValueError:  # not where the exporter puts it
+        o = json.loads(path.read_text(encoding="utf-8"))["coordinates"]["origin"]
+    return float(o["easting"]), float(o["northing"])
+
+
+def ir_variants(path: Path) -> list[dict]:
+    """The variants a Stage IR lists (its stage.json's "variants"), kept until the file is written again: they come at
+    its end, and each change of a variant's pacenotes asks for them."""
+    at = path.stat()
+    return _ir_variants(path, at.st_mtime_ns, at.st_size)
+
+
+@lru_cache(maxsize=16)
+def _ir_variants(path: Path, _mtime_ns: int, _size: int) -> list[dict]:
+    return json.loads(path.read_text(encoding="utf-8")).get("variants") or []
 
 
 def overlay(

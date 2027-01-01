@@ -101,6 +101,19 @@ def place_name(lat: float, lon: float) -> str:
     return _names[key]
 
 
+def country(lat: float, lon: float) -> str:
+    """The ISO country a point is in: from the national data sources' borders, else asked of Nominatim; "" where there is
+    none."""
+    from ..core import registry
+
+    known = registry.country_at(lon, lat)
+    if known:
+        return known
+    a = _ask(REVERSE_URL, {"lat": lat, "lon": lon, "format": "jsonv2", "zoom": 3, "addressdetails": 1})
+    addr = a.get("address") or {} if isinstance(a, dict) else {}
+    return str(addr.get("country_code") or "").upper()
+
+
 def stage_names(line: list) -> list[str]:
     """Names for a stage from its line ([lon, lat], start first), as rally stages are named: the places at its start
     and finish, "Start – Finish", then each of them alone."""

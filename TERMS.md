@@ -59,7 +59,7 @@ An unlisted or private video needs it once it is made public.
 
 ## Sharing a stage's design
 
-A stage's design (the project: its project file and its stages' files, as Settings, Export this project zips them)
+A stage's design (the project: its project file and its stages' files, as Export, Project as a zip in the app zips them)
 may be shared for others to build or change. It must keep its original authors (the `author` in the project file
 and in the stage files) and its licence, as the project names it (`[project] licence`, CC BY-SA 4.0 for a new
 project); you may add your own information beside theirs where needed.

@@ -21,6 +21,8 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+
 from .surfaces import ROAD_LOOKS, SURFACE_NAMES, looks_for
 
 FORMATS = {".gpx": "gpx", ".kml": "kml", ".kmz": "kmz", ".geojson": "geojson", ".json": "geojson", ".acrmg": "acrmg"}
@@ -29,6 +31,7 @@ JOIN_M = 50.0  # lines whose ends are this close are joined into one trace
 SIDE_ROADS_FOLDER = "sideroads"  # a stage's sub-folder of side roads (matched by _fold)
 ROUTE_FOLDER = "route"  # a stage's sub-folder holding its line and placemarks
 SIDE_JOIN_M = 30.0  # a side road starts (or ends) this close to its stage's line
+BRANCH_M = 3.0  # or this close to another side road of it: a branch (the build joins it there: process/junctions.py)
 
 
 class TraceError(ValueError):
@@ -386,11 +389,12 @@ def _route_owner(folder: str) -> str:
 
 def side_roads_of(tf: TraceFile, line: TraceLine, stages: list[TraceLine]) -> list[TraceLine] | None:
     """The side roads of a stage: the lines of the sideRoads folder in its folder that start or end within
-    SIDE_JOIN_M of its line (of the nearest stage line, when a folder holds several). None: no such folder."""
+    SIDE_JOIN_M of its line (of the nearest stage line, when a folder holds several), and those that branch off one of
+    them, however far from the line (#748). In the file's order. None: no such folder."""
     if not any(_side_owner(f) == line.folder for f in tf.folders):
         return None
-    mine = []
-    for sr in tf.side_roads:
+    mine, rest = [], []  # indices, to keep the file's order
+    for n, sr in enumerate(tf.side_roads):
         if sr.folder != line.folder:
             continue
         near = [
@@ -399,9 +403,33 @@ def side_roads_of(tf: TraceFile, line: TraceLine, stages: list[TraceLine]) -> li
             if st.folder == line.folder
         ]
         d, i = min(near)
-        if d <= SIDE_JOIN_M and stages[i] is line:
-            mine.append(sr)
-    return mine
+        if d > SIDE_JOIN_M:
+            rest.append(n)
+        elif stages[i] is line:
+            mine.append(n)
+    new = mine
+    while new and rest:  # the branches of those found last
+        ends = np.array([p[:2] for n in rest for p in (tf.side_roads[n].coords[0], tf.side_roads[n].coords[-1])])
+        near = _near_lines(ends, [tf.side_roads[n].coords for n in new], BRANCH_M).reshape(-1, 2).any(axis=1)
+        new = [n for n, yes in zip(rest, near) if yes]
+        rest = [n for n, yes in zip(rest, near) if not yes]
+        mine = mine + new
+    return [tf.side_roads[n] for n in sorted(mine)]
+
+
+def _near_lines(points: np.ndarray, lines: list[list[LonLat]], within_m: float) -> np.ndarray:
+    """Which points (lon, lat) are within so many metres of one of the polylines (local flat approximation)."""
+    k = np.array([111_320.0 * math.cos(math.radians(points[:, 1].mean())), 110_540.0])
+    c = [np.array([p[:2] for p in line], dtype=float) * k for line in lines if len(line) > 1]
+    if not c:
+        return np.zeros(len(points), dtype=bool)
+    a, d = np.concatenate([x[:-1] for x in c]), np.concatenate([np.diff(x, axis=0) for x in c])
+    len2 = np.maximum((d**2).sum(axis=1), 1e-12)
+    out = []
+    for p in points * k:
+        t = np.clip(((p - a) * d).sum(axis=1) / len2, 0.0, 1.0)
+        out.append(((a + t[:, None] * d - p) ** 2).sum(axis=1).min() <= within_m**2)
+    return np.array(out)
 
 
 def _to_line(p: LonLat, coords: list[LonLat]) -> float:

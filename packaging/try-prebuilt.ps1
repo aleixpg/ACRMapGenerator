@@ -20,6 +20,7 @@ try {
     Try-Tool 'acr-ref\acr-ref.exe' 'acr-ref'
     Try-Tool 'acr-additive\acr-additive.exe' 'acr-additive'
     Try-Tool 'acr-play\acr-play.exe' '^AcrMgX_reverse 3$' names AcrMgX_reverse_2
+    Try-Tool 'acr-textures\acr-textures.exe' 'acr-textures'
     Try-Tool 'codriver-voice\codriver-voice.exe' 'codriver-voice'
     Try-Tool 'bin\retoc.exe' 'retoc' --version
     Try-Tool 'bin\acr-mappings.exe' 'acr-mappings' --version

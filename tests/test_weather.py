@@ -16,6 +16,18 @@ def test_auto_goes_by_the_climate(country, region):
     assert weather.auto_region(country) == region
 
 
+@pytest.mark.parametrize(
+    ("country", "lat", "region"),
+    [("PL", 50.0, "Alsace"), ("KR", 37.5, "Greece"), ("CA", 60.0, "Sweden"), ("NZ", -45.0, "Alsace"),
+     ("PL", 57.0, "Sweden"), (None, 50.0, "Alsace"), ("PL", None, "Greece"), ("EE", 40.0, "Sweden")],
+)  # fmt: skip
+def test_auto_goes_by_the_latitude_in_a_country_it_does_not_know(country, lat, region):
+    assert weather.auto_region(country, lat) == region
+    assert weather.region({"country": country, "lat": lat}) == region  # Install's
+    got = weather.info({"country": country, "lat": lat})  # the app's
+    assert got["auto"] == got["region"] == region and got["auto_by"]["known"] == (country == "EE")
+
+
 def test_the_region_of_a_location():
     assert weather.region({"country": "ES"}) == "Greece"
     assert weather.region({"country": "ES", "weather": "auto"}) == "Greece"

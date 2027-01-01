@@ -32,13 +32,15 @@ from pathlib import Path
 import numpy as np
 
 from ..core import paths
+from ..core.land_cover import TREE_KIND
 from ..core.planting import planted
 from ..core.raster import Ground
-from ..core.stage import SCENERY_CLEARANCE_M, Stage
+from ..core.stage import SCENERY_CLEARANCE_M, Stage, on_snow
 from ..process.scenery import EDGE_STEP, SHRUB_MIN_H, EdgeDistance, town_lookup
 from .facades import FACADE_COLOURS, facade_field, facade_template
-from .game_assets import HOUSE_STYLES, HOUSES, MORE_PALETTES, MORE_TREES, CoverMesh, TreeMesh
+from .game_assets import HOUSE_STYLES, HOUSES, MORE_PALETTES, MORE_TREES, SNOWY_TREES, CoverMesh, TreeMesh
 from .ir_objects import box, collider, game_mesh, template, yaw_quat, yaw_quats
+from .land_cover import class_lookup
 
 TREE_LOD = 0  # LOD1 has the same triangles with fading "Transition" materials and impostor cards, which fade or turn
 # wrongly in the builder's one mesh for the whole stage
@@ -47,6 +49,13 @@ BOX_STEP = 0.25
 YAWS = 8  # turns tried for a tree too close to the road
 MIN_SHRINK = 0.6  # a tree made smaller than this (of its height) to clear the road is left out instead
 MIN_TREE_H = 2.0  # m
+# A low tree's kind where only the trees' shapes tell it (low_as_forest): in the palettes whose forests are of conifers
+LOW_AS_FOREST = ("boreal",)
+SHAPE_MIN_H = 8.0  # m: process/scenery.py calls no lower tree a conifer by its shape
+LOW_REACH = 25.0  # m
+LOW_CONIFERS = 0.8  # of the tall trees' share of conifers: birches and rowans come up under spruces and pines too
+LOW_SALT = 71
+WOOD_EDGE = 5.0  # m from a wood on the land use map within which a tree is one of it (as_mapped)
 HOUSE_GAP = 1.0  # m: no tree's crown (its mesh's plan box, as placed) nearer a building than this: left out
 BLD_MIN_SIDE = 2.0  # m
 BLD_MAX_SIDE = 40.0  # m: longer sides are split (the builder's checks allow 80 m in plan, diagonal)
@@ -133,6 +142,7 @@ TREE_MESHES.update(MORE_TREES)
 BYTES_PER_TRIANGLE = 210
 COUNTRY_PALETTE = {"ES": "mediterranean", "PT": "mediterranean", "GR": "mediterranean", "IT": "mediterranean",
                    "HR": "mediterranean", "FR": "temperate", "GB": "temperate", "DE": "temperate",
+                   "CH": "temperate", "RE": "temperate", "JP": "temperate",
                    "EE": "boreal", "FI": "boreal", "SE": "boreal", "NO": "boreal", "LV": "boreal"}  # fmt: skip
 DEFAULT_PALETTE = "mediterranean"  # palette = "auto" in a country COUNTRY_PALETTE does not list: a guess, shown as one
 BUILDING_TEMPLATE = "acrmg_building"  # a box: a footprint no game house fits
@@ -167,6 +177,15 @@ GROUND_COVER = {
     "GrassClump_01": ("/Game/Foliage/GroundCover/Greece/GrassClump/SM_GrassClump_01", 0.26, 0.42, 0.14, 56),  # olive
     "GrassTall_01": ("/Game/Foliage/GroundCover/Greece/GrassTall/SM_GrassTall_01", 0.35, 0.36, 0.31, 97),  # olive
     "WildGrass03": ("/Game/Foliage/GroundCover/WildGrass/SM_WildGrass03", 0.38, 0.35, 0.14, 61),  # dry, flattened
+    # about 30 tufts in one mesh, for the fields (FIELDS)
+    "Drygrass03": ("/Game/Foliage/GroundCover/DryGrass03/SM_Drygrass03", 1.61, 1.55, 0.97, 170),
+    "GreengrassExtendedLong_01": (
+        "/Game/Foliage/GroundCover/GreenGrassLongExtended01/SM_Greengrass_Extended_long_01",
+        3.15,
+        3.34,
+        0.82,
+        240,
+    ),
     # low plants (LOW_MIX), all under half a metre
     "Starwort_01": ("/Game/Foliage/GroundCover/Greece/Starwort/SM_Starwort_01", 0.54, 0.54, 0.52, 171),
     "Flowerplant01": ("/Game/Foliage/GroundCover/FlowerPlant01/SM_Flowerplant01", 0.5, 0.54, 0.39, 40),
@@ -277,7 +296,27 @@ COVER_SCALE = {
     "BranchDebri_03": (3.0, 5.4), "Dead_Leaves_01": (1.0, 1.9), "Dead_Leaves_02": (1.0, 1.9),
     "SpruceDebriSweden_01": (6.0, 9.5), "SpruceDebriSweden_02": (6.0, 9.5), "BareBushSweden_02": (5.1, 8.4),
 }  # fmt: skip
+# The fields filled ([scenery] fill_green_fields, fill_ripe_fields): kind -> (the classes of the ground it fills,
+# core/land_cover.py; the patch, a mesh of many tufts; the m between patches, close enough that they overlap; the single
+# clump drawn where no patch lies). Out to max_distance_m, FIELD_REACH at most: the game fades the grass out 100-150 m
+# from the car.
+FIELDS = {
+    "green": (("crop", "meadow"), "GreengrassExtendedLong_01", 4.4, "GrassTall_01"),
+    "ripe": (("straw",), "Drygrass03", 2.2, "Drygrass04"),
+}
+FIELD_REACH = 100.0
+FIELD_SCALE = (0.85, 1.2)
+FIELD_JITTER = 0.4  # of the step: how far apart a patch may be put from its place on the lattice
+FIELD_ROUND = 0.7  # of a patch's half side: how far round its middle the ground is looked at, and its slope taken
+FIELD_STEP = 1.2  # m between the single clumps, FIELD_KEEP of them drawn
+FIELD_KEEP = 0.7
+FIELD_ROUGH = 0.2  # m: a patch is flat; where the ground under it bends more than this from a plane, single clumps
+FIELD_VERGE = 1.0  # m beyond the roadside band (EDGE_M) the verge's own grass keeps in a ripe field
 SHRUBS = ("Boxthorn01", "Boxthorn02", "Boxthorn03")  # bushes: the game's boxthorn (MESHES), scaled to their height
+# a shrub planted by hand (core/planting.py): one of these, true to the height asked for (Boxthorn02 looks like a small
+# tree when shrunk). From PLANTED_SOLID_H m up it has a trunk collider, as a tree; a lower one is driven through
+PLANTED_SHRUBS = ("Boxthorn01", "Boxthorn03")
+PLANTED_SOLID_H = 1.2
 GRASS_SCALE = (0.8, 1.25)
 SHRUB_SCALE = (0.2, 1.0)
 MIN_FIT = 0.5  # a clump too close to the road is made smaller to clear it, down to this of its smallest scale
@@ -310,10 +349,12 @@ LOW_MIX = {
     "boreal": {
         "open": (("Sorrel_01", 0.25), ("WillowFlower_01", 0.2), ("Willow_01", 0.2), ("WildGrass03", 0.2),
                  ("BareBushSweden_02", 0.15)),
-        "floor": (("SpruceDebriSweden_01", 0.3), ("SpruceDebriSweden_02", 0.3), ("Dead_Leaves_01", 0.2),
+        "floor": (("PlantDebri_01", 0.3), ("BranchDebri_01", 0.3), ("Dead_Leaves_01", 0.2),
                   ("Sorrel_01", 0.2)),
     },
 }  # fmt: skip
+# the boreal forest floor's twigs on a stage of snow: the Swedish ones, with snow painted on them (as SNOWY_TREES)
+SNOWY_LOW = {"PlantDebri_01": "SpruceDebriSweden_01", "BranchDebri_01": "SpruceDebriSweden_02"}
 LOW_KEEP = {"sparse": 0.1, "normal": 0.25, "dense": 0.4}
 LOW_STEP = 0.5
 FLOOR_CHM = 2.0
@@ -375,6 +416,12 @@ def tree_template(name: str) -> str:
     return f"acrmg_tree_{name.lower()}"
 
 
+def conifer_templates() -> dict[str, bool]:
+    """Each tree template of the IR -> whether it is a conifer (one of a palette's conifers)."""
+    conifers = {n for p in PALETTES.values() for n in p["conifer"]}
+    return {tree_template(n): n in conifers for n in TREE_MESHES}
+
+
 def auto_palette(country: str | None) -> tuple[str, bool]:
     """The palette "auto" draws with in a country, and whether it is the country's (False: DEFAULT_PALETTE, a guess)."""
     known = COUNTRY_PALETTE.get((country or "").upper())
@@ -387,7 +434,21 @@ def palette_name(stage: Stage) -> str:
 
 
 def palette(stage: Stage) -> dict[str, list[str]]:
-    return PALETTES[palette_name(stage)]
+    """Tree kind -> the meshes it is drawn with: the palette's; the boreal one's spruces snowy on a stage of snow."""
+    name = palette_name(stage)
+    kinds = PALETTES[name]
+    if name != "boreal" or not on_snow(stage):
+        return kinds
+    return {k: [SNOWY_TREES.get(n, n) for n in names] for k, names in kinds.items()}
+
+
+def low_mix(stage: Stage) -> dict[str, tuple]:
+    """LOW_MIX's part for the stage's palette; the boreal one's twigs snowy on a stage of snow."""
+    name = palette_name(stage)
+    parts = LOW_MIX.get(name, LOW_MIX["mediterranean"])
+    if name != "boreal" or not on_snow(stage):
+        return parts
+    return {k: tuple((SNOWY_LOW.get(n, n), w) for n, w in mix) for k, mix in parts.items()}
 
 
 def decor_template(name: str) -> str:
@@ -731,7 +792,58 @@ def load(stage: Stage) -> tuple[list[dict], list[dict]]:
         blds = json.loads((d / "buildings.json").read_text(encoding="utf-8"))["buildings"]
     except (OSError, ValueError, KeyError):
         return [], []
+    try:
+        index = json.loads((d / "index.json").read_text(encoding="utf-8"))
+        by_shape = index["landcover"] is None
+    except (OSError, ValueError, KeyError):
+        by_shape = False
+    if by_shape:
+        # trees from a map of heights (process/tree_heights.py) have the share of conifers asked for already
+        if palette_name(stage) in LOW_AS_FOREST and not index.get("heights"):
+            trees = low_as_forest(trees)
+        trees = as_mapped(trees, class_lookup(stage.area))
     return trees, blds
+
+
+def as_mapped(trees: list[dict], classes) -> list[dict]:
+    """The trees with the kind of the wood they stand in where the land use map says it (land_cover.TREE_KIND): the shape
+    hardly tells it, as in a dense wood a broadleaf is as narrow as a conifer. One beside a wood, within WOOD_EDGE m, is
+    of it too: an outline runs a little inside the outer crowns. In a mixed wood and away from the woods, the kind stays.
+    classes: land_cover.class_lookup's."""
+    if not trees or classes is None:
+        return trees
+    xy = np.array([[t["x"], t["y"]] for t in trees], float)
+    at = classes(xy)
+    a = np.arange(8) * np.pi / 4
+    for r in (WOOD_EDGE / 2, WOOD_EDGE):  # the nearer wood first
+        for step in np.column_stack([np.cos(a), np.sin(a)]) * r:
+            out = np.flatnonzero(~np.char.startswith(at.astype(str), "forest"))
+            near = classes(xy[out] + step)
+            wood = np.char.startswith(near.astype(str), "forest")
+            at[out[wood]] = near[wood]
+    return [{**t, "kind": TREE_KIND[c]} if c in TREE_KIND else t for t, c in zip(trees, at.tolist())]
+
+
+def low_as_forest(trees: list[dict]) -> list[dict]:
+    """The trees with each low one's kind (under SHAPE_MIN_H) from the forest around it: process/scenery.py tells a
+    conifer by its shape from that height only and calls every lower one a broadleaf. A conifer as often as the tall
+    trees within LOW_REACH m are, times LOW_CONIFERS; one with no tall tree there stays as it is."""
+    from scipy.spatial import cKDTree
+
+    if not trees:
+        return trees
+    xy = np.array([[t["x"], t["y"]] for t in trees])
+    tall = np.array([t["height"] >= SHAPE_MIN_H for t in trees])
+    if tall.all() or not tall.any():
+        return trees
+    conifer = np.array([t["kind"] == "conifer" for t in trees])[tall]
+    low = np.flatnonzero(~tall)
+    share = [conifer[i].mean() if i else 0.0 for i in cKDTree(xy[tall]).query_ball_point(xy[low], LOW_REACH)]
+    turn = low[_unit(xy[low, 0], xy[low, 1], LOW_SALT) < np.array(share) * LOW_CONIFERS]
+    out = list(trees)
+    for i in turn:
+        out[i] = {**trees[i], "kind": "conifer"}
+    return out
 
 
 def place(
@@ -762,9 +874,13 @@ def place(
             if not along[0] <= mm <= along[1]:
                 left["outside the stage"] += 1
                 continue
-            if t["height"] < MIN_TREE_H:
+            if t["height"] < MIN_TREE_H and t["kind"] != "shrub":
                 continue
             rng = _rng(t["x"], t["y"])
+            if t["kind"] == "shrub":  # planted by hand only (core/planting.py)
+                name = PLANTED_SHRUBS[int(rng.integers(len(PLANTED_SHRUBS)))]
+                rows.append((t, name, t["height"] / TREE_MESHES[name].height, float(rng.uniform(0, 2 * np.pi)), False))
+                continue
             name = pick_mesh(kinds, t["kind"], t["height"], t["crown_r"], rng)
             m = TREE_MESHES[name]
             mh, hx, hy = m.height, m.hx, m.hy
@@ -796,7 +912,8 @@ def place(
                 continue
             out_t.append({"x": t["x"], "y": t["y"], "ground": t["ground"], "mesh": name, "scale": round(fit[0], 4),
                           "yaw": round(fit[1], 4), "kind": t["kind"], **({"far": True} if far else {}),
-                          **({"planted": True} if t.get("planted") else {})})  # fmt: skip
+                          **({"planted": True} if t.get("planted") else {}),
+                          **({"collider": False} if t["kind"] == "shrub" and t["height"] < PLANTED_SOLID_H else {})})  # fmt: skip
     if out_t:
         out_t = _cap_trees(out_t, edge, caps(by_ref), left)
     if cfg.buildings and blds:
@@ -1032,7 +1149,7 @@ def place_cover(
                     parts[to], where[to] = mix, (zone == 0) & (d > nearest) & (d <= to)
                     nearest = to
             else:
-                parts = LOW_MIX.get(style, LOW_MIX["mediterranean"])
+                parts = low_mix(stage)
                 floor = q[:, 3] >= FLOOR_CHM
                 where = {"open": ~floor, "floor": floor}
             mesh_names = list(dict.fromkeys(n for part in parts.values() for n, _ in part))
@@ -1188,15 +1305,17 @@ def _ditch_keep_out(plan):
 
 
 def _walls(plan):
-    """walled for place_cover from the roadside plan: where a retaining wall, a parapet or a rock face stands, with
+    """walled for place_cover from the roadside plan: where a retaining wall, a parapet, concrete blocks or a rock face stand, with
     WALL_KEEP m on either side (a rock face: all the roadside band behind its foot); None without any."""
     if plan is None:
         return None
+    from .concrete_blocks import THICK
     from .roadside import PARAPET_FOOT, PARAPET_THICK, WALL_FOOT, WALL_THICK
 
     spans = []  # (from, to) m beyond the edge, whether it stands there per sample, per side
     for name, lo, hi in (("wall_height", WALL_FOOT, WALL_FOOT + WALL_THICK + WALL_KEEP),
                          ("parapet", PARAPET_FOOT, PARAPET_FOOT + PARAPET_THICK + WALL_KEEP),
+                         ("blocks", PARAPET_FOOT, PARAPET_FOOT + THICK + WALL_KEEP),
                          ("rockface", WALL_FOOT, max(EDGE_M, WALL_FOOT + WALL_KEEP))):  # fmt: skip
         on = {k: np.asarray(v) > 0 for k, v in (getattr(plan, name, None) or {}).items()}
         if any(v.any() for v in on.values()):
@@ -1214,6 +1333,178 @@ def _walls(plan):
         return out
 
     return walled
+
+
+def _lattice(edge: EdgeDistance, reach: float, step: float, salt: int) -> np.ndarray:
+    """Plan points (n, 2) of a lattice of step m, jittered, over all the ground within reach m of the road's edge and
+    some more; the same points at every build of the line (the lattice is the CRS's own)."""
+    near = edge.p[:: max(1, round(10.0 / EDGE_STEP))]
+    r = int(np.ceil((reach + 10.0 + float(max(edge.hl.max(), edge.hr.max()))) / step))
+    k = np.arange(-r, r + 1)
+    di, dj = (v.ravel() for v in np.meshgrid(k, k, indexing="ij"))
+    round_ = np.hypot(di, dj) <= r + 1
+    di, dj = di[round_], dj[round_]
+    cells = np.zeros(0, np.int64)
+    base = np.unique(np.floor(near / step).astype(np.int64), axis=0)
+    lo = base.min(axis=0) - r
+    wide = int(base[:, 1].max() - lo[1]) + r + 1
+    for part in np.array_split(base, max(1, len(base) // 64)):  # by parts: a long stage's in one would be many millions
+        i, j = part[:, :1] + di - lo[0], part[:, 1:] + dj - lo[1]
+        cells = np.union1d(cells, (i * wide + j).ravel())
+    p = (np.column_stack([cells // wide, cells % wide]) + lo + 0.5) * step
+    return p + FIELD_JITTER * step * (
+        np.column_stack([_unit(p[:, 0], p[:, 1], salt), _unit(p[:, 0], p[:, 1], salt + 1)]) - 0.5
+    )
+
+
+def _off_buildings(p: np.ndarray, blds: list[dict], room: np.ndarray) -> np.ndarray:
+    """Which plan points are at least room m from every building's footprint (its box)."""
+    from scipy.spatial import cKDTree
+
+    out = np.ones(len(p), bool)
+    if not len(p) or not blds:
+        return out
+    tree, most = cKDTree(p), float(room.max())
+    for b in blds:
+        i = np.array(tree.query_ball_point([b["x"], b["y"]], np.hypot(b["length"], b["width"]) / 2 + most), int)
+        if len(i):
+            c, s = np.cos(b["angle"]), np.sin(b["angle"])
+            d = p[i] - (b["x"], b["y"])
+            u, v = np.abs(d[:, 0] * c + d[:, 1] * s), np.abs(d[:, 1] * c - d[:, 0] * s)
+            gap = np.hypot(np.maximum(u - b["length"] / 2, 0), np.maximum(v - b["width"] / 2, 0))
+            out[i] &= gap >= room[i]
+    return out
+
+
+def _away(edge: EdgeDistance, p: np.ndarray, by: np.ndarray) -> np.ndarray:
+    """The plan points, each moved by m (none under 0) straight away from the road."""
+    e = 0.05
+    out = np.column_stack([edge(p + step) - edge(p - step) for step in ((e, 0.0), (0.0, e))])
+    out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
+    return p + out * np.maximum(by, 0.0)[:, None]
+
+
+def fields_filled(stage: Stage) -> list[str]:
+    """The kinds of FIELDS turned on."""
+    cfg = stage.config.scenery
+    return [k for k in FIELDS if cfg.enabled and cfg.ground_cover and getattr(cfg, f"fill_{k}_fields")]
+
+
+def place_fields(
+    stage: Stage,
+    classes,
+    edge: EdgeDistance,
+    along: tuple[float, float],
+    height,
+    room: int,
+    buildings: list[dict] = (),
+    keep_out=None,
+    on_road=None,
+    walled=None,
+) -> dict:
+    """The fields' grass (plan): {"grass": [as place_cover's], "fields": {kind: plants}, "over the limit": n}, for the
+    kinds of FIELDS turned on. classes(points) -> the ground's class (export/land_cover.class_lookup); height(x, y) ->
+    the ground there as built (NaN: none). Patches where the ground is the field's under all of the patch and near enough
+    a plane, single clumps on what they leave bare. All of it beyond the roadside band (EDGE_M), or up to the clearance
+    from the road's edge with fields_to_road (among the band's own small plants), out of the lined ditches (keep_out)
+    and the walls (walled, as place_cover's), off the side roads (on_road) and the buildings. room: how many plants at most, thinned evenly
+    past that."""
+    from scipy.spatial import cKDTree
+
+    cfg = stage.config.scenery
+    reach = min(cfg.max_distance_m, FIELD_REACH)
+    clearance = max(cfg.clearance_m, SCENERY_CLEARANCE_M) + SAFETY
+    nearest = clearance if cfg.fields_to_road else EDGE_M
+    turn = np.arange(8) * np.pi / 4
+    cos, sin = np.cos(turn), np.sin(turn)
+    parts = []  # (kind, mesh, x y, yaw, scale, ground, distance), arrays but the first two
+    for n, kind in enumerate(FIELDS):
+        if kind not in fields_filled(stage):
+            continue
+        names, patch, step, single = FIELDS[kind]
+        done = np.zeros((0, 2))
+        for mesh, gap in ((patch, step), (single, FIELD_STEP)):
+            m, salt = GROUND_COVER[mesh], 300 + 10 * n + 5 * (mesh == single)
+            p = _lattice(edge, reach, gap, salt)
+            if mesh == single and not cfg.fields_to_road:
+                p = p[_unit(p[:, 0], p[:, 1], salt + 4) < FIELD_KEEP]
+            p = p[np.isin(classes(p), names)]
+            d, at, side = edge(p, with_along=True, with_side=True)
+            if mesh == single and cfg.fields_to_road:  # beside the road, where they are small, all of them
+                kept = (d < EDGE_M) | (_unit(p[:, 0], p[:, 1], salt + 4) < FIELD_KEEP)
+                p, d, at, side = p[kept], d[kept], at[kept], side[kept]
+            if mesh == single and len(done):  # where no patch lies; beside the road, where none reaches
+                big = GROUND_COVER[patch]
+                bare = cKDTree(done).query(p)[0] > np.where(d < EDGE_M, min(big.hx, big.hy), step)
+                p, d, at, side = p[bare], d[bare], at[bare], side[bare]
+            need = np.full(len(p), nearest)
+            if keep_out is not None:
+                need = np.maximum(need, keep_out(at, side))
+            ok = (along[0] <= at) & (at <= along[1]) & (d <= reach) & (d > need)
+            p, d, need, at, side = p[ok], d[ok], need[ok], at[ok], side[ok]
+            lo, hi = FIELD_SCALE if mesh == patch else COVER_SCALE.get(mesh, GRASS_SCALE)
+            s = lo + _unit(p[:, 0], p[:, 1], salt + 2) * (hi - lo)
+            if mesh == single and cfg.fields_to_road:  # to clear the road whichever way turned:
+                size = np.hypot(m.hx, m.hy)
+                if cfg.fields_smaller_by_road:  # smaller the nearer it
+                    s = np.where(d < EDGE_M, np.clip((d - need) / size, MIN_FIT * lo, s), s)
+                else:  # their own size, moved away from it
+                    p = _away(edge, p, np.where(d < EDGE_M, need + size * s - d, 0.0))
+                    d, at, side = edge(p, with_along=True, with_side=True)
+                    ok = np.isin(classes(p), names)
+                    p, d, need, at, side, s = p[ok], d[ok], need[ok], at[ok], side[ok], s[ok]
+            yaw = _unit(p[:, 0], p[:, 1], salt + 3) * 2 * np.pi
+            z = height(p[:, 0], p[:, 1])
+            ok = np.isfinite(z)
+            if mesh == patch:
+                r = FIELD_ROUND * max(m.hx, m.hy) * s[:, None]
+                x, y = p[:, :1] + r * cos, p[:, 1:] + r * sin
+                ok &= np.isin(classes(np.column_stack([x.ravel(), y.ravel()])), names).reshape(x.shape).all(axis=1)
+                off = height(x.ravel(), y.ravel()).reshape(x.shape) - z[:, None]
+                plane = (off * cos).mean(axis=1)[:, None] * 2 * cos + (off * sin).mean(axis=1)[:, None] * 2 * sin
+                ok &= np.nan_to_num(np.abs(off - plane), nan=np.inf).max(axis=1, initial=0.0) <= FIELD_ROUGH
+            hx, hy = m.hx * s, m.hy * s
+            ok &= _off_buildings(p, buildings, np.maximum(hx, hy) + 0.5)
+            f = np.flatnonzero(ok)
+            f = f[_ring_clearance(edge, p[f], hx[f], hy[f], yaw[f], 0.5) >= need[f]]
+            if on_road is not None and len(f):
+                f = f[~_on_other_road(on_road, p[f], hx[f], hy[f], yaw[f], clearance)]
+            if walled is not None and cfg.fields_to_road and len(f):
+                pts, start = _ring_points(p[f], hx[f], hy[f], yaw[f], 0.5)
+                hit = walled(*edge(pts, with_along=True, with_side=True))
+                f = f[~(np.logical_or.reduceat(hit, start) | walled(d[f], at[f], side[f]))]
+            if mesh == patch:
+                done = p[f]
+            parts.append((kind, mesh, p[f], yaw[f], s[f], z[f], d[f]))
+    out = {"grass": [], "fields": {}, "over the limit": 0}
+    if not parts:
+        return out
+    size = [len(v[2]) for v in parts]
+    which = np.repeat(np.arange(len(parts)), size)
+    p, yaw, s, z, d = (np.concatenate([v[i] for v in parts]) for i in range(2, 7))
+    idx = np.arange(len(p))
+    room = max(room, 0)
+    if len(idx) > room:
+        out["over the limit"] = len(idx) - room
+        idx = np.argsort(_unit(p[:, 0], p[:, 1], 95), kind="stable")[:room]
+    idx = idx[np.argsort(d[idx], kind="stable")]
+    for i in idx.tolist():
+        kind, mesh = parts[which[i]][:2]
+        out["fields"][kind] = out["fields"].get(kind, 0) + 1
+        out["grass"].append({"x": float(p[i, 0]), "y": float(p[i, 1]), "ground": float(z[i]), "mesh": mesh,
+                             "yaw": round(float(yaw[i]), 4), "scale": round(float(s[i]), 4)})  # fmt: skip
+    return out
+
+
+def _in_filled_fields(grass: list[dict], classes, edge: EdgeDistance, kinds: list[str], reach: float, band: float):
+    """Which of place_cover's clumps the fields' own grass stands for: in a ripe field all beyond the verge (they are
+    green), in a green one those past cover_band_m (the sparse far ones)."""
+    p = np.array([(c["x"], c["y"]) for c in grass]).reshape(-1, 2)
+    d, name = edge(p), classes(p)
+    out = np.zeros(len(p), bool)
+    for kind in kinds:
+        out |= np.isin(name, FIELDS[kind][0]) & (d > (EDGE_M + FIELD_VERGE if kind == "ripe" else band)) & (d <= reach)
+    return out
 
 
 def _low_points(grass: list, share: float) -> np.ndarray:
@@ -1238,7 +1529,10 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
     on = stage.config.scenery.enabled  # off: the trees planted by hand only
     trees, blds = load(stage) if on else ([], [])
     cover_pts = load_cover(stage) if on else {}
-    found = bool(trees or blds or any(cover_pts.get(k) for k in ("grass", "shrub", "stone")))
+    by_ref = by_reference()
+    filled = fields_filled(stage) if by_ref else []  # copied into the visuals, there is no room for them
+    classes = class_lookup(stage.area) if filled else None
+    found = bool(trees or blds or any(cover_pts.get(k) for k in ("grass", "shrub", "stone")) or classes)
     by_hand = planted(stage)
     if not found and not by_hand:
         return None, {}, None
@@ -1248,23 +1542,40 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
     cfg = stage.config.scenery
     edge = EdgeDistance(cl, hw)
     along = (s0 - cfg.max_distance_m, s1 + cfg.max_distance_m)
-    by_ref = by_reference()
     placed = place(stage, trees, blds, edge, along, by_ref, town_lookup(stage) if blds else None)
     placed["found"] = found
     on_road = _road_areas(stage) if road_mesh is None else _drawn_roads(road_mesh, edge)
     cover = place_cover(stage, cover_pts, edge, along, by_ref, _ditch_keep_out(roadside), on_road,
                         _walls(roadside), loose)  # fmt: skip
+
+    def height_at(x, y, fallback):
+        g = ground.sample(np.atleast_1d(x), np.atleast_1d(y))
+        g = np.where(np.isnan(g), fallback, g)
+        return g
+
+    def built(x, y, near):
+        """The ground as it is built, near where it is not."""
+        if mesh is None:
+            return height_at(x, y, near)
+        z = mesh.height(np.column_stack([x, y]), near)
+        return np.where(np.isnan(z), near, z)
+
+    if classes is not None:
+        band = min(cfg.max_distance_m, cfg.cover_band_m)
+        gone = _in_filled_fields(cover["grass"], classes, edge, filled, min(cfg.max_distance_m, FIELD_REACH), band)
+        cover["grass"] = [c for c, g in zip(cover["grass"], gone) if not g]
+        fields = place_fields(stage, classes, edge, along, lambda x, y: built(x, y, ground.sample(x, y)),
+                              caps(by_ref)["grass"] - len(cover["grass"]), placed["buildings"],
+                              _ditch_keep_out(roadside), on_road, _walls(roadside))  # fmt: skip
+        cover["grass"] += fields["grass"]
+        cover["left_out"]["over the limit"] += fields["over the limit"]
+        placed["fields"] = fields["fields"]
     placed["cover"] = {k: cover[k] for k in ("grass", "shrub", "stone")}
     placed["grass_zones"] = cover["zones"]
     for k, v in cover["left_out"].items():
         placed["left_out"][f"ground cover {k}"] = v
     ox, oy = origin
     instances, used, meshes = [], set(), {}
-
-    def height_at(x, y, fallback):
-        g = ground.sample(np.atleast_1d(x), np.atleast_1d(y))
-        g = np.where(np.isnan(g), fallback, g)
-        return g
 
     decor_paths = {}
     ts = placed["trees"]
@@ -1275,7 +1586,8 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
         tq = yaw_quats(np.array([t["yaw"] for t in ts])).tolist()
     for i, t in enumerate(ts):
         tpl, tid = tree_template(t["mesh"]), f"tree_{i}"
-        if t.get("far") or t.get("collider") is False:  # past max_distance_m or the colliders' cap: no trunk (decor)
+        # past max_distance_m or the colliders' cap, or a low shrub: no trunk (decor)
+        if t.get("far") or t.get("collider") is False:
             tpl, tid = decor_template(t["mesh"]), f"far_tree_{i}"
             decor_paths[tpl] = (TREE_MESHES[t["mesh"]].path, "tree", t["mesh"], TREE_MESHES[t["mesh"]].height)
         used.add(tpl)
@@ -1323,14 +1635,10 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
         flat = np.zeros(len(cs), bool)
         if kind == "grass":  # on the ground as built, and square to it
             flat = np.array([GROUND_COVER[c["mesh"]].top < FLAT_TOP for c in cs])
-
-            def built(x, y, near):
-                if mesh is None:
-                    return height_at(x, y, near)
-                z = mesh.height(np.column_stack([x, y]), near)
-                return np.where(np.isnan(z), near, z)
-
-            h, zs = TILT_STEP, built(cx, cy, zs)
+            # a field's patch: over its own width
+            wide = {v[1]: FIELD_ROUND * max(GROUND_COVER[v[1]].hx, GROUND_COVER[v[1]].hy) for v in FIELDS.values()}
+            h = np.array([wide[c["mesh"]] * c["scale"] if c["mesh"] in wide else TILT_STEP for c in cs])
+            zs = built(cx, cy, zs)
             ge = (built(cx + h, cy, zs) - built(cx - h, cy, zs)) / (2 * h)
             gn = (built(cx, cy + h, zs) - built(cx, cy - h, zs)) / (2 * h)
             quats = _tilt(ge, gn, quats)
@@ -1399,6 +1707,7 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
             "game_houses": sum(b.get("house") is not None for b in placed["buildings"]),
             "facades": sum(b.get("facade") is not None for b in placed["buildings"]),
             "grass": len(cover["grass"]),
+            "fields": placed.get("fields", {}),
             "shrubs": len(cover["shrub"]),
             "stones": len(cover["stone"]),
             "left_out": placed["left_out"],

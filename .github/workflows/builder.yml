@@ -1,0 +1,84 @@
+name: Builder
+
+# The builder (builder/): its tools are built and tested when a change touches it. It needs neither the game nor a .usmap,
+# and builds no stage. The app's own checks: ci.yml. The workflows in
+# builder/.github came with the subtree and never run here.
+
+on:
+  push:
+    branches: [main]
+    paths: ["builder/**", ".github/workflows/builder.yml"]
+  pull_request:
+    paths: ["builder/**", ".github/workflows/builder.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  DOTNET_NOLOGO: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+defaults:
+  run:
+    shell: pwsh
+    working-directory: builder
+
+jobs:
+  check:
+    name: builder tools, build and test
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      # GitHub's machines have a newer SDK too, which dotnet would take
+      - name: Use the .NET SDK 10
+        run: |
+          Set-Content global.json '{ "sdk": { "version": "10.0.100", "rollForward": "latestFeature" } }'
+
+      - name: Install Rust (stable)
+        run: rustup toolchain install stable --profile minimal
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            builder/tools/acr-mappings
+            builder/tools/stage-validate
+
+      - name: The PowerShell scripts parse
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem . -Recurse -File -Include *.ps1, *.psm1) {
+              $errors = $null
+              [void][Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors)
+              foreach ($e in $errors) { $bad++; Write-Host "::error::$($f.Name):$($e.Extent.StartLineNumber) $($e.Message)" }
+          }
+          if ($bad) { throw "$bad errors" }
+
+      - name: Bootstrap third_party (pinned clones and patches)
+        run: ./scripts/bootstrap.ps1
+
+      - name: acr-ref
+        run: dotnet build tools/acr-ref/AcrRef.csproj -c Release
+
+      - name: acr-play and acr-textures
+        run: |
+          foreach ($p in 'acr-play/AcrPlay', 'acr-textures/AcrTextures') {
+              dotnet build "tools/$p.csproj" -c Release
+              if ($LASTEXITCODE -ne 0) { throw "$p failed" }
+          }
+
+      - name: acr-additive
+        run: dotnet build tools/acr-additive/AcrAdditive.csproj -c Release
+
+      - name: acr-mappings (test)
+        run: cargo test --locked --manifest-path tools/acr-mappings/Cargo.toml
+
+      - name: stage-validate (test)
+        run: cargo test --locked --manifest-path tools/stage-validate/Cargo.toml

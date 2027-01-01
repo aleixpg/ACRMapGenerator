@@ -33,6 +33,7 @@ param(
     [switch]$Full                                   # the 800x352 plate itself, not scaled into the logo
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 Add-Type -AssemblyName System.Drawing
 $assets = Join-Path $PSScriptRoot '..\assets\rally-plate'
 $DefaultStyle = 'charcoal-gold'

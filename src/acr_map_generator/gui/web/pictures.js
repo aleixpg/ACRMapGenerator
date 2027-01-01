@@ -189,7 +189,7 @@ pictures.choose = async function (kind, key) {
     setStatus(t("menu.pictures.set"));
     menuView.enter(); // the template's pictures listed again
   } catch (e) {
-    reportError(e.message);
+    reportError(e.message, e.logged);
   }
 };
 

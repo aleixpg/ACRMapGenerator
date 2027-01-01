@@ -22,6 +22,7 @@ param(
     [Parameter(Mandatory)][string]$Out
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 Add-Type -AssemblyName System.Drawing
 . (Join-Path $PSScriptRoot 'rally-plate-text.ps1')
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -55,7 +56,7 @@ foreach ($f in $files) {
     $loc = (Get-Content $f -Raw | ConvertFrom-Json).Location
     if (-not $loc.Plates -or $done[$loc.Row]) { continue }
     $done[$loc.Row] = $true
-    $name = $loc.Name.ToUpperInvariant()
+    $name = $(if ($loc.PlateName) { $loc.PlateName } else { $loc.Name }).ToUpperInvariant()   # fork extension: PlateName
     $style = if ($loc.LogoStyle) { [string]$loc.LogoStyle } else { $DefaultStyle }
     if (-not $styles.$style) {
         Write-Warning "$($loc.Row): no logo style '$style' (assets/rally-plate/styles.json); using $DefaultStyle"

@@ -23,9 +23,12 @@ the game (work/acr/legacy-vanilla); `requirements` checks them, and the app can 
 The package, by what it does:
 - folders: where things are (the game, the work folder and the specs, containers and state in it, ~mods);
 - stage_spec: a stage's spec (its ACR id, menu row, sky, weather, road look, gen-ir-spec.ps1's arguments);
+- project: a project's stages as the install takes them, for the app and the command line;
 - prebuilt: the builder's tools that come finished in the Windows package;
 - needs: what the builder needs (Install's checklist);
 - status: what is installed, and whether it is out of date (by the Stage IR's content) or its Stage IR is gone;
+- kept: what the menu tables take of each installed stage's Stage IR, kept as it is built;
+- moved: the stages in the game when the work folder is changed;
 - jobs: the install, uninstall, check and fix jobs that run the builder;
 - play: Test play, the game opened straight at a stage (a session's pak, linked into ~mods while the game opens);
 - gamewatch: whether the game runs, holds a file open.
@@ -46,6 +49,8 @@ from .folders import (
     dist_dir,
     game_dir,
     in_app_folder,
+    kept_dir,
+    menu_specs_dir,
     mods_dir,
     pending_dir,
     require_work,
@@ -73,6 +78,8 @@ from .jobs import (
     uninstall_job,
     write_credits,
 )
+from .kept import keep_missing, kept_ir, menu_specs
+from .moved import bring_along
 from .needs import LEGACY_MARK, dotnet_sdk, game_running, ready, requirements, usmap
 from .stage_spec import (
     AUTO_STYLE,
@@ -126,6 +133,7 @@ __all__ = [
     "WORK_NOT_CHOSEN",
     "_decode",
     "acr_id",
+    "bring_along",
     "builder_content",
     "check_job",
     "clash",
@@ -146,7 +154,12 @@ __all__ = [
     "ir_folder",
     "ir_head",
     "ir_record",
+    "keep_missing",
     "keep_spec",
+    "kept_ir",
+    "kept_dir",
+    "menu_specs",
+    "menu_specs_dir",
     "location_row",
     "looks_used",
     "lost_ir",

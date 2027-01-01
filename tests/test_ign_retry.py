@@ -50,7 +50,7 @@ def _flaky(monkeypatch, module, answer):
 
 def test_wms_tile_retries_after_timeout(monkeypatch):
     calls = _flaky(monkeypatch, ign_lidarhd, _Resp(_geotiff()))
-    tile = ign_lidarhd._get_tile(0, 0, 1, 1, 2, 2)
+    tile = ign_lidarhd._get_tile(0, 0, 1, 1, 2, 2, "LAYER", "EPSG:2154")
     assert len(calls) == 3 and float(tile[0, 0]) == 7.0
 
 
@@ -60,7 +60,7 @@ def test_wms_tile_gives_up_after_four_timeouts(monkeypatch):
 
     monkeypatch.setattr(ign_lidarhd.requests, "get", get)
     with pytest.raises(RuntimeError, match="after 4 tries"):
-        ign_lidarhd._get_tile(0, 0, 1, 1, 2, 2)
+        ign_lidarhd._get_tile(0, 0, 1, 1, 2, 2, "LAYER", "EPSG:2154")
 
 
 def test_bdortho_retries_after_timeout(monkeypatch):
@@ -95,7 +95,7 @@ def _timeouts_then(monkeypatch, module, answer, n=2):
 def test_a_wms_request_with_no_answer_is_asked_again_at_once(monkeypatch):
     """The Géoplateforme sometimes never answers one request: not 120 s for it, nor a pause before the next try."""
     seen = _timeouts_then(monkeypatch, ign_lidarhd, _Resp(_geotiff()))
-    ign_lidarhd._get_tile(0, 0, 1, 1, 2, 2)
+    ign_lidarhd._get_tile(0, 0, 1, 1, 2, 2, "LAYER", "EPSG:2154")
     assert seen["timeouts"] == [(10, r) for r in ign_lidarhd.WMS_READS[:3]] and ign_lidarhd.WMS_READS[0] <= 30
     assert seen["sleeps"] == []
     seen = _timeouts_then(monkeypatch, ign_bdortho, _Resp(b"jpeg", "image/jpeg"))

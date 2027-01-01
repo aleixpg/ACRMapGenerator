@@ -18,7 +18,8 @@ from ...core.registry import SourceInfo, register
 
 DTM = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dtm_32bit_cog.tif"
 DSM = "https://dmwproductionblob.blob.core.windows.net/cogs/lidar/wales_dsm_32bit_cog.tif"
-ENVELOPE = (-5.4, 51.3, -2.6, 53.5)  # Wales (WGS84); the files are nodata beyond its border
+ENVELOPE = (-5.4, 51.3, -2.6, 53.5)  # WGS84; the border itself: core/borders.py
+REGION = "GB-WLS"  # the files are nodata beyond its border, and this box has Shropshire and Cheshire too
 LICENCE = "Open Government Licence v3.0"
 ATTRIBUTION = "Contains Welsh Government information licensed under the Open Government Licence v3.0"
 
@@ -34,6 +35,7 @@ class WalesLidar:
         attribution=ATTRIBUTION,
         url="https://datamap.gov.wales/maps/lidar-data-download/",
         country="GB",
+        region=REGION,
         envelope=ENVELOPE,
     )
 

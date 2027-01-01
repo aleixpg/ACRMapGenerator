@@ -429,6 +429,7 @@ def test_a_variants_calls_are_its_own(example_location, monkeypatch):
     assert full["variants"] == [{"name": "reverse", "title": "Reverse", "reverse": True}] and full["variant"] is None
     assert back["variant"]["reverse"] and not back.get("error") and back["calls"]
     assert back["line"][0] == pytest.approx(full["line"][-1], abs=1e-4)  # driven from the end
+    assert all(full["start_m"] < m < full["finish_m"] for m in full["splits_m"]) and back["splits_m"] == []
     length = len(full["line_z"]) * 4
     assert back["start_m"] >= length - full["finish_m"] - 5  # its start where the full stage finishes
     assert builds.pacenote_view("x_t", "nope")["error"] == "no variant 'nope'"
@@ -821,6 +822,35 @@ def _ids(insts: list[dict]) -> set[str]:
     from acr_map_generator.export import rally_objects as ro
 
     return {i["template"].removeprefix(ro.PREFIX) for i in insts}
+
+
+def test_the_exports_counter_goes_on_over_every_stage_ir(monkeypatch, capsys):
+    """export_all, the ground flat and its mesh two triangles: each part said as it begins, those with nothing to do
+    passed over, and one count for the IRs exported together."""
+    from acr_map_generator.builds import BuildJob
+
+    st = _stage('[[export.stage_ir.variants]]\nname = "full"\n'
+                '[[export.stage_ir.variants]]\nname = "part"\nfrom_m = 500\nto_m = 1500\n')  # fmt: skip
+    pos = np.array([[x, 100.0, z] for z in (1600.0, -1600.0) for x in (-50.0, 50.0)])
+    road = np.array([[0, 1, 2], [1, 3, 2]])
+    monkeypatch.setattr(stage_ir, "_read_road", lambda stage: _road())
+    monkeypatch.setattr(stage_ir, "load_terrain", lambda area: _Level())
+    code = stage_ir.DEFAULT_SURFACES[stage_ir.SURFACES["TarmacSmooth"].mesh_material]
+    monkeypatch.setattr(stage_ir, "fit_terrain", lambda *a, **k: (pos, {code: road}))
+    made = stage_ir.export_all(st)
+    assert [json.loads(f.joinpath("stage.json").read_text(encoding="utf-8"))["id"] for f in made] == [
+        "test_stage", "test_stage_part"]  # fmt: skip
+    job, seen = BuildJob(["a"]), []
+    for line in capsys.readouterr().out.splitlines():
+        job._line(line)
+        if ", part " in line:
+            seen.append((line.split(":")[0].strip(), line.split(": ")[1].split(",")[0], job.progress))
+    n = len(stage_ir.PARTS)
+    counts = [p[0] for *_, p in seen]
+    assert counts == sorted(set(counts)) and counts[-1] == 2 * n and {p[1] for *_, p in seen} == {2 * n}
+    assert ("test_stage", "terrain mesh", [3, 2 * n]) in seen
+    assert ("test_stage_part", "terrain mesh", [n + 3, 2 * n]) in seen
+    assert "scenery" not in {part for _, part, _ in seen}  # not asked for: nothing said
 
 
 def test_the_export_writes_each_drives_own_items_into_its_own_file(tmp_path, capsys):

@@ -7,13 +7,14 @@ import base64
 import json
 import os
 import time
-import traceback
 from pathlib import Path
 
 from .. import logo_style, weather
 from ..core.stage import ADVANCED_RANGES, load_stage, stage_exists
 from ..core.surfaces import ROAD_AUTO, ROAD_LOOKS, SURFACES, looks_for
 from ..session import Session
+from . import view3d
+from .common import AppApi, _app_info, _language, _safe, _theme
 
 PROJECT_FILES = ("ACR Map Generator projects (*.acrmg)",)
 ROUTE_FILES = ("Route files (*.kml;*.kmz;*.gpx;*.geojson)",)  # imported as a new project
@@ -56,53 +57,6 @@ def gui_color(name: str) -> str:
     return GUI_CATEGORY_COLORS.get(s.category, "#2e7dff") if s else "#2e7dff"
 
 
-def _safe(fn):
-    def call(self, *args):
-        try:
-            return fn(self, *args)
-        except Exception as e:  # shown in the page; the traceback to the console and, short, to the app's Log
-            traceback.print_exc()
-            msg = e.args[0] if isinstance(e, KeyError) and e.args else str(e)
-            self._errors.extend(error_lines(fn.__name__, e))
-            return {"error": msg or type(e).__name__}
-
-    call.__name__ = fn.__name__
-    call.__doc__ = fn.__doc__
-    return call
-
-
-def error_lines(call: str, e: BaseException, frames: int = 4) -> list[str]:
-    """An error of a call from the page, for the app's Log (what a bug report pastes): the call, the last frames as
-    file name, line and function (no folders: the user's name stays out of a report), the error's type and message."""
-    tb = traceback.extract_tb(e.__traceback__)[-frames:]
-    where = [f"  at {Path(f.filename).name}:{f.lineno} {f.name}" for f in tb]
-    return [f"error in {call}: {type(e).__name__}: {e}", *where]
-
-
-def _app_info() -> dict:
-    """Name, version, summary, author (no email), repository and licence, from the package's metadata."""
-    from importlib import metadata
-
-    try:
-        md = metadata.metadata("acr-map-generator")
-        version = metadata.version("acr-map-generator")
-    except metadata.PackageNotFoundError:  # running from a source tree that is not installed
-        return {"name": "ACR Map Generator", "version": "", "repository": REPOSITORY}
-    urls = dict(u.split(", ", 1) for u in md.get_all("Project-URL") or [] if ", " in u)
-    author = md.get("Author") or (md.get("Author-email") or "").split("<")[0].strip()
-    return {
-        "name": "ACR Map Generator",
-        "version": version,
-        "summary": md.get("Summary", ""),
-        "author": author,
-        "repository": urls.get("Repository", REPOSITORY),
-        "license": md.get("License-Expression") or md.get("License", ""),
-    }
-
-
-REPOSITORY = "https://github.com/icq4ever/ACRMapGenerator"
-
-
 def _open_path(path: Path, folder: bool = False) -> dict:
     """A file the app wrote opened with the system's app for it, or with folder its folder shown (the file selected
     on Windows)."""
@@ -121,47 +75,42 @@ def _open_path(path: Path, folder: bool = False) -> dict:
     return {"path": str(path)}
 
 
-LOCALES = Path(__file__).parent / "web" / "locales"  # the app's text, a folder per language (gui/web/i18n.js)
-LANGUAGE_SETTING = "language"  # settings.json: the code of the app's language (English when not set)
+HUB_RELEASES = "https://github.com/icq4ever/ACRMG.Hub-release/releases"  # ACRMG Hub's installers
 
 
-def languages() -> list[str]:
-    """The codes of the languages the app's text is in: a folder each in gui/web/locales, with its app.json."""
-    return sorted(p.parent.name for p in LOCALES.glob("*/app.json"))
+def _opener(ending: str) -> str | None:
+    """The program a double click on a file of this ending (".acrmgpack") opens on Windows, None when there is none (or
+    it is gone): Windows would then ask which one to use."""
+    import ctypes
 
-
-def _language() -> str:
-    """The app's language as chosen in Settings; English when none is chosen or the app no longer has it."""
-    from ..core import paths
-
-    code = paths.load_settings().get(LANGUAGE_SETTING)
-    return code if code in languages() else "en"
+    query = ctypes.windll.shlwapi.AssocQueryStringW
+    ignore_unknown, executable = 0x400, 2  # ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_EXECUTABLE
+    size = ctypes.c_ulong(0)
+    query(ignore_unknown, executable, ending, None, None, ctypes.byref(size))
+    if not size.value:
+        return None
+    path = ctypes.create_unicode_buffer(size.value)
+    if query(ignore_unknown, executable, ending, None, path, ctypes.byref(size)) != 0:
+        return None
+    return path.value if os.path.isfile(path.value) else None
 
 
 WELCOME_SETTING = "welcome_seen"  # settings.json: the app's version whose welcome card was shown (Api.welcome)
-THEME_SETTING = "theme"  # settings.json: the app's colours, one of THEMES (the system's when not set)
-THEMES = ("system", "light", "dark")
 
 
-def _theme() -> str:
-    """The app's colours as chosen in Settings; the system's when none is chosen."""
-    from ..core import paths
-
-    theme = paths.load_settings().get(THEME_SETTING)
-    return theme if theme in THEMES else "system"
-
-
-class Api:
+class Api(AppApi):
     def __init__(self, initial_file: str | None = None):
-        self._window = None  # set by app.py; underscore: not exposed to the page
+        super().__init__()
         self._session: Session | None = None
+        self._first_drawer = None  # the roads for a stage drawn before there is a project: _drawer()
         self._initial = initial_file
         self._job = None  # the running or last BuildJob
+        self._drawing = ""  # the stage whose line is being drawn on the page, "" for none (drawing_line)
         self._may_close = False  # the page answered the close question: the window closes without asking again
         self._ask_natively = False  # the page did not answer it: the next close asks with the system's box
-        self._install = None  # the running or last install.InstallJob (8 · Install)
+        self._pack = None  # the running or last builds.pack_job.PackJob (8 · Install, Export a pack)
+        self._key_file: Path | None = None  # a key's backup chosen that asks for its password
         self._files = None  # the local file server (map overlays, 3D view, voices): _file_server()
-        self._errors = []  # list[str]: errors since the Log last read them, a project open or not (error_lines)
 
     def _opts(self, opts: dict | None) -> dict:
         opts = opts or {}
@@ -183,16 +132,10 @@ class Api:
             "initial_file": self._initial,
             "app": _app_info(),
             "theme": _theme(),  # light, dark or the system's (gui/web/theme.js)
+            "view3d": view3d.options(),
             "language": _language(),  # the app's text in it (gui/web/i18n.js)
             "debug": os.environ.get("ACRMG_GUI_DEBUG") == "1",
         }
-
-    def open_url(self, url: str) -> None:
-        """A web link in the system browser (not in the app's window); http(s) only."""
-        import webbrowser
-
-        if str(url).startswith(("https://", "http://")):
-            webbrowser.open(url)
 
     @_safe
     def choose_file(self) -> str | None:
@@ -288,11 +231,16 @@ class Api:
         return info
 
     @_safe
-    def new_project(self, name: str, country: str) -> dict:
-        """A new, empty project in the projects folder, opened: stages are then drawn with New stage."""
+    def new_project(self, name: str, country: str, drawn: bool = False) -> dict:
+        """A new, empty project in the projects folder, opened: stages are then drawn with New stage. `drawn`: made for
+        a stage drawn already, whose roads it takes over (add_stage then adds it)."""
         from ..core.stage import new_project
 
-        return self.open_file(str(new_project(name, country)))
+        info = self.open_file(str(new_project(name, country)))
+        if drawn and self._first_drawer is not None and self._session is not None:
+            self._session.take_drawer(self._first_drawer)
+        self._first_drawer = None
+        return info
 
     def welcome(self) -> dict | None:
         """The welcome card, once after the app is installed or updated: {version}; None once its version's card was
@@ -329,32 +277,6 @@ class Api:
         update.set_enabled(bool(on))
         return self.settings()
 
-    @_safe
-    def set_language(self, code: str) -> dict:
-        """Settings: the language of the app's text (one the app has a folder for, gui/web/locales/<code>/), kept
-        for the next start; the page changes to it at once itself (i18n.js setLanguage)."""
-        from ..core import paths
-
-        code = str(code)
-        if code not in languages():
-            raise ValueError(f"no such language: {code!r} (the app has {', '.join(languages())})")
-        s = paths.load_settings()
-        s[LANGUAGE_SETTING] = code
-        paths.save_settings(s)
-        return self.settings()
-
-    @_safe
-    def set_theme(self, theme: str) -> dict:
-        """Settings: the app's colours (THEMES), kept for the next start; the page changes to them itself (theme.js)."""
-        from ..core import paths
-
-        if theme not in THEMES:
-            raise ValueError(f"no such theme: {theme!r} ({', '.join(THEMES)})")
-        s = paths.load_settings()
-        s[THEME_SETTING] = theme
-        paths.save_settings(s)
-        return self.settings()
-
     def settings(self) -> dict:
         from ..core import paths, update
         from ..core import stage as stage_mod
@@ -363,89 +285,17 @@ class Api:
             "check_updates": update.enabled(),
             "language": _language(),
             "theme": _theme(),
+            "view3d": view3d.options(),
             "work_dir": str(stage_mod.PROJECTS_DIR.parent),
             "default_work_dir": str(paths.default_work_dir()),
             "projects_dir": str(stage_mod.PROJECTS_DIR),
             **self._install_settings(),
         }
 
-    def _install_settings(self) -> dict:
-        """The game's folder and the builder's work folder (8 · Install), as chosen and as found."""
-        from .. import install
-        from ..core import paths
-
-        s = paths.load_settings()
-        game = install.game_dir()
-        work = install.work_dir()
-        return {
-            "acr_dir": str(game) if game else "",
-            "acr_dir_chosen": bool(s.get("acr_dir")),
-            "builder_work": str(work) if work else "",
-            "builder_work_problem": install.work_problem(work, game) or "",
-        }
-
     @_safe
-    def choose_acr_dir(self) -> dict | None:
-        """The Assetto Corsa Rally folder, chosen by the user (the folder with acr/ in it)."""
-        import webview
-
-        from .. import install
-
-        game = install.game_dir()
-        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(game or Path.home()))
-        if not chosen:
-            return None
-        return self.set_acr_dir(chosen if isinstance(chosen, str) else chosen[0])
-
-    @_safe
-    def set_acr_dir(self, folder: str | None) -> dict:
-        """The game's folder (None: found in the Steam libraries again)."""
-        from ..codriver import BANK
-        from ..core import paths
-
-        s = paths.load_settings()
-        if folder:
-            if not (Path(folder) / BANK).exists():
-                raise ValueError(f"{folder} is not an Assetto Corsa Rally folder (no {BANK.parts[0]}/Content in it)")
-            s["acr_dir"] = str(Path(folder).resolve())
-        else:
-            s.pop("acr_dir", None)
-        paths.save_settings(s)
-        return self.settings()
-
-    @_safe
-    def choose_builder_work(self) -> dict | None:
-        """The builder's work folder, chosen by the user: on the game's drive."""
-        import webview
-
-        from .. import install
-
-        work, game = install.work_dir(), install.game_dir()
-        start = work.parent if work else Path(Path(game).resolve().anchor) if game else Path.home()
-        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(start))
-        if not chosen:
-            return None
-        return self.set_builder_work(chosen if isinstance(chosen, str) else chosen[0])
-
-    @_safe
-    def set_builder_work(self, folder: str | None) -> dict:
-        """The builder's work folder (None: none chosen). It must be on the game's drive (the builder hard-links the
-        game's files) and outside the app's folder. What is in the old one (tools, mappings, builds) stays there."""
-        from .. import install
-        from ..core import paths
-
-        if self._install and self._install.running:
-            raise RuntimeError("an install is running: change the folder once it is done")
-        s = paths.load_settings()
-        if folder:
-            work = Path(folder).resolve()
-            problem = install.work_problem(work, install.game_dir())
-            if problem:
-                raise ValueError(problem)
-            s["builder_work"] = str(work)
-        else:
-            s.pop("builder_work", None)
-        paths.save_settings(s)
+    def set_view3d(self, new: dict | None) -> dict:
+        """Settings, The 3D view: these options changed ({name: value}, gui/view3d.py), or every one as at first (None)."""
+        view3d.change(new)
         return self.settings()
 
     @_safe
@@ -835,15 +685,46 @@ class Api:
 
     # --- drawing a new stage ---
 
+    def _drawer(self):
+        """The open project's drawer; with none open (the first stage is drawn before its project is made), one whose
+        roads go to the app's cache."""
+        if self._session is not None:
+            return self._session.drawer()
+        if self._first_drawer is None:
+            from ..process.draw import Drawer
+
+            self._first_drawer = Drawer("first_draw", log=lambda *a: None)
+        return self._first_drawer
+
     @_safe
     def draw_snap(self, lonlat: list) -> dict:
         """The first point of a new line, on the nearest road when there is one."""
-        return self._session.drawer().snap(lonlat)
+        return self._drawer().snap(lonlat)
+
+    @_safe
+    def drawing_line(self, name: str) -> dict:
+        """The page says which stage's line is being drawn, "" once it is in its project or given up: closing asks about
+        it (app.closing_need)."""
+        self._drawing = name
+        return {}
+
+    @_safe
+    def draw_country(self, lonlat: list) -> dict:
+        """The country a drawn line is in, for the project made of it: {country}, "" where it is not known."""
+        import requests
+
+        from . import places
+
+        lon, lat = lonlat
+        try:
+            return {"country": places.country(lat, lon)}
+        except (requests.RequestException, ValueError):
+            return {"country": ""}
 
     @_safe
     def draw_leg(self, a: list, b: list, follow_roads: bool = True) -> dict:
         """The way from a to b ([lon, lat]) along the roads, or straight."""
-        return self._session.drawer().leg(a, b, follow_roads)
+        return self._drawer().leg(a, b, follow_roads)
 
     @_safe
     def draw_roads(self, key: str) -> dict:
@@ -857,7 +738,7 @@ class Api:
     ) -> dict:
         """The legs through a point of a line that was moved, put in or taken out and those beside it, which stay; `ways`:
         those legs as they were (their detours stay)."""
-        return self._session.drawer().through(points, moved, follow_roads, ways)
+        return self._drawer().through(points, moved, follow_roads, ways)
 
     @_safe
     def add_stage(self, name: str, coords: list, place: str = "") -> dict:
@@ -893,17 +774,11 @@ class Api:
         return {"file": self._file_info()}
 
     def _weather_location(self) -> dict:
-        """The open project's location with its [location] weather (weather.py), as its project file has it."""
-        from ..core import stage as stage_mod
+        """The open project's location with its [location] weather (weather.py), as its project file has it, and "lat",
+        the latitude its first stage starts at (None without one)."""
+        from ..install import project
 
-        loc = self._session.location
-        project = stage_mod.project_dir(loc["id"])
-        return {
-            **loc,
-            "weather": weather.read(project),
-            **logo_style.location_keys(project),  # the logo's and the rally plates' keys, as written
-            "edge_posts": stage_mod.read_edge_posts(project),
-        }
+        return {**project.location(self._session.location), "lat": self._session.latitude()}
 
     @_safe
     def set_weather(self, choice: str) -> dict:
@@ -1555,6 +1430,8 @@ class Api:
             what = "a build or a fetch is running"
         elif self._install and self._install.running:
             what = "an install is running"
+        elif self._pack and self._pack.running:
+            what = "an .acrmgpack file is being written"
         else:
             return None
         return f"{what[0].upper() + what[1:] if capital else what}: {doing} once it is done"
@@ -1764,27 +1641,17 @@ class Api:
         """Build these stages' containers from their Stage IRs and install them, with every other stage installed by
         the app (in the background; see install_status)."""
         from .. import install
+        from ..install import project
 
         self._busy()
         if self._session is None:
             raise RuntimeError("open a project first")
         s = self._session
         loc = self._weather_location()
-        todo = []
         ids = [st.stage_id for st in s.stages]
         read = {sid: install.read_stage(sid) for sid in ids}  # each stage once
-        for k in keys:
-            st = s.stage(k)
-            stage, error = read[st.stage_id]
-            if error:
-                raise RuntimeError(f"{st.label}: {error}")
-            ir = install.ir_folder(stage) if stage is not None else None
-            if ir is None:
-                raise RuntimeError(f"{st.label}: no Stage IR yet: build it first (6 · Build)")
-            head = install.ir_head(ir)
-            if head and (old := install.renamed(stage, head["name"])):
-                raise RuntimeError(f"{st.label}: built as {old!r}, renamed since: build it again first (6 · Build)")
-            todo.append((st.stage_id, ir, install.acr_id(loc["id"], st.stage_id)))
+        chosen = [(st.label, st.stage_id) for st in map(s.stage, keys)]
+        todo = project.to_install(loc["id"], chosen, read)
         options = install.spec_options(loc, ids, read)  # the info box: all the project's stages
         self._install = install.install_job(todo, options, log=s.log.append).start()
         return self._install.snapshot()
@@ -1849,31 +1716,239 @@ class Api:
         self._install = install.check_job(log=self._log()).start()
         return self._install.snapshot()
 
-    @_safe
-    def install_fix(self, what: str) -> dict:
-        """Make a missing piece the builder needs: "mappings" or "extract" (install.fix_job)."""
-        from .. import install
-
-        self._busy()
-        self._install = install.fix_job(what, log=self._log()).start()
-        return self._install.snapshot()
-
     def _log(self):
         return self._session.log.append if self._session else print
 
-    def game_running(self) -> bool:
-        """Whether the game is open: the page asks again and again while 8 · Install is shown."""
-        from .. import install
+    # --- Export a pack (8 · Install): the project's built stages in one signed file (export/stage_pack.py) ---
 
-        return install.game_running()
+    def _project_folder(self) -> Path:
+        from ..core import stage as stage_mod
 
-    def install_status(self) -> dict | None:
-        return self._install.snapshot() if self._install else None
+        if self._session is None or not stage_mod.is_project(self._session.save_path.parent):
+            raise RuntimeError("not a project yet: Save first")
+        return self._session.save_path.parent
 
-    def install_cancel(self) -> None:
-        """Stop the install's step (the install into ~mods itself, once started, is let finish)."""
-        if self._install:
-            self._install.cancel()
+    @_safe
+    def pack_plan(self) -> dict:
+        """What a stage pack of the open project would have, as it is saved (stage_pack.plan), and the job."""
+        from ..export import stage_pack
+
+        return {**stage_pack.plan(self._project_folder()), "job": self.pack_status()}
+
+    @_safe
+    def pack_export(self, stage_ids: list, email: bool = False, access: str = "free") -> dict | None:
+        """Write the pack with these stages into a folder the user chooses (in the background; see pack_status). None:
+        no folder chosen."""
+        import webview
+
+        from ..builds.pack_job import PackJob
+        from ..core import paths
+
+        busy = self._busy_with("export")
+        if busy:
+            raise RuntimeError(busy)
+        project = self._project_folder()
+        last = Path(paths.load_settings().get("pack_folder") or Path.home())
+        start = last if last.is_dir() else Path.home()
+        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(start))
+        if not chosen:
+            return None
+        folder = Path(chosen if isinstance(chosen, str) else chosen[0])
+        s = paths.load_settings()
+        s["pack_folder"] = str(folder)
+        paths.save_settings(s)
+        self._pack = PackJob(project, list(stage_ids), folder, bool(email), str(access), log=self._log()).start()
+        return self._pack.snapshot()
+
+    def pack_status(self) -> dict | None:
+        return self._pack.snapshot() if self._pack else None
+
+    def pack_cancel(self) -> None:
+        if self._pack:
+            self._pack.cancel()
+
+    @_safe
+    def pack_show(self) -> dict:
+        """The pack written last, shown in its folder."""
+        if not (self._pack and self._pack.result):
+            raise RuntimeError("no file written yet")
+        return _open_path(Path(self._pack.result["path"]), folder=True)
+
+    @_safe
+    def pack_hub(self) -> dict:
+        """Whether .acrmgpack files open in an app here, as ACRMG Hub's installer sets it: {"opens"}, None where the Hub
+        has no installer (not Windows); and where the installer is ("url")."""
+        import sys
+
+        return {"opens": bool(_opener(".acrmgpack")) if sys.platform == "win32" else None, "url": HUB_RELEASES}
+
+    @_safe
+    def pack_share(self) -> dict:
+        """The pack written last opened in ACRMG Hub, which has its author put it on the hub."""
+        if not (self._pack and self._pack.result):
+            raise RuntimeError("no file written yet")
+        path = Path(self._pack.result["path"])
+        if not path.is_file():
+            raise RuntimeError(f"{path} is not there any more: export it again")
+        return _open_path(path)
+
+    @_safe
+    def key_state(self) -> dict:
+        """The author's key, for Settings (stage_pack.key_state)."""
+        from ..export.stage_pack import key_state
+
+        return key_state()
+
+    @_safe
+    def key_make(self, password: str = "", another: bool = False) -> dict:
+        """Make the author's key when there is none, with this password (empty: none); its state. another: in place of
+        one that is gone (signing.missing)."""
+        from ..core import signing
+        from ..export.stage_pack import key_state
+
+        signing.ensure_key(password, another)
+        return key_state()
+
+    @_safe
+    def key_unlock(self, password: str) -> dict:
+        """The password of the author's key, for as long as the app runs; its state. {"password": True}: a wrong one."""
+        from ..core import signing
+        from ..export.stage_pack import key_state
+
+        try:
+            signing.unlock(password)
+        except signing.PasswordNeeded:
+            return {"password": True}
+        return key_state()
+
+    @_safe
+    def key_backup(self) -> dict | None:
+        """The author's key into a file the user chooses; its state, with "same_drive" (True: the backup is on the drive
+        the key itself is on). None: no file chosen."""
+        import webview
+
+        from ..core import signing
+        from ..export.stage_pack import key_state
+
+        chosen = self._window.create_file_dialog(
+            webview.FileDialog.SAVE,
+            directory=str(Path.home()),
+            save_filename="acrmg-author-key.pem",
+            file_types=("Key (*.pem)",),
+        )
+        if not chosen:
+            return None
+        saved = signing.backup(Path(chosen if isinstance(chosen, str) else chosen[0]))
+        return {**key_state(), "same_drive": saved.stat().st_dev == signing.key_path().stat().st_dev}
+
+    @_safe
+    def key_restore(self, password: str | None = None) -> dict | None:
+        """The key of a backup file the user chooses, as this PC's: its state, with "restored" (False: it was this PC's
+        already). {"password": True}: the file has a password (or it was a wrong one): asked again with it, for the same
+        file. None: no file chosen."""
+        import webview
+
+        from ..core import signing
+        from ..export.stage_pack import key_state
+
+        if self._pack and self._pack.running:
+            raise RuntimeError("an .acrmgpack file is being written")
+        if password is None or self._key_file is None:
+            chosen = self._window.create_file_dialog(
+                webview.FileDialog.OPEN, directory=str(Path.home()), file_types=("Key (*.pem)", "All files (*.*)")
+            )
+            if not chosen:
+                return None
+            self._key_file, password = Path(chosen if isinstance(chosen, str) else chosen[0]), ""
+        try:
+            restored = signing.restore(self._key_file, password)
+        except signing.PasswordNeeded:
+            return {"password": True, "file": self._key_file.name}
+        self._key_file = None
+        return {**key_state(), "restored": restored}
+
+    # --- the author's key on ACRMG Hub (core/account.py; the page's part: web/hub_key.js) ---
+
+    def _hub_key(self) -> dict:
+        """{"key": key_state(), "here": the state of this PC's key on the hub (None: not there, or no key), "others":
+        [{"public_key", "fingerprint", "created_at"}], the account's other keys in use, "again": [{"sha256", "name",
+        "revision"}], its packs listed whose key was stolen (what a lost one signed stays good)}."""
+        from ..core import account, signing
+        from ..export.stage_pack import key_state
+
+        k = key_state()
+        public = signing.public_key() if k["fingerprint"] else None
+        have = account.keys(self._client)
+        listed = [p for p in account.packs(self._client) if p.get("state") == "listed"]
+        return {
+            "key": k,
+            "here": next((x["state"] for x in have if x["public_key"] == public), None),
+            "others": [
+                {
+                    "public_key": x["public_key"],
+                    "fingerprint": signing.fingerprint(x["public_key"]),
+                    "created_at": x.get("created_at"),
+                }
+                for x in have
+                if x["state"] == "active" and x["public_key"] != public
+            ],
+            "again": [
+                {"sha256": p["sha256"], "name": p["location"]["name"], "revision": p["revision"]}
+                for p in listed
+                if p["key"]["state"] == "revoked"
+            ],
+        }
+
+    def _on_hub(self, call=None) -> dict:
+        """_hub_key() after `call`; what the hub refused as "failed": its code."""
+        from ..core import account
+
+        try:
+            if call:
+                call()
+            return self._hub_key()
+        except account.AccountError as e:
+            return {"failed": e.code}
+
+    @_safe
+    def hub_key_state(self) -> dict:
+        return self._on_hub()
+
+    @_safe
+    def hub_key_register(self) -> dict:
+        from ..core import account
+
+        return self._on_hub(account.register_key)
+
+    @_safe
+    def hub_key_end(self, public_key: str | None, state: str) -> dict:
+        """A key of the account lost ("former") or stolen ("revoked"); None: this PC's own."""
+        from ..core import account, signing
+
+        return self._on_hub(lambda: account.end_key(public_key or signing.public_key(), state))
+
+    @_safe
+    def key_replace(self, password: str = "") -> dict:
+        """Another author's key in place of this PC's; its state."""
+        from ..core import signing
+        from ..export.stage_pack import key_state
+
+        if self._pack and self._pack.running:
+            raise RuntimeError("an .acrmgpack file is being written")
+        signing.replace(password)
+        return key_state()
+
+    @_safe
+    def hub_sign_again(self) -> dict:
+        """The packs of _hub_key's "again" signed with this PC's key."""
+        from ..core import account
+
+        def sign() -> None:
+            for p in account.packs(self._client):
+                if p.get("state") == "listed" and p["key"]["state"] == "revoked":
+                    account.sign_again(p)
+
+        return self._on_hub(sign)
 
     # --- Test play (8 · Install): the game opened straight at an installed stage (install/play.py) ---
 
@@ -2155,10 +2230,27 @@ class Api:
             sc["roadside"]["file"] = base + sc["roadside"]["file"]
         if sc["ground"]:
             sc["ground"]["url"] = self._file_server().file_url(sc["ground"].pop("path"))
+        if sc.get("ground_cover"):
+            sc["ground_cover"]["url"] = self._file_server().file_url(sc["ground_cover"].pop("path"))
         if (sc.get("native_ground") or {}).get("cover"):
             cover = sc["native_ground"]["cover"]
             cover["url"] = self._file_server().file_url(cover.pop("path"))
         return sc
+
+    @_safe
+    def ground_textures(self, wanted: list[str], read: bool = False) -> dict:
+        """The game's own textures for the 3D view's ground (install/game_textures.py), of those wanted: `urls` {its /Game/
+        path: the file's address}. Those kept, at once; read: first read from the game when they are not there or it has
+        changed, with `why` some are not there (game_textures.Found)."""
+        from ..install import game_textures
+
+        if read:
+            found = game_textures.read(wanted)
+        else:
+            game_textures.drop_damaged(wanted)
+            found = game_textures.Found(game_textures.kept(wanted))
+        urls = {p: self._file_server().file_url(f) for p, f in found.files.items()}
+        return {"urls": urls, "why": found.why, "detail": found.detail}
 
     @_safe
     def codriver_voices(self) -> dict:
@@ -2200,21 +2292,16 @@ class Api:
 
         stop()
 
-    def page_error(self, message: str) -> None:
-        """An error the page shows (a script's, or a call's it reports), printed to the console (where the GUI was
-        started) and kept for the app's Log."""
-        print(f"[page] {message}", flush=True)
-        self._errors.append(f"[page] {message}")
-
     @_safe
     def log(self) -> dict:
         """Log lines since the last call (OSM download, matching, and the errors of calls and of the page, error_lines),
         and the OSM roads being downloaded now (the app says it waits for them, #220)."""
         from ..core import reach
+        from ..core.english import in_english
 
         errors, self._errors[:] = list(self._errors), []
         errors += reach.take_lines()  # which countries' servers answered
         if not self._session:
             return {"lines": errors, "downloads": []}
-        lines, self._session.log[:] = list(self._session.log), []
+        lines, self._session.log[:] = [in_english(line) for line in self._session.log], []
         return {"lines": lines + errors, "downloads": self._session.downloads()}

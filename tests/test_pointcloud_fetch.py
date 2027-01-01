@@ -45,3 +45,21 @@ def test_nothing_without_scenery_or_whole_files():
     assert pc.fetch_for_scenery(_stage(enabled=False), _Whole(), line, None) == 0
     copc = SimpleNamespace(tiles=lambda bbox, cache: [{"url": "x"}])  # reads chunks over HTTP: no download
     assert pc.fetch_for_scenery(_stage(), copc, line, None) == 0
+
+
+def test_igns_files_are_asked_for_over_https_and_kept_by_their_listed_address(tmp_path, monkeypatch):
+    from acr_map_generator.core import copc
+    from acr_map_generator.sources.pointcloud import ign_lidarhd_copc as ign
+
+    asked = []
+
+    def get(url, **_):
+        asked.append(url)
+        return SimpleNamespace(status_code=206, content=b"points")
+
+    monkeypatch.setattr("requests.get", get)
+    listed = "http://data.geopf.fr/a.copc.laz"
+    assert ign._reader.get(listed, tmp_path, (0, 6)) == b"points"
+    assert asked == ["https://data.geopf.fr/a.copc.laz"]
+    assert copc._path(tmp_path, listed, (0, 6)).exists()  # as the files read before: not downloaded again
+    assert ign._reader.get(listed, tmp_path, (0, 6)) == b"points" and len(asked) == 1

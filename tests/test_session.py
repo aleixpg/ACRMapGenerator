@@ -469,6 +469,19 @@ def test_side_roads_filled_from_osm_then_saved_into_a_sideroads_folder(tmp_path)
     assert t.side_roads == []
 
 
+def test_a_new_stage_removed_leaves_nothing_for_another_of_its_name(tmp_path):
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    line = [[float(v) for v in _ll(x, 0).split(",")] for x in (0, 500, 1000)]
+    s.add_stage("SS9", line)
+    s.set_side_roads("SS9", [{"name": "Side", "surface": None, "coords": line[:2]}])
+    s.set_road_edges("SS9", [{"side": "left", "coords": line, "vertices": line}])
+    s.remove_stage("SS9")
+    assert s.edited == []
+    s.add_stage("SS9", line)
+    assert s.outline("SS9")["side_roads"] is None and s.road_edges("SS9") is None
+
+
 def test_side_road_zones_and_lengths(tmp_path):
     from acr_map_generator.core.trace import pick_trace, read_trace
 
@@ -508,6 +521,31 @@ def test_side_road_zones_and_lengths(tmp_path):
     t = pick_trace(read_trace(s.save_kml(tmp_path / "zones.kml")), pick="SS1 Test")
     assert [z.length_m for z in t.side_zones] == [75.0] and len(t.side_zones[0].coords) == 4  # a polygon "75 m"
     assert round(t.side_roads[0].length_m) == 20
+
+
+@pytest.mark.parametrize("project", [True, False])
+def test_saved_side_road_zones_stay_when_a_side_road_is_edited(tmp_path, project):
+    """In a project's route files and in a KML."""
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    s.preview("SS1 Test")
+    ring = [[float(v) for v in _ll(x, y).split(",")] for x, y in ((450, -50), (550, -50), (550, 50), (450, 50))]
+    s.set_side_zones("SS1 Test", [{"length_m": 75, "coords": ring}])
+    first = s.save() if project else s.save_kml(tmp_path / "zones.kml")
+
+    def zones(file):
+        tf = read_trace(file)
+        return [z.length_m for z in pick_trace(tf).side_zones]
+
+    assert zones(first) == [75.0]
+    label = s.stages[0].label
+    road = {"name": "By hand", "surface": None, "coords": ring[:2]}
+    s.set_side_roads(label, [road])
+    assert zones(s.save() if project else s.save_kml(tmp_path / "again.kml")) == [75.0]
+    s.restore_side_roads(label, [road], [])  # Ctrl+Z of drawing the zone: none again
+    assert zones(s.save() if project else s.save_kml(tmp_path / "none.kml")) == []
 
 
 def test_missing_side_road_branches_are_added_from_osm(tmp_path):
@@ -575,6 +613,28 @@ def test_lengthening_a_side_road_follows_every_branch(tmp_path):
     k = next(i for i, r in enumerate(s.preview("SS1 Test")["side_roads"]["roads"]) if r["name"] == "Chemin")
     s.set_side_road_length("SS1 Test", k, 120)
     assert got() == {"Rue": (20, "TarmacSmooth"), "Impasse": (18, "GravelFine"), "Chemin": (120, "TarmacSmooth")}
+
+
+def test_a_side_road_that_starts_on_a_side_road_is_saved(tmp_path):
+    """#748: only those within 30 m of the stage's line came back from the file, and the next Save left the rest out."""
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    x, y = s.preview("SS1 Test")["route"][5][:2]
+    m = 1 / 110_540
+
+    def road(name, *points):
+        return {"name": name, "surface": "", "coords": [[x + dx * m, y + dy * m] for dx, dy in points]}
+
+    drawn = [
+        road("Third", (60, 160), (60, 82)),  # drawn towards the second, and before it in the list
+        road("First", (0, 0), (0, 100)),
+        road("Second", (0, 80), (100, 80)),
+        road("Far", (300, 400), (300, 500)),  # on nothing: the build leaves it out too
+    ]
+    s.set_side_roads("SS1 Test", drawn)
+    for _ in range(2):  # saved, read, saved again
+        s.save()
+        assert [r["name"] for r in s.preview("SS1 Test")["side_roads"]["roads"]] == ["Third", "First", "Second"]
 
 
 def test_the_apps_copy_of_a_route_file():
@@ -870,6 +930,7 @@ def test_roadside_runs_edited_from_the_app(tmp_path, monkeypatch):
         "tape_line": 0,
         "barbed_wire": 0,
         "safety_net": 0,
+        "concrete_block": 0,
     }
     assert s.looks()["SS1 Test"]["placed"] == placed  # Build's panel says so
     raw = _saved(res)
@@ -1178,6 +1239,30 @@ def test_a_place_changed_goes_into_the_stage_file_too(tmp_path):
     assert 'name = "Chambon Haut"' in text and 'title = "SS3 Chambon Haut"' in text
     assert stage_mod.load_stage("la_fauge_ss3").config.stage.name == "Chambon Haut"
     assert 'name = "Maurines"' in (p / "ss1" / "ss1.toml").read_text(encoding="utf-8")  # the others as they were
+
+
+def test_names_with_double_quotes_are_saved_again_and_again(tmp_path):
+    """A place or a project name with " in it: every later Save leaves files that open."""
+    import shutil
+
+    from conftest import EXAMPLE
+
+    from acr_map_generator.core import stage as stage_mod
+
+    p = stage_mod.PROJECTS_DIR / "la_fauge"
+    shutil.copytree(EXAMPLE, p)
+    s = Session(p / "la_fauge.acrmg")
+    s.edit_location('La "Fauge"', "")
+    s.set_place("SS3", 'Col "du Nord"')
+    file = s.save()
+    for place in ("Maurines", 'Le "Bas"'):  # another stage's place: SS3's is written again as it is
+        s.set_place("SS1", place)
+        file = s.save()
+    assert stage_mod.load_stage("la_fauge_ss3").config.stage.name == 'Col "du Nord"'
+    assert stage_mod.load_stage("la_fauge_ss1").config.stage.name == 'Le "Bas"'
+    s.edit_location("La Fauge", "")
+    file = s.save()
+    assert Session(file).location["name"] == "La Fauge"
 
 
 def test_a_stage_file_left_behind_is_put_right_on_any_save(tmp_path):

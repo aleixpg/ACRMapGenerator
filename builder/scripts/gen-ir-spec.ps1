@@ -66,6 +66,8 @@ param(
     [string]$NativeGround,                      # fork extension: "on" or "key=value;..." (config/native-ground.toml keys; scripts/native-ground-lib.ps1): the ground in the game's own textures instead of the aerial imagery (the spec's NativeGround)
     [switch]$EdgePosts,                         # fork extension: the debug posts along the road's edges (the spec's EdgePosts; off: none, as by default)
     [switch]$Marshals,                          # fork extension, prototype: Hafren's marshals at the start and the stop zone (the spec's Marshals; off: none)
+    [ValidateSet('autumn', 'summer', 'winter')]
+    [string]$Crowd,                             # fork extension: the IR's spectators as the game's living crowd, dressed for that season (the spec's Crowd; acr-ref Crowd.cs; off: still meshes)
     [switch]$ReplayCameras,                     # fork extension: the replay's TV cameras along this road (the spec's ReplayCameras; off: Hafren's, left where they are)
     [ValidateSet('Wales', 'Greece', 'Alsace', 'MonteCarlo', 'Sweden', 'Livigno')]
     [string]$Weather,                           # fork extension: the game region whose weather the stage draws from: Wales, Greece, Alsace, MonteCarlo, Sweden, Livigno (the spec's Weather; acr-additive Weather.cs; default: the template's, Wales)
@@ -77,6 +79,7 @@ param(
     [switch]$NoMenuImages
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 . (Join-Path $PSScriptRoot 'native-ground-lib.ps1')   # fork extension
 if ($Id -notmatch '^[A-Za-z][A-Za-z0-9]*$') { throw "-Id must be letters and digits, starting with a letter: $Id" }
 if ($ContentRoot -notmatch '^[A-Za-z][A-Za-z0-9]*$') { throw "-ContentRoot must be letters and digits, starting with a letter: $ContentRoot" }
@@ -124,7 +127,8 @@ $countryRows = @(
 $isoRow = @{ CZ = 'CzechRepublic'; KR = 'SouthKorea'; KP = 'NorthKorea'; CG = 'RepublicOfTheCongo'; CD = 'DemocraticRepublicOfTheCongo'
     CI = 'CoteDivoire'; TL = 'EastTimor'; VA = 'Vaticancity'; MK = 'NorthMacedonia'; SZ = 'Eswatini'; CV = 'CaboVerde'; MO = 'Macau'
     HK = 'HongKong'; MM = 'Myanmar'; TR = 'Turkey'; RU = 'Russia'; FM = 'Micronesia'; ST = 'SaotomeAndPrincipe'; BN = 'Brunei'; LA = 'Laos'
-    SY = 'Syria'; IR = 'Iran'; TZ = 'Tanzania'; MD = 'Moldova'; BO = 'Bolivia'; VE = 'Venezuela'; VN = 'Vietnam'; GB = 'UnitedKingdom'; UK = 'UnitedKingdom' }
+    SY = 'Syria'; IR = 'Iran'; TZ = 'Tanzania'; MD = 'Moldova'; BO = 'Bolivia'; VE = 'Venezuela'; VN = 'Vietnam'; GB = 'UnitedKingdom'; UK = 'UnitedKingdom'
+    RE = 'France' }
 function Find-CountryRow([string]$code) {
     if (-not $code) { return $null }
     $c = $code.Trim()
@@ -353,6 +357,7 @@ if ($NativeGround) { $spec.NativeGround = ConvertTo-NativeGroundSpec $NativeGrou
 if ($Weather) { $spec.Weather = $Weather }   # fork extension
 $spec.EdgePosts = [bool]$EdgePosts   # fork extension: always written, so a spec from before it is told apart (ACRMG's install status)
 if ($Marshals) { $spec.Marshals = $true }   # fork extension
+if ($Crowd) { $spec.Crowd = $Crowd }   # fork extension
 if ($ReplayCameras) { $spec.ReplayCameras = $true }   # fork extension
 if ($GroundOffset -ne 0) { $spec.GroundOffset = $GroundOffset }
 if ($ServicePark -ne 'none') { $spec.ServicePark = $ServicePark }

@@ -475,7 +475,7 @@ internal static class Pacenotes
         public int Call;              // DR2 call (one recorded phrase): rows of the same call are linked
         public int Subcall, Angle, Want;
         public double Read;           // DR2 read point on the spline
-        public Placed? PrevInSeq;     // previous corner in DR2 order (null: first corner of the stage)
+        public Placed? PrevInSeq;     // previous corner (or ACRMG's note) in DR2 order (null: the first of the stage)
         public double? WishBefore;    // DR2 spoken distance (m, >= min_dr2_m) between PrevInSeq and this corner
         public double? SpanStart, SpanEnd;   // the corner's span on the spline when the IR gives it (corner_start_gate / corner_end_gate)
     }
@@ -631,8 +631,12 @@ internal static class Pacenotes
                     var said = (t.Pre ?? []).Concat(t.Extras ?? []).ToList();
                     if (said.Count == 0 || t.CornerStartGate is not { } nsg || t.CornerEndGate is not { } neg) { Unmapped("note without words or place"); break; }
                     double a = toSpline(nsg), b = toSpline(neg);
-                    placed.Add(new Placed { Tokens = said, Conj = t.Link is { } nl ? Map("conjunction", nl) : null, Call = t.Call,
-                                            Subcall = t.Subcall, Read = read, SpanStart = a, SpanEnd = Math.Max(b, a + 1) });
+                    // it has a row of its own, so a distance before it is the gap up to it, and one after it starts from it (#729)
+                    var np = new Placed { Tokens = said, Conj = t.Link is { } nl ? Map("conjunction", nl) : null, Call = t.Call,
+                                          Subcall = t.Subcall, Read = read, SpanStart = a, SpanEnd = Math.Max(b, a + 1),
+                                          PrevInSeq = lastSeq, WishBefore = pendingGap };
+                    pendingGap = null; lastSeq = np;
+                    placed.Add(np);
                     words += said.Count; notes++; mappedTokens++;
                     break;
                 }

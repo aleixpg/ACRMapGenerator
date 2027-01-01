@@ -189,6 +189,31 @@ def test_closing_is_asked_by_the_page_and_by_the_system_box_where_it_cannot(monk
     assert app.confirm_close(api) is True and not api._ask_natively  # asked natively: Don't save, closes
 
 
+def test_closing_asks_about_a_line_being_drawn(monkeypatch):
+    """Also with no project open: the first stage is drawn before there is one."""
+    from acr_map_generator.gui import app
+    from acr_map_generator.gui.api import Api
+
+    texts = []
+    monkeypatch.setattr(app, "ask", lambda title, text: bool(texts.append(text)))
+    api = Api()
+    assert app.confirm_close(api) is True and texts == []
+    api.drawing_line("SS1")
+    assert app.confirm_close(api) is False and "SS1" in texts[0]
+    api.drawing_line("")  # in its project, or given up
+    assert app.confirm_close(api) is True
+
+
+def test_the_window_title_has_the_version(monkeypatch):
+    from acr_map_generator.core import paths
+    from acr_map_generator.gui import app
+
+    monkeypatch.setattr(paths, "app_version", lambda: "0.13.0")
+    assert app.window_title() == "ACRMapGenerator v0.13.0"
+    monkeypatch.setattr(paths, "app_version", lambda: "")  # a source tree that is not installed
+    assert app.window_title() == "ACRMapGenerator"
+
+
 def test_a_location_folder_opens_its_route_file(tmp_path):
     from acr_map_generator.gui.app import initial_file
 

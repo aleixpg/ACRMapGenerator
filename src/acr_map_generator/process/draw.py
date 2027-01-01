@@ -29,6 +29,7 @@ from .route_import import _cached_roads, default_crs
 
 DRAW_MARGIN_M = 6000.0  # roads fetched this far around the points (a larger area costs Overpass little more time)
 EDGE_M = 500.0  # a point closer than this to the edge of the fetched area fetches a larger one
+FAR_M = 20000.0  # a new line starting further than this from the fetched area starts a new one
 SNAP_MAX_M = 150.0  # a point further than this from any road node is not snapped: the leg is straight
 # (road nodes are OSM vertices, sparse on long straight roads)
 ON_ROAD_M = 1.0  # a leg's end this close to a road is on it (a point dropped between two nodes): it stays there
@@ -235,8 +236,22 @@ class Drawer:
                     adj[n].pop()
                 del adj[s.node]
 
+    def _forget_far(self, p: np.ndarray) -> bool:
+        """The roads fetched forgotten when a new line starts far from them: one area over both places could be a
+        whole country."""
+        if self.bbox is None:
+            return False
+        x0, y0, x1, y1 = self.bbox
+        off = max(x0 - p[0], p[0] - x1, y0 - p[1], p[1] - y1)
+        if off <= FAR_M:
+            return False
+        self.crs = self.t = self.inv = self.bbox = self.graph = self._segs = None
+        return True
+
     def _snap(self, lonlat) -> dict:
         p = self._project(lonlat)
+        if self._forget_far(p):
+            p = self._project(lonlat)  # in the coordinates of the new place
         self._ensure([p])
         node, d = self.graph.snap(*p)
         if d > SNAP_MAX_M:

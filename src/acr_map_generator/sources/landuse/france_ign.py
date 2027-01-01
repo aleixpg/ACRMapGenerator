@@ -1,4 +1,4 @@
-"""France (with Corsica): the BD TOPO's woods, scrub, water and cemeteries, the farm parcels of the RPG, the protected
+"""France (with Corsica) and La Réunion: the BD TOPO's woods, scrub, water and cemeteries, the farm parcels of the RPG, the protected
 wetlands and peat bogs (BCAE 2), the BD Forêt's grassland and the BD CARTO's rock and scree, as polygons.
 
 IGN's Géoplateforme WFS (no account, no key). No map of France has all of it: the BD TOPO draws what is wooded and
@@ -25,25 +25,30 @@ A permanent pasture where a wood was felled stays a wood: nothing in the maps te
 RPG.LATEST is the last edition (2025 in December 2026), one parcel an object. 1 to 3 s a layer. As with IGN's WMS, a
 request is at times never answered while the same one asked again is: the first try is short.
 
+La Réunion has the same maps but for the BD Forêt V2, the mainland's alone. Its sugar cane is a field, its banana groves
+are planted ground under tall leaves, and are drawn as one too.
+
 Licence: Etalab Licence Ouverte 2.0, which asks for the source and its date. IGN serves them all; the RPG is made by the
 ASP (Agence de services et de paiement), the BCAE 2 zones by the ministry of agriculture.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ...core.land_cover import CLEAR, FIELD, VINEYARD
 from ...core.registry import SourceInfo, register
-from ..terrain.ign_lidarhd import CRS, ENVELOPE
+from ..ign import MAINLAND, REUNION
 from .outlines import Layer
 from .wfs import WfsLandUse
 
 # BD TOPO zone_de_vegetation, `nature` (all there are in December 2026; some overseas only)
 VEGETATION = {
     "Bois": "forest",  # a grove
-    "Forêt fermée de feuillus": "forest",
+    "Forêt fermée de feuillus": "forest_broadleaf",
     "Forêt fermée mixte": "forest",
     "Forêt fermée de conifères": "forest_conifer",
-    "Peupleraie": "forest",
+    "Peupleraie": "forest_broadleaf",  # poplars
     "Forêt ouverte": "scrub",  # single trees (10-40 % of the ground) over grass and bushes
     "Lande ligneuse": "scrub",
     "Lande herbacée": "meadow",
@@ -52,7 +57,11 @@ VEGETATION = {
     "Verger": "meadow",
     "Houblonnière": FIELD,  # hops
     "Rizière": FIELD,
-    **dict.fromkeys(("Bananeraie", "Canne à sucre", "Mangrove", "Zone arborée"), ""),  # overseas
+    # overseas
+    "Canne à sucre": FIELD,
+    "Bananeraie": FIELD,
+    "Zone arborée": "forest",
+    "Mangrove": "",
 }
 # BD Forêt V2, `tfv_g11`: only its grassland, which the BD TOPO has not; the rest of it is in the BD TOPO, newer
 FOREST_MAP = {
@@ -148,7 +157,8 @@ CROPS = {
     **_crops("AGR CBT PFR PRU PVT PWT VRG NOS NOX OLI TRU", "meadow"),
     **_crops("VRC", VINEYARD),
     **_crops("SPL SIN", "scrub"),  # rough grazing, mostly bushes; the same not used this year
-    **_crops("CAE CEE CTG SBO TCR", "forest"),  # grazed chestnut and oak woods, chestnuts, planted wood
+    **_crops("CAE CEE CTG TCR", "forest_broadleaf"),  # grazed chestnut and oak woods, chestnuts, coppice
+    **_crops("SBO", "forest"),  # planted wood
     **_crops("SAG", "wetland"),  # reeds
     **_crops("SNU", "soil"),  # runs of pigs and poultry
     # not farmed this year (yards, heaps, works), greenhouses, salt pans; plantations overseas
@@ -163,16 +173,16 @@ class FranceIgn(WfsLandUse):
         id="ign_bdtopo_rpg",
         kind="landuse",
         title="IGN BD TOPO, BD CARTO, BD Forêt, farm parcels (RPG) and wetlands (BCAE 2)",
-        coverage="France incl. Corsica",
+        coverage=MAINLAND.coverage,
         licence="Etalab Licence Ouverte 2.0",
         attribution="© IGN – BD TOPO, BD CARTO, BD Forêt; ASP/IGN – RPG; Ministère de l'Agriculture/IGN – BCAE 2; "
         "{date} (Etalab 2.0)",
         url="https://geoservices.ign.fr/bdtopo",
         country="FR",
-        envelope=ENVELOPE,
+        envelope=MAINLAND.envelope,
     )
     url = "https://data.geopf.fr/wfs/ows"
-    crs = CRS
+    crs = MAINLAND.crs
     layers = (
         Layer("LANDCOVER.FORESTINVENTORY.V2:formation_vegetale", "id", "tfv_g11", FOREST_MAP, level=0),
         # named by the answer's own id: the property that does (num_parcel) had another name in the edition before
@@ -206,4 +216,20 @@ class FranceIgn(WfsLandUse):
     timeouts = ((10, 20), (10, 60))
 
 
+class ReunionIgn(FranceIgn):
+    info = replace(
+        FranceIgn.info,
+        id=FranceIgn.info.id + REUNION.suffix,
+        title="IGN BD TOPO, BD CARTO, farm parcels (RPG) and wetlands (BCAE 2)",
+        coverage=REUNION.coverage,
+        attribution=FranceIgn.info.attribution.replace(", BD Forêt", ""),
+        country=REUNION.country,
+        region=REUNION.region,
+        envelope=REUNION.envelope,
+    )
+    crs = REUNION.crs
+    layers = tuple(x for x in FranceIgn.layers if not x.typename.startswith("LANDCOVER."))
+
+
 register(FranceIgn())
+register(ReunionIgn())

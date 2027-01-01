@@ -84,6 +84,40 @@ PAD = 10.0  # m of the neighbouring tiles around a tile while it is read (crowns
 MARGIN = 5.0  # m beyond max_distance_m that is read too, so the objects at the limit are whole
 
 
+SAME_LEVEL = 1.5  # files whose road is brighter than another's by less than this are on one scale
+LEVEL_M = 2.0  # m from a line: the ground taken as road for that
+LEVEL_POINTS = 100  # the fewest of those points; with fewer, the ground beside the road is compared
+SAME_GROUND = 3.0  # as SAME_LEVEL, for that ground: it differs more along a road than the road does
+
+
+def level_files(ints: list[np.ndarray], dists: list[np.ndarray]) -> list[np.ndarray]:
+    """The files' intensities on one scale, where a provider's differ from file to file (SourceInfo.file_scales): the
+    road is one surface across a file's edge, so a file whose road is more than SAME_LEVEL times brighter or darker than
+    that of the file with the most points is multiplied to match it. A file the road only passes beside has no road to
+    compare: its ground is compared with the other's as far from the line, so that grass is never taken for a road on
+    another scale. dists: the points' distance to the nearest line."""
+    if len(ints) < 2:
+        return ints
+
+    most = int(np.argmax([len(v) for v in ints]))
+    v0, d0 = ints[most], dists[most]
+    out = []
+    for i, (v, d) in enumerate(zip(ints, dists)):
+        if i == most or not len(v):
+            out.append(v)
+            continue
+        on, on0, same = d <= LEVEL_M, d0 <= LEVEL_M, SAME_LEVEL
+        if min(on.sum(), on0.sum()) < LEVEL_POINTS:
+            lo, hi = np.percentile(d, (5, 95))
+            on, on0, same = (d >= lo) & (d <= hi), (d0 >= lo) & (d0 <= hi), SAME_GROUND
+            if on0.sum() < LEVEL_POINTS:
+                on0 = np.ones(len(d0), bool)
+        level, base = float(np.median(v[on])), float(np.median(v0[on0]))
+        differs = base > 0 and level > 0 and not 1 / same <= level / base <= same
+        out.append((v * (base / level)).astype(np.float32) if differs else v)
+    return out
+
+
 def scenery_band(cfg) -> float:
     """m either side of the line that the scenery step reads the points in ([scenery] cfg)."""
     far = cfg.far_trees_m if cfg.trees else 0.0  # as process/scenery reads the far trees
@@ -120,7 +154,7 @@ def fetch_pointcloud(stage: Stage) -> Path:
         f" and {len(side) * STEP / 1000:.2f} km of side roads"
     )
     cost = {"tiles": 0, "chunks": 0, "cached": 0, "requests": 0, "bytes": 0}
-    xs, ys, ints, sheets = [], [], [], []
+    xs, ys, ints, dists, sheets = [], [], [], [], []
     if len(near):
         lo, hi = near.min(axis=0) - BAND, near.max(axis=0) + BAND
         tiles = provider.tiles((lo[0], lo[1], hi[0], hi[1]), cache)
@@ -139,10 +173,13 @@ def fetch_pointcloud(stage: Stage) -> Path:
                 xs.append(p.x[g][k_])
                 ys.append(p.y[g][k_])
                 ints.append(p.intensity[g][k_].astype(np.float32))
+                dists.append(d[k_])
             print(
                 f"  tile {t['name']} ({k}/{len(tiles)}): {c['requests']} requests, {c['bytes'] / 1e6:.1f} MB"
                 f" ({c.get('cached', 0)}/{c['chunks']} chunks read before)"
             )
+    if provider.info.file_scales:
+        ints = level_files(ints, dists)
     fetched = fetch_for_scenery(stage, provider, pts, cache)
     if fetched:
         print(

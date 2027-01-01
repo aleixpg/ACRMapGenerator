@@ -88,10 +88,11 @@ def transfer(projects: list[Path], dest: Path, mode: str, log=print) -> Transfer
 def change_work_dir(folder: str | None, mode: str | None = None, busy: str | None = None) -> dict:
     """Change the work folder (None: the default); projects are in its Projects/. The projects of the old one (those in
     its Projects/, and those left in the folder itself from before 0.5.0) go with it, whole: mode "move" or "copy" (a
-    copy's originals are then not listed). Returns {} when it is the folder already. Without a mode, when there are
+    copy's originals are then not listed), and so does the author's key (.keys/). Returns {} when it is the folder already. Without a mode, when there are
     any, nothing changes and {"ask": {folder, projects, bytes, same_drive}} says what would go; `busy` (a build
     running: what to say) stops a move or copy as {"error": busy}. Else {"moved": names, "notes", "done": [(old,
     new)], "warning"?}. When a move or copy fails, it raises and nothing changes."""
+    from . import signing
     from . import stage as stage_mod
 
     work = Path(folder).resolve() if folder else paths.default_work_dir()
@@ -112,7 +113,16 @@ def change_work_dir(folder: str | None, mode: str | None = None, busy: str | Non
         }
     if inside and busy:
         return {"error": busy}
-    moved = transfer(inside, new, mode, log=print) if inside else Transfer()
+    own_key = (work / signing.FOLDER / "author.pem").exists() and signing.has_key()
+    keys = signing.copy_keys(old_dir.parent, work)
+    try:
+        moved = transfer(inside, new, mode, log=print) if inside else Transfer()
+    except BaseException:
+        for _, p in keys:
+            p.unlink(missing_ok=True)
+        raise
+    if own_key:
+        moved.skipped.append(f"the new folder has an author's key of its own: the other stays in {old_dir.parent}")
     s = paths.load_settings()
     s.pop("projects_dir", None)  # the setting before 0.5.0
     if work.resolve() != paths.default_work_dir().resolve():
@@ -123,6 +133,11 @@ def change_work_dir(folder: str | None, mode: str | None = None, busy: str | Non
     stage_mod.PROJECTS_DIR = paths.projects_dir()  # the default one is made with the first project
     if "work_dir" in s:
         stage_mod.PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    if mode != "copy":
+        for p, _ in keys:
+            p.unlink(missing_ok=True)
+        if keys and not any(keys[0][0].parent.iterdir()):
+            keys[0][0].parent.rmdir()
     for p in inside:  # left in the old folder (a name taken in the new one): still listed
         if p.exists() and mode == "move":
             paths.remember_project(p)

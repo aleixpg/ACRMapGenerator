@@ -542,7 +542,7 @@ async function setSideRoads(roads) {
     reportError(e.message);
     return;
   }
-  p.side_roads = { source: "edited", roads };
+  p.side_roads = { ...p.side_roads, source: "edited", roads }; // its zones stay
   redrawSideRoads(p);
   await refreshOutline(o);
 }

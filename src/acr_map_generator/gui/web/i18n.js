@@ -9,12 +9,14 @@
 const LANGUAGES = { en: "English", es: "Español", fr: "Français", ko: "한국어" };
 // the parts of the app, a file each in every language's folder: a key is in one of them only (its part's prefix), so
 // the parts are translated, and changed, one at a time
-const LOCALE_PARTS = ["app", "map", "route", "terrain", "props", "pacenotes", "cameras", "menu", "build", "install", "play"];
+const LOCALE_PARTS = ["app", "map", "route", "terrain", "props", "pacenotes", "cameras", "menu", "build", "install", "pack", "play", "account"];
 
 // the text of a key in the language chosen ({{name}} filled from opts); before i18next is ready, the key itself
 function t(key, opts) {
   return window.i18next && i18next.isInitialized ? i18next.t(key, opts) : key;
 }
+// the same text in English, for the Log: others read it in a bug report (reportText)
+const inEnglish = (key, opts) => t(key, { ...opts, lng: "en" });
 
 // the page's marked text in the language chosen, under root (the whole page, or a part made later)
 function translatePage(root = document) {

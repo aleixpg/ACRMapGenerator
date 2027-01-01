@@ -90,9 +90,12 @@ async function loadPreview() {
 function noteItem(tag, n) {
   const item = el(tag, { textContent: n.text });
   if (n.from_km != null) {
+    const [from, to] = along.routeEnds(state.preview, n.from_km, n.to_km);
+    // the place in the text itself counts from the line's first point
+    item.textContent = n.text.replace(/[\d.]+-[\d.]+ km/, `${from} – ${to}`);
     item.classList.add("where");
     item.title =
-      n.from_km === n.to_km ? t("route.note.showAt", { at: km(n.from_km) }) : t("route.note.showFromTo", { from: km(n.from_km), to: km(n.to_km) });
+      n.from_km === n.to_km ? t("route.note.showAt", { at: from }) : t("route.note.showFromTo", { from, to });
     item.onclick = () => {
       for (const x of document.querySelectorAll(".where.on")) x.classList.remove("on");
       item.classList.add("on");
@@ -183,8 +186,8 @@ function renderPanel(p) {
     ...items.map((c) =>
       el(
         "li",
-        { title: c.note },
-        el("span", { className: "km", textContent: c.km.toFixed(2) }),
+        { title: osmNote(c) },
+        el("span", { className: "km", textContent: along.routeNum(p, c.km) }),
         treeBadge({ surface: c.surface }),
         el("span", { textContent: c.surface })
       )
@@ -199,7 +202,7 @@ function renderPanel(p) {
           el(
             "li",
             {},
-            el("span", { className: "km", textContent: m.km.toFixed(2) }),
+            el("span", { className: "km", textContent: along.routeNum(p, m.km) }),
             treeBadge(m, tnums[i]),
             el("span", { textContent: m.timing + (m.name !== m.timing ? ` (${m.name})` : "") })
           )
@@ -268,8 +271,7 @@ function drawDetail(p, relabel = false) {
         best = j;
       }
     }
-    // with a variant open, its km the way it is driven
-    hover.setTooltipContent(`${km(variants.routeKm(p.route, cum[best]))} · ${roadAt(p.road_runs, cum[best])}`);
+    hover.setTooltipContent(`${along.routeText(p, cum[best])} · ${roadAt(p.road_runs, cum[best])}`);
   });
 
   drawStageMarks();

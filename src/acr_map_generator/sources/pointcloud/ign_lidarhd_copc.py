@@ -17,31 +17,34 @@ from pyproj import Transformer
 from ...core.area import Area
 from ...core.copc import Points, Reader
 from ...core.registry import SourceInfo, register
-from ..terrain.ign_lidarhd import CRS, ENVELOPE
+from ..ign import MAINLAND, TERRITORIES, Territory
 
 WFS_URL = "https://data.geopf.fr/wfs/ows"
 TILE_LAYER = "IGNF_LIDAR-HD_METADONNEE:metadata"
 REQUEST_GAP = 1.1  # s between requests (the server's limit is 1 per second)
 WORKERS = 6  # an answer takes about 4 s, and 15 s are lost where none comes: the next ones do not wait for it
-_reader = Reader(gap=REQUEST_GAP, workers=WORKERS)
+# the tile list gives http:// addresses, and on 2027-01-02 the server did not answer there at all
+_reader = Reader(gap=REQUEST_GAP, workers=WORKERS, https=True)
 
 
 class IgnLidarHDPointCloud:
-    info = SourceInfo(
-        id="ign_lidarhd_copc",
-        kind="pointcloud",
-        title="IGN LiDAR HD classified point cloud (COPC)",
-        coverage="France incl. Corsica (progressive national coverage)",
-        licence="Etalab Licence Ouverte 2.0",
-        attribution="© IGN – LiDAR HD (Etalab 2.0)",
-        url="https://geoservices.ign.fr/lidarhd",
-        country="FR",
-        envelope=ENVELOPE,
-        crs=CRS,
-        density=10.0,  # the programme's minimum (about 34 measured on La Fauge)
-        # ASPRS 3, 4, 5 vegetation (split at 0.5 and 1.5 m), 6 building (IGN LiDAR HD spec): trees and buildings ([scenery])
-        classes=(2, 3, 4, 5, 6),
-    )
+    def __init__(self, territory: Territory = MAINLAND):
+        self.info = SourceInfo(
+            id="ign_lidarhd_copc" + territory.suffix,
+            kind="pointcloud",
+            title="IGN LiDAR HD classified point cloud (COPC)",
+            coverage=f"{territory.coverage} (progressive national coverage)",
+            licence="Etalab Licence Ouverte 2.0",
+            attribution="© IGN – LiDAR HD (Etalab 2.0)",
+            url="https://geoservices.ign.fr/lidarhd",
+            country=territory.country,
+            region=territory.region,
+            envelope=territory.envelope,
+            crs=territory.crs,
+            density=10.0,  # the programme's minimum (about 34 measured on La Fauge)
+            # ASPRS 3, 4, 5 vegetation (split at 0.5 and 1.5 m), 6 building (IGN LiDAR HD spec): trees and buildings ([scenery])
+            classes=(2, 3, 4, 5, 6),
+        )
 
     def covers(self, area: Area) -> bool:
         return self.info.covers(area)
@@ -50,10 +53,10 @@ class IgnLidarHDPointCloud:
         raise NotImplementedError("the point cloud is read along the road only: process/pointcloud.py")
 
     def tiles(self, bbox: tuple[float, float, float, float], cache: Path) -> list[dict]:
-        """The 1 km tiles over an EPSG:2154 bbox: [{"name", "url", "points", "acquired"}]."""
-        inv = Transformer.from_crs("EPSG:2154", "EPSG:4326", always_xy=True)
-        lon0, lat0 = inv.transform(bbox[0], bbox[1])
-        lon1, lat1 = inv.transform(bbox[2], bbox[3])
+        """The 1 km tiles over a bbox in the territory's CRS: [{"name", "url", "points", "acquired"}]."""
+        inv = Transformer.from_crs(self.info.crs, "EPSG:4326", always_xy=True)
+        # all around the box, not from two corners: its sides are turned against north away from 3 degrees east
+        lon0, lat0, lon1, lat1 = inv.transform_bounds(*bbox)
         params = {
             "SERVICE": "WFS",
             "VERSION": "2.0.0",
@@ -75,9 +78,10 @@ class IgnLidarHDPointCloud:
         ]
 
     def read_near(self, tile_url: str, pts: np.ndarray, band: float, cache: Path) -> tuple[Points, dict]:
-        """The tile's points whose octree chunk lies within `band` m of any of the points (EPSG:2154, a line sampled
-        every few metres), and what it cost."""
+        """The tile's points whose octree chunk lies within `band` m of any of the points (in the territory's CRS, a
+        line sampled every few metres), and what it cost."""
         return _reader.read_near(tile_url, pts, band, cache)
 
 
-register(IgnLidarHDPointCloud())
+for _t in TERRITORIES:
+    register(IgnLidarHDPointCloud(_t))

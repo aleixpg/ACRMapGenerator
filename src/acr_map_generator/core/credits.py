@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from . import manifest
-from .stage import LICENCES, Stage, read_location_author, read_project_licence, read_project_meta
+from .stage import LICENCES, PERSONAL, Stage, read_location_author, read_project_licence, read_project_meta
 
 FILE = "CREDITS.md"
 TERMS_URL = f"{manifest.TOOL_URL}/blob/main/TERMS.md"
@@ -18,7 +18,10 @@ USES = {
     "terrain": "terrain",
     "terrain_fine": "terrain",
     "terrain_vista": "distant terrain",
+    "terrain_beyond": "terrain beyond the border",
     "canopy": "trees",
+    "tree_heights": "trees",
+    "tree_heights_roofs": "trees",
     "pointcloud": "road surface and side roads",
     "imagery": "ground colour",
     "landcover": "ground cover",
@@ -36,9 +39,9 @@ def _author(stage: Stage, project: Path) -> dict:
     return {k: v for k, v in (("name", s.author), ("email", s.author_email), ("url", s.author_url)) if v}
 
 
-def _open_data(layers: dict) -> list[str]:
-    """One item per attribution (layers that share one are listed together): the attribution, the data and what it
-    is used for, the licence and its link."""
+def open_data(layers: dict) -> list[dict]:
+    """The open data of a stage, one item per attribution (layers that share one are listed together): {attribution,
+    title, used_for, licence?, url?}."""
     by: dict[str, dict] = {}
     for kind, layer in layers.items():
         attribution = layer.get("attribution")
@@ -52,12 +55,21 @@ def _open_data(layers: dict) -> list[str]:
         use = USES.get(kind, kind.replace("_", " "))
         if use not in e["uses"]:
             e["uses"].append(use)
+    return [
+        {"attribution": attribution, "title": ", ".join(sorted(e["titles"])), "used_for": e["uses"]}
+        | {k: e[k] for k in ("licence", "url") if e[k]}
+        for attribution, e in sorted(by.items())
+    ]
+
+
+def _open_data(layers: dict) -> list[str]:
+    """open_data as CREDITS.md lists it: the attribution, the data and what it is used for, the licence and its link."""
     out = []
-    for attribution, e in sorted(by.items()):
-        item = f"- **{attribution}**  \n  {', '.join(sorted(e['titles']))}: used for {', '.join(e['uses'])}."
-        if e["licence"] or e["url"]:
+    for e in open_data(layers):
+        item = f"- **{e['attribution']}**  \n  {e['title']}: used for {', '.join(e['used_for'])}."
+        if "licence" in e or "url" in e:
             item += "  \n  " + " ".join(
-                x for x in (f"Licence: {e['licence']}." if e["licence"] else "", e["url"] or "") if x
+                x for x in (f"Licence: {e['licence']}." if "licence" in e else "", e.get("url", "")) if x
             )
         out.append(item)
     return out
@@ -109,18 +121,23 @@ def menu_text(project: Path, attributions: list[str]) -> str:
     the project's description, who made it (as CREDITS.md: name, email, url), the tool, then the open data's credit
     (attributions: its stages' Stage IRs' sources.attribution), short and sorted, so the stages' order changes nothing
     (the full credit is in CREDITS.md). One paragraph: the game's box is not known to break lines."""
+    return info_text(read_project_meta(project).get("description") or "", [read_location_author(project)], attributions)
+
+
+def info_text(description: str, authors: list[dict], attributions: list[str]) -> str:
+    """menu_text's words, from what a project or a stage pack gives of them."""
 
     def sentence(s: str) -> str:
         s = " ".join(s.split())
         return s if not s or s[-1] in ".!?…" else s + "."
 
     parts = []
-    meta = read_project_meta(project)
-    if meta.get("description"):
-        parts.append(sentence(meta["description"]))
-    author = read_location_author(project)
-    if author.get("name"):
-        parts.append(sentence("Made by " + " — ".join(author[k] for k in ("name", "email", "url") if author.get(k))))
+    if description:
+        parts.append(sentence(description))
+    for author in authors:
+        if author.get("name"):
+            who = " — ".join(author[k] for k in ("name", "email", "url") if author.get(k))
+            parts.append(sentence("Made by " + who))
     parts.append(sentence(manifest.TOOL_CREDIT))
     data = sorted({s for s in (short_attribution(str(a)) for a in attributions if a) if s})
     if data:
@@ -128,16 +145,27 @@ def menu_text(project: Path, attributions: list[str]) -> str:
     return " ".join(p for p in parts if p)
 
 
-def stage_credits(stage: Stage, files: str | None = None) -> str:
+def stage_credits(
+    stage: Stage,
+    files: str | None = None,
+    pack: bool = False,
+    email: bool = True,
+    licence: str | None = None,
+    licence_open: str | None = None,
+) -> str:
     """The stage's CREDITS.md. files: the name pattern of the stage's files in the game (e.g. zz_acrmg_s_<id>_P.*),
-    named in "Sharing this stage"."""
+    named in "Sharing this stage". pack: as it goes in a stage pack, without the app's version (pack.json has it), so
+    that a new version of the app alone does not make a new revision of the stage. email: with the author's. licence: in place of
+    the project's. licence_open: the one it has once its author opens it to everyone on ACRMG Hub."""
     from .paths import app_version
 
     project = stage.path.parent.parent
     loc = stage.config.location
     author = _author(stage, project)
+    if not email:
+        author.pop("email", None)
     meta = read_project_meta(project)
-    licence = read_project_licence(project)
+    licence = read_project_licence(project) if licence is None else licence
     place = f"{loc.name} ({loc.country})" if loc.country else loc.name
     lines = [
         f"# {stage.config.stage.name} ({stage.path.parent.name.upper()}) — {place}",
@@ -149,7 +177,7 @@ def stage_credits(stage: Stage, files: str | None = None) -> str:
     lines.append("")
     if author:
         lines.append("- **Made by** " + " — ".join(author[k] for k in ("name", "email", "url") if author.get(k)))
-    version = app_version()
+    version = "" if pack else app_version()
     lines.append(f"- **Made with** ACR Map Generator{' ' + version if version else ''} — {manifest.TOOL_URL}")
 
     lines += [
@@ -161,6 +189,12 @@ def stage_credits(stage: Stage, files: str | None = None) -> str:
     if licence:
         url = LICENCES.get(licence)
         lines.append(f"Licence: {licence}" + (f" — {url}" if url else ""))
+    if licence_open:
+        url = LICENCES.get(licence_open)
+        lines.append(
+            "That is while the stage is only for those who support ACRMG. Once its author opens it to everyone on ACRMG"
+            f" Hub, its licence is {licence_open}" + (f" ({url})" if url else "") + ", also for whoever has it already."
+        )
     lines.append("The route follows OpenStreetMap roads: © OpenStreetMap contributors (ODbL).")
 
     data = _open_data(manifest.load(stage.area).get("layers") or {})
@@ -183,9 +217,26 @@ def stage_credits(stage: Stage, files: str | None = None) -> str:
         '- Where you publish the stage, keep the credits above: the tool ("Made with ACR Map Generator" and its link),'
         " the open data and the stage's author.",
         "- In a video, a stream or pictures of the stage, write the tool and the open data above in the description.",
-        "- Do not share the game files (.pak, .ucas, .utoc): they hold the game's own assets and conflict with other"
-        " mods. Share the stage's design or its Stage IR.",
-        "- Free to share otherwise. Selling needs permission first.",
+        *(
+            [
+                "- For your own use: install it and drive it. Do not pass on or upload the .acrmgpack file or the game files made from it."
+            ]
+            + (
+                [
+                    "- Once it is open to everyone, its other licence above says what you may do with the stage. The game"
+                    " files (.pak, .ucas, .utoc) are not to be shared then either: they hold the game's own assets and"
+                    " conflict with other mods."
+                ]
+                if licence_open
+                else []
+            )
+            if licence == PERSONAL
+            else [
+                "- Do not share the game files (.pak, .ucas, .utoc): they hold the game's own assets and conflict with other"
+                " mods. Share the stage's design or its Stage IR.",
+                "- Free to share otherwise. Selling needs permission first.",
+            ]
+        ),
         f"- Terms of use: {TERMS_URL}",
     ]
     return "\n".join(lines) + "\n"

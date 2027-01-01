@@ -67,7 +67,8 @@ id = "la_fauge"
 name = "La Fauge"
 country = "FR"                     # import: from the position
 weather = "Alsace"                 # optional, the app's Location panel: the game region whose weather the
-                                   # stages draw from (Wales, Greece, Alsace, MonteCarlo, Sweden, Livigno); none: auto
+                                   # stages draw from (Wales, Greece, Alsace, MonteCarlo, Sweden, Livigno); none: auto,
+                                   # by the country's climate, else the latitude
 tile_zoom = 1.3                    # optional, 7 · Menu: where an own tile.png is cropped (docs/menu-images.md)
 tile_x = 0.6
 
@@ -429,7 +430,7 @@ goes into `<stage>.pacenotes.~draft.json` (the build does not read it) until the
 `<stage>.pacenotes.json`, the edits the build uses; Ctrl+Z undoes a change. The stage's other versions of its calls are in
 the same file: `"name"` is the one in use, whose `"edits"` the build reads, `"others"` the rest (each `{"name": "Automatic",
 "crests": true, "edits": [...]}`), `"at"` the place of the one in use in the app's list. The named versions an earlier
-app kept beside it (`<stage>.pacenotes.<name>.json`) stay on disk but are not read, and Export this project
+app kept beside it (`<stage>.pacenotes.<name>.json`) stay on disk but are not read, and a project exported as a zip
 leaves them out; to use one, copy its content into `<stage>.pacenotes.json`. A `"based_on"` key an earlier app wrote
 is ignored. `"memo"` is the stage's note before the stage (4 · Pacenotes, at most 600 characters), the same for
 every version: the printed pacenotes show it under the header; the build does not read it. Edits from the earlier place, `[[pacenotes.edits]]` in the stage file, still
@@ -470,7 +471,7 @@ of each road that leaves the route; paths and bridleways found but off).
 
 Ditches, guardrails, stone parapets, retaining walls and rockfaces along the road, and a gravel strip at its edge,
 placed by rules from the terrain model: plausible, not a survey of what is really there; wire and wooden fences, barbed wire nets, crowd barriers,
-the rally day's tape, barbed wire fences and safety netting, placed by hand only (runs, no rule). Only the stage IR uses it.
+the rally day's tape, barbed wire fences and safety netting, and concrete blocks, placed by hand only (runs, no rule). Only the stage IR uses it.
 
 The app's Terrain step (2) sets it per stage: one tick box each for guardrails, ditches, walls, parapets and
 rockfaces (`enabled` is on while any is on or runs are placed; the other keys stay; a kind the file does not name
@@ -530,6 +531,7 @@ Sampled every 2 m on both sides, 0.5 to 8 m beyond the edge:
 | tape_line | placed by hand only (Props, Side props, Road lines): for the rally day, with or without `[rally]` | the rally day's red and white tape, or all `color = "red"` / `"green"`, as `[rally]`'s `tape`: 1 m high, a pole every 4 m, 1.8 m beyond the edge; the car breaks it. Inside a bend with no room for it, it cuts across |
 | barbed_wire | placed by hand only (Props, Side props, Road lines), with or without `[rally]`; `poles = "branch"` (crooked branches, the default when not set) or `"post"` (wooden posts) | the game's barbed wire fence (`BC_LargeTapeActorBarbedWireFence`, three barbed wires 0.8 m high, its own material), 1.8 m beyond the edge, strung as the game's stages have it: on the game's crooked branches (Munster's, of three sizes, about 1.2 to 1.6 m) a pole every 6.2 m at most, or its wooden posts (Sisteron's, 1.13 m) every 4.3 m at most; each pole turned its own way and leaning a little (up to 8 degrees a branch, 5 a post), tied at its top. The car knocks the poles over and the wire with them. Placed as the tape: the builder ties the game's own wire when it places the game's meshes by reference; otherwise one grey wire, not breakable |
 | safety_net | placed by hand only (Props, Side props, Road lines), with or without `[rally]` | the game's orange safety netting (`BC_LargeTapeActor`, 0.8 m high, its own material) 1.8 m beyond the edge, strung as the game's stages have it: on the tape's wooden stake (`SM_WoodenNarrowBeamShort`) every 6 m at most, each stake turned its own way and leaning a little (up to 3 degrees), the netting tied 1 m above the ground and hanging to 0.2 m. The car knocks the stakes over and the netting with them. Placed as the tape: the builder ties the game's own netting when it places the game's meshes by reference; otherwise an orange band of netting, not breakable |
+| concrete_block | placed by hand only (Props, Side props, Road lines): no rule places it, and the rules keep the other kinds off it | worn white concrete blocks (malecones, as on Spain's mountain passes) 1.5 m long, 0.55 m high and 0.4 m thick, about 0.5 m apart, their face 0.5 m beyond the edge on the same level shoulder as a parapet, following the road's grade, each a few centimetres out of place; four variants with the paint peeling and corners broken off, one in about seventeen almost bare; they go on 0.8 m below the ground; box colliders (`PM_WallConcrete`). Shapes and texture are made in code (`export/concrete_blocks.py`). `offset_m` does nothing for it |
 
 A fence, crowd barrier, tape, barbed wire or safety netting stands further out (or nearer) with its run's own `offset_m`, 0.5 to 10 m (a tape 0 to 3 m) from the road's edge
 to its middle (the app: click it, From the road). The rally day's signs stand between the road and one more than 1.8 m
@@ -584,8 +586,15 @@ whose points carry the vegetation classes (ASPRS 4/5) for trees and the building
 points/m² or more (`process/scenery.py` `data_support`, and checked again on the points read; what was found is in
 `build/scenery/index.json` under `check`). Fetch finds them, where this is on (or the build, if it was not fetched
 since); the rally day's rules wait for them, to keep the spectators out of the woods and buildings. Today: Catalonia (ICGC), France (IGN LiDAR HD) and Estonia (Maa- ja
-Ruumiamet; its building class comes from the topographic map's outlines). Elsewhere the app says why not, and the
-build places nothing.
+Ruumiamet; its building class comes from the topographic map's outlines) and Switzerland (swisstopo).
+
+Where no point cloud covers the stage, trees only, from a map of tree heights: Wales's measured canopy height, or
+worldwide heights estimated from satellite images, where the woods are about right but not each tree
+([data-sources.md](data-sources.md#trees-without-a-point-cloud)). The app says which. No buildings and no ground cover
+there: `buildings`, `ground_cover` and the grass settings do nothing.
+
+Where a stage's data can place them and they are off, 6 · Build says so, with a button to the setting, and so does the
+status line after a Fetch.
 
 The app's Terrain step (2) sets it per stage (the data's status, trees, buildings, ground cover, the distance, the
 clearance, the look, how far out and how dense the grass), each change kept until Save. It also shows what they
@@ -605,12 +614,18 @@ enabled = true
                            # 100-240): the horizon, found on a 1 m grid,
                            # the game's trees without a collider, placed by reference only
 # clearance_m = 0.3        # nothing comes closer to the road's edge (at least 0.30)
+# conifer_pct = 50         # without a point cloud: how many % of the trees are conifers (0-100), in patches; a land use
+                           # map that knows the wood goes before it
 # palette = "auto"         # the game's trees, grasses and houses they are drawn with: mediterranean, temperate,
                            # boreal; auto: by country (mediterranean where the country has none yet, the app says so)
 # ground_cover = true      # grass, shrubs, stones and rock ground found in the points
 # cover_band_m = 12        # grass within this of the road's edge (2-50; the app: 6, 12, 25, 50)
 # grass_density = "normal" # sparse (about 1 clump per 5 m² of grass), normal (1 per 2.2 m²), dense (1 per m²);
                            # low plants among them on 0.1, 0.25, 0.4 of the grass
+# fill_green_fields = true # green crops and meadows filled with tall green grass, out to max_distance_m (100 m at most)
+# fill_ripe_fields = true # ripe cereal fields filled with tall dry grass, as far
+# fields_to_road = true    # that grass right up to the road too (clearance_m from its edge), not only past 2.5 m
+# fields_smaller_by_road = true # its clumps smaller the nearer the road; false: as tall there as in the field
 ```
 
 **How far the trees go, and how many.** Two settings say where trees go; caps in the code say how many at most.
@@ -636,9 +651,15 @@ near trees alone used to fill the one cap of 30,000, and the far trees were left
 
 - **Trees**: one per crown (a local maximum of the height above the ground at least 3 m high), with its height,
   crown and kind (pine, olive, orchard, broadleaf, garden: the land cover's where a land cover provider covers the
-  stage, ICGC's Cobertes del Sòl in Catalonia; else by its shape). Drawn with the game's own tree meshes of the
+  stage, ICGC's Cobertes del Sòl in Catalonia; else, in a wood that the land use map calls broadleaf or conifer and
+  within 5 m of it, that kind (France, Spain: docs/data-sources.md); else, as in mixed woods, hedges and gardens, by its
+  shape, which hardly tells the two apart in a dense wood, and a conifer from 8 m up only: in the
+  boreal palette a lower tree is a conifer about as often as the tall trees within 25 m of it are, less a fifth, and
+  elsewhere a broadleaf). Drawn with the game's own tree meshes of the
   palette (mediterranean: Aleppo pine, olive, fig, cypress, smoke tree, boxthorn; temperate: the French, Welsh and
-  Italian stages' broadleaves and conifers; boreal: the Swedish stages' spruces, pines and birches), the one of its
+  Italian stages' broadleaves and conifers; boreal: spruces, pines and
+  birches; the spruces and pines are Monte Carlo's, whose materials take the snow of the game's weather, and the
+  spruces with snow painted on them, Sweden's, only where `[route] surface` is snow or ice), the one of its
   kind nearest in height, scaled to it, turned at random; a trunk collider within `max_distance_m`. How many: the
   caps above (placed by reference, `[objects] game_mesh_by_reference`, the builder's default: about 200 bytes each;
   the game draws each tree with its own LODs, as its impostor from about 33-57 m).
@@ -666,6 +687,17 @@ near trees alone used to fill the one cap of 30,000, and the far trees were left
   `max_distance_m` with the game's boxthorn, both without a collider (decor) and at most 9,000 and 120; loose stones
   on rock, at most 1,500 (by reference: 400,000 grass clumps, thinned evenly past that, which the builder fades out 100-150 m from the camera ([objects] cover_cull_m), 3,000 bushes, 5,000 stones). The terrain's triangles on rock become surface code `GroundRock` (`PM_SurfaceRock`, drawn with a rock
   texture).
+- **Fields** (`fill_green_fields`, `fill_ripe_fields`, both on; with `ground_cover`): where a land use source covers
+  the stage (France, Estonia, Spain), its green crops and meadows are filled with tall green grass and its ripe cereal
+  (arable land that is yellow in the aerial photo) with tall dry grass, out to `max_distance_m`, 100 m at most. Drawn
+  with two of the game's meshes of about 30 tufts each, 4.4 m and 2.2 m apart, each tilted to its ground; single
+  clumps where a patch does not fit (a field's margin, uneven ground). None of it on side roads, in
+  yards, in ditches lined with concrete or gravel or at buildings, nor, without `fields_to_road`, in the first 2.5 m from the road, where the roadside's own small
+  plants grow; with `fields_to_road` (on) the fields' grass goes in among them, up to `clearance_m` from the road's edge,
+  its single clumps smaller the nearer the road (`fields_smaller_by_road`, on; off: as tall as in the field, each moved
+  just far enough out to clear the road). In a ripe field the green clumps more than 3.5 m from the road are left out. They count among the
+  400,000 grass clumps, after the others, thinned evenly past that. Only when the builder places the game's meshes by
+  reference. On the one PC tried, a 7.5 km stage with 94,000 of them ran hardly any slower.
 - **Clearance**: no tree's, building's, tuft's or stone's plan footprint comes within `clearance_m` (never under
   0.30 m) of the road's edge (the built centre line and its edges, as the roadside's). A tree too close is turned,
   then made smaller (down to 60 %), else left out; a building loses the strip facing the road, else is left out.
@@ -699,6 +731,7 @@ objects = [
 | radio_every_m | 2000 | a radio point at least this often, 500 to 10000 m (RFEDA: 2 km) |
 | max_spectators | 150 | at most this many spectators, in groups of 4 to 15; 0 to 1000, 0: none. Fewer where there is no safe place |
 | seed | 1 | where the groups of spectators go (the same seed, the same places); 0 to 999999 |
+| living_crowd | true | the spectators are the game's own crowd, moving and heard (`gen-ir-spec.ps1 -Crowd`, `builder/docs/ir-stages.md`), dressed for summer with Greece's weather, for winter on a snowy road, else for autumn (winter below 5 °C); false: still figures. Put in at the install, not in the Stage IR: a change needs installing again, not building |
 | marshals | false | a prototype: the game's own marshals (Hafren South's 14) at the start and at the stop zone, moved to this road by the builder (`gen-ir-spec.ps1 -Marshals`, `builder/docs/ir-stages.md`), with `enabled`. Put in at the install, not in the Stage IR: a change needs installing again (8 · Install shows it), not building |
 | objects | none | everything placed, at most 5000: the app writes the list, by the rules when asked to and as changed on the map, and the build uses it as it is |
 
@@ -750,19 +783,21 @@ a safety plan.
 
 ### `[planting]` (optional)
 
-Trees planted by hand on the app's map (3 · Props, Free props, Trees), beside those `[scenery]` finds. They are built as
+Trees and shrubs planted by hand on the app's map (3 · Props, Free props, Trees and shrubs), beside those `[scenery]` finds. They are built as
 they are, with `[scenery]` off too (where no LiDAR point cloud is open), at any distance from the road and beside a
-building: a tree on the road stands on the road. The rally day's rules keep the spectators out from under them.
+building: one on the road stands on the road. The rally day's rules keep the spectators out from under them.
 
 ```toml
 [planting]
-trees = [  # at: lon, lat; kind: conifer or broadleaf; height: 2 to 40 m
+trees = [  # at: lon, lat; kind: conifer, broadleaf or shrub; height: 2 to 40 m, a shrub's 0.5 to 3 m
   { at = [3.0894636, 44.8920796], kind = "conifer", height = 14.0 },
+  { at = [3.0895120, 44.8921010], kind = "shrub", height = 1.5 },
 ]
 ```
 
-At most 5000. Each is drawn with a tree of `[scenery]`'s `palette` (by the stage's country without one) of about that
-height, solid as the others.
+At most 5000. A tree is drawn with one of `[scenery]`'s `palette` (by the stage's country without one) of about that
+height, solid as the others. A shrub is the game's boxthorn in every country, as high as set: solid (its trunk) from
+1.2 m up, driven through below that.
 
 ### `[replay]` (optional)
 
@@ -835,12 +870,15 @@ green and ripe fields, bare soil, meadow, forest floor, scrub, yards and wetland
 style, with Greece's own soil, meadow and needles and Monte Carlo's needles; for a mix of your own, with the style most of it is from.
 
 **In the 3D view** (6 · Build, 3D; the legend's "ground" buttons, "aerial" or "game": it starts in "game" for a stage with
-`enabled = true`, else in "aerial"): the terrain in
-plain colours, sorted as the builder sorts it: the road, the verge and the ditches by their surface code, then banks and
+`enabled = true`, else in "aerial"): the terrain
+sorted as the builder sorts it: the road, the verge and the ditches by their surface code, then banks and
 steep faces by `dirt_slope_deg` and `rock_slope_deg`, then the land cover map (with `land_cover`), then `grass`. Each
-colour is the one the game draws that texture in (its mean colour, saturation and tint from the builder's
-`config/native-ground.toml`; `builds/ground_look.py`). It shows where each kind goes, not how it looks up close: no game
-texture, and not the builder's patches or smooth borders. Beside an asphalt look with a worn edge (the builder's
+is in the game's own texture, at the builder's size, saturation and tint (`config/native-ground.toml`;
+`builds/ground_look.py`), two of a kind in patches; the patches and the borders are not at the same places as in the game,
+and the ground has no relief or gloss. The textures are read from the installed game the first time the view needs them,
+once 8 · Install has got the builder ready for this version of the game, and kept in the app data folder
+(`game-textures/`); nothing of the game is in a project, a Stage IR or a stage pack. Without them a kind is in the plain colour the game draws its texture in, and a line under the buttons says
+why. Beside an asphalt look with a worn edge (the builder's
 `road_edge`), the verge, the edge strip and the unlined ditches are drawn as the ground around them, as the game draws
 them. It follows the Terrain step's settings as they are, before a new build; untick it for the aerial imagery.
 

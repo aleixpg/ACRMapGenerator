@@ -8,7 +8,8 @@ all use Unreal's pak patching, and that decides how they can coexist.
 - The stage menu is built from a handful of **menu tables**, each one file: `DT_Levels`, `DT_Tracks`,
   `DT_TracksVariants`, `DT_TracksLocations` (the stage list) and `DT_TracksTextures`, `DT_TracksLocationsLogos`,
   `DT_TracksLocationsBackgrounds` (the images those rows point at, by row name), and `DT_DataLayers` (the data layers a
-  variant loads; our stages add their own layers' rows, fork extension).
+  variant loads; our stages add their own layers' rows, fork extension). `DT_StickersTrackLogos` is stacked with them:
+  the rally plates on the cars, by location (fork extension).
 - A pak cannot add a row to a table; it can only ship a **whole replacement file**.
 - When several paks ship the same file, the game uses the one with the **highest pak order** and ignores the others.
   For files under `Content\Paks` (including `~mods`): a name ending `_<n>_P` has order `(n+1)*100`, a plain `_P`
@@ -23,8 +24,10 @@ So a mod that writes "vanilla tables + my stages" hides every other mod's stages
 1. Find every non-vanilla pak (in `Paks\` and `Paks\~mods\`) that ships a menu table.
 2. For each table, take the copy that currently wins. Tables can come from different mods: today Sando ships the logo
    and background tables, Thiérache the texture table, and both ship the stage list.
-3. Add our rows to those copies and ship them as `<prefix>_registry_<n>_P`, with n above every other mod's.
-4. Check that every row we copied is unchanged and only ours were added, before anything goes into `~mods`.
+3. Take our own stages' rows out of those copies, when another tool has merged them in (`acr-additive own-rows`, fork
+   extension), and those of stages of ours that no container has any more.
+4. Add our rows to those copies and ship them as `<prefix>_registry_<n>_P`, with n above every other mod's.
+5. Check that every other row we copied is unchanged and only ours were added, before anything goes into `~mods`.
 
 A copied table can carry a broken hard import: Thiérache's stage-list tables import `/Engine/UnknownPackage` where
 vanilla imports the `ST_Track` string table (what `retoc to-legacy` writes when the imported package is not mounted
@@ -37,7 +40,7 @@ The game then reads our tables, which hold everyone's stages. Other mods' files 
 
 A row's name is the table's key, so it is unique in a table, across every mod that stacks on it:
 
-- a stage (`DT_Tracks`, `DT_Levels`) or variant row whose name is already there stops our install ("row ... already
+- a stage (`DT_Tracks`, `DT_Levels`) or variant row whose name is already there for another level stops our install ("row ... already
   exists in vanilla DT", the stacked tables counting as vanilla there); ACR Stage Manager skips such a row, so one of the
   two stages is not listed;
 - a location row that is already there is not added again: the stage joins that location (the game's own, or another
@@ -71,6 +74,8 @@ our rows, re-verify, restore on failure.)
 
 ## Notes on mods seen so far
 
+- **`AcrLauncherTables_9_P`** (order 1000, all eight tables; which tool writes it is not confirmed): the tables of the installed
+  stage mods merged, our stages' rows with them. Our install takes those out and stacks on the rest.
 - **Sando Rally** (Stage Manager): builds its tables on the user's PC, keeps them in `Paks\pakchunk99-SandoRegistry_2_P`
   (order 300), and ships its own logo / background images there. Its pace note editor stores edits in those tables, so
   re-run our install after editing notes there.

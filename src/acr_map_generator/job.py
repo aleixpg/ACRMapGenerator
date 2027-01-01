@@ -10,6 +10,8 @@ from collections.abc import Callable
 from contextvars import ContextVar
 from typing import Self
 
+from .core.english import in_english
+
 
 class Cancelled(Exception):
     """Raised by a job's work when it sees the job cancelled."""
@@ -33,7 +35,8 @@ class Job:
     thread_name = "acrmg-job"
 
     def __init__(self, log: Callable[[str], None] | None = None):
-        self.log = log or (lambda line: None)
+        out = log or (lambda line: None)
+        self.log = lambda line: out(in_english(line))
         self._lock = threading.Lock()
         self._cancel = threading.Event()
         self._thread: threading.Thread | None = None

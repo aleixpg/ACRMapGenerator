@@ -37,6 +37,7 @@ param(
     [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 $root = Split-Path $PSScriptRoot
 . (Join-Path $PSScriptRoot 'disk-lib.ps1')
 $defaults = 'scratch', 'dr2-location-cache', 'ir-built', 'experiments'

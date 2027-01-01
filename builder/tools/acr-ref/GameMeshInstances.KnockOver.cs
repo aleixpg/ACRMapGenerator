@@ -136,7 +136,7 @@ internal sealed partial class GameMeshInstances
             actors.Add(actor - 1);
         }
         cell.AddExportDeps(level, "CBS", actors.Select(a => a + 1));
-        cell.SetExportData(level, RaceSectors.WithActors(cell, level, [splines], actors));
+        cell.SetExportData(level, RaceSectors.WithActors(cell, mappings, level, [splines], actors));
         Console.WriteLine($"visuals: {_knock.Count} objects the car knocks over, {tapes?.Count ?? 0} lengths of tape it breaks, {tiles.Count} tiles of ground under them");
         return new JsonObject { ["instances"] = _knock.Count, ["ground_tiles"] = tiles.Count, ["tile_m"] = Tile / 100, ["reach_m"] = Reach / 100, ["list"] = list, ["tapes"] = tapes };
     }

@@ -138,9 +138,9 @@ styles are ignored. Files over 64 MB are refused.
 7. **Stage file.** `[route]` (with its surfaces), `[timing]` and `[source]` are replaced, together
    with the comments right above them. The `length_km` line and the rest of the file are kept. If
    the stage file doesn't exist it is made from the template: `[stage] name` and `title` and `[event] code`
-   come from the line name; the working CRS is Lambert-93 in France and the UTM zone elsewhere (or `--crs`); the
+   come from the line name; the working CRS is the country's at the start of the line (or `--crs`); the
    other TODOs are left for you. The stage's route file (`<stage>.route.geojson`: the line, the placemarks, the
-   side roads) is written beside it.
+   side roads) is written beside it. `--crs` changes the working CRS of a stage that exists too.
 
 It prints how close the line is to OSM's roads (95th percentile and maximum), its length, the roads in order with
 their km and each placemark with its distance along the line. It also writes two check views

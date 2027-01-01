@@ -206,3 +206,19 @@ def test_each_project_has_its_own_files(folder, build, tmp_path):
     assert (folder.name, lidar.name) == ("terrain", "lidar")  # by what they are, as every country's
     for path in (build, build / "terrain" / "x.tif", lidar, folder):
         assert cnig.project_of(path) == tmp_path / "z"
+
+
+@pytest.mark.parametrize(
+    "at",
+    [(-91.36, 41.28), (-105.0, 39.0), (-69.0, 45.0), (-71.0, 47.0), (138.0, 36.0), (127.0, 37.0), (145.0, -37.0)],
+    ids=["Iowa", "Colorado", "Maine", "Quebec", "Japan", "Korea", "Australia"],
+)
+def test_nothing_to_download_far_from_spain(tmp_path, at):
+    line = [at, (at[0] + 0.01, at[1] + 0.01)]
+    assert cnig.needs(line, 100, 100, tmp_path) is None
+    assert cnig.lacks(line, 100, {}, tmp_path) is None
+
+
+def test_the_west_of_el_hierro_is_in_a_zone_without_an_etrs89_crs(tmp_path):
+    need = cnig.needs([(-18.1, 27.72), (-18.09, 27.73)], 100, 100, tmp_path)
+    assert need["terrain"]["share"] == 0 and need["terrain"]["places"]

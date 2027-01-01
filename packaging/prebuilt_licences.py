@@ -78,13 +78,13 @@ def main() -> None:
     groups = [
         ("Compiled into bin\\retoc.exe and bin\\acr-mappings.exe (Rust crates)", crates(a.cargo)),
         (
-            "Inside acr-ref.exe, acr-additive.exe, acr-play.exe and codriver-voice.exe (NuGet packages)",
+            "Inside acr-ref.exe, acr-additive.exe, acr-play.exe, acr-textures.exe and codriver-voice.exe (NuGet packages)",
             packages(a.nuget),
         ),
     ]
     parts = [
         "The builder's tools that come finished with ACR Map Generator, and what is compiled into them.\n"
-        "acr-ref, acr-additive, acr-play, acr-mappings: from builder\\ (MIT OR Apache-2.0); codriver-voice: from tools\\.\n"
+        "acr-ref, acr-additive, acr-play, acr-textures, acr-mappings: from builder\\ (MIT OR Apache-2.0); codriver-voice: from tools\\.\n"
         "retoc: https://github.com/trumank/retoc, a program of its own, built unchanged (MIT, its text is below).\n"
         "dotnet\\: Microsoft's .NET runtime, unchanged; its terms are in dotnet\\LICENSE.txt and dotnet\\ThirdPartyNotices.txt,\n"
         "and apply to your use of it. No Oodle and nothing of the game is included.\n"

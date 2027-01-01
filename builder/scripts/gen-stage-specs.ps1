@@ -12,6 +12,7 @@ param(
     [switch]$EnabledOnly
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 $root = Split-Path $PSScriptRoot
 
 . (Join-Path $PSScriptRoot 'stages-lib.ps1')

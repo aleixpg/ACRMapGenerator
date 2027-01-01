@@ -1,6 +1,6 @@
 # Examples
 
-Each example is a project in a zip, as Export this project makes it: its project file `<location>.acrmg` and one
+Each example is a project in a zip, as Export, Project as a zip makes it: its project file `<location>.acrmg` and one
 folder per stage with its route file, its stage file and its pacenotes ([docs/projects.md](../docs/projects.md)).
 
 | Example | |
@@ -30,7 +30,7 @@ change in your copy stays there.
 
 ## Adding one
 
-An example is a project you share: export it from the app (Settings, Export this project), which leaves out what is
+An example is a project you share: export it from the app (the location's name, Export, Project as a zip), which leaves out what is
 made again (the stages' `build/` and `stage_ir/`, the downloads, unsaved pacenote edits), put the zip in `examples/`
 and add it to the table above with its stages. Leave out of the project before exporting the named pacenote versions
 you don't mean to share. Stage files are CC BY-SA 4.0.

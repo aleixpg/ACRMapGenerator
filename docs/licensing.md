@@ -28,13 +28,16 @@ The stages owe their ground to these open data sources; thanks to each of them (
 | IGN BD ORTHO (ground colour) | Etalab Licence Ouverte 2.0 | attribute "© IGN – BD ORTHO (Etalab 2.0)"; commercial use allowed |
 | Welsh Government LiDAR (terrain and canopy in Wales) | Open Government Licence v3.0 | attribute "Contains Welsh Government information licensed under the Open Government Licence v3.0"; commercial use allowed |
 | Maa- ja Ruumiamet elevation (terrain and canopy in Estonia) | the board's open data licence (1 January 2025) | commercial use and redistribution allowed; name the source and the date the data was obtained, with the licence link: "Elevation data *dd.mm.yyyy*, Republic of Estonia Land and Spatial Development Board (https://geoportaal.maaruum.ee/opendata-licence)" (the date is the day of Fetch) |
-| IGN BD TOPO, BD CARTO, BD Forêt; RPG (ASP); BCAE 2 (ministry of agriculture) (land cover in France: fields, meadows, forest) | Etalab Licence Ouverte 2.0 | attribute "© IGN – BD TOPO, BD CARTO, BD Forêt; ASP/IGN – RPG; Ministère de l'Agriculture/IGN – BCAE 2; *dd.mm.yyyy* (Etalab 2.0)", the date the data was fetched; commercial use allowed |
+| IGN BD TOPO, BD CARTO, BD Forêt; RPG (ASP); BCAE 2 (ministry of agriculture) (land cover in France and La Réunion: fields, meadows, forest) | Etalab Licence Ouverte 2.0 | attribute "© IGN – BD TOPO, BD CARTO, BD Forêt; ASP/IGN – RPG; Ministère de l'Agriculture/IGN – BCAE 2; *dd.mm.yyyy* (Etalab 2.0)", the date the data was fetched; commercial use allowed |
 | Estonian Topographic Database, ETAK (land cover in Estonia: fields, meadows, forest) | the board's open data licence (1 January 2025) | as above: "Estonian Topographic Database *dd.mm.yyyy*, Republic of Estonia Land and Spatial Development Board (https://geoportaal.maaruum.ee/opendata-licence)" |
 | SIOSE AR (IGN Spain and the regions; land cover in Spain: fields, meadows, forest) | CC BY 4.0 | the wording the IGN asks for in work made from its data: "Obra derivada de sioseAR 2016-2018 CC-BY 4.0 scne.es"; commercial use allowed. The table of its producers names OpenStreetMap among some twenty public bodies; its technical document lists no OSM data among what it is made from, and the IGN publishes the whole as CC BY 4.0, which is what the app relies on |
 | SIGPAC, the crops farmers declare (FEGA; land cover in Spain) | CC BY 4.0 | no wording asked for; stages name "SIGPAC *dd.mm.yyyy* CC-BY 4.0 FEGA", the date the data was obtained; commercial use allowed. Of a declaration the app keeps the crop, the outline and the parcel's number, not the farmer's file number |
 | GUGiK elevation and point cloud (Poland) | free of charge, for any purpose; no named licence | none stated; stages name "Główny Urząd Geodezji i Kartografii (GUGiK), geoportal.gov.pl" |
+| swisstopo swissALTI3D, swissSURFACE3D and its raster (terrain, canopy and point cloud in Switzerland) | swisstopo free geodata ([terms](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices)) | attribute "© swisstopo"; commercial use allowed |
+| GSI elevation tiles (terrain in Japan) | Public Data License 1.0 ([terms](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html)) | credit that says it was processed: "地理院タイル（標高タイル（基盤地図情報数値標高モデル））を加工して作成"; commercial use allowed. Only the tiles, not the files of GSI's download site ([why](data-sources.md#japan)) |
 | ICGC LiDAR terrain model (terrain in Catalonia) | CC BY 4.0 | attribute "© Institut Cartogràfic i Geològic de Catalunya (ICGC), CC BY 4.0"; commercial use allowed |
 | Copernicus DEM GLO-30 (terrain outside France) | Copernicus WorldDEM-30 licence | free: reproduction, distribution, adaptation; with a stage made from it, the notice "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved" and, in its licence or legal notice, "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30"; no suggestion of endorsement |
+| Canopy Height Maps v2, Meta and World Resources Institute (trees where there is no point cloud) | CC BY 4.0 | free, commercial use allowed; attribute "Canopy Height Maps v2 (CHMv2), Meta and World Resources Institute, 2026. Source imagery © 2016 Vantor" |
 | Copernicus Sentinel-2 (ground colour outside France) | Copernicus Sentinel data terms | free, commercial use allowed; attribute "Contains modified Copernicus Sentinel data" |
 | OpenStreetMap (route finding only) | ODbL 1.0 | attribute "© OpenStreetMap contributors"; OSM-derived *data* must stay ODbL |
 
@@ -64,7 +67,7 @@ must keep that credit ("Made with ACR Map Generator" and the repository's link) 
 link to the repository where it is published (its download page, release notes or description). A video, a stream or
 pictures of such a stage name the tool the same way in their description, with the open data's attribution from the
 stage's `CREDITS.md`. The game files made from a stage are not distributed ([Built mods](#built-mods)). Free
-distribution needs nothing more; sharing is the default, so selling needs permission first: ask in an issue. The supporter option of ACRMG Hub (in development) is not selling and needs no permission
+distribution needs nothing more; sharing is the default, so selling needs permission first: ask in an issue. The supporter option of ACRMG Hub is not selling and needs no permission
 ([terms of use](../TERMS.md#stages-for-supporters-on-acrmg-hub)).
 
 ## CREDITS.md: the credits that go with a stage
@@ -92,8 +95,28 @@ once) but with the date the data was obtained where the licence asks for it (Est
 ## The stage design's licence
 
 A project names the licence of its stage design (its routes, stage files and placements) in its project file,
-`[project] licence`: `CC BY-SA 4.0`, `CC BY 4.0`, `CC0 1.0` or none (the Location panel, Licence of the design).
+`[project] licence`: `CC BY-SA 4.0`, `CC BY 4.0`, `CC0 1.0`, `Personal use only` or none (the Location panel, Licence of the
+design; with the mouse over it, a card says what each lets others do).
 A new project starts with **CC BY-SA 4.0**, as the examples are; `CREDITS.md` names it.
+
+### Personal use only
+
+You may install the stage and drive it, keep a backup for yourself, and publish videos, streams and pictures of it with
+its credit ([TERMS.md](../TERMS.md)). You may not give the stage pack, what is in it, or the game files made from it
+(`.pak`, `.ucas`, `.utoc`) to others, nor upload them anywhere. You may link to where its author shares it.
+
+It covers what the author made. The open data the stage is made from keeps its own licence, for everyone. The author may
+share the stage elsewhere and in other ways. A stage made from another author's design needs their agreement: a design
+under CC BY-SA 4.0 may only be passed on under that licence.
+
+A stage pack for everyone has its project's licence. One that is only for those who support ACRMG is for personal use
+only, whatever the project's licence is, until its author opens it to everyone on ACRMG Hub: from then on it has the
+project's, also for whoever got it before. Rights given that way stay, also when the author makes it for supporters only
+again. A supporters' pack exported before packs named that licence stays for personal use. So a stage made from another
+author's design under CC BY-SA 4.0 may not go in a pack for supporters only, unless that author agrees.
+
+Whatever the licence, the game files made from a pack are not to be shared. The project's own licence is that of the
+design, for whoever gets the project itself.
 
 ## Stage definitions (CC BY-SA 4.0)
 

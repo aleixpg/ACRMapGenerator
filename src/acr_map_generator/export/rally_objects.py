@@ -396,6 +396,24 @@ def _dress(clothes: int, skin: int) -> list[int]:
     return [0, shirt << 8 | skin, trousers << 8]
 
 
+# what the living crowd's people hold, as often as in the game's Hafren South (the rest: nothing). What they put on in
+# the rain is the builder's.
+HOLDS = (("phone", 0.24), ("camera", 0.05), ("flag", 0.015), ("flag_long_pole", 0.01), ("smoke", 0.01))
+
+
+def everyone() -> set[tuple[str, str]]:
+    """Every spectator there can be, in every pose: (name, pose)."""
+    return {(n, p) for n in (*_SUMMER, *_AUTUMN, *_WINTER) for p in POSES}
+
+
+def _living(rng: np.random.Generator, clothes: int, skin: int) -> dict:
+    """A spectator as one of the game's living crowd (docs: builder/docs/stage-ir.md, crowd): who, of any season's
+    people (6 or 8 of them), in the same clothes as the still one, and what they hold."""
+    out = {"who": int(rng.integers(24)), "clothes": clothes, "skin": skin}
+    at = rng.random() - np.cumsum([share for _, share in HOLDS])
+    return out | ({"holds": HOLDS[int(np.argmax(at < 0))][0]} if (at < 0).any() else {})
+
+
 def _template(key: str, p: Piece, game: dict) -> dict:
     x0, x1, y0, y1, z0, z1 = p.size
     shapes = []
@@ -585,6 +603,7 @@ def build(objects: list[dict], track: Track, origin, livery: str = "spain", wint
     ox, oy = origin
     rng = np.random.default_rng([seed, 0xC0A7])
     dress = np.random.default_rng([seed, 0xC107])  # its own: who they are and their pose stay as without it
+    living = np.random.default_rng([seed, 0xC207D])  # its own too
     who = _WINTER if winter else _SUMMER + _AUTUMN
     points = [(i, o) for i, o in enumerate(objects) if o["kind"] not in (*LINES, BARBED_WIRE, SAFETY_NET)]
     instances: list[dict] = []
@@ -628,9 +647,18 @@ def build(objects: list[dict], track: Track, origin, livery: str = "spain", wint
         if kind == "spectator":
             person, pose = who[rng.integers(len(who))], POSES[rng.integers(len(POSES))]
             people.add((person, pose))
-            worn = _dress(int(dress.integers(len(CLOTHES))), int(dress.integers(SKINS)))
+            clothes, skin = int(dress.integers(len(CLOTHES))), int(dress.integers(SKINS))
             rot = yaw_quat(_turn(o["heading"], "y"))
-            add(f"{kind}_{i}", f"person_{person}_{pose}", e, n, h, rot, custom_data=worn)
+            add(
+                f"{kind}_{i}",
+                f"person_{person}_{pose}",
+                e,
+                n,
+                h,
+                rot,
+                custom_data=_dress(clothes, skin),
+                crowd=_living(living, clothes, skin),
+            )
             continue
         used.add(piece)
         yaw = _turn(o["heading"], piece_of[piece].front)
@@ -937,7 +965,7 @@ def stage_objects(
     notes, each drive's own objects: drive_objects). ground: the land for the rules; mesh (mesh_ground.MeshGround): the
     one built, which everything stands on. drives: the variants placed (export/variants.py): with them, the objects of
     the kinds each drive has of its own (core.rally.DRIVE_KINDS) are each drive's (drive_objects), not in the block."""
-    from ..core.stage import CATEGORY
+    from ..core.stage import on_snow
 
     cfg = stage.config.rally
     track = Track(road.cl, (road.hl, road.hr), road.cf, ground)
@@ -958,7 +986,7 @@ def stage_objects(
     if drives:
         objs = [o for o in objs if o["kind"] not in DRIVE_KINDS]
     objs = [*objs, *tape_lines(stage, road.cl, (road.hl, road.hr), road.s, sec.s0, sec.s1)]
-    winter = CATEGORY.get(stage.config.route.surface) == "Snow"  # the spectators' clothes
+    winter = on_snow(stage)  # the spectators' clothes
     livery = livery_of(stage.config.location.country)
 
     def stand(xy):

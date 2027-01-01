@@ -7,11 +7,13 @@ namespace AcrRef;
 internal static partial class Visuals
 {
     /// IR stages (textured, no DR2 textures) whose buildings have façades (render/facades.dds: ACRMapGenerator's atlas):
-    /// the texture and MIC writer is made for them too, without a ground bake. The same with tape (Visuals.Strips.cs).
+    /// the texture and MIC writer is made for them too, without a ground bake. The same with tape (Visuals.Strips.cs) and
+    /// with meshes in a texture of their own (VisualObjects.OwnTexture.cs).
     internal static bool HasFacades(StageBuild.Ir ir, Options opt) =>
-        opt.Textured && !opt.Dr2 && (File.Exists(Path.Combine(ir.Dir, "render", "facades.dds")) || HasStrips(ir));
+        opt.Textured && !opt.Dr2 && (File.Exists(Path.Combine(ir.Dir, "render", "facades.dds")) || HasStrips(ir) || VisualObjects.HasOwnTexture(ir.Objects));
 
-    /// The façade sections (VisualObjects.Facades: "facade:" + the texture's path in the Stage IR folder), each with
+    /// The façade sections (VisualObjects.Facades: "facade:" + the texture's path in the Stage IR folder; the meshes with
+    /// an acr_texture are in them too), each with
     /// that texture through a generated MIC (needs the MIC writer), else the flat concrete colour.
     static void AddFacadeSections(StageBuild.Ir ir, Dictionary<string, ProcMesh.Section> objSecs, List<ProcMesh.Section> sections, List<int> mats,
                                   JsonArray sectionNames, Dr2Materials? dr2, Func<string, string, int> matPath, int flat, JsonObject objRep)
@@ -24,7 +26,7 @@ internal static partial class Visuals
             bool textured = dr2 is not null && File.Exists(file);
             sections.Add(s); sectionNames.Add($"objects:{key}");
             mats.Add(textured ? matPath(dr2!.Mic(name, dr2.TextureFromFile(file, name)), "MaterialInstanceConstant") : flat);
-            objRep[key] = $"{s.Idx.Count / 6} cells, {s.Pos.Count} vertices, " + (textured ? $"{rel} through a MIC" : dr2 is null ? "flat (no MIC writer)" : $"flat ({rel} not found)");
+            objRep[key] = $"{s.Idx.Count / 3} triangles, {s.Pos.Count} vertices, " + (textured ? $"{rel} through a MIC" : dr2 is null ? "flat (no MIC writer)" : $"flat ({rel} not found)");
         }
     }
 }

@@ -38,6 +38,7 @@ param(
     [switch]$Check
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 $root = Split-Path $PSScriptRoot
 . (Join-Path $PSScriptRoot 'stages-lib.ps1')
 . (Join-Path $PSScriptRoot 'disk-lib.ps1')

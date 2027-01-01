@@ -14,6 +14,7 @@ param(
     [int]$MaxBytes = 1MB
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 $root = (git -C $PSScriptRoot rev-parse --show-toplevel 2>$null)
 if ($LASTEXITCODE -ne 0 -or -not $root) { Write-Error 'not inside a git repository'; exit 2 }
 Set-Location $root

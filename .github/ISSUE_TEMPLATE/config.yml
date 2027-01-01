@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: A problem with ACRMG Hub
+    url: https://github.com/icq4ever/ACRMG.Hub-release/issues
+    about: The app that finds, downloads and installs stages has its own issues.
   - name: Open data in your country
     url: https://github.com/icq4ever/ACRMapGenerator/issues/38
     about: "Open LiDAR or aerial imagery we could use? Tell us in #38."

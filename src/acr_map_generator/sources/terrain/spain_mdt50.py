@@ -107,10 +107,8 @@ class SpainMdt50:
         with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
             try:
                 fill = self.coarse.fetch_bbox(bbox, res, Path(tmp) / "fill.tif", crs)
-            except RuntimeError as e:
-                if str(e).startswith("no data"):  # the sea
-                    return out
-                raise
+            except warp.NoData:  # the sea
+                return out
             with rasterio.open(fill) as src:
                 a = np.where(empty, src.read(1), a)
         return warp._write(out, a, bbox, res, crs)

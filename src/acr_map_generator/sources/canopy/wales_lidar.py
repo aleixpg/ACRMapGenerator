@@ -9,7 +9,7 @@ from pathlib import Path
 from ...core import warp
 from ...core.area import Area
 from ...core.registry import SourceInfo, register
-from ..terrain.wales_lidar import ATTRIBUTION, DSM, DTM, ENVELOPE, LICENCE
+from ..terrain.wales_lidar import ATTRIBUTION, DSM, DTM, ENVELOPE, LICENCE, REGION
 
 
 class WalesLidarCanopy:
@@ -22,6 +22,7 @@ class WalesLidarCanopy:
         attribution=ATTRIBUTION,
         url="https://datamap.gov.wales/maps/lidar-data-download/",
         country="GB",
+        region=REGION,
         envelope=ENVELOPE,
     )
 

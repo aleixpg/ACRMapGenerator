@@ -72,6 +72,7 @@ comes from `stage.json` and can be overridden:
 | `-PlatePng` | an own image on the door's wide banner (default `<IR>/menu/plate.png` when it exists), spec `Location.Plate`; with `-PlateOptions` "tag=true;style=<style>;zoom=1;x=0;y=0;rotate=0;background=#rrggbb;text=false;text_colour=white;text_y=0" (any of them) (`scripts/plate-wide.ps1`). The round sticker is the location's menu logo |
 | `-PlateNoBorder` | the door's wide banner without its border in the style's rim colour, spec `Location.PlateBorder` false |
 | `-LogoZoom` | with `-LogoFrame`: the image's size, 1 (the default) covering the plate's inside, 0.1 to 8; smaller shows the background around it. Spec `Location.LogoZoom` |
+| none | spec `Location.PlateName` (ACRMG writes it): the name on the logo and the plates, when `Location.Name` has more in it for the menu (a project's " (dev)" beside a stage pack of the same name). Without it both are `Name` |
 | `-LogoText` | with `-LogoFrame`: "RALLY" and the location name written over the image as the generated logo has them (`scripts/rally-plate-text.ps1`), spec `Location.LogoText` |
 | `-LogoTextOffsetY` | with `-LogoText`: the text moved down by pixels of the 800x352 plate, up when negative (default 0), spec `Location.LogoTextOffsetY` |
 | `-LogoTextColour` | with `-LogoText`: `white` (the default, with a soft shadow) or `black`, spec `Location.LogoTextColour` |
@@ -143,6 +144,18 @@ its line, and the rest spread across it, their place on each side in Hafren comp
 an open place 30 to 45 m wide); one that would stand within 0.8 m of another stands further along the road instead. At the stop, where the ground is more than 1.2 m off the road's height a marshal stands nearer to the
 road. The triggers of their animations keep their distance
 too. Not checked: the IR's objects (a wall or a tree can be where one stands).
+With a spec `Crowd` (`autumn`, `summer` or `winter`; `gen-ir-spec.ps1 -Crowd`; fork extension, `Crowd.cs`) the IR's instances
+with a `crowd` ([stage-ir.md](stage-ir.md)) are the game's living crowd in place of still meshes: the game's own crowd system
+animates them, turns them to the car, has them cheer and react to a crash, and gives them umbrellas and hoods in the rain. Its
+managers are in Hafren's persistent level, which every stage keeps. stage-build saves a copy of the one cell of Hafren's that
+holds just a spawner (`BC_CrowdSystemSpawnerBakedActor_C`) and a crowd sound (`BC_CrowdManagedAmbientSound_C`) as a level of
+its own (`<Id>/Crowd`), and copies the two for each group of people: those within 4 m of another of it, 30 m long and 19 people at most; one
+alone has no sound. The level is always loaded: the crowd system itself leaves out who is far away. The season says whose
+clothes: Hafren's manager has autumn's, and changes them for winter's by itself below 5 degrees; for `summer` and `winter` the persistent
+level gets the manager of Greece's or Sweden's stages in its place, which the marshals' clothes follow too. The living
+spectators have no collision. `stage-check` finds each of the Stage IR's spectators in the level once, in place, facing
+the same way and dressed as it says; `stage-selftest --crowd-cell <a legacy cell of the
+game's with spectators>` writes the game's own people again from their values and compares the bytes.
 The road is drawn with the material of the spec's `VisualStyle` when it names one (`--visuals-style`,
 `[textured.<style>]` in `config/visuals.toml`; ACRMapGenerator writes the style of most of the road of the menu's kind:
 tarmac `tarmac_montecarlo`, `tarmac_alsace`, `tarmac_alsace_dark`, `tarmac_greece`; gravel `gravel_hard`

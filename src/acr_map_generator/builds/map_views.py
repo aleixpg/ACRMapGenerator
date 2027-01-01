@@ -233,6 +233,8 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
                 "lon": np.round(lon, 7).tolist(),
                 "lat": np.round(lat, 7).tolist(),
                 "m": np.round(s, 1).tolist(),
+                # S, where the page counts its distances from (along.js)
+                "start_m": start["at"]["m"] if start else 0.0,
                 "z": np.round(cl[:, 2], 1).tolist(),
                 "width": np.round(2 * hw, 2).tolist(),
                 "grade": np.round(grade, 4).tolist(),
@@ -426,6 +428,7 @@ def ir_view(stage_id: str, variant: str | None = None, drive: str | None = None)
                 }
                 for s in j.get("surface_segments", [])
             ],
+            "start_m": start_d,  # steep and structures are along the gates: from the first one
             "steep": steep,
             "structures": [
                 {**s, "coords": along(s["from_m"], s["to_m"])}
@@ -707,6 +710,7 @@ COVER_COLOURS = {
     "meadow": "#b9f27c",
     "forest": "#0f6b3a",
     "forest_conifer": "#0a3f46",
+    "forest_broadleaf": "#3a8f1f",
     "scrub": "#a58a2a",
     "yard": "#ff7fc4",
     "wetland": "#38b6d8",
@@ -840,7 +844,7 @@ def fetch_view(stage_id: str, line: list[tuple[float, float]], answers: dict | N
             missing.append([[round(float(x), 7), round(float(y), 7)] for x, y in zip(lon, lat)])
             a = None
     # the trees and buildings: to fetch when never found; out of date (the road's edges drawn since), the build does it
-    todo = [k for k, v in rows.items() if v != "ok" and (k != "scenery" or v == "missing")]
+    todo = [k for k, v in rows.items() if v != "ok" and (k not in ("scenery", "tree_heights") or v == "missing")]
     fb = _imagery_fallback_view(st)
     if fb and "imagery" in todo:
         fb["answers"] = (answers or {}).get(fb["failed"])

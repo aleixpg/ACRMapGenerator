@@ -1,8 +1,9 @@
 name: Release
 
 # The Windows package: when a release is published (a pre-release too), the app is built with PyInstaller
-# (packaging/acrmg.spec) with the builder's tools finished beside it (packaging/prebuilt.ps1) and tried, and its installer (NSIS, packaging/acrmg.nsi) is attached to the release. Run by
-# hand (workflow_dispatch), the installer is kept as the run's artifact instead.
+# (packaging/acrmg.spec) with the builder's tools finished beside it (packaging/prebuilt.ps1) and tried. Its installer
+# (NSIS, packaging/acrmg.nsi) is tried too (packaging/try-installer.ps1), then attached to the release. Run by hand
+# (workflow_dispatch), the installer is kept as the run's artifact instead.
 
 on:
   release:
@@ -83,10 +84,22 @@ jobs:
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress; if ($LASTEXITCODE) { exit 1 } }
           $setup = "ACRMapGenerator-$env:VERSION-windows-x64-setup.exe"
-          $num = if ($env:VERSION -match '^\d+\.\d+\.\d+$') { "$env:VERSION.0" } else { "0.0.0.0" }  # setup.exe's file version
+          $num = if ($env:VERSION -match '^(\d+\.\d+\.\d+)(-beta(\.\d+)?)?$') { "$($Matches[1]).0" } else { "0.0.0.0" }  # setup.exe's file version
           & $nsis -V2 "-DVERSION=$env:VERSION" "-DNUMVER=$num" "-DDIST=$pwd\dist\ACRMapGenerator" "-DOUT=$pwd\$setup" packaging\acrmg.nsi
           if ($LASTEXITCODE) { exit 1 }
           "SETUP=$setup" >> $env:GITHUB_ENV
+
+      - name: Try the installer (install, open a project, uninstall)
+        shell: pwsh
+        run: packaging\try-installer.ps1 $env:SETUP "$env:RUNNER_TEMP\example\la_fauge\la_fauge.acrmg"
+
+      - name: The window's picture
+        if: always()  # to look at, when it passes too
+        uses: actions/upload-artifact@v4
+        with:
+          name: window
+          path: build/try-installer
+          if-no-files-found: ignore
 
       - name: Attach to the release
         if: github.event_name == 'release'

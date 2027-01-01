@@ -7,7 +7,7 @@ body:
       value: |
         ACR Map Generator builds stages from open data (LiDAR, imagery, OpenStreetMap): the terrain, the road, the trees, guardrails and signs as they really are. Ideas that get more out of that data, or correct it where it is wrong or out of date, are welcome.
 
-        Placing the game's own rally props (signs, tapes, bales, tents and the like) is in scope. Hand-made detail is not: modelling or decorating the scenery by hand, or the look of objects and textures. Do that in the game's own tools.
+        Placing the game's own rally props (signs, tapes, bales, tents and the like) is welcome too. So are ideas about finer detail, such as the look of objects and textures, but they may wait: the bigger parts of the app come first.
   - type: textarea
     id: idea
     attributes:

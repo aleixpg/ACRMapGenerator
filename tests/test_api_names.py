@@ -5,24 +5,30 @@ import ast
 import inspect
 
 from acr_map_generator.gui import api as api_mod
+from acr_map_generator.gui import common
+
+
+def _class(module, name):
+    tree = ast.parse(inspect.getsource(module))
+    return next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name)
 
 
 def test_every_name_the_api_uses_is_there():
-    tree = ast.parse(inspect.getsource(api_mod))
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Api")
+    module = api_mod
+    cls, base = _class(module, "Api"), _class(common, "AppApi")
     set_in_init = {
         t.attr
-        for n in ast.walk(cls)
+        for n in [*ast.walk(cls), *ast.walk(base)]
         if isinstance(n, ast.Assign)
         for t in n.targets
         if isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == "self"
     }
     used = {
         (n.attr, n.lineno)
-        for n in ast.walk(cls)
+        for n in [*ast.walk(cls), *ast.walk(base)]
         if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "self"
     }
-    missing = sorted((line, name) for name, line in used if name not in set_in_init and not hasattr(api_mod.Api, name))
+    missing = sorted((line, name) for name, line in used if name not in set_in_init and not hasattr(module.Api, name))
     assert not missing, f"Api uses names it does not have: {missing}"
 
 

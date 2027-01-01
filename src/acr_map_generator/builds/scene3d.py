@@ -15,7 +15,14 @@ from . import view_cache
 
 GROUND_PX = 8192  # the 3D view's ground texture, longer side
 # what a kept scene is made by (_kept_scene)
-SCENE_CODE = ("builds/scene3d.py", "builds/map_views.py", "export/game_assets.py", "install/stage_spec.py")
+SCENE_CODE = (
+    "builds/scene3d.py",
+    "builds/map_views.py",
+    "export/game_assets.py",
+    "export/pebbles.py",
+    "export/scenery.py",
+    "install/stage_spec.py",
+)
 
 
 TREE_TEMPLATE = "acrmg_tree"  # the IR's scenery templates: trees, and the buildings (game houses, boxes, façades)
@@ -30,35 +37,46 @@ def ir_scenery(ir: dict, scenery_dir: Path, by_hand: list[dict] = ()) -> dict:
     (y its base, angle about y: the length along (cos, 0, -sin)). Both as the IR has them: a tree of the build's
     scenery/trees.json at an IR tree's place (the IR has the game's mesh, not the tree's measured height); a building
     piece from its IR instance (cut back from the road, split when long): a box's size is its scale, a game house's its
-    mesh's extents (game_assets.HOUSES) times its scale. Trees only with the build's scenery.
-    by_hand: the trees planted by hand (core.planting.planted)."""
+    mesh's extents (game_assets.HOUSES) times its scale. Trees only with the build's scenery; a conifer by the mesh the
+    IR has there (a low tree's kind is the export's: export.scenery.low_as_forest), by its kind where that is unknown.
+    `models`: every one placed as a mesh of the game's (HOUSES, TREE_MESHES; far trees and shrubs have no simple shape):
+    meshes [/Game/ path], at [[mesh, x, y, z, angle, scale x, y, z, its tree above, its building]] (-1: none).
+    by_hand: the trees and shrubs planted by hand (core.planting.planted)."""
     from ..export.game_assets import HOUSES
-    from ..export.scenery import house_template
+    from ..export.scenery import PLANTED_SHRUBS, TREE_MESHES, conifer_templates, decor_template, house_template
 
     o = ir["coordinates"]["origin"]
     e0, n0 = o["easting"], o["northing"]
-    inst = ir.get("objects", {}).get("instances", [])
-    out_t = []
+    objects = ir.get("objects") or {}
+    inst = objects.get("instances", [])
+    out_t, tree_at = [], {}
     try:
         trees = json.loads((scenery_dir / "trees.json").read_text(encoding="utf-8"))["trees"]
     except (OSError, ValueError, KeyError):
         trees = []
     trees = [*trees, *by_hand]
     if trees:
+        conifer = conifer_templates()
+        low = {decor_template(n) for n in PLANTED_SHRUBS} if by_hand else ()  # a low shrub has no trunk (decor)
         placed = {
             (round(i["transform"]["position"][0], 1), round(i["transform"]["position"][2], 1)): (
-                i["transform"]["position"][1]
+                i["transform"]["position"][1],
+                conifer.get(i["template"]),
             )
             for i in inst
-            if i["template"].startswith(TREE_TEMPLATE)
+            if i["template"].startswith(TREE_TEMPLATE) or i["template"] in low
         }
         for t in trees:
             x, z = round(round(t["x"] - e0, 3), 1), round(round(n0 - t["y"], 3), 1)  # rounded as the IR's first
             if (x, z) in placed:
-                out_t.append([x, round(placed[x, z], 2), z, t["height"], t["crown_r"], t["kind"] == "conifer"])
+                y, is_conifer = placed[x, z]
+                if is_conifer is None:
+                    is_conifer = t["kind"] == "conifer"
+                tree_at[x, z] = len(out_t)
+                out_t.append([x, round(y, 2), z, t["height"], t["crown_r"], is_conifer])
     houses = {house_template(n): v for n, v in HOUSES.items()}
-    out_b = []
-    for i in inst:
+    out_b, building_of = [], {}
+    for n, i in enumerate(inst):
         tpl = i["template"]
         if not tpl.startswith(BUILDING_TEMPLATES):
             continue
@@ -70,8 +88,24 @@ def ir_scenery(ir: dict, scenery_dir: Path, by_hand: list[dict] = ()) -> dict:
         else:  # a box (or one with façades): the unit box scaled
             length, width, height = sx, sz, sy
         angle = 2 * float(np.arctan2(q[1], q[3]))  # a turn about y (export.ir_objects.yaw_quat)
+        building_of[n] = len(out_b)
         out_b.append([x, y, z, round(length, 2), round(width, 2), round(angle, 5), round(height, 2)])
-    return {"trees": out_t, "buildings": out_b}
+    known = {m.path for m in (*HOUSES.values(), *TREE_MESHES.values())}
+    drawn = {k: t["acr_render"] for k, t in objects.get("templates", {}).items() if t.get("acr_render")}
+    meshes, at = {}, []
+    for n, i in enumerate(inst):
+        r = drawn.get(i["template"])
+        if r is None or r["mesh"] not in known:
+            continue
+        tr = i["transform"]
+        (x, y, z), (sx, sy, sz), q = tr["position"], tr.get("scale") or (1, 1, 1), tr.get("rotation") or (0, 0, 0, 1)
+        a = 2 * float(np.arctan2(q[1], q[3]))
+        dx, dy, dz = np.multiply(r["transform"]["position"], (sx, sy, sz))
+        c, s = np.cos(a), np.sin(a)
+        place = [round(float(v), 3) for v in (x + c * dx + s * dz, y + dy, z - s * dx + c * dz, a, sx, sy, sz)]
+        tree = -1 if n in building_of else tree_at.get((round(x, 1), round(z, 1)), -1)
+        at.append([meshes.setdefault(r["mesh"], len(meshes)), *place, tree, building_of.get(n, -1)])
+    return {"trees": out_t, "buildings": out_b, "models": {"meshes": list(meshes), "at": at}}
 
 
 def ir_roadside(ir: dict, drive: dict | None = None) -> dict | None:
@@ -83,7 +117,8 @@ def ir_roadside(ir: dict, drive: dict | None = None) -> dict | None:
     from ..export import roadside as rs
     from ..export.rally_objects import PREFIX as RALLY
 
-    kinds = (RALLY, rs.GUARD_TEMPLATE, rs.WALL_TEMPLATE, rs.PARAPET_TEMPLATE, rs.ROCK_TEMPLATE, rs.LINE_TEMPLATE)
+    kinds = (RALLY, rs.GUARD_TEMPLATE, rs.WALL_TEMPLATE, rs.PARAPET_TEMPLATE, rs.BLOCK_TEMPLATE, rs.ROCK_TEMPLATE,
+             rs.LINE_TEMPLATE)  # fmt: skip
     obj = ir.get("objects") or {}
     own = ((ir if drive is None else drive).get("drive_objects") or {}).get("instances", [])
     pieces: dict[str, list] = {}
@@ -96,7 +131,49 @@ def ir_roadside(ir: dict, drive: dict | None = None) -> dict | None:
             [round(float(v), 4) for v in (*tr["position"], *tr["rotation"], *sc)]
         )
     file = (obj.get("render") or {}).get("file")
-    return {"file": file, "pieces": pieces} if pieces and file else None
+    if not pieces or not file:
+        return None
+    drawn = {k: _drawn_as(t) for k, t in obj.get("templates", {}).items() if k in pieces}
+    return {"file": file, "pieces": pieces, "models": {k: m for k, m in drawn.items() if m}}
+
+
+def _drawn_as(template: dict) -> dict | None:
+    """The game's mesh a template is drawn with, for the 3D view: {mesh, materials (one per slot, None: its own), at: its
+    place in the template's frame, as a piece's}. None without one, and for a spectator: the pose is an animation's."""
+    r = template.get("acr_render")
+    if not r or any(m and "/DA_" in m for m in r.get("materials") or ()):
+        return None
+    tr = r["transform"]
+    at = [*tr["position"], *(tr["rotation"] or (0, 0, 0, 1)), *(tr["scale"] or (1, 1, 1))]
+    return {"mesh": r["mesh"], "materials": r.get("materials") or [r.get("material")], "at": at}
+
+
+def ir_cover(ir: dict, file: Path) -> dict | None:
+    """The grass, flowers and stones a Stage IR places, for the 3D view: `meshes` [_drawn_as's], and in `file` 11 numbers
+    (float32) for each: its mesh, then its place as ir_roadside's pieces. None when there are none."""
+    from ..export import pebbles
+    from ..export.game_assets import STONES
+    from ..export.scenery import GROUND_COVER
+
+    small = {m.path for m in (*GROUND_COVER.values(), *STONES.values())}
+    given = pebbles.materials()
+    obj = ir.get("objects") or {}
+    drawn, number = [], {}
+    for k, t in obj.get("templates", {}).items():
+        m = _drawn_as(t)
+        if m and (m["mesh"] in small or not given.isdisjoint(m["materials"])):
+            number[k] = len(drawn)
+            drawn.append(m)
+    rows = []
+    for i in obj.get("instances", []):
+        if (n := number.get(i["template"])) is not None:
+            tr = i["transform"]
+            rows.append((n, *tr["position"], *tr["rotation"], *(tr.get("scale") or (1, 1, 1))))
+    if not rows:
+        return None
+    file.parent.mkdir(parents=True, exist_ok=True)
+    np.asarray(rows, "<f4").tofile(file)
+    return {"file": file.name, "meshes": drawn}
 
 
 def ir_scene(stage_id: str, variant: str | None = None, drive: str | None = None) -> dict:
@@ -124,6 +201,8 @@ def ir_scene(stage_id: str, variant: str | None = None, drive: str | None = None
         o["easting"] + b["max"][0],
         o["northing"] - b["min"][2],
     ]
+    if sc.get("ground_cover"):
+        sc["ground_cover"]["path"] = str(st.area.data_dir / "viewer" / sc["ground_cover"].pop("file"))
     ground = _ground_texture(st, area, st.area.data_dir / "viewer" / f"{ir_dir.name}_ground.jpg", path)
     return {
         "stage_id": stage_id,
@@ -182,6 +261,12 @@ def _kept_scene(st, path: Path, drive: str | None) -> dict | None:
             return None
         dj = read(file)
     scene = _read_scene(st, path.parent, j, dj, by_hand)
+    cover = kept.with_name(kept.name.replace("_scene.json", "_cover.f32"))
+    try:
+        scene["ground_cover"] = ir_cover(j, cover)
+        files[cover.name] = stamp(cover.name)
+    except OSError:
+        return scene | {"ground_cover": None}  # the disk is full: without them, and read again the next time
     try:
         folder.mkdir(parents=True, exist_ok=True)
         write_atomic(kept, json.dumps({**made, "files": files, "scene": scene}))
@@ -197,6 +282,18 @@ def _from(folder: Path, file: Path) -> str:
         return str(file)
 
 
+def _road_line(points: list[list[float]], every_m: float = 2.0) -> list[list[float]]:
+    """The Stage IR's road_line ([x, y, z, width] every metre or so) as [x, z, width, metres along], a point every every_m."""
+    out, along, last = [], 0.0, None
+    for n, (x, _y, z, width) in enumerate(points):
+        if last:
+            along += float(np.hypot(x - last[0], z - last[1]))
+        last = x, z
+        if not out or along - out[-1][3] >= every_m or n == len(points) - 1:
+            out.append([round(x, 2), round(z, 2), round(width, 2), round(along, 2)])
+    return out
+
+
 def _read_scene(st, ir_dir: Path, j: dict, dj: dict | None, by_hand: list[dict]) -> dict:
     """The part of ir_scene that comes from the Stage IR's stage.json (j) and the variant's (dj), with `bounds` of the
     collision mesh and `head`, what _native_ground needs of it."""
@@ -207,8 +304,10 @@ def _read_scene(st, ir_dir: Path, j: dict, dj: dict | None, by_hand: list[dict])
     o = j["coordinates"]["origin"]
     return {
         "bounds": j["collision"]["bounds"],
-        "head": {k: j[k] for k in ("location", "surface_segments") if k in j} | {"style": road_style(ir_dir)},
+        "head": {k: j[k] for k in ("location", "surface_segments") if k in j}
+        | {"style": road_style(ir_dir), "road_line": _road_line(j.get("road_line") or [])},
         "origin": {"crs": o["crs"], "easting": o["easting"], "northing": o["northing"]},
+        "where": j["coordinates"].get("start_geo"),
         "vista": next((r["file"] for r in j.get("render", []) if r.get("kind") == "vista"), None),
         "centreline": road["centreline"],
         "gates": [[g["left"], g["right"], g["distance"]] for g in road["gates"]],
@@ -240,6 +339,7 @@ def _native_ground(stage_id: str, st, ir: dict, ir_dir: Path) -> dict | None:
 
     cfg = read(terrain_text(stage_id))
     out = {"enabled": cfg["enabled"]} | ground_look.look(cfg) | ground_look.worn_edges(ir, ir.get("style"))
+    out["roads"] = ground_look.roads(ir, ir.get("style"))
     colours = out.pop("cover")
     out["cover"] = ground_look.cover_image(ir_dir, colours, st.area.data_dir / "viewer") if cfg["land_cover"] else None
     return out

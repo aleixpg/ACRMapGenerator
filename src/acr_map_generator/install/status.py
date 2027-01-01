@@ -98,20 +98,37 @@ def builder_changed(acr: str, work: Path, now: str) -> bool:
     return rec.get("builder") != now
 
 
-def _write_record(path: Path, ir: Path, files: dict[str, list[int]], content: str, builder: str | None) -> None:
+def origin(acr: str, work: Path) -> dict:
+    """Where an installed stage came from (ir_record): {"kind": "project", ...} or {"kind": "pack", ...} (packs/store.py);
+    a project for one installed before it was recorded."""
+    try:
+        rec = json.loads((folders.content_dir(work) / f"{acr.lower()}.json").read_text(encoding="utf-8"))
+        return rec.get("origin") or {"kind": "project"}
+    except (OSError, ValueError, AttributeError):
+        return {"kind": "project"}
+
+
+def _write_record(
+    path: Path,
+    ir: Path,
+    files: dict[str, list[int]],
+    content: str,
+    builder: str | None,
+    origin: dict | None,
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    rec = {"ir": str(ir.resolve()), "content": content, "builder": builder, "files": files}
+    rec = {"ir": str(ir.resolve()), "content": content, "builder": builder, "origin": origin, "files": files}
     tmp.write_text(json.dumps(rec), encoding="utf-8")
     os.replace(tmp, path)
 
 
-def ir_record(ir: Path, acr: str, work: Path) -> Path:
-    """The Stage IR's content, and the builder's, as a container is built from them, in content_dir as <acr id>.pending.json (jobs.keep_spec
+def ir_record(ir: Path, acr: str, work: Path, origin: dict | None = None) -> Path:
+    """The Stage IR's content, the builder's and where the stage came from (origin), as a container is built from them, in content_dir as <acr id>.pending.json (jobs.keep_spec
     makes it the installed one with the spec)."""
     files = ir_files(ir)
     out = folders.content_dir(work) / f"{acr.lower()}.pending.json"
-    _write_record(out, ir, files, ir_content(ir, files), builder_content())
+    _write_record(out, ir, files, ir_content(ir, files), builder_content(), origin)
     return out
 
 
@@ -133,23 +150,33 @@ def ir_changed(ir: Path, acr: str, work: Path, installed_at: float) -> bool:
     if content != rec.get("content"):
         return True
     try:  # the same content written again: its new dates, so the next look reads nothing
-        _write_record(rec_path, ir, files, content, rec.get("builder"))
+        _write_record(rec_path, ir, files, content, rec.get("builder"), rec.get("origin"))
     except OSError:
         pass
     return False
 
 
 def installed_with(work: Path, log: Callable[[str], None]) -> list[Path]:
-    """The specs to install: each one whose container is built. A spec without one (left from a build by hand, never
-    built) is left out, said in the log."""
+    """The specs to install: each one whose container is built (folders.built). A spec without one (left from a build by
+    hand, never built, or only in part) is left out, said in the log."""
     out = []
     for f in sorted(folders.specs_dir(work).glob("*.json")):
         key = f.stem.lower()
-        if folders.container(key, folders.dist_dir(work)).is_file():
+        if folders.built(key, folders.dist_dir(work)):
             out.append(f)
         else:
-            log(f"  {f.name}: no container built for it ({folders.dist_dir(work)}): left out of the install")
+            log(f"  {f.name}: no whole container built for it ({folders.dist_dir(work)}): left out of the install")
     return out
+
+
+def write_spec(path: Path, spec: dict) -> None:
+    """An installed spec with another text for the menu: its date stays, as its container is still the one built from it
+    (stage_states takes a newer spec for one built again)."""
+    at = path.stat()
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.utime(tmp, ns=(at.st_atime_ns, at.st_mtime_ns))
+    os.replace(tmp, path)
 
 
 def old_named(work: Path | None = None) -> list[str]:
@@ -338,15 +365,17 @@ def stage_states(
                 if head.get("start_width_of"):  # a variant's start (export/variants.py)
                     row["start_narrow_of"] = head["start_width_of"]
         # its road's look per surface, the ground in the game's own textures ([native_ground], when on), the game's
-        # marshals at the start and the stop zone ([rally] marshals; None: not known), its own art and its placement
-        # (menu_pictures.for_stage; None: not known). Without a stage file: the defaults; one that does not load: none
+        # marshals at the start and the stop zone ([rally] marshals; None: not known) and living crowd (its season;
+        # False: not known), its own art and its placement (menu_pictures.for_stage; None: not known). Without a stage file: the defaults; one that does not load: none
         look: dict[str, str] = {}
         native = marshals = art = None
+        crowd: str | bool | None = False
         if st is not None:
             look, native = stage_spec.road_look(st), ntt.stage_value(st)
             marshals, art = stage_spec.marshals(st), menu_pictures.for_stage(st)
+            crowd = stage_spec.crowd(st)
         elif not error:
-            marshals, art = False, (None, dict(menu_pictures.DEFAULT))
+            marshals, art, crowd = False, (None, dict(menu_pictures.DEFAULT)), None
         style = stage_spec.road_style(ir, look) if ir is not None else None
         styles = stage_spec.road_styles(ir, look) if ir is not None else None
         # road_look: the look of the IR's surface (an IR from before the looks per stretch), road_looks: every kind's;
@@ -416,6 +445,8 @@ def stage_states(
                     why.append("the edge posts changed")
                 if marshals is not None and bool(s.get("Marshals")) != marshals:  # a spec without: none
                     why.append("the marshals changed")
+                if crowd is not False and s.get("Crowd") != crowd:  # a spec without: still spectators, or none
+                    why.append("the living crowd changed")
                 if art is not None and menu_pictures.spec_changed(s.get("Menu") or {}, "art", *art):
                     why.append("the stage's menu picture changed")
                 if "tile_png" in options and loc.get("Template") and not loc.get("Tile"):  # a location of the app's

@@ -4,7 +4,7 @@
   Rust or C++ Build Tools. Made by .github/workflows/release.yml, put into _internal\prebuilt; the app copies them into the
   builder's work folder (src/acr_map_generator/install/prebuilt.py).
 
-    <Out>\acr-ref\, acr-additive\, acr-play\, codriver-voice\   one .exe each
+    <Out>\acr-ref\, acr-additive\, acr-play\, acr-textures\, codriver-voice\   one .exe each
     <Out>\dotnet\          the .NET runtime they run on, once for all: each .exe looks for it in ..\dotnet only
     <Out>\bin\             retoc.exe (from the commit below), acr-mappings.exe
     <Out>\LICENCES.txt     what is compiled into them (packaging/prebuilt_licences.py)
@@ -44,6 +44,7 @@ $projects = [ordered]@{
     'acr-ref'        = 'builder\tools\acr-ref\AcrRef.csproj'
     'acr-additive'   = 'builder\tools\acr-additive\AcrAdditive.csproj'
     'acr-play'       = 'builder\tools\acr-play\AcrPlay.csproj'
+    'acr-textures'   = 'builder\tools\acr-textures\AcrTextures.csproj'
     'codriver-voice' = 'tools\codriver-voice\codriver-voice.csproj'
 }
 foreach ($name in $projects.Keys) {

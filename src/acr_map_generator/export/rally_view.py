@@ -71,8 +71,8 @@ def unfound(stage) -> bool:
     would put spectators into them."""
     from ..pipeline import BY_NAME
 
-    step = BY_NAME["scenery"]
-    return step.optional(stage) and not all(f.exists() for f in step.outputs(stage))
+    steps = (BY_NAME["scenery"], BY_NAME["tree_heights"])  # one or the other, by the stage's data
+    return any(s.optional(stage) and not all(f and f.exists() for f in s.outputs(stage)) for s in steps)
 
 
 def variant(stage, name: str):

@@ -72,9 +72,20 @@ def near_whole(path: Path, pts: np.ndarray, band: float) -> Points:
     return _points(recs[_near_records(recs, scale, offset, pts[:, :2], band)], scale, offset, fmt)
 
 
+def _file_bytes(path: Path) -> bytes:
+    """The file's bytes; of a zip (swisstopo's .las.zip), those of the LAS or LAZ file in it."""
+    if path.suffix.lower() != ".zip":
+        return path.read_bytes()
+    with zipfile.ZipFile(path) as z:
+        names = [n for n in z.namelist() if n.lower().endswith((".las", ".laz"))]
+        if len(names) != 1:
+            raise ValueError(f"{len(names)} LAS/LAZ files in {path}, not one")
+        return z.read(names[0])
+
+
 def _records(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
     """The file's point records (the fields read, packed: _REC), its scale, its offset and its point format."""
-    b = path.read_bytes()
+    b = _file_bytes(path)
     if b[:4] != b"LASF":
         raise ValueError(f"not a LAS/LAZ file: {path}")
     minor = b[25]

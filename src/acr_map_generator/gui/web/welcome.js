@@ -29,13 +29,19 @@ async function showWelcome(openUrl) {
     text.textContent = left > 0 ? t("welcome.closeIn", { count: left }) : t("common.close");
     fill.style.width = `${((WELCOME_WAIT - left) / WELCOME_WAIT) * 100}%`;
   };
-  d.addEventListener("cancel", (e) => left > 0 && e.preventDefault()); // Esc waits for the countdown too
+  // Esc waits for the countdown too: its key as well, the browser sends no cancel event before the page's first click
+  d.addEventListener("cancel", (e) => left > 0 && e.preventDefault());
+  d.addEventListener("keydown", (e) => e.key === "Escape" && left > 0 && e.preventDefault());
   close.onclick = () => {
     if (left > 0) return;
     d.close();
-    api("welcome_seen").catch(() => {});
   };
-  d.addEventListener("close", closed, { once: true }); // the button, or Esc once the countdown is over
+  // closed with the button, or with Esc once the countdown is over
+  const seen = () => {
+    api("welcome_seen").catch(() => {});
+    closed();
+  };
+  d.addEventListener("close", seen, { once: true });
   tick();
   d.showModal();
   d.focus(); // not the first link: Enter must not open a support page

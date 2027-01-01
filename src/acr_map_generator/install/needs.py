@@ -1,12 +1,16 @@
 """What the builder needs (Install's checklist): the game, PowerShell 7, .NET SDK 10, the work folder, retoc,
-acr-mappings, the usmap of the game's build, the host level, the game closed. The Windows package has the tools finished
-(prebuilt.py): no .NET SDK, retoc or acr-mappings to look for."""
+acr-mappings (and, to build these two, Rust and the C++ tools), the usmap of the game's build, the host level, the game
+closed. A tool is run for its version, so one that is there and does not run is not taken. The Windows package has the
+tools finished (prebuilt.py): no .NET SDK, Rust, retoc or acr-mappings to look for."""
 
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from ..core.files import run_text
@@ -15,14 +19,85 @@ from . import folders, gamewatch, prebuilt
 LEGACY_MARK = Path(
     "acr/legacy-vanilla/acr/Content/Environments/WalesS4HafrenSouth/DataAssets/DA_WalesS4HafrenSouthBakedData.uasset"
 )
+VSWHERE = ("Microsoft Visual Studio", "Installer", "vswhere.exe")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def _run(args: list[str]) -> subprocess.CompletedProcess | None:
+class Slow(Exception):
+    """A program that started and has not answered in time."""
+
+
+def _run(args: list[str], tell_slow: bool = False) -> subprocess.CompletedProcess | None:
+    """None when it does not start, nor answer in time (tell_slow: Slow raised for this one)."""
     try:
         return run_text(args, timeout=20, check=False, creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        if tell_slow:
+            raise Slow from None
+        return None
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+_versions: dict[tuple, str] = {}  # of the tools that ran, by their file: asked again when it changes
+
+
+def tool_version(exe: str | Path) -> str | None:
+    """The tool's version by itself (--version), "" when it runs and does not tell, or is slow to (an antivirus looks at
+    it, the PC is busy: asked again the next time); None when it is not there or does not run."""
+    try:
+        st = os.lstat(exe)  # the Store's pwsh is an alias that cannot be followed
+    except OSError:
+        return None
+    key = (str(exe), st.st_mtime_ns, st.st_size)
+    if key not in _versions:
+        try:
+            r = _run([str(exe), "--version"], tell_slow=True)
+            if r is not None and r.returncode != 0:  # one without the option
+                r = _run([str(exe), "--help"], tell_slow=True)
+                found = None
+            else:
+                found = r and re.search(r"\d+\.\d+[\w.+-]*", r.stdout)
+        except Slow:
+            return ""
+        if r is None or r.returncode != 0:
+            return None
+        _versions[key] = found.group() if found else ""
+    return _versions[key]
+
+
+def _tool(exe: str | Path) -> tuple[bool, str]:
+    """Whether the tool runs, and its row's detail: its version and where it is."""
+    version = tool_version(exe)
+    if version is None:
+        return False, f"{exe} does not run" if os.path.lexists(exe) else str(exe)
+    return True, f"{version} ({exe})" if version else str(exe)
+
+
+def cargo() -> tuple[Path, str | None, str] | None:
+    """Where cargo is, Rust's version (None: it does not run, "": it is slow to tell) and the system it builds for
+    ("x86_64-pc-windows-msvc", "" when not known); None without cargo. Looked for where rustup puts it too: an app open
+    since before does not have it in its PATH."""
+    home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+    exe = shutil.which("cargo") or shutil.which("cargo", path=str(home / "bin"))
+    if exe is None:
+        return None
+    try:
+        r = _run([exe, "--version", "--verbose"], tell_slow=True)
+    except Slow:
+        return Path(exe), "", ""
+    if r is None or r.returncode != 0:
+        return Path(exe), None, ""
+    said = dict(ln.split(": ", 1) for ln in r.stdout.splitlines() if ": " in ln)
+    return Path(exe), said.get("release", "").strip(), said.get("host", "").strip()
+
+
+def cpp_tools() -> str | None:
+    """The version of the Visual Studio, or of its Build Tools, that has the C++ tools; None without one."""
+    vswhere = Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)"), *VSWHERE)
+    part = "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
+    r = _run([str(vswhere), "-latest", "-products", "*", "-requires", part, "-property", "installationVersion"])
+    return (r.stdout.strip() or None) if r is not None and r.returncode == 0 else None
 
 
 def game_running() -> bool:
@@ -70,6 +145,32 @@ FIX_AFTER = {
 }
 
 
+def _add_rust(add: Callable[..., None]) -> None:
+    """The rows of what builds retoc and acr-mappings: Rust, and the C++ tools it links with (not a -gnu one)."""
+    exe, version, host = cargo() or (None, None, "")
+    # rustup's cargo without a toolchain: installing rustup again would not give it one
+    no_toolchain = exe is not None and version is None and shutil.which("rustup", path=str(exe.parent)) is not None
+    add(
+        "cargo",
+        version is not None,
+        "Rust (cargo)",
+        "not found" if exe is None else f"{exe} does not run" if version is None else version or str(exe),
+        command="rustup default stable" if no_toolchain else "winget install --id Rustlang.Rustup --source winget",
+    )
+    if host and not host.endswith("-msvc"):
+        return
+    cpp = cpp_tools()
+    add(
+        "cpp",
+        cpp is not None,
+        "Visual Studio C++ Build Tools",
+        cpp or "not found",
+        # --force: with the Build Tools there and not their C++ part, winget would only look for an update
+        command="winget install --id Microsoft.VisualStudio.2022.BuildTools --source winget --force --override "
+        '"--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"',
+    )
+
+
 def requirements() -> list[dict]:
     """What the builder needs, each {key, ok, title, detail, fix?, command?}: `fix` names a job the app can run
     (fix_job), `command` is what to run by hand. A row with `fix` also has `after`: the keys of the rows its job
@@ -92,11 +193,12 @@ def requirements() -> list[dict]:
         settings=True,
     )
     pwsh = shutil.which("pwsh")
+    runs, detail = _tool(pwsh) if pwsh else (False, "not found")
     add(
         "pwsh",
-        pwsh is not None,
+        runs and int((tool_version(pwsh) or "7").split(".")[0]) >= 7,
         "PowerShell 7",
-        pwsh or "not found",
+        detail,
         command="winget install --id Microsoft.PowerShell --source winget",
     )
     finished = prebuilt.there()
@@ -122,19 +224,26 @@ def requirements() -> list[dict]:
         return out
     bin_dir = work / "bin"
     if not finished:
+        retoc, mappings = bin_dir / "bin" / "retoc.exe", bin_dir / "bin" / "acr-mappings.exe"
+        retoc_runs, retoc_detail = _tool(retoc)
+        mappings_runs, mappings_detail = _tool(mappings)
+        if not (retoc_runs and mappings_runs):  # only to build them
+            _add_rust(add)
         add(
             "retoc",
-            (bin_dir / "bin" / "retoc.exe").is_file(),
+            retoc_runs,
             "retoc",
-            str(bin_dir / "bin" / "retoc.exe"),
-            command=f'cargo install --git https://github.com/trumank/retoc retoc_cli --root "{bin_dir}"',
+            retoc_detail,
+            command=f'cargo install --git https://github.com/trumank/retoc retoc_cli --root "{bin_dir}"'
+            + (" --force" if retoc.is_file() else ""),  # cargo leaves one that is there
         )
         add(
             "mappings_tool",
-            (bin_dir / "bin" / "acr-mappings.exe").is_file(),
+            mappings_runs,
             "acr-mappings",
-            str(bin_dir / "bin" / "acr-mappings.exe"),
-            command=f'cargo install --path "{folders.BUILDER / "tools" / "acr-mappings"}" --root "{bin_dir}" --locked',
+            mappings_detail,
+            command=f'cargo install --path "{folders.BUILDER / "tools" / "acr-mappings"}" --root "{bin_dir}" --locked'
+            + (" --force" if mappings.is_file() else ""),
         )
     found, validated = usmap(game, work)
     add(

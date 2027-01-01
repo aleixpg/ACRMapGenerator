@@ -114,22 +114,6 @@ variants.inside = (line, m) => {
   const s = variants.span(line);
   return !s || (m >= s.a - 1 && m <= s.b + 1);
 };
-// m along that line -> metres from the variant's start, the way it is driven (less than 0 before its start), as the
-// elevation profile counts; m itself with the full stage
-variants.driven = (line, m) => {
-  const s = variants.span(line);
-  if (!s) return m;
-  const start = s.marks[0][0];
-  return s.back ? start - m : m - start;
-};
-// a stretch of that line the same way: [from, to], the first one driven first
-variants.drivenPart = (line, from, to) => [variants.driven(line, from), variants.driven(line, to)].sort((a, b) => a - b);
-// the same for km along the route on the roads (Route's preview: p.route)
-const routeLines = new WeakMap();
-variants.routeKm = function (route, k) {
-  if (!routeLines.has(route)) routeLines.set(route, { m: kmAlong(route).map((x) => x * 1000), lon: route.map((c) => c[0]), lat: route.map((c) => c[1]) });
-  return variants.driven(routeLines.get(route), k * 1000) / 1000;
-};
 // the road before and after the variant's (latlngs of a line, i0 to i1 its): washed over, with what is drawn on it (its
 // edges, the roadside), as Route fades the rest of the stage
 variants.wash = function (layer, latlngs, i0, i1) {

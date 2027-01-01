@@ -149,8 +149,12 @@ failing to fetch `oo2core_9_win64.dll`, usually at the first build step or at va
   tools from connecting to GitHub (the library comes from
   [WorkingRobot/OodleUE](https://github.com/WorkingRobot/OodleUE)).
 - The libraries are saved **next to each tool**: `oo2core_9_win64.dll` next to `retoc.exe`, and
-  `oodle-data-shared.dll` next to `acr-ref.exe` and `acr-additive.exe`. A partial or empty download
+  `oodle-data-shared.dll` next to `acr-ref.exe` and `acr-additive.exe` (`acr-textures.exe` takes a copy of
+  theirs). A partial or empty download
   of `oo2core_9_win64.dll` can cause repeated failures: delete the file and retry.
+- `retoc` does not say why a file failed, only how many (`Extracted 1 (6 failed)`). A build that misses a file it needs
+  stops there, names it and lists what to look at: this library, the free space, an antivirus. A damaged
+  `oo2core_9_win64.dll` is put aside as `oo2core_9_win64.dll.kept` and downloaded again.
 - `acr-ref` and `acr-additive` check their `oodle-data-shared.dll` before loading it. One that is not the
   expected file (damaged, or another version) is downloaded again, and the old one stays next to it as
   `oodle-data-shared.dll.other`.

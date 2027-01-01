@@ -23,13 +23,9 @@ TOOL_URL = "https://github.com/icq4ever/ACRMapGenerator"
 
 def tool_generator() -> dict[str, str]:
     """The files the app writes (route KMLs) name it: {generator: "ACR Map Generator <version>", generator_url}."""
-    from importlib import metadata
+    from .paths import app_version
 
-    try:
-        version = metadata.version("acr-map-generator")
-    except metadata.PackageNotFoundError:  # a source tree that is not installed
-        version = ""
-    return {"generator": f"ACR Map Generator {version}".strip(), "generator_url": TOOL_URL}
+    return {"generator": f"ACR Map Generator {app_version()}".strip(), "generator_url": TOOL_URL}
 
 
 def _path(area: Area) -> Path:
@@ -98,6 +94,13 @@ def record(area: Area, provider: Provider, file: Path, kind: str | None = None, 
     _write(_path(area), m)
 
 
+def drop(area: Area, kind: str) -> None:
+    """Forget a layer, if there is one (its file stays)."""
+    m = load(area)
+    if m["layers"].pop(kind, None) is not None:
+        _write(_path(area), m)
+
+
 def record_derived(
     area: Area,
     kind: str,
@@ -131,6 +134,27 @@ def layer_path(area: Area, kind: str) -> Path | None:
         return None
     p = area.data_dir / layer["file"]
     return p if p.exists() else None
+
+
+def made_in(area: Area, kind: str) -> str | None:
+    """The working CRS a layer was made in, None where it is not known."""
+    return (load(area).get("layers", {}).get(kind) or {}).get("crs")
+
+
+def drop_other_crs(area: Area, kind: str, names: tuple[str, ...]) -> None:
+    """Remove a layer's files kept between fetches (`names`: patterns, in its folder) when they are in another working
+    CRS: named by their place on its grid, they would be taken for the same place on this one's. The layer's own file
+    goes too: its step is to run again whatever happens next. The layer is then this CRS's, so that what a fetch
+    stopped half way has made is kept."""
+    made = made_in(area, kind)
+    if made is None or made == area.crs:
+        return
+    m = load(area)
+    files = [f for n in names for f in (area.data_dir / kind).glob(n)]
+    for f in [*files, area.data_dir / m["layers"][kind]["file"]]:
+        f.unlink(missing_ok=True)
+    m["layers"][kind]["crs"] = area.crs
+    _write(_path(area), m)
 
 
 def attributions(area: Area) -> list[str]:

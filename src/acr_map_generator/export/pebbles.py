@@ -210,6 +210,11 @@ RUN_MEAN = 0.52  # of the road has them, on the whole (the game: 54 %)
 MOUTH = 0.6  # m beyond the edge: where that is road, a side road opens there, and no stones lie across it
 
 
+def materials() -> set[str]:
+    """The game's materials the stones are drawn in."""
+    return {look.material for by in (LOOKS, RIMS, STREWN) for look in by.values()}
+
+
 def template_name(style: str, mesh: str) -> str:
     return f"acrmg_{mesh.lower()}_{style}"
 

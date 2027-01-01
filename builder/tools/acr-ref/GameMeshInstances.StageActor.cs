@@ -35,6 +35,6 @@ internal sealed partial class GameMeshInstances
         cell.SetExportDeps(actor - 1, [], [comp], [cls, cdo], [level + 1]);
         cell.SetExportDeps(comp - 1, [], [], [scene, sceneCdo], [actor]);
         cell.AddExportDeps(level, "CBS", [actor]);
-        cell.SetExportData(level, RaceSectors.WithActors(cell, level, [splines], [actor - 1]));
+        cell.SetExportData(level, RaceSectors.WithActors(cell, mappings, level, [splines], [actor - 1]));
     }
 }

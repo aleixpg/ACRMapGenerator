@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from test_page_loads import _browser
+from browser_page import find_browser
 
 import acr_map_generator
 
@@ -80,7 +80,7 @@ CASES = [
 
 
 def test_the_preview_places_the_patches_as_the_builder(tmp_path):
-    browser = _browser()
+    browser = find_browser()
     if browser is None:
         pytest.skip("no Chrome or Edge to run the page's script in")
     calls = ",".join(f"[{seed},{name!r},{patch},{n}]" for seed, name, patch, n in CASES)

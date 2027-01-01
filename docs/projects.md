@@ -42,6 +42,19 @@ When the old work folder has projects, the app asks whether to **move** them to 
 them (all of each project, builds included); nothing is changed when that fails half-way. The command line reads the
 same setting.
 
+Its `.keys` folder holds your author's key, which signs the stage packs you export ([acrmgpack.md](acrmgpack.md)). It
+is never part of a project or a pack. **Never share this folder or a backup of the key with anyone**: whoever has the
+key can publish packs as you. It goes along when Settings changes the work folder; a new one that has a key of
+its own keeps that. Give the key a password when others can read the folder (a shared PC, a synced folder).
+
+The login to ACRMG Hub (Settings) is not in the work folder: it is in the app data folder, on Windows encrypted for your
+Windows user, and goes along with nothing.
+
+The **builder work folder** (Settings) is another one: where Install builds the stages. When it is changed, the stages in
+the game are taken into the new one too (hard links, so they take no more room), and the old one stays as it is. An
+install stops when a stage is in the game and the folder has no whole build of it: it would take that stage out. Its path
+cannot have `,` `;` `[` or `]` in it: the builder's scripts do not read them.
+
 A project opened from another folder works where it is, and the app remembers it.
 
 **From 0.5.0:** projects used to go in the work folder itself, and Settings chose that folder (the projects folder).
@@ -52,6 +65,7 @@ when it opens, whether to move them into its `Projects`.
 
 ```
 ACR Map Generator/              the work folder
+  .keys/                        your author's key: author.pem, and author.pub, its public half
   Projects/                     the projects folder
     la_fauge/                     a project (folder name = location id)
       la_fauge.acrmg                the project file: [location] id, menu name, country; [author]; [install]; app_version
@@ -75,7 +89,7 @@ ACR Map Generator/              the work folder
           canopy/ pointcloud/ imagery/  canopy height, LiDAR ground intensity (read from the project's _cache/lidar/), aerial imagery
           landuse/ ground_classes/      the land use outlines (where the country's map is read: France, Estonia, Spain); the ground's classes
           centreline/                   the centre line measured on the data: width, profile, the LiDAR suggestion
-          scenery/                      the trees and buildings found in the point cloud ([scenery] on)
+          scenery/                      the trees and buildings found in the point cloud, or the trees from a map of heights ([scenery] on)
           surface/ package/             Build: the road surface as an area; the stage package (optional)
           viewer/ import/               pictures for the app's map, what the 3D view reads of a build
         stage_ir/<IR id>/             the results: the Stage IR the builder reads (docs/stage-ir.md), with its CREDITS.md
@@ -109,7 +123,7 @@ What is yours and what the app makes again:
 | | | |
 |---|---|---|
 | `<location>.acrmg`, `<stage>/<stage>.route.geojson`, `<stage>/<stage>.toml`, `<stage>.pacenotes*.json`, images | what you make | small: keep it, share it |
-| `<stage>/stage_ir/` | the results | about 60 MB a stage; the build makes it again |
+| `<stage>/stage_ir/` | the results | about 100 to 300 MB a stage; the build makes it again |
 | `<stage>/build/`, `_cache/`, `.manifest.json` | the cache | hundreds of MB a stage; can be deleted, at the cost of downloading again (by hand for [Spain](data-sources.md#spain-files-downloaded-by-hand)) |
 | `zz_acrmg_*` in the builder work folder and the game's `Paks\~mods` | the stage mod | made from the Stage IR by Install, with the game's own assets |
 
@@ -117,6 +131,9 @@ The four, in plain words: [glossary.md](glossary.md#what-acrmg-makes).
 
 ## In the app
 
+- **The first stage, with no project open**: **Draw a stage** in the panel on the left (or N), then click along the road; the
+  line follows the OSM roads. Done asks the project's name (its country is filled in from the line), makes the project
+  and puts the stage into it, as SS1. The steps after Route can be opened once there is a stage.
 - **New project**: a name and a country (typed by its name, picked from a list with the flags and ISO codes).
   Empty: the stages are then drawn on the
   map (**+ New stage** under the tree, a right-click on the location, or N). From a route file (KML, KMZ, GPX, GeoJSON) made
@@ -136,9 +153,11 @@ The four, in plain words: [glossary.md](glossary.md#what-acrmg-makes).
 - **Open**: a project's `.acrmg` file. With the app installed on Windows, a double click on the file opens it too. When
   the app is open, its window opens it in place of the project there, asking first about changes not saved.
 - **Save** (Ctrl+S) writes the project: each stage's route file, and the pacenote changes (Pacenotes keeps them in
-  a draft until then). New, Open, Save and Export KML are in the project bar at the
+  a draft until then). New, Open and Save are in the project bar at the
   top, over the steps, with the project's name, its stages and "● unsaved" while there are edits to save.
-- **Export this project** (Settings, This project) writes the project as saved to one zip, to send to someone (a bug report, a stage
+- **Export** is in the location's panel (a click on its name in the tree) and in its right-click menu. **Routes as KML**
+  writes every stage's line and timing to one KMZ, to look at in Google My Maps or Google Earth.
+- **Project as a zip** (Export, as above) writes the project as saved to one zip, to send to someone (a bug report, a stage
   to build on another computer): what you make, without the results and the cache (`_cache/`,
   `.manifest.json`, each stage's `build/` and `stage_ir/`), pacenote drafts not saved or backups (`*.bak*`). A project
   of 2 GB on disk is a zip of a few hundred kB. Edits not saved are saved first. Who made it always goes with it (the

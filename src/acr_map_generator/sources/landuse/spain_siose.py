@@ -51,7 +51,7 @@ COVER = {
     "240": "meadow",
     "250": FIELD,  # mixed crops
     "260": "scrub",  # crops with natural vegetation; by its parts where they say more
-    "311": "forest",
+    "311": "forest_broadleaf",
     "312": "forest_conifer",
     "313": "forest",
     "320": "meadow",

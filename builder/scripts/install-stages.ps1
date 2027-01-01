@@ -17,6 +17,7 @@ param(
     [string]$Game = $(if ($env:ACR_GAME_DIR) { $env:ACR_GAME_DIR } else { 'C:\Program Files (x86)\Steam\steamapps\common\Assetto Corsa Rally' })
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 $root = Split-Path $PSScriptRoot
 $mods = Join-Path $Game 'acr\Content\Paks\~mods'
 $dist = Join-Path $root 'work\acr\additive\dist'

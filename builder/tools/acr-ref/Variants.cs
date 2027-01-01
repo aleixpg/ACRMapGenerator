@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json.Nodes;
+using CUE4Parse.MappingsProvider;
 using static AcrRef.Splines;
 
 namespace AcrRef;
@@ -355,17 +356,19 @@ internal static partial class Variants
     /// the actor that owns what is drawn.
     public static List<int> BeforeVisuals(LegacyPackage cell, Options o)
     {
+        var mappings = ReplayCameras.Mappings(o.Usmap);
         int level = Marshals.Level(cell), splines = Enumerable.Range(0, cell.ExportCount).Single(e => cell.ExportClass(e) == "SplinesActor");
-        var gameplay = RaceSectors.Actors(cell, level, [splines]).Where(a => cell.ExportClass(a) != "WorldSettings").ToList();
-        GameMeshInstances.AddStageActor(cell, ReplayCameras.Mappings(o.Usmap));
+        var gameplay = RaceSectors.Actors(cell, mappings, level, [splines]).Where(a => cell.ExportClass(a) != "WorldSettings").ToList();
+        GameMeshInstances.AddStageActor(cell, mappings);
         return gameplay;
     }
 
     /// Saves the cell with the visuals as the shared level.
     public static void SaveShared(LegacyPackage cell, List<int> gameplay, string outRoot, string usmap)
     {
-        Marshals.AsLevel(cell, SharedName, HostCell, ReplayCameras.Mappings(usmap));
-        Marshals.RemoveActors(cell, gameplay);
+        var mappings = ReplayCameras.Mappings(usmap);
+        Marshals.AsLevel(cell, SharedName, HostCell, mappings);
+        Marshals.RemoveActors(cell, mappings, gameplay);
         cell.SaveTo(Path.Combine(outRoot, SharedLevel + ".umap"));
     }
 
@@ -396,7 +399,7 @@ internal static partial class Variants
         int Count(Func<int, bool> f) => Enumerable.Range(0, persistent.ExportCount).Count(f);
 
         var shared = new LegacyPackage(HostPaths.Resolve(root, SharedLevel));
-        var listed = Actors(shared);
+        var listed = Actors(shared, ReplayCameras.Mappings(usmap));
         var gameplay = listed.Where(a => shared.ExportClass(a) is not ("WorldSettings" or "Actor") && !shared.ExportName(a).StartsWith("AcrMg")).Select(shared.ExportName).ToList();
         C(listed.Any(a => shared.ExportName(a) == GameMeshInstances.StageActor) && gameplay.Count == 0,
           $"variants: {SharedName} has {listed.Count} actors, none of them the gameplay's{(gameplay.Count > 0 ? ": " + string.Join(", ", gameplay.Take(5)) : "")}");
@@ -476,10 +479,10 @@ internal static partial class Variants
         return fail;
     }
 
-    static List<int> Actors(LegacyPackage pkg)
+    static List<int> Actors(LegacyPackage pkg, TypeMappings mappings)
     {
         int level = Marshals.Level(pkg);
         var stage = Enumerable.Range(0, pkg.ExportCount).Single(e => pkg.ExportName(e) == GameMeshInstances.StageActor && pkg.ExportClass(e) == "Actor");
-        return RaceSectors.Actors(pkg, level, [stage]);
+        return RaceSectors.Actors(pkg, mappings, level, [stage]);
     }
 }

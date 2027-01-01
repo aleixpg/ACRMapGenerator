@@ -20,6 +20,7 @@ param(
     [switch]$Verify
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\common\english.ps1')
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $work = Join-Path $root 'work\acr'
 if (-not $Retoc) { $Retoc = Join-Path $root 'work\bin\bin\retoc.exe' }

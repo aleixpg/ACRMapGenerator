@@ -120,6 +120,8 @@ def test_every_code_has_a_class():
         "102": "vineyard", "104": "vineyard", "636": "forest", "330": "", "": "",
     }.items():  # fmt: skip
         assert p.classify({"layer": CROP, "type": code}) == name, code
+    woods = [p.classify({"layer": SIOSE, "type": c}) for c in es.WOODS]
+    assert woods == ["forest_broadleaf", "forest_conifer", "forest"]
     assert p.classify({"layer": CROP, "type": "1121"}) is None  # a code of a later list: warned of
     assert p.classify({"layer": SIOSE, "type": "999"}) is None
 

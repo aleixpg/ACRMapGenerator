@@ -31,6 +31,7 @@ import tomllib
 from pathlib import Path
 
 from . import chosen_image
+from .core.english import in_english
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -607,7 +608,7 @@ def _pwsh(args: list[str], what: str) -> None:
     )  # fmt: skip
     if run.returncode != 0:
         text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", run.stderr or run.stdout)  # PowerShell's colours
-        raise RuntimeError(f"{what} failed: {text.strip()[-400:]}")
+        raise RuntimeError(f"{what} failed: {in_english(text.strip()[-400:])}")
 
 
 def save_own(project: Path, src: Path, name: str = "logo.png") -> Path:
@@ -722,14 +723,14 @@ def part_layers(builder: Path, part: str, image: Path, style: str) -> dict:
     }
 
 
-def previews(builder: Path, name: str) -> dict[str, str]:
-    """Each style's logo with this location name, as the builder draws it (scripts/menu-location-logos.ps1, run once
+def previews(builder: Path, name: str, styles: tuple[str, ...] = tuple(STYLES)) -> dict[str, str]:
+    """Each style's logo (or those of `styles`) with this location name, as the builder draws it (scripts/menu-location-logos.ps1, run once
     for all of them): style -> PNG data URL. Needs PowerShell 7 (pwsh), as Install does."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         specs = tmp_dir / "specs"
         specs.mkdir()
-        for s in STYLES:
+        for s in styles:
             spec = {"Location": {"Row": s, "Name": name, "GenLogo": True, "LogoStyle": s}}
             (specs / f"{s}.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
         out = tmp_dir / "out"
@@ -742,7 +743,7 @@ def previews(builder: Path, name: str) -> dict[str, str]:
             raise RuntimeError(f"menu-location-logos.ps1 failed: {(run.stderr or run.stdout).strip()[-400:]}")
         return {
             s: "data:image/png;base64," + base64.b64encode((out / f"{s}.png").read_bytes()).decode("ascii")
-            for s in STYLES
+            for s in styles
             if (out / f"{s}.png").is_file()
         }
 

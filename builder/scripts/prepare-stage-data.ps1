@@ -13,6 +13,7 @@ param(
     [string]$Config = (Join-Path (Split-Path $PSScriptRoot) 'config\stages.toml')
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 $root = Split-Path $PSScriptRoot
 . (Join-Path $PSScriptRoot 'stages-lib.ps1')
 $builtExe = Join-Path $root 'tools\dr2-extract\bin\Release\net10.0\dr2-extract.exe'

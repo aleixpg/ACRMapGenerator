@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
     from .copc import Points
 
-KINDS = ("terrain", "roads", "imagery", "canopy", "pointcloud", "landcover", "landuse")
+KINDS = ("terrain", "roads", "imagery", "canopy", "pointcloud", "landcover", "landuse", "treeheight")
 
 USER_AGENT = "acr-map-generator/0.1"
 
@@ -84,7 +84,8 @@ class SourceInfo:
     # (country_at) and, where the country has no entry in crs.NATIONAL_CRS, its working CRS (native_crs).
     country: str = ""  # ISO 3166-1 alpha-2, e.g. "FR"
     envelope: tuple[float, float, float, float] | None = None  # WGS84 (west, south, east, north)
-    # Its border (core/borders.py) where it is not the country's: an ISO 3166-2 state, e.g. "CA-QC". Inside the
+    # Its border (core/borders.py) where it is not the country's: an ISO 3166-2 state, e.g. "CA-QC", or the
+    # country whose border has it ("FR" for La Réunion). Inside the
     # envelope, a point or a stage is served only inside the border (the envelope is a quick first check).
     region: str = ""
     crs: str = ""  # the only working CRS the provider serves, e.g. "EPSG:2154"; empty: any
@@ -99,6 +100,9 @@ class SourceInfo:
     # 6) for ground, vegetation and buildings). The scenery step needs 3-5 for trees and 6 for buildings
     # (process/scenery.data_support); () = not stated: checked on the points at build.
     classes: tuple[int, ...] = ()
+    # Point cloud: the intensity's scale differs from file to file (by survey, up to some thousand times): the point
+    # cloud step brings the files to one (process/pointcloud.level_files).
+    file_scales: bool = False
     # Imagery: metres per pixel of the source's images (e.g. 0.2 for IGN BD ORTHO, 10 for Sentinel-2): it is not
     # fetched finer than that (process/imagery.tiers_for). 0: unknown, fetched as fine as the build asks.
     # Terrain: the cell size of the provider's own model (0.5 for IGN LiDAR HD, 30 for Copernicus DEM): a finer grid
@@ -158,7 +162,8 @@ class Provider(Protocol):
 
 
 class GridProvider(Provider, Protocol):
-    """terrain (heights above sea level, m) and canopy (height above the ground, m): a float32 GeoTIFF on a grid."""
+    """terrain (heights above sea level, m), canopy (height above the ground, m, measured) and treeheight (the same,
+    estimated: for the trees only, process/tree_heights.py): a float32 GeoTIFF on a grid."""
 
     def fetch_bbox(
         self, bbox: tuple[float, float, float, float], res: float, out: Path, crs: str, quiet: bool = True

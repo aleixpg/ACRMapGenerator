@@ -3,20 +3,26 @@ run one after the other in the background."""
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import json
 import os
 import re
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from .. import menu_pictures
 from .. import native_terrain_texturing as ntt
+from ..core.english import in_english
 from ..core.files import console_text
 from ..job import Cancelled, Job
-from . import folders, needs, prebuilt, stage_spec, status
+from . import folders, kept, lock, moved, needs, prebuilt, stage_spec, status
 
+# a job's steps: (stage or None for them all, the step's name, what it does: InstallJob)
+Steps = Sequence[tuple[str | None, str, "list[str] | Callable"]]
 ANSI = re.compile(chr(27) + r"\[[0-9;?]*[A-Za-z]")  # PowerShell's colours in its output (ESC [ ... m)
 # PowerShell's error for a script stopped by `throw` (its ConciseView): "Exception: <script>:<line>", the line of code,
 # a line of ~ under it, then the message on lines of "     | ...".
@@ -26,6 +32,9 @@ PS_LINE = re.compile(r"^\s*(?:Line|\d+)?\s*\|(?: (.*))?$")
 # play's when the game's files are not the ones the session was checked with (scripts/play-session.ps1)
 OUT_OF_DATE, NOT_CHECKED = 3, (4, 5)
 ANSWERS = {("check", "check"): (OUT_OF_DATE,), ("play", "prepare"): NOT_CHECKED}
+# the steps that replace the files in ~mods: once started they are let finish, and so are the steps after them, which make
+# the work folder agree with what is in the game
+IN_GAME = ("install", "uninstall")
 
 
 def failure_reasons(lines: list[str]) -> list[str]:
@@ -85,7 +94,8 @@ def pwsh_call(script: str, *args: str, stages: list[Path] | None = None) -> list
     """The script run through -Command, for a list (-Stages a, b) that -File cannot pass: each value in single quotes."""
 
     def q(v: str) -> str:
-        return "'" + str(v).replace("'", "''") + "'"
+        # PowerShell ends the text at a typographic single quote too
+        return "'" + re.sub("(['\u2018-\u201b])", r"\1\1", str(v)) + "'"
 
     line = "& " + q(folders.BUILDER / script) + "".join(f" {a}" if a.startswith("-") else f" {q(a)}" for a in args)
     if stages is not None:
@@ -93,11 +103,47 @@ def pwsh_call(script: str, *args: str, stages: list[Path] | None = None) -> list
     return ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", line]
 
 
+DEV = " (dev)"  # after a project's location in the menu, while a pack's of the same name is in the game too
+
+
+def name_locations(specs: list[Path], work: Path, log: Callable[[str], None]) -> None:
+    """The locations' names in the specs about to be installed: a project's gets DEV when a pack's location has the same
+    name, so its author tells the two apart, and loses it when none has. Only the menu's text: the logo and the plates
+    keep the name (Location.PlateName). The containers do not have it, so nothing is built again."""
+
+    def plain(loc: dict) -> str:
+        return str(loc.get("PlateName") or loc.get("Name") or "")
+
+    read = []
+    for f in specs:
+        try:
+            spec = json.loads(f.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(spec.get("Location"), dict):
+            read.append((f, spec, status.origin(f.stem, work).get("kind") == "pack"))
+    packs = {plain(spec["Location"]).casefold() for _, spec, pack in read if pack}
+    for f, spec, pack in read:
+        loc = spec["Location"]
+        name = plain(loc)
+        dev = bool(name) and not pack and name.casefold() in packs
+        want = {**loc, "Name": name + DEV, "PlateName": name} if dev else dict(loc)
+        if not dev and loc.get("PlateName"):
+            want["Name"] = want.pop("PlateName")
+        if want != loc:
+            kept.renamed(f, {**spec, "Location": want}, work)
+            log(f"  {f.name}: in the menu as {want['Name']}")
+
+
 def lost_ir(work: Path, keep: set[str]) -> str | None:
     """Why the install step would fail, None when it would not: it builds the menu tables from every spec installed
-    with its container, and one whose Stage IR is gone (lost_stages) stops it. `keep`: the ACR ids (lowercase) whose
+    with its container, and one whose Stage IR is gone (lost_stages) and was not kept (kept.py) stops it. `keep`: the ACR ids (lowercase) whose
     spec is written again before then. Checked before the builds, which take minutes."""
-    lost = status.lost_stages(work, keep)
+    lost = [
+        s
+        for s in status.lost_stages(work, keep)
+        if not kept.kept_ir(folders.specs_dir(work) / f"{s['id'].lower()}.json", work)
+    ]
     if not lost:
         return None
     return (
@@ -109,15 +155,17 @@ def lost_ir(work: Path, keep: set[str]) -> str | None:
 
 
 def _decode(raw: bytes) -> str:
-    """A line of the builder's output: UTF-8, else the console's code page; without colour codes."""
-    return ANSI.sub("", console_text(raw))
+    """A line of the builder's output: UTF-8, else the console's code page; without colour codes, Windows'
+    own errors in English."""
+    return in_english(ANSI.sub("", console_text(raw)))
 
 
 class InstallJob(Job):
     """Runs the builder's steps one after the other in a background thread: (stage, step name, command line or a
     Python callable; a callable that returns a command line has it run, made when the step starts). A failed step
-    ends the job. With the package's finished tools (prebuilt.py) these are put into the work folder first. Cancel stops the step running (the install step itself, once started, is let finish: it replaces
-    the files in ~mods)."""
+    ends the job. With the package's finished tools (prebuilt.py) these are put into the work folder first. Cancel
+    stops the step running, but not once the files in ~mods are being replaced (IN_GAME): from there on the job goes on
+    to its end, and says how it ended."""
 
     thread_name = "acrmg-install"
 
@@ -136,6 +184,7 @@ class InstallJob(Job):
         self.env = env
         self.cwd = cwd
         self._proc: subprocess.Popen | None = None
+        self._in_game = False  # a step of IN_GAME has started
         self.steps: list[dict] = [{"stage": s, "step": n, "status": "waiting"} for s, n, _ in steps]
         self.error: str | None = None
         self.exit_code: int | None = None  # the last command's
@@ -144,11 +193,16 @@ class InstallJob(Job):
         self.failed_step: str | None = None
         self._output: list[str] = []  # the running command's lines, for failure_reasons
 
+    def insert(self, at: int, step: tuple[str | None, str, list[str] | Callable]) -> None:
+        """A step put in at this place, before the job starts."""
+        self.plan.insert(at, step)
+        self.steps.insert(at, {"stage": step[0], "step": step[1], "status": "waiting"})
+
     def cancel(self) -> None:
         super().cancel()
         with self._lock:
-            proc, step = self._proc, self.step
-        if proc and proc.poll() is None and step != "install":  # pwsh, and the dotnet / retoc it started
+            proc, finish = self._proc, self._in_game
+        if proc and proc.poll() is None and not finish:  # pwsh, and the dotnet / retoc it started
             if needs._run(["taskkill", "/T", "/F", "/PID", str(proc.pid)]) is None:  # no taskkill (CI on Linux)
                 proc.kill()
 
@@ -190,14 +244,18 @@ class InstallJob(Job):
 
     def _run(self) -> None:
         state = "done"
+        held = contextlib.ExitStack()  # until the job is over
         try:
+            if work := self.env.get("ACRXS_WORK"):
+                held.enter_context(lock.held(Path(work)))
             if prebuilt.READY in self.env and prebuilt.there():
                 prebuilt.place(Path(self.env["ACRXS_WORK"]), self.log)
             for i, (stage, name, what) in enumerate(self.plan):
-                if self._cancel.is_set():
+                if self._cancel.is_set() and not self._in_game:
                     raise Cancelled()
                 with self._lock:
                     self.stage, self.step = stage, name
+                    self._in_game = self._in_game or name in IN_GAME
                     self.steps[i]["status"] = "running"
                 self.log(f"{stage + ': ' if stage else ''}{name}")
                 t0 = time.time()
@@ -208,7 +266,7 @@ class InstallJob(Job):
                     code = self._command(command)
                     with self._lock:
                         self.exit_code = code
-                if self._cancel.is_set() and code != 0:
+                if self._cancel.is_set() and code != 0 and not self._in_game:
                     raise Cancelled()
                 ok = code == 0 or code in ANSWERS.get((self.kind, name), ())
                 with self._lock:
@@ -232,15 +290,16 @@ class InstallJob(Job):
         except Exception as e:  # noqa: BLE001 - shown in the app
             state = "failed"
             with self._lock:
-                self.error = str(e)
+                self.error = in_english(str(e))
                 self.failed_stage, self.failed_step = self.stage, self.step
                 if not self.reasons:  # a step of the app's own (keep spec, credits): its exception says why
-                    self.reasons = [str(e)]
+                    self.reasons = [self.error]
                 for s in self.steps:
                     if s["status"] == "running":
                         s["status"] = "failed"
             self.log(f"FAILED: {e}")
         finally:
+            held.close()
             with self._lock:
                 self.state, self.step = state, None
                 self.finished = time.time()
@@ -292,6 +351,7 @@ def keep_spec(spec: Path, work: Path, log: Callable[[str], None]) -> Callable[[]
         record = folders.content_dir(work) / f"{spec.stem}.pending.json"
         if record.is_file():
             os.replace(record, folders.content_dir(work) / f"{spec.stem}.json")
+        kept.done(spec.stem, work)
 
     return keep
 
@@ -310,11 +370,11 @@ def write_credits(sid: str, acr: str, work: Path) -> Callable[[], None]:
     return write
 
 
-def _recorded(ir: Path, acr: str, work: Path, command: list[str]) -> Callable[[], list[str]]:
-    """The build step: the Stage IR's content recorded as it starts (status.ir_record), then the build's command line."""
+def _recorded(it: Item, spec: Path, work: Path, command: list[str]) -> Callable[[], list[str]]:
+    """The build step: what it is built from recorded as it starts (_record), then the build's command line."""
 
     def start() -> list[str]:
-        status.ir_record(ir, acr, work)
+        _record(it, spec, work)
         return command
 
     return start
@@ -336,13 +396,97 @@ def remove_ids(work: Path, ids: set[str], log: Callable[[str], None]) -> None:
             if f.is_file():
                 f.unlink()
                 log(f"  removed {f}")
+        kept.remove(a, work)
+
+
+@dataclass
+class Item:
+    """A stage to install, wherever it comes from: a project (project_items) or a pack (packs/store.py). `args` gives
+    gen-ir-spec.ps1's arguments, asked for when the step starts: the Stage IR may be put there by an earlier one."""
+
+    name: str  # in the log and the steps: the stage id
+    ir: Path
+    acr: str
+    args: Callable[[Path], list[str]]  # (the folder the spec is written to)
+    credits: Callable[[], None]  # writes folders.credits_file
+    origin: dict  # status.origin
+    build: bool = True  # False: its container is there already, of this very Stage IR; only its spec is new
+
+
+def project_items(stages: list[tuple[str, Path, str]], options: dict, work: Path) -> list[Item]:
+    """The stages of a project (stage id, its Stage IR, its ACR id), with what the spec takes of their stage files."""
+    items = []
+    for sid, ir, acr in stages:
+        st, error = stage_spec.read_stage(sid)  # once: what the spec takes of the stage file
+        if st is None:
+            raise RuntimeError(f"{sid}: {error or 'no stage file'}")
+        args = spec_command_args(
+            ir,
+            acr,
+            options,
+            looks=stage_spec.road_look(st),
+            native=ntt.stage_value(st),
+            marshals=stage_spec.marshals(st),
+            crowd=stage_spec.crowd(st),
+            art=menu_pictures.for_stage(st),
+        )
+        items.append(Item(sid, ir, acr, args, write_credits(sid, acr, work), {"kind": "project", "stage": sid}))
+    return items
+
+
+def spec_command_args(
+    ir: Path,
+    acr: str,
+    options: dict,
+    *,
+    looks,
+    native: str | None,
+    marshals: bool,
+    art: tuple[Path | None, dict],
+    crowd: str | None = None,
+) -> Callable[[Path], list[str]]:
+    def args(out_dir: Path) -> list[str]:
+        sky = stage_spec.stage_sky(ir, options.get("country"))
+        return stage_spec.spec_args(
+            ir,
+            acr,
+            options,
+            sky["utc_offset"] if sky else None,
+            stage_spec.road_style(ir, looks),
+            out_dir=out_dir,
+            styles=stage_spec.road_styles(ir, looks),
+            native=native,
+            marshals=marshals,
+            crowd=crowd,
+            art=art,
+        )
+
+    return args
+
+
+def _record(it: Item, spec: Path, work: Path) -> None:
+    """The Stage IR's content recorded (status.ir_record) and what the menu tables take of it kept (kept.keep)."""
+    status.ir_record(it.ir, it.acr, work, it.origin)
+    kept.keep(spec, it.ir, kept.pending(it.acr, work))
 
 
 def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callable[[str], None]) -> InstallJob:
-    """Spec and container of each stage (stage id, its Stage IR, its ACR id), then the install of every spec there is.
-    The spec is written to pending_dir and goes to specs_dir once its container is built (keep_spec). Raises when
-    something it needs is missing, and while stages built before the AcrMg prefix are there (status.old_named): the
-    install would put them in the game again."""
+    """Install these stages of a project (stage id, its Stage IR, its ACR id): see install_items."""
+    return install_items(stages, lambda work: project_items(stages, options, work), log)
+
+
+def install_items(
+    stages: list[tuple[str, Path, str]],
+    items: Callable[[Path], list[Item]],
+    log: Callable[[str], None],
+    first: Steps = (),
+    last: Steps = (),
+) -> InstallJob:
+    """Spec and container of each stage (stage id, its Stage IR, its ACR id; items(work): the same ones, with what their
+    specs take), then the install of every spec there is. The spec is written to pending_dir and goes to specs_dir once
+    its container is built (keep_spec). first, last: the caller's own steps before and after. Raises when something it
+    needs is missing, and while stages built before the AcrMg prefix are there (status.old_named): the install would put
+    them in the game again."""
     missing = needs.ready(needs.requirements())
     if missing:
         raise RuntimeError(missing)
@@ -356,48 +500,42 @@ def install_job(stages: list[tuple[str, Path, str]], options: dict, log: Callabl
     gone = lost_ir(work, {acr.lower() for _, _, acr in stages})
     if gone:
         raise RuntimeError(gone)
-    steps: list = []
-    for i, (sid, ir, acr) in enumerate(stages):
-        st, error = stage_spec.read_stage(sid)  # once: what the spec takes of the stage file
-        if st is None:
-            raise RuntimeError(f"{sid}: {error or 'no stage file'}")
-        sky = stage_spec.stage_sky(ir, options.get("country"))
-        tz = sky["utc_offset"] if sky else None
-        looks = stage_spec.road_look(st)
-        style = stage_spec.road_style(ir, looks)
-        spec = folders.pending_dir(work) / f"{acr.lower()}.json"
-        args = stage_spec.spec_args(
-            ir,
-            acr,
-            options,
-            tz,
-            style,
-            out_dir=folders.pending_dir(work),
-            styles=stage_spec.road_styles(ir, looks),
-            native=ntt.stage_value(st),
-            marshals=stage_spec.marshals(st),
-            art=menu_pictures.for_stage(st),
-        )
-        steps.append((sid, "spec", pwsh("scripts/gen-ir-spec.ps1", *args)))
+    unknown = moved.unknown(work, game, {acr.lower() for _, _, acr in stages})
+    if unknown:
+        raise RuntimeError(unknown)
+    kept.keep_missing(work, {acr.lower() for _, _, acr in stages}, log)
+    steps: list = list(first)
+    pending = folders.pending_dir(work)
+    for i, it in enumerate(items(work)):
+        spec = pending / f"{it.acr.lower()}.json"
+        steps.append((it.name, "spec", lambda it=it: pwsh("scripts/gen-ir-spec.ps1", *it.args(pending))))
+        if not it.build:
+            steps.append((it.name, "record", functools.partial(_record, it, spec, work)))
+            steps.append((it.name, "keep spec", keep_spec(spec, work, log)))
+            steps.append((it.name, "credits", it.credits))
+            continue
         build = ["-Stages", str(spec), "-Prefix", folders.PREFIX, "-SkipRegistry"]
         if i:
             build.append("-SkipToolBuild")  # acr-ref and acr-additive: built by the first stage's
-        steps.append((sid, "build", _recorded(ir, acr, work, pwsh("mods/additive/build.ps1", *build))))
-        steps.append((sid, "keep spec", keep_spec(spec, work, log)))
-        steps.append((sid, "credits", write_credits(sid, acr, work)))
+        command = pwsh("mods/additive/build.ps1", *build)
+        steps.append((it.name, "build", _recorded(it, spec, work, command)))
+        steps.append((it.name, "keep spec", keep_spec(spec, work, log)))
+        steps.append((it.name, "credits", it.credits))
 
     def install_all() -> list[str]:  # when the builds are done: a stage installed for the first time has its spec now
-        return pwsh_call(
-            "scripts/install-ir-stages.ps1", "-Prefix", folders.PREFIX, stages=status.installed_with(work, log)
-        )
+        specs = status.installed_with(work, log)
+        name_locations(specs, work, log)
+        specs = kept.menu_specs(work, specs)
+        return pwsh_call("scripts/install-ir-stages.ps1", "-Prefix", folders.PREFIX, stages=specs)
 
     steps.append((None, "install", install_all))
+    steps += last
     return InstallJob("install", steps, env=environment(game, work, found), cwd=folders.BUILDER, log=log)
 
 
-def uninstall_job(acr_ids: list[str], log: Callable[[str], None]) -> InstallJob:
+def uninstall_job(acr_ids: list[str], log: Callable[[str], None], last: Steps = ()) -> InstallJob:
     """Take these stages out: the other stages are installed again (none left: the registry goes too), then these
-    stages' specs and containers go. In that order, so a failed install leaves them listed, to take out again."""
+    stages' specs and containers go. In that order, so a failed install leaves them listed, to take out again. last: the caller's own steps after."""
     if needs.game_running():
         raise RuntimeError("Assetto Corsa Rally is running: close it first")
     game, work, found = _setup()
@@ -405,20 +543,28 @@ def uninstall_job(acr_ids: list[str], log: Callable[[str], None]) -> InstallJob:
     gone = lost_ir(work, drop)
     if gone:
         raise RuntimeError(gone)
+    unknown = moved.unknown(work, game, drop)
+    if unknown:
+        raise RuntimeError(unknown)
 
     def remove() -> None:
         remove_ids(work, drop, log)
 
+    kept.keep_missing(work, drop, log)
     rest = [f for f in status.installed_with(work, log) if f.stem.lower() not in drop]
+
+    def install_rest() -> list[str]:
+        name_locations(rest, work, log)
+        return pwsh_call("scripts/install-ir-stages.ps1", "-Prefix", folders.PREFIX, stages=kept.menu_specs(work, rest))
+
     steps = [
         (
             None,
             "install" if rest else "uninstall",
-            pwsh_call("scripts/install-ir-stages.ps1", "-Prefix", folders.PREFIX, stages=rest)
-            if rest
-            else pwsh("scripts/install-ir-stages.ps1", "-Prefix", folders.PREFIX, "-Uninstall"),
+            install_rest if rest else pwsh("scripts/install-ir-stages.ps1", "-Prefix", folders.PREFIX, "-Uninstall"),
         ),
         (None, "remove", remove),
+        *last,
     ]
     return InstallJob("uninstall", steps, env=environment(game, work, found), cwd=folders.BUILDER, log=log)
 

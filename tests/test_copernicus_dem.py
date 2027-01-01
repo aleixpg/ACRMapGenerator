@@ -32,3 +32,22 @@ def test_tiles_from_another_source_are_dropped(tmp_path):
     assert tile.exists()  # the same source: kept
     manifest.drop_other_source(area, "terrain_fine", "wales_lidar_dtm", [tile])
     assert not tile.exists()  # another: fetched again
+
+
+def test_a_server_error_is_not_the_sea(monkeypatch):
+    from types import SimpleNamespace
+
+    import pytest
+
+    from acr_map_generator.sources.terrain import copernicus_dem as c
+
+    answers = [503, 200, 404, 503, 503, 503, 200]
+    asked = lambda *a, **k: SimpleNamespace(status_code=(s := answers.pop(0)), ok=s == 200)  # noqa: E731
+    monkeypatch.setattr(c.requests, "head", asked)
+    monkeypatch.setattr(c.time, "sleep", lambda s: None)
+    dem = c.CopernicusDem()
+    assert dem._url("land") and dem._url("land")  # asked again after the error, then known
+    assert dem._url("sea") is None and dem._url("sea") is None
+    with pytest.raises(RuntimeError, match="503"):
+        dem._url("down")
+    assert dem._url("down") and not answers  # the error is not kept

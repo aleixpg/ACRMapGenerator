@@ -18,7 +18,8 @@ def _raster(path, crs, x0, y1, res, values, nodata=-9999.0):
     return path
 
 
-def test_write_grid_warps_and_fills_in_order(tmp_path):
+@pytest.mark.parametrize("workers", [1, 4])
+def test_write_grid_warps_and_fills_in_order(tmp_path, workers):
     # two 1 km sources in UTM 31N: the first covers the west half of the target, the second all of it
     t = Transformer.from_crs("EPSG:32631", "EPSG:2154", always_xy=True)
     x, y = 500000.0, 4970000.0
@@ -28,7 +29,7 @@ def test_write_grid_warps_and_fills_in_order(tmp_path):
     second = _raster(tmp_path / "b.tif", "EPSG:32631", x, y + 1000, 10, np.full((100, 100), 200.0))
     cx, cy = t.transform(x + 500, y + 500)  # the target: 400 m around the middle, in Lambert-93
     bbox = (round(cx) - 200, round(cy) - 200, round(cx) + 200, round(cy) + 200)
-    out = warp.write_grid([first, second], bbox, 10.0, "EPSG:2154", tmp_path / "g.tif")
+    out = warp.write_grid([first, second], bbox, 10.0, "EPSG:2154", tmp_path / "g.tif", workers=workers)
     with rasterio.open(out) as g:
         a = g.read(1)
         assert g.crs.to_string() == "EPSG:2154" and a.shape == (40, 40) and g.nodata == warp.NODATA
@@ -36,6 +37,23 @@ def test_write_grid_warps_and_fills_in_order(tmp_path):
     assert a[20, 37] == pytest.approx(200.0)  # east: filled from the second
     with pytest.raises(RuntimeError):
         warp.write_grid([first], (0, 0, 100, 100), 10.0, "EPSG:2154", tmp_path / "none.tif")
+
+
+def test_a_source_is_read_over_its_own_part_of_the_grid(monkeypatch, tmp_path):
+    """A 1 km tile of a long stage's grid is not held as large as the whole of it, and nothing of it is lost."""
+    tile = _raster(tmp_path / "t.tif", "EPSG:2056", 2_600_000, 1_200_000, 10, np.arange(10_000).reshape(100, 100))
+    bbox = (2_590_000, 1_190_000, 2_610_000, 1_210_000)
+    monkeypatch.setattr(warp, "LARGE", 100)
+    with rasterio.open(tile) as src:
+        rows, cols = warp._window(src, "EPSG:2056", bbox, 10.0, 2000, 2000)
+        assert warp._window(src, "EPSG:2056", (0, 0, 100, 100), 10.0, 10, 10) is None  # off the grid
+        assert warp._window(src, "EPSG:2056", bbox, 4000.0, 5, 5) == (slice(0, 5), slice(0, 5))  # a small one
+    pad = warp.WINDOW_PAD
+    assert (rows, cols) == (slice(1000 - pad, 1100 + pad), slice(1000 - pad, 1100 + pad))
+    with rasterio.open(warp.write_grid([tile], bbox, 10.0, "EPSG:2056", tmp_path / "g.tif")) as g:
+        a = g.read(1)
+    assert (a[1000:1100, 1000:1100] == np.arange(10_000).reshape(100, 100)).all()
+    assert (a != warp.NODATA).sum() == 10_000
 
 
 def test_canopy_is_surface_minus_terrain(tmp_path):

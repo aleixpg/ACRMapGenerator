@@ -20,6 +20,8 @@ terrain model across the road at every centreline sample (2 m), on each side, fr
   ends the beam slopes down into the ground over GUARD_RAMP m (a sloped end, abatimiento).
 - **parapet** (pretil): a low stone wall instead of the guardrail above the sea (parapets on), PARAPET_HEIGHT above
   the road, its face PARAPET_FOOT m beyond the edge on the same level shoulder, reaching down to the ground behind.
+- **concrete_block** (malecones): worn white concrete blocks with gaps between them, where the parapet would stand, on
+  the same level shoulder; placed by hand only (concrete_blocks.py makes them).
 - **retaining wall** at the foot of a cut steeper than wall_min_slope_deg right next to the road, its face at the
   verge's outer edge (behind the ditch), as high as the slope behind it rises (WALL_*). Its top is one even line
   along the run (wall_top): at least WALL_TOP_MIN above the road, also where the wall stands lower than the road.
@@ -47,6 +49,7 @@ from scipy.ndimage import distance_transform_edt, maximum_filter1d, median_filte
 from scipy.spatial import cKDTree
 
 from ..core.curve import arc_length, left_normals, resample
+from . import concrete_blocks
 from .game_assets import GameMesh
 from .ir_objects import box, collider, game_mesh, quads, quat, template, unique_ids, yaw_quat
 from .terrain_mesh import DITCH_RISE, GRADE_REACH, GRADE_SLOPE, LIP_FULL, LIP_NONE, VERGE, VERGE_MID, VergeProfile
@@ -169,6 +172,7 @@ GUARD_GAME = {
     "transform": {"position": [4.0, 0.0, -0.25], "rotation": [0.0, 1.0, 0.0, 0.0], "scale": None, "matrix": None},
 }
 GUARD_WALL, WALL_WALL = "PM_WallMetalGuardrail", "PM_WallRock"  # ACR wall materials (registered)
+BLOCK_WALL = "PM_WallConcrete"
 
 
 @dataclass(frozen=True)
@@ -232,7 +236,11 @@ BARBED_GAP = {"branch": 6.2, "post": 4.3}
 # the game's orange safety netting on wooden stakes, as the tape; m between two stakes at most: the game's median span
 SAFETY_NET = "safety_net"
 NET_GAP = 6.0
-LINE_KINDS = (*LINE_PROPS, TAPE_LINE, BARBED_WIRE, SAFETY_NET)  # placed by hand only
+# concrete blocks (malecones) along the edge, on the level shoulder a parapet has, a gap between each two
+CONCRETE_BLOCK = "concrete_block"
+BLOCK_TEMPLATE = "acrmg_concrete_block_"  # + the variant (concrete_blocks.VARIANTS)
+BLOCK_JITTER = (0.05, 0.04, 1.5)  # m along, m outward, degrees turned: at most, set down by hand
+LINE_KINDS = (*LINE_PROPS, TAPE_LINE, BARBED_WIRE, SAFETY_NET, CONCRETE_BLOCK)  # placed by hand only
 # m: a ditch's lip held down (Plan.lip_hold) fades out as the terrain GRADE_REACH m behind it comes within this much of
 # the graded slope's top there, so the slope always meets the terrain before its reach ends
 LIP_MEET = 0.5
@@ -256,6 +264,7 @@ class Plan:
     runs: list[dict] = field(default_factory=list)  # {kind, side, from_m, to_m}, a ditch's {finish} too
     ditch_finish: dict[str, np.ndarray] = field(default_factory=dict)  # lining per sample (object), None = no ditch
     parapet: dict[str, np.ndarray] = field(default_factory=dict)  # bool
+    blocks: dict[str, np.ndarray] = field(default_factory=dict)  # bool: concrete blocks
     rockface: dict[str, np.ndarray] = field(default_factory=dict)  # m above the foot, 0 = none
     concrete_hard: bool = False  # a concrete-lined ditch drives as concrete ([roadside] ditch_concrete_hard)
     edge_strip: dict[str, np.ndarray] = field(default_factory=dict)  # m of gravel strip along the edge (empty: none)
@@ -334,7 +343,8 @@ class Plan:
             dz, om, w = np.full(len(self.s), np.nan), np.full(len(self.s), VERGE_MID), np.zeros(len(self.s))
             d = self.ditch_depth[side] > 0
             dz[d], om[d], w[d] = -self.ditch_depth[side][d], self.ditch_om[side][d], self.ditch_w[side][d]
-            g = self.guardrail[side] | self.parapet.get(side, np.zeros(len(self.s), dtype=bool))  # both: a shoulder
+            none = np.zeros(len(self.s), dtype=bool)  # a shoulder under all three:
+            g = self.guardrail[side] | self.parapet.get(side, none) | self.blocks.get(side, none)
             lev = self.level.get(side, np.zeros(len(self.s), dtype=bool)) & ~d & ~g
             dz[lev], om[lev], w[lev] = SHOULDER_DZ, START_OM, 1.0
             if self.excluded[side].any():  # fading out towards a side road's mouth, whose verge is the plain one
@@ -583,7 +593,7 @@ def plan_roadside(
     min_slope = np.tan(np.radians(cfg.wall_min_slope_deg))
     rock_slope = np.tan(np.radians(cfg.rockface_min_slope_deg))
     ditch, ditch_om, ditch_w, ditch_fin, guard, wall, excluded = {}, {}, {}, {}, {}, {}, {}
-    parapet, rockface, lip_rise, lip_far, lip_need = {}, {}, {}, {}, {}
+    parapet, blocks, rockface, lip_rise, lip_far, lip_need = {}, {}, {}, {}, {}, {}
     tree = on_tarmac = None
     if tarmac is not None and np.any(tarmac):  # faded in and out where the surface changes, as a ditch at its ends
         win_t = int(round(DITCH_TAPER / STEP)) | 1
@@ -616,13 +626,14 @@ def plan_roadside(
             sea = low & (near <= -SEA_MIN_DROP) & (z_edge >= SEA_ROAD_ABOVE) & ~np.isnan(zs[:, 0]) & ~ex & ~bridge
             sea = clean(sea, STEP, *CLEAN["parapet"])
 
+        blk = blocks[side] = given(CONCRETE_BLOCK, side)  # by hand only: the rules keep off them
         par = np.zeros(n, dtype=bool)
         if placed("parapet"):
             par = given("parapet", side)
         elif cfg.parapets:  # (a guardrail as placed keeps its place: one or the other)
             par = _extend(sea, int(round(GUARD_END_EXTEND / STEP)), ex) & ~ex & ~bridge
-            if placed("guardrail"):
-                par = clean(par & ~given("guardrail", side), STEP, *CLEAN["parapet"])
+            if placed("guardrail") or blk.any():
+                par = clean(par & ~given("guardrail", side) & ~blk, STEP, *CLEAN["parapet"])
         parapet[side] = par
 
         g = np.zeros(n, dtype=bool)
@@ -637,7 +648,7 @@ def plan_roadside(
             if not cfg.parapets:
                 g |= sea
             g = _extend(g | bridge_guard, int(round(GUARD_END_EXTEND / STEP)), stop) & ~ex
-            g = clean(g & ~par, STEP, 0.0, CLEAN["guardrail"][1])
+            g = clean(g & ~par & ~blk, STEP, 0.0, CLEAN["guardrail"][1])
         guard[side] = g
 
         d, om, dw = np.zeros(n), np.full(n, VERGE_MID), np.zeros(n)
@@ -649,11 +660,16 @@ def plan_roadside(
             if placed("ditch"):
                 k, want = given("ditch", side, "depth_m")
                 fin = given("ditch", side, "finish")[1]
-                k &= ~g & ~par & ~no_ditch  # the guardrail's (or parapet's) level shoulder wins, and the start area's
+                k &= (
+                    ~g & ~par & ~blk & ~no_ditch
+                )  # the guardrail's (parapet's, blocks') level shoulder wins, and the start area's
             else:
                 k = (
-                    clean((cut_rise >= CUT_RISE) & ~stop & ~bridge & ~g & ~par & ~no_ditch, STEP, *CLEAN["ditch"])
+                    clean(
+                        (cut_rise >= CUT_RISE) & ~stop & ~bridge & ~g & ~par & ~blk & ~no_ditch, STEP, *CLEAN["ditch"]
+                    )
                     & ~no_ditch
+                    & ~blk
                 )
             size = np.interp(cut_rise, *DITCH_SIZE_CUT) * np.interp(grade, *DITCH_SIZE_GRADE)
             size = uniform_filter1d(median_filter(size, size=win, mode="nearest"), win, mode="nearest")
@@ -682,7 +698,7 @@ def plan_roadside(
             else:  # a steep cut: a rockface where it is bare rock (or steeper still), a wall elsewhere
                 gw = given("wall", side) if pw else none  # the one placed: kept, and the other kept off it
                 gr = given("rockface", side) if pr_ else none
-                k = clean(steep & ~stop & ~bridge & ~g & ~par & ~gw & ~gr, STEP, *CLEAN["wall"])
+                k = clean(steep & ~stop & ~bridge & ~g & ~par & ~blk & ~gw & ~gr, STEP, *CLEAN["wall"])
                 kr = none
                 if pr_:
                     kr = gr
@@ -711,7 +727,7 @@ def plan_roadside(
         for side in SIDES:
             strip[side] = np.clip(cfg.edge_strip_m * (1.0 + STRIP_VARIATION * _wander(srng, s)), 0.05, STRIP_MAX)
     plan = Plan(
-        s, ditch, ditch_om, ditch_w, guard, wall, excluded, ditch_finish=ditch_fin, parapet=parapet,
+        s, ditch, ditch_om, ditch_w, guard, wall, excluded, ditch_finish=ditch_fin, parapet=parapet, blocks=blocks,
         rockface=rockface, concrete_hard=cfg.ditch_concrete_hard, edge_strip=strip, lip_rise=lip_rise,
         lip_far=lip_far, tarmac=on_tarmac, lip_need=lip_need,
         level={side: area & ~mouths[side] for side in SIDES},
@@ -897,7 +913,14 @@ def templates() -> dict:
             name, "acr-map-generator roadside", [collider(name, "box", dims, centre, shape_class, wall)], game
         )
 
+    def block(name):
+        cb = concrete_blocks
+        dims, centre = (cb.LENGTH, cb.HEIGHT + cb.FOOTING, cb.THICK), (0.0, (cb.HEIGHT - cb.FOOTING) / 2, 0.0)
+        return {**tpl(name, dims, centre, "sConcrete", BLOCK_WALL), "acr_texture": cb.TEXTURE}
+
     return {
+        # a concrete block: a box as large, footing and all; drawn with its own picture (the builder's acr_texture)
+        **{BLOCK_TEMPLATE + str(i): block(BLOCK_TEMPLATE + str(i)) for i in range(len(concrete_blocks.VARIANTS))},
         # collider: the whole rail height from the ground, thick enough not to tunnel through
         GUARD_TEMPLATE: tpl(
             GUARD_TEMPLATE, (GUARD_SEG, 0.8, 0.32), (GUARD_SEG / 2, 0.35, -0.11), "sArmco", GUARD_WALL, GUARD_GAME
@@ -1035,6 +1058,35 @@ def piece_transform(a: np.ndarray, b: np.ndarray, away: np.ndarray, template_len
     }
 
 
+def _blocks(line: np.ndarray, rng) -> list[tuple[float, np.ndarray, np.ndarray, bool, int]]:
+    """Concrete blocks along a run: (m along the line, where its middle stands, its direction along (E, N, unit), whether that is turned
+    round, its variant) each. line:
+    (n, 2) the middle line they stand on, FINE apart. The blocks keep their length and are spread evenly from end to end,
+    their gaps about GAP (measured on this line: in a hairpin it is much shorter than the road's own); each a little out
+    of place, half of them turned round, so the variants show their other side too."""
+    from .concrete_blocks import GAP, LENGTH, pick
+
+    d = arc_length(line)
+    n = max(1, int((d[-1] + GAP) / (LENGTH + GAP) + 0.5))
+    if n > 1 and (d[-1] - LENGTH) / (n - 1) < LENGTH + 0.6 * GAP:  # not squeezed: one fewer
+        n -= 1
+    mid = np.linspace(LENGTH / 2, d[-1] - LENGTH / 2, n) if n > 1 else np.array([d[-1] / 2])
+
+    def on(u):
+        return np.array([np.interp(u, d, line[:, 0]), np.interp(u, d, line[:, 1])])
+
+    out = []
+    for u, v in zip(mid, pick(rng, n)):
+        u = float(np.clip(u + rng.uniform(-1, 1) * BLOCK_JITTER[0], 0.0, d[-1]))
+        x = on(min(u + LENGTH / 2, d[-1])) - on(max(u - LENGTH / 2, 0.0))
+        turned = bool(rng.random() < 0.5)
+        yaw = np.radians(rng.uniform(-1, 1) * BLOCK_JITTER[2]) + np.pi * turned
+        c, w = np.cos(yaw), np.sin(yaw)
+        x = np.array([c * x[0] - w * x[1], w * x[0] + c * x[1]]) / np.linalg.norm(x)
+        out.append((u, on(u), x, turned, int(v)))
+    return out
+
+
 def _boulders(a: float, b: float, rng, height) -> list[tuple[float, str, float, float, float]]:
     """Boulders side by side along a rockface run from a to b (m along the road): (m along it, ROCKS name, yaw from
     the road's direction (rad), scale, half its depth across the road). Each about as high as height(m) (m above the
@@ -1072,7 +1124,7 @@ def build_objects(
 ) -> tuple[dict | None, dict, list[dict]]:
     """The IR `objects` block for the exported part s0..s1 (None when nothing is placed there): guardrails, walls and
     parapets in pieces, rockfaces as boulders. The render prototypes
-    (template -> (positions, normals, triangles, material)) and the runs as lines (E, N) for a preview file. Each
+    (template -> (positions, normals, triangles, material[, UVs])) and the runs as lines (E, N) for a preview file. Each
     stands on `ground` (a ditch's lip held down there), its size from the terrain model (dtm); fences and barriers on
     `built`, the ground as it was made (the start's level ground, the verge)."""
     ground = dtm if ground is None else ground
@@ -1159,6 +1211,41 @@ def build_objects(
             en = tape_points(cl, hw, s, r["side"], a, b, r.get("offset_m"))
             if len(en) > 1:
                 lines.append({**r, "from_m": a, "to_m": b, "line": en.tolist()})
+            continue
+        if r["kind"] == CONCRETE_BLOCK:
+            rng = np.random.default_rng(_seed(f"{CONCRETE_BLOCK} {r['side']} {r['from_m']:.0f}"))
+            half = concrete_blocks.LENGTH / 2
+            t = np.linspace(a, b, max(2, int(np.ceil((b - a) / FINE)) + 1))
+            en, _, away = point(t, sg, PARAPET_FOOT + concrete_blocks.THICK / 2)
+            # they stand on the level shoulder, by its height just behind their faces (it may fall away further back)
+            shoulder, z_edge, _ = point(t, sg, PARAPET_FOOT + 0.1)
+            z, d = on_built(shoulder, z_edge), arc_length(en)
+            for i, (u, c, x, turned, v) in enumerate(_blocks(en, rng)):
+                c = c + away[np.argmin(np.abs(d - u))] * rng.uniform(0.0, BLOCK_JITTER[1])
+                za, zb = np.interp([max(u - half, 0.0), min(u + half, d[-1])], d, z)  # along the grade
+                if turned:
+                    za, zb = zb, za
+                p = ir(np.array([c - x * half, c + x * half]), np.array([za, zb]))
+                ax = (p[1] - p[0]) / np.linalg.norm(p[1] - p[0])
+                up = np.array([0.0, 1.0, 0.0]) - ax * ax[1]
+                up /= np.linalg.norm(up)
+                tpl = BLOCK_TEMPLATE + str(v)
+                used.add(tpl)
+                instances.append(
+                    {
+                        "id": f"{CONCRETE_BLOCK}_{r['side']}_{int(a)}_{i}",
+                        "template": tpl,
+                        "kind": "basic",
+                        "tag": None,
+                        "transform": {
+                            "position": np.round(p.mean(axis=0), 3).tolist(),
+                            "rotation": np.round(quat(np.column_stack([ax, up, np.cross(ax, up)])), 6).tolist(),
+                            "scale": None,
+                            "matrix": None,
+                        },
+                    }
+                )
+            lines.append({**r, "from_m": a, "to_m": b, "line": en.tolist()})
             continue
         if r["kind"] in LINE_PROPS:  # the game's pieces end to end, each standing on the ground under its ends
             lp = LINE_PROPS[r["kind"]]
@@ -1259,6 +1346,10 @@ def build_objects(
         meshes[WALL_TEMPLATE] = (*wall_mesh(), "retaining_wall_stone")
     if PARAPET_TEMPLATE in used:
         meshes[PARAPET_TEMPLATE] = (*wall_mesh(PARAPET_SEG, PARAPET_THICK), "parapet_stone")
+    for i, mat in enumerate(concrete_blocks.MATERIALS):
+        if BLOCK_TEMPLATE + str(i) in used:
+            pos, nrm, tri, uv = concrete_blocks.block_mesh(i)
+            meshes[BLOCK_TEMPLATE + str(i)] = (pos, nrm, tri, mat, uv)
     for k, lp in LINE_PROPS.items():  # previews only: the builder draws the game's
         if LINE_TEMPLATE + k in used:
             mesh, mat = line_prop_mesh(k, lp.seg)
@@ -1507,6 +1598,7 @@ def roadside_view(stage) -> dict:
             TAPE_LINE: TAPE_OFFSET,
             BARBED_WIRE: TAPE_OFFSET,
             SAFETY_NET: TAPE_OFFSET,
+            CONCRETE_BLOCK: PARAPET_FOOT,
         },
         "ditch": {
             "depth_m": rs.ditch_depth_m,

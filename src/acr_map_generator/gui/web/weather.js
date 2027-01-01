@@ -61,6 +61,23 @@ function wxCell(key) {
   return el("span", { className: "wx-cell" }, wxBar(w.regions[key]), ` ${w.regions[key].name}`, wxCard(key, note));
 }
 
+// how Auto picks its region, on the mouse over it: why this one here, then the rule (weather.py country_regions,
+// LATITUDE_REGION)
+function wxAutoCard(at) {
+  const w = wxInfo();
+  const { country, known, lat, countries, latitudes } = w.auto_by;
+  const region = w.regions[w.auto].name;
+  const why = known ? t("map.wx.why.country", { country: countryName(country), region }) : lat == null ? t("map.wx.why.none", { region }) : t("map.wx.why.latitude", { lat: Math.floor(Math.abs(lat)), region });
+  const rule = (key) => {
+    const names = Object.keys(countries).filter((c) => countries[c] === key).map((c) => countryName(c)).sort((a, b) => a.localeCompare(b));
+    const i = latitudes.findIndex(([, r]) => r === key);
+    const others = i < 0 ? [] : [i === 0 ? t("map.wx.others.above", { from: latitudes[0][0] }) : i === latitudes.length - 1 ? t("map.wx.others.below", { to: latitudes[i - 1][0] }) : t("map.wx.others.between", { from: latitudes[i][0], to: latitudes[i - 1][0] })];
+    return el("div", { className: `line${key === w.auto ? " now" : ""}` }, el("b", { textContent: w.regions[key].name }), el("div", { textContent: [names.join(", "), ...others].join(" · ") }));
+  };
+  const used = Object.keys(w.regions).filter((k) => Object.values(countries).includes(k));
+  showTextCard(at, el("b", { textContent: t("map.wx.auto.card") }), el("div", { className: "why", textContent: why }), ...used.map(rule), el("span", { textContent: t("map.wx.auto.note") }));
+}
+
 // The Location panel's weather: Auto and each region, the one in use marked; a click keeps it in the project file
 function renderWeather() {
   const box = $("loc-weather");
@@ -85,8 +102,13 @@ function renderWeather() {
     return b;
   };
   const auto = w.regions[w.auto];
+  const autoRow = row("auto", t("map.wx.auto"), auto, `→ ${auto.name}`, "");
+  autoRow.querySelector(".wx-name").append(" ", el("span", { className: "info-mark", textContent: "ⓘ", ariaHidden: "true" }));
+  autoRow.onmouseenter = () => wxAutoCard(autoRow);
+  autoRow.onmouseleave = hideTextCard;
+  hideTextCard(); // the row it stood beside is drawn again
   const rows = [
-    row("auto", t("map.wx.auto"), auto, `→ ${auto.name}`, t("map.wx.auto.title", { region: auto.name })),
+    autoRow,
     ...Object.entries(w.regions).map(([k, r]) =>
       row(
         k,

@@ -356,6 +356,15 @@ internal static class Verify
             .Select(i => io.ExportsLazy[i].Value).Single();
     }
 
+    /// fork extension: whether the package has an export of this class in this outer, from its export map alone: the exports are
+    /// not deserialized, as the stage's visuals would take from 18 to 74 s (see LevelExport).
+    static bool HasExport(CUE4Parse.UE4.Assets.IPackage pkg, string type, string outer)
+    {
+        if (pkg is not CUE4Parse.UE4.Assets.IoPackage io) return pkg.GetExports().Any(e => e.ExportType == type && e.Outer?.Name.Text == outer);
+        return io.ExportMap.Any(x => x.ClassIndex.IsScriptImport && io.ResolveObjectIndex(x.ClassIndex)?.Name.Text == type
+            && io.ResolveObjectIndex(x.OuterIndex)?.Name.Text == outer);
+    }
+
     /// fork extension: a stage with variants (acr-ref Variants.cs): the level they share is streamed in always and holds what is
     /// drawn; each variant's data layer has one gameplay cell, which imports the variant's own pace notes, and its marshals' cells
     /// (none without -Marshals), which import none; no cell loads with two drives.
@@ -363,7 +372,7 @@ internal static class Verify
     {
         var shared = $"{s.Level}/StageVisuals";
         bool streamed = level.Any(e => e.ExportType == "LevelStreamingAlwaysLoaded" && e.GetOrDefault<FSoftObjectPath>("WorldAsset").AssetPathName.Text == $"{shared}.{s.Level[(s.Level.LastIndexOf('/') + 1)..]}");
-        bool drawn = mod.TryLoadPackage(shared + ".umap", out var sp) && sp.GetExports().Any(e => e.ExportType == "ProceduralMeshComponent" && e.Outer?.Name.Text == "AcrMgStage");
+        bool drawn = mod.TryLoadPackage(shared + ".umap", out var sp) && HasExport(sp, "ProceduralMeshComponent", "AcrMgStage");
         C(streamed && drawn, $"  variants: {shared} streamed in always {streamed}, with the stage's visuals {drawn}");
         // a DT_DataLayers row -> the layer asset -> the level's data layer -> the cells that load with it
         var assets = Rows(mod, "/Game/Data/Database/Main/Common/DT_DataLayers").ToDictionary(r => r.Key, r => r.Value);

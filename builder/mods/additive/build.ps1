@@ -38,6 +38,7 @@ param(
 )
 if ($Prefix -notmatch '^[a-z][a-z0-9_]*$') { throw "-Prefix must be lowercase letters, digits and _: $Prefix" }
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\common\english.ps1')
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $workRoot = if ($env:ACRXS_WORK) { $env:ACRXS_WORK } else { Join-Path $root 'work' }   # ACRXS_WORK: work folder elsewhere (on the game's drive)
 $work = Join-Path $workRoot 'acr\additive'
@@ -48,6 +49,8 @@ if (-not $Retoc) { $Retoc = Join-Path $workRoot 'bin\bin\retoc.exe' }
 if (-not (Test-Path $Retoc)) { throw "retoc not found at $Retoc" }
 . (Join-Path $root 'mods\common\vanilla.ps1')
 . (Join-Path $root 'mods\common\exit-hint.ps1')   # fork extension
+. (Join-Path $root 'mods\common\extract.ps1')   # fork extension: Expand-Vanilla
+. (Join-Path $root 'mods\common\container.ps1')   # fork extension: Build-Container
 . (Join-Path $root 'scripts\native-ground-lib.ps1')   # fork extension: the spec's NativeGround
 
 function Run([string]$exe) {
@@ -151,6 +154,8 @@ function Build-PortedStage($s, [string]$legacy, [string]$vanillaGame, [string]$a
         # fork extension: the spec's Marshals (gen-ir-spec.ps1 -Marshals): Hafren's marshals at the start and the stop zone, moved to this
         # road. Their levels are below the host level's path, so the relocation below takes them with it.
         if ($s.Marshals) { $sbArgs += @('--marshals-legacy', $legacy) }
+        # fork extension: the spec's Crowd (gen-ir-spec.ps1 -Crowd): the spectators as the game's living crowd, of that season (Crowd.cs)
+        if ($s.Crowd) { $sbArgs += @('--crowd-legacy', $legacy, '--crowd-season', $s.Crowd) }
         # fork extension: the spec's ReplayCameras (gen-ir-spec.ps1 -ReplayCameras): the replay's TV cameras along this road (ReplayCameras.cs)
         if ($s.ReplayCameras) { $sbArgs += @('--replay-cameras', '1') }
         # fork extension: the spec's OwnLayers, [{Asset, Cells} or {Asset, Drive}]: the own data layers of the stage and of
@@ -266,7 +271,9 @@ $paks = Join-Path $vanilla 'acr\Content\Paks'
 # legacy copies of the DB tables and of every package a stage clones
 $legacy = Join-Path $work 'legacy'
 $current = @(Get-ChildItem $paks -File -Filter '*.utoc' | % { "$($_.BaseName) $($_.Length)" })
-$stamped = if (Test-VanillaStamp $legacy) { @((Get-Content (Join-Path $legacy '.source.json') -Raw | ConvertFrom-Json).containers) } else { @() }
+$source = if (Test-VanillaStamp $legacy) { Get-Content (Join-Path $legacy '.source.json') -Raw | ConvertFrom-Json }
+# one without "whole" is of a build that went on when files failed, and may lack some of a folder's (fork extension, #741)
+$stamped = if ($source -and $source.whole) { @($source.containers) } else { @() }
 if (-not $stamped -or (Compare-Object $stamped $current)) {
     Remove-Item -Recurse -Force $legacy -ErrorAction SilentlyContinue
 }
@@ -293,17 +300,19 @@ foreach ($s in $specs) {
     if (-not $s.Clone -or -not $s.Clone.Packages) { continue }
     foreach ($p in $s.Clone.Packages.PSObject.Properties.Name) { $filters += $p.Substring('/Game/'.Length) }
 }
-$need = $filters | ? {
+$missing = { $filters | ? {
     $rel = 'acr\Content\' + ($_ -replace '/', '\')
     -not (Get-ChildItem (Join-Path $legacy $rel) -ErrorAction SilentlyContinue -Include *.uasset, *.umap -Recurse) -and
     -not (Test-Path (Join-Path $legacy ($rel + '.umap'))) -and
     -not (Test-Path (Join-Path $legacy ($rel + '.uasset')))
-}
+} }
+$need = @(& $missing)
+$whole = $true
 if ($need) {
     Assert-VanillaPaks $paks
-    Run $Retoc to-legacy --version UE5_6 --no-shaders @($need | % { '--filter'; $_ }) $paks $legacy
+    $whole = Expand-Vanilla $Retoc $paks $legacy $need $missing
 }
-Write-VanillaStamp $legacy $paks
+if ($whole) { Write-VanillaStamp $legacy $paks }
 
 $tool = Join-Path $workRoot 'bin\acr-additive\acr-additive.exe'
 $acrRef = Join-Path $workRoot 'bin\acr-ref\acr-ref.exe'
@@ -334,8 +343,7 @@ foreach ($s in $specs) {
             foreach ($p in $s.Clone.Objects.PSObject.Properties) { $relArgs += @('--object', "$($p.Name)=$($p.Value)") }
             Run $tool @relArgs
         }
-        Remove-Item (Join-Path $dist "${Prefix}_s_${id}_P.*") -ErrorAction SilentlyContinue
-        Run $Retoc to-zen --version UE5_6 $outMod (Join-Path $dist "${Prefix}_s_${id}_P.utoc")
+        Build-Container $Retoc $outMod $dist "${Prefix}_s_${id}_P" (Join-Path $work 'new-container')
         $builtSpecs += $s
     }
     finally {
@@ -387,7 +395,7 @@ if (-not $SkipRegistry) {
             if ($l.LogoTag -eq $false) { $fa += '-NoTag' }
             if ($l.LogoBackground) { $fa += @('-Background', $l.LogoBackground) }
             if ($l.LogoText) {
-                $fa += @('-Text', $l.Name.ToUpperInvariant(), '-TextColour', $(if ($l.LogoTextColour) { $l.LogoTextColour } else { 'white' }))
+                $fa += @('-Text', $(if ($l.PlateName) { $l.PlateName } else { $l.Name }).ToUpperInvariant(), '-TextColour', $(if ($l.LogoTextColour) { $l.LogoTextColour } else { 'white' }))
                 if ($null -ne $l.LogoTextOffsetY) { $fa += @('-TextOffsetY', ([double]$l.LogoTextOffsetY).ToString([Globalization.CultureInfo]::InvariantCulture)) }
             }
             foreach ($k in 'Zoom', 'OffsetX', 'OffsetY', 'Rotate') {

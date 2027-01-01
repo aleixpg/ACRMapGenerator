@@ -17,7 +17,13 @@ from ..core import paths
 
 DIR = paths.INSTALL_DIR / "prebuilt"
 READY = "ACRXS_TOOLS_READY"  # the builder's scripts leave the tools alone when it is set
-TOOLS = ("acr-ref", "acr-additive", "acr-play", "bin", "dotnet")  # codriver-voice runs from where it is
+TOOLS = (
+    "acr-ref",
+    "acr-additive",
+    "acr-play",
+    "bin",
+    "dotnet",
+)  # codriver-voice and acr-textures run from where they are
 # The copied tools' date. An old one: `dotnet publish` leaves a newer .exe as it is, and someone who goes on with the
 # source tree in the same work folder would keep the package's.
 OLD = 946684800  # 2000-01-01

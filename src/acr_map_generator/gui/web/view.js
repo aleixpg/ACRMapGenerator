@@ -75,7 +75,7 @@ function setMarks(on) {
 // side: those that follow the road, two clicks along it (Side props), under their own caption on the map apart from
 // those put anywhere (Free props)
 const PROP_SETS = [
-  { id: "road-lines", side: true, name: "Road lines", how: "line", kinds: ["guardrail", "parapet", "wire_fence", "wooden_fence", "barbed_net", "crowd_barrier_line", "tape_line", "barbed_wire", "safety_net"] },
+  { id: "road-lines", side: true, name: "Road lines", how: "line", kinds: ["guardrail", "parapet", "wire_fence", "wooden_fence", "barbed_net", "crowd_barrier_line", "tape_line", "barbed_wire", "safety_net", "concrete_block"] },
   { id: "road-objects", side: true, name: "Road objects", how: "point", kinds: [] },
   { id: "rally-lines", cat: "lines", name: "Rally lines", how: "points" },
   { id: "control", cat: "control", name: "Control signs", how: "point" },
@@ -84,7 +84,7 @@ const PROP_SETS = [
   { id: "chicane", cat: "chicane", name: "Chicane", how: "point" },
   { id: "vehicles", cat: "vehicles", name: "Vehicles", how: "point" },
   { id: "spectators", cat: "spectators", name: "Spectators", how: "point" },
-  { id: "trees", cat: "trees", name: "Trees", how: "plant" },
+  { id: "trees", cat: "trees", name: "Trees and shrubs", how: "plant" },
 ];
 for (const set of PROP_SETS.filter((s) => s.cat)) {
   const { cat, name } = set;
@@ -134,6 +134,7 @@ const ICONS = {
   tape_line: '<path d="M4 4v14M16 4v14" /><path d="M4 7c4 2.5 8 2.5 12 0" stroke-dasharray="3 2" stroke-width="2.4" />',
   barbed_wire: '<path d="M4 3l.8 7-.8 8M16 3l-.8 7 .8 8" /><path d="M4 6c4 1.5 8 1.5 12 0M4 11c4 1.5 8 1.5 12 0" stroke-width="1" /><path d="M7 6l2 2M9 6l-2 2M12 6l2 2M14 6l-2 2M7 11l2 2M9 11l-2 2M12 11l2 2M14 11l-2 2" stroke-width=".8" />',
   safety_net: '<path d="M4 4v14M16 4v14" /><path d="M4 6h12M4 13h12" stroke-width="1.4" /><path d="M5 13l3.5-7 3.5 7 3.5-7M5 6l3.5 7 3.5-7 3.5 7" stroke-width=".7" />',
+  concrete_block: '<path d="M2 8h7v7H2zM11.5 8h4.5l2 2v5h-6.5z" /><path d="M1 17.5h18" stroke-width="1" />',
   tape: '<path d="M4 4v14M16 4v14" /><path d="M4 7c4 2.5 8 2.5 12 0" stroke-dasharray="3 2" stroke-width="2.4" />',
   no_public: '<circle cx="10" cy="8" r="6" /><path d="M6 12l8-8M10 14v4" />',
   junction_arrow: '<path d="M11.5 9.5V18" /><path d="M3 7l12-4v8z" />',
@@ -148,6 +149,7 @@ const ICONS = {
   straw_bale_standing: '<path d="M4 17V7q0-2.5 6-2.5T16 7v10z" /><path d="M4 7q6 2.5 12 0M4 12h12" />',
   tree_broadleaf: '<path d="M10 18v-7M10 14l3-2" /><path d="M10 2.5a4 4 0 0 1 3.8 2.8A3.6 3.6 0 0 1 13 12H7a3.6 3.6 0 0 1-.8-6.7A4 4 0 0 1 10 2.5z" />',
   tree_conifer: '<path d="M10 18v-3M10 2l3.5 5h-2l3.5 4h-2l3 4H4l3-4H5l3.5-4h-2z" />',
+  tree_shrub: '<path d="M10 17v-4M10 16l-3-3M10 16l3-3" /><path d="M6 13a3 3 0 0 1-.6-5.9A4.7 4.7 0 0 1 14.6 7.1A3 3 0 0 1 14 13z" />',
   spectator_group: '<circle cx="6" cy="4.5" r="2" /><circle cx="14" cy="4.5" r="2" /><path d="M3 11c0-4.5 6-4.5 6 0M11 11c0-4.5 6-4.5 6 0" /><path d="M2 12v6M18 12v6" /><path d="M2 14.5h16" stroke-dasharray="3 2" stroke-width="2.2" />',
   spectator: '<circle cx="10" cy="5" r="2.6" /><path d="M6 12c0-5 8-5 8 0M8 11v7M12 11v7" />',
   ambulance: '<path d="M4.2 15H2.5V5.5a1 1 0 0 1 1-1H12c1 0 1.8.4 2.4 1.2L17 9.5l1 .5c.5.3.8.8.8 1.4V15h-1.7M7.8 15h5.7" /><circle cx="6" cy="15" r="1.8" /><circle cx="15.3" cy="15" r="1.8" /><path d="M7.5 7v4M5.5 9h4" />',
@@ -215,7 +217,7 @@ const Tools = L.Control.extend({
     for (const [id, caption, side] of [["tools-props-side", "map.tools.propsSide", true], ["tools-props", "map.tools.propsFree", false]]) {
       group(id, caption);
       for (const set of PROP_SETS.filter((s) => s.kinds.length && !!s.side === side)) {
-        const b = mk(`tool-set-${set.id}`, set.kinds[0], "", "", (e) => (e.target.closest(".caret") ? terrain.openPicker(set, b) : terrain.startAdd(b.dataset.add)));
+        const b = mk(`tool-set-${set.id}`, set.kinds[0], "", "", (e) => (e.target.closest(".caret") ? terrain.clickPicker(set, b) : terrain.startAdd(b.dataset.add)));
         b.dataset.set = set.id;
         b.classList.add("split");
       }
@@ -316,7 +318,8 @@ function updateModeBanner() {
 }
 let peek = null; // [layer, the group or map it was taken from] hidden while Space is held
 // keys go where the mouse is: over the map (or the 3D view over it), what was clicked before (a field, a list, a
-// button) lets go of the focus, so the map's keys work; elsewhere a field keeps its keys (typing a name)
+// button) lets go of the focus, so the map's keys work; elsewhere, and in the picker over the map (its search), a
+// field keeps its keys (typing a name)
 let overMap = false;
 $("map-wrap").addEventListener("mouseenter", () => (overMap = true));
 $("map-wrap").addEventListener("mouseleave", () => (overMap = false));
@@ -324,7 +327,7 @@ document.addEventListener(
   "keydown",
   () => {
     const f = document.activeElement;
-    if (overMap && f && f !== document.body && !$("map-wrap").contains(f) && !f.closest("dialog")) f.blur();
+    if (overMap && f && f !== document.body && !$("map-wrap").contains(f) && !f.closest("dialog, .prop-picker")) f.blur();
   },
   true // before every other key handler
 );
@@ -335,7 +338,29 @@ document.addEventListener("click", (e) => {
   const c = e.target instanceof Element && e.target.closest("button, input[type=checkbox], input[type=radio]");
   if (c && !c.closest("dialog")) c.blur();
 });
+// Space presses the button or checkbox that has the focus when the keyboard brought it there. A button pressed with the
+// mouse has it again once the dialog it opened closes: Space is the map's then. In a dialog there is no map: always
+let byMouse = false; // the page's focus outside the dialogs, last moved with the mouse
+document.addEventListener("pointerdown", (e) => !e.target.closest?.("dialog") && (byMouse = true), true);
+document.addEventListener("keydown", (e) => e.key === "Tab" && !document.querySelector("dialog[open]") && (byMouse = false), true);
+function spacePresses() {
+  const f = document.activeElement;
+  return !!f && f.matches("button, input, select, textarea, summary") && (!byMouse || !!f.closest("dialog"));
+}
 document.addEventListener("keydown", (e) => {
+  if (!e.key) return; // a suggestion picked in a text box sends a keydown without a key (#748)
+  // no reload: it would lose unsaved edits (left on with ACRMG_GUI_DEBUG=1)
+  if ((e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) && !(state.info && state.info.debug)) {
+    e.preventDefault();
+    return;
+  }
+  if (document.querySelector("dialog[open]")) {
+    // the keys are the dialog's: nothing behind it changes unseen, by the window's key handlers (terrain.js, rally.js,
+    // planting.js) neither
+    e.stopPropagation();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") e.preventDefault(); // not the browser's "save page"
+    return;
+  }
   const f = document.activeElement; // the focus now (let go of above when the mouse is over the map)
   // typing in a field: not one hidden since (e.g. the 3D view's boxes, kept focused once the map is back)
   const inField = f instanceof Element && f.closest("input, select, textarea") && f.getClientRects().length > 0;
@@ -363,8 +388,9 @@ document.addEventListener("keydown", (e) => {
     }
     if (state.stepNo === STEP.notes) return notes.undoLast();
     if (state.stepNo === STEP.replay) return replay.undoLast();
+    if (state.stepNo !== STEP.route && !onTerrainStep()) return; // Menu and Install: no map there to see it on
     if (drawing.on) return drawing.undoChange();
-    if (isOn(() => edgeEdit.on)) return edgeEdit.undo();
+    if (isOn(() => edgeEdit.on)) return edgeEdit.undo(); // stays on when Route is left
     if (onTerrainStep() && !state.lineEdit) return terrain.undoLast();
     undoEdit();
     return;
@@ -384,19 +410,20 @@ document.addEventListener("keydown", (e) => {
     showLog();
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+    e.preventDefault();
+    if (!e.repeat) $("settings").click();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
     saveFile();
     return;
   }
-  // no reload: it would lose unsaved edits (left on with ACRMG_GUI_DEBUG=1)
-  if ((e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) && !(state.info && state.info.debug)) {
-    e.preventDefault();
-    return;
-  }
   const k = e.key.toLowerCase();
   // Esc ends a tool from its card's fields too
   if ((inField && !(k === "escape" && f.closest(".rally-card"))) || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (k === " " && spacePresses()) return;
   if (state.stepNo === STEP.notes && !notes.drive && k === " " && !e.repeat) {
     e.preventDefault();
     return notes.playToggle(); // Map: play / pause the calls along the road
@@ -544,7 +571,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 document.addEventListener("keyup", (e) => {
-  if (e.key === " ") e.preventDefault();
+  if (e.key === " " && !spacePresses()) e.preventDefault();
   if (e.key === " " && peek) {
     // a group goes back only while its view still shows (a redraw meanwhile draws it anew)
     for (const [g, from] of peek) if (from === map || (peekGroups().includes(g) && !from.hasLayer(g))) from.addLayer(g);
@@ -723,7 +750,7 @@ ${sel.title}`;
 }
 function markTitle(m, k) {
   const what = [m.timing, m.surface, m.look].filter(Boolean).join(" + ");
-  return `${m.name}${what && what !== m.name ? ` (${what})` : ""}${k != null ? ` · ${km(k)}` : ""}`;
+  return `${m.name}${what && what !== m.name ? ` (${what})` : ""}${k != null ? ` · ${k}` : ""}`;
 }
 function mapBadge(m, n, { osm = false, title = null, opacity = 1, draggable = false } = {}) {
   const b = badgeSpec(m, n);
@@ -739,6 +766,11 @@ function mapBadge(m, n, { osm = false, title = null, opacity = 1, draggable = fa
       iconAnchor: [b.size[0] / 2, b.size[1] / 2],
     }),
   }).bindTooltip(title || markTitle(m), { direction: "top", offset: [0, -b.size[1] / 2], className: "mark-label" });
+}
+// the same sign over its line on the graph under the map (Pacenotes' timeline too), x px from its left
+function graphSign(x, timing, n) {
+  const b = badgeSpec({ timing }, n);
+  return el("div", { className: `badge ${b.cls}`, textContent: b.text, style: `left:${x.toFixed(1)}px` });
 }
 function treeBadge(m, n) {
   const b = badgeSpec(m, n);

@@ -32,6 +32,8 @@ TOLERANCE = 0.003  # degrees
 DIGITS = 4
 # parts left out of a border: where the provider has no right to serve (USGS: Alaska's imagery is licensed)
 LEAVE_OUT = {"US": ("US-AK",)}
+# a country of a country, drawn as its counties, by Natural Earth's "gu_a3" -> its ISO 3166-2 code
+UNITS = {"WLS": "GB-WLS"}
 OUT = ROOT / "src" / "acr_map_generator" / "core" / "borders.geojson"
 
 
@@ -76,6 +78,8 @@ def main() -> None:
         region = (f["properties"].get("region_cod") or "").replace(".", "-")
         if region and region != code:
             regions.setdefault(region, set()).add(code)
+        if unit := UNITS.get(f["properties"].get("gu_a3")):
+            regions.setdefault(unit, set()).add(code)
     states = {k: unary_union(v) for k, v in states.items()}
 
     wanted = sorted({p.info.region or p.info.country for p in registry.providers() if p.info.country})

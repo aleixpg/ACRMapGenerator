@@ -95,6 +95,7 @@ param(
     [switch]$Verify
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\common\english.ps1')
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $workRoot = if ($env:ACRXS_WORK) { $env:ACRXS_WORK } else { Join-Path $root 'work' }   # ACRXS_WORK: work folder elsewhere (on the game's drive)
 $work = Join-Path $workRoot 'acr'
@@ -102,6 +103,7 @@ if (-not $Retoc) { $Retoc = Join-Path $workRoot 'bin\bin\retoc.exe' }
 if (-not (Test-Path $Retoc)) { throw "retoc not found at $Retoc" }
 . (Join-Path $root 'mods\common\vanilla.ps1')
 . (Join-Path $root 'mods\common\exit-hint.ps1')   # fork extension
+. (Join-Path $root 'mods\common\extract.ps1')   # fork extension: Expand-Vanilla
 # every game input (extraction, surface registry, verification) comes from this view: vanilla containers only, no ~mods
 $vanilla = New-VanillaView $Game (Join-Path $work 'vanilla')
 $paks = Join-Path $vanilla 'acr\Content\Paks'
@@ -127,14 +129,17 @@ $host_ = @{
 $filter = @{ persistent = 'WalesS4HafrenSouth.umap' }
 $legacy = Join-Path $work 'legacy-vanilla'
 if (-not (Test-VanillaStamp $legacy)) { Remove-Item -Recurse -Force $legacy -ErrorAction SilentlyContinue }
+$whole = $true
 foreach ($k in $host_.Keys) {
     $rel = $host_[$k]
     if (-not (Test-Path (Join-Path $legacy "$rel.uexp"))) {
         Assert-VanillaPaks $paks
-        Run $Retoc to-legacy --version UE5_6 --no-shaders --filter $(if ($filter[$k]) { $filter[$k] } else { Split-Path $rel -Leaf }) $paks $legacy
+        $name = if ($filter[$k]) { $filter[$k] } else { Split-Path $rel -Leaf }
+        $missing = { if (-not (Test-Path (Join-Path $legacy "$rel.uexp"))) { $rel } }
+        if (-not (Expand-Vanilla $Retoc $paks $legacy $name $missing)) { $whole = $false }
     }
 }
-Write-VanillaStamp $legacy $paks
+if ($whole) { Write-VanillaStamp $legacy $paks }
 
 $acrRef = Join-Path $workRoot 'bin\acr-ref\acr-ref.exe'
 if (-not $env:ACRXS_TOOLS_READY) {   # fork extension: set by an app that comes with the tools

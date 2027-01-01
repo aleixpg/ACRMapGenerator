@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -149,10 +150,12 @@ def onedrive_root(path: Path) -> Path | None:
 
 
 def app_version() -> str:
-    """The app's version ("0.3.0"), "" for a source tree that is not installed."""
+    """The app's version ("0.3.0"; a beta's as pyproject.toml has it, "0.14.0-beta", not "0.14.0b0"), "" for a source
+    tree that is not installed."""
     from importlib import metadata
 
     try:
-        return metadata.version("acr-map-generator")
+        v = metadata.version("acr-map-generator")
     except metadata.PackageNotFoundError:
         return ""
+    return re.sub(r"b(\d+)$", lambda m: "-beta" + (f".{m[1]}" if m[1] != "0" else ""), v)

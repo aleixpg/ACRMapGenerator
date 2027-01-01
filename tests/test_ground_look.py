@@ -10,7 +10,14 @@ from PIL import Image
 
 from acr_map_generator.builds import ground_look as gl
 from acr_map_generator.core.surfaces import OTHER_MESH_MATERIALS, SURFACES
-from acr_map_generator.native_terrain_texturing import CHOICES, DEFAULTS, STYLES, land_cover_textures
+from acr_map_generator.native_terrain_texturing import (
+    CHOICES,
+    DEFAULTS,
+    LINING_TEXTURES,
+    STYLES,
+    TEXTURES,
+    land_cover_textures,
+)
 
 CONFIG = Path(__file__).resolve().parents[1] / "builder" / "config" / "native-ground.toml"
 VISUALS = CONFIG.with_name("visuals.toml")
@@ -108,3 +115,57 @@ def test_the_edge_is_worn_beside_the_asphalt_looks_that_have_one():
     assert set(got["open"]) == {"DitchEarth", "DB0+", "VergeEdge"}
     assert gl.worn_edges(ir, "tarmac_greece", VISUALS)["worn"] == [[0, 150]]
     assert gl.worn_edges({}, None, VISUALS)["worn"] == []
+
+
+def test_the_textures_the_view_may_read_are_all_those_a_look_can_have():
+    used = {t for by in CHOICES.values() for tex, _ in by.values() for t in tex}
+    used |= {t for s in STYLES for tex, _ in land_cover_textures(s).values() for t in tex}
+    assert used | set(LINING_TEXTURES) == TEXTURES
+    assert len({t.rsplit("/", 1)[-1] for t in TEXTURES}) == len(TEXTURES)  # kept as files by this name
+
+
+def test_each_class_has_its_textures_by_the_builders_repeat():
+    cfg = dict(DEFAULTS, **STYLES["greece"], tile_scale=2.0, mixed=True)
+    got = gl.look(cfg, CONFIG)["textures"]["classes"]
+    own, looks = gl._config(CONFIG)["native_ground"], gl._looks(CONFIG)
+    for c, by in CHOICES.items():
+        assert [x["texture"] for x in got[c]] == list(by[cfg[c]][0])
+        assert len(got[c]) <= 2  # what the page's material mixes
+    for x in got["grass"]:
+        look = looks[x["texture"].rsplit("/", 1)[-1]]
+        assert x["tile_m"] == 2.0 * look["tile_m"] and x["tint"] == look["tint"]
+    for c in ("verge", "rock"):  # never mixed by the builder: plain, by the class's own repeat
+        assert all(
+            (x["tile_m"], x["saturation"], x["tint"]) == (2.0 * own[f"tile_{c}_m"], 1.0, [1, 1, 1]) for x in got[c]
+        )
+    plain = gl.look(dict(cfg, mixed=False), CONFIG)["textures"]["classes"]
+    assert all(x["tile_m"] == 2.0 * own["tile_grass_m"] and x["saturation"] == 1.0 for x in plain["grass"])
+
+
+def test_each_colour_of_the_land_cover_picture_has_its_textures():
+    for style in STYLES:
+        cfg = dict(DEFAULTS, **STYLES[style])
+        cover = gl.look(cfg, CONFIG)["textures"]["cover"]
+        sets = {tuple(tex) for tex, _ in land_cover_textures(style).values()}
+        assert {tuple(x["texture"] for x in v) for v in cover.values()} == sets, style
+        assert all(len(v) <= 2 for v in cover.values())
+
+
+def test_the_codes_drawn_as_a_class_are_named():
+    got = gl.look(dict(DEFAULTS), CONFIG)
+    assert got["code_classes"]["DB0+"] == "verge" and got["code_classes"]["GroundRock"] == "rock"
+    assert "TSD+" not in got["code_classes"]  # the road: its plain colour
+    assert all(got["codes"][code] == got["classes"][c] for code, c in got["code_classes"].items())
+
+
+def test_ditches_and_the_strip_are_in_the_builders_textures_whatever_the_look():
+    """[textured] ground_look_<code> in the builder's visuals.toml: the Ground look's choices do not change them."""
+    for style in ("wales", "greece"):
+        got = gl.look(dict(DEFAULTS, **STYLES[style], tile_scale=2.0), CONFIG)
+        linings = {c: (x["texture"].rsplit("/", 1)[-1], x["tile_m"]) for c, (x,) in got["textures"]["linings"].items()}
+        assert linings["DitchEarth"] == ("T_TrampledSoil_BC", 3.0)
+        assert linings["DitchDirtDark"] == ("T_ForestPathXdmpferga_B", 2.0)
+        assert linings["VergeEdge"] == linings["DitchGravel"] == ("T_GravelOnSoil_00_BC", 2.0)
+        assert "DB0+" not in linings and "RoadLine" not in linings
+    own = {c for m, (c, _) in OTHER_MESH_MATERIALS.items() if m not in ("terrain", "verge", "road_line")}
+    assert set(linings) == own  # the view may read each of them (LINING_TEXTURES)

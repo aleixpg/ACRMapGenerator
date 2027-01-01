@@ -750,6 +750,52 @@ def test_the_marshals_are_the_installs_not_the_builds(example_location):
     assert "-Marshals" not in stage_spec.spec_args(Path("ir"), "X", {}, out_dir=Path("o"))
 
 
+def test_the_living_crowd_is_the_installs_and_goes_by_the_season(example_location, monkeypatch):
+    """[rally] living_crowd, on by default: with spectators placed, the spec asks for the season's people."""
+    from acr_map_generator import pipeline, weather
+    from acr_map_generator.core import stage as stage_mod
+    from acr_map_generator.install import stage_spec
+
+    stages = example_location()
+    text = (stages / "t.toml").read_text(encoding="utf-8")
+    one = '\n[[rally.objects]]\nkind = "spectator"\nat = [1.2, 41.2]\n'
+
+    def load(more):
+        (stages / "t.toml").write_text(text + more, encoding="utf-8")
+        return stage_mod.load_stage("x_t")
+
+    assert stage_spec.crowd(load("")) is None  # nobody there
+    params = pipeline.BY_NAME["stage_ir"].params
+    here = params(load("\n[rally]\nradio_every_m = 2000.0\n" + one))
+    still = load("\n[rally]\nliving_crowd = false\n" + one)
+    assert stage_spec.crowd(still) is None and params(still) == here  # no build
+    assert stage_spec.crowd(load("\n[rally]\nenabled = false\n" + one)) is None
+    st = load(one)
+    monkeypatch.setattr(weather, "region", lambda location: "Greece")
+    assert stage_spec.crowd(st) == "summer"
+    monkeypatch.setattr(weather, "region", lambda location: "Alsace")
+    assert stage_spec.crowd(st) == "autumn"
+    monkeypatch.setattr(stage_mod, "on_snow", lambda st: True)
+    assert stage_spec.crowd(st) == "winter"
+    args = stage_spec.spec_args(Path("ir"), "X", {}, out_dir=Path("o"), crowd="winter")
+    assert args[args.index("-Crowd") + 1] == "winter"
+    assert "-Crowd" not in stage_spec.spec_args(Path("ir"), "X", {}, out_dir=Path("o"))
+
+
+def test_spectators_say_who_they_are_in_the_living_crowd():
+    objs = [{"kind": "spectator", "xy": (20.0 + i, -12.0), "heading": 0.0} for i in range(400)]
+    objs += [{"kind": "hay_bale", "xy": (10.0, -12.0), "heading": 0.0}]
+    *people, bale = ro.build(objs, road(500.0), (0.0, 0.0), seed=1)[0]["instances"]
+    assert "crowd" not in bale
+    crowd = [p["crowd"] for p in people]
+    assert {c["who"] for c in crowd} == set(range(24))
+    # in the same clothes as the still figures
+    assert [ro._dress(c["clothes"], c["skin"]) for c in crowd] == [p["custom_data"] for p in people]
+    held = [c.get("holds") for c in crowd]
+    assert {h for h in held if h} <= {h for h, _ in ro.HOLDS}
+    assert 0.17 < held.count("phone") / 400 < 0.31 and 0.58 < held.count(None) / 400 < 0.77
+
+
 def test_the_canopy_tent_stops_the_car_at_its_legs_only():
     """#448: the game's canopy tent (BC_CanopyTent) is fixed, its legs metal poles: a thin cylinder at each corner, 2.33 m
     high in the game's 3 m tent, drawn 1.3 times as big; nothing under its roof."""

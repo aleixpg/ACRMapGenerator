@@ -2,6 +2,7 @@
 
 import pytest
 from pyproj import CRS
+from pyproj.exceptions import CRSError
 
 from acr_map_generator.core import crs
 from acr_map_generator.process.route_import import default_crs
@@ -28,6 +29,7 @@ SAMPLES = {
     "NZ": (175.5, -39.0),
     "PL": (19.5, 52.0),
     "PT": (-8.0, 40.0),
+    "RE": (55.5, -21.1),
     "SE": (15.0, 60.0),
     "SI": (14.8, 46.1),
 }
@@ -59,8 +61,25 @@ def test_etrs89_utm_by_zone():
     assert crs.stage_crs(-8.5, 42.9, "ES") == "EPSG:25829"  # Galicia
 
 
+@pytest.mark.parametrize("zone", range(1, 61))
+def test_the_zones_with_an_etrs89_crs_are_those_of_epsg(zone):
+    try:
+        known = CRS.from_epsg(25800 + zone) is not None
+    except CRSError:
+        known = False
+    assert known == (zone in crs.ETRS89_ZONES)
+    if not known:
+        assert [crs.national_crs(zone * 6 - 183, 41.3, c) for c in ("DE", "ES", "IT", "NO")] == [None] * 4
+
+
+def test_a_country_far_from_the_point_leaves_the_utm_zone():
+    assert crs.stage_crs(-91.36, 41.28, "ES") == "EPSG:32615"  # Iowa
+    assert crs.stage_crs(138.0, 36.0, "DE") == "EPSG:32654"  # Japan
+
+
 def test_outside_the_national_crs_area():
-    assert crs.stage_crs(55.5, -21.1, "FR") == "EPSG:32740"  # La Réunion: not Lambert-93, UTM 40S
+    assert crs.stage_crs(-61.0, 14.6, "FR") == "EPSG:32620"  # Martinique: not Lambert-93, UTM 20N
+    assert crs.stage_crs(55.5, -21.1, "FR") == "EPSG:2975"  # La Réunion: that of IGN's data there
     assert crs.stage_crs(-15.6, 28.0, "ES") not in ("EPSG:25829", "EPSG:25830", "EPSG:25831")  # Canaries
 
 

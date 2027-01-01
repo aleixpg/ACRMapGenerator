@@ -27,6 +27,7 @@ param(
     [double]$TextOffsetY = 0
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 Add-Type -AssemblyName System.Drawing
 $assets = Join-Path $PSScriptRoot '..\assets\rally-plate'
 $styles = Get-Content (Join-Path $assets 'styles.json') -Raw | ConvertFrom-Json

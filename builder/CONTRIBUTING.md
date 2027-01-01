@@ -145,7 +145,8 @@ updated `Cargo.lock`.
 ## Before you open a pull request
 
 - Run `scripts\check-repo-content.ps1` (it must pass).
-- Add a line under `[Unreleased]` in `CHANGELOG.md` for user-visible changes.
+- Add a file in [changelogs/](changelogs/README.md) for user-visible changes (fork extension: `CHANGELOG.md` is written
+  from them at an ACRMapGenerator release).
 - If you add or update a dependency, update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with
   its license, verified from the upstream repository or package, not from memory.
 - For in-game changes, describe how you tested (ACR build, stage, offline mode) and attach the

@@ -12,8 +12,9 @@ from pathlib import Path
 
 import numpy as np
 import requests
+from rasterio.errors import RasterioIOError
 
-from ..core import manifest, registry
+from ..core import manifest, registry, warp
 from ..core.curve import resample
 from ..core.files import read_line
 from ..core.stage import Stage
@@ -52,17 +53,29 @@ def _box(ix: int, iy: int) -> tuple[float, float, float, float]:
     return (ix * TILE - OVERLAP, iy * TILE - OVERLAP, (ix + 1) * TILE + OVERLAP, (iy + 1) * TILE + OVERLAP)
 
 
-def _fetch_model(provider, area, keys: list[tuple[int, int]], out_dir: Path) -> None:
-    """The tiles not there yet, from a canopy height model."""
-    todo = [k for k in keys if not tile_fits(out_dir / f"tile_{k[0]}_{k[1]}.tif", RES, TILE + 2 * OVERLAP)]
+def _fetch_model(provider, area, keys: list[tuple[int, int]], out_dir: Path, other: bool) -> None:
+    """The tiles not there yet, from a canopy height model; one of the sea is empty. Raises warp.NoData when it has none
+    of them, or not all and there is an other source (the point cloud may know more: a model is made after it)."""
+    files = {k: out_dir / f"tile_{k[0]}_{k[1]}.tif" for k in keys}
+    todo = [k for k, f in files.items() if not tile_fits(f, RES, TILE + 2 * OVERLAP)]
     if todo and hasattr(provider, "fetch_bboxes"):
-        provider.fetch_bboxes([(_box(*k), out_dir / f"tile_{k[0]}_{k[1]}.tif") for k in todo], RES, area.crs)
-        return
-    for n, (ix, iy) in enumerate(keys, 1):
-        if (ix, iy) in todo:
-            provider.fetch_bbox(_box(ix, iy), RES, out_dir / f"tile_{ix}_{iy}.tif", area.crs)
-        if n % 10 == 0 or n == len(keys):
-            print(f"  {n}/{len(keys)}")
+        provider.fetch_bboxes([(_box(*k), files[k]) for k in todo], RES, area.crs)
+    else:
+        for n, k in enumerate(keys, 1):
+            if k in todo:
+                if other:  # no need to ask for the rest
+                    provider.fetch_bbox(_box(*k), RES, files[k], area.crs)
+                else:
+                    warp.fetch_or_empty(provider, _box(*k), RES, files[k], area.crs)
+            if n % 10 == 0 or n == len(keys):
+                print(f"  {n}/{len(keys)}")
+    empty = [f for f in files.values() if warp.is_empty(f)]
+    if empty and (other or len(empty) == len(files)):
+        for f in empty:  # not kept: asked for again the next time
+            f.unlink()
+        raise warp.NoData(f"no data in {len(empty)} of {len(files)} tiles along the road")
+    if empty:
+        print(f"  {len(empty)} tiles have no canopy in {provider.info.id}: the sea, or beyond its data")
 
 
 def fetch_canopy(stage: Stage) -> Path:
@@ -72,6 +85,7 @@ def fetch_canopy(stage: Stage) -> Path:
         raise FileNotFoundError(f"needs the route guide first; run: build {stage.name}")
     line = read_line(guide)[:, :2]
     provider = registry.select("canopy", area)
+    from ..sources.canopy.from_pointcloud import PointcloudCanopy
     from .junctions import SIDE_BUFFER, side_road_lines
 
     keys = set(route_tiles(line, BUFFER, TILE))
@@ -89,16 +103,18 @@ def fetch_canopy(stage: Stage) -> Path:
         cloud.fetch_tiles(area, keys, np.vstack(near), band, RES, TILE, OVERLAP, out_dir)
         return cloud.for_area(area)
 
+    cloud = PointcloudCanopy()
     made, extra = provider, {}
     try:
         if hasattr(provider, "fetch_tiles"):
             made = from_cloud(provider)
         else:
-            _fetch_model(provider, area, keys, out_dir)
-    except (RuntimeError, requests.RequestException) as e:  # its server's; the point cloud's may answer
-        from ..sources.canopy.from_pointcloud import PointcloudCanopy
-
-        cloud = PointcloudCanopy()
+            _fetch_model(provider, area, keys, out_dir, cloud.covers(area))
+    except (
+        RuntimeError,
+        requests.RequestException,
+        RasterioIOError,
+    ) as e:  # its server's; the point cloud's may answer
         if provider.info.id == cloud.info.id or not cloud.covers(area):
             raise
         print(f"  canopy: WARNING: {provider.info.id} failed ({e}); made from the point cloud instead", flush=True)

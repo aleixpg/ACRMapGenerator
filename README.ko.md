@@ -7,7 +7,7 @@
 실제 도로를 공개 지리 데이터(항공 LiDAR 지형과 OpenStreetMap 도로)로 **Assetto Corsa Rally**용 랠리 스테이지로 만드는
 도구입니다. 누구나 달리고 싶은 스테이지를 직접 만들고, 공유하고, 함께 즐길 수 있도록 만들었습니다.
 
-[![앱 Pacenotes 단계: 항공사진 위의 스테이지에서 페이스노트 하나를 고치는 화면, 왼쪽에 페이스노트 목록, 아래에 고도](docs/media/app-pacenotes-edit.jpg)](docs/media/app-pacenotes-edit.jpg)
+[![앱 Pacenotes 단계의 3D 보기: 위에서 본 숲길, 헤어핀 앞의 차와 다음 콜들, 페이스노트 하나를 고치는 창, 왼쪽에 페이스노트 목록, 아래에 고도](docs/media/app-pacenotes-3d.jpg)](docs/media/app-pacenotes-3d.jpg)
 
 > [!CAUTION]
 > ## 메인테이너가 확인하지 않은 이슈의 명령어는 절대 실행하지 마세요
@@ -39,7 +39,7 @@
 >   스테이지마다 CREDITS.md에 둘 다 들어 있습니다.
 > - **게임 파일(pak)은 공유 금지.** 게임의 애셋이 들어 있고 다른 모드와 충돌합니다. 대신 스테이지 설계를 공유해
 >   주세요.
-> - **판매는 먼저 허락을.** 이슈로 문의해 주세요. ACRMG Hub(개발 중)의 후원 옵션은 판매가 아니며 허락이 필요
+> - **판매는 먼저 허락을.** 이슈로 문의해 주세요. ACRMG Hub의 후원 옵션은 판매가 아니며 허락이 필요
 >   없습니다.
 > - **비공식 팬 도구.** 게임 제작사와 관계가 없고 승인받지 않았습니다. 스테이지는 오프라인 싱글 플레이용입니다.
 >
@@ -68,9 +68,9 @@
 
 ## 지원 국가
 
-![앱이 자세한 자료를 쓰는 곳의 지도. LiDAR 지형, 나무, 건물: 프랑스, 카탈루냐, 에스토니아, 폴란드. 그 나라의 지형: 웨일스, 스페인의 나머지 지역(직접 받은 파일로, 나무와 건물까지). 그 나라의 항공사진: 체코, 오스트리아, 스위스, 미국, 퀘벡, 일본. 그 밖의 모든 곳도 전 세계 자료로 됨](docs/media/coverage.svg)
+![앱이 자세한 자료를 쓰는 곳의 지도. LiDAR 지형, 나무, 건물: 프랑스, 카탈루냐, 에스토니아, 폴란드, 스위스. 그 나라의 지형: 웨일스, 일본, 스페인의 나머지 지역(직접 받은 파일로, 나무와 건물까지). 그 나라의 항공사진: 체코, 오스트리아, 미국, 퀘벡. 그 밖의 모든 곳도 전 세계 자료로 됨](docs/media/coverage.svg)
 
-지형은 **프랑스**(코르시카 포함), **웨일스**, **에스토니아**, **카탈루냐**에서는 그 나라의 공개 LiDAR를 쓰고, **스페인**의 나머지 지역은 직접 받은 파일의 50 cm 지형을, 그 밖에서는
+지형은 **프랑스**(코르시카와 라레위니옹 포함), **웨일스**, **에스토니아**, **스위스**, **카탈루냐**에서는 그 나라의 공개 LiDAR를, **일본**에서는 대부분 1 m, 나머지는 5 m나 10 m 지형을, **스페인**의 나머지 지역은 직접 받은 파일의 50 cm 지형을 쓰고, 그 밖에서는
 30 m 해상도의 전 세계 모델을 써서 더 거칩니다. 지도와 지면 색은 프랑스, 스위스, 오스트리아, 스페인, 체코, 에스토니아,
 미국, 일본, 퀘벡에서는 그 나라의 항공사진을, 그 밖에서는 위성사진을 사용합니다. 전체 목록:
 [docs/data-sources.md](docs/data-sources.md#what-the-tool-uses)(영어).
@@ -91,12 +91,12 @@
 - **스테이지를 공유할 때는** CREDITS.md를 함께 넣고, 배포하는 곳(다운로드 페이지, 릴리스 노트, 설명)에 ACR Map
   Generator와 이 저장소 링크, 공개 데이터를 표기합니다. 데이터 출처 표기는 각 라이선스가 요구하는 의무이며, 선택이
   아닙니다. 도구 표기를 지우면 사용 조건 위반이며, 공식 배포판을 쓸 권리가 끝납니다. 무료 배포는 이것만 지키면
-  됩니다. 판매는 먼저 이슈로 문의해 허락을 받아야 합니다. ACRMG Hub(개발 중)의 후원 옵션은 판매가 아니며 허락이
+  됩니다. 판매는 먼저 이슈로 문의해 허락을 받아야 합니다. ACRMG Hub의 후원 옵션은 판매가 아니며 허락이
   필요 없습니다.
 - **스테이지로 만든 게임 파일**(`.pak`, `.ucas`, `.utoc`)**은 공유하지 마세요.** Assetto Corsa Rally의 애셋이 들어
   있고 다른 모드와 충돌합니다. 설계나 Stage IR을 공유하면 각자의 PC에서 자기 게임으로 스테이지를 만듭니다.
 - **스테이지의 영상, 스트림, 사진에는** 설명란에 같은 표기를 적습니다.
-- **스테이지 설계를 공유하면**(Settings, Export this project) 다른 사람이 그것으로 빌드할 수 있습니다. 원래 만든
+- **스테이지 설계를 공유하면**(장소 이름, 내보내기, 프로젝트를 zip으로) 다른 사람이 그것으로 빌드할 수 있습니다. 원래 만든
   사람의 정보와 설계의 라이선스는 그대로 유지됩니다.
 - 코드와 설계의 라이선스: 아래 [라이선스](#라이선스). 전체 내용: [docs/licensing.md](docs/licensing.md)(영어).
 
@@ -136,6 +136,9 @@ ESA, LiDAR와 항공사진을 공개하는 각국과 지역의 측량 기관(프
 후원 말고도 이렇게 도울 수 있습니다.
 
 - 저장소에 별(Star)을 눌러 주시고, 만든 스테이지를 크레딧과 함께 공유해 주세요.
+- 스테이지를 만드신다면 [ACRMG Hub](https://hub.acrmg.com)에 후원자용으로 공유해 주셔도 도움이 됩니다. Ko-fi로 ACRMG를
+  후원한 사람만 설치할 수 있습니다. 기본은 무료이고, 선택은 제작자의 몫입니다. 처음에는 후원자용으로 열었다가
+  나중에 모두에게 무료로 바꿔도 됩니다. 후원금은 스테이지 제작자가 아니라 ACRMG의 개발과 서버에 쓰입니다([이용약관](TERMS.md#stages-for-supporters-on-acrmg-hub)).
 - 문제가 생기면 로그와 함께 [이슈](https://github.com/icq4ever/ACRMapGenerator/issues)로 알려 주세요.
 - 우리나라나 다른 나라의 공개 LiDAR·항공사진을 알고 있다면 [#38](https://github.com/icq4ever/ACRMapGenerator/issues/38)에 알려 주세요.
 
@@ -150,8 +153,8 @@ ESA, LiDAR와 항공사진을 공개하는 각국과 지역의 측량 기관(프
 
 이 저장소 하나로 실제 도로로 게임에서 달릴 수 있는 스테이지를 만들 수 있습니다. **생성기**(`src/`, Python)는 공개 데이터로 도로의 형상,
 차가 달리는 물리 지면, 게이트, 계측 지점(split), 원경 지형을 만들어 **Stage IR**로 내보냅니다. **빌더**(`builder/`)는 이 Stage IR을
-메뉴 항목이 있는 ACR 스테이지 모드로 빌드하고, 다른 스테이지 모드와 함께 설치합니다. 생성기는 공개 데이터만
-사용하며, 게임 파일은 읽지도 쓰지도 않습니다. 빌더는 본인 PC에서 본인이 가진 게임으로 실행됩니다. 이 저장소에는
+메뉴 항목이 있는 ACR 스테이지 모드로 빌드하고, 다른 스테이지 모드와 함께 설치합니다. 생성기는 공개 데이터만으로
+스테이지를 만들고, 게임 파일은 사용하지 않습니다. 빌더는 본인 PC에서 본인이 가진 게임으로 실행됩니다. 이 저장소에는
 게임 파일이 들어 있지 않습니다.
 
 이 프로젝트는 **AI 코딩 도구를 활용해 개발**하며, 모든 변경은 관리자가 직접 검토합니다.
@@ -164,11 +167,21 @@ Linux에서 돌아갑니다. Linux에서는 `--extra gui`가 Qt WebEngine과, Dr
 ```
 uv run --extra gui acr-map-generator-gui [프로젝트]       # 앱
 uv run acr-map-generator import-route --all rally.kml   # 또는 명령줄: KML/KMZ/GPX/GeoJSON 경로로 스테이지 파일 만들기
-uv run acr-map-generator list                            # 전체 스테이지, id는 <로케이션>_<스테이지> (예: rally_ss1)
+uv run acr-map-generator new rally --name Rally --country FR   # 또는 새 프로젝트를 만들고
+uv run acr-map-generator import-route rally_ss1 road.gpx       # 그 안에 경로 파일로 스테이지 만들기
+uv run acr-map-generator list                            # 전체 스테이지, id는 <프로젝트>_<스테이지> (예: rally_ss1)
 uv run acr-map-generator validate rally_ss1              # 스테이지 파일 검사 (docs/stage-format.md)
 uv run acr-map-generator build rally_ss1                 # 데이터를 받고 모든 단계 실행
 uv run acr-map-generator status rally_ss1                # 무엇이 만들어졌고 무엇이 오래됐는지
+uv run acr-map-generator install rally_ss1               # 스테이지 하나를 게임에 설치
+uv run acr-map-generator install --all rally             # rally 프로젝트의 빌드된 스테이지 모두 설치
+uv run acr-map-generator uninstall rally_ss1             # 스테이지 하나를 게임에서 제거
+uv run acr-map-generator uninstall --all rally           # rally 프로젝트의 스테이지 모두 제거
 ```
+
+`install`은 8 · Install과 같은 일을 합니다. 앱의 Settings에서 고른 폴더를 쓰고, 그 단계에 나오는 준비물이 필요합니다. `list`, `status`,
+`install`, `uninstall`에 `--json`을 붙이면 스크립트에서 쓰기 좋습니다. Windows 설치판에도 앱 폴더의 `acr-map-generator.exe`로 같은
+명령이 들어 있습니다.
 
 `build`는 바뀐 부분만 다시 실행합니다. Route를 수정하면 중심선부터 그 뒤 단계가 다시 만들어지고, 데이터를 받은 자리에서
 10 m 안이면 다시 받지 않습니다. 프로젝트는 프로젝트 폴더(기본: 내 사용자 폴더의 `ACR Map Generator\Projects`)에

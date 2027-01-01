@@ -39,6 +39,7 @@ param(
     [string]$Retoc
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\mods\common\english.ps1')
 $root = Split-Path $PSScriptRoot
 $workRoot = if ($env:ACRXS_WORK) { $env:ACRXS_WORK } else { Join-Path $root 'work' }
 . (Join-Path $root 'mods\common\vanilla.ps1')

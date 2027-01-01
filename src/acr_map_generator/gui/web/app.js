@@ -15,15 +15,18 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-function reportError(msg) {
+// logged: what the Log gets, when msg is not in English (reportText)
+function reportError(msg, logged = msg) {
   try {
     // kept for the Log too (Copy, for a bug report), and shown there now
-    window.pywebview && window.pywebview.api.page_error(String(msg)).then(pullLog, () => {});
+    window.pywebview && window.pywebview.api.page_error(String(logged)).then(pullLog, () => {});
   } catch (_) {}
   const s = document.getElementById("status");
   // in the language chosen once its text is in (an error can come before)
   if (s) s.textContent = window.i18next && i18next.isInitialized ? t("map.error", { msg }) : "Error: " + msg;
 }
+// a text of the app as an error: shown in the language chosen, in the Log in English
+const reportText = (key, opts) => reportError(t(key, opts), inEnglish(key, opts));
 window.addEventListener("error", (e) => {
   // not a fault: a size changed by a ResizeObserver's own callback is drawn in the next frame, and the browser says so
   if (/^ResizeObserver loop/.test(e.message)) return;
@@ -133,11 +136,15 @@ function nationalArea(envelope, geom) {
   const [west, south, east, north] = envelope;
   const env = L.latLngBounds([south, west], [north, east]);
   if (!geom) return { boxes: [env], contains: (ll) => env.contains(ll), intersects: (b) => b.intersects(env) };
-  const boxes = geom.coordinates.map((poly) => L.latLngBounds(poly[0].map(([lng, lat]) => [lat, lng])));
+  // only the parts within the envelope: France's border has its overseas departments, each with a provider of its own
+  const parts = geom.coordinates
+    .map((rings) => ({ box: L.latLngBounds(rings[0].map(([lng, lat]) => [lat, lng])), rings }))
+    .filter((p) => p.box.intersects(env));
+  const boxes = parts.map((p) => p.box);
   return {
     boxes,
-    parts: geom.coordinates.map((rings, i) => ({ box: boxes[i], rings })),
-    contains: (ll) => boxes.some((b) => b.contains(ll)) && inBorder(geom, ll),
+    parts,
+    contains: (ll) => env.contains(ll) && boxes.some((b) => b.contains(ll)) && inBorder(geom, ll),
     intersects: (b) => boxes.some((x) => b.intersects(x)),
   };
 }

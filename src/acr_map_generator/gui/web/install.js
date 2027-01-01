@@ -12,37 +12,6 @@ const inst = {
 
 // a stage's install state: its class (the words: install.state.<state>, and .title, t() when drawn)
 const INST_STATES = { installed: "inst-ok", outdated: "inst-old", none: "", no_ir: "muted" };
-// a job's words, by its kind and how far it is: install.job.<kind>.running / .done / .failed / .cancelled
-const INST_KINDS = ["install", "uninstall", "check", "mappings", "extract", "play"];
-function jobWords(kind) {
-  const of = INST_KINDS.includes(kind) ? `install.job.${kind}` : null;
-  return ["running", "done", "failed", "cancelled"].map((w) => (of ? t(`${of}.${w}`) : w === "running" ? kind : t(`install.job.${w}`)));
-}
-// the requirements' titles the app translates, by key (install/needs.py); the others are names (the game, PowerShell 7,
-// .NET SDK 10, retoc, acr-mappings), shown as the app gives them
-const REQ_TITLES = ["work", "usmap", "legacy", "state", "closed"];
-// a requirement's detail: a path, or a few fixed words (install/needs.py), these in the language chosen
-function reqDetail(d) {
-  const fixed = {
-    "not found": "install.req.notFound",
-    "not found: choose its folder in Settings": "install.req.game.notFound",
-    "Assetto Corsa Rally is running": "install.req.closed.running",
-    "the builder's work folder is not chosen: choose one on the game's drive in Settings": "install.req.work.notChosen", // install/folders.py
-  };
-  if (fixed[d]) return t(fixed[d]);
-  // the work folder's other problems (install/folders.py work_problem): a path in fixed words
-  const inApp = " is in the app's own folder, which is read only: choose another one on the game's drive";
-  if (d.endsWith(inApp)) return t("install.req.work.inApp", { path: d.slice(0, -inApp.length) });
-  const otherDrive = [" is not on the game's drive (", "): the builder hard-links the game's files"];
-  const at = d.indexOf(otherDrive[0]);
-  if (at > 0 && d.endsWith(otherDrive[1])) return t("install.req.work.otherDrive", { path: d.slice(0, at), game: d.slice(at + otherDrive[0].length, -otherDrive[1].length) });
-  const note = "; reading them starts the game and closes it";
-  if (!d.endsWith(note)) return d;
-  let head = d.slice(0, -note.length);
-  if (head === "none for this game build") head = t("install.req.usmap.none");
-  else if (head.endsWith(" (not validated)")) head = t("install.req.usmap.notValidated", { path: head.slice(0, -" (not validated)".length) });
-  return head + t("install.req.usmap.note");
-}
 // a date and time as the language writes them
 const instLocale = () => (document.documentElement.lang === "en" ? "en-GB" : document.documentElement.lang);
 
@@ -114,10 +83,6 @@ function installRow(o) {
   return inst.states && inst.states.stages ? inst.states.stages[o.label] : null;
 }
 
-function reqTitle(q) {
-  return REQ_TITLES.includes(q.key) ? t(`install.req.${q.key}`) : q.title;
-}
-
 function renderInstallReqs(reqs) {
   // folded once everything is there; open while something is missing
   const missing = reqs.filter((q) => !q.ok).length;
@@ -161,7 +126,8 @@ function renderInstallReqs(reqs) {
 }
 
 // Stages still in the game whose Stage IR is gone (deleted from their project, or the project deleted or moved:
-// install.lost_stages). They have no row to remove them from, and every install and uninstall stops on them
+// install.lost_stages). They have no row to remove them from; one the app kept
+// nothing of (installed by an older version) stops every install and uninstall
 function renderLostStages(lost) {
   const box = $("inst-lost");
   box.hidden = !lost.length;
@@ -434,6 +400,7 @@ function updateInstallButtons() {
   $("install-all").disabled = busy || !ready || !rows.some((s) => !s.renamed && (s.state === "none" || s.state === "outdated"));
   $("uninstall-all").disabled = busy || !rows.some(isIn);
   $("install-check").disabled = busy || !inst.states || !inst.states.requirements.find((q) => q.key === "game").ok;
+  $("pack-open").disabled = busy || !(state.file && state.file.project);
   $("install-cancel").hidden = !running;
   $("install-wait").hidden = !busy || running;
   for (const b of document.querySelectorAll("#inst-reqs button, #inst-lost button")) b.disabled = busy;

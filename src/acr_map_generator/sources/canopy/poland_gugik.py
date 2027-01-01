@@ -69,9 +69,15 @@ class PolandCanopy:
                 flush=True,
             )
             with tempfile.TemporaryDirectory(dir=held[0][1].parent) as tmp:
-                whole = self.fetch_bbox(around, res, Path(tmp) / "block.tif", crs)
+                try:
+                    whole = self.fetch_bbox(around, res, Path(tmp) / "block.tif", crs)
+                except warp.NoData:  # the sea
+                    whole = None
                 for box, f in held:
-                    warp.write_grid([whole], box, res, crs, f)
+                    try:
+                        warp.write_grid([whole] if whole else [], box, res, crs, f)
+                    except warp.NoData:
+                        warp.write_empty(f, box, res, crs)
 
 
 register(PolandCanopy())

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- fork extension: textures of the installed game for the app's 3D view (#704). On its own, not in acr-ref: the app takes
+       a change to acr-ref for a new builder and asks to install every stage again. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>acr-textures</AssemblyName>
+    <RootNamespace>AcrTextures</RootNamespace>
+    <RollForward>Major</RollForward>
+    <!-- one .exe with its DLLs inside, as acr-ref's: Smart App Control checks each DLL file by itself (#573) -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>   <!-- it would download .NET packs the build does not need -->
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\acr-ref\OodleFile.cs" Link="Shared\OodleFile.cs" />
+    <Compile Include="..\acr-ref\GameMesh.cs" Link="Shared\GameMesh.cs" />
+    <PackageReference Include="CUE4Parse" Version="1.2.2.202610" />
+    <PackageReference Include="Microsoft.Bcl.Memory" Version="10.0.12" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+</Project>

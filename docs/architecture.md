@@ -10,7 +10,9 @@ open data (LiDAR, OSM, ...) ──► generator (src/) ──► Stage IR ──
 ```
 
 - **Generator (`src/`, Python):** fetching open geodata, extracting the road and its profile, building physics
-  ground and scenery, writing Stage IR (and the stage package for previews). It never touches game files.
+  ground and scenery, writing Stage IR (and the stage package for previews). It makes stages from open data only, never
+  from game files. The app around it is in `src/` too: it runs the builder to install stages, and reads the co-driver's
+  voices from the user's own game.
 - **Builder (`builder/`, .NET / PowerShell):** everything that touches game files (cooking, baked physics, menu
   tables, paks, install). It is ACR Extra Stages (cherrymcgerry) from my fork, included as a git subtree, and
   reads only the Stage IR from the generator. Keeping the IR as the only interface means the generator only ever
@@ -23,7 +25,7 @@ src/acr_map_generator/
   core/
     area.py        Area: WGS84 bbox -> projected grid
     stage.py       stage file schema (pydantic), load/validate/new
-    planting.py    the stage file's [planting]: the trees planted by hand
+    planting.py    the stage file's [planting]: the trees and shrubs planted by hand
     replay.py      the stage file's [replay]: the replay's cameras set by hand and turned off
     rally.py       the stage file's [rally] (the rally day): its schema, kinds and text
     variants.py    the stage file's [[variants]] (other ways to drive the stage): where their points fall, the checks, the text
@@ -48,18 +50,24 @@ src/acr_map_generator/
     reach.py       whether a country's servers answer from here, for the providers that name theirs (SourceInfo.hosts)
     borders.py     the borders of the countries and states providers serve (borders.geojson, from Natural Earth)
   sources/<kind>/<provider>.py   one module per data provider, self-registering
+    ign.py                       the parts of France IGN's providers serve (mainland, La Réunion): envelope, projection, layer names
     terrain/ign_lidarhd.py       IGN LiDAR HD MNT via Géoplateforme WMS-R
     terrain/wales_lidar.py       Welsh Government LiDAR DTM (1 m, one COG for Wales); canopy/wales_lidar.py: DSM - DTM
     terrain/estonia_maaruum.py   Maa- ja Ruumiamet DTM (1 m, 5 km sheets by download link); canopy/estonia_maaruum.py: nDSM;
                                  pointcloud/estonia_maaruum.py: LAZ per 1 km sheet, downloaded whole (core/laz.py)
     terrain/poland_gugik.py      GUGiK NMT (1 m, WCS), where its servers answer (#550); canopy/poland_gugik.py: NMPT - NMT;
                                  pointcloud/poland_gugik.py: LAZ per map sheet, found in a WFS index
+    swisstopo.py                 Switzerland's files from swisstopo's STAC: the newest year of each 1 km tile;
+                                 terrain/switzerland_swisstopo.py: swissALTI3D (0.5 m COG); canopy/: surface - terrain;
+                                 pointcloud/: swissSURFACE3D, COPC read near the road, else a zipped LAS downloaded whole
+    terrain/japan_gsi.py         GSI elevation tiles (Japan): 1 m, 5 m or 10 m, the finest at each place, joined without a step
     terrain/icgc_met.py          ICGC LiDAR terrain model of Catalonia (50 cm, 1 m, 5 m: one COG each)
     terrain/spain_mdt.py         IGN MDT05, the rest of Spain (5 m, a WCS asked for ArcGrid: its GeoTIFF has whole metres)
     cnig.py                      Spain's files the user downloads: what a stage lacks, links to the site's search, their folders
                                  (the project's _cache/terrain/ and lidar/); read by terrain/spain_mdt50.py (50 cm, the 5 m model where no sheet is)
                                  and pointcloud/spain_pnoa.py (LAZ per 1 km tile, a provider per UTM zone)
     pointcloud/icgc_lidar.py     ICGC LiDAR Territorial 2021-2023 (25 pts/m², classified LAZ per 1 km sheet, downloaded whole)
+    treeheight/meta_chm.py      Canopy Height Maps v2 (worldwide, estimated): trees where there is no point cloud
     landcover/icgc_mcsc.py       ICGC Cobertes del Sòl 2024 (1 m land cover COG): the kind of tree ([scenery])
     landuse/outlines.py          what the land use providers share: layers, their classes and which lies on top, layers at once
     landuse/wfs.py, gml_wfs.py, ogc_api.py   the servers they are read from: a WFS with JSON, one with GML only, an OGC API
@@ -110,7 +118,9 @@ src/acr_map_generator/
                      replay_cameras/1), from the Stage IR as written, round those set by hand ([replay]); each variant's own
                      too, round its own ([[variants]] replay)
     facades.py       the building boxes' façade atlas (render/facades.dds, procedural) and their acr_facade
+    concrete_blocks.py  the roadside's concrete blocks: their shapes and texture (render/concrete_block.dds, procedural)
     package.py       stage package; images.py menu images; gltf.py minimal glb writer
+    stage_pack.py    a location's built stages as one signed file to share (docs/acrmgpack.md); pack_zip.py its ZIP writer
     kml.py           the built stages out to a clean KML (refined centre lines, start, finish, stop) to share
   pipeline.py      ordered build steps with fingerprints (the API for the CLI and a future web UI)
   native_terrain_texturing.py  [native_ground]: the ground in the game's own textures instead of the aerial imagery
@@ -122,25 +132,34 @@ src/acr_map_generator/
                    was built again; map overlays), map_views.py (built_view: LiDAR centre line, width, grade,
                    timing, where the start goes; the IR, point cloud, terrain, surface, canopy, land cover, road edges),
                    scene3d.py (the 3D view's scene), rally_draft.py (the rally day in it as it is now, on the last
-                   build's ground), ground_look.py (its Ground look colours), pacenotes.py (the calls for the map, their
+                   build's ground), ground_look.py (its Ground look's colours and textures), pacenotes.py (the calls for the map, their
                    edits and versions),
-                   replay.py (the replay's cameras, placed again at each change by hand)
+                   replay.py (the replay's cameras, placed again at each change by hand),
+                   pack_job.py (PackJob: 8 · Install's Export .acrmgpack in a background thread)
   install/         8 · Install: the ACR mod built by builder/ and installed in the game; folders.py (the game, the
-                   builder's work folder, ~mods), stage_spec.py (a stage's ACR id, sky, weather, road look, the spec's
+                   builder's work folder, ~mods), project.py (a project's stages as the
+                   install takes them, for the app and the command line), stage_spec.py (a stage's ACR id, sky, weather, road look, the spec's
                    arguments), needs.py (what the builder needs), status.py (what is installed; out of date when its
                    Stage IR's content is not the one built, or the builder's is not, acr/install/ir-content/; lost when
                    its Stage IR is gone; old_named: built before the AcrMg prefix, taken out before anything is
-                   installed again),
+                   installed again), kept.py (what the menu tables take of the Stage IR a stage was built from,
+                   acr/install/ir-kept/: every install makes the tables from all the stages, whatever their projects are
+                   now),
                    jobs.py (InstallJob: the builder's scripts one after the other; a failed one says why, from the
                    builder's FAIL lines or its error: failure_reasons),
+                   lock.py (one install at a time, of this app or ACRMG Hub),
                    play.py (Test play: the session chosen, its pak made by builder/scripts/play-session.ps1 and linked
-                   into ~mods only while the game opens), gamewatch.py (whether the game runs, holds a file open)
+                   into ~mods only while the game opens), gamewatch.py (whether the game runs, holds a file open),
+                   game_textures.py (the game's ground and road textures and its models for the 3D view, read from the
+                   user's own install by the builder's acr-textures into game-textures/ in the app data folder: nothing
+                   of the game in the repo)
   job.py           Job, the background job BuildJob and InstallJob share (state, step, cancel, snapshot)
   session.py       a project (or a route file being imported) turned into stage files (stages, outlines, per-stage preview data, write),
                    shared by the CLI and the GUI; analyses and OSM roads cached per stage
   cli.py           command line
   gui/             desktop GUI (optional extra `gui`): app.py opens a pywebview window on web/index.html,
-                   api.py is what the page calls (plain data in and out, errors as {"error": ...});
+                   api.py is what the page calls (plain data in and out, errors as {"error": ...}), common.py its part
+                   that ACRMG Hub has too (the shared settings, the install job);
                    web/ is plain HTML/CSS/JS with Leaflet, three.js and i18next vendored in web/vendor/ (no build step);
                    its scripts share one global scope, loaded in index.html's order (app.js lists them);
                    handover.py gives a file opened while the app is open to that window (Windows, a named pipe);
@@ -274,7 +293,8 @@ breaking changes. The deprecated `acr-map-generator/stage` files are refused wit
 | centreline | terrain, route, corridor, canopy, pointcloud | the line every 2 m with heights, width, crossfall, bridges from LiDAR; the LiDAR search as a suggestion |
 | scenery | centreline, pointcloud, junctions | trees and buildings within `[scenery] max_distance_m` of the road from a classified point cloud (only with `[scenery]` enabled and a point cloud provider): tree tops, heights, crowns and kinds (land cover), building footprints, grass, shrub and stone samples and bare-rock masks (`cover.json`, `rock_*.npz`); `build/scenery/` |
 | package | terrain, corridor, centreline | stage package |
-| stage_ir | terrain, corridor, vista, imagery, ground_classes, centreline, surface, junctions, scenery | Stage IR, one folder per variant (the ground bake's encoded tiles kept in `build/ground_bake/`, encoded again only when their image or the encoder changes) |
+| tree_heights | terrain, corridor, centreline, junctions | in place of `scenery` where no point cloud covers the stage: trees only, from the country's measured canopy height, else the worldwide estimated one (`process/tree_heights.py`); the same files in `scenery/` |
+| stage_ir | terrain, corridor, vista, imagery, ground_classes, centreline, surface, junctions, scenery or tree_heights | Stage IR, one folder per variant (the ground bake's encoded tiles kept in `build/ground_bake/`, encoded again only when their image or the encoder changes) |
 | replay_cameras | stage_ir | the replay's cameras of each Stage IR, in its folder (`replay/cameras.json`): where they stand and hand over, and how much of the road they see the car on. Its parameters are the stage file's `[replay]` and each variant's own `replay`, so a camera moved by hand makes this step and the stage's install out of date, not the Stage IR |
 
 Each step's **fingerprint** hashes its parameters (stage-file sections and module constants), the fingerprints
@@ -284,6 +304,8 @@ re-downloads; the corridor step lists only what it does to the tiles once here (
 
 API: `pipeline.build(stage_id, targets=None, force=False, on_event=callback)`, `pipeline.status(stage_id)`.
 Results are plain dicts and progress is reported through `on_event`, so a web front end can call the same functions.
+Within a step, the app's bar follows the counters the step prints: a line that ends in `3/8`, or `(3/8): 1,200 points`
+(`PROGRESS` in `builds/build_job.py`).
 
 A new processing step goes into `pipeline.STEPS` with its params, deps and code files, otherwise fingerprints go stale.
 `tests/test_pipeline_code.py` follows each listed module's imports inside the package and fails on one the list
@@ -299,7 +321,8 @@ hold the stage-file values it reads: a value read but not hashed leaves its outp
 - **Licences.** Code is MIT OR Apache-2.0, stage files CC BY-SA 4.0 ([licensing.md](licensing.md)).
   Every provider must allow commercial use of derived content and states its terms in `SourceInfo`.
   IGN: Etalab 2.0 (attribute IGN). OSM: ODbL (attribute OpenStreetMap contributors).
-- **Privacy.** HTTP clients send a generic `User-Agent: acr-map-generator/0.1`. No personal data in requests.
+- **Privacy.** HTTP clients send a generic `User-Agent: acr-map-generator/0.1`. No personal data in requests, except to
+  ACRMG Hub when the user has an account there (`core/account.py`).
 - **Units and frames.** Metres throughout. Working CRS for France/Corsica: EPSG:2154 (Lambert-93).
   Stage frame: X east, Y south, Z up (UE's left-handed frame). Stage IR / glTF: x east, y up, z south.
 - **Python** via `uv` (3.12). On Windows the system `python` is the Store stub, so don't use it.
@@ -309,6 +332,8 @@ hold the stage-file values it reads: a value read but not hashed leaves its outp
   [icq4ever/acr-extrastages](https://github.com/icq4ever/acr-extrastages). Merge PRs that touch `builder/` with a
   merge commit (no squash or rebase). Upstream changes:
   `git subtree pull --prefix=builder https://github.com/cherrymcgerry/acr-extrastages main`.
+- **The builder's checks** run on GitHub when a change touches `builder/` (`.github/workflows/builder.yml`): its tools are
+  built and tested, without the game. No stage is built there.
 - **Changing the builder (since 2026-12).** At first `builder/` was kept as close to upstream as possible, so that
   upstream updates would come in cleanly. Upstream has had no commits since 2026-10-24, and the builder here is the one
   that works with ACR 0.7.0 (#72, #83), so it is now changed here where the app needs it (pacenote words #88; each road
