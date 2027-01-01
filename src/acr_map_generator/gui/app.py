@@ -47,6 +47,7 @@ def main() -> None:
         window_title(), str(WEB / "index.html"), js_api=api, width=1400, height=900, min_size=(900, 600)
     )
     api._window = window
+    stay_on_page(window)
     window.events.closing += lambda: confirm_close(api)
     window.events.closed += lambda: setattr(api, "_closed", True)
     handover.listen(handover.taker(api))
@@ -95,6 +96,40 @@ def _answers_the_page(frame) -> bool:
             return True
         frame = frame.f_back
     return False
+
+
+def stay_on_page(window) -> None:
+    """Windows: the web view goes to no other address than the page's own server. pywebview gives whatever page is in the
+    window the app's calls, reading and writing files among them. Elsewhere the page sees to it itself
+    (web/only_this_page.js). ACRMG Hub's window too."""
+    from urllib.parse import urlsplit
+
+    def same(url: str) -> bool:
+        here, there = urlsplit(window.real_url or ""), urlsplit(url)
+        return url == "about:blank" or (there.scheme, there.netloc) == (here.scheme, here.netloc)
+
+    def starting(_sender, args) -> None:
+        if not same(str(args.Uri)):
+            args.Cancel = True
+
+    def guard() -> None:
+        view = getattr(getattr(window.native, "browser", None), "webview", None)
+        if hasattr(view, "NavigationStarting"):
+            view.NavigationStarting += starting
+
+    window.events.loaded += once(guard)
+
+
+def once(call):
+    """`call` the first time only: the page's loaded event comes again with each reload."""
+    done = []
+
+    def run() -> None:
+        if not done:
+            done.append(True)
+            call()
+
+    return run
 
 
 def window_toolkit() -> str | None:

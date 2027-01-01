@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from ..core import manifest
+from ..core.files import beside
 from ..core.planting import planted
 from ..core.stage import load_stage, terrain_text
 from . import view_cache
@@ -371,7 +372,7 @@ def _ground_texture(st, area: list[float], out: Path, ir_json: Path) -> Path | N
         x1, y1 = round((ce1 - e0) * scale), round((n1 - cn0) * scale)
         if x1 - x0 < 1 or y1 - y0 < 1:
             continue
-        with Image.open(index.parent / t["file"]) as tile:
+        with Image.open(beside(index.parent, t["file"])) as tile:
             px_m = tile.width / (te1 - te0)  # tile pixels per metre
             box = ((ce0 - te0) * px_m, (tn1 - cn1) * px_m, (ce1 - te0) * px_m, (tn1 - cn0) * px_m)
             part = tile.convert("RGB").resize((x1 - x0, y1 - y0), Image.Resampling.BILINEAR, box=box)

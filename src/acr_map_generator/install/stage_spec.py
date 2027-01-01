@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .. import logo_style, menu_pictures, weather
+from ..core.files import beside
 from . import folders
 
 if TYPE_CHECKING:
@@ -158,7 +159,7 @@ def _narrowest_start(ir: Path, d: dict) -> dict:
     best = {"start_width_m": _start_width(d), "start_width_of": ""}
     for v in d.get("variants") or []:
         try:
-            w = _start_width(json.loads((ir / v["file"]).read_text(encoding="utf-8")))
+            w = _start_width(json.loads(beside(ir, v["file"]).read_text(encoding="utf-8")))
         except (OSError, ValueError, KeyError, TypeError):
             continue
         if w is not None and (best["start_width_m"] is None or w < best["start_width_m"]):

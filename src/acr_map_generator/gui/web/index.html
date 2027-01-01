@@ -7,6 +7,10 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="style.css">
+<!-- only the app's own scripts run: none from a name, an import or a project ('unsafe-eval': pywebview's own calls; the
+     hash: the import map's, below; tests/test_page_safety.py says it when it changes) -->
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-eval' 'sha256-4WvtBMb/s94Dh3dtB87giUJejATr4xQ4tNJZPO5qdGg='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
+<script src="only_this_page.js"></script>
 <script src="theme.js"></script>
 </head>
 <body>
@@ -823,6 +827,7 @@
   <span id="status-detail"></span>
 </footer>
 <script src="vendor/leaflet/leaflet.js"></script>
+<script src="safe_html.js"></script>
 <script src="vendor/i18next/i18next.min.js"></script>
 <script src="i18n.js"></script>
 <script src="app.js"></script>

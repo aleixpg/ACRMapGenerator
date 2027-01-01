@@ -23,6 +23,7 @@ import numpy as np
 from scipy import ndimage as ndi
 
 from ..core import manifest
+from ..core.files import beside
 from ..core.raster import Raster
 from ..core.tiles import around, with_neighbours
 
@@ -239,7 +240,7 @@ def _tiles(index: Path, base: Path | None, pool: ThreadPoolExecutor, names: set[
     with its neighbours round it, and the base DTM where it has none."""
     meta = json.loads(index.read_text(encoding="utf-8"))
     res, tile_m, pad = meta["res"], meta["tile_m"], round(PAD / meta["res"])
-    files = {(t["ix"], t["iy"]): index.parent / t["file"] for t in meta["tiles"]}
+    files = {(t["ix"], t["iy"]): beside(index.parent, t["file"]) for t in meta["tiles"]}
     todo = [key for key, f in files.items() if f.name in names]
     need = sorted({k for key in todo for k in around(key)} & set(files))
     grids = dict(zip(need, pool.map(_read, [files[k] for k in need]), strict=True))
@@ -271,7 +272,7 @@ def fill_shafts(stage, tiles_too: bool = True) -> int:
     index = manifest.layer_path(stage.area, "terrain_fine") if tiles_too else None
     tiles = []
     if index is not None:
-        tiles = [index.parent / t["file"] for t in json.loads(index.read_text(encoding="utf-8"))["tiles"]]
+        tiles = [beside(index.parent, t["file"]) for t in json.loads(index.read_text(encoding="utf-8"))["tiles"]]
     record = stage.area.kind_dir("terrain") / LOOKED
     code = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
     try:

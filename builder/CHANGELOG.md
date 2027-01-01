@@ -9,6 +9,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `tools/acr-textures` (fork extension): `--files` lists every file of the game. `--list` also takes the packages of the
+  engine and of plugins, `<package>.json` for all that is read in a package, and a file's own path for its bytes.
 - `tools/acr-textures` (fork extension): textures of the installed game as `.dds` files, in their own compression with every
   mip, and its static meshes, with their lighter LODs and what their materials are, for ACR Map Generator's 3D view. A
   material asked for on its own is written as a `.model` without a vertex: what it is drawn with. It only reads the game.
@@ -18,6 +20,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A build when some of the game's files could not be extracted** (#741): the build stops there, names the files and says what to look at (retoc's Oodle library, the free space,
+  an antivirus). Before, it went on and stopped later with "Could not find file ... T_RallyWales.uasset". A damaged Oodle
+  library of retoc is put aside and downloaded again.
+  A folder of extracted files from before this is extracted once more (fork extension, `mods/common/extract.ps1`).
+- `mods/additive/build.ps1` writes a stage's container beside the one in `dist` and puts it in its place when it is whole
+  (fork extension, `mods/common/container.ps1`): a build stopped there, or a full drive, leaves the earlier container.
+  `scripts/install-ir-stages.ps1` stops at a stage whose container has a file missing or empty.
+- `scripts/install-ir-stages.ps1` stacks on a stage mod with `[ ]` in its file name: it stopped at "not extracted".
+- `scripts/install-ir-stages.ps1` stacks on `DT_StickersTrackLogos` too (fork extension): the rally plates another mod adds to
+  the cars were gone after our install. `acr-additive own-rows` takes our own locations' rows out of such a table.
 - **A build stopped at "the level's actor list is not in its data" on a stage with many spectators** (#736): with 40, 45, 50 ...
   groups of living spectators, the copies of their voices were written at the wrong place in the crowd's level. The list is
   now looked for behind the level's properties. `stage-selftest --crowd-cell` covers up to 100 groups.
@@ -38,6 +50,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Every script speaks English whatever language Windows is in (fork extension, `mods/common/english.ps1`): PowerShell's
+  warnings and errors, and what dotnet, MSBuild and the C# compiler say. How numbers are written and text is sorted stays.
 - `acr-additive verify` finds the drawn mesh of a stage with variants in the package's export map, without reading the mesh
   itself (fork extension, `Verify.cs`): the same checks of nine stages, four of them with variants, take 18 s, not 175 s.
 - With `ACRXS_TOOLS_READY` set, `mods/additive/build.ps1`, `mods/stage/build.ps1` and `scripts/play-session.ps1` do not build

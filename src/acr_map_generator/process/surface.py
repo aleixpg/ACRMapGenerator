@@ -37,7 +37,7 @@ from scipy.spatial import cKDTree
 
 from ..core import manifest
 from ..core.curve import arc_length
-from ..core.files import read_line
+from ..core.files import beside, read_line
 from ..core.raster import load_terrain
 from ..core.stage import Stage
 
@@ -207,7 +207,7 @@ class SurfaceLabels:
             return
         labels = []
         for t in meta["tiles"]:
-            with rasterio.open(index.parent / t["file"]) as r:
+            with rasterio.open(beside(index.parent, t["file"])) as r:
                 labels.append(r.read(1))
         # all the tiles in one array, and which of them lies at each tile position (-1: none)
         self._labels = np.stack(labels)

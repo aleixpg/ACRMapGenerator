@@ -13,7 +13,7 @@ from pyproj import Transformer
 from .. import pipeline
 from ..core import manifest
 from ..core.curve import arc_length, left_normals
-from ..core.files import read_feature, read_line
+from ..core.files import beside, read_feature, read_line
 from ..core.stage import load_stage
 from . import view_cache
 
@@ -257,7 +257,7 @@ def drive_file(full: Path, j: dict, drive: str) -> Path | None:
     """The stage.json of one of the stage's [[variants]] (drive: its name) beside the full stage's Stage IR (full: its
     stage.json, j: read): as the full one lists it (export/variants.py), when that file is there. None: not built."""
     entry = next((v for v in j.get("variants") or [] if v.get("name") == drive), None)
-    p = full.parent / entry["file"] if entry and entry.get("file") else None
+    p = beside(full.parent, entry["file"]) if entry and entry.get("file") else None
     return p if p is not None and p.is_file() else None
 
 
@@ -455,7 +455,7 @@ def pointcloud_view(stage_id: str) -> dict:
     out_dir = viewer.dir
     tiles = []
     for s in meta.get("sheets", []):  # whole files a provider downloaded (Estonia): under the road's tiles
-        src = index.parent / s["file"]
+        src = beside(index.parent, s["file"])
         if not src.exists():
             continue
         png = out_dir / f"pcs_{src.stem}.png"
@@ -479,7 +479,7 @@ def pointcloud_view(stage_id: str) -> dict:
         if not fresh:
             viewer.made(png)
     for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
-        src = index.parent / t["file"]
+        src = beside(index.parent, t["file"])
         if not src.exists():
             continue
         old = "old_" if t["file"].startswith("old_") else ""
@@ -558,7 +558,7 @@ def terrain_view(stage_id: str) -> dict:
     out_dir = viewer.dir
     tiles = []
     for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
-        src = index.parent / t["file"]
+        src = beside(index.parent, t["file"])
         if not src.exists():
             continue
         png = out_dir / f"hs3_{t['ix']}_{t['iy']}.png"  # 3: warped to the map's projection
@@ -618,7 +618,7 @@ def surface_view(stage_id: str) -> dict:
     out_dir = viewer.dir
     tiles = []
     for t in meta["tiles"]:
-        src = index.parent / t["file"]
+        src = beside(index.parent, t["file"])
         png = out_dir / f"sf3_{t['ix']}_{t['iy']}.png"  # sf3: by surface, warped to the map's projection
 
         def make(src=src):
@@ -672,7 +672,7 @@ def canopy_view(stage_id: str) -> dict:
     out_dir = viewer.dir
     tiles = []
     for t in meta.get("kept", []) + meta["tiles"]:  # around an earlier line first, under the line now
-        src = index.parent / t["file"]
+        src = beside(index.parent, t["file"])
         if not src.exists():
             continue
         png = out_dir / f"cv3_{t['ix']}_{t['iy']}.png"  # 3: warped to the map's projection
@@ -738,7 +738,7 @@ def land_cover_view(stage_id: str) -> dict:
     viewer = view_cache.Viewer(st, "ground_classes")
     tiles = []
     for t in meta["tiles"]:
-        src = index.parent / t["file"]
+        src = beside(index.parent, t["file"])
         png = viewer.dir / f"lc_{t['ix']}_{t['iy']}.png"
 
         def make(src=src):

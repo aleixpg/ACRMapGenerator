@@ -26,7 +26,7 @@ from rasterio.transform import from_origin
 from scipy import ndimage as ndi
 
 from ..core import manifest, registry
-from ..core.files import read_line, write_atomic
+from ..core.files import beside, read_line, write_atomic
 from ..core.land_cover import CLASSES, CLEAR, FIELD, VINEYARD
 from ..core.stage import Stage
 from . import tree_cover
@@ -102,7 +102,7 @@ def field_colours(fields: list[dict], imagery: Path) -> dict[int, dict]:
         here = [(f["geometry"], n) for n, f in enumerate(fields, 1) if _meets(f["bounds"], t["bounds"])]
         if not here:
             continue
-        with Image.open(imagery.parent / t["file"]) as im:
+        with Image.open(beside(imagery.parent, t["file"])) as im:
             rgb = np.asarray(im.convert("RGB"))
         h, w = rgb.shape[:2]
         ids = rasterize(here, (h, w), transform=from_origin(t["bounds"][0], t["bounds"][3], res, res), dtype="int32")

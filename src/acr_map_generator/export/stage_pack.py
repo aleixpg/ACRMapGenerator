@@ -21,6 +21,7 @@ from pathlib import Path
 from .. import logo_style, menu_pictures, weather
 from ..core import credits, ir_level, manifest, paths, sealing, share, signing
 from ..core.english import in_english
+from ..core.files import beside
 from ..core.rally import marshals_on
 from ..core.stage import (
     LICENCES,
@@ -204,7 +205,7 @@ def _stage_problem(st: Stage) -> PackError | None:
         if not head["pacenotes"]:
             return PackError("no_pacenotes")
         for v in head["variants"]:
-            if not _ir_of(ir / v["file"])["pacenotes"]:
+            if not _ir_of(beside(ir, v["file"]))["pacenotes"]:
                 return PackError("variant_no_pacenotes", variant=v["label"])
         _ir_files(st, ir)
     except PackError as e:
@@ -449,7 +450,7 @@ def _stage_entry(st: Stage, ir: Path) -> dict:
         "settings": _stage_settings(st),
     }
     for v in d["variants"]:
-        of = _ir_of(ir / v["file"])
+        of = _ir_of(beside(ir, v["file"]))
         line, to_stop = of["line"], of["to_stop"]
         out["variants"].append(
             {k: v[k] for k in ("name", "label", "reverse", "length_m")}

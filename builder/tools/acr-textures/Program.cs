@@ -10,16 +10,22 @@ using CUE4Parse.UE4.Assets.Exports.StaticMesh;
 using CUE4Parse.UE4.Assets.Exports.Texture;
 using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.UE4.Versions;
+using Newtonsoft.Json;
 
 namespace AcrTextures;
 
 /// acr-textures --game <dir> --usmap <file> --oodle <dir> --out <dir> --list <file>
-///   Reads files of the installed game for the app's 3D view, and only reads it. --list: a line for each, its /Game/ package
-///   and, after a tab, the largest side its picture may have (0: any). The one of line n (from 0) is written as
-///   <n>.dds    a Texture2D, in its own block compression, every mip down from that side, nothing converted
-///   <n>.model  a StaticMesh, or a material alone (Model.cs)
+///   Reads files of the installed game for the app, and only reads it. --list: a line for each, what is wanted and, after a
+///   tab, the largest side its picture may have (0: any). The one of line n (from 0) is written as
+///   <n>.dds    a package (/Game/..., /Engine/..., /<plugin>/...) of a Texture2D: in its own block compression, every mip
+///              down from that side, nothing converted
+///   <n>.model  a package of a StaticMesh, or of a material (Model.cs)
+///   <n>.json   <package>.json: all that is read in the package, whatever it is, as CUE4Parse says it
+///   <n>.raw    a file's own path (acr/Content/....uasset, Engine/Config/....ini): its bytes, as the game has them
 ///   --oodle: where the Oodle library is kept.
-/// One that is not written has a line: "unread <package>: why".
+/// One that is not written has a line: "unread <what was wanted>: why".
+/// acr-textures ... --files <file>, in place of --out and --list: the path of every file of the game, a line each, with a
+///   tab and its bytes.
 internal static class Program
 {
     static int Main(string[] args)
@@ -29,15 +35,20 @@ internal static class Program
         {
             if (args[i].StartsWith("--") && i + 1 < args.Length) named[args[i][2..]] = args[++i];
         }
-        if (new[] { "game", "usmap", "oodle", "out", "list" }.Any(k => !named.ContainsKey(k)))
+        if (new[] { "game", "usmap", "oodle" }.Concat(named.ContainsKey("files") ? [] : ["out", "list"]).Any(k => !named.ContainsKey(k)))
         {
-            Console.Error.WriteLine("acr-textures --game <dir> --usmap <file> --oodle <dir> --out <dir> --list <file>");
+            Console.Error.WriteLine("acr-textures --game <dir> --usmap <file> --oodle <dir> (--out <dir> --list <file> | --files <file>)");
             return 1;
         }
         try
         {
-            Directory.CreateDirectory(named["out"]);
             using var game = Open(named["game"], named["usmap"], named["oodle"]);
+            if (named.TryGetValue("files", out var all))
+            {
+                File.WriteAllLines(all, game.Files.Values.Select(f => $"{f.Path}\t{f.Size}").Order(StringComparer.Ordinal));
+                return 0;
+            }
+            Directory.CreateDirectory(named["out"]);
             int n = 0;
             foreach (var line in File.ReadLines(named["list"]))
             {
@@ -68,18 +79,40 @@ internal static class Program
         return provider;
     }
 
-    static void Export(DefaultFileProvider game, string package, int most, string to)
+    static void Export(DefaultFileProvider game, string wanted, int most, string to)
     {
-        var file = "acr/Content/" + package["/Game/".Length..] + ".uasset";
         try
         {
-            if (!game.Files.ContainsKey(file)) throw new FileNotFoundException("not in the game files that could be opened");
-            var exports = game.LoadPackage(file).GetExports().ToList();
-            if (exports.OfType<UStaticMesh>().FirstOrDefault() is { } mesh) File.WriteAllBytes(to + ".model", Model.Write(game, package, mesh));
+            if (!wanted.StartsWith('/'))
+            {
+                if (!game.Files.TryGetValue(wanted, out var file)) throw new FileNotFoundException(Missing);
+                File.WriteAllBytes(to + ".raw", file.Read());
+                return;
+            }
+            bool whole = wanted.EndsWith(".json");
+            var package = whole ? wanted[..^".json".Length] : wanted;
+            var exports = game.LoadPackage(Locate(game, package)).GetExports().ToList();
+            if (whole) File.WriteAllText(to + ".json", JsonConvert.SerializeObject(exports, Formatting.Indented));
+            else if (exports.OfType<UStaticMesh>().FirstOrDefault() is { } mesh) File.WriteAllBytes(to + ".model", Model.Write(game, package, mesh));
             else if (exports.OfType<UMaterialInterface>().FirstOrDefault() is { } material) File.WriteAllBytes(to + ".model", Model.Write(material));
             else File.WriteAllBytes(to + ".dds", Read(exports.OfType<UTexture2D>().FirstOrDefault(), most));
         }
-        catch (Exception e) { Console.WriteLine($"unread {package}: {e.Message.ReplaceLineEndings(" ")}"); }
+        catch (Exception e) { Console.WriteLine($"unread {wanted}: {e.Message.ReplaceLineEndings(" ")}"); }
+    }
+
+    const string Missing = "not in the game files that could be opened";
+
+    /// The file of a package: /Game/ is acr/Content/, /Engine/ is Engine/Content/, any other is a plugin's own Content/.
+    static string Locate(DefaultFileProvider game, string package)
+    {
+        var (mount, rest) = (package.Split('/')[1], package[(package.IndexOf('/', 1) + 1)..]);
+        var folder = mount.ToLowerInvariant() switch { "game" => "acr/Content/", "engine" => "Engine/Content/", _ => null };
+        foreach (var name in new[] { rest + ".uasset", rest + ".umap" })
+        {
+            if (folder is not null) { if (game.Files.ContainsKey(folder + name)) return folder + name; }
+            else if (game.Files.Keys.FirstOrDefault(f => f.EndsWith($"/{mount}/Content/{name}", StringComparison.OrdinalIgnoreCase)) is { } file) return file;
+        }
+        throw new FileNotFoundException(Missing);
     }
 
     static byte[] Read(UTexture2D? tex, int most)

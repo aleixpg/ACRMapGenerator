@@ -12,7 +12,7 @@ resolution-markers = [
 
 [[package]]
 name = "acr-map-generator"
-version = "0.15.1"
+version = "0.15.2"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },

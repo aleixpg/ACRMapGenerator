@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..core.files import beside
 from ..core.rally import KINDS, RallyObject
 from ..export.mesh_ground import MeshGround
 from . import view_cache
@@ -165,7 +166,7 @@ def _terrain(area):
     def make():
         files = [base] if base is not None else []
         if fine is not None:
-            files += [fine.parent / t["file"] for t in json.loads(fine.read_text(encoding="utf-8"))["tiles"]]
+            files += [beside(fine.parent, t["file"]) for t in json.loads(fine.read_text(encoding="utf-8"))["tiles"]]
         with ThreadPoolExecutor(4) as pool:
             list(pool.map(raster.open_raster, files))
         return raster.load_terrain(area)

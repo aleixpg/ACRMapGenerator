@@ -27,7 +27,7 @@ const printInline = (html) =>
     .trim();
 
 // a CSS string (the page's margin boxes)
-const cssText = (s) => `"${String(s).replace(/["\\]/g, "\\$&").replace(/\n/g, " ")}"`;
+const cssText = (s) => `"${String(s).replace(/["\\]/g, "\\$&").replace(/\n/g, " ").replace(/</g, "\\3c ")}"`; // "<": nothing in a name ends the style
 
 // the calls, one line each: [{call, left, km, line, dist, flow}]
 notes.printRows = function (v) {

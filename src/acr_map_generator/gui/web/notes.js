@@ -73,7 +73,7 @@ const isTurnWord = (w) => !!(notes.view && notes.view.words && (notes.view.words
 // before, plus / minus above after the side (4L⁺, so the line's + stays "and"), the corner's change after it
 // (> tightens, < opens), the cut, then the words: At... as @..., Over / Into / Through ... below, others above.
 // view.noteStyle false: the game's own words (callText) ---
-const esc = (s) => String(s).replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]);
+const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 const sup = (t) => `<sup>${esc(t)}</sup>`;
 const sub = (t) => `<sub>${esc(t)}</sub>`;
 const NOTE_GRADE = { flat: "F", kink: "K", square: "SQ", hairpin: "HP", acute_hairpin: "aHP", open_hairpin: "oHP", sudden: "SUD", kinks: "KNS", kinks_starting: "KNS", left_right: "L-R", right_left: "R-L", chicane: "CHQ", chicane_entry: "CHQ" };

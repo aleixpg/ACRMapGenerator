@@ -19,6 +19,7 @@ import numpy as np
 
 from ..core import manifest
 from ..core.area import Area
+from ..core.files import beside
 from ..core.image import read_rgb
 from ..process.imagery import Tier, index_tiers, squares_near
 from .dds import write_bc1_dds
@@ -69,7 +70,7 @@ def write_ground_bake(area: Area, out: Path, ox: float, oy: float, centre_en: np
         return None
     index = json.loads(index_path.read_text(encoding="utf-8"))
     layer = manifest.load(area)["layers"]["imagery"]
-    cached = {(t["tier"], t["i"], t["j"]): index_path.parent / t["file"] for t in index["tiles"]}
+    cached = {(t["tier"], t["i"], t["j"]): beside(index_path.parent, t["file"]) for t in index["tiles"]}
     tiers = index_tiers(index)  # as fetched: the source's resolution decides them (process/imagery.tiers_for)
     bake = out / "render" / "ground_bake"
     bake.mkdir(parents=True, exist_ok=True)

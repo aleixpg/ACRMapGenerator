@@ -1,7 +1,9 @@
 """The GUI's page in a headless Chrome or Edge, without pywebview: loaded as it is, or with a stand-in for the app
 behind it (page_app.js) and a script that uses the page."""
 
+import base64
 import functools
+import hashlib
 import http.server
 import json
 import re
@@ -43,6 +45,14 @@ class _Page(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 - http.server's name
         if self.path.split("?")[0] in ("/", "/index.html"):
             text = (WEB / "index.html").read_text(encoding="utf-8")
+            i = text.index("<script src=")
+            # the page runs the app's own scripts only (its Content-Security-Policy): these too, by their hash
+            own = [
+                hashlib.sha256(s.encode("utf-8")).digest()
+                for s in re.findall(r"<script>(.*?)</script>", self.head, re.S)
+            ]
+            hashes = " ".join(f"'sha256-{base64.b64encode(h).decode()}'" for h in own)
+            text = text.replace("script-src ", f"script-src {hashes} ", 1)
             i = text.index("<script src=")
             body = (text[:i] + self.head + text[i:]).encode("utf-8")
             self.send_response(200)

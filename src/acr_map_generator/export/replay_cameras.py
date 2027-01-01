@@ -34,6 +34,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
+from ..core.files import beside
 from ..core.replay import ReplayConfig
 from .mesh_ground import MeshGround
 
@@ -245,14 +246,14 @@ class Sight:
 def _scene(folder: Path, ir: dict, road: _Road) -> Sight:
     """The Stage IR's ground and objects near the road: the shared ones and, with variants, the full stage's own
     (drive_objects), which its variants' cameras see by as they did when those were shared."""
-    gltf, blob = _glb(folder / ir["collision"]["file"])
+    gltf, blob = _glb(beside(folder, ir["collision"]["file"]))
     prims = gltf["meshes"][0]["primitives"]
     pos = _read(gltf, blob, prims[0]["attributes"]["POSITION"])
     sight = Sight(road, pos, {str(i): _read(gltf, blob, p["indices"]) for i, p in enumerate(prims)})
     objects = ir.get("objects")
     if not objects or not (objects["instances"] or (ir.get("drive_objects") or {}).get("instances")):
         return sight
-    gltf, blob = _glb(folder / objects["render"]["file"])
+    gltf, blob = _glb(beside(folder, objects["render"]["file"]))
     shapes = {m["name"]: np.vstack([_read(gltf, blob, p["attributes"]["POSITION"]) for p in m["primitives"]])
               for m in gltf["meshes"]}  # fmt: skip
     by: dict[str, list[dict]] = {}
@@ -624,8 +625,9 @@ class VariantPlacer(Placer):
     see (its sight, only read)."""
 
     def __init__(self, p: Placer, file: str):
-        self.folder = (p.folder / file).parent
-        self.ir = json.loads((p.folder / file).read_text(encoding="utf-8"))
+        of = beside(p.folder, file)
+        self.folder = of.parent
+        self.ir = json.loads(of.read_text(encoding="utf-8"))
         a, b = self.ir["variant"]["road_m"]
         self.ir["road_line"] = p.road.at(np.linspace(a, b, max(2, round(abs(b - a)) + 1))).tolist()
         self.road = _Road(self.ir)
@@ -673,7 +675,7 @@ def write_all(stage) -> list[Path]:
         own = {v.name: v.replay for v in stage.config.variants}
         for name, x in write_variants(p, stage.config.replay, own).items():
             print(_said(f"replay cameras of {name}", x))
-        out += [(folder / v["file"]).parent / FILE for v in p.ir.get("variants") or []]
+        out += [beside(folder, v["file"]).parent / FILE for v in p.ir.get("variants") or []]
         if r["left_out"]:
             print(
                 f"  ! {len(r['left_out'])} cameras set by hand left out: nearer than {CLEAR_M:g} m to the road's edge, or far from it"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -59,3 +60,14 @@ def run_text(args, **kw):
     done = subprocess.run(args, capture_output=True, **kw)
     done.stdout, done.stderr = console_text(done.stdout), console_text(done.stderr)
     return done
+
+
+def beside(folder: Path, name: str, within: Path | None = None) -> Path:
+    """`folder` / `name`, for a name read from a project's own build files (an index, a Stage IR): a project can come
+    from anyone, and one that names a file elsewhere (an absolute path, another PC's \\\\host\\share, ..) is refused before
+    the file is looked at. within: the folder it must be in (else `folder`). Raises ValueError."""
+    top = os.path.normpath(os.path.abspath(within or folder))
+    path = os.path.normpath(os.path.join(os.path.abspath(folder), str(name)))
+    if os.path.splitdrive(name)[0] or not path.startswith(top + os.sep):
+        raise ValueError(f"a file outside the project is named in its build files: {name!r}")
+    return Path(folder) / name

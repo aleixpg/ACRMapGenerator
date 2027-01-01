@@ -29,6 +29,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .. import menu_pictures
+from ..core.files import beside
 from ..export import difficulty
 from . import stage_spec
 
@@ -251,7 +252,7 @@ def _variants(row: dict, ir: Path, saved: dict) -> list[dict]:
     built under another name than it now has, says so: Build makes it again."""
     out = []
     for v in row.get("variants") or []:
-        menu = stage_menu((ir / v["file"]).parent)
+        menu = stage_menu(beside(ir, v["file"]).parent)
         vr: dict = {"variant": v["name"], "reverse": bool(v.get("reverse"))}
         if not menu:
             out.append({**vr, "name": v.get("label") or v["name"], "no_ir": True})

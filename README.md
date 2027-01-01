@@ -262,6 +262,7 @@ folder, never in the repository ([docs/menu-images.md](docs/menu-images.md)).
 - [docs/glossary.md](docs/glossary.md): what ACRMG makes, and the words used for the map and the data
 - [docs/architecture.md](docs/architecture.md): code layout, pipeline, adding data sources, stage files, conventions
 - [docs/projects.md](docs/projects.md): projects, the projects folder and what is in it, moving a project
+- [docs/game-files.md](docs/game-files.md): find and read the files of your installed game
 - [docs/stage-format.md](docs/stage-format.md): the stage file (`acrmg/stage`), modelled on ACR's tables
 - [docs/route-import.md](docs/route-import.md): a stage's route, timing and surfaces from a GPX / KML / KMZ / GeoJSON file
 - [docs/how-it-works.md](docs/how-it-works.md): centreline, road width and profile, bridges, terrain mesh, vista

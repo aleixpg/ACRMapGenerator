@@ -8,6 +8,8 @@ from typing import Protocol
 import numpy as np
 import rasterio
 
+from .files import beside
+
 
 class Ground(Protocol):
     """The ground the export stands things on and draws the terrain mesh over: a Raster, a LayeredRaster (the fine
@@ -149,7 +151,7 @@ def load_terrain(area) -> Raster | LayeredRaster:
     if fine_index is None:
         return base
     tiles = json.loads(fine_index.read_text(encoding="utf-8"))["tiles"]
-    return LayeredRaster(base, [open_raster(fine_index.parent / t["file"]) for t in tiles])
+    return LayeredRaster(base, [open_raster(beside(fine_index.parent, t["file"])) for t in tiles])
 
 
 class TiledRaster:
@@ -182,4 +184,4 @@ def load_tiles(area, kind: str) -> TiledRaster | None:
     if index is None or not index.exists():
         return None
     tiles = json.loads(index.read_text(encoding="utf-8"))["tiles"]
-    return TiledRaster([open_raster(index.parent / t["file"]) for t in tiles])
+    return TiledRaster([open_raster(beside(index.parent, t["file"])) for t in tiles])

@@ -1,4 +1,4 @@
-"""The game's ground textures for the 3D view (install/game_textures.py): read once from each build of the game, kept, and
+"""The game's files for the 3D view and the command line (install/game_textures.py): read once from each build of the game, kept, and
 why some are missing. No game and no builder: a Python script stands for acr-textures."""
 
 import json
@@ -13,7 +13,7 @@ from urllib.request import urlopen
 
 import pytest
 
-from acr_map_generator import install
+from acr_map_generator import cli, install
 from acr_map_generator.core.files import run_text
 from acr_map_generator.gui.api import Api
 from acr_map_generator.install import game_textures as gt
@@ -21,6 +21,15 @@ from acr_map_generator.install import lock, needs, status
 from acr_map_generator.native_terrain_texturing import TEXTURES
 
 GRASS, SOIL, ROCK = sorted(TEXTURES)[:3]
+MODEL, MATERIAL = "/Game/Props/Walls/SM_Wall", "/Game/Props/Walls/MI_Wall"
+FILES = {
+    "acr/Content/Props/Walls/SM_Wall.uasset": 10,
+    "acr/Content/Props/Walls/T_Wall.ubulk": 20,
+    "acr/Content/Maps/Alsace.umap": 30,
+    "Engine/Content/Shapes/Cube.uasset": 40,
+    "Engine/Plugins/FX/Niagara/Content/Wall/P_Dust.uasset": 50,
+    "acr/Config/DefaultGame.ini": 60,
+}
 
 TOOL = """
 import json, struct, sys
@@ -28,6 +37,10 @@ from pathlib import Path
 a = sys.argv[1:]
 here = Path(__file__).parent
 said = {a[i]: a[i + 1] for i in range(0, len(a), 2)}
+if "--files" in said:
+    (here / "listed").open("a").write("x")
+    Path(said["--files"]).write_text((here / "files").read_text())
+    sys.exit()
 wanted = [line.split("\\t") for line in Path(said["--list"]).read_text().splitlines()]
 with open(here / "calls", "a") as f:
     f.write(" ".join(p for p, _ in wanted) + "\\n")
@@ -38,6 +51,10 @@ for n, (p, most) in enumerate(wanted):
     out = Path(said["--out"])
     if (here / f"no-{name}").exists():
         print((here / f"no-{name}").read_text().replace("P", p))
+    elif p[0] != "/":
+        (out / f"{n}.raw").write_bytes(f"bytes of {p}".encode() if "empty" not in p else b"")
+    elif name.endswith(".json"):
+        (out / f"{n}.json").write_text(json.dumps([{"Package": p}]))
     elif name.startswith(("SM_", "MI_")):
         h = json.dumps({"materials": [{"textures": {"Bark": "/Game/Foliage/T_Bark", "Odd": "/Engine/T_White"}}]}).encode()
         (out / f"{n}.model").write_bytes(b"ACRM" + struct.pack("<I", len(h)) + h + b"arrays")
@@ -200,9 +217,97 @@ def test_the_tool_makes_no_stage_out_of_date():
     assert not [g for g in status.BUILDER_SOURCES if "acr-textures" in g]
 
 
-def test_only_ground_textures_are_read(pc):
-    assert gt.read(["/Game/Cars/T_Secret", "../../etc/passwd"]).files == {}
-    assert calls(pc) == []
+@pytest.mark.parametrize(
+    "path",
+    [
+        "../../etc/passwd",
+        "/Game/../../x",
+        "C:/Windows/win.ini",
+        "acr/../x.ini",
+        "/etc",
+        "a\\b/c",
+        "acr/x\n",
+        "/Game/A\tB",
+        "",
+    ],
+)
+def test_nothing_but_a_file_of_the_game_has_a_name(pc, path):
+    assert gt.read([path]).files == {} and calls(pc) == []
+
+
+def test_any_file_of_the_game_can_be_asked_for(pc):
+    raw, whole = "acr/Content/Props/Walls/SM_Wall.uasset", f"{MODEL}.json"
+    car, sphere = "/Game/Cars/T_Paint", "/Engine/Shapes/T_Sphere"
+    got = gt.read([MODEL, MATERIAL, whole, raw, car, sphere])
+    assert got.why == "" and {p: f.suffix for p, f in got.files.items()} == {
+        MODEL: ".model", MATERIAL: ".model", whole: ".json", raw: ".raw", car: ".dds", sphere: ".dds",
+    }  # fmt: skip
+    assert got.files[raw].read_bytes() == f"bytes of {raw}".encode()
+    assert json.loads(got.files[whole].read_text()) == [{"Package": whole}]
+    assert gt.read([MODEL, whole, raw, car]).files.items() <= got.files.items() and len(calls(pc)) == 1
+
+
+def test_one_too_large_or_empty_is_said(pc, monkeypatch):
+    got = gt.read(["acr/empty.ini", GRASS])
+    assert set(got.files) == {GRASS} and got.why == "failed" and "acr/empty.ini: it is empty" in got.detail
+    monkeypatch.setattr(gt, "MOST", 5)
+    assert gt.read([SOIL]).files == {}
+
+
+@pytest.fixture
+def listed(pc):
+    f = tool_file(pc, "files")
+    f.parent.mkdir(parents=True)
+    f.write_text("".join(f"{p}\t{n}\n" for p, n in FILES.items()))
+    return f
+
+
+def test_files_are_found_by_words_of_their_name(pc, listed, monkeypatch):
+    def names(text):
+        return [n for n, _ in gt.find(text).files]
+
+    assert gt.find("props WALL sm_").files == [[MODEL, 10]]
+    assert names("wall") == [
+        "/Game/Props/Walls/SM_Wall",
+        "/Niagara/Wall/P_Dust",
+        "acr/Content/Props/Walls/T_Wall.ubulk",
+    ]
+    assert names("/game/*alsace") == ["/Game/Maps/Alsace"] and names("/engine/") == ["/Engine/Shapes/Cube"]
+    assert names(".ini") == ["acr/Config/DefaultGame.ini"] and names(".uasset sm_") == [MODEL]
+    assert gt.find("nothing") == gt.Names()
+    assert all(gt.WANTED.fullmatch(n) for n in names("*"))  # each can be asked for
+    assert tool_file(pc, "listed").read_text() == "x"  # asked of the game once
+    monkeypatch.setattr(gt, "FIND_MOST", 2)
+    assert len(names("*")) == 2 and gt.find("*").total == len(FILES)
+    monkeypatch.setattr(needs, "usmap", lambda game, work: (work / "build-2.usmap", False))
+    listed.write_text("acr/Content/New.uasset\t1\n")
+    assert names("*") == ["/Game/New"]
+
+
+def test_why_nothing_can_be_found(pc, monkeypatch):
+    assert gt.find("x").why == "failed"  # no list: the tool stops
+    monkeypatch.setattr(needs, "usmap", lambda game, work: (None, False))
+    assert gt.find("x").why == "prepare"
+    monkeypatch.setattr(install.folders, "game_dir", lambda: None)
+    assert gt.find("x").why == "game"
+
+
+def test_the_command_line_finds_and_gets_them(pc, listed, tmp_path, monkeypatch, capsys):
+    def run(*args):
+        monkeypatch.setattr(sys, "argv", ["acr-map-generator", "game-files", *args])
+        cli.main()
+        return capsys.readouterr().out.splitlines()
+
+    monkeypatch.setattr(cli, "migrate_old_work", lambda: None)
+    assert run("find", "sm_", "wall") == [f"{MODEL}\t10"]
+    out, raw = tmp_path / "out", "acr/Config/DefaultGame.ini"
+    run("extract", MODEL, f"{MODEL}.json", raw, GRASS, "--out", str(out))
+    assert (out / "Game/Props/Walls/SM_Wall.model").is_file() and (out / "Game/Props/Walls/SM_Wall.json").is_file()
+    assert (out / raw).read_text() == f"bytes of {raw}" and (out / f"{GRASS[1:]}.dds").is_file()
+    assert run("extract", GRASS) == [f"{GRASS}\t{gt.kept([GRASS])[GRASS]}"]
+    with pytest.raises(SystemExit):
+        run("extract", "../x")
+    assert "not read: ../x" in capsys.readouterr().err
 
 
 def test_a_kept_file_that_is_gone_or_cut_short_is_read_again(pc):
@@ -268,13 +373,10 @@ def test_the_index_holds_no_folder_of_this_pc(pc, tmp_path):
 
 
 def test_a_model_brings_the_textures_its_materials_name(pc):
-    model = sorted(gt.MODELS)[0]
     bark = "/Game/Foliage/T_Bark"
-    assert gt.read([bark]).files == {} and calls(pc) == []  # nothing kept names it
-    file = gt.read([model]).files[model]
+    file = gt.read([MODEL]).files[MODEL]
     assert file.suffix == ".model" and gt.model_materials(file)[0]["textures"]["Bark"] == bark
-    files = gt.read([bark, "/Engine/T_White", "/Game/Other", GRASS]).files
-    assert set(files) == {bark, GRASS}
+    files = gt.read([bark, GRASS]).files
     assert files[bark].read_bytes().endswith(b"up to 1024") and files[GRASS].read_bytes().endswith(b"up to 0")
 
 
@@ -330,9 +432,9 @@ def test_the_tools_own_oodle_library_does_not_become_a_copy(pc):
 
 
 def test_models_kept_from_an_older_version_of_the_tool_are_read_again(pc, monkeypatch):
-    model = sorted(gt.MODELS)[0]
+    model = MODEL
     with monkeypatch.context() as m:
-        m.setattr(gt, "MODEL_FORMAT", "older")
+        m.setattr(gt, "MODEL_FORMAT", "models 1")
         gt.read([model, GRASS])
     assert set(gt.kept([model])) == {model}  # shown until it is
     gt.read([model, GRASS])
@@ -342,14 +444,12 @@ def test_models_kept_from_an_older_version_of_the_tool_are_read_again(pc, monkey
 
 
 def test_a_repaired_model_names_its_textures_again(pc):
-    model = sorted(gt.MODELS)[0]
-    bark = "/Game/Foliage/T_Bark"
-    file = gt.read([model]).files[model]
+    file = gt.read([MODEL]).files[MODEL]
     size = file.stat().st_size
     file.write_bytes(bytes(size))
-    assert gt.read([bark]).files == {}
-    gt.read([model])
-    assert set(gt.read([bark]).files) == {bark}
+    assert gt.model_materials(file) == []
+    os.utime(file, ns=(1, 1))
+    assert gt.model_materials(gt.read([MODEL]).files[MODEL])[0]["textures"]["Bark"] == "/Game/Foliage/T_Bark"
 
 
 def test_two_files_with_the_same_content(pc, tmp_path):
@@ -377,22 +477,16 @@ def test_what_was_read_before_a_failure_is_kept(pc, monkeypatch):
     assert set(gt.read([GRASS, SOIL]).files) == {GRASS, SOIL}
 
 
-def test_every_model_a_stage_can_place_is_one_the_tool_reads():
+def test_the_textures_of_a_road_are_read_at_their_full_size():
     from acr_map_generator.builds import ground_look
-    from acr_map_generator.export import pebbles, rally_objects
 
-    assert all(p.rsplit("/", 1)[-1].startswith("SM_") for p in gt.MODELS)
-    assert all(p.rsplit("/", 1)[-1].startswith("MI_") for p in gt.MATERIALS)
-    assert {p.mesh for p in rally_objects.PIECES.values()} <= gt.MODELS
-    assert pebbles.materials() <= gt.MATERIALS
     styles = ground_look.road_styles(ground_look._builder_config("visuals.toml"))
-    assert styles["tarmac"]["road"] in gt.MATERIALS and styles["tarmac"]["road_uv0_along_m"] == 3.84
+    assert gt.WANTED.fullmatch(styles["tarmac"]["road"]) and styles["tarmac"]["road_uv0_along_m"] == 3.84
     assert styles["gravel_dirt"]["soil_texture_1"] in gt.TEXTURES
     assert styles["gravel_dirt"]["soil_Layer1Tile"] == [1.5, 1.5]
 
 
 def test_a_material_is_kept_as_a_model_is(pc):
-    road = sorted(gt.MATERIALS)[0]
-    files = gt.read([road]).files
-    assert files[road].suffix == ".model"
-    assert gt.model_materials(files[road])[0]["textures"]["Bark"] == "/Game/Foliage/T_Bark"
+    files = gt.read([MATERIAL]).files
+    assert files[MATERIAL].suffix == ".model"
+    assert gt.model_materials(files[MATERIAL])[0]["textures"]["Bark"] == "/Game/Foliage/T_Bark"

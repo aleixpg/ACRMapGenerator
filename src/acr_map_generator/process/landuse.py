@@ -18,7 +18,7 @@ from pathlib import Path
 import requests
 
 from ..core import manifest, registry
-from ..core.files import read_line, write_atomic
+from ..core.files import beside, read_line, write_atomic
 from ..core.stage import Stage
 from .imagery import Tier, squares_near
 
@@ -139,6 +139,6 @@ def load_features(index: Path) -> list[dict]:
     """The features of every square, each once (one that reaches into two squares came with both)."""
     out: dict[str, dict] = {}
     for q in json.loads(index.read_text(encoding="utf-8"))["squares"]:
-        for f in json.loads((index.parent / q["file"]).read_text(encoding="utf-8"))["features"]:
+        for f in json.loads(beside(index.parent, q["file"]).read_text(encoding="utf-8"))["features"]:
             out.setdefault(f["id"], f)
     return list(out.values())

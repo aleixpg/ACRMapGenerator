@@ -29,6 +29,7 @@ from scipy.ndimage import gaussian_filter1d, map_coordinates, median_filter
 
 from ..core import manifest
 from ..core.area import Area
+from ..core.files import beside
 from .imagery import index_tiers
 
 MAX_RES = 0.5  # m per pixel: no coarser imagery is used
@@ -65,7 +66,7 @@ def _tiles(area: Area):
     if not tiers or tiers[0].res > MAX_RES:
         return None
     tier = tiers[0]
-    files = {(t["i"], t["j"]): index_path.parent / t["file"] for t in index["tiles"] if t["tier"] == tier.name}
+    files = {(t["i"], t["j"]): beside(index_path.parent, t["file"]) for t in index["tiles"] if t["tier"] == tier.name}
     return tier, files
 
 

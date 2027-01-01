@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .area import Area
+from .files import beside
 from .registry import Provider
 
 # Credit for the tool, written into every export next to the data attribution, and into each stage's CREDITS.md
@@ -132,8 +133,13 @@ def layer_path(area: Area, kind: str) -> Path | None:
     layer = load(area)["layers"].get(kind)
     if not layer:
         return None
-    p = area.data_dir / layer["file"]
+    p = _layer_file(area, layer)
     return p if p.exists() else None
+
+
+def _layer_file(area: Area, layer: dict) -> Path:
+    """A layer's file, within its project (out/ too)."""
+    return beside(area.data_dir, layer["file"], within=area.data_dir.parent.parent)
 
 
 def made_in(area: Area, kind: str) -> str | None:
@@ -151,7 +157,7 @@ def drop_other_crs(area: Area, kind: str, names: tuple[str, ...]) -> None:
         return
     m = load(area)
     files = [f for n in names for f in (area.data_dir / kind).glob(n)]
-    for f in [*files, area.data_dir / m["layers"][kind]["file"]]:
+    for f in [*files, _layer_file(area, m["layers"][kind])]:
         f.unlink(missing_ok=True)
     m["layers"][kind]["crs"] = area.crs
     _write(_path(area), m)

@@ -7,6 +7,100 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.15.2] - 2027-01-02
+
+### Added
+
+- **Find and read any file of your installed game** (#745): `acr-map-generator game-files find` looks for them by name, and
+  `extract` reads them: a texture, a mesh or a material as the 3D view has it, all that is read in a package as `.json`, or the
+  file itself. What is read stays on your PC. How: docs/game-files.md.
+
+### Changed
+
+- **IGN's point cloud downloads faster on a fast connection** (#688): IGN takes one request a second, so parts of a file
+  that are not far apart (up to 2 MB) are now asked for in one, by how fast the answers come. In a test on 5 km of road,
+  from Korea: 66 requests instead of 108, and 104 s instead of 156. More is downloaded for it (129 MB instead of 103), but
+  no more is kept on the disk.
+- **The 3D view can show any model, material or texture of the game** (#745): those it reads are no longer a fixed list, so
+  that one added to the app needs no second list kept up to date.
+
+### Fixed
+
+- **Linux: the app ends when its window closes** (#613): closed after its question on unsaved changes, it could go on running
+  without a window.
+- **3D view of a stage without objects** (#658): a stage with no roadside, trees or other objects shows its terrain and
+  road, instead of an error.
+- **Install when some of the game's files could not be extracted** (#741): the Install stops there, names the files and says what to look at (retoc's Oodle library, the free space,
+  an antivirus). Before, it went on and stopped later with "Could not find file ... T_RallyWales.uasset". A damaged Oodle
+  library of retoc is put aside and downloaded again.
+- **A side road that starts on another side road** (#748) stays after a Save. Only those that met the stage's road within
+  30 m were read back from the project, and the next Save left the others out for good.
+- **Picking a suggestion in a text box** no longer writes "Cannot read properties of undefined" to the Log (#748).
+- **Worldwide terrain** (Copernicus): an error of its server is no longer taken for the sea, which left a part of the terrain
+  empty. It is asked again, and the Fetch stops when it still does not answer.
+- **Roads along the coast**: a piece of the sea beside the road, where the country's terrain model has no heights, no longer
+  stops the Fetch ("no LiDAR HD coverage in this area"; France, Wales, Spain, Catalonia, Poland, Estonia).
+- **France**: all of the point cloud's tiles along the road are found. Away from the middle of the country (Corsica, the
+  Alps) some at the ends of a stage were missed, and with them trees, buildings and the road's brightness there.
+- **Western England** (Shropshire, Herefordshire, Cheshire, Somerset): its stages are no longer given the Welsh LiDAR, which
+  has nothing there. They use the worldwide terrain model, as the rest of England does.
+- **Canary Islands**: the PNOA LiDAR files put in the project's folder are used, for trees, buildings and the road.
+- **Ctrl+Z in Build** after the line was edited in Route takes back that last edit, no longer the refining before it; Ctrl+Y
+  works after the refining has ended.
+- **Two quick changes, then another stage picked**: the second change of the line in Build, or of a setting in Terrain, no
+  longer goes into the stage picked.
+- **The work folder changed** with edits not saved: the app asks about them first.
+- **3D, Drive and Build in Cameras** go on after their build when the project had to be saved for it.
+- **The Log is in English whatever language Windows is in**: a log sent with a bug report had PowerShell's and dotnet's
+  lines and Windows' own errors in the language of the PC, and a few of the app's texts in the app's language.
+- **France's LiDAR point cloud** is downloaded again when IGN's server does not answer plain `http://` addresses ("point
+  cloud request failed (ConnectTimeout ...)"): the app now asks for the files over `https://`. What was downloaded before is kept.
+- **Cancel while a stage is taken out of the game**: once the game's files are being changed, the job goes on to its end.
+  Before, the stage was out, but the next install put it back.
+- **Cancel during the last step of an install**: when that step fails, **8 · Install** says so and why, no longer only that
+  it was stopped.
+- **A build stopped while the stage's files were written**, or a full drive: the half-written stage is no longer taken along
+  by the next install of another stage, which then failed. When that stage is in the game, the install stops and names it.
+- **Builder work folder** (Settings): a folder with `,` `;` `[` or `]` in its path is refused with the reason;
+  every install in it failed. One with a typographic apostrophe, as `Jean’s mods`, works.
+- **Space** presses the button or ticks the checkbox reached with Tab, in the dialogs too.
+- **A dialog open** (Settings, About, ...): the map's keys, Ctrl+Z, Ctrl+S and Ctrl+1 to 8 wait until it is closed.
+- **Ctrl+Z in Menu and Install** no longer takes back an edit of Route, or of the road's edges, unseen.
+- **Ctrl+Y in Build** after the start or a surface was moved again no longer puts an older undone place back.
+- **The welcome card** closed with Esc does not come back at the next start, and Esc too waits for its countdown.
+- **Settings**: the texts of the LiDAR download, and the question before it is deleted, are in the language chosen.
+- **Build's Canopy view** lists the road's lines once in the legend.
+- **Korean**: the texts about a deleted stage name **스테이지 유지** as its menu does, not **Keep stage**.
+- **Line breaks in a description**: a project's description of several lines, or a name with a tab or another control
+  character in it, no longer leaves a project or stage file that does not open.
+- **France, point cloud**: an empty or broken answer of IGN's server for the list of point cloud files is no longer kept.
+  The next Fetch that reads the point cloud asks again, and a list is asked for again after 30 days.
+- **Renaming a project**: drawing a line afterwards, or before Save, no longer makes a second folder that blocks the
+  other name.
+- **Author's key**: a backup also replaces the same key when this PC's file is damaged, or locked with a password you do
+  not know any more. The old file is kept beside it.
+- **Command line**: `build`, `status`, `validate`, `stage-ir` and `preview` say in one line that there is no such stage,
+  and what is wrong in a stage file that does not load.
+- **Pacenotes**: of two quick changes the first is no longer lost, and a change made while the calls of the stage picked
+  next are still being computed no longer replaces that stage's own.
+- **Names are shown as they are written**: a name with `<` in it, from a route file, a project, a pack or OpenStreetMap, is
+  text on the map, in its signs and in the printed pacenotes, never part of the page.
+- **Projects from others**: a file named in a project's build files has to be in that project.
+- The window stays on the app's own page, also when a file is dropped on it.
+- **Another project opened**: Ctrl+Z no longer brings a change of the project before into a stage of the same name (its
+  line, placemarks, pacenotes, roadside or cameras). The 3D view, the LiDAR pictures and the road's edges on the map are
+  the new project's too.
+- **A double quote in a name**: a stage's place or a project's name with `"` in it, as `Col "du Nord"`, no longer breaks
+  the stage file or the project file at the next Save.
+- **Side-road zones** stay when a side road of the stage is changed or removed, on the map and after a Save.
+- **A new stage deleted before it was saved** no longer leaves its side roads and road edges to the next one drawn under the
+  same name.
+- 6 · Build: the alerts on a steep road said that gates climb ("Gates climb up to 51 %"). They now say that the road is
+  steep, in English, Spanish and Korean.
+- **Another builder work folder** (Settings): the stages in the game are taken into the new folder too. Before, the next
+  install took them out of the game without a word. When the work folder has no build of a stage that is in the game (its
+  earlier folder is gone), **8 · Install** now stops and names the stage.
+
 ## [0.15.1] - 2026-12-31
 
 ### Fixed

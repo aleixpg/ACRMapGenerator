@@ -21,6 +21,7 @@ from scipy import ndimage as ndi
 
 from ..core import manifest, registry
 from ..core.area import Area
+from ..core.files import beside
 
 SCHEMA = "land_cover/1"
 FLOOR = {"forest_broadleaf": "forest"}  # a class -> the one whose ground it is drawn with
@@ -96,7 +97,7 @@ def _read(index: Path, meta: dict, west: int, north: int, shape: tuple[int, int]
         c0, c1, r0, r1 = max(col, 0), min(col + n, shape[1]), max(row, 0), min(row + n, shape[0])
         if c0 >= c1 or r0 >= r1:
             continue
-        with rasterio.open(index.parent / t["file"]) as d:
+        with rasterio.open(beside(index.parent, t["file"])) as d:
             grid[r0:r1, c0:c1] = d.read(1)[r0 - row : r1 - row, c0 - col : c1 - col]
     return grid
 
@@ -118,7 +119,7 @@ def class_lookup(area: Area):
     if index is None:
         return None
     meta = json.loads(index.read_text(encoding="utf-8"))
-    files = {(t["ix"], t["iy"]): index.parent / t["file"] for t in meta["tiles"]}
+    files = {(t["ix"], t["iy"]): beside(index.parent, t["file"]) for t in meta["tiles"]}
     if not files:
         return None
     import rasterio

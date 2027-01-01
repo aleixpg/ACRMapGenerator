@@ -150,9 +150,8 @@ src/acr_map_generator/
                    lock.py (one install at a time, of this app or ACRMG Hub),
                    play.py (Test play: the session chosen, its pak made by builder/scripts/play-session.ps1 and linked
                    into ~mods only while the game opens), gamewatch.py (whether the game runs, holds a file open),
-                   game_textures.py (the game's ground and road textures and its models for the 3D view, read from the
-                   user's own install by the builder's acr-textures into game-textures/ in the app data folder: nothing
-                   of the game in the repo)
+                   game_textures.py (the files of the game, for the 3D view and game-files, read from the user's own install by
+                   the builder's acr-textures into game-textures/ in the app data folder: nothing of the game in the repo)
   job.py           Job, the background job BuildJob and InstallJob share (state, step, cancel, snapshot)
   session.py       a project (or a route file being imported) turned into stage files (stages, outlines, per-stage preview data, write),
                    shared by the CLI and the GUI; analyses and OSM roads cached per stage
