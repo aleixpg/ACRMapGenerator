@@ -27,7 +27,7 @@ const LABEL_AHEAD = 350; // m: corner labels over the road show this far ahead
 // again as the camera goes, with urls: what they were loaded from; run: counts the times they were asked for (an earlier
 // one stops); asked: the loading they were asked for, as mapsFor
 function modelSet() {
-  return { places: [], models: null, run: 0, asked: 0 };
+  return { places: [], models: null, run: 0, asked: 0, whole: false }; // whole: every one of the places has its model
 }
 const v3 = {
   box: null,
@@ -693,6 +693,7 @@ async function gameScenery() {
 async function gameSet(name) {
   const set = v3.sets[name],
     { places } = set,
+    now = name === "rallyNow",
     { relief } = options(),
     note = name === "scenery" ? modelsNote : () => {};
   if (!options().game || set.asked === v3.loading || !places.length || !window.pywebview.api.ground_textures) return;
@@ -714,15 +715,16 @@ async function gameSet(name) {
       set.models?.dispose();
       const { root, renderer } = v3;
       set.models = {
-        ...(name === "cover" ? groundCover(models, pictures, places, root) : gameModels(models, pictures, places, root, renderer, name === "rallyNow" ? "rally" : name)),
+        ...(name === "cover" ? groundCover(models, pictures, places, root) : gameModels(models, pictures, places, root, renderer, now ? "rally" : name, now ? RALLY_ROOM : 0)),
         urls,
       };
-      set.models.group.userData.now = name === "rallyNow";
-      if (name === "rallyNow") v3.edit.modelled();
+      set.models.group.userData.now = now;
+      if (now) v3.edit.modelled();
       applyShown();
     }
     if (!read) continue;
-    if (set.models?.drawn === places.length) return note(null);
+    set.whole = set.models?.drawn === places.length;
+    if (set.whole) return note(null);
     const r = files.why ? files : textures;
     const lacking = Object.keys(files.urls).length < paths.length || r.why;
     note(`map.v3.models.why.${r.why || (lacking ? "failed" : "undrawable")}`, { error: r.detail || "" });
@@ -733,9 +735,13 @@ function dropModels(sets = Object.values(v3.sets)) {
   for (const set of sets) {
     set.models?.dispose();
     set.models = null;
-    set.asked = 0;
-    set.run++; // one still asking stops there
+    askAgain(set);
   }
+}
+function askAgain(set) {
+  set.whole = false;
+  set.asked = 0;
+  set.run++; // one still asking stops there
 }
 // draws the nearest of each, the trees and houses with the triangles the others leave; returns what tells two choices apart
 const SHARE = 0.25; // of the triangles, at most: what stands along the road, the rally items, the grass and stones
@@ -958,6 +964,7 @@ const ROADSIDE_COLOURS = {
   rally_paint_orange: 0xf4793a,
 };
 const RALLY_TEMPLATE = "acrmg_rally_"; // export/rally_objects.py PREFIX
+const RALLY_ROOM = 32; // items of a kind more, before its models are loaded again (drawRally)
 async function addRoadside(rs, parent, loader) {
   const [group, day, places] = await roadsidePieces(rs, loader, parent.position);
   if (!v3.root || parent.parent !== v3.root) return dropPieces(group), dropPieces(day); // another stage is shown meanwhile
@@ -1005,7 +1012,7 @@ async function roadsidePieces(rs, loader, offset) {
       mesh.computeBoundingSphere(); // with all of them: the game's models hide some later
       mesh.castShadow = mesh.receiveShadow = true;
       // which item each is of (setRally), and where: the game's models put them in another order
-      if (rally) Object.assign(mesh.userData, { of: rs.items?.[tpl] || pieces.map(() => null), at: mesh.instanceMatrix.array.slice() });
+      if (rs.items) Object.assign(mesh.userData, { of: rs.items[tpl], at: mesh.instanceMatrix.array.slice() });
       (rally ? day : group).add(mesh);
       return mesh;
     });
@@ -1041,13 +1048,17 @@ async function drawRally() {
   day.userData.now = true;
   if (v3.rally !== rs || v3.root !== root) return dropPieces(day); // changed again meanwhile
   const set = v3.sets.rallyNow;
-  dropModels([set]);
   set.places = rally;
-  for (const old of stage.children.filter((o) => o.userData.now)) {
-    stage.remove(old);
-    dropPieces(old);
+  // the models there stand at the new places at once; others are asked for when some have none
+  if (!set.models?.again(rally) || !set.whole) {
+    if (set.models) set.models.urls = null;
+    askAgain(set);
   }
+  const before = stage.children.filter((o) => o.userData.now);
+  stage.remove(...before);
   stage.add(day);
+  v3.renderer.compile(day, v3.camera, v3.scene); // with the same programs as those before, which go with the last that has them
+  before.forEach(dropPieces);
   v3.rallyDrawn++;
   applyRally();
   v3.edit.drawn(day, rs);
@@ -2813,7 +2824,8 @@ window.viewer3d = {
   show,
   optionsChanged,
   setRally,
-  arrangeRally: (places, picked, frame) => v3.edit && v3.edit.arrange(places, picked, frame),
+  arrangeRally: (...what) => v3.edit?.arrange(...what),
+  setBox,
   hide,
   tv,
   drive: (on) => setDrive(on),

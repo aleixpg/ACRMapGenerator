@@ -186,6 +186,21 @@ def test_each_piece_says_which_item_it_is_of(built):
     assert not any(k is not None for of in rally_scene(st)["items"].values() for k in of)
 
 
+def test_what_is_about_to_be_put_comes_after_the_stages_own(built):
+    st, (lon, lat) = built.stage, built.at
+    built.build()
+    cone, stop = RallyObject(kind="cone", at=(lon, lat)), RallyObject(kind="stop", at=(lon, lat))
+    more = [{"kind": "cone", "at": [lon + 0.00002, lat], "heading": 90}, {"kind": "stop", "at": [lon, lat]}]
+    for own in ([cone], None):  # None: nothing placed yet
+        st.config.rally = RallyConfig(objects=own)
+        every = [*(own or []), *(RallyObject(**o) for o in more)]
+        assert set(_owners(st, rally_scene(st, None, more), every)) == set(range(len(every)))
+        assert st.config.rally.objects == own  # the stage's stay as they are
+    st.config.variants[0].rally = [stop]
+    got = rally_scene(st, "reverse", more[1:])
+    assert set(_owners(st, got, [stop, stop])) == {0, 1} and st.config.variants[0].rally == [stop]
+
+
 def test_the_page_can_tell_longitude_and_latitude():
     from pyproj import Transformer
 

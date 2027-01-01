@@ -98,6 +98,15 @@ move.shape = xOf(aside, 0);
 move.placeOf = [0, 1].map((i) => stood.indexOf(theirs.placeOf(aside, i)));
 theirs.dispose();
 move.end = [0, 1, 2].map((i) => xOf(aside, i)).concat(aside.count, "shown" in aside.userData);
+// other places, as the items made again: with the models there, as many as there is room for
+const spot = (path, z) => ({ path, x: 0, y: 0, z, house: true, matrix: new THREE.Matrix4().makeTranslation(0, 0, z), shapes: [] });
+const other = new THREE.Group(), few = g.gameModels(models, new Map([["/Game/T_Wall", new THREE.Texture()]]), [-10, -12].map((z) => spot("/Game/H", z)), other);
+move.again = [[spot("/Game/H", -30)], ["/Game/H", "/Game/H", "/Game/H"].map((p, i) => spot(p, -30 - i)), [spot("/Game/U", -30)]].map((list) => {
+  const all = few.again(list);
+  few.choose(front, 1e6);
+  return [all, few.drawn, other.children[0].children.filter((m) => m.isMesh).reduce((n, m) => n + m.count, 0)];
+});
+few.dispose();
 console.log(JSON.stringify({
   model: [model.name, [...model.position], [...model.normal], [...model.uv], [...model.index]],
   bad: [tried("cut.model"), tried("html.model")],
@@ -282,6 +291,7 @@ def test_a_model_goes_where_its_simple_shape_is_put(got):
     assert move["known"] == [True, True, True, False]  # not a shape of another view
     assert move["after"] == [[1, 7], [2, 0]]  # from where it was placed, not from where it was last
     assert move["shape"] == 3 and move["placeOf"] == [-1, 1]
+    assert move["again"] == [[True, 1, 1], [False, 2, 2], [False, 0, 0]]
     assert move["end"] == [3, 7, 0, 3, False]  # without the models, the shapes are where they were put
 
 

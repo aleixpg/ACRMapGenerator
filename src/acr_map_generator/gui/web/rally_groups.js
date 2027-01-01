@@ -188,6 +188,6 @@ rally.groupCard = function (i) {
   rally.showCard(RALLY[GROUP_KIND].name, RALLY_CATEGORIES.spectators.color, [
     el("div", { className: "row tight" }, rally.countRow(frame.n, (n) => again(n, t("props.did.groupCount", { count: n }))), shuffle),
     el("div", { className: "row tight" }, t("props.card.looks"), " ", deg, "° ", road),
-    el("div", { className: "row tight" }, ...(rally.in3d() ? [] : [more]), split, del), // new ones are put on the map
+    el("div", { className: "row tight" }, more, split, del),
   ]);
 };

@@ -9,11 +9,12 @@ import re
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
-from ..core.rally import KINDS
+from ..core.rally import KINDS, RallyObject
 from ..export.mesh_ground import MeshGround
 from . import view_cache
 from .scene3d import ir_roadside
@@ -183,15 +184,31 @@ def _glb_url(meshes: dict) -> str:
     return "data:model/gltf-binary;base64," + base64.b64encode(data).decode("ascii")
 
 
-def rally_scene(stage, drive: str | None = None) -> dict:
+def _with_more(stage, drive: str | None, more: list[dict]):
+    """The stage with these objects after its own (drive: after that variant's)."""
+    from ..export.rally_view import clean, variant
+
+    more, cfg = [RallyObject(**o) for o in clean(more)], stage.config
+    if drive:
+        mine = variant(stage, drive)
+        new = mine.model_copy(update={"rally": [*(mine.rally or []), *more]})
+        change = {"variants": [new if v is mine else v for v in cfg.variants]}
+    else:
+        change = {"rally": cfg.rally.model_copy(update={"objects": [*(cfg.rally.objects or []), *more]})}
+    return replace(stage, config=cfg.model_copy(update=change))
+
+
+def rally_scene(stage, drive: str | None = None, more: list[dict] | None = None) -> dict:
     """The stage's rally day (stage: with its Terrain draft) as scene3d.ir_scene's `roadside` has the built one: {"file":
     its meshes, "pieces": {template: [[x, y, z, qx, qy, qz, qw, sx, sy, sz], ...]}}, both empty when there is none;
     drive: a variant's (by name), its own items with those every drive shares. `items`: which of rally_view's `objects`
-    each piece is of (_items), `lonlat`: where its places are (_lonlat). {"exists": False} without a Stage IR to stand
-    them on."""
+    each piece is of (_items), `lonlat`: where its places are (_lonlat). more: objects the page is about to put, as if
+    they came after those. {"exists": False} without a Stage IR to stand them on."""
     path = next((p for p in view_cache.ir_paths(stage) if p.exists()), None)
     if path is None:
         return {"exists": False}
+    if more:
+        stage = _with_more(stage, drive, more)
     with ThreadPoolExecutor(1) as pool:
         # the first time it takes the longest, most of it outside Python: beside the rest, and the page's other calls
         terrain = pool.submit(_terrain, stage.area)

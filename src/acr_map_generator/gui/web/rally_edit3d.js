@@ -2,6 +2,7 @@
 // pieces show until the server has placed them again. Which item a piece is of comes with the pieces (`items`,
 // builds/rally_draft.py), as its number in the list they were made from; what a pick or a move is, rally_3d.js says
 // (rally.view3d). A click picks one; the one picked is dragged over the ground; any other drag turns the view as always.
+// With a tool on, a click puts one where the cursor is, or a point of a line.
 import * as THREE from "three";
 import { heightAt } from "./ground_rays.js";
 
@@ -22,6 +23,11 @@ export function rallyEdit(v3, wake, rayAt) {
     frame = null, // where the ring goes: {at: [lon, lat], heading}
     drag = null,
     down = null; // where the button went down, and whether it dragged one
+  const marks = new THREE.Group(), // the glow, the ring and the lines below
+    glows = new THREE.Group();
+  marks.visible = false;
+  marks.add(glows);
+  v3.scene.add(marks);
   const models = () => v3.sets.rallyNow.models; // the game's, drawn in place of the pieces near the camera (gameModels)
   const on = () => !!(day && day.visible && !v3.drive.on && page() && page().on());
 
@@ -77,12 +83,13 @@ export function rallyEdit(v3, wake, rayAt) {
   const m = new THREE.Matrix4(),
     turned = new THREE.Matrix4(),
     away = new THREE.Matrix4();
-  // next: where the items are (places); items: those picked; where: what the ring is for
-  function arrange(next, items, where) {
+  // next: where the items are (places); items: those picked; where: what the ring is for; lines: trace's
+  function arrange(next, items, where, lines) {
     picked = items.filter((k) => pieces.has(k)); // one far from the road is not built
     frame = where;
     if (!picked.length) drag = null; // removed or undone while it was dragged
     if (!day) return;
+    trace(lines);
     for (const k of new Set([...places.keys(), ...next.keys()])) {
       const place = next.get(k),
         mine = pieces.get(k) || [];
@@ -122,6 +129,53 @@ export function rallyEdit(v3, wake, rayAt) {
     glow();
   }
 
+  // --- lines with no pieces yet: a band on the ground and one as high as a tape, and a dot at each point clicked ---
+  const traced = new THREE.Group();
+  marks.add(traced);
+  const STEP_M = 2, // how often it is put on the ground
+    MOST = 60; // times from a point to the next
+  // kept: one thrown away and made again at each move is compiled each time
+  const dotted = new THREE.PointsMaterial({ color: GLOW, size: 9, sizeAttenuation: false, depthTest: false, fog: false }),
+    bands = new Map(); // color -> its material
+  function band(color) {
+    if (!bands.has(color)) bands.set(color, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.5, fog: false }));
+    return bands.get(color);
+  }
+  function trace(lines) {
+    for (const o of traced.children) o.geometry.dispose();
+    traced.clear();
+    for (const { pts, color, dots } of lines) {
+      let y = v3.controls.target.y;
+      const on = (p) => p.setY((y = height(p, y) ?? y));
+      const at = pts.map(xz);
+      const way = [on(at[0].clone())];
+      for (let i = 1; i < at.length; i++) {
+        const n = Math.max(1, Math.min(MOST, Math.ceil(at[i].distanceTo(at[i - 1]) / STEP_M)));
+        for (let k = 1; k <= n; k++) way.push(on(at[i - 1].clone().setY(0).lerp(at[i].clone().setY(0), k / n)));
+      }
+      const strips = [[], []]; // two vertices at each place
+      way.forEach((p, i) => {
+        const [a, b] = [way[Math.max(0, i - 1)], way[Math.min(way.length - 1, i + 1)]];
+        const long = Math.hypot(b.x - a.x, b.z - a.z) || 1,
+          [dx, dz] = [(0.12 * (b.z - a.z)) / long, (-0.12 * (b.x - a.x)) / long];
+        strips[0].push(p.x, p.y, p.z, p.x, p.y + 0.9, p.z);
+        strips[1].push(p.x + dx, p.y + 0.06, p.z + dz, p.x - dx, p.y + 0.06, p.z - dz);
+      });
+      const index = way.slice(1).flatMap((_, i) => [2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2]);
+      const add = (o) => {
+        o.frustumCulled = false;
+        o.renderOrder = 5;
+        traced.add(o);
+      };
+      const shape = (xyz) => new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(xyz, 3));
+      for (const xyz of strips) add(new THREE.Mesh(shape(xyz).setIndex(index), band(color)));
+      if (dots) {
+        y = v3.controls.target.y;
+        add(new THREE.Points(shape(at.slice(0, dots).flatMap((p) => on(p).toArray())), dotted));
+      }
+    }
+  }
+
   // a place on the ground, by the height one of its item's pieces is at
   function standing(k, at) {
     const p = xz(at),
@@ -133,9 +187,6 @@ export function rallyEdit(v3, wake, rayAt) {
   // --- the one picked: its pieces in a glow, a ring on the ground that points where it looks ---
   // both after the ground and before the pieces (renderOrder), leaving no depth: the pieces are drawn over them, so the
   // glow shows around each one, and the ring, never under the ground, behind them
-  const marks = new THREE.Group();
-  marks.visible = false;
-  v3.scene.add(marks);
   const hull = new THREE.MeshBasicMaterial({ color: GLOW, side: THREE.DoubleSide, depthWrite: false, fog: false });
   const ring = new THREE.Mesh(ringShape(), new THREE.MeshBasicMaterial({ color: GLOW, side: THREE.DoubleSide, depthTest: false, depthWrite: false, fog: false }));
   ring.renderOrder = 2;
@@ -150,7 +201,7 @@ export function rallyEdit(v3, wake, rayAt) {
   function glow() {
     wake();
     shown();
-    marks.clear();
+    glows.clear();
     if (!day) return;
     const size = new THREE.Vector3(),
       middle = new THREE.Vector3(),
@@ -175,13 +226,13 @@ export function rallyEdit(v3, wake, rayAt) {
       o.matrix.multiply(m.makeTranslation(middle.x, middle.y, middle.z)).scale(grow).multiply(m.makeTranslation(-middle.x, -middle.y, -middle.z));
       o.matrixAutoUpdate = false;
       o.renderOrder = 3;
-      marks.add(o);
+      glows.add(o);
     }
     if (!frame || !picked.length) return;
     const at = standing(picked[0], frame.at);
     at.y += 0.05;
     ring.userData = { at, turn: (-frame.heading * Math.PI) / 180, least };
-    marks.add(ring);
+    glows.add(ring);
   }
 
   // --- the mouse ---
@@ -191,9 +242,14 @@ export function rallyEdit(v3, wake, rayAt) {
     const [{ mesh, i }] = places[n].shapes; // a game's model
     return mesh.userData.of[i];
   }
-  const there = (k) => k !== null && k !== undefined && places.get(k) !== null;
-  // the item under the cursor, or the nearest within NEAR; null: none, or the ground is before it
-  function itemAt(e) {
+  const there = (k) => k !== null && page().has(k); // not what a tool is about to put
+  const onScreen = ({ x, y, z }) => {
+    const p = new THREE.Vector3(x, y, z).project(v3.camera),
+      r = canvas.getBoundingClientRect();
+    return [r.left + ((p.x + 1) * r.width) / 2, r.top + ((1 - p.y) * r.height) / 2];
+  };
+  // the item under the cursor, or (loose) the nearest within NEAR; null: none, or the ground is before it
+  function itemAt(e, loose = true) {
     const ray = rayAt(e);
     const seen = (d) => {
       const g = ground(ray);
@@ -201,6 +257,7 @@ export function rallyEdit(v3, wake, rayAt) {
     };
     const hit = ray.intersectObjects([...day.children, ...(models()?.group.children || [])], false).find((h) => there(itemOf(h)));
     if (hit) return seen(hit.distance) ? itemOf(hit) : null;
+    if (!loose) return null;
     const r = canvas.getBoundingClientRect();
     const x = e.clientX - r.left,
       y = e.clientY - r.top;
@@ -230,6 +287,13 @@ export function rallyEdit(v3, wake, rayAt) {
     return best !== null && seen(far) ? best : null;
   }
 
+  // with a tool on: {k: the item a click there picks, null: none, at: or the place it puts something at, null: none}
+  function aimed(e, tool) {
+    const k = tool.line ? null : itemAt(e, false);
+    const hit = k === null && ground(rayAt(e));
+    return { k, at: hit ? lonlat(hit.point) : null };
+  }
+
   canvas.addEventListener(
     "pointerdown",
     (e) => {
@@ -238,10 +302,8 @@ export function rallyEdit(v3, wake, rayAt) {
       if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || !picked.length || !on()) return;
       const k = itemAt(e);
       if (k === null || !picked.includes(k)) return;
-      const p = standing(k, page().grab(k)).project(v3.camera);
-      const r = canvas.getBoundingClientRect();
-      // from the cursor to where it stands: it does not jump under the cursor
-      drag = { id: e.pointerId, dx: r.left + ((p.x + 1) * r.width) / 2 - e.clientX, dy: r.top + ((1 - p.y) * r.height) / 2 - e.clientY };
+      const [x, y] = onScreen(standing(k, page().grab(k)));
+      drag = { id: e.pointerId, dx: x - e.clientX, dy: y - e.clientY }; // it does not jump under the cursor
       canvas.setPointerCapture(e.pointerId); // off the canvas too
       e.stopImmediatePropagation(); // the view stays
     },
@@ -265,10 +327,22 @@ export function rallyEdit(v3, wake, rayAt) {
     if (hit) page().drag(lonlat(hit.point)); // over the sky: it stays
   }
   function hover(e) {
+    const tool = on() && page().tool();
+    if (tool) {
+      const { k, at } = aimed(e, tool);
+      canvas.style.cursor = k === null ? "crosshair" : "pointer";
+      canvas.title = k === null ? "" : page().name(k);
+      return page().over(at);
+    }
     const k = on() ? itemAt(e) : null;
     canvas.style.cursor = k === null ? "" : picked.includes(k) ? "grab" : "pointer";
     canvas.title = k === null ? "" : page().name(k);
   }
+  canvas.addEventListener("pointerleave", () => {
+    if (drag) return;
+    asked = null;
+    if (on() && page().tool()) page().over(null);
+  });
   const end = (keep) => {
     if (!drag) return;
     if (asked && keep) moved(); // the last one, not drawn yet
@@ -290,7 +364,16 @@ export function rallyEdit(v3, wake, rayAt) {
     { capture: true }
   );
   canvas.addEventListener("click", (e) => {
-    if (on() && down && !down.dragged) page().pick(itemAt(e));
+    if (!on() || !down || down.dragged) return;
+    const tool = page().tool();
+    if (!tool) return page().pick(itemAt(e));
+    const { k, at } = aimed(e, tool);
+    if (k !== null) return page().pick(k);
+    if (!at) return;
+    const last = tool.last && xz(tool.last);
+    if (last) last.y = height(last, v3.controls.target.y) ?? 0;
+    const [x, y] = last ? onScreen(last) : [Infinity, 0];
+    page().put(at, Math.hypot(x - e.clientX, y - e.clientY));
   });
 
   return {
@@ -304,8 +387,8 @@ export function rallyEdit(v3, wake, rayAt) {
         group.userData.rs = rs;
         for (const mesh of group.children) {
           mesh.renderOrder = 4; // over their glow
-          mesh.userData.of.forEach((k, i) => {
-            if (k === null) return;
+          (mesh.userData.of || []).forEach((k, i) => {
+            if (k === null) return; // what every drive shares, with a variant shown
             const at = new THREE.Matrix4().fromArray(mesh.userData.at, 16 * i);
             if (!pieces.has(k)) pieces.set(k, []);
             pieces.get(k).push({ mesh, i, at, now: at.clone(), by: new THREE.Matrix4() });
@@ -313,7 +396,7 @@ export function rallyEdit(v3, wake, rayAt) {
         }
       }
       glow();
-      if (page()) page().drawn(group ? rs.objects : null);
+      if (page()) page().drawn(group ? rs : null);
     },
     arrange,
     modelled,
