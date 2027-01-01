@@ -96,7 +96,7 @@ export function rallyEdit(v3, wake, rayAt) {
     for (const k of new Set([...places.keys(), ...next.keys()])) {
       const place = next.get(k),
         mine = pieces.get(k) || [];
-      if (!mine.length) continue;
+      if (!mine.length || (place === null && places.get(k) === null)) continue; // none, or gone already
       if (place) {
         const p = xz(place.from),
           q = xz(place.to),
