@@ -1,12 +1,14 @@
 // The rally items picked and moved in the 3D view (viewer3d.js, over 3 · Props): what the mouse does there, and how the
 // pieces show until the server has placed them again. Which item a piece is of comes with the pieces (`items`,
 // builds/rally_draft.py), as its number in the list they were made from; what a pick or a move is, rally_3d.js says
-// (rally.view3d). A click picks one; the one picked is dragged over the ground; any other drag turns the view as always.
+// (rally.view3d). A click picks one; the one picked is dragged over the ground, or a point of it when it is a line (the
+// right button takes one out); any other drag turns the view as always.
 // With a tool on, a click puts one where the cursor is, or a point of a line.
 import * as THREE from "three";
 import { heightAt } from "./ground_rays.js";
 
 const NEAR = 8; // px: a click this near a piece is on it (a sign far away is a few pixels, a tape a line)
+const KNOB = 10; // px: as near a point of the line picked
 const SLACK = 4; // px: a mouse moved less than this did not drag
 const HULL = 0.06; // m: how far the glow stands out of the pieces picked
 const RING = 18; // px: the ring's radius at least, however far away
@@ -20,6 +22,7 @@ export function rallyEdit(v3, wake, rayAt) {
     pieces = new Map(), // item -> [{mesh, i, at: its matrix as placed, now: as it is, by: from one to the other}]
     places = new Map(), // items not where the pieces were placed: {from, to: [lon, lat], turn: degrees}, or null: gone
     picked = [], // items
+    knobs = [], // the points of the line picked, as rally3d.knobs, and where they are seen: {knob, p}
     frame = null, // where the ring goes: {at: [lon, lat], heading}
     drag = null,
     down = null; // where the button went down, and whether it dragged one
@@ -83,13 +86,13 @@ export function rallyEdit(v3, wake, rayAt) {
   const m = new THREE.Matrix4(),
     turned = new THREE.Matrix4(),
     away = new THREE.Matrix4();
-  // next: where the items are (places); items: those picked; where: what the ring is for; lines: trace's
-  function arrange(next, items, where, lines) {
+  // next: where the items are (places); items: those picked; where: what the ring is for; lines, points: trace's
+  function arrange(next, items, where, lines, points) {
     picked = items.filter((k) => pieces.has(k)); // one far from the road is not built
     frame = where;
-    if (!picked.length) drag = null; // removed or undone while it was dragged
+    if (!picked.length && !points.length) drag = null; // removed or undone while it was dragged
     if (!day) return;
-    trace(lines);
+    trace(lines, points);
     for (const k of new Set([...places.keys(), ...next.keys()])) {
       const place = next.get(k),
         mine = pieces.get(k) || [];
@@ -130,23 +133,32 @@ export function rallyEdit(v3, wake, rayAt) {
   }
 
   // --- lines with no pieces yet: a band on the ground and one as high as a tape, and a dot at each point clicked ---
+  // and the points of the line picked, a fainter one between each two
   const traced = new THREE.Group();
   marks.add(traced);
   const STEP_M = 2, // how often it is put on the ground
     MOST = 60; // times from a point to the next
   // kept: one thrown away and made again at each move is compiled each time
-  const dotted = new THREE.PointsMaterial({ color: GLOW, size: 9, sizeAttenuation: false, depthTest: false, fog: false }),
+  const dot = (size, opacity = 1) => new THREE.PointsMaterial({ color: GLOW, size, sizeAttenuation: false, depthTest: false, transparent: true, opacity, fog: false });
+  const [dotted, point, between] = [dot(9), dot(13), dot(10, 0.6)],
     bands = new Map(); // color -> its material
   function band(color) {
     if (!bands.has(color)) bands.set(color, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.5, fog: false }));
     return bands.get(color);
   }
-  function trace(lines) {
+  function trace(lines, points) {
     for (const o of traced.children) o.geometry.dispose();
     traced.clear();
+    let y = 0;
+    const on = (p) => p.setY((y = height(p, y) ?? y)); // the nearest to the one before
+    const add = (o) => {
+      o.frustumCulled = false;
+      o.renderOrder = 5;
+      traced.add(o);
+    };
+    const shape = (xyz) => new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(xyz, 3));
     for (const { pts, color, dots } of lines) {
-      let y = v3.controls.target.y;
-      const on = (p) => p.setY((y = height(p, y) ?? y));
+      y = v3.controls.target.y;
       const at = pts.map(xz);
       const way = [on(at[0].clone())];
       for (let i = 1; i < at.length; i++) {
@@ -162,17 +174,17 @@ export function rallyEdit(v3, wake, rayAt) {
         strips[1].push(p.x + dx, p.y + 0.06, p.z + dz, p.x - dx, p.y + 0.06, p.z - dz);
       });
       const index = way.slice(1).flatMap((_, i) => [2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2]);
-      const add = (o) => {
-        o.frustumCulled = false;
-        o.renderOrder = 5;
-        traced.add(o);
-      };
-      const shape = (xyz) => new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(xyz, 3));
       for (const xyz of strips) add(new THREE.Mesh(shape(xyz).setIndex(index), band(color)));
       if (dots) {
         y = v3.controls.target.y;
         add(new THREE.Points(shape(at.slice(0, dots).flatMap((p) => on(p).toArray())), dotted));
       }
+    }
+    y = v3.controls.target.y;
+    knobs = points.map((knob) => ({ knob, p: on(xz(knob.at)) }));
+    for (const [bend, material] of [[true, between], [false, point]]) {
+      const xyz = knobs.filter((n) => n.knob.bend === bend).flatMap((n) => n.p.toArray());
+      if (xyz.length) add(new THREE.Points(shape(xyz), material));
     }
   }
 
@@ -287,6 +299,20 @@ export function rallyEdit(v3, wake, rayAt) {
     return best !== null && seen(far) ? best : null;
   }
 
+  // the knob under the cursor, or null
+  function knobAt(e) {
+    let best = null,
+      least = KNOB;
+    const way = new THREE.Vector3();
+    for (const n of knobs) {
+      if (way.copy(n.p).project(v3.camera).z > 1) continue; // behind the camera
+      const [x, y] = onScreen(n.p);
+      const px = Math.hypot(x - e.clientX, y - e.clientY);
+      if (px < least) [best, least] = [n, px];
+    }
+    return best;
+  }
+
   // with a tool on: {k: the item a click there picks, null: none, at: or the place it puts something at, null: none}
   function aimed(e, tool) {
     const k = tool.line ? null : itemAt(e, false);
@@ -299,10 +325,12 @@ export function rallyEdit(v3, wake, rayAt) {
     (e) => {
       if (drag) return e.stopImmediatePropagation(); // another finger meanwhile
       down = { x: e.clientX, y: e.clientY, dragged: false };
-      if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || !picked.length || !on()) return;
-      const k = itemAt(e);
-      if (k === null || !picked.includes(k)) return;
-      const [x, y] = onScreen(standing(k, page().grab(k)));
+      if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || !(picked.length || knobs.length) || !on()) return;
+      const n = knobAt(e),
+        k = n ? null : itemAt(e);
+      if (!n && (k === null || !picked.includes(k))) return;
+      const at = page().grab(k, n && n.knob);
+      const [x, y] = onScreen(n ? n.p : standing(k, at));
       drag = { id: e.pointerId, dx: x - e.clientX, dy: y - e.clientY }; // it does not jump under the cursor
       canvas.setPointerCapture(e.pointerId); // off the canvas too
       e.stopImmediatePropagation(); // the view stays
@@ -334,6 +362,12 @@ export function rallyEdit(v3, wake, rayAt) {
       canvas.title = k === null ? "" : page().name(k);
       return page().over(at);
     }
+    const n = on() && knobAt(e);
+    if (n) {
+      canvas.style.cursor = "grab";
+      canvas.title = page().knobName(n.knob);
+      return;
+    }
     const k = on() ? itemAt(e) : null;
     canvas.style.cursor = k === null ? "" : picked.includes(k) ? "grab" : "pointer";
     canvas.title = k === null ? "" : page().name(k);
@@ -363,10 +397,15 @@ export function rallyEdit(v3, wake, rayAt) {
     },
     { capture: true }
   );
+  canvas.addEventListener("contextmenu", (e) => {
+    if (!on() || drag || !down || down.dragged) return; // dragged: the view
+    const n = knobAt(e);
+    if (n) page().unbend(n.knob);
+  });
   canvas.addEventListener("click", (e) => {
     if (!on() || !down || down.dragged) return;
     const tool = page().tool();
-    if (!tool) return page().pick(itemAt(e));
+    if (!tool) return knobAt(e) ? undefined : page().pick(itemAt(e)); // on a point of the one picked: it stays so
     const { k, at } = aimed(e, tool);
     if (k !== null) return page().pick(k);
     if (!at) return;
@@ -383,6 +422,7 @@ export function rallyEdit(v3, wake, rayAt) {
       pieces = new Map();
       places = new Map();
       picked = []; // by the numbers of those before (page().drawn says it again)
+      knobs = [];
       if (group) {
         group.userData.rs = rs;
         for (const mesh of group.children) {

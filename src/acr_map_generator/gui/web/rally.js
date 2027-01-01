@@ -156,8 +156,7 @@ rally.change = function (fn, what) {
 rally.ask = function (call, args, what, undo = true, drive = rally.drive) {
   rally.settle();
   const o = state.stage;
-  rally.hl = null;
-  rally.closeCard();
+  rally.closeCard(); // no longer picked, drawn so at once
   rally.busy++;
   rally.render();
   rally.queue = rally.queue.then(async () => {
@@ -516,21 +515,22 @@ rally.drawLine = function (o, i) {
   if (!picked || o.group) return; // a group's tape goes with its people
   pts.forEach((p, k) => {
     const mk = rallyDot(p, "", t(pts.length > 2 ? "props.map.linePoint" : "props.map.lineEnd")).addTo(rally.layer);
-    mk.on("dragend", () => {
-      const q = mk.getLatLng();
-      rally.change((a) => (a[i].line[k] = [q.lng, q.lat]), t("props.did.moved", { name }));
-    });
+    mk.on("dragend", () => rally.movePoint(i, k, mk.getLatLng()));
     mk.on("contextmenu", (e) => {
       L.DomEvent.preventDefault(e.originalEvent);
-      if (pts.length > 2) rally.change((a) => a[i].line.splice(k, 1), t("props.did.linePointRemoved", { name }));
+      rally.removePoint(i, k);
     });
     if (!k) return;
     const mid = rallyDot([(p[0] + pts[k - 1][0]) / 2, (p[1] + pts[k - 1][1]) / 2], "faint", t("props.map.lineBend")).addTo(rally.layer);
-    mid.on("dragend", () => {
-      const q = mid.getLatLng();
-      rally.change((a) => a[i].line.splice(k, 0, [q.lng, q.lat]), t("props.did.lineBent", { name }));
-    });
+    mid.on("dragend", () => rally.movePoint(i, k, mid.getLatLng(), true));
   });
+};
+// point k of a line put there; bend: a new one, before it
+rally.movePoint = (i, k, { lat, lng }, bend = false) =>
+  rally.change((a) => a[i].line.splice(k, bend ? 0 : 1, [lng, lat]), t(bend ? "props.did.lineBent" : "props.did.moved", { name: RALLY[rally.data.objects[i].kind].name }));
+rally.removePoint = function (i, k) {
+  const { kind, line } = rally.data.objects[i];
+  if (line.length > 2) rally.change((a) => a[i].line.splice(k, 1), t("props.did.linePointRemoved", { name: RALLY[kind].name }));
 };
 
 // a marker shown turned before the change is made: a badge turns its nose, a footprint itself

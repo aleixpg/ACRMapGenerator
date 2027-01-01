@@ -67,6 +67,57 @@ def test_a_line_is_clicked_and_ends_on_its_last_point(tmp_path):
     assert done == [0, [[9.0002, 42], [9.0004, 42]], [[2, False]]]  # seen until the server has made it
 
 
+def test_the_points_of_a_line_picked_are_dragged(tmp_path):
+    knobs, dragging, back, bent, moved, out, whole, undoing = use(
+        tmp_path,
+        VIEW
+        + """
+  rally.data.objects.push({ kind: "tape", line: [[9.0002, 42], [9.0006, 42]] });
+  drawn();
+  const V = rally.view3d, near = (l) => l.map((p) => p.map((v) => +v.toFixed(6)));
+  const line = () => near(rally.data.objects[1].line), ks = () => shown[4].map((n) => [+n.at[0].toFixed(6), n.k, n.bend]);
+  V.pick(1);
+  const knobs = [ks(), shown[1]];
+  const grab = (n) => V.grab(1, rally3d.knobs[n]);
+  grab(2);
+  V.drag([9.0004, 42.0001]);
+  const dragging = [shown[0].get(1), shown[1], shown[3].map((l) => near(l.pts)), ks().length, V.has(1), line().length];
+  V.drop(false);
+  const back = [shown[1], shown[3].length, ks().length, line().length];
+  grab(2);
+  V.drag([9.0004, 42.0001]);
+  V.drop(true);
+  const bent = [line(), shown[1], shown[3].length, ks().length]; // the server has not placed it yet
+  drawn();
+  grab(0);
+  V.drag([9.0003, 42]);
+  V.drop(true);
+  const moved = [line()[0], shown[3].length];
+  drawn();
+  V.unbend(rally3d.knobs[4]); // between two: nothing to take out
+  V.unbend(rally3d.knobs[1]);
+  const out = [line(), shown[3].length];
+  drawn();
+  V.unbend(rally3d.knobs[0]); // the last two stay
+  V.grab(1);
+  V.drag([9.0004, 42.0001]);
+  const whole = [near([shown[0].get(1).to])[0], shown[1], shown[3].length, line().length];
+  V.drop(false);
+  const some = ks().length;
+  rally.undo(null); // on its way: nothing is picked
+  return [knobs, dragging, back, bent, moved, out, whole, [some, ks().length, rally.hl]];""",
+    )
+    a, mid, b = [9.0002, 42], [9.0004, 42.0001], [9.0006, 42]
+    assert knobs == [[[9.0002, 0, False], [9.0006, 1, False], [9.0004, 1, True]], [1]]
+    assert dragging == [None, [], [[a, mid, b]], 3, False, 2]  # its pieces give way to the line as it would be
+    assert back == [[1], 0, 3, 2]
+    assert bent == [[a, mid, b], [], 1, 5]
+    assert moved == [[9.0003, 42], 1]
+    assert out == [[[9.0003, 42], b], 1]
+    assert whole == [[9.0004, 42.0001], [1], 0, 2]  # moved as one: its own pieces
+    assert undoing == [3, 0, None]
+
+
 def test_a_view_that_cannot_be_made_again_is_kept(tmp_path):
     first, kept, later, lost = use(
         tmp_path,
