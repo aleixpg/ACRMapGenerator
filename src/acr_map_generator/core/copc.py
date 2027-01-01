@@ -3,8 +3,10 @@ provider that serves COPC.LAZ (IGN LiDAR HD in France; swisstopo, NRCan and othe
 
 A COPC file keeps its points in an octree of compressed chunks with an index, and the server answers HTTP Range
 requests, so only the chunks within a band of the line are read. Requests are spaced `gap` s apart (a provider's
-server limit: IGN takes one a second), up to `workers` of them waiting for their answers at once, neighbouring chunks are merged into one request, and every chunk is cached on
-disk on its own (a line moved reads the chunks it read before from the disk, and asks only for the others).
+server limit: IGN takes one a second), up to `workers` of them waiting for their answers at once, neighbouring chunks
+are merged into one request (further apart where the requests are spaced and the connection is fast), and every
+chunk is cached on disk on its own (a line moved reads the chunks it read before from the disk, and asks only for the
+others).
 
 Points are read as LAS point formats 6 to 10: the first 30 bytes, which they share (x, y, z, intensity, returns,
 classification), whatever comes after (RGB, NIR, waveform). Classes follow ASPRS: 2 is ground.
@@ -18,6 +20,7 @@ import queue
 import struct
 import threading
 import time
+from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +33,11 @@ from ..job import check_cancelled
 from .registry import USER_AGENT
 
 MERGE_GAP = 256 * 1024  # bytes: chunks closer than this are fetched in one request
+# Where the requests are spaced, reading on to a chunk further away can cost less than the next request's turn. What
+# lies between is thrown away: no more than the last of these (bytes), for the server's sake.
+WIDER_GAPS = tuple(n * 1024 * 1024 for n in (0.5, 1, 2))
+LONGEST = 32 * 1024 * 1024  # bytes: a request is not made longer than this to reach a chunk beyond merge_gap
+SPEED_BYTES = 256 * 1024  # an answer shorter than this does not tell the connection's speed
 HEAD_BYTES = 65536  # header and VLRs (COPC info, LAZ VLR) fit in this
 # A server (the Géoplateforme) sometimes never answers a request (about 1 in 10 at times) while the same one asked again comes
 # at once: a request with no byte for this long is asked again straight away, not after 120 s.
@@ -90,11 +98,13 @@ def _has_files(listing: bytes) -> bool:
         raise ValueError("no list of files") from None
 
 
-def _merge(chunks: list[tuple[int, int, int]], gap: int) -> list[list[int]]:
-    """Byte ranges [a, b) covering the chunks (offset, size, count; sorted), neighbours within `gap` in one."""
+def _merge(chunks: list[tuple[int, int, int]], gap: int, wide: float = 0) -> list[list[int]]:
+    """Byte ranges [a, b) covering the chunks (offset, size, count; sorted), neighbours within `gap` in one, and those
+    within `wide` while the range is no longer than LONGEST."""
     merged: list[list[int]] = []
     for no, size, _count in chunks:
-        if merged and no - merged[-1][1] <= gap:
+        apart = no - merged[-1][1] if merged else 0
+        if merged and (apart <= gap or (wide and apart <= wide and no + size - merged[-1][0] <= LONGEST)):
             merged[-1][1] = max(merged[-1][1], no + size)
         else:
             merged.append([no, no + size])
@@ -111,13 +121,15 @@ class Got:
 
 class Reader:
     """COPC reading for one server: `gap` s at least from one request to the next, whether or not the one before has
-    been answered (`workers` at most at once), chunks within `merge_gap` bytes in one. `https`: files listed as http://
-    are asked for as https://; what is kept on disk goes by the listed address, so nothing is downloaded again."""
+    been answered (`workers` at most at once), chunks within `merge_gap` bytes in one, or further apart (_ranges).
+    `https`: files listed as http:// are asked for as https://; what is kept on disk goes by the listed address, so
+    nothing is downloaded again."""
 
     def __init__(self, gap: float = 0.0, merge_gap: int = MERGE_GAP, workers: int = 1, https: bool = False) -> None:
         self.gap, self.merge_gap, self.workers, self.https = gap, merge_gap, workers, https
         self._lock = threading.Lock()
         self._next = 0.0  # no request before this (time.monotonic)
+        self._answers: deque[tuple[int, float]] = deque(maxlen=16)  # the last ones: bytes, s from the first to the last
 
     def _turn(self) -> None:
         """Wait for this request's turn."""
@@ -128,6 +140,22 @@ class Reader:
                     self._next = time.monotonic() + self.gap
                     return
             time.sleep(wait)
+
+    def _ranges(self, chunks: list[tuple[int, int, int]]) -> list[list[int]]:
+        """The byte ranges to ask for: chunks further apart than `merge_gap` in one where that ends sooner, by the
+        longer of the requests' turns and the bytes at the speed of the last answers. That speed is one answer's, and
+        `workers` come at once: far from the server each is slow, but not all of them together. On a slow connection
+        they share it, so each one's speed falls and the next file is read in narrower ranges again."""
+        narrow = _merge(chunks, self.merge_gap)
+        with self._lock:
+            size, seconds = (sum(v) for v in zip(*self._answers)) if self._answers else (0, 0.0)
+        if not self.gap or not size:
+            return narrow
+
+        def lasts(ranges: list[list[int]]) -> float:
+            return max(len(ranges) * self.gap, sum(b - a for a, b in ranges) * seconds / size / self.workers)
+
+        return min([narrow, *(_merge(chunks, self.merge_gap, wide) for wide in WIDER_GAPS)], key=lasts)
 
     def _pause(self, seconds: float) -> None:
         """No request at all for a while: the server says they are too many."""
@@ -184,11 +212,15 @@ class Reader:
         r, err = None, None
         for attempt, read in enumerate(READS):
             self._turn()
+            asked = time.monotonic()
             try:
                 r = requests.get(url, params=params, headers=headers, timeout=(10, read))
-            except (requests.Timeout, requests.ConnectionError) as e:
+            except (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError) as e:
                 r, err = None, e
             if r is not None and r.status_code in (200, 206):
+                if self.gap and len(r.content) >= SPEED_BYTES:
+                    with self._lock:
+                        self._answers.append((len(r.content), time.monotonic() - asked - r.elapsed.total_seconds()))
                 break
             if isinstance(err, requests.Timeout) and r is None:
                 continue  # no answer: asked again at once (still `gap` s after the last)
@@ -261,7 +293,7 @@ class Reader:
                 data[no] = f.read_bytes()
         cached = len(data)
         todo = [c for c in need if c[0] not in data]
-        merged = _merge(todo, self.merge_gap)
+        merged = self._ranges(todo)
         for (a, b), blob in self._each(url, cache, [(a, b) for a, b in merged]):
             for no, size, _count in todo:
                 if a <= no and no + size <= b:

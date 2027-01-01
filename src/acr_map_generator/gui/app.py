@@ -65,6 +65,36 @@ def main() -> None:
         storage_path=str(storage_dir()),  # the app's own browser data: not shared with other WebView2 windows
     )
     clean_play()  # closed in the seconds the game was opening
+    end_calls()
+
+
+def end_calls() -> None:
+    """Once the window has closed: the page's calls going on end, a Save for one, then the app does. pywebview answers the
+    page from the call's thread, and can wait for ever for a window that closed meanwhile: when only such threads are
+    left, the process ends here, as Python would wait for them."""
+    import threading
+    import time
+
+    while True:
+        calls = [th for th in threading.enumerate() if not th.daemon and th is not threading.main_thread()]
+        if not calls:
+            return
+        frames = sys._current_frames()
+        if all(_answers_the_page(frames.get(th.ident)) for th in calls):
+            for out in (sys.stdout, sys.stderr):
+                if out is not None:  # None: the packaged app, which has no console
+                    out.flush()
+            os._exit(0)
+        time.sleep(0.05)
+
+
+def _answers_the_page(frame) -> bool:
+    """Whether a thread, by its innermost frame, is in pywebview's evaluate_js."""
+    while frame is not None:
+        if frame.f_code.co_name == "evaluate_js" and frame.f_globals.get("__name__", "").split(".")[0] == "webview":
+            return True
+        frame = frame.f_back
+    return False
 
 
 def window_toolkit() -> str | None:
